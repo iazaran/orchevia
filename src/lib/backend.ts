@@ -32,6 +32,7 @@ import {
   recoveryInvalidated,
   currentResults,
   correctedSteps,
+  downstreamClosure,
   isEffectful,
   resultMetadata,
   replayGraph,
@@ -2109,12 +2110,11 @@ class MockBackend implements Backend {
       }
     }
     const runId = `run-mock-${String(this.counter++)}`;
-    const above = this.runs.find((r) => r.id === nested?.origin.parentRunId);
     const worktree =
       runOptions.dryRun === true || motif
         ? undefined
         : wf.definition.defaults?.worktree !== true
-          ? sharedWorktree(wf.definition, above?.execution?.worktree)
+          ? sharedWorktree(wf.definition, this.worktreesAbove(nested?.origin.parentRunId))
           : previewWorktree(
               wf.definition,
               runId,
@@ -2583,6 +2583,36 @@ class MockBackend implements Backend {
       : nestedTrustError(below, this.effectiveProfiles(), automation.approvedRisks ?? []);
   }
 
+  /** The worktrees of the runs above, the nearest first (`worktrees_above`). */
+  private worktreesAbove(parentRunId: string | undefined): RunWorktree[] {
+    const found: RunWorktree[] = [];
+    for (let id = parentRunId; id !== undefined;) {
+      const execution = this.runs.find((r) => r.id === id)?.execution;
+      if (execution?.worktree !== undefined) found.push(execution.worktree);
+      id = execution?.nested?.parentRunId;
+    }
+    return found;
+  }
+
+  /** A step before this one ran again, or was corrected (`works_on_new_results`). */
+  private worksOnNewResults(
+    run: StoredRun,
+    nodeId: string,
+    now: StoredNodeResult[],
+  ): boolean {
+    if (correctedSteps(now).has(nodeId)) return true;
+    const choices = run.execution?.recoveryChoices ?? {};
+    const again = now
+      .filter((row) => row.status !== 'skipped' && row.nodeId !== nodeId)
+      .filter((row) => choices[row.nodeId] === 'replay')
+      .map((row) => row.nodeId);
+    const workflow = this.runWorkflows.get(run.id);
+    if (again.length === 0) return false;
+    return (
+      workflow === undefined || downstreamClosure(workflow, new Set(again)).has(nodeId)
+    );
+  }
+
   /** The run this item had in the run that this one recovers. */
   private earlierRun(
     run: StoredRun,
@@ -2595,15 +2625,17 @@ class MockBackend implements Backend {
   ): StoredRun | 'deleted' | null {
     const source = run.execution?.recoveredFrom;
     if (source === undefined) return null;
+    const now = this.results.get(run.id) ?? [];
+    if (this.worksOnNewResults(run, node.id, now)) return null;
     // Only the visit that the failed run ended in is continued.
-    const visit = (this.results.get(run.id) ?? []).filter(
-      (r) => r.nodeId === node.id && r.id < row.id,
-    ).length;
+    const visit = now.filter((r) => r.nodeId === node.id && r.id < row.id).length;
     // What a feedback correction replaced there does not count as a visit.
     const before = currentResults(this.results.get(source) ?? []).filter(
       (r) => r.nodeId === node.id,
     );
     if (before.length !== visit + 1) return null;
+    // The step had succeeded, so the person chose to do all of it again.
+    if (before.at(-1)?.status === 'succeeded') return null;
     const earlier = nestedProgress(before.at(-1));
     const result = earlier?.results[index];
     if (
@@ -3494,8 +3526,8 @@ class MockBackend implements Backend {
   ): RunWorktree | undefined {
     const worktree = source.execution?.worktree;
     if (worktree?.shared === true) {
-      const above = this.runs.find((r) => r.id === parentRunId)?.execution?.worktree;
-      if (above === undefined || !hasWorktree(above) || above.path !== worktree.path)
+      const above = this.worktreesAbove(parentRunId);
+      if (!above.some((other) => hasWorktree(other) && other.path === worktree.path))
         throw new Error('The run that starts this one works in another folder now.');
       return structuredClone(worktree);
     }

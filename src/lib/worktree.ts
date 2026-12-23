@@ -1,6 +1,8 @@
 import type { RunWorktree } from './run-controls';
 import type { RunStatus, Workflow } from './workflow';
 
+const PROJECT_STEPS = ['agent', 'command', 'git', 'github'];
+
 /** Mirrors `moved` in `crates/core/src/worktree.rs`, without a file system. */
 function moved(worktree: RunWorktree, dir: string | undefined): string | undefined {
   const { repo, path } = worktree;
@@ -46,7 +48,7 @@ export function previewWorktree(
   const project =
     filled(workflow.defaults.repoDir) ||
     workflow.nodes
-      .filter((n) => ['agent', 'command', 'git', 'github'].includes(n.type))
+      .filter((n) => PROJECT_STEPS.includes(n.type))
       .map((n) => filled(n.config.workingDir))
       .find((dir) => dir !== '');
   if (project === undefined || project === '')
@@ -72,16 +74,34 @@ export function previewWorktree(
 
 /**
  * A run that a step started, without a worktree of its own, works in the one of
- * the run above when their folders are in the same repository (`plan_below`).
+ * the nearest run above that has the same repository (`plan_below`).
  */
 export function sharedWorktree(
   workflow: Workflow,
-  above?: RunWorktree,
+  above: readonly RunWorktree[],
 ): RunWorktree | undefined {
-  if (above === undefined || !hasWorktree(above)) return undefined;
-  const bound = bindWorktree(workflow, above);
-  if (JSON.stringify(bound) === JSON.stringify(workflow)) return undefined;
-  const { kept: _kept, ...worktree } = above;
+  const there = above.filter((worktree) => hasWorktree(worktree));
+  const nearest = there.find(
+    (worktree) =>
+      JSON.stringify(bindWorktree(workflow, worktree)) !== JSON.stringify(workflow),
+  );
+  if (nearest === undefined) return undefined;
+  const split = [
+    ...workflow.nodes
+      .filter((node) => PROJECT_STEPS.includes(node.type))
+      .map((node) => node.config.workingDir),
+    workflow.defaults?.repoDir,
+  ].find(
+    (dir) =>
+      dir !== undefined &&
+      moved(nearest, dir) === dir &&
+      there.some((worktree) => moved(worktree, dir) !== dir),
+  );
+  if (split !== undefined)
+    throw new Error(
+      `This workflow works in ${nearest.repo ?? ''} and in ${split.trim()}. The runs above it have a separate worktree for each, and one run can use only one of them. Make a workflow for each folder.`,
+    );
+  const { kept: _kept, ...worktree } = nearest;
   void _kept;
   return { ...worktree, shared: true };
 }

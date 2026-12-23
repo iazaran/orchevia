@@ -270,6 +270,32 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect(again[1]?.reused).toBeUndefined();
   });
 
+  it('recovering starts every item again after new work before it', async () => {
+    const leaf = line('leaf', [issue], { inputs: [{ name: 'issueNumber' }] });
+    await backend.saveWorkflow(leaf);
+    const each = calls('leaf', {
+      forEach: '1\nnone',
+      workflowInputs: { issueNumber: '{{item}}' },
+    });
+    await backend.saveWorkflow(
+      line('top', [
+        { id: 'make', type: 'command', config: { executable: 'true', args: [] } },
+        each,
+      ]),
+    );
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    const recovered = async (make: 'reuse' | 'replay'): Promise<boolean | undefined> => {
+      const plan = await backend.previewRecovery(runId);
+      const choices = { make, each: 'replay' as const };
+      const next = await backend.recoverRun(runId, choices, plan.fingerprint, make);
+      await until(next.runId, 'failed');
+      return nestedProgress(await last(next.runId))?.results[0]?.reused;
+    };
+    expect(await recovered('reuse')).toBe(true);
+    expect(await recovered('replay')).toBeUndefined();
+  });
+
   /** A step that fails while the input `none` is not a number. */
   const issue = {
     id: 'issue',

@@ -434,32 +434,34 @@ impl Scheduler {
     }
 
     /// `local` schedules follow the computer to another time zone. Their next
-    /// slot was planned in the zone before, so plan it again. A slot that is
-    /// already due stays: the usual rules decide about it.
+    /// slot was planned in the zone before, so plan it again. The first check does
+    /// that too: nobody knows which zone an older version planned in. A slot that
+    /// is already due stays: the usual rules decide about it.
     fn follow_zone(&self, zone: &str, now: DateTime<Utc>) {
-        let before = self.db.get_setting(LOCAL_ZONE).ok().flatten();
-        if before.as_deref() == Some(zone) {
+        if matches!(self.db.get_setting(LOCAL_ZONE), Ok(Some(before)) if before == zone) {
             return;
         }
-        if before.is_some() {
-            for schedule in self.db.list_schedules().unwrap_or_default() {
-                let planned = schedule.enabled
-                    && schedule.timezone.eq_ignore_ascii_case("local")
-                    && schedule.next_run_at.is_some_and(|slot| slot > now)
-                    && !matches!(
-                        schedule.kind,
-                        crate::schedule::ScheduleKind::OneTime { .. }
-                            | crate::schedule::ScheduleKind::Interval { .. }
-                    );
-                if planned {
-                    let mut moved = schedule.clone();
-                    moved.next_run_at =
-                        crate::schedule::next_run(&moved.kind, &moved.timezone, now);
-                    self.record_schedule(&schedule, &moved, false);
-                }
+        let Ok(schedules) = self.db.list_schedules() else {
+            return;
+        };
+        let mut saved = true;
+        for schedule in schedules {
+            let planned = schedule.enabled
+                && schedule.timezone.eq_ignore_ascii_case("local")
+                && schedule.next_run_at.is_some_and(|slot| slot > now);
+            if !planned {
+                continue;
+            }
+            let mut moved = schedule.clone();
+            moved.next_run_at = crate::schedule::next_run(&moved.kind, &moved.timezone, now);
+            if moved != schedule {
+                saved &= self.db.record_schedule_check(&schedule, &moved).is_ok();
             }
         }
-        let _ = self.db.set_setting(LOCAL_ZONE, zone);
+        // Otherwise the next check does it again.
+        if saved {
+            let _ = self.db.set_setting(LOCAL_ZONE, zone);
+        }
     }
 
     async fn tick_schedules(
@@ -2919,24 +2921,26 @@ fi
             schedule.timezone = zone.into();
             db.upsert_schedule(&schedule).expect("schedule");
         };
-        save("local", &kind, "local");
         save("fixed", &kind, "Europe/Brussels");
-        save(
-            "every",
-            &ScheduleKind::Interval { every_secs: 900 },
-            "local",
-        );
+        let every = ScheduleKind::Interval { every_secs: 86_400 };
         let slot = |id: &str| db.get_schedule(id).expect("get").expect("row").next_run_at;
         let scheduler = Scheduler::new(Arc::clone(&db));
 
-        // The first check only learns where the computer is.
-        scheduler.follow_zone("Europe/Brussels", now);
-        assert_eq!(slot("local"), Some(old));
+        // An older version may have planned these before the computer moved, so
+        // the first check looks at them too.
+        for zone in ["Europe/Brussels", "America/New_York"] {
+            save("local", &kind, "local");
+            save("every", &every, "local");
+            scheduler.follow_zone(zone, now);
+            let planned = |kind| crate::schedule::next_run(kind, "local", now);
+            assert_eq!(slot("local"), planned(&kind), "{zone}");
+            assert_eq!(slot("every"), planned(&every), "{zone}");
+            assert_eq!(slot("fixed"), Some(old));
+        }
+        // In the same zone nothing is planned again.
+        save("local", &kind, "local");
         scheduler.follow_zone("America/New_York", now);
-        let planned = crate::schedule::next_run(&kind, "local", now);
-        assert_eq!(slot("local"), planned);
-        assert_eq!(slot("fixed"), Some(old));
-        assert_eq!(slot("every"), Some(old));
+        assert_eq!(slot("local"), Some(old));
     }
 
     #[tokio::test]

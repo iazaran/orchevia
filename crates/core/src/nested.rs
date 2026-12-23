@@ -1618,9 +1618,10 @@ enum Earlier {
     Deleted,
 }
 
-/// Whether a step before this one runs again in a recovery, or a feedback
+/// Whether a step before this one ran again in a recovery, or a feedback
 /// correction changed its work. The values may be the same while the files are
-/// not, so an old "PASS" says nothing about them.
+/// not, so an old "PASS" says nothing about them. A step on a branch that this
+/// run did not take changed nothing.
 fn works_on_new_results(
     db: &SqliteDb,
     step: &Step<'_>,
@@ -1629,12 +1630,12 @@ fn works_on_new_results(
     if run_controls::corrected_steps(now).contains(&step.node.id) {
         return Ok(true);
     }
-    let again: HashSet<String> = step
-        .execution
-        .recovery_choices
+    let choices = &step.execution.recovery_choices;
+    let again: HashSet<String> = now
         .iter()
-        .filter(|(id, choice)| **choice == RecoveryChoice::Replay && **id != step.node.id)
-        .map(|(id, _)| id.clone())
+        .filter(|row| row.status != "skipped" && row.node_id != step.node.id)
+        .filter(|row| choices.get(&row.node_id) == Some(&RecoveryChoice::Replay))
+        .map(|row| row.node_id.clone())
         .collect();
     if again.is_empty() {
         return Ok(false);

@@ -179,11 +179,11 @@ message, because the wait could last for days.
 With [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110), the
 setting of the workflow that runs decides:
 
-| The workflow below                                                         | Where it works                                                                                                                                                                |
-| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Has the setting on                                                         | In a worktree of its own, one for each item. It starts from the last commit of the project folder, so it does not have the files of the run above. It waits for no other run. |
-| Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end.                                     |
-| Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                              |
+| The workflow below                                                         | Where it works                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Has the setting on                                                         | In a worktree of its own, one for each item. It starts from the last commit of the project folder, so it does not have the files of the run above. It waits for no other run.                                                  |
+| Has it off, the run above has a worktree, and both use the same repository | In the worktree of the run above. It sees the files there, and your checkout stays as it is. The run above removes the folder at its end. It does not start when it works in two repositories that each have a worktree above. |
+| Has it off otherwise                                                       | In its project folder, as usual.                                                                                                                                                                                               |
 
 To hand work from one item to the next, commit it on a branch or leave the setting off
 for the workflow below.
