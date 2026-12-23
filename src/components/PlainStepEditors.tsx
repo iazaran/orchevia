@@ -307,9 +307,7 @@ export function WebStepEditor({
   const picker = finding && (
     <ServicePicker
       onClose={() => setFinding(false)}
-      onPick={(form) => {
-        void replace(newRequest(form, request));
-      }}
+      onPick={(form) => replace(newRequest(form, request))}
     />
   );
 

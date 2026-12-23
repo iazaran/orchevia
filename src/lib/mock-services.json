@@ -6,7 +6,7 @@
         "fields": [
           {
             "example": "52.52",
-            "help": "North or south. Take it from “Find a place”.",
+            "help": "North or south. Look up your town above to fill it in.",
             "kind": "number",
             "label": "Latitude",
             "path": ["latitude"],
@@ -15,7 +15,7 @@
           },
           {
             "example": "13.41",
-            "help": "East or west. Take it from “Find a place”.",
+            "help": "East or west. Look up your town above to fill it in.",
             "kind": "number",
             "label": "Longitude",
             "path": ["longitude"],

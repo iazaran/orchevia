@@ -42,6 +42,8 @@ export interface ServiceAction {
   path: string;
   about?: string;
   fields: ServiceField[];
+  /** The type of the content it takes, when it is not the usual one. */
+  content?: string;
 }
 
 export interface Service {
@@ -314,7 +316,8 @@ export function requestOf(
     }
   }
   query.push(...others('query'));
-  headers.push(...others('header'));
+  const isType = (pair: Pair): boolean => pair.name.toLowerCase() === 'content-type';
+  headers.push(...others('header').filter((p) => !(action.content && isType(p))));
   formPairs.push(...others('form'));
   const { auth } = before;
   const sends = action.method !== 'get';
@@ -327,6 +330,8 @@ export function requestOf(
     return known ? { type: 'json', text: writeJson(body) } : undefined;
   };
   const sent = content();
+  if (action.content && sent !== undefined)
+    headers.push({ name: 'Content-Type', value: action.content });
   return {
     ...(sends ? { method: action.method } : {}),
     url: base + path,
@@ -334,7 +339,7 @@ export function requestOf(
     ...(headers.length > 0 ? { headers } : {}),
     ...(sent === undefined ? {} : { body: sent }),
     ...(auth === undefined ? {} : { auth }),
-    keep: before.keep ?? 'raw',
+    ...(before.keep === undefined ? {} : { keep: before.keep }),
     from: {
       source: service.source,
       action: action.id,
@@ -349,16 +354,58 @@ export function requestOf(
 /** The request of an action that was just chosen. */
 export function newRequest(form: ActionForm, before: WebRequest): WebRequest {
   const auth = signInOf(form.service);
-  // The key of the same service is still the right one.
+  // At the same address of the same service, the account and the key stay.
+  const account =
+    before.from?.source === form.service.source ? accountOf(form.service, before) : null;
+  const saved = before.auth;
   const same =
-    before.from?.source === form.service.source &&
-    before.auth?.type === auth?.type &&
-    before.url.startsWith(form.service.base.split('{')[0] || before.url);
-  return requestOf(form, presetValues(form), {
-    url: '',
-    ...(auth === undefined ? {} : { auth: same && before.auth ? before.auth : auth }),
-  });
+    account !== null &&
+    saved !== undefined &&
+    auth !== undefined &&
+    saved.type === auth.type &&
+    nameOf(saved) === nameOf(auth);
+  return requestOf(
+    form,
+    { ...presetValues(form), ...account },
+    {
+      url: '',
+      keep: 'raw',
+      ...(auth === undefined ? {} : { auth: same ? withKeyOf(saved, auth) : auth }),
+    },
+  );
 }
+
+const nameOf = (auth: WebAuth): string => ('name' in auth ? auth.name : '');
+
+const withKeyOf = (saved: WebAuth, auth: WebAuth): WebAuth =>
+  saved.type === 'basic' && auth.type === 'basic'
+    ? { ...auth, key: saved.key, user: saved.user }
+    : { ...auth, key: saved.key };
+
+/** The parts of the address that a request filled in; null for another address. */
+function accountOf(service: Service, request: WebRequest): FormValues | null {
+  const fields = formFields({ service, action: NO_ACTION });
+  const names: ServiceField[] = [];
+  const pattern = addressPattern(service.base, 'server', fields, names);
+  const found = new RegExp(`^${pattern}(?:[/?].*)?$`).exec(request.url);
+  if (found === null || service.base === '') return null;
+  const values: FormValues = {};
+  for (const [at, field] of names.entries()) {
+    const text = found[at + 1] ?? '';
+    if (text === '' || text === `{${field.path[0] ?? ''}}`) return null;
+    values[fieldKey(field)] = text;
+  }
+  return values;
+}
+
+const NO_ACTION: ServiceAction = {
+  id: '',
+  name: '',
+  group: '',
+  method: 'get',
+  path: '',
+  fields: [],
+};
 
 /** The way to sign in that the service describes, without a key yet. */
 export function signInOf(service: Service): WebAuth | undefined {
@@ -396,23 +443,74 @@ function presetValues(form: ActionForm): FormValues {
  * describes the action in another way now, so the form would change it.
  */
 export function valuesOf(form: ActionForm, request: WebRequest): FormValues | null {
+  const values = readValues(form, request);
+  if (values === null) return null;
+  // The form must be able to write what it read, or the first edit of another
+  // field would change the rest of the request.
+  const again = requestOf(form, values, request);
+  const sorted = (pairs: readonly Pair[] | undefined): string[] =>
+    (pairs ?? []).map((pair) => JSON.stringify([pair.name, pair.value ?? ''])).sort();
+  const content = (body: WebRequest['body']): unknown =>
+    body?.type === 'json'
+      ? readJson(body.text)
+      : body?.type === 'form'
+        ? sorted(body.fields)
+        : body?.text;
+  const same =
+    again.url === request.url &&
+    sameJson(sorted(again.query), sorted(request.query)) &&
+    sameJson(sorted(again.headers), sorted(request.headers)) &&
+    (again.body?.type === request.body?.type || isEmpty(content(again.body))) &&
+    (sameJson(content(again.body), content(request.body)) ||
+      (request.body === undefined && isEmpty(content(again.body))));
+  return same ? values : null;
+}
+
+const isEmpty = (value: unknown): boolean =>
+  value === undefined ||
+  value === '' ||
+  (typeof value === 'object' && value !== null && Object.keys(value).length === 0);
+
+/** Whether two JSON values are the same, whatever the order of their fields. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b))
+    return a.length === b.length && a.every((one, at) => sameJson(one, b[at]));
+  if (isObject(a) && isObject(b)) {
+    const names = Object.keys(a);
+    return (
+      names.length === Object.keys(b).length &&
+      names.every((name) => Object.hasOwn(b, name) && sameJson(a[name], b[name]))
+    );
+  }
+  return Object.is(a, b);
+}
+
+/** A pattern for an address with `{name}` parts, and the fields of its groups. */
+function addressPattern(
+  text: string,
+  place: 'server' | 'path',
+  fields: readonly ServiceField[],
+  names: ServiceField[],
+): string {
+  return text
+    .split(/(\{[^{}]+\})/)
+    .map((piece) => {
+      const name = /^\{([^{}]+)\}$/.exec(piece)?.[1];
+      if (name === undefined) return piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const field = fields.find((f) => f.place === place && f.path[0] === name);
+      if (field === undefined) return '.*?';
+      names.push(field);
+      return '((?:\\{\\{[^{}]*\\}\\}|.)*?)';
+    })
+    .join('');
+}
+
+function readValues(form: ActionForm, request: WebRequest): FormValues | null {
   const { service, action } = form;
   const values: FormValues = {};
   const names: ServiceField[] = [];
   const pattern = (text: string, place: 'server' | 'path'): string =>
-    text
-      .split(/(\{[^{}]+\})/)
-      .map((piece) => {
-        const name = /^\{([^{}]+)\}$/.exec(piece)?.[1];
-        if (name === undefined) return piece.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const field = formFields(form).find(
-          (f) => f.place === place && f.path[0] === name,
-        );
-        if (field === undefined) return '.*?';
-        names.push(field);
-        return '((?:\\{\\{[^{}]*\\}\\}|.)*?)';
-      })
-      .join('');
+    addressPattern(text, place, formFields(form), names);
   const found = new RegExp(
     `^${pattern(service.base, 'server')}${pattern(action.path, 'path')}$`,
   ).exec(request.url);
@@ -442,8 +540,10 @@ export function valuesOf(form: ActionForm, request: WebRequest): FormValues | nu
       const own = pairsOf(request, field.place).filter((pair) => pair.name === name);
       if (own.length === 0) continue;
       const texts = own.map((pair) => pair.value ?? '');
+      const listed = field.kind === 'list' || field.kind === 'numbers';
+      if (!listed && own.length > 1) return null;
       values[fieldKey(field)] = (
-        field.joined === true ? texts.flatMap((text) => text.split(',')) : texts
+        listed && field.joined === true ? texts.flatMap((text) => text.split(',')) : texts
       ).join('\n');
     }
   }

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getBackend } from '../lib/backend';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getBackend, type Backend } from '../lib/backend';
 import { newRequest } from '../lib/services';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { WebStepEditor } from './PlainStepEditors';
+import { ServicePicker } from './ServicePicker';
 
 const START: WorkflowNode = {
   id: 'web',
@@ -155,6 +156,58 @@ describe('a service by name', () => {
       'unknown.example',
     );
     expect(screen.getByRole('button', { name: 'Read it now' })).toBeTruthy();
+  });
+
+  it('shows only the places of the last search', async () => {
+    render(<Harness />);
+    await pick('Weather', 'Get the weather forecast');
+    const name = await screen.findByLabelText('Which place?');
+    const late: ((text: string) => void)[] = [];
+    const search = vi.spyOn(getBackend(), 'tryWebRequest').mockImplementation(
+      () =>
+        new Promise((done) => {
+          late.push((text) =>
+            done({ text } as Awaited<ReturnType<Backend['tryWebRequest']>>),
+          );
+        }),
+    );
+    const answer = (town: string): string =>
+      JSON.stringify({ results: [{ name: town, latitude: 1, longitude: 2 }] });
+    fireEvent.change(name, { target: { value: 'Rome' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    // Another Enter waits for the answer.
+    fireEvent.keyDown(name, { key: 'Enter' });
+    expect(late).toHaveLength(1);
+    fireEvent.change(name, { target: { value: 'Oslo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    late[1]?.(answer('Oslo'));
+    expect(await screen.findByRole('button', { name: 'Oslo' })).toBeTruthy();
+    late[0]?.(answer('Rome'));
+    await Promise.resolve();
+    expect(screen.queryByRole('button', { name: 'Rome' })).toBeNull();
+    fireEvent.change(name, { target: { value: 'Osl' } });
+    expect(screen.queryByRole('button', { name: 'Oslo' })).toBeNull();
+    search.mockRestore();
+  });
+
+  it('can choose again after keeping what the step did', async () => {
+    const choices: ((ok: boolean) => void)[] = [];
+    render(
+      <ServicePicker
+        onClose={vi.fn()}
+        onPick={() => new Promise<void>((done) => choices.push(() => done()))}
+      />,
+    );
+    fireEvent.change(await screen.findByLabelText('Which service?'), {
+      target: { value: 'Weather' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^Weather/ }));
+    const action = await screen.findByRole('button', { name: /Get the weather/ });
+    fireEvent.click(action);
+    await waitFor(() => expect(choices).toHaveLength(1));
+    expect(action).toBeDisabled();
+    choices[0]?.(false);
+    await waitFor(() => expect(action).toBeEnabled());
   });
 
   it('says when nothing has this name', async () => {

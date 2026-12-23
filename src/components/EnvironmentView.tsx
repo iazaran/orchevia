@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { uniqueName } from '../lib/unique-name';
-import { argsWithKeys, type RegistryApp } from '../lib/app-registry';
+import { argsWithKeys, argsWithoutKeys, type RegistryApp } from '../lib/app-registry';
 import { getBackend } from '../lib/backend';
 import type { ToolStatus } from '../lib/workflow';
 import {
@@ -1318,7 +1318,16 @@ export function McpEditor({
         <FormError error={validation.error} />
         <button
           className="btn btn-primary"
-          onClick={() => validation.attempt(() => onSave(form))}
+          onClick={() =>
+            validation.attempt(() => {
+              const own = preset === undefined && found === null;
+              const gone = Object.keys(initial.keys ?? {}).filter(
+                // Any other variable may still come from the computer itself.
+                (name) => name.startsWith('ORCHEVIA_') && !form.keys?.[name],
+              );
+              onSave(own ? { ...form, args: argsWithoutKeys(form.args, gone) } : form);
+            })
+          }
         >
           Save server
         </button>

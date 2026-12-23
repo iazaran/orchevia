@@ -296,8 +296,114 @@ fn a_small_description_cannot_grow_without_end() {
     assert!(started.elapsed() < Duration::from_secs(20));
 }
 
+#[test]
+fn a_description_from_the_internet_names_no_place_of_this_network() {
+    let description = |server: &str| {
+        serde_json::json!({
+            "openapi": "3.0.0",
+            "servers": [{"url": server}],
+            "paths": {"/a": {"get": {}}}
+        })
+    };
+    for server in [
+        "http://192.168.1.1/admin",
+        "https://localhost:8443",
+        "https://{port}.local",
+        "http://[::1]/",
+    ] {
+        assert_eq!(read(&description(server)).site.base, "", "{server}");
+        let near = read_service(&description(server), "http://192.168.1.7/openapi.json");
+        assert_eq!(near.unwrap().site.base, server.trim_end_matches('/'));
+    }
+}
+
+#[test]
+fn an_action_says_what_a_step_cannot_send() {
+    let service = read(&serde_json::json!({
+        "openapi": "3.0.0",
+        "servers": [{"url": "https://a.example"}],
+        "components": {"securitySchemes": {
+            "key": {"type": "apiKey", "in": "header", "name": "X-Key"},
+            "app": {"type": "apiKey", "in": "header", "name": "X-App"},
+            "one": {"type": "oauth2"},
+            "two": {"type": "oauth2"}
+        }},
+        "paths": {
+            "/both": {"get": {"security": [{"key": [], "app": []}]}},
+            "/either": {"get": {"security": [{"key": [], "app": []}, {"app": []}]}},
+            "/same": {"get": {"security": [{"one": [], "two": []}]}},
+            "/csv": {"post": {"requestBody": {"content": {"text/csv": {"schema": {"type": "string"}}}}}},
+            "/api": {"post": {"requestBody": {"content": {
+                "application/vnd.api+json": {"schema": {"type": "object"}}}}}},
+            "/usual": {"post": {"requestBody": {"content": {
+                "application/json; charset=utf-8": {"schema": {"type": "object"}}}}}}
+        }
+    }));
+    let action = |path: &str| service.actions.iter().find(|a| a.path == path).unwrap();
+    assert_eq!(action("/both").note.as_deref(), Some(TWO_KEYS));
+    let either = action("/either");
+    assert_eq!(either.note, None);
+    let sign_in = either
+        .place
+        .as_ref()
+        .unwrap_or(&service.site)
+        .sign_in
+        .as_ref();
+    assert_eq!(sign_in.unwrap().name, "X-App");
+    assert_eq!(action("/same").note, None);
+    assert_eq!(action("/csv").content, "text/csv");
+    assert_eq!(action("/csv").fields[0].place, Place::Text);
+    assert_eq!(action("/api").content, "application/vnd.api+json");
+    assert_eq!(action("/usual").content, "");
+    assert_eq!(action("/usual").fields[0].place, Place::Body);
+}
+
+#[test]
+fn what_is_needed_is_shown_even_after_many_other_fields() {
+    let mut fields = serde_json::Map::new();
+    for at in 0..MOST_FIELDS + 20 {
+        fields.insert(format!("a{at:04}"), serde_json::json!({"type": "string"}));
+    }
+    fields.insert("z".into(), serde_json::json!({"type": "string"}));
+    let service = read(&serde_json::json!({
+        "openapi": "3.0.0",
+        "servers": [{"url": "https://a.example"}],
+        "paths": {"/a": {"post": {"requestBody": {"content": {"application/json": {
+            "schema": {"type": "object", "required": ["z"], "properties": fields}}}}}}}
+    }));
+    let first = &service.actions[0].fields[0];
+    assert!(first.required && first.path == ["z"]);
+}
+
+#[tokio::test]
+async fn a_saved_step_never_reads_an_unknown_description_by_itself() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = "https://nowhere.invalid/openapi.json";
+    let asked = action(folder.path(), source, "GET /a", false).await;
+    assert_eq!(asked, Ok(None));
+    let service = read(&serde_json::json!({
+        "openapi": "3.0.0",
+        "servers": [{"url": "https://a.example"}],
+        "paths": {"/a": {"get": {}}}
+    }));
+    let file = cached(folder.path(), source);
+    keep(&file, &service);
+    // Long ago: it still opens, and nothing is downloaded.
+    let past = std::time::SystemTime::now() - FRESH * 2;
+    let open = std::fs::File::options().write(true).open(&file).unwrap();
+    open.set_modified(past).unwrap();
+    let form = action(folder.path(), source, "GET /a", false)
+        .await
+        .unwrap();
+    assert_eq!(form.unwrap().action.path, "/a");
+}
+
 #[tokio::test]
 async fn a_page_cannot_lead_into_the_own_network() {
+    let error = download("https://nowhere.invalid/openapi.json", 10, None)
+        .await
+        .unwrap_err();
+    assert!(error.contains("cannot be reached"), "{error}");
     let error = download("http://127.0.0.1:9/openapi.json", 10, None)
         .await
         .unwrap_err();

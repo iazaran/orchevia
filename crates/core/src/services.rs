@@ -141,6 +141,9 @@ pub struct Action {
     pub about: String,
     #[serde(default)]
     pub fields: Vec<Field>,
+    /// The type of the content it takes, when it is not the usual one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub content: String,
     /// Why a step cannot do this, in plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -440,7 +443,8 @@ fn clean(folder: &Path) {
 }
 
 fn cached(folder: &Path, source: &str) -> PathBuf {
-    let name = Sha256::digest(source.as_bytes());
+    // A new number leaves behind what an earlier reader made of a description.
+    let name = Sha256::digest(format!("2 {source}").as_bytes());
     let short: String = name.iter().take(16).map(|b| format!("{b:02x}")).collect();
     folder.join(format!("{short}.json"))
 }
@@ -468,19 +472,22 @@ pub(crate) async fn download(
         if own != Some(host.as_str()) {
             let bare = host.trim_matches(['[', ']']).to_string();
             let port = url.port_or_known_default().unwrap_or(443);
-            // Without an answer here, the request itself says what is wrong.
             let found: Vec<_> = tokio::net::lookup_host((bare, port))
                 .await
                 .map(Iterator::collect)
                 .unwrap_or_default();
+            if found.is_empty() {
+                return Err(format!(
+                    "{host} cannot be reached. Check the address and the internet connection."
+                ));
+            }
             if found.iter().any(|at| crate::web_request::nearby(at.ip())) {
                 return Err(format!(
                     "{host} is on your own network. Paste its address yourself to read it."
                 ));
             }
-            if !found.is_empty() {
-                client = client.resolve_to_addrs(&host, &found);
-            }
+            // The request then goes to what was checked, not to a second answer.
+            client = client.resolve_to_addrs(&host, &found);
         }
         let client = client
             .build()
@@ -535,9 +542,8 @@ async fn open(folder: &Path, source: &str) -> Result<Service, String> {
         return read_service(item.ok_or("This service is not known.")?, source);
     }
     let file = cached(folder, source);
-    let kept = || -> Option<Service> { serde_json::from_slice(&std::fs::read(&file).ok()?).ok() };
     if is_fresh(&file) {
-        if let Some(service) = kept() {
+        if let Some(service) = kept(&file) {
             return Ok(service);
         }
     }
@@ -550,11 +556,15 @@ async fn open(folder: &Path, source: &str) -> Result<Service, String> {
             }
             service
         }
-        Err(error) => return kept().ok_or(error),
+        Err(error) => return kept(&file).ok_or(error),
     };
     clean(folder);
     keep(&file, &read);
     Ok(read)
+}
+
+fn kept(file: &Path) -> Option<Service> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
 }
 
 fn improve(service: &mut Service, known: Known) {
@@ -572,6 +582,9 @@ fn improve(service: &mut Service, known: Known) {
     };
     better(&mut service.site);
     for action in &mut service.actions {
+        if known.sign_in.is_some() {
+            action.note = action.note.take().filter(|note| note != TWO_KEYS);
+        }
         // An action that needs no key stays that way.
         if let Some(site) = action.place.as_mut() {
             let open = site.sign_in.is_none();
@@ -586,7 +599,10 @@ fn improve(service: &mut Service, known: Known) {
 
 /// The description at an address, or the one that a page there leads to.
 async fn description(source: &str) -> Result<(Value, String), String> {
-    let named = reqwest::Url::parse(source).ok();
+    // Only an address that a person entered may be on their own network.
+    let named = reqwest::Url::parse(source)
+        .ok()
+        .filter(|_| !trusted(source));
     let own = named.as_ref().and_then(|url| url.host_str());
     let (raw, address) = download(source, MAX_DOWNLOAD, own).await?;
     if let Some(value) = parse(&raw) {
@@ -767,10 +783,14 @@ pub async fn action(
     id: &str,
     asked: bool,
 ) -> Result<Option<ActionForm>, String> {
-    if !asked && !trusted(source) && !cached(folder, source).exists() {
-        return Ok(None);
-    }
-    let mut service = open(folder, source).await?;
+    let mut service = if asked || trusted(source) {
+        open(folder, source).await?
+    } else {
+        match kept(&cached(folder, source)) {
+            Some(service) => service,
+            None => return Ok(None),
+        }
+    };
     let mut action = std::mem::take(&mut service.actions)
         .into_iter()
         .find(|action| action.id == id)
@@ -786,8 +806,11 @@ pub async fn action(
 
 // -- Reading a description ---------------------------------------------------
 
+/// Nothing that a form shows is longer, and a description can name one long
+/// text a thousand times.
 fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().trim().to_string()
+    let all = value.as_str().unwrap_or_default().trim();
+    all.chars().take(4000).collect()
 }
 
 pub(crate) fn shorten(text: &str, most: usize) -> String {
@@ -1066,13 +1089,16 @@ impl<'a> Reader<'a> {
         needed: bool,
         out: &mut Vec<Field>,
     ) {
-        let shape = self.shape(value, 0);
+        let mut shape = self.shape(value, 0);
+        // When a form cannot show all of them, it shows what is needed.
+        let must = std::mem::take(&mut shape.required);
+        shape.fields.sort_by_key(|(name, _)| !must.contains(name));
         for (name, field) in &shape.fields {
             let inner = self.shape(field, 0);
             if inner.read_only || out.len() >= MOST_FIELDS {
                 continue;
             }
-            let required = needed && shape.required.contains(name);
+            let required = needed && must.contains(name);
             let mut path = path.to_vec();
             path.push((*name).to_string());
             let open = inner.kind == Some("object") && !inner.fields.is_empty();
@@ -1202,7 +1228,11 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
     let reader = Reader::new(root);
     let old = root["swagger"].is_string();
     let site = |servers: &Value, security: &Value| {
-        let (base, server) = base_of(root, servers, address, old);
+        let (mut base, mut server) = base_of(root, servers, address, old);
+        // The internet does not say which place of this network gets a request.
+        if on_own_network(&base) && !on_own_network(address) {
+            (base, server) = (String::new(), vec![]);
+        }
         Site {
             base,
             server,
@@ -1235,6 +1265,9 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
                 .find(|list| list.as_array().is_some_and(|list| !list.is_empty()))
                 .unwrap_or(&Value::Null);
             let security = about.get("security").unwrap_or(&root["security"]);
+            if action.note.is_none() && needs_two_keys(&reader, security, old) {
+                action.note = Some(TWO_KEYS.into());
+            }
             if servers != &root["servers"] || security != &root["security"] {
                 let own = site(servers, security);
                 action.place = (own != usual).then_some(own);
@@ -1259,6 +1292,13 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
         },
         actions,
     })
+}
+
+fn on_own_network(address: &str) -> bool {
+    let url = reqwest::Url::parse(&address.replace(['{', '}'], "")).ok();
+    url.as_ref()
+        .and_then(|url| url.host_str())
+        .is_some_and(crate::web_request::names_own_network)
 }
 
 /// The address every action starts with, and the parts a person fills in.
@@ -1336,9 +1376,13 @@ fn base_fields(base: &str, variables: &Value) -> Vec<Field> {
         let Some((name, after)) = after.split_once('}') else {
             break;
         };
+        // An address with more parts to fill in than this is not one.
+        if fields.len() == 10 {
+            break;
+        }
         rest = after;
         let about = &variables[name];
-        let choices = about["enum"].as_array().into_iter().flatten();
+        let choices = about["enum"].as_array().into_iter().flatten().take(60);
         fields.push(Field {
             place: Place::Server,
             path: vec![name.to_string()],
@@ -1358,47 +1402,78 @@ fn base_fields(base: &str, variables: &Value) -> Vec<Field> {
     fields
 }
 
+const TWO_KEYS: &str = "This action needs two keys at once. A web step sends one.";
+
+fn schemes<'a>(reader: &Reader<'a>, old: bool) -> &'a Value {
+    if old {
+        &reader.root["securityDefinitions"]
+    } else {
+        &reader.root["components"]["securitySchemes"]
+    }
+}
+
+/// One way to sign in that a description names, when a step can do it.
+fn one_way(reader: &Reader<'_>, scheme: &Value) -> Option<SignIn> {
+    let scheme = match scheme["$ref"].as_str() {
+        Some(pointer) => reader.root.pointer(&decoded(pointer.strip_prefix('#')?))?,
+        None => scheme,
+    };
+    let kind = |kind: &str, name: String| {
+        Some(SignIn {
+            kind: kind.into(),
+            name,
+            prefix: text(&scheme["x-prefix"]),
+        })
+    };
+    match scheme["type"].as_str()? {
+        "http" if text(&scheme["scheme"]).eq_ignore_ascii_case("basic") => {
+            kind("basic", String::new())
+        }
+        "basic" => kind("basic", String::new()),
+        // An access token of the service works as OAuth does.
+        "http" | "oauth2" | "openIdConnect" => kind("bearer", String::new()),
+        "apiKey" => match scheme["in"].as_str()? {
+            place @ ("header" | "query") => {
+                let name = text(&scheme["name"]);
+                // `User-Agent` is asked for by a few services and is no key.
+                (!name.eq_ignore_ascii_case("user-agent") && usable(&name))
+                    .then(|| kind(place, name))
+                    .flatten()
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether each way to sign in takes more than one key. The same key twice, as
+/// some descriptions name their OAuth, counts once.
+fn needs_two_keys(reader: &Reader<'_>, security: &Value, old: bool) -> bool {
+    let all = schemes(reader, old);
+    let keys = |one: &Value| {
+        let mut found: Vec<SignIn> = Vec::new();
+        for name in one.as_object().into_iter().flat_map(|one| one.keys()) {
+            if let Some(way) = one_way(reader, &all[name]) {
+                if !found.contains(&way) {
+                    found.push(way);
+                }
+            }
+        }
+        found.len()
+    };
+    security
+        .as_array()
+        .is_some_and(|ways| !ways.is_empty() && ways.iter().all(|one| keys(one) > 1))
+}
+
 /// The first way to sign in that one key can do.
 fn sign_in(reader: &Reader<'_>, security: &Value, old: bool) -> Option<SignIn> {
     // `security: []` says that no key is needed.
     if security.as_array().is_some_and(Vec::is_empty) {
         return None;
     }
-    let root = reader.root;
-    let schemes = if old {
-        &root["securityDefinitions"]
-    } else {
-        &root["components"]["securitySchemes"]
-    };
-    let of = |name: &str| -> Option<SignIn> {
-        let scheme = reader.at(&schemes[name]);
-        let kind = |kind: &str, name: String| {
-            Some(SignIn {
-                kind: kind.into(),
-                name,
-                prefix: text(&scheme["x-prefix"]),
-            })
-        };
-        match scheme["type"].as_str()? {
-            "http" if text(&scheme["scheme"]).eq_ignore_ascii_case("basic") => {
-                kind("basic", String::new())
-            }
-            "basic" => kind("basic", String::new()),
-            // An access token of the service works as OAuth does.
-            "http" | "oauth2" | "openIdConnect" => kind("bearer", String::new()),
-            "apiKey" => match scheme["in"].as_str()? {
-                place @ ("header" | "query") => {
-                    let name = text(&scheme["name"]);
-                    // `User-Agent` is asked for by a few services and is no key.
-                    (!name.eq_ignore_ascii_case("user-agent") && usable(&name))
-                        .then(|| kind(place, name))
-                        .flatten()
-                }
-                _ => None,
-            },
-            _ => None,
-        }
-    };
+    let schemes = schemes(reader, old);
+    let of = |name: &str| one_way(reader, &schemes[name]);
     let asked = security.as_array().into_iter().flatten();
     let mut asked: Vec<_> = asked.filter_map(Value::as_object).collect();
     // One key alone before two together.
@@ -1435,6 +1510,9 @@ fn read_action(
     let mut seen = HashSet::new();
     let mut wrapped = None;
     for parameter in own.chain(shared) {
+        if !reader.spend(1) {
+            break;
+        }
         let parameter = reader.at(parameter);
         let name = text(&parameter["name"]);
         let place = match parameter["in"].as_str() {
@@ -1481,22 +1559,37 @@ fn read_action(
         fields.push(field);
     }
     let request = reader.at(&about["requestBody"]);
-    let content = |kind: &str| {
+    let content = |fits: &dyn Fn(&str) -> bool| {
         request["content"].as_object().and_then(|all| {
             all.iter()
-                .find(|(name, _)| name.starts_with(kind))
-                .map(|(_, about)| &about["schema"])
+                .map(|(name, about)| (name.split(';').next().unwrap_or(name).trim(), about))
+                .find(|(name, _)| fits(name))
+                .map(|(name, about)| (name, &about["schema"]))
         })
     };
+    let own_json = |name: &str| name.starts_with("application/") && name.ends_with("+json");
+    let mut kind = String::new();
     let (place, schema) = if old {
+        let takes = [&about["consumes"], &reader.root["consumes"]]
+            .into_iter()
+            .find_map(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let names = || takes.iter().filter_map(Value::as_str);
+        if !names().any(|name| name.contains("application/json") || name.contains('*')) {
+            kind = names().find(|name| own_json(name)).unwrap_or("").into();
+        }
         (Place::Body, wrapped)
-    } else if let Some(schema) =
-        content("application/json").or_else(|| content("application/vnd.api+json"))
-    {
+    } else if let Some((_, schema)) = content(&|name| name == "application/json") {
         (Place::Body, Some(schema))
-    } else if let Some(schema) = content("application/x-www-form-urlencoded") {
+    } else if let Some((name, schema)) = content(&own_json) {
+        kind = name.into();
+        (Place::Body, Some(schema))
+    } else if let Some((_, schema)) = content(&|name| name == "application/x-www-form-urlencoded") {
         (Place::Form, Some(schema))
-    } else if let Some(schema) = content("text/") {
+    } else if let Some((name, schema)) = content(&|name| name.starts_with("text/")) {
+        if !matches!(name, "text/plain" | "text/*") {
+            kind = name.into();
+        }
         (Place::Text, Some(schema))
     } else {
         let kind = request["content"]
@@ -1565,6 +1658,11 @@ fn read_action(
         path: path.to_string(),
         about: shorten(&long, 200),
         fields,
+        content: if usable(&kind) && kind.is_ascii() {
+            kind
+        } else {
+            String::new()
+        },
         note,
         place: None,
     }

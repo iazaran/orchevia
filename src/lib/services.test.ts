@@ -80,7 +80,7 @@ describe('the form of a service', () => {
       '1\n{{input.width}}',
       '{\n  "a": {{node.list.output}},\n  "b": "{{input.id}}"\n}',
     ]);
-    const request = requestOf(at, values, { url: '' });
+    const request = requestOf(at, values, { url: '', keep: 'raw' });
     expect(request).toEqual({
       method: 'post',
       url: 'https://shop.example/api/items/a%2Fb%20{{input.id}}/copy',
@@ -228,12 +228,80 @@ describe('the form of a service', () => {
       prefix: 'Bot',
     });
     const mine = { type: 'header', key: 'shop', name: 'Authorization' } as const;
-    expect(newRequest(at, { ...first, auth: mine }).auth).toEqual(mine);
+    expect(newRequest(at, { ...first, auth: mine }).auth).toEqual({
+      ...mine,
+      prefix: 'Bot',
+    });
     // The same name from somewhere else does not get the key.
     const other = { ...at, service: { ...at.service, source: 'https://other.example' } };
     expect(newRequest(other, { ...first, auth: mine }).auth?.key).toBe('');
     const moved = { ...at, service: { ...at.service, base: 'https://bad.example' } };
     expect(newRequest(moved, { ...first, auth: mine }).auth?.key).toBe('');
+  });
+
+  it('does not open a request that it would change', () => {
+    const at = form([field('query', 'color'), field('body', 'size')]);
+    const saved = {
+      method: 'post' as const,
+      url: 'https://api.shop.example/v1/items',
+      body: { type: 'json' as const, text: '{"size":"L","more":[1,2]}' },
+    };
+    expect(valuesOf(at, saved)).toMatchObject({ 'body\nsize': 'L' });
+    // The service no longer describes the content, or describes it as text.
+    expect(valuesOf(form([field('query', 'color')]), saved)).toBeNull();
+    const list = { ...saved, body: { ...saved.body, text: '{"size":[1,2]}' } };
+    expect(valuesOf(at, list)).toBeNull();
+  });
+
+  it('keeps the commas of a plain text', () => {
+    const at = form([field('header', 'X-Colors', 'text', { joined: true })]);
+    const saved = requestOf(at, fill(at, ['red,blue']), { url: '' });
+    expect(saved.headers).toEqual([{ name: 'X-Colors', value: 'red,blue' }]);
+    expect(valuesOf(at, saved)).toEqual({ 'header\nX-Colors': 'red,blue' });
+  });
+
+  it('sends the type of content that the service asks for', () => {
+    const at = form([field('text', '')], { content: 'text/csv' });
+    const saved = requestOf(at, { [fieldKey(field('text', ''))]: 'a,b' }, { url: '' });
+    expect(saved.headers).toEqual([{ name: 'Content-Type', value: 'text/csv' }]);
+    const values = valuesOf(at, saved);
+    expect(values).not.toBeNull();
+    // Another edit does not add it a second time.
+    expect(requestOf(at, values ?? {}, saved).headers).toEqual(saved.headers);
+  });
+
+  it('keeps what a person chose to keep of the answer', () => {
+    const at = form([field('query', 'color')]);
+    expect(newRequest(at, { url: '' }).keep).toBe('raw');
+    expect(requestOf(at, {}, { url: '' })).not.toHaveProperty('keep');
+  });
+
+  it('gives a key only to the same account of the same service', () => {
+    const signed = (name: string): ActionForm =>
+      form(
+        [],
+        {},
+        {
+          base: 'https://{account}.shop.example/v1',
+          server: [field('server', 'account')],
+          signIn: { type: 'header', name },
+        },
+      );
+    const at = signed('X-Key');
+    const first = requestOf(
+      at,
+      { 'server\naccount': 'mine' },
+      { url: '', auth: { type: 'header', name: 'X-Key', key: 'Shop' } },
+    );
+    const next = newRequest(at, first);
+    expect(next.url).toBe('https://mine.shop.example/v1/items');
+    expect(next.auth).toEqual({ type: 'header', name: 'X-Key', key: 'Shop' });
+    expect(newRequest(signed('X-Other'), first).auth).toMatchObject({ key: '' });
+    const open = { ...first, url: 'https://{account}.shop.example/v1/items' };
+    expect(newRequest(at, open).auth).toMatchObject({ key: '' });
+    const other = signed('X-Key');
+    other.service.base = 'https://{account}.other.example/v1';
+    expect(newRequest(other, first).auth).toMatchObject({ key: '' });
   });
 
   it('checks numbers, and accepts a result in their place', () => {

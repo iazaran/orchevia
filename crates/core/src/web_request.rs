@@ -178,7 +178,6 @@ fn header_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
-/// What is wrong with the settings. `true` marks a warning.
 /// Whether an address is this computer or its own network.
 pub fn nearby(ip: std::net::IpAddr) -> bool {
     match ip {
@@ -198,6 +197,18 @@ pub fn nearby(ip: std::net::IpAddr) -> bool {
     }
 }
 
+/// Whether the name of a host already says that it is this computer or its own
+/// network.
+pub fn names_own_network(host: &str) -> bool {
+    let host = host.trim_matches(['[', ']']).trim_end_matches('.');
+    host.eq_ignore_ascii_case("localhost")
+        || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
+            .iter()
+            .any(|end| host.to_ascii_lowercase().ends_with(end))
+        || host.parse().is_ok_and(nearby)
+}
+
+/// What is wrong with the settings. `true` marks a warning.
 pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
     let mut found = Vec::new();
     let mut say = |text: &str| found.push((false, text.to_string()));

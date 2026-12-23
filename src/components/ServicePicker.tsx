@@ -30,7 +30,7 @@ export function ServicePicker({
   onPick,
 }: {
   onClose: () => void;
-  onPick: (form: ActionForm) => void;
+  onPick: (form: ActionForm) => void | Promise<void>;
 }): React.JSX.Element {
   const id = useId();
   const [query, setQuery] = useState('');
@@ -108,7 +108,11 @@ export function ServicePicker({
     getBackend()
       .serviceAction(source, action, true)
       .then((form) => {
-        if (mine === choice.current && form !== null) onPick(form);
+        if (mine !== choice.current || form === null) return;
+        return Promise.resolve(onPick(form)).then(() => {
+          // Still open when the person kept what the step did before.
+          if (mine === choice.current) setPicking(null);
+        });
       })
       .catch((err: unknown) => {
         if (mine !== choice.current) return;

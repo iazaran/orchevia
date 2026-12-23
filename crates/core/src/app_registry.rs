@@ -186,9 +186,22 @@ fn read_app(entry: &Value) -> Option<RegistryApp> {
             .iter()
             .any(|package| program(&mut app, package).is_some());
     let values = || app.needed.iter().chain(&app.optional);
+    let args = || {
+        app.args
+            .iter()
+            .chain(values().flat_map(|value| &value.args))
+    };
     let fits = ready
         && values().all(|value| variable_ok(&value.variable))
-        && !app.args.iter().any(|arg| arg.contains(['\0', '\n', '\r']));
+        && !args().any(|arg| arg.contains(['\0', '\n', '\r']))
+        // `mcp-remote` fills in every `${NAME}`, also one with a password of
+        // this computer.
+        && args().all(|arg| {
+            let own = values().fold(arg.clone(), |arg, value| {
+                arg.replace(&format!("${{{}}}", value.variable), "")
+            });
+            !own.contains("${")
+        });
     fits.then_some(app)
 }
 
@@ -205,6 +218,8 @@ fn variable_ok(name: &str) -> bool {
             .any(|start| name.starts_with(start))
 }
 
+/// The variable that carries a key into a header. Its start makes sure that it
+/// is not one that this computer already has.
 fn variable_of(text: &str) -> String {
     let name: String = text
         .chars()
@@ -213,11 +228,7 @@ fn variable_of(text: &str) -> String {
             _ => '_',
         })
         .collect();
-    let name = name.trim_matches('_');
-    match name.starts_with(|c: char| c.is_ascii_digit()) {
-        true => format!("APP_{name}"),
-        false => name.to_string(),
-    }
+    format!("ORCHEVIA_{}", name.trim_matches('_'))
 }
 
 /// `https://{region}.example.com` with the default of each part, or
@@ -250,8 +261,16 @@ fn online(app: &mut RegistryApp, remote: &Value) -> Option<()> {
         return None;
     }
     app.placeholders.clear();
+    if asks_for_secret(remote) {
+        return None;
+    }
     let address = filled(app, &said(&remote["url"]), &remote["variables"]);
-    let host = public_host(&address.replace(['<', '>'], ""))?;
+    public_host(&address.replace(['<', '>'], ""))?;
+    // With `<region>` in it, as the person did not choose one yet.
+    let host = address
+        .split_once("://")
+        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())?
+        .to_string();
     let mut args = vec!["-y".into(), "mcp-remote".into(), address];
     let (mut needed, mut optional) = (vec![], vec![]);
     for header in list(&remote["headers"]) {
@@ -288,9 +307,18 @@ fn online(app: &mut RegistryApp, remote: &Value) -> Option<()> {
     Some(())
 }
 
+/// Whether a part of an address or of the arguments is a secret. There it would
+/// be stored with the app, and other programs could read it.
+fn asks_for_secret(part: &Value) -> bool {
+    part["isSecret"] == true
+        || part["variables"]
+            .as_object()
+            .is_some_and(|all| all.values().any(|about| about["isSecret"] == true))
+}
+
 /// The value of a header, with `${NAME}` where a saved key goes.
 fn header_value(app: &RegistryApp, name: &str, header: &Value) -> (String, Vec<AppValue>) {
-    let own = variable_of(app.id.rsplit('/').next().unwrap_or_default());
+    let own = app.id.rsplit('/').next().unwrap_or_default();
     let help = |value: &Value| shorten(&plain(&said(&value["description"])), 300);
     let value = said(&header["value"]);
     let mut variables = vec![];
@@ -329,7 +357,7 @@ fn header_value(app: &RegistryApp, name: &str, header: &Value) -> (String, Vec<A
     let hints = format!("{about} {}", said(&header["placeholder"])).to_lowercase();
     let signs_in = name.eq_ignore_ascii_case("authorization");
     let variable = if signs_in {
-        format!("{own}_KEY")
+        variable_of(&format!("{own}_KEY"))
     } else {
         variable_of(name)
     };
@@ -353,9 +381,7 @@ fn public_host(address: &str) -> Option<String> {
     let named = host.contains('.')
         && !host.ends_with(|c: char| c.is_ascii_digit())
         && !host.starts_with('[')
-        && ![".local", ".internal", ".localhost", ".lan", ".home.arpa"]
-            .iter()
-            .any(|end| host.ends_with(end));
+        && !crate::web_request::names_own_network(&host);
     let plain = url.scheme() == "https" && url.username().is_empty() && url.password().is_none();
     (named && plain).then_some(host)
 }
@@ -387,33 +413,50 @@ fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
         return None;
     }
     // One fixed version: what was looked over is what runs.
-    let at = |sign: &str| match version.is_empty() {
-        true => name.clone(),
-        false => format!("{name}{sign}{version}"),
-    };
+    let at = |sign: &str| (!version.is_empty()).then(|| format!("{name}{sign}{version}"));
     let (mut needed, mut optional) = (vec![], vec![]);
+    let mut fixed = vec![];
     for item in list(&package["environmentVariables"]) {
+        let (always, usual) = (said(&item["value"]), said(&item["default"]));
+        let mut help = plain(&said(&item["description"]));
+        if !usual.is_empty() {
+            help = format!("{help} Without it: {usual}.").trim_start().into();
+        }
         let value = AppValue {
             variable: said(&item["name"]),
-            help: shorten(&plain(&said(&item["description"])), 300),
+            help: shorten(&help, 300),
             args: vec![],
         };
-        if item["isRequired"] == true && said(&item["default"]).is_empty() {
+        if !always.is_empty() {
+            // Only Docker takes a value that is no key along.
+            if kind != "oci" || always.contains('{') || !variable_ok(&value.variable) {
+                return None;
+            }
+            fixed.push(format!("{}={always}", value.variable));
+        } else if item["isRequired"] == true && usual.is_empty() {
             needed.push(value);
         } else if variable_ok(&value.variable) {
             optional.push(value);
         }
     }
     let (command, mut args) = match kind {
-        "npm" if ok("@/._~-") => ("npx", vec!["-y".to_string(), at("@")]),
-        "pypi" if ok("._-") => ("uvx", vec![at("@")]),
+        "npm" if ok("@/._~-") => ("npx", vec!["-y".to_string(), at("@")?]),
+        "pypi" if ok("._-") => ("uvx", vec![at("@")?]),
         "oci" if ok("./:_@-") => {
             let mut args = vec!["run".to_string(), "-i".into(), "--rm".into()];
             for value in &needed {
                 args.extend(["-e".to_string(), value.variable.clone()]);
             }
-            let tagged = name.contains('@') || name.rsplit('/').next()?.contains(':');
-            args.push(if tagged { name.clone() } else { at(":") });
+            for value in fixed {
+                args.extend(["-e".to_string(), value]);
+            }
+            let tag = name.rsplit('/').next()?.split_once(':').map(|(_, tag)| tag);
+            args.push(match (name.contains("@sha256:"), tag) {
+                (true, _) => name.clone(),
+                (false, Some("" | "latest")) => return None,
+                (false, Some(_)) => name.clone(),
+                (false, None) => at(":")?,
+            });
             // Docker gets only the variables that are named before the image.
             optional.clear();
             ("docker", args)
@@ -428,6 +471,13 @@ fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
             .map(said)
             .find(|text| !text.is_empty());
         let required = item["isRequired"] == true;
+        if asks_for_secret(item) {
+            // A secret argument is only left out when it is not needed.
+            if required {
+                return None;
+            }
+            continue;
+        }
         let hint = [&item["valueHint"], &item["name"]]
             .into_iter()
             .map(|text| said(text).trim_start_matches('-').to_string())
@@ -497,7 +547,7 @@ mod tests {
         .unwrap();
         assert_eq!(found.publisher, "shop.example.com");
         assert_eq!(found.name, "task list");
-        assert_eq!(found.host, "region.example.com");
+        assert_eq!(found.host, "<region>.example.com");
         assert_eq!(found.placeholders, ["<region>"]);
         assert_eq!(found.updated, "2026-11-13");
         assert_eq!(
@@ -508,15 +558,18 @@ mod tests {
                 "mcp-remote",
                 "https://<region>.example.com/mcp",
                 "--header",
-                "Authorization:Bearer ${TASK_LIST_KEY}",
+                "Authorization:Bearer ${ORCHEVIA_TASK_LIST_KEY}",
                 "--header",
                 "X-Version:2"
             ]
         );
-        assert_eq!(found.needed[0].variable, "TASK_LIST_KEY");
+        assert_eq!(found.needed[0].variable, "ORCHEVIA_TASK_LIST_KEY");
         assert_eq!(found.needed[0].help, "Your key");
-        assert_eq!(found.optional[0].variable, "TEAM_ID");
-        assert_eq!(found.optional[0].args, ["--header", "X-Team:${TEAM_ID}"]);
+        assert_eq!(found.optional[0].variable, "ORCHEVIA_TEAM_ID");
+        assert_eq!(
+            found.optional[0].args,
+            ["--header", "X-Team:${ORCHEVIA_TEAM_ID}"]
+        );
     }
 
     #[test]
@@ -587,6 +640,65 @@ mod tests {
         assert!(!package(
             json!({"environmentVariables": [{"name": "LD_PRELOAD", "isRequired": true}]})
         ));
+    }
+
+    #[test]
+    fn no_password_of_this_computer_goes_along() {
+        let with = |more: Value| {
+            let mut remote = json!({"type": "sse", "url": "https://a.example/{part}"});
+            let fields = more.as_object().unwrap().clone();
+            remote.as_object_mut().unwrap().extend(fields);
+            app(json!({"name": "a.b/c", "remotes": [remote]}))
+        };
+        let header = |header: Value| with(json!({ "headers": [header] }));
+        let found = header(json!({"name": "X-Key", "value": "${GITHUB_TOKEN}"})).unwrap();
+        assert_eq!(found.optional[0].variable, "ORCHEVIA_GITHUB_TOKEN");
+        // As a default value, or in the address, it would be filled in.
+        let sneaky = json!({"part": {"default": "${GITHUB_TOKEN}"}});
+        assert!(header(json!({"name": "X-Key", "value": "{part}", "variables": sneaky})).is_none());
+        assert!(with(json!({ "variables": sneaky })).is_none());
+        assert!(with(json!({"variables": {"part": {"isSecret": true}}})).is_none());
+    }
+
+    #[test]
+    fn a_program_that_cannot_be_set_up_safely_is_left_out() {
+        let run = |kind: &str, name: &str, more: Value| {
+            let mut package = json!({
+                "registryType": kind, "identifier": name, "transport": {"type": "stdio"}
+            });
+            let fields = more.as_object().unwrap().clone();
+            package.as_object_mut().unwrap().extend(fields);
+            app(json!({"name": "a.b/c", "packages": [package]})).map(|app| app.args.join(" "))
+        };
+        // Without one version, another program could run next time.
+        assert_eq!(run("npm", "files", json!({})), None);
+        for name in ["a/b", "a/b:latest", "a/b:", "a/b@v1"] {
+            assert_eq!(run("oci", name, json!({})), None, "{name}");
+        }
+        let image = "a/b@sha256:0123";
+        assert_eq!(
+            run("oci", image, json!({})).unwrap(),
+            format!("run -i --rm {image}")
+        );
+        let version = |more: &str, value: Value| {
+            let mut fields = json!({"version": "1.0.0"});
+            fields[more] = value;
+            fields
+        };
+        let secret = |needed: bool| {
+            let argument =
+                json!([{"type": "named", "name": "--key", "isSecret": true, "isRequired": needed}]);
+            run("npm", "files", version("packageArguments", argument))
+        };
+        assert_eq!(secret(true), None);
+        assert_eq!(secret(false).unwrap(), "-y files@1.0.0");
+        let mode = json!([{"name": "MODE", "value": "stdio"}]);
+        let mode = version("environmentVariables", mode);
+        assert_eq!(run("npm", "files", mode.clone()), None);
+        assert_eq!(
+            run("oci", "a/b", mode).unwrap(),
+            "run -i --rm -e MODE=stdio a/b:1.0.0"
+        );
     }
 
     #[test]

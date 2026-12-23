@@ -77,14 +77,14 @@ export function RegistrySearch({
                 type="button"
                 className="mcp-preset-tile"
                 aria-label={`${app.name} by ${publishedBy(app)}`}
-                aria-describedby={`registry-${app.id}`}
+                aria-describedby={`registry-${app.id} registry-tags-${app.id}`}
                 onClick={() => onPick(app)}
               >
                 <span className="mcp-tile-text">
                   <strong>{app.name}</strong>
                   <span>by {publishedBy(app)}</span>
                   <span id={`registry-${app.id}`}>{app.about}</span>
-                  <span className="mcp-tile-tags">
+                  <span className="mcp-tile-tags" id={`registry-tags-${app.id}`}>
                     <span className="tag">
                       {app.host === '' ? 'Runs on this computer' : 'Online'}
                     </span>
@@ -120,7 +120,7 @@ export function RegistryGuide({ app }: { app: RegistryApp }): React.JSX.Element 
       <p className="mcp-guide-summary">{app.about}</p>
       <Notice inline variant="warn">
         {app.host === ''
-          ? 'Orchevia has not checked this app. It is a program that runs on this computer and can do what you can do here. Save it only if you trust who published it.'
+          ? 'Orchevia has not checked this app. It is a program that runs on this computer and can do what you can do here. Save it only if you trust who published it: after that, a step, a check or a new draft can start it.'
           : `Orchevia has not checked this app. What your steps send to it goes to ${app.host}. Save it only if you trust who published it.`}
       </Notice>
       {values.length > 0 && (

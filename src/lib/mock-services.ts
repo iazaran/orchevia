@@ -47,6 +47,8 @@ export function mockServiceAction(
   asked: boolean,
 ): ActionForm | null {
   const found = SERVICES.find(({ info }) => info.source === source);
+  if (found === undefined && source.startsWith('orchevia:'))
+    throw new Error('This service is not known.');
   if (found === undefined && !asked) return null;
   const action = found?.actions.find((one) => one.id === id);
   if (found === undefined || action === undefined)

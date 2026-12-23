@@ -56,12 +56,48 @@ describe('apps of the public registry', () => {
   it('adds the header of a key only with the key', () => {
     const [app] = mockRegistryApps('calendar');
     if (app === undefined) throw new Error('fixture');
-    const withKey = argsWithKeys(app, app.args, { CALENDAR_KEY: 'cal' });
+    const withKey = argsWithKeys(app, app.args, { ORCHEVIA_CALENDAR_KEY: 'cal' });
     expect(withKey.slice(-2)).toEqual([
       '--header',
-      'Authorization:Bearer ${CALENDAR_KEY}',
+      'Authorization:Bearer ${ORCHEVIA_CALENDAR_KEY}',
     ]);
-    expect(argsWithKeys(app, withKey, { CALENDAR_KEY: 'cal' })).toEqual(withKey);
+    expect(argsWithKeys(app, withKey, { ORCHEVIA_CALENDAR_KEY: 'cal' })).toEqual(withKey);
     expect(argsWithKeys(app, withKey, {})).toEqual(app.args);
+  });
+
+  it('removes the header of a saved app together with its key', () => {
+    const saved = vi.fn();
+    const [app] = mockRegistryApps('calendar');
+    if (app === undefined) throw new Error('fixture');
+    const keys = { ORCHEVIA_CALENDAR_KEY: 'cal' };
+    const server = {
+      ...BLANK,
+      name: 'Calendar',
+      command: app.command,
+      args: argsWithKeys(app, app.args, keys),
+      keys,
+    };
+    render(<McpEditor initial={server} servers={[]} onCancel={vi.fn()} onSave={saved} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+    expect(saved).toHaveBeenLastCalledWith(server);
+    fireEvent.change(screen.getByLabelText('ORCHEVIA_CALENDAR_KEY'), {
+      target: { value: '' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+    expect(saved).toHaveBeenLastCalledWith(
+      expect.objectContaining({ args: [...app.args] }),
+    );
+  });
+
+  it('tells a screen reader where an app runs and that it needs a key', async () => {
+    render(
+      <McpEditor initial={BLANK} servers={[]} onCancel={vi.fn()} onSave={vi.fn()} />,
+    );
+    fireEvent.change(screen.getByLabelText('Search MCP setups'), {
+      target: { value: 'calendar' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Search the public registry/ }));
+    const app = await screen.findByRole('button', { name: /^Calendar by example.com/ });
+    expect(app).toHaveAccessibleDescription(/mcp\.example\.com|online/i);
   });
 });

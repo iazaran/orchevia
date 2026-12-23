@@ -42,6 +42,21 @@ export function argsWithKeys(
   return next;
 }
 
+/** An app that was saved before: a header goes with the key that it carried. */
+export function argsWithoutKeys(
+  args: readonly string[],
+  gone: readonly string[],
+): string[] {
+  const next = [...args];
+  for (const variable of gone) {
+    const at = next.findIndex(
+      (arg, i) => arg === '--header' && next[i + 1]?.includes(`\${${variable}}`) === true,
+    );
+    if (at >= 0) next.splice(at, 2);
+  }
+  return next;
+}
+
 const SAMPLES: RegistryApp[] = [
   {
     id: 'com.example/calendar',
@@ -56,9 +71,9 @@ const SAMPLES: RegistryApp[] = [
     needed: [],
     optional: [
       {
-        variable: 'CALENDAR_KEY',
+        variable: 'ORCHEVIA_CALENDAR_KEY',
         help: 'Only needed for a shared calendar.',
-        args: ['--header', 'Authorization:Bearer ${CALENDAR_KEY}'],
+        args: ['--header', 'Authorization:Bearer ${ORCHEVIA_CALENDAR_KEY}'],
       },
     ],
     placeholders: [],

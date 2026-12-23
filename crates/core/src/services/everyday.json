@@ -21,7 +21,7 @@
             {
               "name": "latitude",
               "in": "query",
-              "description": "North or south. Take it from “Find a place”.",
+              "description": "North or south. Look up your town above to fill it in.",
               "schema": {
                 "type": "number",
                 "example": 52.52
@@ -31,7 +31,7 @@
             {
               "name": "longitude",
               "in": "query",
-              "description": "East or west. Take it from “Find a place”.",
+              "description": "East or west. Look up your town above to fill it in.",
               "schema": {
                 "type": "number",
                 "example": 13.41
@@ -164,7 +164,7 @@
             {
               "name": "latitude",
               "in": "query",
-              "description": "North or south. Take it from “Find a place”.",
+              "description": "North or south. Look up your town above to fill it in.",
               "schema": {
                 "type": "number",
                 "example": 52.52
@@ -174,7 +174,7 @@
             {
               "name": "longitude",
               "in": "query",
-              "description": "East or west. Take it from “Find a place”.",
+              "description": "East or west. Look up your town above to fill it in.",
               "schema": {
                 "type": "number",
                 "example": 13.41

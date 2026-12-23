@@ -251,10 +251,11 @@ you decide:
   is somebody else.
 - **Where it runs.** An **online** app gets what your steps send to it. One that **runs on this
   computer** is a program with your own permissions. It is saved in the one version you saw.
+  After you save it, a step, **Check server** or a new workflow draft can start it.
 - **Which keys it needs.** Choose saved keys for them. Values never go into the arguments.
 
-Apps that need unusual rights on the computer, or an address in your own network, are left
-out. Add such an app by hand from a blank server.
+Apps that need unusual rights on the computer, have no fixed version, want a secret in their
+arguments, or have an address in your own network are left out. Add such an app by hand from a blank server.
 
 These servers are Orchevia's own, for MCP Tool and Ticket steps. Agent steps also
 reach the connectors and MCP servers set up in Claude Code or Codex; see
