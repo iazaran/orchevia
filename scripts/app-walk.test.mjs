@@ -2,18 +2,19 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { PAGES, SECTIONS, walk } from './app-walk/scenario.mjs';
+import { ALL_DONE, PAGES, SECTIONS, walk } from './app-walk/scenario.mjs';
 
 const steps = readFileSync('scripts/app-walk/scenario.mjs', 'utf8');
 const said = [
   ...PAGES.flat(),
-  ...SECTIONS,
+  ...SECTIONS.flat(),
   ...[...steps.matchAll(/(?:press|sees)\('([^']+)'/g)].map(([, text]) => text),
 ];
+const seen = said.join(' ') + ' 5 of 5 steps done';
 /** An app that shows every text and has every button at once. */
 const app = (changes = {}) => ({
   problems: [],
-  look: async () => ({ text: said.join(' '), controls: [], touching: [] }),
+  look: async () => ({ text: seen, controls: [], touching: [] }),
   press: async () => true,
   shot: async () => {},
   quit: async () => {},
@@ -35,7 +36,8 @@ test('the walk uses words that the app still has', () => {
   assert.ok(said.length > 25);
   for (const text of said)
     for (const part of text.split(' Local approval demo'))
-      assert.ok(source.includes(part.replace(/^ · /, '')) || part === '100%', part);
+      assert.ok(source.includes(part.replace(/^ · /, '')), part);
+  assert.ok(source.includes('} steps done`'));
 });
 
 test('a walk starts the app twice and quits it each time', async () => {
@@ -55,7 +57,7 @@ test('a walk fails on a crash, touching buttons and errors of the page', async (
       /"first start" crashed[^]*On the screen/,
     ],
     [
-      { look: async () => ({ text: said.join(' '), touching: ['Send | Turn off'] }) },
+      { look: async () => ({ text: seen, touching: ['Send | Turn off'] }) },
       /these buttons touch: Send \| Turn off/,
     ],
     [{ problems: ['Refused to connect'] }, /The page reported: Refused to connect/],
@@ -69,4 +71,11 @@ test('a walk fails on a crash, touching buttons and errors of the page', async (
     );
     assert.ok(killed <= 1);
   }
+});
+
+test('only a run that did every step well counts', () => {
+  for (const good of ['100% 5 of 5 steps done', '12 of 12 steps done Steps'])
+    assert.match(good, ALL_DONE);
+  for (const bad of ['0 of 0', '4 of 5', '1 of 11', '5 of 5'])
+    assert.doesNotMatch(`100% ${bad} steps done · 1 failed`, ALL_DONE);
 });

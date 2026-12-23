@@ -73,6 +73,9 @@ async function open() {
       await quits[process.platform](app.pid, driver);
       driver.close();
       await until('the end of the app after Quit', 30, () => over !== undefined);
+      // On Linux the signal itself may end it. Everything else is a crash.
+      const fine = process.platform === 'linux' ? ['0', 'SIGTERM'] : ['0'];
+      if (!fine.includes(over)) throw new Error('The app did not quit well: ' + over);
     },
     kill: async () => {
       driver.close();

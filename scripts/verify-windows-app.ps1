@@ -135,11 +135,18 @@ try {
     } | Out-Null
     # WebView2 ignores the environment of an administrator, but not this policy.
     $policy = 'HKLM:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
-    New-Item $policy -Force | Out-Null
-    Set-ItemProperty $policy -Name orchevia.exe -Value '--remote-debugging-port=9333'
-    node (Join-Path $PSScriptRoot 'app-walk/walk.mjs') $app $Walk | Out-Host
-    Check ($LASTEXITCODE -eq 0) 'a person can use it, from the first start to a restart' 'see above'
-    Remove-Item $policy -Recurse -Force
+    # Other programs may have a value there, so only the one of the app changes.
+    if (-not (Test-Path $policy)) { New-Item $policy -Force | Out-Null }
+    $before = Get-ItemProperty $policy -Name orchevia.exe -ErrorAction SilentlyContinue
+    try {
+      Set-ItemProperty $policy -Name orchevia.exe -Value '--remote-debugging-port=9333'
+      node (Join-Path $PSScriptRoot 'app-walk/walk.mjs') $app $Walk | Out-Host
+      Check ($LASTEXITCODE -eq 0) 'a person can use it, from the first start to a restart' 'see above'
+    }
+    finally {
+      if ($before) { Set-ItemProperty $policy -Name orchevia.exe -Value $before.'orchevia.exe' }
+      else { Remove-ItemProperty $policy -Name orchevia.exe -ErrorAction SilentlyContinue }
+    }
   }
 }
 catch {

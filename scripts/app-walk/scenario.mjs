@@ -11,15 +11,18 @@ export const PAGES = [
   ['Inbox', 'approvals, failures, findings, feedback'],
   ['Settings', 'General'],
 ];
+/** The line under the title: the name itself is on every page, in the tabs. */
 export const SECTIONS = [
-  'AI agents',
-  'Apps (MCP)',
-  'Tools & folders',
-  'Playbooks',
-  'Memory',
-  'Usage & costs',
-  'General',
+  ['AI agents', 'the job each does and what they may do'],
+  ['Apps (MCP)', 'Apps your workflows read and act in'],
+  ['Tools & folders', 'media tools and where runs keep their files'],
+  ['Playbooks', 'What Orchevia should know about each project'],
+  ['Memory', 'What earlier runs carry into the next ones'],
+  ['Usage & costs', 'Tokens, time and estimated cost'],
+  ['General', 'your work and how Orchevia looks'],
 ];
+/** Nothing after it: a run that failed says so there. */
+export const ALL_DONE = /\b([1-9]\d*) of \1 steps done(?! ·)/;
 const CRASH = 'This view crashed instead of rendering.';
 
 /**
@@ -31,14 +34,17 @@ export async function walk(open, log = console.log) {
   let app;
   let step = 0;
 
-  /** Wait for a text, then look for what must never be on a page. */
+  /** Wait for a text or a pattern, then look for what must never be on a page. */
   async function sees(text, name, seconds = 20) {
-    const wanted = text.toLowerCase();
+    const there = (all) =>
+      text instanceof RegExp
+        ? text.test(all)
+        : all.toLowerCase().includes(text.toLowerCase());
     let page;
     try {
       await until(`the text "${text}"`, seconds, async () => {
         page = await app.look();
-        return page.text.includes(CRASH) || page.text.toLowerCase().includes(wanted);
+        return page.text.includes(CRASH) || there(page.text);
       });
       if (page.text.includes(CRASH)) throw new Error(`"${name}" crashed`);
     } catch (error) {
@@ -72,9 +78,8 @@ export async function walk(open, log = console.log) {
   /** The app has to end by itself when a person quits it. */
   const quit = async () => {
     for (const problem of app.problems) wrong.add('The page reported: ' + problem);
-    const leaving = app;
+    await app.quit();
     app = undefined;
-    await leaving.quit();
     log('ok - the app quits');
   };
 
@@ -90,9 +95,9 @@ export async function walk(open, log = console.log) {
       await press(name);
       await sees(text, 'page ' + name);
     }
-    for (const name of SECTIONS) {
+    for (const [name, text] of SECTIONS) {
       await press(name);
-      await sees(name, 'settings ' + name);
+      await sees(text, 'settings ' + name);
     }
 
     await press('Templates');
@@ -104,7 +109,7 @@ export async function walk(open, log = console.log) {
     await press('Runs');
     await sees('Approve & continue', 'a run that waits', 40);
     await press('Approve & continue');
-    await sees('100%', 'the approved run', 40);
+    await sees(ALL_DONE, 'the approved run', 40);
     await quit();
 
     // The second start knows the data of the first.
