@@ -1900,6 +1900,12 @@ impl Connector {
                     return Ok(None);
                 }
                 l.unanswered.entry(id.clone()).or_default().insert(upload);
+                // A new online copy keeps its id when this answer gets lost.
+                // Another id would leave a second copy there.
+                if link.grant.revision == 0 {
+                    data.save(db)?;
+                    l.data = Some(data.clone());
+                }
             }
             let saved = post::<Draft>(&key, "drafts", out).await;
             let mut l = self.inner.lock().await;

@@ -1079,6 +1079,38 @@ async fn an_edit_after_a_lost_answer_is_no_conflict() {
     assert!(link(&*connector.inner.lock().await).conflict);
 }
 
+#[tokio::test]
+async fn a_new_workflow_has_one_online_copy_after_a_lost_answer() {
+    let relay = Relay::start().await;
+    let db = SqliteDb::open_in_memory().unwrap();
+    let mut workflow = sample(&db);
+    let connector = connected(&db).await;
+    connector.tick(&db).await;
+    let online = || relay.0.lock().unwrap().drafts.len();
+    let before = online();
+    workflow.id = "new".into();
+    db.upsert_workflow(&workflow).unwrap();
+    relay.0.lock().unwrap().lose_answer = true;
+    connector.tick(&db).await;
+    assert_eq!(online(), before + 1);
+    // Closing the app now loses nothing either.
+    let session = connector.inner.lock().await;
+    let kept = session.data.as_ref().unwrap().links.clone();
+    drop(session);
+    let link = kept.iter().find(|l| l.local_id == "new").unwrap();
+    assert!(relay.0.lock().unwrap().drafts.contains_key(&link.grant.id));
+    let saved = orchevia_core::connected::State::load(&db).unwrap();
+    assert!(saved.links.iter().any(|l| l.grant.id == link.grant.id));
+    connector.tick(&db).await;
+    connector.tick(&db).await;
+    assert_eq!(online(), before + 1);
+    let session = connector.inner.lock().await;
+    let links = &session.data.as_ref().unwrap().links;
+    let after = links.iter().find(|l| l.local_id == "new").unwrap();
+    assert!(!after.pending && !after.conflict, "{after:?}");
+    assert_eq!((&after.grant.id, after.grant.revision), (&link.grant.id, 1));
+}
+
 #[test]
 fn a_large_reply_gets_time_on_a_slow_line() {
     assert_eq!(patience(200), Duration::from_secs(10));
