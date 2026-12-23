@@ -90,7 +90,8 @@ frontend validation; a core or desktop
 change also compiles/tests the Linux shell. Changes to macOS packaging inputs (the
 Tauri config, icons and manifests under `src-tauri/`, both workflows,
 `scripts/verify-macos-app.sh`, locks and unfamiliar files) also build the Apple
-Silicon app and DMG and run the release's macOS checks (**Desktop macOS**). That
+Silicon app and DMG and run the release's macOS checks (**Desktop macOS**), and then
+[use the app like a person](#using-the-finished-app-like-a-person). That
 job first runs the core's process-tree cleanup tests (cancel, timeouts, MCP
 shutdown, app exit) against macOS process groups, so `crates/core/src/process.rs`
 is a macOS input too. Other macOS compilation is verified at release time, so
@@ -150,12 +151,41 @@ command and the flag in annotations on the run. The job uses no secrets and
 restores `main`'s core cache without saving one. Run it locally with the command in the
 [smoke-test matrix](./smoke-tests.md#running-the-automated-checks-locally).
 
+## Using the finished app like a person
+
+`scripts/app-walk/` starts an installed app with an empty data folder and does what a new
+user does: the first check, every page and every tab of Settings, a template, a run that
+waits for an approval, the approval, quit, and a second start that has to show the
+earlier runs. The steps are in `scenario.mjs`, in the words on the screen. Every step
+keeps a picture. The walk fails when a text or a button is missing, a view crashes, the
+page reports an error, two buttons touch, or the app does not quit.
+
+| System  | How the walk reads and presses                                                                                                                                                                                             |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS   | `mac.swift`, a small program that uses the Accessibility interface of macOS, as VoiceOver does. `scripts/verify-macos-app.sh <bundle> --use [folder]` copies the app from the DMG, compiles the helper and starts the walk |
+| Windows | The debugging port of WebView2. A policy opens it for `orchevia.exe` during the test only. `scripts/verify-windows-app.ps1 <bundle> -Walk <folder>` installs the package, starts the walk and uninstalls                   |
+| Linux   | The remote inspector of WebKitGTK, which only a debug build offers                                                                                                                                                         |
+
+CI runs it on macOS 15 (**Desktop macOS**), on macOS 26, on Windows Server and on
+Windows 11. The jobs for macOS 26 and Windows are not part of the required **CI result**.
+GitHub has no macOS older than 15 and no Windows 11 on Intel, so that job runs the Intel
+app on an ARM computer. To look at the pages yourself, download the artifacts whose names end
+in `-screens` from the run.
+
+On Linux, with a screen or under Xvfb:
+
+```sh
+pnpm tauri build --debug --no-bundle
+HOME=$(mktemp -d) node scripts/app-walk/walk.mjs target/debug/orchevia pictures
+```
+
 ## Windows preview (`.github/workflows/windows.yml`)
 
 Pull requests that touch Rust or packaging files also run on Windows: Clippy and the
 tests of the core and the app, then the NSIS installer. `scripts/verify-windows-app.ps1`
-installs it, starts the app, uses the terminal command and removes it again. The run
-keeps the installer and a picture of the window for five days. The workflow is not part
+installs it, starts the app, [uses it like a person](#using-the-finished-app-like-a-person),
+uses the terminal command and removes it again. The run keeps the installer and a
+picture of every page for five days. A second job repeats this on Windows 11. The workflow is not part
 of the required **CI result**. No Windows computer is needed to change the code: push,
 and read the run.
 

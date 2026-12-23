@@ -122,8 +122,9 @@ batch job (Y/N)?** The run is cancelled with both answers. The
 ## What was not tested
 
 The [Windows workflow](https://github.com/iazaran/orchevia/actions/workflows/windows.yml)
-runs the tests of Orchevia, installs the package, starts the app, runs a sample workflow
-from a terminal and removes the app again. Nobody has checked these by hand yet:
+runs the tests of Orchevia, installs the package, starts the app, opens every page, runs
+a workflow, approves its step, starts the app again, runs a sample from a terminal and
+removes the app. Nobody has checked these by hand yet:
 
 - a real AI tool, its sign-in and its permissions
 - real connected apps, a connected phone, and alerts to other services
