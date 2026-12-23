@@ -291,6 +291,10 @@ const KIND_LABEL: Record<NodeKind, string> = {
   ticket: 'ticket',
   mcp: 'MCP tool',
   workflow: 'workflow',
+  http: 'web page or service',
+  data: 'list',
+  wait: 'wait',
+  message: 'message',
   start: 'start',
   end: 'end',
 };

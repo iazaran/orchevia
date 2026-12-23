@@ -247,16 +247,20 @@ export type RiskCategory =
   | 'remoteWrite'
   | 'externalTool'
   | 'fullAccessAgent'
-  | 'browserAgent';
+  | 'browserAgent'
+  | 'webAccess'
+  | 'sendMessages';
 
 export const RISK_LABELS: Record<RiskCategory, string> = {
   readOnly: 'Read repository',
   localWrite: 'Modify local files',
   repositoryMutation: 'Create commits / branches',
-  remoteWrite: 'Publish, push or write to pull requests',
+  remoteWrite: 'Publish, push or send data to a service',
   externalTool: 'Invoke external tools (AI CLI / MCP)',
   fullAccessAgent: 'Run AI CLI with full access (permission checks bypassed)',
   browserAgent: 'Use your browser and its signed-in sites',
+  webAccess: 'Contact web addresses',
+  sendMessages: 'Send messages through your services',
 };
 
 const RISK_ORDER: RiskCategory[] = [
@@ -267,6 +271,8 @@ const RISK_ORDER: RiskCategory[] = [
   'externalTool',
   'fullAccessAgent',
   'browserAgent',
+  'webAccess',
+  'sendMessages',
 ];
 
 /**
@@ -308,6 +314,13 @@ export function workflowRisks(
       case 'mcp':
       case 'ticket':
         risks.add('externalTool');
+        break;
+      case 'http':
+        risks.add('webAccess');
+        if (isPublicationStep(node)) risks.add('remoteWrite');
+        break;
+      case 'message':
+        risks.add('sendMessages');
         break;
       case 'git':
         if (
@@ -742,6 +755,15 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
         return readsVariable(config.mcpArgs, variable);
       case 'ticket':
         return readsVariable(config.ticketKey, variable);
+      case 'message':
+        return (
+          readsVariable(config.message, variable) ||
+          readsVariable(config.subject, variable)
+        );
+      case 'http':
+        return readsVariable(config.http, variable);
+      case 'data':
+        return readsVariable(config.data, variable);
       case 'workflow':
         return (
           readsVariable(config.workflowInputs, variable) ||

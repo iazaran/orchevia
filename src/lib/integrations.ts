@@ -9,6 +9,8 @@ export interface McpServerConfig {
   command: string;
   args: string[];
   enabled: boolean;
+  /** Environment variables filled from saved keys: variable to key name. */
+  keys?: Record<string, string>;
 }
 
 export const MCP_SETUP_GUIDE =

@@ -1,3 +1,4 @@
+import { plainStepShape } from './plain-step-shape';
 import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agents';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -65,6 +66,11 @@ const configKeys = [
   'workflowInputs',
   'forEach',
   'onItemFailure',
+  'http',
+  'data',
+  'waitSecs',
+  'subject',
+  'sendTo',
 ];
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -125,6 +131,8 @@ function configShape(value: unknown, raw = false): void {
     'workflowId',
     'forEach',
     'onItemFailure',
+    'subject',
+    'sendTo',
   ])
     stringField(config, key);
   const failure = config.onItemFailure;
@@ -139,6 +147,8 @@ function configShape(value: unknown, raw = false): void {
   uintField(config, 'maxToolCalls', false, 4294967295);
   uintField(config, 'maxSubagents', false, 4294967295);
   uintField(config, 'timeoutSecs');
+  uintField(config, 'waitSecs');
+  plainStepShape(config);
   uintField(config, 'maxVisits', false, 4294967295);
   boolField(config, 'extendOnOutput');
   boolField(config, 'publishes');

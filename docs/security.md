@@ -191,8 +191,9 @@ can read the configuration, including any embedded secrets.
    prompt template with referenced variables, and a shell-escaped argv preview.
    The first run of a repo-mutating profile should pass through a Human Approval gate
    (the demo workflow does: plan → approve → implement → review).
-3. **No secrets by design.** Profiles store configuration only — no tokens, keys, or
-   environment dumps. Credential-like extra args (`--api-key`, `password`, …) are
+3. **No secrets in profiles or workflows.** Profiles store configuration only — no tokens,
+   keys, or environment dumps. [Saved keys](./steps-without-ai.md#keys) live in the credential
+   store of the system. Credential-like extra args (`--api-key`, `password`, …) are
    rejected at validation; authenticate in your own CLI instead.
 4. **No shell, no prompt-as-flags.** Claude and Codex read the prompt from stdin
    (`claude -p`, `codex exec … -`), so it never becomes flags, never hits argument
@@ -225,6 +226,12 @@ can read the configuration, including any embedded secrets.
   enabled servers run, with timeouts and provenance (`server:tool`) on every
   result. Importing a workflow does not disable an already enabled server;
   review its MCP nodes before running.
+- **Web steps and keys (1.2.0).** A workflow names a key and never holds its value. A key goes
+  only to the hosts listed for it, only over HTTPS (or to this computer), and never along with a
+  redirect to another host. The value is hidden in results, errors and logs. An imported
+  workflow cannot add a host to a key. A web step can reach your local network, as any program
+  you start can; the risks shown before an automation starts name it as **Contact web
+  addresses**, and a step that sends as **Publish, push or send data to a service**.
 - **Prompt injection from ticket/PR text.** Ticket descriptions, PR bodies, and
   review comments are **untrusted input**. They are passed to AI agents as data
   and rendered into `ticket.*`/prompt variables with explicit bounds — never

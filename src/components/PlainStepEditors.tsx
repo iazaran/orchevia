@@ -1,0 +1,1334 @@
+// The settings of the four steps that need no AI and no program: Web page or
+// service, Work on a list, Wait and Send a message (v1.2.0).
+import { useEffect, useId, useState } from 'react';
+import { getBackend, pairedBrowser } from '../lib/backend';
+import type { AlertChannel } from '../lib/alerts';
+import {
+  dataChangeProblems,
+  dataFields,
+  looksLikeTable,
+  needsValue,
+  runDataChange,
+  type Changed,
+  type DataChange,
+  type DataOp,
+  type DataTest,
+  type FieldPick,
+  type ReadAs,
+  type Total,
+  type WriteAs,
+} from '../lib/data-change';
+import { errorMessage } from '../lib/errors';
+import { fixedHost } from '../lib/keys';
+import { siteOf } from '../lib/plain-steps';
+import { onTry, rememberTry, sampleValues, stepValues } from '../lib/step-values';
+import {
+  webRequestProblems,
+  type Pair,
+  type WebAnswer,
+  type WebAuth,
+  type WebKeep,
+  type WebMethod,
+  type WebRequest,
+} from '../lib/web-request';
+import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { confirmDialog } from './ConfirmDialog';
+import { KeyPicker } from './KeyPicker';
+import { Notice } from './Notice';
+import { Segmented } from './Segmented';
+
+interface EditorProps {
+  workflow: Workflow;
+  node: WorkflowNode;
+  onChange: (config: NodeConfig) => void;
+}
+
+const SHOWN = 4000;
+const shortened = (text: string): string =>
+  text.length > SHOWN ? `${text.slice(0, SHOWN)}\n…` : text;
+
+/** Adds the result of an earlier step to a text. */
+function InsertValue({
+  workflow,
+  nodeId,
+  onPick,
+  label = 'Insert a result or input…',
+}: {
+  workflow: Workflow;
+  nodeId: string;
+  onPick: (value: string) => void;
+  label?: string;
+}): React.JSX.Element | null {
+  const values = stepValues(workflow, nodeId);
+  if (values.length === 0) return null;
+  return (
+    <select
+      className="input"
+      aria-label={label}
+      value=""
+      onChange={(e) => {
+        if (e.target.value !== '') onPick(e.target.value);
+      }}
+    >
+      <option value="">{label}</option>
+      {values.map(({ value, label: name }) => (
+        <option key={value} value={value}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Values from the last run and from **Try it**, for previews. */
+function useSampleValues(workflow: Workflow): Record<string, string> {
+  const [vars, setVars] = useState<Record<string, string>>({});
+  // Text of every step changes while someone types; the sample depends only
+  // on which steps and inputs there are.
+  const shape = [
+    workflow.id,
+    ...workflow.nodes.map((n) => n.id),
+    ...(workflow.inputs ?? []).map((i) => `${i.name}=${i.default ?? ''}`),
+  ].join('\n');
+  useEffect(() => {
+    let current = 0;
+    let shown = true;
+    const read = (): void => {
+      const mine = ++current;
+      void sampleValues(workflow).then((next) => {
+        if (shown && mine === current) setVars(next);
+      });
+    };
+    read();
+    const stop = onTry(read);
+    return () => {
+      shown = false;
+      stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shape]);
+  return vars;
+}
+
+const KEEPS: { value: WebKeep; label: string; help: string }[] = [
+  {
+    value: 'text',
+    label: 'The text to read',
+    help: 'Menus, ads and page code are left out.',
+  },
+  {
+    value: 'links',
+    label: 'The text and its links',
+    help: 'Every link keeps its address, for example to open the pages in a later step.',
+  },
+  {
+    value: 'entries',
+    label: 'The newest entries, as a list',
+    help: 'For news sites, blogs, podcasts and YouTube channels. Paste the normal address; Orchevia finds the feed. Each entry has a title, link, date and summary.',
+  },
+  {
+    value: 'raw',
+    label: 'Everything exactly as it comes',
+    help: 'For services that answer with data, and to keep the code of a page.',
+  },
+];
+
+const METHODS: { value: WebMethod; label: string }[] = [
+  { value: 'post', label: 'Add something new (POST)' },
+  { value: 'put', label: 'Replace something (PUT)' },
+  { value: 'patch', label: 'Change part of something (PATCH)' },
+  { value: 'delete', label: 'Delete something (DELETE)' },
+];
+
+function PairsField({
+  label,
+  add,
+  pairs,
+  onChange,
+  valuePlaceholder = '',
+}: {
+  label: string;
+  add: string;
+  pairs: readonly Pair[];
+  onChange: (pairs: Pair[]) => void;
+  valuePlaceholder?: string;
+}): React.JSX.Element {
+  const change = (index: number, patch: Partial<Pair>): void => {
+    onChange(pairs.map((pair, i) => (i === index ? { ...pair, ...patch } : pair)));
+  };
+  return (
+    <fieldset className="field step-pairs">
+      <legend className="field-label">{label}</legend>
+      {pairs.map((pair, index) => (
+        <div className="step-row" key={index}>
+          <input
+            className="input"
+            aria-label={`${label}: name ${String(index + 1)}`}
+            placeholder="Name"
+            value={pair.name}
+            onChange={(e) => change(index, { name: e.target.value })}
+          />
+          <input
+            className="input"
+            aria-label={`${label}: value ${String(index + 1)}`}
+            placeholder={valuePlaceholder || 'Value'}
+            value={pair.value ?? ''}
+            onChange={(e) => change(index, { value: e.target.value })}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost"
+            aria-label={`Remove ${pair.name || `line ${String(index + 1)}`}`}
+            onClick={() => onChange(pairs.filter((_, i) => i !== index))}
+          >
+            Remove
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        className="btn btn-inline"
+        onClick={() => onChange([...pairs, { name: '', value: '' }])}
+      >
+        {add}
+      </button>
+    </fieldset>
+  );
+}
+
+export function WebStepEditor({
+  workflow,
+  node,
+  onChange,
+}: EditorProps): React.JSX.Element {
+  const id = useId();
+  const request: WebRequest = node.config.http ?? { url: '' };
+  const method = request.method ?? 'get';
+  const sending = method !== 'get';
+  const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState<WebAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const set = (next: WebRequest): void => {
+    onChange({ ...node.config, http: next });
+  };
+  /** Change fields; undefined removes one, so that defaults are not stored. */
+  const patch = (changes: {
+    [K in keyof WebRequest]?: WebRequest[K] | undefined;
+  }): void => {
+    set(
+      Object.fromEntries(
+        Object.entries({ ...request, ...changes }).filter(([, v]) => v !== undefined),
+      ) as unknown as WebRequest,
+    );
+  };
+  const pairs = (list: Pair[]): Pair[] | undefined =>
+    list.length === 0 ? undefined : list;
+  const host = fixedHost(request.url);
+  const { auth, body } = request;
+  const keep = request.keep ?? 'text';
+  const wrong = webRequestProblems(request).some(([warning]) => !warning);
+
+  const signIn = (type: string): void => {
+    const key = auth?.key ?? '';
+    const next: Record<string, WebAuth | undefined> = {
+      bearer: { type: 'bearer', key },
+      header: { type: 'header', key, name: 'X-Api-Key' },
+      query: { type: 'query', key, name: 'api_key' },
+      basic: { type: 'basic', key, user: '' },
+    };
+    patch({ auth: next[type] });
+  };
+
+  const tryIt = async (): Promise<void> => {
+    if (
+      sending &&
+      !(await confirmDialog({
+        title: 'Send this for real?',
+        message: `This sends the content to ${siteOf(request.url)} now, as a run would.`,
+        confirmLabel: 'Send it',
+      }))
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      const got = await getBackend().tryWebRequest(request, await sampleValues(workflow));
+      setAnswer(got);
+      rememberTry(workflow.id, node.id, got.text);
+    } catch (err) {
+      setAnswer(null);
+      setError(errorMessage(err));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <>
+      <div className="field">
+        <Segmented
+          label="What this step does"
+          value={sending ? 'send' : 'read'}
+          options={[
+            { value: 'read', label: 'Read' },
+            { value: 'send', label: 'Send' },
+          ]}
+          onChange={(next) => {
+            if (next === 'send')
+              patch({
+                method: 'post',
+                body: body ?? { type: 'json', text: '{\n  "text": ""\n}' },
+                keep: keep === 'entries' ? undefined : request.keep,
+              });
+            else patch({ method: undefined, body: undefined });
+          }}
+        />
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-url`}>
+          Web address
+        </label>
+        <input
+          id={`${id}-url`}
+          className="input"
+          value={request.url}
+          placeholder="https://www.example.com/news"
+          spellCheck={false}
+          onChange={(e) => patch({ url: e.target.value })}
+          onBlur={() => {
+            // `example.com/news` is what people type.
+            const text = request.url.trim();
+            if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#:]|$)/i.test(text))
+              patch({ url: `https://${text}` });
+          }}
+        />
+        <InsertValue
+          workflow={workflow}
+          nodeId={node.id}
+          label="Use a result or input as the address…"
+          onPick={(value) => patch({ url: request.url + value })}
+        />
+      </div>
+
+      {sending && (
+        <>
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-method`}>
+              What it does there
+            </label>
+            <select
+              id={`${id}-method`}
+              className="input"
+              value={method}
+              onChange={(e) => {
+                const found = METHODS.find((m) => m.value === e.target.value);
+                if (found) patch({ method: found.value });
+              }}
+            >
+              {METHODS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-body`}>
+              Content
+            </label>
+            <select
+              id={`${id}-body`}
+              className="input"
+              value={body?.type ?? 'none'}
+              onChange={(e) => {
+                const text = body === undefined || body.type === 'form' ? '' : body.text;
+                const { value } = e.target;
+                patch({
+                  body:
+                    value === 'json'
+                      ? { type: 'json', text: text || '{\n  "text": ""\n}' }
+                      : value === 'form'
+                        ? { type: 'form', fields: [{ name: '', value: '' }] }
+                        : value === 'text'
+                          ? { type: 'text', text }
+                          : undefined,
+                });
+              }}
+            >
+              <option value="json">Data (JSON), what most services expect</option>
+              <option value="form">Form fields</option>
+              <option value="text">Plain text</option>
+              <option value="none">Nothing</option>
+            </select>
+          </div>
+          {body !== undefined && body.type !== 'form' && (
+            <div className="field">
+              <textarea
+                className="textarea input-mono"
+                rows={6}
+                aria-label="Content to send"
+                value={body.text}
+                spellCheck={body.type === 'text'}
+                onChange={(e) => patch({ body: { ...body, text: e.target.value } })}
+              />
+              <InsertValue
+                workflow={workflow}
+                nodeId={node.id}
+                onPick={(value) => patch({ body: { ...body, text: body.text + value } })}
+              />
+              {body.type === 'json' && (
+                <span className="field-hint">
+                  Put results between quotes, such as{' '}
+                  <code>{'"text": "{{node.write.output}}"'}</code>. Line breaks and quotes
+                  inside them are handled for you.
+                </span>
+              )}
+            </div>
+          )}
+          {body?.type === 'form' && (
+            <PairsField
+              label="Form fields"
+              add="Add a field"
+              pairs={body.fields}
+              onChange={(fields) => patch({ body: { type: 'form', fields } })}
+            />
+          )}
+        </>
+      )}
+
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-keep`}>
+          {sending ? 'What to keep of the answer' : 'What to keep'}
+        </label>
+        <select
+          id={`${id}-keep`}
+          className="input"
+          value={keep}
+          onChange={(e) => {
+            const found = KEEPS.find((k) => k.value === e.target.value);
+            if (found) patch({ keep: found.value === 'text' ? undefined : found.value });
+          }}
+        >
+          {KEEPS.filter((k) => !sending || k.value !== 'entries').map((k) => (
+            <option key={k.value} value={k.value}>
+              {k.label}
+            </option>
+          ))}
+        </select>
+        <span className="field-hint">{KEEPS.find((k) => k.value === keep)?.help}</span>
+      </div>
+
+      <details
+        className="step-more"
+        open={
+          auth !== undefined ||
+          (request.query ?? []).length + (request.headers ?? []).length > 0 ||
+          undefined
+        }
+      >
+        <summary>Sign in and more options</summary>
+        <div className="field">
+          <label className="field-label" htmlFor={`${id}-auth`}>
+            Sign in
+          </label>
+          <select
+            id={`${id}-auth`}
+            className="input"
+            value={auth?.type ?? 'none'}
+            onChange={(e) => signIn(e.target.value)}
+          >
+            <option value="none">Not needed</option>
+            <option value="bearer">With a key or token (Bearer), the most common</option>
+            <option value="header">With a key in a header</option>
+            <option value="query">With a key in the address</option>
+            <option value="basic">With a user name and a password or key</option>
+          </select>
+          <span className="field-hint">
+            The help pages of the service say which one it needs.
+          </span>
+        </div>
+        {auth !== undefined && (
+          <>
+            <KeyPicker
+              label="Saved key"
+              value={auth.key}
+              host={host}
+              suggestedName={
+                (host ?? '')
+                  .split('.')
+                  .at(-2)
+                  ?.replace(/[^a-z0-9]/gi, '') ?? ''
+              }
+              onChange={(key) => patch({ auth: { ...auth, key } })}
+            />
+            {auth.type === 'basic' && (
+              <div className="field">
+                <label className="field-label" htmlFor={`${id}-user`}>
+                  User name
+                </label>
+                <input
+                  id={`${id}-user`}
+                  className="input"
+                  value={auth.user}
+                  autoComplete="off"
+                  onChange={(e) => patch({ auth: { ...auth, user: e.target.value } })}
+                />
+              </div>
+            )}
+            {(auth.type === 'header' || auth.type === 'query') && (
+              <div className="field">
+                <label className="field-label" htmlFor={`${id}-auth-name`}>
+                  {auth.type === 'header' ? 'Header name' : 'Name in the address'}
+                </label>
+                <input
+                  id={`${id}-auth-name`}
+                  className="input input-mono"
+                  value={auth.name}
+                  onChange={(e) => patch({ auth: { ...auth, name: e.target.value } })}
+                />
+              </div>
+            )}
+          </>
+        )}
+        <PairsField
+          label="Added to the address"
+          add="Add a value"
+          pairs={request.query ?? []}
+          onChange={(list) => patch({ query: pairs(list) })}
+        />
+        <PairsField
+          label="Headers"
+          add="Add a header"
+          pairs={request.headers ?? []}
+          onChange={(list) => patch({ headers: pairs(list) })}
+        />
+      </details>
+
+      <div className="field">
+        <button
+          type="button"
+          className="btn"
+          disabled={busy || wrong}
+          onClick={() => {
+            void tryIt();
+          }}
+        >
+          {busy ? 'Trying…' : 'Try it now'}
+        </button>
+        <span className="field-hint">
+          {sending
+            ? 'Sends it once for real and shows the answer.'
+            : 'Reads it once and shows what later steps get.'}
+        </span>
+      </div>
+      {error !== null && (
+        <Notice inline variant="error">
+          {error}
+        </Notice>
+      )}
+      {answer !== null && (
+        <div className="field">
+          <span className="field-label">What later steps get</span>
+          {answer.note !== null && <span className="field-hint">{answer.note}</span>}
+          <pre className="step-sample" tabIndex={0}>
+            {answer.text.trim() === '' ? 'The answer is empty.' : shortened(answer.text)}
+          </pre>
+          {answer.cut && (
+            <span className="field-hint">
+              The answer was too long, so its end is cut.
+            </span>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+const TESTS: { value: DataTest; label: string }[] = [
+  { value: 'contains', label: 'contains' },
+  { value: 'notContains', label: 'does not contain' },
+  { value: 'is', label: 'is' },
+  { value: 'isNot', label: 'is not' },
+  { value: 'greater', label: 'is more than' },
+  { value: 'less', label: 'is less than' },
+  { value: 'notEmpty', label: 'is filled in' },
+  { value: 'empty', label: 'is empty' },
+];
+const TOTALS: { value: Total; label: string }[] = [
+  { value: 'count', label: 'How many' },
+  { value: 'sum', label: 'Sum' },
+  { value: 'average', label: 'Average' },
+  { value: 'smallest', label: 'Smallest' },
+  { value: 'largest', label: 'Largest' },
+];
+const NEW_OPS: { label: string; op: DataOp }[] = [
+  {
+    label: 'Keep only items that match',
+    op: { op: 'keep', test: 'contains', value: '' },
+  },
+  { label: 'Keep only new items since the last run', op: { op: 'new' } },
+  { label: 'Sort', op: { op: 'sort' } },
+  { label: 'Keep the first few', op: { op: 'first', count: 10 } },
+  { label: 'Remove duplicates', op: { op: 'unique' } },
+  { label: 'Keep only some fields', op: { op: 'fields', fields: [{ from: '' }] } },
+  { label: 'Count or add up', op: { op: 'total', what: 'count' } },
+  { label: 'Write a text for each item', op: { op: 'text', template: '' } },
+  { label: 'Take one part of the data', op: { op: 'take', path: '' } },
+];
+const OP_NAMES: Record<DataOp['op'], string> = {
+  keep: 'Keep only items that match',
+  new: 'Keep only new items',
+  sort: 'Sort',
+  first: 'Keep the first few',
+  unique: 'Remove duplicates',
+  fields: 'Keep only some fields',
+  total: 'Count or add up',
+  text: 'Write a text for each item',
+  take: 'Take one part of the data',
+};
+const READS: { value: ReadAs; label: string }[] = [
+  { value: 'auto', label: 'As a list (one item for each line, or data)' },
+  { value: 'csv', label: 'As a table, its first line names the fields' },
+];
+const WRITES: { value: WriteAs; label: string }[] = [
+  { value: 'auto', label: 'As a list for the next step' },
+  { value: 'table', label: 'As a table to read' },
+  { value: 'lines', label: 'As text, one item for each line' },
+  { value: 'csv', label: 'As a spreadsheet (CSV)' },
+];
+
+/** Only new items: how many it knows, and how to start again. */
+function SeenItems({
+  workflowId,
+  nodeId,
+}: {
+  workflowId: string;
+  nodeId: string;
+}): React.JSX.Element | null {
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => {
+    let shown = true;
+    void getBackend()
+      .seenItems(workflowId, nodeId)
+      .then((found) => {
+        if (shown) setCount(found);
+      })
+      .catch(() => undefined);
+    return () => {
+      shown = false;
+    };
+  }, [workflowId, nodeId]);
+  if (count === null) return null;
+  return (
+    <span className="field-hint">
+      {count === 0
+        ? 'It has seen nothing yet, so the first run keeps every item.'
+        : `It has seen ${String(count)} ${count === 1 ? 'item' : 'items'}. `}
+      {count > 0 && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-inline"
+          onClick={() => {
+            void confirmDialog({
+              title: 'Count every item as new again?',
+              message: 'The next run then keeps items that earlier runs already handled.',
+              confirmLabel: 'Start again',
+            }).then(async (ok) => {
+              if (!ok) return;
+              await getBackend().forgetItems(workflowId, nodeId);
+              setCount(0);
+            });
+          }}
+        >
+          Start again
+        </button>
+      )}
+    </span>
+  );
+}
+
+export function ListStepEditor({
+  workflow,
+  node,
+  onChange,
+}: EditorProps): React.JSX.Element {
+  const id = useId();
+  const vars = useSampleValues(workflow);
+  const change: DataChange = node.config.data ?? { source: '', changes: [] };
+  const set = (patch: Partial<DataChange>): void => {
+    onChange({ ...node.config, data: { ...change, ...patch } });
+  };
+  /** A new source is read as a table when it is one; the choice stays visible. */
+  const setSource = (source: string): void => {
+    const sample = /^\{\{([^{}]+)\}\}$/.exec(source.trim())?.[1]?.trim();
+    const text = sample === undefined ? source : (vars[sample] ?? '');
+    const next: DataChange = { source, changes: change.changes };
+    if (change.write !== undefined) next.write = change.write;
+    if (looksLikeTable(text)) next.read = 'csv';
+    // Nothing to look at yet: keep what was chosen.
+    else if (text === '' && change.read !== undefined) next.read = change.read;
+    onChange({ ...node.config, data: next });
+  };
+  const setOp = (index: number, op: DataOp): void => {
+    set({ changes: change.changes.map((old, i) => (i === index ? op : old)) });
+  };
+  const values = stepValues(workflow, node.id);
+  const picked = values.some(({ value }) => value === change.source.trim());
+  const [typing, setTyping] = useState(false);
+  const own = typing || (!picked && change.source.trim() !== '');
+  const move = (index: number, by: number): void => {
+    const list = [...change.changes];
+    const [op] = list.splice(index, 1);
+    if (op) list.splice(index + by, 0, op);
+    set({ changes: list });
+  };
+
+  const problems = dataChangeProblems(change);
+  let preview: Changed | null = null;
+  let failed: string | null = null;
+  if (change.source.trim() !== '' && problems.length === 0) {
+    try {
+      preview = runDataChange(change, vars);
+    } catch (err) {
+      failed = errorMessage(err);
+    }
+  }
+
+  const fieldInput = (
+    label: string,
+    value: string,
+    onText: (text: string) => void,
+    known: string[],
+    key: string,
+    placeholder = 'The whole item',
+  ): React.JSX.Element => (
+    <>
+      <input
+        className="input"
+        aria-label={label}
+        list={`${id}-${key}`}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onText(e.target.value)}
+      />
+      <datalist id={`${id}-${key}`}>
+        {known.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+    </>
+  );
+
+  /** `field` left out when empty, as the core stores it. */
+  const withField = <T extends { field?: string }>(op: T, field: string): T => {
+    const next: T & { field?: string } = { ...op };
+    if (field === '') delete next.field;
+    else next.field = field;
+    return next;
+  };
+
+  const settings = (op: DataOp, index: number): React.JSX.Element | null => {
+    const known = dataFields(
+      { ...change, changes: change.changes.slice(0, index) },
+      vars,
+    );
+    const key = String(index);
+    switch (op.op) {
+      case 'keep':
+        return (
+          <div className="step-row">
+            {fieldInput(
+              'Field',
+              op.field ?? '',
+              (f) => setOp(index, withField(op, f)),
+              known,
+              key,
+            )}
+            <select
+              className="input"
+              aria-label="Test"
+              value={op.test}
+              onChange={(e) => {
+                const test = TESTS.find((t) => t.value === e.target.value)?.value ?? 'is';
+                const next: DataOp = { ...op, test };
+                if (!needsValue(test)) delete next.value;
+                setOp(index, next);
+              }}
+            >
+              {TESTS.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            {needsValue(op.test) && (
+              <input
+                className="input"
+                aria-label="Compare with"
+                placeholder="Value"
+                value={op.value ?? ''}
+                onChange={(e) => setOp(index, { ...op, value: e.target.value })}
+              />
+            )}
+          </div>
+        );
+      case 'sort':
+        return (
+          <div className="step-row">
+            {fieldInput(
+              'Sort by',
+              op.field ?? '',
+              (f) => setOp(index, withField(op, f)),
+              known,
+              key,
+            )}
+            <select
+              className="input"
+              aria-label="Order"
+              value={op.descending === true ? 'down' : 'up'}
+              onChange={(e) => {
+                const next: DataOp = { ...op, descending: true };
+                if (e.target.value !== 'down') delete next.descending;
+                setOp(index, next);
+              }}
+            >
+              <option value="up">Smallest, oldest or A first</option>
+              <option value="down">Largest, newest or Z first</option>
+            </select>
+          </div>
+        );
+      case 'first':
+        return (
+          <input
+            className="input"
+            type="number"
+            min={1}
+            aria-label="How many items to keep"
+            value={op.count === 0 ? '' : op.count}
+            onChange={(e) => {
+              const count = Number(e.target.value);
+              if (Number.isSafeInteger(count) && count >= 0)
+                setOp(index, { ...op, count });
+            }}
+          />
+        );
+      case 'unique':
+      case 'new':
+        return (
+          <>
+            {fieldInput(
+              op.op === 'new' ? 'Recognise an item by' : 'Same when this is the same',
+              op.field ?? '',
+              (f) => setOp(index, withField(op, f)),
+              known,
+              key,
+            )}
+            {op.op === 'new' && <SeenItems workflowId={workflow.id} nodeId={node.id} />}
+          </>
+        );
+      case 'fields':
+        return (
+          <>
+            {op.fields.map((pick, i) => (
+              <div className="step-row" key={i}>
+                {fieldInput(
+                  `Field ${String(i + 1)}`,
+                  pick.from,
+                  (from) =>
+                    setOp(index, {
+                      ...op,
+                      fields: op.fields.map((f, n) => (n === i ? { ...f, from } : f)),
+                    }),
+                  known,
+                  `${key}-${String(i)}`,
+                  'Field',
+                )}
+                <input
+                  className="input"
+                  aria-label={`New name of field ${String(i + 1)}`}
+                  placeholder="New name (optional)"
+                  value={pick.to ?? ''}
+                  onChange={(e) => {
+                    const next: FieldPick =
+                      e.target.value === ''
+                        ? { from: pick.from }
+                        : { from: pick.from, to: e.target.value };
+                    setOp(index, {
+                      ...op,
+                      fields: op.fields.map((f, n) => (n === i ? next : f)),
+                    });
+                  }}
+                />
+                {op.fields.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    aria-label={`Remove field ${String(i + 1)}`}
+                    onClick={() =>
+                      setOp(index, { ...op, fields: op.fields.filter((_, n) => n !== i) })
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))}
+            <button
+              type="button"
+              className="btn btn-inline"
+              onClick={() =>
+                setOp(index, { ...op, fields: [...op.fields, { from: '' }] })
+              }
+            >
+              Add a field
+            </button>
+          </>
+        );
+      case 'total':
+        return (
+          <div className="step-row">
+            <select
+              className="input"
+              aria-label="What to work out"
+              value={op.what}
+              onChange={(e) => {
+                const what =
+                  TOTALS.find((t) => t.value === e.target.value)?.value ?? 'count';
+                setOp(
+                  index,
+                  what === 'count' ? withField({ ...op, what }, '') : { ...op, what },
+                );
+              }}
+            >
+              {TOTALS.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+            {op.what !== 'count' &&
+              fieldInput(
+                'Of the field',
+                op.field ?? '',
+                (f) => setOp(index, withField(op, f)),
+                known,
+                key,
+                'Field with numbers',
+              )}
+            {fieldInput(
+              'For each',
+              op.by ?? '',
+              (by) => {
+                const next: DataOp = { ...op, by };
+                if (by === '') delete next.by;
+                setOp(index, next);
+              },
+              known,
+              `${key}-by`,
+              'For each… (optional)',
+            )}
+          </div>
+        );
+      case 'text':
+        return (
+          <>
+            <textarea
+              className="textarea"
+              rows={3}
+              aria-label="Text for each item"
+              value={op.template}
+              onChange={(e) => setOp(index, { ...op, template: e.target.value })}
+            />
+            <span className="field-hint">
+              {known.length === 0 ? (
+                <>
+                  <code>{'{{item}}'}</code> stands for the item.
+                </>
+              ) : (
+                <>
+                  Add a field:{' '}
+                  {known.slice(0, 12).map((name) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className="btn btn-ghost btn-inline"
+                      onClick={() =>
+                        setOp(index, {
+                          ...op,
+                          template: `${op.template}{{item.${name}}}`,
+                        })
+                      }
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </>
+              )}
+            </span>
+          </>
+        );
+      case 'take':
+        return fieldInput(
+          'Part to take',
+          op.path,
+          (path) => setOp(index, { ...op, path }),
+          known,
+          key,
+          'items',
+        );
+    }
+  };
+
+  return (
+    <>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-source`}>
+          Which list
+        </label>
+        <select
+          id={`${id}-source`}
+          className="input"
+          value={own ? 'own' : change.source.trim()}
+          onChange={(e) => {
+            setTyping(e.target.value === 'own');
+            if (e.target.value !== 'own') setSource(e.target.value);
+          }}
+        >
+          <option value="">Choose a result or input</option>
+          {values.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+          <option value="own">Write or paste it here</option>
+        </select>
+        {own && (
+          <textarea
+            className="textarea"
+            rows={4}
+            aria-label="The list"
+            placeholder={'One item for each line, a table from a spreadsheet, or JSON'}
+            value={change.source}
+            onChange={(e) => setSource(e.target.value)}
+          />
+        )}
+      </div>
+
+      {change.source.trim() !== '' && (
+        <div className="field">
+          <label className="field-label" htmlFor={`${id}-read`}>
+            How to read it
+          </label>
+          <select
+            id={`${id}-read`}
+            className="input"
+            value={change.read ?? 'auto'}
+            onChange={(e) => {
+              const read = e.target.value as ReadAs;
+              onChange({
+                ...node.config,
+                data: {
+                  source: change.source,
+                  changes: change.changes,
+                  ...(read === 'auto' ? {} : { read }),
+                  ...(change.write === undefined ? {} : { write: change.write }),
+                },
+              });
+            }}
+          >
+            {READS.map((r) => (
+              <option key={r.value} value={r.value}>
+                {r.label}
+              </option>
+            ))}
+            {/* Set by a draft or an import. */}
+            {change.read === 'json' && <option value="json">As data (JSON)</option>}
+            {change.read === 'lines' && <option value="lines">As lines of text</option>}
+          </select>
+        </div>
+      )}
+
+      <div className="field">
+        <span className="field-label">What to do with it, from top to bottom</span>
+        {change.changes.length > 0 && (
+          <ol className="list-changes">
+            {change.changes.map((op, index) => (
+              <li key={index}>
+                <div className="list-change-head">
+                  <strong>{OP_NAMES[op.op]}</strong>
+                  {index > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-inline"
+                      aria-label={`Move up: ${OP_NAMES[op.op]}`}
+                      onClick={() => move(index, -1)}
+                    >
+                      ↑
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-inline"
+                    aria-label={`Remove: ${OP_NAMES[op.op]}`}
+                    onClick={() =>
+                      set({ changes: change.changes.filter((_, i) => i !== index) })
+                    }
+                  >
+                    Remove
+                  </button>
+                </div>
+                {settings(op, index)}
+              </li>
+            ))}
+          </ol>
+        )}
+        <select
+          className="input"
+          aria-label="Add a change"
+          value=""
+          onChange={(e) => {
+            const found = NEW_OPS[Number(e.target.value)];
+            if (e.target.value !== '' && found)
+              set({ changes: [...change.changes, structuredClone(found.op)] });
+          }}
+        >
+          <option value="">Add a change…</option>
+          {NEW_OPS.map(({ label, op }, index) => (
+            <option
+              key={op.op}
+              value={index}
+              disabled={op.op === 'new' && change.changes.some((c) => c.op === 'new')}
+            >
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-write`}>
+          How to write the result
+        </label>
+        <select
+          id={`${id}-write`}
+          className="input"
+          value={change.write ?? 'auto'}
+          onChange={(e) => {
+            const write = WRITES.find((w) => w.value === e.target.value)?.value ?? 'auto';
+            const { source, changes, read } = change;
+            onChange({
+              ...node.config,
+              data: {
+                source,
+                changes,
+                ...(read === undefined ? {} : { read }),
+                ...(write === 'auto' ? {} : { write }),
+              },
+            });
+          }}
+        >
+          {WRITES.map((w) => (
+            <option key={w.value} value={w.value}>
+              {w.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field" aria-live="polite">
+        <span className="field-label">Preview</span>
+        {preview !== null ? (
+          <>
+            <span className="field-hint">
+              {preview.itemsIn !== null &&
+                preview.itemsOut !== null &&
+                `${String(preview.itemsIn)} in, ${String(preview.itemsOut)} out. `}
+              Nothing is saved here.
+            </span>
+            <pre className="step-sample" tabIndex={0}>
+              {preview.text.trim() === '' ? 'Nothing is left.' : shortened(preview.text)}
+            </pre>
+          </>
+        ) : (
+          <span className="field-hint">
+            {failed !== null
+              ? /variable/i.test(failed)
+                ? 'Run the workflow once, or press “Try it now” in the web step, to see the result here.'
+                : failed
+              : change.source.trim() === ''
+                ? 'Choose a list to see the result here.'
+                : (problems[0] ?? '')}
+          </span>
+        )}
+      </div>
+    </>
+  );
+}
+
+const UNITS = [
+  { value: 'hours', seconds: 3600 },
+  { value: 'minutes', seconds: 60 },
+  { value: 'seconds', seconds: 1 },
+] as const;
+
+export function WaitStepEditor({ node, onChange }: EditorProps): React.JSX.Element {
+  const id = useId();
+  const secs = node.config.waitSecs ?? 0;
+  const [unit, setUnit] = useState(
+    () => UNITS.find((u) => secs > 0 && secs % u.seconds === 0) ?? UNITS[1],
+  );
+  const count = secs / unit.seconds;
+  const save = (value: number, per: number): void => {
+    onChange({ ...node.config, waitSecs: Math.round(value * per) });
+  };
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={`${id}-count`}>
+        How long
+      </label>
+      <div className="step-row">
+        <input
+          id={`${id}-count`}
+          className="input"
+          type="number"
+          min={1}
+          value={secs === 0 ? '' : Number(count.toFixed(2))}
+          onChange={(e) => {
+            const value = Number(e.target.value);
+            if (Number.isFinite(value) && value >= 0) save(value, unit.seconds);
+          }}
+        />
+        <select
+          className="input"
+          aria-label="Unit"
+          value={unit.value}
+          onChange={(e) => {
+            const next = UNITS.find((u) => u.value === e.target.value) ?? unit;
+            save(count, next.seconds);
+            setUnit(next);
+          }}
+        >
+          {UNITS.map((u) => (
+            <option key={u.value} value={u.value}>
+              {u.value}
+            </option>
+          ))}
+        </select>
+      </div>
+      <span className="field-hint">
+        Up to 12 hours. The computer must stay on. To start at a certain time or day, use
+        Automations.
+      </span>
+    </div>
+  );
+}
+
+export function MessageStepEditor({
+  workflow,
+  node,
+  onChange,
+}: EditorProps): React.JSX.Element {
+  const id = useId();
+  const setView = useAppStore((s) => s.setView);
+  const [services, setServices] = useState<AlertChannel[] | null>(null);
+  const { config } = node;
+  const to = config.sendTo ?? '';
+  useEffect(() => {
+    let shown = true;
+    void getBackend()
+      .listAlertChannels()
+      .catch(() => [])
+      .then((list) => {
+        if (shown) setServices(list);
+      });
+    return () => {
+      shown = false;
+    };
+  }, []);
+  const text = config.message ?? '';
+  const known = to === '' || to === 'inbox' || (services ?? []).some((s) => s.id === to);
+  const set = (key: 'message' | 'subject' | 'sendTo', value: string): void => {
+    const next: NodeConfig = { ...config, [key]: value };
+    if (next.subject === '') delete next.subject;
+    if (next.sendTo === '') delete next.sendTo;
+    onChange(next);
+  };
+  return (
+    <>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-to`}>
+          Send it to
+        </label>
+        <select
+          id={`${id}-to`}
+          className="input"
+          value={to}
+          onChange={(e) => set('sendTo', e.target.value)}
+        >
+          <option value="">My Inbox and every service I turned on</option>
+          <option value="inbox">Only my Inbox in Orchevia</option>
+          {!known && services !== null && (
+            <option value={to}>
+              {pairedBrowser()
+                ? 'A service on the computer'
+                : 'A service that is not set up here'}
+            </option>
+          )}
+          {(services ?? []).map((service) => (
+            <option key={service.id} value={service.id}>
+              {service.name}
+              {service.enabled ? '' : ' (turned off)'}
+            </option>
+          ))}
+        </select>
+        {services?.length === 0 && !pairedBrowser() && (
+          <span className="field-hint">
+            To get messages on your phone, in Slack, Discord or Teams, or by email,{' '}
+            <button
+              type="button"
+              className="btn btn-ghost btn-inline"
+              onClick={() => setView('automations')}
+            >
+              add a service in Automations
+            </button>
+            .
+          </span>
+        )}
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-subject`}>
+          Title (optional)
+        </label>
+        <input
+          id={`${id}-subject`}
+          className="input"
+          value={config.subject ?? ''}
+          placeholder={workflow.name}
+          onChange={(e) => set('subject', e.target.value)}
+        />
+      </div>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-text`}>
+          Message
+        </label>
+        <textarea
+          id={`${id}-text`}
+          className="textarea"
+          rows={6}
+          value={text}
+          onChange={(e) => set('message', e.target.value)}
+        />
+        <InsertValue
+          workflow={workflow}
+          nodeId={node.id}
+          onPick={(value) =>
+            set(
+              'message',
+              text === '' || /\s$/.test(text) ? text + value : `${text} ${value}`,
+            )
+          }
+        />
+      </div>
+    </>
+  );
+}

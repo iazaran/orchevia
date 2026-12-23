@@ -24,6 +24,7 @@ export type IconName =
   | 'gauge'
   | 'trash'
   | 'plug'
+  | 'key'
   | 'check'
   | 'search'
   | 'home'
@@ -171,6 +172,12 @@ const PATHS: Record<IconName, React.JSX.Element> = {
       <path d="M9 3.5v4M15 3.5v4" />
       <path d="M6.5 7.5h11v3a5.5 5.5 0 0 1-11 0z" />
       <path d="M12 16v4.5" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="8" cy="15.5" r="4" />
+      <path d="M11 12.5l8.5-8.5M16 7.5l3 3" />
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,

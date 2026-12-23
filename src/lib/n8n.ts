@@ -9,10 +9,14 @@
  * convert, so nothing disappears silently. Both directions are pure: the
  * result is checked by the normal workflow validation before it is saved.
  */
+import type { DataOp } from './data-change';
+import { dataChangeText } from './plain-steps';
+import type { Pair, WebRequest } from './web-request';
 import type { AdapterKind, AgentProfile } from './agents';
 import { clauseOp } from './conditions';
 import type { DeveloperNode, DeveloperWorkflow } from './workflow-document';
 import {
+  MAX_TIMEOUT_SECS,
   arrangeWorkflowPositions,
   type ConditionClause,
   type ConditionOp,
@@ -97,6 +101,10 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
   ticket: 'Ticket',
   mcp: 'MCP tool',
   workflow: 'Run a workflow',
+  http: 'Web page or service',
+  data: 'Work on a list',
+  wait: 'Wait',
+  message: 'Send a message',
   end: 'End',
 };
 
@@ -559,6 +567,91 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
           'n8n calls MCP tools only from an AI Agent (MCP Client tool), so MCP steps become placeholders with the tool name and arguments in their notes.',
         );
         break;
+      case 'http': {
+        const http = c.http ?? { url: '' };
+        const value = (text: string): string => ((p) => p.done(p.raw(text)))(param());
+        const list = (pairs: readonly Pair[] | undefined): Record<string, unknown> => ({
+          parameters: (pairs ?? []).map((pair) => ({
+            name: pair.name,
+            value: value(pair.value ?? ''),
+          })),
+        });
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.httpRequest',
+          typeVersion: 4.2,
+          position: position(node),
+          parameters: {
+            method: (http.method ?? 'get').toUpperCase(),
+            url: value(http.url),
+            ...(http.query === undefined
+              ? {}
+              : { sendQuery: true, queryParameters: list(http.query) }),
+            ...(http.headers === undefined
+              ? {}
+              : { sendHeaders: true, headerParameters: list(http.headers) }),
+            ...(http.body === undefined
+              ? {}
+              : http.body.type === 'form'
+                ? {
+                    sendBody: true,
+                    contentType: 'form-urlencoded',
+                    bodyParameters: list(http.body.fields),
+                  }
+                : {
+                    sendBody: true,
+                    contentType: 'raw',
+                    rawContentType:
+                      http.body.type === 'json' ? 'application/json' : 'text/plain',
+                    body: value(http.body.text),
+                  }),
+            options: {
+              response: {
+                response: { responseFormat: 'text', outputPropertyName: 'stdout' },
+              },
+            },
+          },
+        });
+        if (http.auth !== undefined)
+          notes.add(
+            `"${name}" signs in with a saved key, which is not exported. Choose a credential in n8n.`,
+          );
+        if ((http.keep ?? 'text') !== 'raw')
+          notes.add(
+            'Orchevia turns a page into readable text or a list. In n8n the step returns the page as it comes.',
+          );
+        break;
+      }
+      case 'wait':
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.wait',
+          typeVersion: 1.1,
+          position: position(node),
+          parameters: { amount: c.waitSecs ?? 0, unit: 'seconds' },
+        });
+        break;
+      case 'data':
+      case 'message':
+        nodes.push({
+          id,
+          name,
+          type: 'n8n-nodes-base.noOp',
+          typeVersion: 1,
+          position: position(node),
+          parameters: {},
+          notes:
+            node.type === 'data'
+              ? `${dataChangeText(c.data)} of ${c.data?.source ?? ''}. Replace with the matching n8n list nodes.`
+              : `Sends: ${c.message ?? ''}. Replace with the node of your chat or email service.`,
+          notesInFlow: true,
+        });
+        notes.add(
+          'Steps that work on a list or send a message become placeholders that say what they do.',
+        );
+        break;
       case 'workflow':
         nodes.push({
           id,
@@ -668,6 +761,125 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** Chat nodes whose text can go to the person's own services. */
+const CHAT_NODES = new Set([
+  'n8n-nodes-base.slack',
+  'n8n-nodes-base.discord',
+  'n8n-nodes-base.telegram',
+  'n8n-nodes-base.mattermost',
+  'n8n-nodes-base.microsoftTeams',
+]);
+const chatText = (p: Record<string, unknown>): string =>
+  stringParam(p.text) || stringParam(p.content) || stringParam(p.message);
+
+const SECRET_NAME = /auth|token|secret|password|api[-_]?key|cookie/i;
+
+/** An HTTP Request node, and which parts of it were left out. */
+function webStep(
+  p: Record<string, unknown>,
+  t: (text: string) => string,
+): { http: WebRequest; left: string[] } {
+  const left: string[] = [];
+  const secret = { found: false };
+  const pairsOf = (value: unknown): Pair[] =>
+    (isRecord(value) && Array.isArray(value.parameters) ? value.parameters : [])
+      .filter(isRecord)
+      .map((item) => ({
+        name: stringParam(item.name),
+        value: t(stringParam(item.value)),
+      }))
+      .filter((pair) => {
+        if (SECRET_NAME.test(pair.name)) secret.found = true;
+        return pair.name !== '' && !SECRET_NAME.test(pair.name);
+      });
+  const name = (
+    stringParam(p.method) ||
+    stringParam(p.requestMethod) ||
+    'GET'
+  ).toLowerCase();
+  const method = (['get', 'post', 'put', 'patch', 'delete'] as const).find(
+    (m) => m === name,
+  );
+  if (method === undefined) left.push(`method ${name.toUpperCase()}`);
+  const http: WebRequest = { url: t(stringParam(p.url)), keep: 'raw' };
+  if (method !== undefined && method !== 'get') http.method = method;
+  const query = p.sendQuery === true ? pairsOf(p.queryParameters) : [];
+  if (query.length > 0) http.query = query;
+  const headers = p.sendHeaders === true ? pairsOf(p.headerParameters) : [];
+  if (headers.length > 0) http.headers = headers;
+  if (p.sendBody === true && http.method !== undefined) {
+    const json = stringParam(p.jsonBody);
+    const raw = stringParam(p.body);
+    const fields = pairsOf(p.bodyParameters);
+    if (stringParam(p.specifyBody) === 'json' && json !== '')
+      http.body = { type: 'json', text: t(json) };
+    else if (stringParam(p.contentType) === 'raw' && raw !== '')
+      http.body = { type: 'text', text: t(raw) };
+    else if (fields.length > 0)
+      http.body = /form/.test(stringParam(p.contentType))
+        ? { type: 'form', fields }
+        : {
+            type: 'json',
+            text: JSON.stringify(
+              Object.fromEntries(fields.map((f) => [f.name, f.value ?? ''])),
+              null,
+              2,
+            ),
+          };
+    else left.push('content');
+  } else if (p.sendBody === true) left.push('content');
+  const signs = stringParam(p.authentication);
+  if (secret.found || (signs !== '' && signs !== 'none')) left.push('key or password');
+  return { http, left };
+}
+
+/** The seconds of a Wait node, when Orchevia can wait that long. */
+function waitSeconds(p: Record<string, unknown>): number | null {
+  const resume = stringParam(p.resume);
+  if (resume !== '' && resume !== 'timeInterval') return null;
+  const units: Record<string, number> = {
+    seconds: 1,
+    minutes: 60,
+    hours: 3600,
+    days: 86400,
+  };
+  // n8n leaves out its defaults: 1 hour in version 1, 5 seconds later.
+  if (p.amount === undefined && p.unit === undefined) return null;
+  const amount = Number(p.amount ?? 1);
+  const secs = Math.round(amount * (units[stringParam(p.unit) || 'hours'] ?? 0));
+  return Number.isFinite(secs) && secs >= 1 && secs <= MAX_TIMEOUT_SECS ? secs : null;
+}
+
+/** The simple list nodes of n8n that are one change of a list. */
+function listChange(type: string, p: Record<string, unknown>): DataOp | null {
+  if (type === 'n8n-nodes-base.limit') {
+    const count = Number(p.maxItems ?? 1);
+    return Number.isInteger(count) && count > 0 && stringParam(p.keep) !== 'lastItems'
+      ? { op: 'first', count }
+      : null;
+  }
+  if (type === 'n8n-nodes-base.removeDuplicates') {
+    if (stringParam(p.operation) === 'removeItemsSeenInPreviousExecutions')
+      return { op: 'new' };
+    const compare = stringParam(p.compare);
+    return compare === '' || compare === 'allFields' ? { op: 'unique' } : null;
+  }
+  if (type === 'n8n-nodes-base.sort') {
+    const first =
+      isRecord(p.sortFieldsUi) && Array.isArray(p.sortFieldsUi.sortField)
+        ? (p.sortFieldsUi.sortField as unknown[])
+        : [];
+    const [by] = first.filter(isRecord);
+    if (first.length !== 1 || by === undefined) return null;
+    return {
+      op: 'sort',
+      field: stringParam(by.fieldName),
+      ...(stringParam(by.order) === 'descending' ? { descending: true } : {}),
+    };
+  }
+  return null;
 }
 
 /** True for n8n workflow JSON: `nodes` with n8n types and a `connections` map. */
@@ -795,7 +1007,8 @@ export function fromN8n(value: unknown): N8nImport {
       n.type === 'n8n-nodes-base.cron'
     )
       role = 'trigger';
-    else if (PASS_THROUGH.has(n.type)) role = 'pass';
+    else if (PASS_THROUGH.has(n.type) && listChange(n.type, n.parameters) === null)
+      role = 'pass';
     roles.set(n.name, role);
   }
   const triggers = new Set(
@@ -953,20 +1166,48 @@ export function fromN8n(value: unknown): N8nImport {
         );
       } else node = commandNode(key, n.name, command, note);
     } else if (n.type === 'n8n-nodes-base.httpRequest') {
-      const method = stringParam(p.method) || stringParam(p.requestMethod) || 'GET';
+      const found = webStep(p, t);
+      node = { key, type: 'http', label: n.name, config: { http: found.http } };
+      if (found.left.length > 0)
+        note(
+          `"${n.name}" became a Web page or service step without its ${found.left.join(' and ')}; add what it needs in the step.`,
+        );
+    } else if (n.type === 'n8n-nodes-base.rssFeedRead') {
       node = {
         key,
-        type: 'command',
+        type: 'http',
+        label: n.name,
+        config: { http: { url: t(stringParam(p.url)), keep: 'entries' } },
+      };
+    } else if (n.type === 'n8n-nodes-base.wait' && waitSeconds(p) !== null) {
+      node = {
+        key,
+        type: 'wait',
+        label: n.name,
+        config: { waitSecs: waitSeconds(p) ?? 1 },
+      };
+    } else if (listChange(n.type, p) !== null) {
+      const from = previous === undefined ? undefined : keys.get(previous);
+      node = {
+        key,
+        type: 'data',
         label: n.name,
         config: {
-          executable: 'curl',
-          args: ['-sS', '-X', method.toUpperCase(), t(stringParam(p.url))],
+          data: {
+            source: from === undefined ? '' : `{{node.${from}.output}}`,
+            changes: [listChange(n.type, p) ?? { op: 'unique' }],
+          },
         },
       };
-      if (p.sendHeaders === true || p.sendBody === true || p.authentication !== undefined)
-        note(
-          `"${n.name}" became a curl command without its headers, body or credentials; add what it needs.`,
-        );
+    } else if (
+      CHAT_NODES.has(n.type) &&
+      stringParam(p.operation) !== 'sendAndWait' &&
+      chatText(p) !== ''
+    ) {
+      node = { key, type: 'message', label: n.name, config: { message: t(chatText(p)) } };
+      note(
+        `"${n.name}" became a Send a message step: it writes to your Inbox and to the services you add in Automations. Choose one in the step to write only there.`,
+      );
     } else if (n.type === 'n8n-nodes-base.if' || n.type === 'n8n-nodes-base.filter') {
       node = {
         key,
@@ -992,7 +1233,7 @@ export function fromN8n(value: unknown): N8nImport {
         stringParam(p.resume) !== 'form'
       )
         note(
-          `Wait node "${n.name}" paused for a fixed time in n8n; in Orchevia it asks for approval instead.`,
+          `Wait node "${n.name}" waits longer than 12 hours or until a date; in Orchevia it asks for approval instead.`,
         );
     } else if (
       n.type === 'n8n-nodes-base.jira' &&

@@ -32,6 +32,7 @@ import {
   toCommandMode,
   toScriptMode,
   type NodeConfig,
+  type NodeKind,
   type Workflow,
   type WorkflowInput,
 } from '../lib/workflow';
@@ -39,6 +40,12 @@ import { profileGrants } from '../lib/permissions';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { ToolRulesField } from './ToolRulesField';
+import {
+  ListStepEditor,
+  MessageStepEditor,
+  WaitStepEditor,
+  WebStepEditor,
+} from './PlainStepEditors';
 import { WorkflowStepEditor } from './WorkflowStepEditor';
 import { KeyValueTextarea, LinesTextarea } from './DraftText';
 import { Notice, useNoticeMessage } from './Notice';
@@ -62,7 +69,17 @@ const WORKING_KINDS = new Set([
   'ticket',
   'mcp',
   'workflow',
+  'http',
+  'message',
 ]);
+
+/** The settings of the steps that need no AI and no program. */
+const PLAIN_EDITORS: Partial<Record<NodeKind, typeof WebStepEditor>> = {
+  http: WebStepEditor,
+  data: ListStepEditor,
+  wait: WaitStepEditor,
+  message: MessageStepEditor,
+};
 
 function withoutPublishes(config: NodeConfig): NodeConfig {
   const copy = { ...config };
@@ -1612,6 +1629,7 @@ export function NodeInspector(): React.JSX.Element | null {
   // Where a Command step runs; a relative script path resolves against it.
   const commandFolder = commandWorkingFolder(node.config, workflow.defaults);
   const scriptMode = node.type === 'command' && node.config.scriptFile !== undefined;
+  const PlainEditor = PLAIN_EDITORS[node.type];
 
   const previewKey = `${workflow.id}\n${node.id}`;
   const setPreview = (text: string | null, key = previewKey): void => {
@@ -2395,6 +2413,14 @@ export function NodeInspector(): React.JSX.Element | null {
       {node.type === 'github' && <GitHubEditor workflow={workflow} nodeId={node.id} />}
       {node.type === 'ticket' && <TicketEditor workflow={workflow} nodeId={node.id} />}
       {node.type === 'mcp' && <McpNodeEditor workflow={workflow} nodeId={node.id} />}
+      {PlainEditor !== undefined && (
+        <PlainEditor
+          key={node.id}
+          workflow={workflow}
+          node={node}
+          onChange={(config) => patch(config, node.label)}
+        />
+      )}
       {node.type === 'workflow' && (
         <WorkflowStepEditor
           key={node.id}

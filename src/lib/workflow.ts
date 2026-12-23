@@ -13,6 +13,9 @@ import { errorMessage } from './errors';
 import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
 import { trimLikeRust } from './trim';
+import { dataChangeProblems, dataChangeReferences, type DataChange } from './data-change';
+import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
+import { plainStepShapes } from './plain-step-shape';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -32,6 +35,10 @@ export type NodeKind =
   | 'ticket'
   | 'mcp'
   | 'workflow'
+  | 'http'
+  | 'data'
+  | 'wait'
+  | 'message'
   | 'end';
 
 /** What a step that runs a workflow for each item does when an item fails. */
@@ -352,6 +359,19 @@ export interface NodeConfig {
   forEach?: string;
   /** Only with `forEach`; absent stops at the first item that fails. */
   onItemFailure?: ItemFailure;
+  /** "Web page or service" steps only (v1.2.0). */
+  http?: WebRequest;
+  /** "Work on a list" steps only (v1.2.0). */
+  data?: DataChange;
+  /** "Wait" steps only (v1.2.0): 1 second to 12 hours. */
+  waitSecs?: number;
+  /** "Send a message" steps only (v1.2.0): its title. The text is `message`. */
+  subject?: string;
+  /**
+   * Where the message goes: `inbox`, the id of a service, or absent for the
+   * Inbox and every service that is on.
+   */
+  sendTo?: string;
 }
 
 export interface WorkflowNode {
@@ -815,6 +835,7 @@ export function parseWorkflowJson(text: string): Workflow {
   }
   const unknown = unknownStepType(wf['nodes']);
   if (unknown !== null) throw new Error(unknown);
+  plainStepShapes(wf['nodes']);
   return parsed as Workflow;
 }
 
@@ -831,6 +852,10 @@ export const NODE_KINDS: readonly string[] = [
   'ticket',
   'mcp',
   'workflow',
+  'http',
+  'data',
+  'wait',
+  'message',
   'end',
 ];
 
@@ -966,14 +991,23 @@ export function issueNodeLabel(wf: Workflow, issue: ValidationIssue): string | n
   return node.label?.trim() || node.id;
 }
 
-const ROUTING_KINDS = new Set<NodeKind>(['start', 'end', 'condition', 'approval']);
+/** Steps that cannot publish anything. */
+const ROUTING_KINDS = new Set<NodeKind>([
+  'start',
+  'end',
+  'condition',
+  'approval',
+  'data',
+  'wait',
+]);
 
 /** Whether a step publishes outside the machine. Mirrors `publishes` in the core. */
 export function isPublicationStep(node: WorkflowNode): boolean {
   const explicit = node.config.publishes;
   if (explicit !== undefined) return explicit && !ROUTING_KINDS.has(node.type);
   // Another workflow can publish anything, so feedback is handled first.
-  if (node.type === 'workflow') return true;
+  if (node.type === 'workflow' || node.type === 'message') return true;
+  if (node.type === 'http') return (node.config.http?.method ?? 'get') !== 'get';
   const op = node.config.githubOp?.op;
   return (
     node.type === 'github' &&
@@ -1137,6 +1171,13 @@ export const VALIDATION_CODES = [
   'nested-list-required',
   'nested-variable-unknown',
   'nested-settings-misplaced',
+  'http-invalid',
+  'http-key-in-header',
+  'data-invalid',
+  'wait-time-invalid',
+  'message-text-required',
+  'step-variable-unknown',
+  'step-settings-misplaced',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -1436,6 +1477,10 @@ const KIND_NAMES: Record<NodeKind, string> = {
   ticket: 'Ticket',
   mcp: 'Mcp',
   workflow: 'Workflow',
+  http: 'Http',
+  data: 'Data',
+  wait: 'Wait',
+  message: 'Message',
   end: 'End',
 };
 
@@ -1535,6 +1580,60 @@ function workflowStepIssues(
           `The value for '${input}' uses an unknown variable: ${problem}`,
         ]);
     }
+  return issues;
+}
+
+/**
+ * Web page or service, Work on a list, Wait and Send a message.
+ * Mirrors Rust `validate_plain_step`.
+ */
+function plainStepIssues(
+  wf: Workflow,
+  node: WorkflowNode,
+  nodeIds: ReadonlySet<string>,
+): [ValidationCode, string, 'warning'?][] {
+  const { config } = node;
+  const issues: [ValidationCode, string, 'warning'?][] = [];
+  let names: string[] = [];
+  if (node.type === 'http') {
+    const request = config.http ?? { url: '' };
+    for (const [warning, message] of webRequestProblems(request))
+      issues.push(
+        warning ? ['http-key-in-header', message, 'warning'] : ['http-invalid', message],
+      );
+    names = webRequestReferences(request);
+  } else if (node.type === 'data') {
+    const change = config.data ?? { source: '', changes: [] };
+    if (change.source.trim() === '')
+      issues.push(['data-invalid', 'Choose the data this step changes.']);
+    for (const message of dataChangeProblems(change))
+      issues.push(['data-invalid', message]);
+    names = dataChangeReferences(change);
+  } else if (node.type === 'wait') {
+    const secs = config.waitSecs ?? 0;
+    if (!Number.isInteger(secs) || secs < 1 || secs > MAX_TIMEOUT_SECS)
+      issues.push([
+        'wait-time-invalid',
+        'Choose how long to wait, from 1 second to 12 hours.',
+      ]);
+  } else {
+    const text = config.message ?? '';
+    if (text.trim() === '')
+      issues.push(['message-text-required', 'Write the message to send.']);
+    names = [
+      ...new Set(
+        [text, config.subject ?? ''].flatMap((template) => referencedVariables(template)),
+      ),
+    ].sort();
+  }
+  for (const name of names) {
+    const problem = variableRefProblem(wf, name, nodeIds);
+    if (problem !== null)
+      issues.push([
+        'step-variable-unknown',
+        `This step uses an unknown variable: ${problem}`,
+      ]);
+  }
   return issues;
 }
 
@@ -2170,6 +2269,14 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         for (const [code, message] of workflowStepIssues(wf, node, nodeIds))
           error(code, message, at);
         break;
+      case 'http':
+      case 'data':
+      case 'wait':
+      case 'message':
+        for (const [code, message, warn] of plainStepIssues(wf, node, nodeIds))
+          (warn === undefined ? error : warning)(code, message, node.id);
+        if (node.type === 'http') retry();
+        break;
       case 'start':
       case 'end':
         break;
@@ -2186,6 +2293,17 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         }
         break;
     }
+    if (
+      (node.type !== 'http' && config.http !== undefined) ||
+      (node.type !== 'data' && config.data !== undefined) ||
+      (node.type !== 'wait' && config.waitSecs !== undefined) ||
+      (node.type !== 'message' && (config.sendTo ?? config.subject) !== undefined)
+    )
+      error(
+        'step-settings-misplaced',
+        'This step has settings of another kind of step.',
+        at,
+      );
     if (
       node.type !== 'workflow' &&
       (config.workflowId ??
@@ -2219,7 +2337,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (config.publishes !== undefined && ROUTING_KINDS.has(node.type))
       error(
         'publish-misplaced',
-        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, other workflows) can publish.',
+        'Only steps that do work (commands, AI agents, Git, GitHub, tickets, MCP, web services, messages, other workflows) can publish.',
         at,
       );
   }
@@ -2498,6 +2616,26 @@ export const NODE_KIND_META: Record<
     label: 'Run a workflow',
     description: 'Run another workflow, once or for each item of a list.',
     accent: '#818cf8',
+  },
+  http: {
+    label: 'Web page or service',
+    description: 'Read a page, a news feed or an online service, or send to one.',
+    accent: '#38bdf8',
+  },
+  data: {
+    label: 'Work on a list',
+    description: 'Filter, sort, shorten or keep only what is new. No AI needed.',
+    accent: '#c084fc',
+  },
+  wait: {
+    label: 'Wait',
+    description: 'Pause for a while, then go on.',
+    accent: '#94a3b8',
+  },
+  message: {
+    label: 'Send a message',
+    description: 'Tell yourself or your team, in the Inbox, a chat or by email.',
+    accent: '#fb7185',
   },
   end: {
     label: 'End',

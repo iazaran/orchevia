@@ -3,6 +3,7 @@
  * generation/templates/memory).
  */
 
+import { dataChangeText, waitText } from './plain-steps';
 import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
@@ -546,6 +547,21 @@ export function describeGeneratedStep(
       ].join(' ')
     );
   }
+  if (node.type === 'http') {
+    const { http } = node.config;
+    return (
+      `${(http?.method ?? 'get').toUpperCase()} ${http?.url ?? 'missing address'}` +
+      (http?.auth ? ` · signs in with the key ${http.auth.key}` : '')
+    );
+  }
+  if (node.type === 'data') return dataChangeText(node.config.data);
+  if (node.type === 'wait') return `Waits ${waitText(node.config.waitSecs ?? 0)}`;
+  if (node.type === 'message')
+    return (
+      (node.config.sendTo === 'inbox'
+        ? 'To your Inbox: '
+        : 'To your Inbox and services: ') + (node.config.message ?? 'missing text')
+    );
   if (node.type === 'approval') return 'Human approval';
   if (node.type === 'condition') return 'True / false decision';
   return '';

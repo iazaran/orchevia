@@ -472,7 +472,7 @@ describe('fromN8n', () => {
     expect(document.name).toBe('Webhook triage');
     expect(document.nodes.map((n) => `${n.key}:${n.type}`)).toEqual([
       'start:start',
-      'fetch_page:command',
+      'fetch_page:http',
       'ai_agent:agent',
       'is_urgent:condition',
       'shape:command',
@@ -482,8 +482,7 @@ describe('fromN8n', () => {
     // An unconverted node stops the run instead of disappearing.
     expect(document.nodes[4]?.config.args?.[1]).toMatch(/Replace this step.*exit 1$/);
     expect(document.nodes[1]?.config).toEqual({
-      executable: 'curl',
-      args: ['-sS', '-X', 'POST', '{{input.url}}'],
+      http: { url: '{{input.url}}', keep: 'raw', method: 'post' },
     });
     expect(document.nodes[2]?.config.prompt).toBe('Summarize {{node.fetch_page.output}}');
     expect(document.nodes[3]?.config.condition).toEqual({

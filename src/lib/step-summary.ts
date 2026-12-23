@@ -3,6 +3,7 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
+import { dataChangeText, waitText, webRequestText } from './plain-steps';
 import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
 
@@ -408,6 +409,16 @@ export function stepPurpose(
       return config.forEach === undefined
         ? 'Runs another workflow'
         : 'Runs another workflow for each item of a list';
+    case 'http':
+      return webRequestText(config.http);
+    case 'data':
+      return dataChangeText(config.data);
+    case 'wait':
+      return `Waits ${waitText(config.waitSecs ?? 0)}`.trim();
+    case 'message':
+      return (
+        shorten(inputsRendered(config.message ?? '', inputs), 160) || 'Sends a message'
+      );
     case 'approval':
       return shorten(config.message ?? '', 160) || 'Waits for your approval';
     case 'condition':

@@ -35,6 +35,7 @@ import { LinesTextarea } from './DraftText';
 import { CheckList, SetupCheckPanel } from './SetupCheck';
 import { CopyButton } from './CopyButton';
 import { Segmented } from './Segmented';
+import { AppKeys } from './AppKeys';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { SettingsHeader } from './SettingsView';
@@ -1091,13 +1092,14 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
         ))}
       </ol>
       {names.length > 0 && (
-        <div className="mcp-guide-env">
+        <details className="mcp-guide-env">
+          <summary>Or keep them in your shell instead</summary>
           {snippet !== '' && <div className="log-block">{snippet}</div>}
           <McpEnvironmentCheck
             names={names}
             actions={snippet !== '' && <CopyButton text={snippet} label="Copy exports" />}
           />
-        </div>
+        </details>
       )}
       <details className="mcp-guide-tools">
         <summary>Tools to call from an MCP Tool step</summary>
@@ -1240,6 +1242,18 @@ export function McpEditor({
           </select>
         </div>
       </div>
+      <AppKeys
+        value={form.keys ?? {}}
+        needed={preset?.env ?? []}
+        optional={preset?.envOptional ?? []}
+        onChange={(keys) => {
+          setForm((f) => {
+            const next: McpServerConfig = { ...f, keys };
+            if (Object.keys(keys).length === 0) delete next.keys;
+            return next;
+          });
+        }}
+      />
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-args`}>
           Arguments (one per line, no secrets)

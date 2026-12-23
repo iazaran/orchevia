@@ -1,0 +1,147 @@
+/**
+ * The settings of a **Web page or service** or **Work on a list** step in a
+ * file: refuses what the core refuses, and adds the parts a file may leave
+ * out. Mirrors how serde reads `WebRequest` and `DataChange`.
+ */
+
+type Fields = Record<string, unknown>;
+
+const isFields = (value: unknown): value is Fields =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function fields(value: unknown, name: string): Fields {
+  if (!isFields(value)) throw new Error(`Invalid ${name}: expected an object.`);
+  return value;
+}
+
+function text(of: Fields, name: string, missing?: string): void {
+  if (of[name] === undefined && missing !== undefined) of[name] = missing;
+  if (typeof of[name] !== 'string')
+    throw new Error(`Invalid ${name}: expected a string.`);
+}
+
+function choice(
+  of: Fields,
+  name: string,
+  all: readonly string[],
+  required = false,
+): void {
+  if (of[name] === undefined && !required) return;
+  if (!all.includes(of[name] as string))
+    throw new Error(`Invalid ${name}: expected one of ${all.join(', ')}.`);
+}
+
+function list(of: Fields, name: string, required = false): Fields[] {
+  if (of[name] === undefined && !required) return [];
+  const items = of[name];
+  if (!Array.isArray(items)) throw new Error(`Invalid ${name}: expected a list.`);
+  return items.map((item) => fields(item, name));
+}
+
+function pairs(of: Fields, name: string, required = false): void {
+  for (const pair of list(of, name, required)) {
+    text(pair, 'name');
+    text(pair, 'value', '');
+  }
+}
+
+function httpShape(http: Fields): void {
+  text(http, 'url', '');
+  choice(http, 'method', ['get', 'post', 'put', 'patch', 'delete']);
+  choice(http, 'keep', ['text', 'links', 'entries', 'raw']);
+  pairs(http, 'query');
+  pairs(http, 'headers');
+  for (const name of ['body', 'auth'])
+    if (http[name] === null) Reflect.deleteProperty(http, name);
+  if (http.body !== undefined) {
+    const body = fields(http.body, 'body');
+    choice(body, 'type', ['json', 'form', 'text'], true);
+    if (body.type === 'form') pairs(body, 'fields', true);
+    else text(body, 'text');
+  }
+  if (http.auth !== undefined) {
+    const auth = fields(http.auth, 'auth');
+    choice(auth, 'type', ['bearer', 'header', 'query', 'basic'], true);
+    text(auth, 'key');
+    if (auth.type === 'header' || auth.type === 'query') text(auth, 'name');
+    if (auth.type === 'basic') text(auth, 'user');
+  }
+}
+
+function dataShape(data: Fields): void {
+  text(data, 'source', '');
+  choice(data, 'read', ['auto', 'json', 'csv', 'lines']);
+  choice(data, 'write', ['auto', 'csv', 'table', 'lines']);
+  if (data.changes === undefined) data.changes = [];
+  for (const change of list(data, 'changes', true)) {
+    switch (change.op) {
+      case 'take':
+        text(change, 'path');
+        break;
+      case 'keep':
+        text(change, 'field', '');
+        text(change, 'value', '');
+        choice(
+          change,
+          'test',
+          [
+            'is',
+            'isNot',
+            'contains',
+            'notContains',
+            'greater',
+            'less',
+            'empty',
+            'notEmpty',
+          ],
+          true,
+        );
+        break;
+      case 'fields':
+        for (const field of list(change, 'fields', true)) {
+          text(field, 'from');
+          text(field, 'to', '');
+        }
+        break;
+      case 'sort':
+        text(change, 'field', '');
+        if (change.descending !== undefined && typeof change.descending !== 'boolean')
+          throw new Error('Invalid descending: expected a boolean.');
+        break;
+      case 'first': {
+        const count = change.count;
+        if (typeof count !== 'number' || !Number.isInteger(count) || count < 0)
+          throw new Error('Invalid count: expected an unsigned integer.');
+        break;
+      }
+      case 'unique':
+      case 'new':
+        text(change, 'field', '');
+        break;
+      case 'total':
+        choice(change, 'what', ['count', 'sum', 'average', 'smallest', 'largest'], true);
+        text(change, 'field', '');
+        text(change, 'by', '');
+        break;
+      case 'text':
+        text(change, 'template');
+        break;
+      default:
+        throw new Error('Unknown change of a list.');
+    }
+  }
+}
+
+/** Check and complete `http` and `data` of a step's settings, in place. */
+export function plainStepShape(config: Fields): void {
+  for (const name of ['http', 'data'])
+    if (config[name] === null) Reflect.deleteProperty(config, name);
+  if (config.http !== undefined) httpShape(fields(config.http, 'http'));
+  if (config.data !== undefined) dataShape(fields(config.data, 'data'));
+}
+
+/** The same for every step of a file. */
+export function plainStepShapes(nodes: readonly unknown[]): void {
+  for (const node of nodes)
+    if (isFields(node) && isFields(node.config)) plainStepShape(node.config);
+}

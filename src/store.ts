@@ -74,6 +74,7 @@ export type View =
   | 'runs'
   | 'inbox'
   | 'apps'
+  | 'keys'
   | 'tools'
   | 'agents'
   | 'automations'

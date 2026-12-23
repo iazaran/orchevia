@@ -54,6 +54,12 @@ export const SETTINGS_SECTIONS: {
     hint: 'Apps your workflows read and act in: Google, GitHub, Slack, Jira and more',
   },
   {
+    id: 'keys',
+    label: 'Keys',
+    icon: 'key',
+    hint: 'What online services gave you to sign in with, kept on this computer',
+  },
+  {
     id: 'tools',
     label: 'Tools & folders',
     icon: 'terminal',

@@ -135,7 +135,17 @@ export interface RecoveryPlan {
   nodes: RecoveryNode[];
 }
 export const isEffectful = (kind: NodeKind): boolean =>
-  ['command', 'agent', 'git', 'github', 'ticket', 'mcp', 'workflow'].includes(kind);
+  [
+    'command',
+    'agent',
+    'git',
+    'github',
+    'ticket',
+    'mcp',
+    'workflow',
+    'http',
+    'message',
+  ].includes(kind);
 
 export function validateRunOptions(workflow: Workflow, options: RunOptions): void {
   const raw: unknown = options;

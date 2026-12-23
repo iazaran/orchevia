@@ -301,6 +301,19 @@ import {
   type BrowserActivity,
 } from './access';
 import type { AlertAddress, AlertChannel } from './alerts';
+import { runDataChange } from './data-change';
+import {
+  cleanHost,
+  keyEnding,
+  KEYS_SETTING,
+  keyNameProblem,
+  MAX_KEY_HOSTS,
+  MAX_KEYS,
+  type KeyInfo,
+} from './keys';
+import { mockWebAnswer } from './mock-web';
+import { setupProblem, waitText } from './plain-steps';
+import type { WebAnswer, WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { bindWorktree, hasWorktree, previewWorktree, sharedWorktree } from './worktree';
@@ -615,6 +628,17 @@ export interface Backend {
   ): Promise<AlertChannel>;
   deleteAlertChannel(id: string): Promise<void>;
   testAlertChannel(id: string): Promise<void>;
+  /** Saved keys of online services: names and addresses, never a value. */
+  listKeys(): Promise<KeyInfo[]>;
+  /** Add or change one; null keeps its stored value. */
+  saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo>;
+  deleteKey(name: string): Promise<void>;
+  /** Send the request of a step once, to see what comes back. */
+  tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer>;
+  /** How many items a step with "Only new items" remembers. */
+  seenItems(workflowId: string, nodeId: string): Promise<number>;
+  /** Let every item count as new again; returns how many it remembered. */
+  forgetItems(workflowId: string, nodeId: string): Promise<number>;
   /** Start Orchevia when the person signs in to this computer, or stop. */
   setStartAtLogin(enabled: boolean): Promise<void>;
   /** Quit the app (the only way out of background mode without a tray). */
@@ -1248,6 +1272,24 @@ class TauriBackend implements Backend {
   testAlertChannel(id: string): Promise<void> {
     return this.invoke('test_alert_channel', { id });
   }
+  listKeys(): Promise<KeyInfo[]> {
+    return this.invoke('list_keys');
+  }
+  saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo> {
+    return this.invoke('save_key', { name, value, hosts });
+  }
+  deleteKey(name: string): Promise<void> {
+    return this.invoke('delete_key', { name });
+  }
+  tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer> {
+    return this.invoke('try_web_request', { request, vars });
+  }
+  seenItems(workflowId: string, nodeId: string): Promise<number> {
+    return this.invoke('seen_items', { workflowId, nodeId });
+  }
+  forgetItems(workflowId: string, nodeId: string): Promise<number> {
+    return this.invoke('forget_items', { workflowId, nodeId });
+  }
   setStartAtLogin(enabled: boolean): Promise<void> {
     return this.invoke('set_start_at_login', { enabled });
   }
@@ -1586,6 +1628,8 @@ class MockBackend implements Backend {
   private memories = new Map<string, Memory>();
   private memoryEntries = new Map<string, MemoryEntry[]>();
   private memoryEntryCounter = 1;
+  /** What "Only new items" let through, by workflow and step. */
+  private seen = new Map<string, { item: string; runId: string }[]>();
   private counter = 1;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -1719,6 +1763,7 @@ class MockBackend implements Backend {
         memories?: Memory[];
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
+        seen?: [string, { item: string; runId: string }[]][];
         projectFiles?: MockProjectData;
       };
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
@@ -1775,6 +1820,7 @@ class MockBackend implements Backend {
       for (const m of data.memories ?? []) this.memories.set(m.id, m);
       this.memoryEntries = new Map(data.memoryEntries ?? []);
       this.memoryEntryCounter = data.memoryEntryCounter ?? 1;
+      this.seen = new Map(data.seen ?? []);
       // Runs a reload stopped still add their notes (as the engine at start).
       for (const id of interrupted) this.recordMockRunMemory(id);
     } catch {
@@ -1827,6 +1873,7 @@ class MockBackend implements Backend {
                 memoryEntries: [...this.memoryEntries.entries()],
                 memoryEntryCounter: this.memoryEntryCounter,
               }),
+          ...(this.seen.size === 0 ? {} : { seen: [...this.seen.entries()] }),
           projectFiles: this.projectFiles.data(),
         }),
       );
@@ -2046,6 +2093,11 @@ class MockBackend implements Backend {
       ...(nested === undefined ? checkNested(wf.definition, this.savedWorkflow) : []),
     ].filter((i) => i.severity === 'error');
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
+    if (runOptions.dryRun !== true)
+      for (const node of [wf.definition, ...below].flatMap((w) => w.nodes)) {
+        const problem = setupProblem(node, this.keys(), []);
+        if (problem !== null) throw new Error(problem);
+      }
     const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
     const motif = isMotif(wf.definition);
     if (motif) {
@@ -2982,6 +3034,16 @@ class MockBackend implements Backend {
         // Like the engine's condition rows: the branch is also structured.
         const row = this.pushResult(runId, nodeId, 'succeeded', String(outcome));
         row.structuredJson = JSON.stringify({ branch: String(outcome) });
+        continue;
+      }
+      if (
+        node.type === 'http' ||
+        node.type === 'data' ||
+        node.type === 'wait' ||
+        node.type === 'message'
+      ) {
+        await this.mockPlainStep(workflow, run, node);
+        if (this.runs.find((r) => r.id === runId)?.status !== 'running') return;
         continue;
       }
       if (
@@ -5978,6 +6040,185 @@ class MockBackend implements Backend {
 
   async testAlertChannel(_id: string): Promise<void> {
     throw new Error('Alerts are available in the desktop app.');
+  }
+
+  private keys(): KeyInfo[] {
+    const stored: unknown = JSON.parse(this.settings.get(KEYS_SETTING) ?? '[]');
+    return Array.isArray(stored) ? (stored as KeyInfo[]) : [];
+  }
+
+  async listKeys(): Promise<KeyInfo[]> {
+    return this.keys();
+  }
+
+  // The preview keeps the name and the addresses. The value is dropped here.
+  async saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo> {
+    const problem = keyNameProblem(name.trim());
+    if (problem !== null) throw new Error(problem);
+    const clean = [...new Set(hosts.filter((host) => host.trim() !== ''))].map((host) => {
+      const found = cleanHost(host);
+      if (found === null)
+        throw new Error(
+          `'${host.trim()}' is not an address. Write a host such as api.example.com.`,
+        );
+      return found;
+    });
+    if (clean.length > MAX_KEY_HOSTS)
+      throw new Error(`A key can go to up to ${String(MAX_KEY_HOSTS)} addresses.`);
+    const keys = this.keys();
+    const old = keys.find((key) => key.name === name.trim());
+    const given = (value ?? '').trim();
+    if (given === '' && old === undefined) throw new Error('Paste the key.');
+    if (/[\0\r\n]/.test(given)) throw new Error('A key is one line of text.');
+    if (old === undefined && keys.length >= MAX_KEYS)
+      throw new Error(`Up to ${String(MAX_KEYS)} keys can be saved.`);
+    const key: KeyInfo = {
+      name: name.trim(),
+      hosts: [...new Set(clean)],
+      ending: given === '' ? (old?.ending ?? '') : keyEnding(given),
+      updatedAt: new Date().toISOString(),
+    };
+    const next = [...keys.filter((other) => other.name !== key.name), key].sort((a, b) =>
+      a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1,
+    );
+    this.settings.set(KEYS_SETTING, JSON.stringify(next));
+    this.persist();
+    return key;
+  }
+
+  async deleteKey(name: string): Promise<void> {
+    const left = this.keys().filter((key) => key.name !== name);
+    this.settings.set(KEYS_SETTING, JSON.stringify(left));
+    this.persist();
+  }
+
+  async tryWebRequest(
+    request: WebRequest,
+    vars: Record<string, string>,
+  ): Promise<WebAnswer> {
+    return mockWebAnswer(request, vars);
+  }
+
+  async seenItems(workflowId: string, nodeId: string): Promise<number> {
+    return this.seenBefore(workflowId, nodeId, '').size;
+  }
+
+  async forgetItems(workflowId: string, nodeId: string): Promise<number> {
+    const key = `${workflowId}/${nodeId}`;
+    const count = this.seen.get(key)?.length ?? 0;
+    this.seen.delete(key);
+    this.persist();
+    return count;
+  }
+
+  /** What finished or running runs let through. Mirrors Rust `seen_items`. */
+  private seenBefore(workflowId: string, nodeId: string, runId: string): Set<string> {
+    const lost = new Set(
+      this.runs
+        .filter((run) => run.status === 'failed' || run.status === 'cancelled')
+        .map((run) => run.id),
+    );
+    return new Set(
+      (this.seen.get(`${workflowId}/${nodeId}`) ?? [])
+        .filter((item) => item.runId !== runId && !lost.has(item.runId))
+        .map((item) => item.item),
+    );
+  }
+
+  /** The steps without a program, as the engine runs them. */
+  private async mockPlainStep(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+  ): Promise<void> {
+    const dryRun = run.execution?.options.dryRun === true;
+    const vars = mockVariables(
+      workflow,
+      run.id,
+      this.results.get(run.id) ?? [],
+      run.inputs ?? {},
+    );
+    try {
+      if (node.type === 'http') {
+        const answer = mockWebAnswer(node.config.http ?? { url: '' }, vars);
+        this.pushResult(run.id, node.id, 'succeeded', answer.text).structuredJson =
+          JSON.stringify({
+            http: {
+              method: (node.config.http?.method ?? 'get').toUpperCase(),
+              status: answer.status,
+              contentType: answer.contentType,
+              tries: 1,
+            },
+          });
+      } else if (node.type === 'data') {
+        const change = node.config.data ?? { source: '', changes: [] };
+        const seen = this.seenBefore(workflow.id, node.id, run.id);
+        const changed = runDataChange(change, vars, (item) => seen.has(item));
+        if (!dryRun && changed.fresh.length > 0) {
+          const key = `${workflow.id}/${node.id}`;
+          this.seen.set(key, [
+            ...(this.seen.get(key) ?? []),
+            ...changed.fresh.map((item) => ({ item, runId: run.id })),
+          ]);
+        }
+        this.pushResult(run.id, node.id, 'succeeded', changed.text).structuredJson =
+          JSON.stringify({
+            data: { itemsIn: changed.itemsIn, itemsOut: changed.itemsOut },
+          });
+      } else if (node.type === 'wait') {
+        const time = waitText(node.config.waitSecs ?? 0);
+        const before = this.results.get(run.execution?.recoveredFrom ?? '') ?? [];
+        if (
+          !dryRun &&
+          before.some((row) => row.nodeId === node.id && row.status === 'succeeded')
+        ) {
+          this.pushResult(
+            run.id,
+            node.id,
+            'succeeded',
+            'Already waited in the run before.',
+          );
+          return;
+        }
+        if (!dryRun) {
+          await new Promise((resolve) => {
+            this.timers.set(run.id, setTimeout(resolve, 350));
+          });
+          if (this.runs.find((r) => r.id === run.id)?.status !== 'running') return;
+        }
+        this.pushResult(
+          run.id,
+          node.id,
+          'succeeded',
+          dryRun ? `Dry run: this step waits ${time}.` : `Waited ${time}.`,
+        );
+      } else {
+        const render = (text: string | undefined): string => {
+          const result = renderPromptStrict(text ?? '', vars);
+          if ('error' in result) throw new Error(result.error);
+          return result.rendered.trim();
+        };
+        const body = render(node.config.message);
+        if (body === '') throw new Error('The message is empty, so it was not sent.');
+        const title = render(node.config.subject).replace(/\s+/g, ' ') || workflow.name;
+        this.notifications = [
+          ...this.notifications,
+          {
+            id: Math.max(0, ...this.notifications.map((n) => n.id)) + 1,
+            kind: 'message',
+            title,
+            body,
+            runId: run.id,
+            createdAt: new Date().toISOString(),
+            read: false,
+          },
+        ];
+        this.pushResult(run.id, node.id, 'succeeded', body).structuredJson =
+          JSON.stringify({ message: { sentTo: ['Inbox'] } });
+      }
+    } catch (error) {
+      this.pushResult(run.id, node.id, 'failed', '').error = errorMessage(error);
+    }
   }
 
   async setStartAtLogin(_enabled: boolean): Promise<void> {

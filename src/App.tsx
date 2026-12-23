@@ -12,6 +12,7 @@ import { GeneralSettings, isSettingsView } from './components/SettingsView';
 import { WorkspaceLoader } from './components/WorkspaceLoader';
 import { WorkspaceShortcut } from './components/ConnectedWorkspace';
 import { AutomationsView } from './components/AutomationsView';
+import { KeysView } from './components/KeysView';
 import { AppsView, ToolsView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
 import { RunMemoryView } from './components/RunMemoryView';
@@ -494,6 +495,7 @@ export function App(): React.JSX.Element {
           {view === 'runMemory' && <RunMemoryView />}
           {view === 'runs' && <RunsView />}
           {view === 'apps' && <AppsView />}
+          {view === 'keys' && <KeysView />}
           {view === 'tools' && <ToolsView />}
           {view === 'usage' && <UsageView />}
         </ViewErrorBoundary>

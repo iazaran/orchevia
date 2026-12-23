@@ -25,6 +25,10 @@ const KIND_ICONS: Record<NodeKind, string> = {
   ticket: '▤',
   mcp: '⬡',
   workflow: '⧉',
+  http: '◍',
+  data: '≡',
+  wait: '◷',
+  message: '✉',
   end: '■',
 };
 

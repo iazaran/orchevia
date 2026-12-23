@@ -1,0 +1,79 @@
+/**
+ * Web page or service, Work on a list, Wait and Send a message: what the
+ * interface says about them, and what this computer lacks for one.
+ */
+
+import type { AlertChannel } from './alerts';
+import type { DataChange, DataOp } from './data-change';
+import type { KeyInfo } from './keys';
+import type { WebRequest } from './web-request';
+import type { WorkflowNode } from './workflow';
+
+/** What this computer lacks for a step. Mirrors Rust `missing_setup`. */
+export function setupProblem(
+  node: WorkflowNode,
+  keys: readonly KeyInfo[],
+  services: readonly AlertChannel[],
+): string | null {
+  if (node.type === 'http') {
+    const name = node.config.http?.auth?.key.trim();
+    if (name === undefined || keys.some((key) => key.name === name)) return null;
+    return `The key '${name}' is not saved on this computer. Add it in Settings under Keys.`;
+  }
+  if (node.type === 'message') {
+    const to = (node.config.sendTo ?? '').trim();
+    if (to === '' || to === 'inbox' || services.some((service) => service.id === to))
+      return null;
+    return 'The service this message goes to is not set up on this computer. Choose another one in the step.';
+  }
+  return null;
+}
+
+/** `1 hour 5 minutes`. Mirrors Rust `wait_text`. */
+export function waitText(seconds: number): string {
+  const part = (count: number, name: string): string =>
+    count > 0 ? `${String(count)} ${name}${count === 1 ? '' : 's'}` : '';
+  return [
+    part(Math.floor(seconds / 3600), 'hour'),
+    part(Math.floor(seconds / 60) % 60, 'minute'),
+    part(seconds % 60, 'second'),
+  ]
+    .filter((text) => text !== '')
+    .join(' ');
+}
+
+/** The site of an address, for one short line. */
+export function siteOf(url: string): string {
+  const text = url.trim().replace(/^https?:\/\//i, '');
+  if (text.startsWith('{{')) return 'an address from this run';
+  return (text.split(/[/?#]/)[0] ?? '').replace(/^www\./, '');
+}
+
+/** One line about a web step. */
+export function webRequestText(request: WebRequest | undefined): string {
+  const site = siteOf(request?.url ?? '');
+  if (site === '') return 'Reads a web page or service';
+  if ((request?.method ?? 'get') !== 'get') return `Sends data to ${site}`;
+  return request?.keep === 'entries'
+    ? `Reads the newest entries of ${site}`
+    : `Reads ${site}`;
+}
+
+const CHANGE_TEXT: Record<DataOp['op'], string> = {
+  take: 'takes one part',
+  keep: 'keeps what matches',
+  fields: 'keeps some fields',
+  sort: 'sorts',
+  first: 'keeps the first ones',
+  unique: 'removes duplicates',
+  new: 'keeps only new items',
+  total: 'counts or adds up',
+  text: 'writes a text for each',
+};
+
+/** One line about a list step: `Keeps only new items, sorts`. */
+export function dataChangeText(change: DataChange | undefined): string {
+  const parts = (change?.changes ?? []).map((op) => CHANGE_TEXT[op.op]);
+  const text = parts.length === 0 ? 'works on a list' : parts.join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

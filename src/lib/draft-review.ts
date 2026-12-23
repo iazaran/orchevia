@@ -1,3 +1,4 @@
+import { siteOf } from './plain-steps';
 import {
   ADAPTERS,
   BUILTIN_ADAPTERS,
@@ -312,6 +313,20 @@ export function reviewDraft(
       );
     if (below && needsPerson(below, find))
       risks.add(step + ' runs “' + below.name + '”, which needs a person to respond.');
+    if (node.type === 'http') {
+      const site = siteOf(c.http?.url ?? '');
+      details.add(
+        c.http?.auth
+          ? `${step} contacts ${site} with your saved key “${c.http.auth.key}”.`
+          : `${step} contacts ${site}.`,
+      );
+    }
+    if (node.type === 'message')
+      details.add(
+        c.sendTo === 'inbox'
+          ? `${step} writes to your Inbox.`
+          : `${step} writes to your Inbox and the services you turned on.`,
+      );
     if (node.type === 'ticket' || node.type === 'mcp') {
       const app = matchingApps(node, preview, servers).find(
         (s) => s.id === c.mcpServerId,

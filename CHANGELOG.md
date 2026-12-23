@@ -6,6 +6,28 @@ All notable changes are recorded here, following
 
 ## [Unreleased]
 
+### Added
+
+**Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
+
+- **Web page or service** reads a page as clean text, finds the newest entries of a news site,
+  blog, podcast or YouTube channel, and works with online services. **Try it now** shows the
+  result before you run anything.
+- **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
+  counts, removes duplicates and writes a text for each item, with a live preview.
+- **Wait** pauses for up to 12 hours.
+- **Send a message** writes to your Inbox, phone, Slack, Discord, Teams or email.
+- **Settings → Keys** keeps the keys of online services in the password store of your computer.
+  Each key goes only to the websites you allow. Workflows, exports and backups hold only its
+  name.
+- Apps (MCP) can use a saved key. You no longer have to edit shell files to connect one.
+- AI drafts can use these steps, so simple jobs cost less.
+
+### Changed
+
+- n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these
+  steps. They were `curl` commands, approvals or missing.
+
 ## [1.1.1] - 2026-12-23
 
 A release of fixes. There is nothing new to learn.

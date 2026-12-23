@@ -23,9 +23,11 @@ import {
 import '@xyflow/react/dist/style.css';
 import { getBackend } from '../lib/backend';
 import { renderCondition } from '../lib/conditions';
+import { dataChangeText, waitText, webRequestText } from '../lib/plain-steps';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   NODE_KIND_META,
+  type NodeConfig,
   arrangeWorkflowPositions,
   bypassedEdgeIds,
   commandArgv,
@@ -64,6 +66,10 @@ function nodeDetail(n: WorkflowNode): string {
   if (n.type === 'github') return describeGitHubOp(n.config.githubOp);
   if (n.type === 'ticket') return (n.config.ticketKey ?? '').split('\n')[0] ?? '';
   if (n.type === 'mcp') return (n.config.mcpTool ?? '').split('\n')[0] ?? '';
+  if (n.type === 'http') return webRequestText(n.config.http);
+  if (n.type === 'data') return dataChangeText(n.config.data);
+  if (n.type === 'wait') return waitText(n.config.waitSecs ?? 0);
+  if (n.type === 'message') return (n.config.message ?? '').split('\n')[0] ?? '';
   if (n.type === 'workflow') {
     const { workflows } = useAppStore.getState();
     const target = workflows.find((w) => w.id === n.config.workflowId)?.name;
@@ -242,9 +248,21 @@ function writeWorkflowViewport(workflowId: string, viewport: SavedViewport): voi
   writeLocal(VIEWPORT_STORAGE_KEY, JSON.stringify(map));
 }
 
+/** What a new step starts with, so that it says something useful at once. */
+const NEW_STEP_CONFIG: Partial<Record<NodeKind, NodeConfig>> = {
+  http: { http: { url: '' } },
+  data: { data: { source: '', changes: [] } },
+  wait: { waitSecs: 300 },
+  message: { message: '' },
+};
+
 const ADDABLE: NodeKind[] = [
-  'command',
   'agent',
+  'http',
+  'data',
+  'message',
+  'wait',
+  'command',
   'condition',
   'git',
   'github',
@@ -628,7 +646,7 @@ export function WorkflowCanvas({
                       ? { ticketKey: '{{input.ticket}}' }
                       : kind === 'mcp'
                         ? { mcpTool: '' }
-                        : {},
+                        : (NEW_STEP_CONFIG[kind] ?? {}),
         label: NODE_KIND_META[kind].label,
       };
       const updated: Workflow = { ...workflow, nodes: [...workflow.nodes, wfNode] };

@@ -1,0 +1,596 @@
+/**
+ * The **Change data** step: the TypeScript twin of `crates/core/src/data.rs`.
+ * It gives the editor a live preview and the mock backend a real result.
+ * `src/test/data-change.json` pins both.
+ */
+import { referencedVariables, renderPromptStrict } from './agents';
+
+export type ReadAs = 'auto' | 'json' | 'csv' | 'lines';
+export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
+export type DataTest =
+  'is' | 'isNot' | 'contains' | 'notContains' | 'greater' | 'less' | 'empty' | 'notEmpty';
+export type Total = 'count' | 'sum' | 'average' | 'smallest' | 'largest';
+
+export interface FieldPick {
+  from: string;
+  to?: string;
+}
+
+export type DataOp =
+  | { op: 'take'; path: string }
+  | { op: 'keep'; field?: string; test: DataTest; value?: string }
+  | { op: 'fields'; fields: FieldPick[] }
+  | { op: 'sort'; field?: string; descending?: boolean }
+  | { op: 'first'; count: number }
+  | { op: 'unique'; field?: string }
+  | { op: 'new'; field?: string }
+  | { op: 'total'; what: Total; field?: string; by?: string }
+  | { op: 'text'; template: string };
+
+export interface DataChange {
+  source: string;
+  read?: ReadAs;
+  changes: DataOp[];
+  write?: WriteAs;
+}
+
+export const MAX_CHANGES = 20;
+const MAX_ITEMS = 100_000;
+
+/** Fields in the order they came, with any name (`__proto__` too). */
+class Row {
+  readonly fields = new Map<string, Value>();
+}
+export type Value = null | boolean | number | string | Value[] | Row;
+
+export const needsValue = (test: DataTest): boolean =>
+  test !== 'empty' && test !== 'notEmpty';
+
+const NUMBER = /^-?\d+(?:\.\d+)?$/;
+const textNumber = (text: string): number | null =>
+  NUMBER.test(text.trim()) ? Number(text.trim()) : null;
+
+function tidy(value: number): number {
+  const scaled = value * 1e10;
+  if (Math.abs(scaled) >= 9e15) return value;
+  return (Math.sign(scaled) * Math.round(Math.abs(scaled))) / 1e10;
+}
+
+function fromJson(value: unknown): Value {
+  if (value === null || typeof value !== 'object') return value as Value;
+  if (Array.isArray(value)) return value.map(fromJson);
+  const row = new Row();
+  for (const [key, item] of Object.entries(value)) row.fields.set(key, fromJson(item));
+  return row;
+}
+
+/** JSON by hand: a plain object would move number-like names to the front. */
+function toJson(value: Value, indent: string | null): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  const inner = indent === null ? null : indent + '  ';
+  const wrap = (open: string, parts: string[], close: string): string => {
+    if (parts.length === 0) return open + close;
+    return inner === null
+      ? open + parts.join(',') + close
+      : `${open}\n${parts.map((p) => inner + p).join(',\n')}\n${indent ?? ''}${close}`;
+  };
+  if (Array.isArray(value))
+    return wrap(
+      '[',
+      value.map((item) => toJson(item, inner)),
+      ']',
+    );
+  const space = indent === null ? ':' : ': ';
+  return wrap(
+    '{',
+    [...value.fields].map(
+      ([key, item]) => JSON.stringify(key) + space + toJson(item, inner),
+    ),
+    '}',
+  );
+}
+
+function textOf(value: Value): string {
+  if (value === null) return '';
+  if (typeof value === 'object') return toJson(value, null);
+  return String(value);
+}
+
+function isEmpty(value: Value): boolean {
+  if (value === null) return true;
+  if (typeof value === 'string') return value.trim() === '';
+  if (Array.isArray(value)) return value.length === 0;
+  return value instanceof Row && value.fields.size === 0;
+}
+
+function numberOf(value: Value): number | null {
+  if (typeof value === 'number') return value;
+  return typeof value === 'string' ? textNumber(value) : null;
+}
+
+function pathParts(path: string): string[] {
+  const bad = (): never => {
+    throw new Error(
+      `'${path}' is not a path. Write field names with dots, such as 'data.items[0].name'.`,
+    );
+  };
+  const parts: string[] = [];
+  for (const piece of path.trim().split('.')) {
+    const match = /^([^[]*)((?:\[\d+\])*)$/.exec(piece);
+    if (!match) return bad();
+    const name = (match[1] ?? '').trim();
+    const indexes = match[2] ?? '';
+    if (name === '' && indexes === '') return bad();
+    if (name !== '') parts.push(name);
+    parts.push(...[...indexes.matchAll(/\d+/g)].map((m) => m[0]));
+  }
+  return parts;
+}
+
+function lookUp(value: Value, rawPath: string): Value | undefined {
+  const path = rawPath.trim();
+  if (path === '') return value;
+  if (value instanceof Row && value.fields.has(path)) return value.fields.get(path);
+  let at: Value | undefined = value;
+  for (const part of pathParts(path)) {
+    if (Array.isArray(at)) at = /^\d+$/.test(part) ? at[Number(part)] : undefined;
+    else at = at instanceof Row ? at.fields.get(part) : undefined;
+    if (at === undefined) return undefined;
+  }
+  return at;
+}
+
+function pathProblem(path: string): string | null {
+  if (path.trim() === '') return null;
+  try {
+    pathParts(path);
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+function readLines(text: string): Value {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+function readCsv(text: string): Value {
+  const head = text.split(/\r?\n/, 1)[0] ?? '';
+  const count = (c: string): number => head.split(c).length - 1;
+  let split = ',';
+  for (const other of [';', '\t']) if (count(other) > count(split)) split = other;
+  const rows: string[][] = [[]];
+  let cell = '';
+  let quoted = false;
+  const endCell = (): void => {
+    rows.at(-1)?.push(cell);
+    cell = '';
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charAt(i);
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && cell === '') quoted = true;
+    else if (c === split) endCell();
+    else if (c === '\n') {
+      endCell();
+      rows.push([]);
+    } else if (c !== '\r') cell += c;
+  }
+  endCell();
+  const [first = [], ...rest] = rows.filter((row) => row.some((c) => c.trim() !== ''));
+  const names = first.map((name, i) => name.trim() || `column${String(i + 1)}`);
+  return rest.map((row) => {
+    const item = new Row();
+    names.forEach((name, i) => item.fields.set(name, row[i] ?? ''));
+    return item;
+  });
+}
+
+/** The data, and whether it was plain text with one item for each line. */
+/**
+ * Whether a text is a table from a spreadsheet: every line has as many cells
+ * as the first one, which names them. The editor then reads it as a table.
+ */
+export function looksLikeTable(raw: string): boolean {
+  const text = raw.replace(/^\uFEFF+/, '').trim();
+  if (/^[{[]/.test(text) || text.includes('```')) return false;
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length < 2) return false;
+  return ['\t', ';', ','].some((split) => {
+    const names = (lines[0] ?? '').split(split).map((name) => name.trim());
+    return (
+      names.length > 1 &&
+      new Set(names).size === names.length &&
+      // A sentence with a comma is no list of names.
+      names.every((name) => name !== '' && name.length <= 40 && !/[.!?]$/.test(name)) &&
+      // Quoted cells may hold the sign itself, so they can only have more.
+      lines.every((line) => {
+        const cells = line.split(split).length;
+        return cells === names.length || (line.includes('"') && cells > names.length);
+      }) &&
+      // Two short lines with one comma each can be anything.
+      (names.length > 2 || split !== ',' || !/, /.test(lines[0] ?? ''))
+    );
+  });
+}
+
+function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
+  const text = raw.replace(/^\uFEFF+/, '').trim();
+  if (how === 'csv') return { value: readCsv(text), lines: false };
+  if (how === 'lines') return { value: readLines(text), lines: true };
+  const fence = /```[^\n]*\n([\s\S]*?)```/.exec(text);
+  for (const candidate of [text, fence?.[1]]) {
+    if (candidate === undefined) continue;
+    try {
+      return { value: fromJson(JSON.parse(candidate)), lines: false };
+    } catch {
+      // Not JSON: try the next reading.
+    }
+  }
+  if (how === 'json' || /^[{[]/.test(text))
+    throw new Error(
+      'The data is not complete JSON. It may have been cut off: ask the step before for fewer items.',
+    );
+  return { value: readLines(text), lines: true };
+}
+
+function table(value: Value): { names: string[]; rows: string[][] } {
+  const items = Array.isArray(value) ? value : [value];
+  const names = new Set<string>();
+  for (const item of items) {
+    if (item instanceof Row) for (const key of item.fields.keys()) names.add(key);
+    else names.add('value');
+  }
+  const rows = items.map((item) =>
+    [...names].map((name) => {
+      if (item instanceof Row) return textOf(item.fields.get(name) ?? null);
+      return name === 'value' ? textOf(item) : '';
+    }),
+  );
+  return { names: [...names], rows };
+}
+
+function write(value: Value, how: WriteAs): string {
+  if (how === 'auto')
+    return value !== null && typeof value === 'object'
+      ? toJson(value, '')
+      : textOf(value);
+  if (how === 'lines')
+    return Array.isArray(value)
+      ? value.map((item) => textOf(item).replace(/[\r\n]/g, ' ')).join('\n')
+      : textOf(value);
+  const { names, rows } = table(value);
+  if (how === 'csv') {
+    const cell = (text: string): string =>
+      /[,"\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    return [names, ...rows].map((row) => row.map(cell).join(',')).join('\n');
+  }
+  if (names.length === 0) return '';
+  const line = (row: string[]): string =>
+    `| ${row
+      .map((c) => c.replace(/\r\n|[\r\n]/g, ' ').replaceAll('|', '\\|'))
+      .join(' | ')} |`;
+  return [line(names), `|${' --- |'.repeat(names.length)}`, ...rows.map(line)].join('\n');
+}
+
+export interface Changed {
+  text: string;
+  /** Items that came in and went out; null for a single value. */
+  itemsIn: number | null;
+  itemsOut: number | null;
+  /** What "only new items" let through. */
+  fresh: string[];
+}
+
+function strict(template: string, vars: Record<string, string>): string {
+  const result = renderPromptStrict(template, vars);
+  if ('error' in result) throw new Error(result.error);
+  return result.rendered;
+}
+
+/** Apply every change. Throws an error with a message for the person. */
+export function runDataChange(
+  change: DataChange,
+  vars: Record<string, string>,
+  seen: (key: string) => boolean = () => false,
+): Changed {
+  const source = read(strict(change.source, vars), change.read ?? 'auto');
+  let value = source.value;
+  const count = (v: Value): number | null => (Array.isArray(v) ? v.length : null);
+  if ((count(value) ?? 0) > MAX_ITEMS)
+    throw new Error(`A step can change up to ${String(MAX_ITEMS)} items at once.`);
+  let itemsIn = count(value);
+  let itemsOut = itemsIn;
+  const fresh: string[] = [];
+  change.changes.forEach((op, index) => {
+    try {
+      value = apply(value, op, vars, seen, fresh);
+    } catch (error) {
+      throw new Error(`Change ${String(index + 1)}: ${(error as Error).message}`, {
+        cause: error,
+      });
+    }
+    itemsIn ??= count(value);
+    // Items written as one text are still that many items.
+    if (op.op !== 'text') itemsOut = count(value);
+  });
+  // Plain lines stay plain lines, for people and for the next step.
+  const how = change.write ?? 'auto';
+  const plain =
+    source.lines &&
+    Array.isArray(value) &&
+    value.every((item) => typeof item === 'string');
+  return {
+    text: write(value, how === 'auto' && plain ? 'lines' : how),
+    itemsIn,
+    itemsOut,
+    fresh,
+  };
+}
+
+function list(value: Value): Value[] {
+  if (Array.isArray(value)) return value;
+  if (value === null) return [];
+  const inside =
+    value instanceof Row
+      ? [...value.fields].find(([, item]) => Array.isArray(item))?.[0]
+      : undefined;
+  throw new Error(
+    inside === undefined
+      ? 'this needs a list, but the data is a single value.'
+      : `this needs a list, but the data is one record. Its list is in '${inside}': add 'Take a part' with '${inside}' before.`,
+  );
+}
+
+function apply(
+  value: Value,
+  op: DataOp,
+  vars: Record<string, string>,
+  seen: (key: string) => boolean,
+  fresh: string[],
+): Value {
+  switch (op.op) {
+    case 'take': {
+      const part = lookUp(value, op.path);
+      if (part !== undefined) return part;
+      if (value instanceof Row && value.fields.size > 0)
+        throw new Error(
+          `there is no '${op.path}'. The data has: ${[...value.fields.keys()].slice(0, 8).join(', ')}.`,
+        );
+      throw new Error(`there is no '${op.path}' in the data.`);
+    }
+    case 'keep': {
+      const wanted = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
+      return list(value).filter((item) =>
+        passes(lookUp(item, op.field ?? '') ?? null, op.test, wanted),
+      );
+    }
+    case 'fields': {
+      const pick = (item: Value): Row => {
+        const row = new Row();
+        for (const field of op.fields)
+          row.fields.set(
+            field.to?.trim() || field.from.trim(),
+            lookUp(item, field.from) ?? null,
+          );
+        return row;
+      };
+      return value instanceof Row ? pick(value) : list(value).map(pick);
+    }
+    case 'sort': {
+      const keyed = list(value).map((item) => ({
+        key: lookUp(item, op.field ?? '') ?? null,
+        item,
+      }));
+      const numbers = keyed.every(({ key }) => isEmpty(key) || numberOf(key) !== null);
+      const compare = (a: Value, b: Value): number => {
+        if (isEmpty(a) || isEmpty(b)) return Number(isEmpty(a)) - Number(isEmpty(b));
+        const [x, y] = numbers
+          ? [numberOf(a) ?? 0, numberOf(b) ?? 0]
+          : [textOf(a).toLowerCase(), textOf(b).toLowerCase()];
+        const order = x < y ? -1 : x > y ? 1 : 0;
+        return op.descending === true ? -order : order;
+      };
+      return keyed.sort((a, b) => compare(a.key, b.key)).map(({ item }) => item);
+    }
+    case 'first':
+      return list(value).slice(0, op.count);
+    case 'unique':
+    case 'new': {
+      const known = new Set<string>();
+      return list(value).filter((item) => {
+        const key = textOf(lookUp(item, op.field ?? '') ?? null);
+        if (known.has(key) || (op.op === 'new' && seen(key))) return false;
+        known.add(key);
+        if (op.op === 'new') fresh.push(key);
+        return true;
+      });
+    }
+    case 'total': {
+      const items = list(value);
+      const by = (op.by ?? '').trim();
+      if (by === '') return total(op.what, op.field ?? '', items);
+      const groups = new Map<string, { group: Value; items: Value[] }>();
+      for (const item of items) {
+        const group = lookUp(item, by) ?? null;
+        const known = groups.get(textOf(group));
+        if (known) known.items.push(item);
+        else groups.set(textOf(group), { group, items: [item] });
+      }
+      return [...groups.values()].map(({ group, items: own }) => {
+        const row = new Row();
+        row.fields.set(by, group);
+        row.fields.set(op.what, total(op.what, op.field ?? '', own));
+        return row;
+      });
+    }
+    case 'text': {
+      const names = referencedVariables(op.template).filter(isItemReference);
+      const line = (item: Value, index = 0): string => {
+        const own = { ...vars };
+        for (const name of names)
+          own[name] =
+            name === ITEM_NUMBER
+              ? String(index + 1)
+              : textOf(lookUp(item, name.replace(/^item\.?/, '')) ?? null);
+        return strict(op.template, own);
+      };
+      return value instanceof Row
+        ? line(value)
+        : list(value)
+            .map((item, index) => line(item, index))
+            .join('\n');
+    }
+  }
+}
+
+/** Counts the items: 1, 2, 3… */
+const ITEM_NUMBER = 'itemIndex';
+
+/** `{{item}}`, `{{item.title}}` or `{{itemIndex}}` in the text of a change. */
+export const isItemReference = (name: string): boolean =>
+  name === 'item' || name === ITEM_NUMBER || name.startsWith('item.');
+
+function passes(found: Value, test: DataTest, wanted: string): boolean {
+  const a = numberOf(found);
+  const b = textNumber(wanted);
+  const same = a !== null && b !== null ? a === b : textOf(found) === wanted;
+  const has = Array.isArray(found)
+    ? found.some((item) => textOf(item) === wanted)
+    : textOf(found).includes(wanted);
+  const order = (): number | null => {
+    if (a !== null && b !== null) return a - b;
+    if (a !== null || b !== null || isEmpty(found)) return null;
+    const text = textOf(found);
+    return text < wanted ? -1 : text > wanted ? 1 : 0;
+  };
+  switch (test) {
+    case 'is':
+      return same;
+    case 'isNot':
+      return !same;
+    case 'contains':
+      return has;
+    case 'notContains':
+      return !has;
+    case 'greater':
+      return (order() ?? 0) > 0;
+    case 'less':
+      return (order() ?? 0) < 0;
+    case 'empty':
+      return isEmpty(found);
+    case 'notEmpty':
+      return !isEmpty(found);
+  }
+}
+
+function total(what: Total, field: string, items: Value[]): Value {
+  if (what === 'count') return items.length;
+  const numbers: number[] = [];
+  for (const item of items) {
+    const found = lookUp(item, field) ?? null;
+    if (isEmpty(found)) continue;
+    const value = numberOf(found);
+    if (value === null)
+      throw new Error(
+        `'${Array.from(textOf(found)).slice(0, 40).join('')}' is not a number.`,
+      );
+    numbers.push(value);
+  }
+  if (numbers.length === 0) return what === 'sum' ? 0 : null;
+  const sum = numbers.reduce((a, b) => a + b, 0);
+  if (what === 'average') return tidy(sum / numbers.length);
+  if (what === 'smallest') return tidy(numbers.reduce((a, b) => Math.min(a, b)));
+  if (what === 'largest') return tidy(numbers.reduce((a, b) => Math.max(a, b)));
+  return tidy(sum);
+}
+
+/** What is wrong with the settings. Mirrors Rust `data::problems`. */
+export function dataChangeProblems(change: DataChange): string[] {
+  const found: string[] = [];
+  if (change.changes.length === 0 && (change.write ?? 'auto') === 'auto')
+    found.push('Add at least one change, or choose how to write the result.');
+  if (change.changes.length > MAX_CHANGES)
+    found.push(`Use at most ${String(MAX_CHANGES)} changes in one step.`);
+  change.changes.forEach((op, index) => {
+    const say = (text: string): number =>
+      found.push(`Change ${String(index + 1)}: ${text}`);
+    let paths: string[] = [];
+    switch (op.op) {
+      case 'take':
+        if (op.path.trim() === '') say("write which part to take, such as 'items'.");
+        paths = [op.path];
+        break;
+      case 'keep':
+        if (needsValue(op.test) && (op.value ?? '') === '')
+          say('enter the value to compare with.');
+        paths = [op.field ?? ''];
+        break;
+      case 'fields':
+        if (op.fields.length === 0 || op.fields.some((f) => f.from.trim() === ''))
+          say('name each field to keep.');
+        paths = op.fields.map((f) => f.from);
+        break;
+      case 'first':
+        if (op.count === 0) say('keep at least one item.');
+        break;
+      case 'sort':
+      case 'unique':
+      case 'new':
+        paths = [op.field ?? ''];
+        break;
+      case 'total':
+        paths = op.what === 'count' ? [op.by ?? ''] : [op.field ?? '', op.by ?? ''];
+        break;
+      case 'text':
+        if (op.template.trim() === '') say('write the text for each item.');
+        break;
+    }
+    for (const path of paths) {
+      const problem = pathProblem(path);
+      if (problem !== null) say(problem);
+    }
+  });
+  if (change.changes.filter((op) => op.op === 'new').length > 1)
+    found.push("Use 'Only new items' once in a step.");
+  return found;
+}
+
+/** Run variables a step reads, without `{{item…}}`. Mirrors Rust `data::referenced`. */
+export function dataChangeReferences(change: DataChange): string[] {
+  const names = new Set(referencedVariables(change.source));
+  for (const op of change.changes) {
+    const text =
+      op.op === 'keep' && needsValue(op.test)
+        ? (op.value ?? '')
+        : op.op === 'text'
+          ? op.template
+          : '';
+    for (const name of referencedVariables(text))
+      if (op.op !== 'text' || !isItemReference(name)) names.add(name);
+  }
+  return [...names].sort();
+}
+
+/** Field names of the first items, to suggest while someone types. */
+export function dataFields(change: DataChange, vars: Record<string, string>): string[] {
+  try {
+    const { text } = runDataChange({ ...change, write: 'auto' }, vars);
+    const value = fromJson(JSON.parse(text));
+    const rows = Array.isArray(value) ? value.slice(0, 20) : [value];
+    const names = new Set<string>();
+    for (const row of rows)
+      if (row instanceof Row) for (const key of row.fields.keys()) names.add(key);
+    return [...names].slice(0, 60);
+  } catch {
+    return [];
+  }
+}

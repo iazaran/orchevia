@@ -433,6 +433,9 @@ JSON** offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V o
 | Failure edge         | error output                                  | The node uses “continue (using error output)”.                               |
 | Approval             | `wait`                                        | Resumes on its webhook; swap in a “send and wait” node to approve from chat. |
 | Ticket               | `jira` (issue → get)                          | Connect Jira credentials in n8n; Shortcut needs an HTTP Request node.        |
+| Web page or service  | `httpRequest`                                 | The saved key is not exported.                                               |
+| Wait                 | `wait`                                        | The same time.                                                               |
+| List, message        | `noOp` placeholder                            | The note says what the step did.                                             |
 | MCP tool             | `noOp` placeholder                            | n8n calls MCP only from an AI Agent; the note keeps the tool and arguments.  |
 
 Values a step inserts (`{{input.x}}`, `{{node.x.output}}`) are exported inside
@@ -443,12 +446,14 @@ text, as it does in Orchevia.
 Import maps triggers to Start (schedule and webhook triggers get a note). An
 Execute Command becomes an argv Command step when it needs no shell, an Agent step
 when it calls a known agent CLI with only the flags Orchevia itself writes
-(`--model`, the prompt flag), and a `sh -c` step otherwise. `httpRequest` becomes a
-`curl` Command without headers or credentials, `if` and `filter` become Conditions
-(a filter's non-matching path ends the run), `wait`, `form` and “send and wait”
+(`--model`, the prompt flag), and a `sh -c` step otherwise. `httpRequest` and
+the RSS node become a Web page or service step without the key, a `wait` of up to 12 hours a Wait,
+and `limit`, `sort` and `removeDuplicates` a Work on a list step. A Slack, Discord, Telegram,
+Mattermost or Teams message becomes Send a message to your own services. `if` and `filter` become Conditions
+(a filter's non-matching path ends the run), longer waits, `form` and “send and wait”
 nodes become Approvals, Jira “get issue” becomes a Ticket, and AI Agent, LLM chain
 and model nodes become an Agent step for your Implementation profile. Set nodes
-become run inputs with their values as defaults. Merge, split, sort and other
+become run inputs with their values as defaults. Merge, split and other
 data-shaping nodes are left out and their neighbours joined; a loop through one runs
 its steps once. Code nodes and anything else without an equivalent become a step
 that stops the run until you replace it, so nothing after it runs by accident.

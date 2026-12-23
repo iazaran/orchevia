@@ -10042,3 +10042,71 @@ textarea.textarea,
     height: 20px;
   }
 }
+
+/* Settings of the steps without AI, keys and previews (v1.2.0). */
+.step-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.step-row > :is(.input, .select) {
+  flex: 1 1 110px;
+  min-width: 0;
+  width: auto;
+}
+.step-pairs,
+.app-keys {
+  border: 0;
+  margin-inline: 0;
+  padding: 0;
+  min-width: 0;
+}
+.step-more {
+  margin-bottom: 12px;
+}
+.step-more > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-1);
+  padding: 4px 0;
+}
+.step-more[open] > summary {
+  margin-bottom: 8px;
+}
+.step-sample {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-0);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.list-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+.list-changes > li {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+}
+.list-change-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.list-change-head > strong {
+  flex: 1;
+}
