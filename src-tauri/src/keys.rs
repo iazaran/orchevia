@@ -78,6 +78,17 @@ pub async fn save_key(
     apart(move || keys::save(&db, &name, value.as_deref(), &hosts)).await
 }
 
+/// Let a key go to one more address.
+#[tauri::command]
+pub async fn allow_key_host(
+    state: State<'_, AppState>,
+    name: String,
+    host: String,
+) -> Result<KeyInfo> {
+    let db = Arc::clone(&state.db);
+    apart(move || keys::allow(&db, &name, &host)).await
+}
+
 #[tauri::command]
 pub async fn delete_key(state: State<'_, AppState>, name: String) -> Result<()> {
     let db = Arc::clone(&state.db);

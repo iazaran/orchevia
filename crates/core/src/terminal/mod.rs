@@ -51,7 +51,7 @@ pub struct Terminal<'a> {
     pub version: &'a str,
     pub check: Check<'a>,
     /// What the app does at its start and a run here needs too.
-    pub prepare: fn(&SqliteDb),
+    pub prepare: fn(&Arc<SqliteDb>),
     /// One message for each Ctrl+C or request to end.
     pub stop: UnboundedReceiver<()>,
     /// Results. Progress and problems go to `err`.

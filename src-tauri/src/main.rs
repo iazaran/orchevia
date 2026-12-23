@@ -513,6 +513,7 @@ fn open_app() {
             alerts::test_alert_channel,
             keys::list_keys,
             keys::save_key,
+            keys::allow_key_host,
             keys::delete_key,
             keys::try_web_request,
             keys::seen_items,

@@ -61,6 +61,15 @@ const KEY_HEADERS = new Set([
 const headerNameOk = (name: string): boolean =>
   /^[A-Za-z0-9!#$%&'*+\-.^_`|~]+$/.test(name);
 
+/** Another `Host` could lead a key to another site behind the same address. */
+const OWN_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'upgrade',
+]);
+
 /** What is wrong with the settings, as [warning, message]. */
 export function webRequestProblems(request: WebRequest): [boolean, string][] {
   const found: [boolean, string][] = [];
@@ -80,6 +89,14 @@ export function webRequestProblems(request: WebRequest): [boolean, string][] {
   if ((request.headers ?? []).some((pair) => !headerNameOk(pair.name.trim())))
     say('A header name has letters, digits and dashes, such as Accept-Language.');
   const { body, auth } = request;
+  const own = [
+    ...(request.headers ?? []).map((pair) => pair.name),
+    ...(auth?.type === 'header' ? [auth.name] : []),
+  ].find((name) => OWN_HEADERS.has(name.trim().toLowerCase()));
+  if (own !== undefined)
+    say(
+      `Leave out the header '${own.trim()}'. Orchevia sets it from the address and the content.`,
+    );
   const method = request.method ?? 'get';
   if (
     body?.type === 'form' &&

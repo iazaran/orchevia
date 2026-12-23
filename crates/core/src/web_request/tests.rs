@@ -206,9 +206,37 @@ async fn a_redirect_does_not_carry_a_key_to_another_host() {
 }
 
 #[tokio::test]
+async fn a_signed_request_follows_the_same_site_and_is_sent_once() {
+    key("web-same", "secret-token-321", "127.0.0.1");
+    let (base, served) = serve(vec![
+        answer("302 Found", "Location: /b\r\n", ""),
+        answer("503 Service Unavailable", "", "secret-token-321"),
+    ]);
+    let request = WebRequest {
+        method: Method::Post,
+        url: format!("{base}/a?note=private"),
+        body: Some(Body::Text { text: "hi".into() }),
+        auth: Some(Auth::Bearer {
+            key: "web-same".into(),
+        }),
+        ..Default::default()
+    };
+    // The first page may have done the work, so the start is not repeated.
+    let failed = go(&request, 3).await.unwrap_err();
+    assert!(!failed.message.contains("secret-token"), "{failed:?}");
+    let sent = served.join().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[1].starts_with("GET /b "));
+    assert!(sent[1].contains("authorization: Bearer secret-token-321"));
+    // The next page does not learn what was in the first address.
+    assert!(!sent[1].to_lowercase().contains("referer"), "{}", sent[1]);
+}
+
+#[tokio::test]
 async fn tries_again_only_when_that_can_help_and_is_safe() {
-    let busy = || answer("503 Service Unavailable", "Retry-After: 0\r\n", "later");
-    let (url, served) = serve(vec![busy(), answer("200 OK", "", "done")]);
+    // Too many requests: this one was not looked at.
+    let wait = answer("429 Too Many Requests", "Retry-After: 0\r\n", "later");
+    let (url, served) = serve(vec![wait, answer("200 OK", "", "done")]);
     let mut request = WebRequest {
         method: Method::Post,
         url,
@@ -216,6 +244,18 @@ async fn tries_again_only_when_that_can_help_and_is_safe() {
     };
     let got = go(&request, 3).await.unwrap();
     assert_eq!((got.text.as_str(), got.tries), ("done", 2));
+    served.join().unwrap();
+    let busy = || answer("503 Service Unavailable", "Retry-After: 0\r\n", "later");
+    let (url, served) = serve(vec![busy()]);
+    request.url = url;
+    assert!(go(&request, 3).await.is_err());
+    served.join().unwrap();
+    let (url, served) = serve(vec![busy(), answer("200 OK", "", "done")]);
+    let look = WebRequest {
+        url,
+        ..Default::default()
+    };
+    assert_eq!(go(&look, 3).await.unwrap().tries, 2);
     served.join().unwrap();
     // The service may have done the work before it failed.
     let (url, served) = serve(vec![answer("500 Internal Server Error", "", "")]);

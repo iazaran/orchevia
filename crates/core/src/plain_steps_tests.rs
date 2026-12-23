@@ -255,10 +255,10 @@ async fn a_recovered_run_keeps_its_items_and_does_not_wait_again() {
     engine.execute(snapshot, "r2".into()).await;
     let status = bench.db.get_run("r2").unwrap().unwrap().status;
     assert_eq!(status, RunStatus::Succeeded);
-    assert_eq!(
-        bench.row("r2", "pause").stdout,
-        "Already waited in the run before."
-    );
+    // Nobody had to choose that: the wait is over, so its result is kept.
+    let paused = bench.row("r2", "pause");
+    assert_eq!(paused.stdout, "Waited 1 second.");
+    assert!(paused.structured_json.contains("reusedFrom"));
     // The item was handled in the recovered run.
     bench.run(&wf, "r3", "stop\nd", json!({})).await;
     assert_eq!(bench.row("r3", "new").stdout, "d");
@@ -319,12 +319,34 @@ fn the_oldest_items_are_forgotten_first_and_deleted_runs_still_count() {
         .create_run("old", "watch", &HashMap::new())
         .unwrap();
     let items: Vec<String> = (0..20_010).map(|n| n.to_string()).collect();
+    let claim = |run: &str, items: &[String]| {
+        let kept = bench.db.claim_items("watch", "new", run, items);
+        kept.unwrap()
+    };
+    assert!(claim("old", &items));
+    // The items of a run that is not over all stay.
+    let known = |run: &str| bench.db.seen_items("watch", "new", run).unwrap();
+    assert_eq!(known("later").len(), 20_010);
+    let done = |run: &str, status| bench.db.finish_run(run, status).unwrap();
+    done("old", RunStatus::Succeeded);
     bench
         .db
-        .remember_items("watch", "new", "old", &items)
+        .create_run("next", "watch", &HashMap::new())
         .unwrap();
-    let seen = bench.db.seen_items("watch", "new", "later").unwrap();
+    // Another run already has one of them, so this one gets none.
+    assert!(!claim("next", &["fresh".into(), "20009".into()]));
+    assert_eq!(known("later").len(), 20_010);
+    assert!(claim("next", &["fresh".into()]));
+    let seen = known("next");
     assert_eq!(seen.len(), 20_000);
     assert!(!seen.contains(&crate::db::seen_key("0")));
     assert!(seen.contains(&crate::db::seen_key("20009")));
+    // A failed run gives its items back, also when it is deleted later.
+    assert!(known("later").contains(&crate::db::seen_key("fresh")));
+    done("next", RunStatus::Failed);
+    assert!(!known("later").contains(&crate::db::seen_key("fresh")));
+    bench.db.delete_run("next").unwrap();
+    assert!(!known("later").contains(&crate::db::seen_key("fresh")));
+    bench.db.delete_run("old").unwrap();
+    assert_eq!(known("later").len(), 20_000);
 }

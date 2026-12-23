@@ -16,6 +16,10 @@ use std::fmt;
 /// More changes than this belong in two steps.
 pub const MAX_CHANGES: usize = 20;
 const MAX_ITEMS: usize = 100_000;
+/// What a step keeps of its result, in characters. Checked while the text is
+/// written: a few long templates or many columns could fill the memory.
+pub const MAX_RESULT: usize = 200_000;
+const TOO_LONG: &str = "The result is too long for a step. Keep fewer items or fields, for example with 'Keep the first few'.";
 
 /// What a Change data step does.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -444,8 +448,17 @@ fn read_lines(text: &str) -> Value {
 /// The first line names the columns. Commas, semicolons and tabs all work:
 /// spreadsheets in many countries write semicolons.
 fn read_csv(text: &str) -> Value {
-    let head = text.lines().next().unwrap_or("");
-    let count = |c: char| head.matches(c).count();
+    let mut inside = false;
+    let head: String = text
+        .chars()
+        .take_while(|c| {
+            inside ^= *c == '"';
+            inside || *c != '\n'
+        })
+        .collect();
+    // A name in quotes may hold any of them.
+    let bare: String = head.split('"').step_by(2).collect();
+    let count = |c: char| bare.matches(c).count();
     let mut split = ',';
     for other in [';', '\t'] {
         if count(other) > count(split) {
@@ -514,7 +527,7 @@ fn read_csv(text: &str) -> Value {
 }
 
 /// Column names in the order they first appear, and one row for each item.
-fn table(value: &Value) -> (Vec<String>, Vec<Vec<String>>) {
+fn table(value: &Value) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let one;
     let items = match value {
         Value::List(items) => items,
@@ -541,24 +554,26 @@ fn table(value: &Value) -> (Vec<String>, Vec<Vec<String>>) {
             }
         }
     }
+    // Every cell is at least the sign after it.
+    if names.len().saturating_mul(items.len()) > MAX_RESULT {
+        return Err(TOO_LONG.into());
+    }
     let rows = items
         .iter()
         .map(|item| {
-            names
-                .iter()
-                .map(|name| match item {
-                    Value::Record(_) => item.field(name).map(Value::text).unwrap_or_default(),
-                    other if name == "value" => other.text(),
-                    _ => String::new(),
-                })
-                .collect()
+            let own: HashMap<&str, &Value> = match item {
+                Value::Record(fields) => fields.iter().map(|(k, v)| (k.as_str(), v)).collect(),
+                other => HashMap::from([("value", other)]),
+            };
+            let cell = |name: &String| own.get(name.as_str()).map(|v| v.text());
+            names.iter().map(|n| cell(n).unwrap_or_default()).collect()
         })
         .collect();
-    (names, rows)
+    Ok((names, rows))
 }
 
-fn write(value: &Value, how: WriteAs) -> String {
-    match how {
+fn write(value: &Value, how: WriteAs) -> Result<String, String> {
+    Ok(match how {
         WriteAs::Auto => match value {
             Value::List(_) | Value::Record(_) => {
                 serde_json::to_string_pretty(value).unwrap_or_default()
@@ -574,7 +589,7 @@ fn write(value: &Value, how: WriteAs) -> String {
             other => other.text(),
         },
         WriteAs::Csv => {
-            let (names, rows) = table(value);
+            let (names, rows) = table(value)?;
             let cell = |text: &String| {
                 if text.contains([',', '"', '\n', '\r']) {
                     format!("\"{}\"", text.replace('"', "\"\""))
@@ -589,9 +604,9 @@ fn write(value: &Value, how: WriteAs) -> String {
                 .join("\n")
         }
         WriteAs::Table => {
-            let (names, rows) = table(value);
+            let (names, rows) = table(value)?;
             if names.is_empty() {
-                return String::new();
+                return Ok(String::new());
             }
             let line = |row: &Vec<String>| {
                 let cells: Vec<String> = row
@@ -608,7 +623,7 @@ fn write(value: &Value, how: WriteAs) -> String {
             lines.extend(rows.iter().map(line));
             lines.join("\n")
         }
-    }
+    })
 }
 
 // -- Changing --------------------------------------------------------------------
@@ -620,7 +635,7 @@ pub struct Changed {
     /// Items that came in and went out; absent for a single value.
     pub items_in: Option<usize>,
     pub items_out: Option<usize>,
-    /// What "only new items" let through, to remember for the next run.
+    /// The items of "only new items" that this step handled, to remember.
     pub fresh: Vec<String>,
 }
 
@@ -644,9 +659,13 @@ pub fn run(
     }
     let mut items_in = count(&value);
     let mut items_out = items_in;
-    let mut fresh = Vec::new();
+    let mut handled = Handled {
+        seen,
+        keys: None,
+        done: Vec::new(),
+    };
     for (index, op) in change.changes.iter().enumerate() {
-        value = apply(value, op, vars, seen, &mut fresh)
+        value = apply(value, op, vars, &mut handled)
             .map_err(|problem| format!("Change {}: {problem}", index + 1))?;
         // The list often sits inside of what a service answers.
         if items_in.is_none() {
@@ -663,11 +682,16 @@ pub fn run(
         WriteAs::Auto if lines && texts => WriteAs::Lines,
         how => how,
     };
+    let text = write(&value, how)?;
+    if text.chars().count() > MAX_RESULT {
+        return Err(TOO_LONG.into());
+    }
+    handled.settle();
     Ok(Changed {
-        text: write(&value, how),
+        text,
         items_in,
         items_out,
-        fresh,
+        fresh: handled.done,
     })
 }
 
@@ -690,73 +714,67 @@ fn list(value: Value) -> Result<Vec<Value>, String> {
     })
 }
 
-fn apply(
-    value: Value,
+/// What "only new items" let through, as the keys of the items that are still
+/// in the list. An item that 'Keep the first few' or a filter leaves out was not
+/// handled, so the next run gets it again.
+struct Handled<'a> {
+    seen: &'a dyn Fn(&str) -> bool,
+    /// One for each item, while the list still has the same items.
+    keys: Option<Vec<String>>,
+    /// Those that no longer follow the list.
+    done: Vec<String>,
+}
+
+impl Handled<'_> {
+    fn follow(&mut self, picked: &[usize], op: &DataOp) {
+        let Some(keys) = &mut self.keys else {
+            return;
+        };
+        let mut old: Vec<Option<String>> = std::mem::take(keys).into_iter().map(Some).collect();
+        *keys = picked
+            .iter()
+            .filter_map(|at| old.get_mut(*at).and_then(Option::take))
+            .collect();
+        // A duplicate of an item that stays is handled with it.
+        if matches!(op, DataOp::Unique { .. }) {
+            self.done.extend(old.into_iter().flatten());
+        }
+    }
+
+    /// The data is no longer this list of items.
+    fn settle(&mut self) {
+        self.done.extend(self.keys.take().into_iter().flatten());
+    }
+}
+
+/// The places of the items that a change keeps, in their new order.
+fn pick(
+    items: &[Value],
     op: &DataOp,
     vars: &HashMap<String, String>,
-    seen: &dyn Fn(&str) -> bool,
-    fresh: &mut Vec<String>,
-) -> Result<Value, String> {
-    match op {
-        DataOp::Take { path } => match look_up(&value, path)? {
-            Some(part) => Ok(part.clone()),
-            None => Err(match &value {
-                Value::Record(fields) if !fields.is_empty() => {
-                    let names: Vec<_> = fields.iter().take(8).map(|(k, _)| k.as_str()).collect();
-                    format!("there is no '{path}'. The data has: {}.", names.join(", "))
-                }
-                _ => format!("there is no '{path}' in the data."),
-            }),
-        },
-        DataOp::Keep {
-            field,
-            test,
-            value: wanted,
-        } => {
+    handled: &mut Handled<'_>,
+) -> Result<Vec<usize>, String> {
+    let all = || items.iter().enumerate();
+    let picked = match op {
+        DataOp::Keep { field, test, value } => {
             let wanted = if test.needs_value() {
-                crate::prompt::render_prompt_strict(wanted, vars)?
+                crate::prompt::render_prompt_strict(value, vars)?
             } else {
                 String::new()
             };
             let mut kept = Vec::new();
-            for item in list(value)? {
-                let found = look_up(&item, field)?.unwrap_or(&Value::Null);
+            for (at, item) in all() {
+                let found = look_up(item, field)?.unwrap_or(&Value::Null);
                 if passes(found, *test, &wanted) {
-                    kept.push(item);
+                    kept.push(at);
                 }
             }
-            Ok(Value::List(kept))
-        }
-        DataOp::Fields { fields } => {
-            let pick = |item: &Value| -> Result<Value, String> {
-                let mut picked: Vec<(String, Value)> = Vec::new();
-                for field in fields {
-                    let found = look_up(item, &field.from)?.cloned().unwrap_or(Value::Null);
-                    let name = match field.to.trim() {
-                        "" => field.from.trim(),
-                        name => name,
-                    };
-                    match picked.iter_mut().find(|(key, _)| key == name) {
-                        Some(field) => field.1 = found,
-                        None => picked.push((name.to_string(), found)),
-                    }
-                }
-                Ok(Value::Record(picked))
-            };
-            match value {
-                Value::Record(_) => pick(&value),
-                other => list(other)?
-                    .iter()
-                    .map(pick)
-                    .collect::<Result<_, _>>()
-                    .map(Value::List),
-            }
+            kept
         }
         DataOp::Sort { field, descending } => {
             let mut keyed = Vec::new();
-            for item in list(value)? {
-                let key = look_up(&item, field)?.cloned().unwrap_or(Value::Null);
-                keyed.push((key, item));
+            for (at, item) in all() {
+                keyed.push((look_up(item, field)?.cloned().unwrap_or(Value::Null), at));
             }
             let numbers = keyed
                 .iter()
@@ -782,36 +800,92 @@ fn apply(
                     order
                 }
             });
-            Ok(Value::List(
-                keyed.into_iter().map(|(_, item)| item).collect(),
-            ))
+            keyed.into_iter().map(|(_, at)| at).collect()
         }
-        DataOp::First { count } => {
-            let mut items = list(value)?;
-            items.truncate(*count as usize);
-            Ok(Value::List(items))
-        }
-        DataOp::Unique { field } => {
+        DataOp::First { count } => (0..items.len().min(*count as usize)).collect(),
+        DataOp::Unique { field } | DataOp::New { field } => {
+            let new = matches!(op, DataOp::New { .. });
             let mut known = HashSet::new();
             let mut kept = Vec::new();
-            for item in list(value)? {
-                if known.insert(key_of(&item, field)?) {
-                    kept.push(item);
+            let mut keys = Vec::new();
+            for (at, item) in all() {
+                let key = key_of(item, field)?;
+                if !(new && (handled.seen)(&key)) && known.insert(key.clone()) {
+                    kept.push(at);
+                    keys.push(key);
                 }
             }
-            Ok(Value::List(kept))
+            if new {
+                handled.settle();
+                handled.keys = Some(keys);
+                return Ok(kept);
+            }
+            kept
         }
-        DataOp::New { field } => {
-            let mut known = HashSet::new();
-            let mut kept = Vec::new();
-            for item in list(value)? {
-                let key = key_of(&item, field)?;
-                if !seen(&key) && known.insert(key.clone()) {
-                    fresh.push(key);
-                    kept.push(item);
+        _ => all().map(|(at, _)| at).collect(),
+    };
+    handled.follow(&picked, op);
+    Ok(picked)
+}
+
+fn apply(
+    value: Value,
+    op: &DataOp,
+    vars: &HashMap<String, String>,
+    handled: &mut Handled<'_>,
+) -> Result<Value, String> {
+    if matches!(
+        op,
+        DataOp::Take { .. } | DataOp::Total { .. } | DataOp::Text { .. }
+    ) {
+        handled.settle();
+    }
+    match op {
+        DataOp::Take { path } => match look_up(&value, path)? {
+            Some(part) => Ok(part.clone()),
+            None => Err(match &value {
+                Value::Record(fields) if !fields.is_empty() => {
+                    let names: Vec<_> = fields.iter().take(8).map(|(k, _)| k.as_str()).collect();
+                    format!("there is no '{path}'. The data has: {}.", names.join(", "))
                 }
+                _ => format!("there is no '{path}' in the data."),
+            }),
+        },
+        DataOp::Fields { fields } => {
+            let pick = |item: &Value| -> Result<Value, String> {
+                let mut picked: Vec<(String, Value)> = Vec::new();
+                for field in fields {
+                    let found = look_up(item, &field.from)?.cloned().unwrap_or(Value::Null);
+                    let name = match field.to.trim() {
+                        "" => field.from.trim(),
+                        name => name,
+                    };
+                    match picked.iter_mut().find(|(key, _)| key == name) {
+                        Some(field) => field.1 = found,
+                        None => picked.push((name.to_string(), found)),
+                    }
+                }
+                Ok(Value::Record(picked))
+            };
+            match value {
+                Value::Record(_) => pick(&value),
+                other => list(other)?
+                    .iter()
+                    .map(pick)
+                    .collect::<Result<_, _>>()
+                    .map(Value::List),
             }
-            Ok(Value::List(kept))
+        }
+        DataOp::Keep { .. }
+        | DataOp::Sort { .. }
+        | DataOp::First { .. }
+        | DataOp::Unique { .. }
+        | DataOp::New { .. } => {
+            let items = list(value)?;
+            let picked = pick(&items, op, vars, handled)?;
+            let mut items: Vec<Option<Value>> = items.into_iter().map(Some).collect();
+            let mut take = |at: &usize| items.get_mut(*at).and_then(Option::take);
+            Ok(Value::List(picked.iter().filter_map(&mut take).collect()))
         }
         DataOp::Total { what, field, by } => {
             let items = list(value)?;
@@ -831,9 +905,14 @@ fn apply(
             groups
                 .into_iter()
                 .map(|(group, items)| {
+                    // `count` for each `count` needs two names.
+                    let name = Some(what.name()).filter(|name| *name != by.trim());
                     Ok(Value::Record(vec![
                         (by.trim().to_string(), group),
-                        (what.name().to_string(), total(*what, field, &items)?),
+                        (
+                            name.unwrap_or("total").to_string(),
+                            total(*what, field, &items)?,
+                        ),
                     ]))
                 })
                 .collect::<Result<_, _>>()
@@ -844,8 +923,9 @@ fn apply(
                 .into_iter()
                 .filter(|name| is_item_reference(name))
                 .collect();
-            let write = |(index, item): (usize, &Value)| -> Result<String, String> {
-                let mut own = vars.clone();
+            let mut own = vars.clone();
+            let mut length = 0;
+            let mut write = |(index, item): (usize, &Value)| -> Result<String, String> {
                 for name in &names {
                     if name == ITEM_NUMBER {
                         own.insert(name.clone(), (index + 1).to_string());
@@ -855,7 +935,13 @@ fn apply(
                     let found = look_up(item, path.strip_prefix('.').unwrap_or(path))?;
                     own.insert(name.clone(), found.map(Value::text).unwrap_or_default());
                 }
-                crate::prompt::render_prompt_strict(template, &own)
+                let line = crate::prompt::render_prompt_strict(template, &own)?;
+                length += line.chars().count() + 1;
+                // The last line has no line break after it.
+                if length > MAX_RESULT + 1 {
+                    return Err(TOO_LONG.into());
+                }
+                Ok(line)
             };
             match value {
                 Value::Record(_) => write((0, &value)).map(Value::Text),
@@ -1003,7 +1089,7 @@ pub fn problems(change: &DataChange) -> Vec<String> {
     }
     let new = |op: &&DataOp| matches!(op, DataOp::New { .. });
     if change.changes.iter().filter(new).count() > 1 {
-        found.push("Use 'Only new items' once in a step.".into());
+        found.push("Use 'Keep only new items' once in a step.".into());
     }
     found
 }

@@ -1,6 +1,7 @@
 //! `orchevia run`, `list` and `status` (see `orchevia_core::terminal`), and the
 //! part of the open app that does what they ask.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use orchevia_core::db::SqliteDb;
@@ -75,7 +76,10 @@ pub fn refuse(json: bool, code: i32, message: &str) -> i32 {
     terminal::report_problem(&mut out, &mut err, json, code, message)
 }
 
-fn prepare(db: &SqliteDb) {
+fn prepare(db: &Arc<SqliteDb>) {
+    // The open app does both at its start.
+    crate::keys::start();
+    crate::alerts::Alerts::deliver_only(Arc::clone(db));
     orchevia_core::tools::refresh_search_environment();
     orchevia_core::tools::prefer_installed_agents();
     commands::keep_awake_as_chosen(db);

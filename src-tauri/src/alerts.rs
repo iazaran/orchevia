@@ -20,7 +20,7 @@ type Result<T> = std::result::Result<T, String>;
 const SETTING: &str = orchevia_core::notify::SERVICES_SETTING;
 /// Paired browsers have their own list: a version from before them could not
 /// read a list that names them, and would then send no alert at all.
-const BROWSERS: &str = "alerts.browsers";
+const BROWSERS: &str = orchevia_core::notify::BROWSERS_SETTING;
 const MAX_CHANNELS: usize = 10;
 /// Paired phones and browsers, on top of the services.
 const MAX_BROWSERS: usize = 16;
@@ -142,6 +142,8 @@ pub enum Standing {
     Later,
     /// It lost its access.
     Gone,
+    /// Only the open app is connected to the web.
+    AppClosed,
 }
 pub type Answer<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = Standing> + Send + 'a>>;
 pub trait Access: Send + Sync {
@@ -166,10 +168,7 @@ impl Alerts {
         orchevia_core::notify::set_forwarder(move |event| {
             let _ = sender.try_send(event);
         });
-        let courier = Arc::clone(&alerts);
-        orchevia_core::notify::set_messenger(move |message| {
-            Box::pin(Arc::clone(&courier).message(message))
-        });
+        alerts.carry_messages();
         let worker = Arc::clone(&alerts);
         tauri::async_runtime::spawn(async move {
             let mut lines = Lines::new();
@@ -178,6 +177,25 @@ impl Alerts {
             }
         });
         alerts
+    }
+
+    /// For a run in a terminal while the app is closed: only the messages of
+    /// its steps.
+    pub fn deliver_only(db: Arc<SqliteDb>) {
+        struct NoWeb;
+        impl Access for NoWeb {
+            fn standing<'a>(&'a self, _browser: &'a str) -> Answer<'a> {
+                Box::pin(async { Standing::AppClosed })
+            }
+        }
+        Arc::new(Self::new(db, Arc::new(Keychain), Arc::new(NoWeb))).carry_messages();
+    }
+
+    fn carry_messages(self: &Arc<Self>) {
+        let courier = Arc::clone(self);
+        orchevia_core::notify::set_messenger(move |message| {
+            Box::pin(Arc::clone(&courier).message(message))
+        });
     }
 
     fn new(db: Arc<SqliteDb>, vault: Arc<dyn Vault>, access: Arc<dyn Access>) -> Self {
@@ -403,7 +421,7 @@ impl Alerts {
             }
         };
         match self.send(&channel, &event).await {
-            Ok(()) => {
+            Ok(_) => {
                 self.record(id, None);
                 Ok(())
             }
@@ -501,9 +519,16 @@ impl Alerts {
         let mut waits = RETRIES.iter();
         loop {
             match self.send(channel, event).await {
-                Ok(()) => return None,
+                Ok(true) => return None,
+                Ok(false) => {
+                    return Some("It was changed or switched off at that moment.".into());
+                }
+                // A missed alert is worse than a second one. A message can go
+                // to customers, so it is not sent again when it may be there.
                 Err(failure) => match waits.next() {
-                    Some(wait) if failure.passing => tokio::time::sleep(*wait).await,
+                    Some(wait) if failure.passing && !failure.unsure => {
+                        tokio::time::sleep(*wait).await;
+                    }
                     _ => return Some(failure.text),
                 },
             }
@@ -523,7 +548,7 @@ impl Alerts {
                 return;
             };
             let failure = match self.send(&channel, event).await {
-                Ok(()) => break None,
+                Ok(_) => break None,
                 Err(failure) if failure.gone => {
                     let _ = self.forget(&channel).await;
                     return;
@@ -556,15 +581,27 @@ impl Alerts {
                 false,
             ),
             Standing::Gone => ("This browser no longer has access.", true),
+            Standing::AppClosed => {
+                return Err(Failure {
+                    text: "Open Orchevia to reach a phone or browser.".into(),
+                    ..Failure::default()
+                })
+            }
         };
         Err(Failure {
             text: text.into(),
             passing: !gone,
             gone,
+            ..Failure::default()
         })
     }
 
-    async fn send(&self, channel: &Channel, event: &Outgoing) -> std::result::Result<(), Failure> {
+    /// `false` when the service was removed, changed or switched off meanwhile.
+    async fn send(
+        &self,
+        channel: &Channel,
+        event: &Outgoing,
+    ) -> std::result::Result<bool, Failure> {
         self.allowed(channel).await?;
         let address = self.address(&channel.address_id).await;
         // The credential store can ask the person first and take long. What
@@ -577,7 +614,7 @@ impl Alerts {
             .list()
             .is_ok_and(|all| all.iter().any(|now| now.id == channel.id && same(now)))
         {
-            return Ok(());
+            return Ok(false);
         }
         match address.map_err(|text| Failure {
             text,
@@ -587,6 +624,7 @@ impl Alerts {
             address @ Address::Email { .. } => mail(&address, event).await,
             Address::Browser(browser) => push(&browser, event, &computer).await,
         }
+        .map(|()| true)
     }
 
     fn record(&self, id: &str, error: Option<&String>) {
@@ -731,6 +769,28 @@ struct Failure {
     passing: bool,
     /// This address will never work again.
     gone: bool,
+    /// The message may have arrived.
+    unsure: bool,
+}
+
+/// Why no answer came. The error text of the library holds the address.
+fn no_answer(error: &reqwest::Error, who: &str) -> Failure {
+    let unsure = !error.is_connect();
+    Failure {
+        text: if unsure {
+            format!("{who} did not answer in time. The message may have arrived.")
+        } else {
+            format!("{who} could not be reached.")
+        },
+        passing: true,
+        unsure,
+        ..Failure::default()
+    }
+}
+
+/// An error that a service can also answer after it took the message.
+fn is_unsure(code: u16) -> bool {
+    code == 408 || (code >= 500 && code != 503)
 }
 
 fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
@@ -831,12 +891,7 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
         .body(message.to_string())
         .send()
         .await
-        // The error text of the library holds the address.
-        .map_err(|_| Failure {
-            text: "The service could not be reached.".into(),
-            passing: true,
-            ..Failure::default()
-        })?;
+        .map_err(|error| no_answer(&error, "The service"))?;
     let status = response.status();
     if status.is_success() {
         return Ok(());
@@ -851,6 +906,7 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
             _ => format!("The service answered with an error ({code})."),
         },
         passing: code == 408 || code == 429 || code >= 500,
+        unsure: is_unsure(code),
         ..Failure::default()
     })
 }
@@ -872,22 +928,23 @@ async fn push(
         .timeout(Duration::from_secs(15))
         .build()
         .map_err(|_| failure("Alerts are unavailable on this computer.".into()))?;
-    let response = request.build(&client).send().await.map_err(|_| Failure {
-        text: "The browser's push service could not be reached.".into(),
-        passing: true,
-        ..Failure::default()
-    })?;
+    let response = request
+        .build(&client)
+        .send()
+        .await
+        .map_err(|error| no_answer(&error, "The browser's push service"))?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         // The answer of RFC 8030 for a subscription that ended.
         404 | 410 => Err(Failure {
             text: "Alerts are off in this browser. Turn them on again there.".into(),
-            passing: false,
             gone: true,
+            ..Failure::default()
         }),
         code => Err(Failure {
             text: format!("The browser's push service answered with an error ({code})."),
             passing: code == 408 || code == 429 || code >= 500,
+            unsure: is_unsure(code),
             ..Failure::default()
         }),
     }
@@ -947,6 +1004,8 @@ async fn mail(address: &Address, event: &Outgoing) -> std::result::Result<(), Fa
                 "The mail server could not be reached. Check its name and port.".into()
             },
             passing: !refused,
+            // Only an answer of the server says that it did not take it.
+            unsure: !refused && !error.is_transient() && !error.is_tls(),
             ..Failure::default()
         }
     })?;
@@ -1235,6 +1294,42 @@ mod tests {
             .unwrap();
         alerts.test(&topic.id).await.unwrap();
         assert!(works.await.unwrap()[0].contains("Orchevia is connected"));
+    }
+
+    #[tokio::test]
+    async fn a_message_is_not_sent_twice_and_says_who_missed_it() {
+        let (_, alerts) = alerts();
+        let alerts = Arc::new(alerts);
+        let message = |to: Option<&str>| Message {
+            to: to.map(String::from),
+            title: "News".into(),
+            body: "Two new orders.".into(),
+            run_id: "run-1".into(),
+        };
+        // It was not taken, so it can be sent again.
+        let (address, busy) = service(vec![429, 503, 200]).await;
+        let mut team = channel(ChannelKind::Webhook);
+        team.name = "Team".into();
+        let team = alerts.save(team, Some(url(&address))).unwrap();
+        let sent = Arc::clone(&alerts).message(message(None)).await.unwrap();
+        assert_eq!((sent.to, sent.missed), (vec!["Team".to_string()], vec![]));
+        assert_eq!(busy.await.unwrap().len(), 3);
+
+        // It may be there already.
+        let (address, broken) = service(vec![500]).await;
+        alerts.save(team.clone(), Some(url(&address))).unwrap();
+        let only = message(Some(&team.id));
+        let error = Arc::clone(&alerts).message(only).await.unwrap_err();
+        assert!(error.contains("Team did not get it"), "{error}");
+        assert_eq!(broken.await.unwrap().len(), 1);
+
+        // It was switched off while the message was on its way.
+        let mut off = team.clone();
+        off.enabled = false;
+        alerts.save(off, None).unwrap();
+        let outgoing = event("message");
+        let problem = alerts.post_message(&team, &outgoing).await.unwrap();
+        assert!(problem.contains("switched off"), "{problem}");
     }
 
     #[tokio::test]

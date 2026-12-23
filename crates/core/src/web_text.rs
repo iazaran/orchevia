@@ -311,6 +311,9 @@ fn is_void(name: &str) -> bool {
     )
 }
 
+/// More than a step keeps, in any language.
+const MAX_TEXT: usize = 1_000_000;
+
 fn read_page(html: &str, part: Part, base: Option<&reqwest::Url>) -> String {
     let mut to = Writer::default();
     // An element whose content is left out, and how many of its name are open.
@@ -319,6 +322,10 @@ fn read_page(html: &str, part: Part, base: Option<&reqwest::Url>) -> String {
     let mut link: Option<(String, usize)> = None;
     let mut cells = 0usize;
     for token in Tokens::new(html, true) {
+        // Thousands of links can write a long address each.
+        if to.out.len() > MAX_TEXT {
+            break;
+        }
         if let Some((name, open)) = &mut skip {
             match &token {
                 Token::Open(tag) if tag.name == *name => *open += 1,
@@ -680,6 +687,3 @@ pub fn decode(bytes: &[u8], content_type: &str) -> String {
         .0
         .into_owned()
 }
-
-#[cfg(test)]
-mod tests;

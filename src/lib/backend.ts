@@ -33,6 +33,7 @@ import {
   currentResults,
   correctedSteps,
   downstreamClosure,
+  isCarried,
   isEffectful,
   resultMetadata,
   replayGraph,
@@ -632,6 +633,8 @@ export interface Backend {
   listKeys(): Promise<KeyInfo[]>;
   /** Add or change one; null keeps its stored value. */
   saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo>;
+  /** Let a key go to one more address, next to those it may go to now. */
+  allowKeyHost(name: string, host: string): Promise<KeyInfo>;
   deleteKey(name: string): Promise<void>;
   /** Send the request of a step once, to see what comes back. */
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer>;
@@ -1277,6 +1280,9 @@ class TauriBackend implements Backend {
   }
   saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo> {
     return this.invoke('save_key', { name, value, hosts });
+  }
+  allowKeyHost(name: string, host: string): Promise<KeyInfo> {
+    return this.invoke('allow_key_host', { name, host });
   }
   deleteKey(name: string): Promise<void> {
     return this.invoke('delete_key', { name });
@@ -2907,11 +2913,17 @@ class MockBackend implements Backend {
         this.pushResult(runId, nodeId, 'skipped', '');
         continue;
       }
-      if (isEffectful(node.type) && choice === 'reuse') {
-        const visit = graph.visits.get(nodeId) ?? 0;
-        const seed = this.recoverySeeds.get(runId)?.filter((r) => r.nodeId === nodeId)[
-          visit
-        ];
+      const seed = this.recoverySeeds.get(runId)?.filter((r) => r.nodeId === nodeId)[
+        graph.visits.get(nodeId) ?? 0
+      ];
+      const carried = !superseded && isCarried(node) && seed !== undefined;
+      if (carried && node.type === 'data' && execution?.options.dryRun !== true) {
+        const key = `${workflow.id}/${nodeId}`;
+        const known = this.seen.get(key) ?? [];
+        const own = known.filter((item) => item.runId === seed.runId);
+        this.seen.set(key, [...known, ...own.map((item) => ({ ...item, runId }))]);
+      }
+      if (carried || (isEffectful(node.type) && choice === 'reuse')) {
         if (!seed)
           throw new Error('No reusable result for this visit; choose replay instead.');
         const row = this.pushResult(runId, nodeId, 'succeeded', seed.stdout);
@@ -2986,12 +2998,7 @@ class MockBackend implements Backend {
         continue;
       }
       if (node.type === 'approval') {
-        const seed = superseded
-          ? undefined
-          : this.recoverySeeds.get(runId)?.filter((r) => r.nodeId === nodeId)[
-              graph.visits.get(nodeId) ?? 0
-            ];
-        if (seed) {
+        if (seed && !superseded) {
           const row = this.pushResult(runId, nodeId, 'approved', seed.stdout);
           row.structuredJson = JSON.stringify({
             reusedFrom: { runId: seed.runId, resultId: seed.id },
@@ -3702,15 +3709,20 @@ class MockBackend implements Backend {
     // A feedback correction superseded the results before it.
     const current = currentResults(rows);
     const invalidated = recoveryInvalidated(workflow, current, changed);
+    const kept = (
+      row: StoredNodeResult,
+      fits: (node: WorkflowNode) => boolean,
+    ): boolean =>
+      !invalidated.has(row.nodeId) &&
+      workflow.nodes.some((n) => n.id === row.nodeId && fits(n));
     this.recoverySeeds.set(
       childId,
       structuredClone(
         current.filter(
           (r) =>
-            (r.status === 'succeeded' && choices[r.nodeId] === 'reuse') ||
-            (r.status === 'approved' &&
-              !invalidated.has(r.nodeId) &&
-              workflow.nodes.some((n) => n.id === r.nodeId && n.type === 'approval')),
+            (r.status === 'succeeded' &&
+              (choices[r.nodeId] === 'reuse' || kept(r, isCarried))) ||
+            (r.status === 'approved' && kept(r, (n) => n.type === 'approval')),
         ),
       ),
     );
@@ -5374,6 +5386,18 @@ class MockBackend implements Backend {
       runs.flatMap((run) => [run.id, ...this.runsBelow(run.id).map((r) => r.id)]),
     );
     this.rememberSpending(this.runs.filter((run) => ids.has(run.id)));
+    // A deleted run counts as a good one, so what a failed one let through
+    // goes with it.
+    const lost = new Set(
+      this.runs
+        .filter((run) => ids.has(run.id) && ['failed', 'cancelled'].includes(run.status))
+        .map((run) => run.id),
+    );
+    for (const [key, items] of this.seen)
+      this.seen.set(
+        key,
+        items.filter((item) => !lost.has(item.runId)),
+      );
     this.runs = this.runs.filter((run) => !ids.has(run.id));
     for (const id of ids) this.removeRunHistory(id);
   }
@@ -6086,6 +6110,11 @@ class MockBackend implements Backend {
     return key;
   }
 
+  async allowKeyHost(name: string, host: string): Promise<KeyInfo> {
+    const key = this.keys().find((known) => known.name === name);
+    return this.saveKey(name, null, [...(key?.hosts ?? []), host]);
+  }
+
   async deleteKey(name: string): Promise<void> {
     const left = this.keys().filter((key) => key.name !== name);
     this.settings.set(KEYS_SETTING, JSON.stringify(left));
@@ -6167,19 +6196,6 @@ class MockBackend implements Backend {
           });
       } else if (node.type === 'wait') {
         const time = waitText(node.config.waitSecs ?? 0);
-        const before = this.results.get(run.execution?.recoveredFrom ?? '') ?? [];
-        if (
-          !dryRun &&
-          before.some((row) => row.nodeId === node.id && row.status === 'succeeded')
-        ) {
-          this.pushResult(
-            run.id,
-            node.id,
-            'succeeded',
-            'Already waited in the run before.',
-          );
-          return;
-        }
         if (!dryRun) {
           await new Promise((resolve) => {
             this.timers.set(run.id, setTimeout(resolve, 350));

@@ -42,6 +42,7 @@
   "github_state": "read",
   "list_keys": "read",
   "save_key": "local",
+  "allow_key_host": "local",
   "delete_key": "local",
   "try_web_request": "live",
   "seen_items": "read",

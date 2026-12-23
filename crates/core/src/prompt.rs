@@ -111,6 +111,12 @@ fn find_close(chars: &[char], from: usize) -> Option<usize> {
 }
 
 fn is_valid_name(name: &str) -> bool {
+    // A field of an item has the name its table gives it: item.First Name
+    if let Some(field) = name.strip_prefix("item.") {
+        return name.len() <= 128
+            && !field.trim().is_empty()
+            && !field.contains(['{', '}', '\n', '\r']);
+    }
     // Dotted path of identifiers: ticket.title, node.cmd1.output, input.branch
     !name.is_empty()
         && name.len() <= 128

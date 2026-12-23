@@ -8,6 +8,8 @@ use std::time::SystemTime;
 /// A step's text in a message. Chat services refuse longer ones.
 const MAX_MESSAGE_CHARS: usize = 3_500;
 const MAX_TITLE_CHARS: usize = 150;
+/// How often a run looks again when others take its new items.
+const MAX_CLAIMS: usize = 5;
 
 /// What this computer lacks for a step, before a run starts.
 pub(crate) fn missing_setup(db: &SqliteDb, node: &Node) -> Option<(&'static str, String)> {
@@ -185,41 +187,53 @@ pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOut
         .changes
         .iter()
         .any(|op| matches!(op, crate::data::DataOp::New { .. }));
-    let seen = if remembers {
-        match db.seen_items(&task.workflow_id, &task.node.id, &task.run_id) {
-            Ok(seen) => seen,
-            Err(error) => return live.fail(&error.to_string()),
-        }
-    } else {
-        HashSet::new()
-    };
+    let (workflow_id, node_id, run_id) = (
+        task.workflow_id.clone(),
+        task.node.id.clone(),
+        task.run_id.clone(),
+    );
+    let keeps = remembers && !task.execution.options.dry_run;
     // A long list takes a moment, and other steps go on meanwhile.
-    let work = tokio::task::spawn_blocking(move || {
-        crate::data::run(&change, &vars, &|key| {
-            seen.contains(&crate::db::seen_key(key))
-        })
+    let work = tokio::task::spawn_blocking({
+        let db = Arc::clone(db);
+        move || -> Result<crate::data::Changed, String> {
+            for _ in 0..MAX_CLAIMS {
+                let seen = if remembers {
+                    db.seen_items(&workflow_id, &node_id, &run_id)
+                        .map_err(|error| error.to_string())?
+                } else {
+                    HashSet::new()
+                };
+                let changed = crate::data::run(&change, &vars, &|key| {
+                    seen.contains(&crate::db::seen_key(key))
+                })?;
+                if !keeps {
+                    return Ok(changed);
+                }
+                if changed.fresh.len() > crate::db::MAX_SEEN_ITEMS {
+                    return Err(format!(
+                        "This list has {} new items, and a step can remember {}. Add 'Keep the first few' after 'Keep only new items': the next runs get the rest.",
+                        changed.fresh.len(),
+                        crate::db::MAX_SEEN_ITEMS
+                    ));
+                }
+                let kept = db.claim_items(&workflow_id, &node_id, &run_id, &changed.fresh);
+                if kept.map_err(|error| error.to_string())? {
+                    return Ok(changed);
+                }
+                // Another run took some of them meanwhile: look again.
+            }
+            Err(
+                "Other runs of this workflow keep taking the same new items. Run it again later."
+                    .into(),
+            )
+        }
     });
     let changed = match work.await {
         Ok(Ok(changed)) => changed,
         Ok(Err(problem)) => return live.fail(&problem),
         Err(_) => return live.fail("The data could not be changed."),
     };
-    if remembers && !task.execution.options.dry_run {
-        let saved = db.remember_items(
-            &task.workflow_id,
-            &task.node.id,
-            &task.run_id,
-            &changed.fresh,
-        );
-        if let Err(error) = saved {
-            return live.fail(&error.to_string());
-        }
-    }
-    if changed.text.chars().count() > MAX_STREAM_CHARS {
-        return live.fail(
-            "The result is too long for a step. Keep fewer items or fields, for example with 'First items'.",
-        );
-    }
     let about = serde_json::json!({ "data": {
         "itemsIn": changed.items_in,
         "itemsOut": changed.items_out,
@@ -254,9 +268,6 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
         let text = format!("Dry run: this step waits {}.", wait_text(secs));
         return live.succeed(&text, &serde_json::json!({ "simulated": true }));
     }
-    if waited_before(db, task) {
-        return live.succeed("Already waited in the run before.", &serde_json::json!({}));
-    }
     // The clock on the wall: time asleep counts, and a person reads it so too.
     let until = SystemTime::now() + Duration::from_secs(secs);
     let shown = chrono::DateTime::<chrono::Utc>::from(until).to_rfc3339();
@@ -275,20 +286,6 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
     }
     let text = format!("Waited {}.", wait_text(secs));
     live.succeed(&text, &serde_json::json!({ "waitUntil": shown }))
-}
-
-/// A recovered run does not wait for hours a second time.
-fn waited_before(db: &SqliteDb, task: &TaskInput) -> bool {
-    let done = |run: &str| {
-        db.list_node_results(run).is_ok_and(|rows| {
-            rows.iter()
-                .any(|row| row.node_id == task.node.id && row.status == "succeeded")
-        })
-    };
-    task.execution
-        .recovered_from
-        .as_deref()
-        .is_some_and(|source| done(source) && !done(&task.run_id))
 }
 
 pub(super) async fn message(
@@ -346,12 +343,14 @@ pub(super) async fn message(
             body: body.clone(),
             run_id: task.run_id.clone(),
         });
-        match sent.await {
-            Ok(sent) => {
+        // Stopping the run stops the tries that are left too.
+        match crate::web_request::unless_cancelled(flag, sent).await {
+            None => return live.cancel(),
+            Some(Ok(sent)) => {
                 places.extend(sent.to);
                 missed = sent.missed;
             }
-            Err(problem) => return live.fail(&problem),
+            Some(Err(problem)) => return live.fail(&problem),
         }
     }
     let about = serde_json::json!({ "message": { "sentTo": places } });

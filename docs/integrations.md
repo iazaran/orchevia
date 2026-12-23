@@ -132,8 +132,8 @@ Nothing pushes or comments unless the workflow explicitly contains that node.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
-Register an MCP server in **Settings → Apps (MCP)** (command + args only — no secrets
-stored), then reference it with a key like `{{input.ticket}}`. The ticket is
+Register an MCP server in **Settings → Apps (MCP)** (choose a saved key there when it
+needs one), then reference it with a key like `{{input.ticket}}`. The ticket is
 normalized (`key`, `title`, `description`, `acceptanceCriteria`, `status`,
 `url`, `labels`) into `ticket.*` prompt variables with a bounded context
 (default 8000 chars). Non-Jira field layouts degrade gracefully (unknown

@@ -116,6 +116,30 @@
           "'Authorization' usually holds a key. Save it as a key and choose it under Sign in, so it is not stored in the workflow."
         ]
       ]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "headers": [{ "name": " Host", "value": "other.example.com" }]
+      },
+      [
+        [
+          false,
+          "Leave out the header 'Host'. Orchevia sets it from the address and the content."
+        ]
+      ]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "auth": { "type": "header", "key": "k", "name": "Content-Length" }
+      },
+      [
+        [
+          false,
+          "Leave out the header 'Content-Length'. Orchevia sets it from the address and the content."
+        ]
+      ]
     ]
   ]
 }

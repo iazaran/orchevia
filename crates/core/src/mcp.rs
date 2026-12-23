@@ -132,7 +132,7 @@ pub fn read_tools(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config)?;
+    } = spawn_server(config, timeout, cancel)?;
     let result = run_bounded(&mut child, &group, pipes, timeout, cancel, |pipes| {
         pipes.initialize()?;
         pipes.list_tools()
@@ -168,7 +168,7 @@ pub fn call_tool(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config)?;
+    } = spawn_server(config, timeout, cancel)?;
     let tool_owned = tool.to_string();
     let tool_name = tool_owned.clone();
     let args_owned = arguments.clone();
@@ -338,7 +338,7 @@ pub fn call_first_listed(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config)?;
+    } = spawn_server(config, timeout, cancel)?;
     let wanted: Vec<String> = candidates.iter().map(|c| (*c).to_string()).collect();
     let fallback = fallback.map(str::to_string);
     let server_name = config.name.clone();
@@ -385,7 +385,11 @@ pub fn call_first_listed(
 /// stderr is drained on a background thread into shared memory (capped tail)
 /// so failures can quote the real cause — e.g. a missing env var — instead of
 /// reporting a bare EOF.
-fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
+fn spawn_server(
+    config: &McpServerConfig,
+    timeout: Duration,
+    cancel: &Arc<AtomicBool>,
+) -> Result<SpawnedServer, String> {
     if !config.enabled {
         return Err(format!("MCP server '{}' is disabled.", config.name));
     }
@@ -394,7 +398,8 @@ fn spawn_server(config: &McpServerConfig) -> Result<SpawnedServer, String> {
     let mut cmd = crate::process::command(&exe, &config.args);
     let mut secrets = Vec::new();
     for (variable, name) in &config.keys {
-        let key = crate::keys::read(name).map_err(|e| format!("'{}': {e}", config.name))?;
+        let key = crate::keys::read_within(name, timeout, cancel)
+            .map_err(|e| format!("'{}': {e}", config.name))?;
         cmd.env(variable, &key.value);
         secrets.push(key.value);
     }
@@ -594,8 +599,8 @@ impl McpPipes {
             let msg = self.recv()?;
             // Skip notifications / other ids; match our response id.
             if msg.get("id").and_then(|v| v.as_i64()) == Some(id) {
+                let msg = crate::keys::hide_json(msg, &self.secrets);
                 if let Some(error) = msg.get("error") {
-                    let error = crate::keys::hide(&error.to_string(), &self.secrets);
                     return Err(format!("MCP error: {error}"));
                 }
                 return msg
@@ -688,7 +693,6 @@ impl McpPipes {
                     .join("\n")
             })
             .unwrap_or_default();
-        let text = crate::keys::hide(&text, &self.secrets);
         Ok((is_error, text.chars().take(100_000).collect()))
     }
 }
@@ -978,7 +982,7 @@ fn check_exchange(
         group,
         pipes,
         stderr_log,
-    } = spawn_server(config).map_err(|e| ("start", e, String::new()))?;
+    } = spawn_server(config, timeout, cancel).map_err(|e| ("start", e, String::new()))?;
     let phase = Arc::new(Mutex::new("initialize"));
     let reached = Arc::clone(&phase);
     let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {

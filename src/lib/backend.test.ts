@@ -517,6 +517,76 @@ it('records the argv a script step runs, like the core, in real and dry runs', a
 });
 
 describe('mock backend (browser dev)', () => {
+  it('keeps new items and a finished wait when a run goes on', async () => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Watch');
+    const start = workflow.nodes[0]!;
+    const end = workflow.nodes[1]!;
+    const at = { x: 0, y: 0 };
+    // The message has no text, so its step fails.
+    workflow.inputs = [
+      { name: 'list', label: 'List' },
+      { name: 'note', label: 'Note' },
+    ];
+    workflow.nodes.splice(
+      1,
+      0,
+      {
+        id: 'new',
+        type: 'data',
+        position: at,
+        config: {
+          data: { source: '{{input.list}}', changes: [{ op: 'new' }] },
+        },
+      },
+      { id: 'rest', type: 'wait', position: at, config: { waitSecs: 1 } },
+      {
+        id: 'tell',
+        type: 'message',
+        position: at,
+        config: { message: '{{input.note}}' },
+      },
+    );
+    workflow.edges = [
+      { id: '1', source: start.id, target: 'new' },
+      { id: '2', source: 'new', target: 'rest' },
+      { id: '3', source: 'rest', target: 'tell' },
+      { id: '4', source: 'tell', target: end.id },
+    ];
+    await backend.saveWorkflow(workflow);
+    const run = async (list: string): Promise<string> => {
+      const { runId } = await backend.runWorkflow(workflow.id, { list });
+      await over(runId);
+      return runId;
+    };
+    const over = (id: string): Promise<void> =>
+      vi.waitFor(async () =>
+        expect((await backend.getRun(id))?.status).toMatch(/failed|succeeded/),
+      );
+    const result = async (id: string, node: string): Promise<string | undefined> =>
+      (await backend.getRunResults(id)).filter((r) => r.nodeId === node).at(-1)?.stdout;
+
+    const first = await run('a\nb');
+    expect(await result(first, 'new')).toBe('a\nb');
+    // It failed, so its items come again.
+    const again = await run('a\nb\nc');
+    expect(await result(again, 'new')).toBe('a\nb\nc');
+
+    const plan = await backend.previewRecovery(again);
+    const { runId } = await backend.recoverRun(
+      again,
+      { tell: 'skip' },
+      plan.fingerprint,
+      'go-on',
+    );
+    await over(runId);
+    expect((await backend.getRun(runId))?.status).toBe('succeeded');
+    expect(await result(runId, 'new')).toBe('a\nb\nc');
+    expect(await result(runId, 'rest')).toBe('Waited 1 second.');
+    // The deleted run handled nothing, the one that went on did.
+    await backend.deleteRun(again);
+    expect(await result(await run('c\nd'), 'new')).toBe('d');
+  });
   it('dry-runs all branches without profiles and recovers with explicit choices', async () => {
     const backend = __setMockBackendForTests();
     const workflow = createEmptyWorkflow('Dry');

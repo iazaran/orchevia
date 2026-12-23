@@ -36,6 +36,10 @@ export interface DataChange {
 
 export const MAX_CHANGES = 20;
 const MAX_ITEMS = 100_000;
+/** What a step keeps of its result, in characters (`MAX_RESULT` in `data.rs`). */
+const MAX_RESULT = 200_000;
+const TOO_LONG =
+  "The result is too long for a step. Keep fewer items or fields, for example with 'Keep the first few'.";
 
 /** Fields in the order they came, with any name (`__proto__` too). */
 class Row {
@@ -158,7 +162,8 @@ function readLines(text: string): Value {
 }
 
 function readCsv(text: string): Value {
-  const head = text.split(/\r?\n/, 1)[0] ?? '';
+  // The first line, without what is in quotes: a name may hold any of them.
+  const head = /^(?:"[^"]*"?|[^"\n])*/.exec(text)?.[0].replace(/"[^"]*"?/g, '') ?? '';
   const count = (c: string): number => head.split(c).length - 1;
   let split = ',';
   for (const other of [';', '\t']) if (count(other) > count(split)) split = other;
@@ -229,6 +234,8 @@ function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
   const fence = /```[^\n]*\n([\s\S]*?)```/.exec(text);
   for (const candidate of [text, fence?.[1]]) {
     if (candidate === undefined) continue;
+    if (/^\s*[{[]/.test(candidate) && hasLongNumber(candidate))
+      throw new Error(LONG_NUMBER);
     try {
       return { value: fromJson(JSON.parse(candidate)), lines: false };
     } catch {
@@ -242,6 +249,14 @@ function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
   return { value: readLines(text), lines: true };
 }
 
+/** This reader rounds a number of more than 15 digits, and a run does not. */
+const LONG_NUMBER =
+  'The preview cannot show numbers this long exactly. A run keeps every digit.';
+const hasLongNumber = (json: string): boolean =>
+  (json.replace(/"(?:[^"\\]|\\.)*"/g, '').match(/\d{16,}(?![\d.eE])/g) ?? []).some(
+    (digits) => !Number.isSafeInteger(Number(digits)),
+  );
+
 function table(value: Value): { names: string[]; rows: string[][] } {
   const items = Array.isArray(value) ? value : [value];
   const names = new Set<string>();
@@ -249,6 +264,8 @@ function table(value: Value): { names: string[]; rows: string[][] } {
     if (item instanceof Row) for (const key of item.fields.keys()) names.add(key);
     else names.add('value');
   }
+  // Every cell is at least the sign after it.
+  if (names.size * items.length > MAX_RESULT) throw new Error(TOO_LONG);
   const rows = items.map((item) =>
     [...names].map((name) => {
       if (item instanceof Row) return textOf(item.fields.get(name) ?? null);
@@ -281,12 +298,16 @@ function write(value: Value, how: WriteAs): string {
   return [line(names), `|${' --- |'.repeat(names.length)}`, ...rows.map(line)].join('\n');
 }
 
+/** In characters, as the engine counts: an emoji is one. */
+const lengthOf = (text: string): number =>
+  text.length <= MAX_RESULT ? text.length : Array.from(text).length;
+
 export interface Changed {
   text: string;
   /** Items that came in and went out; null for a single value. */
   itemsIn: number | null;
   itemsOut: number | null;
-  /** What "only new items" let through. */
+  /** The items of "only new items" that this step handled. */
   fresh: string[];
 }
 
@@ -309,10 +330,10 @@ export function runDataChange(
     throw new Error(`A step can change up to ${String(MAX_ITEMS)} items at once.`);
   let itemsIn = count(value);
   let itemsOut = itemsIn;
-  const fresh: string[] = [];
+  const handled: Handled = { seen, keys: null, done: [] };
   change.changes.forEach((op, index) => {
     try {
-      value = apply(value, op, vars, seen, fresh);
+      value = apply(value, op, vars, handled);
     } catch (error) {
       throw new Error(`Change ${String(index + 1)}: ${(error as Error).message}`, {
         cause: error,
@@ -328,11 +349,14 @@ export function runDataChange(
     source.lines &&
     Array.isArray(value) &&
     value.every((item) => typeof item === 'string');
+  const text = write(value, how === 'auto' && plain ? 'lines' : how);
+  if (lengthOf(text) > MAX_RESULT) throw new Error(TOO_LONG);
+  settle(handled);
   return {
-    text: write(value, how === 'auto' && plain ? 'lines' : how),
+    text,
     itemsIn,
     itemsOut,
-    fresh,
+    fresh: handled.done,
   };
 }
 
@@ -350,13 +374,88 @@ function list(value: Value): Value[] {
   );
 }
 
+/**
+ * What "only new items" let through, as the keys of the items that are still
+ * in the list (`Handled` in `data.rs`). An item that 'Keep the first few' or a filter
+ * leaves out was not handled, so the next run gets it again.
+ */
+interface Handled {
+  seen: (key: string) => boolean;
+  keys: string[] | null;
+  done: string[];
+}
+
+function settle(handled: Handled): void {
+  handled.done.push(...(handled.keys ?? []));
+  handled.keys = null;
+}
+
+function pickItems(
+  items: Value[],
+  op: Extract<DataOp, { op: 'keep' | 'sort' | 'first' | 'unique' | 'new' }>,
+  vars: Record<string, string>,
+  handled: Handled,
+): Value[] {
+  let picked = items.map((_, at) => at);
+  const part = (at: number, field: string | undefined): Value =>
+    lookUp(items[at] ?? null, field ?? '') ?? null;
+  switch (op.op) {
+    case 'keep': {
+      const wanted = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
+      picked = picked.filter((at) => passes(part(at, op.field), op.test, wanted));
+      break;
+    }
+    case 'sort': {
+      const keyed = picked.map((at) => ({ key: part(at, op.field), at }));
+      const numbers = keyed.every(({ key }) => isEmpty(key) || numberOf(key) !== null);
+      const compare = (a: Value, b: Value): number => {
+        if (isEmpty(a) || isEmpty(b)) return Number(isEmpty(a)) - Number(isEmpty(b));
+        const [x, y] = numbers
+          ? [numberOf(a) ?? 0, numberOf(b) ?? 0]
+          : [textOf(a).toLowerCase(), textOf(b).toLowerCase()];
+        const order = x < y ? -1 : x > y ? 1 : 0;
+        return op.descending === true ? -order : order;
+      };
+      picked = keyed.sort((a, b) => compare(a.key, b.key)).map(({ at }) => at);
+      break;
+    }
+    case 'first':
+      picked = picked.slice(0, op.count);
+      break;
+    case 'unique':
+    case 'new': {
+      const known = new Set<string>();
+      picked = picked.filter((at) => {
+        const key = textOf(part(at, op.field));
+        if (known.has(key) || (op.op === 'new' && handled.seen(key))) return false;
+        known.add(key);
+        return true;
+      });
+      if (op.op === 'new') {
+        settle(handled);
+        handled.keys = [...known];
+        return picked.map((at) => items[at] ?? null);
+      }
+      break;
+    }
+  }
+  if (handled.keys !== null) {
+    const { keys } = handled;
+    const kept = new Set(picked);
+    // A duplicate of an item that stays is handled with it.
+    if (op.op === 'unique') handled.done.push(...keys.filter((_, at) => !kept.has(at)));
+    handled.keys = picked.map((at) => keys[at] ?? '');
+  }
+  return picked.map((at) => items[at] ?? null);
+}
+
 function apply(
   value: Value,
   op: DataOp,
   vars: Record<string, string>,
-  seen: (key: string) => boolean,
-  fresh: string[],
+  handled: Handled,
 ): Value {
+  if (op.op === 'take' || op.op === 'total' || op.op === 'text') settle(handled);
   switch (op.op) {
     case 'take': {
       const part = lookUp(value, op.path);
@@ -367,12 +466,12 @@ function apply(
         );
       throw new Error(`there is no '${op.path}' in the data.`);
     }
-    case 'keep': {
-      const wanted = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
-      return list(value).filter((item) =>
-        passes(lookUp(item, op.field ?? '') ?? null, op.test, wanted),
-      );
-    }
+    case 'keep':
+    case 'sort':
+    case 'first':
+    case 'unique':
+    case 'new':
+      return pickItems(list(value), op, vars, handled);
     case 'fields': {
       const pick = (item: Value): Row => {
         const row = new Row();
@@ -384,35 +483,6 @@ function apply(
         return row;
       };
       return value instanceof Row ? pick(value) : list(value).map(pick);
-    }
-    case 'sort': {
-      const keyed = list(value).map((item) => ({
-        key: lookUp(item, op.field ?? '') ?? null,
-        item,
-      }));
-      const numbers = keyed.every(({ key }) => isEmpty(key) || numberOf(key) !== null);
-      const compare = (a: Value, b: Value): number => {
-        if (isEmpty(a) || isEmpty(b)) return Number(isEmpty(a)) - Number(isEmpty(b));
-        const [x, y] = numbers
-          ? [numberOf(a) ?? 0, numberOf(b) ?? 0]
-          : [textOf(a).toLowerCase(), textOf(b).toLowerCase()];
-        const order = x < y ? -1 : x > y ? 1 : 0;
-        return op.descending === true ? -order : order;
-      };
-      return keyed.sort((a, b) => compare(a.key, b.key)).map(({ item }) => item);
-    }
-    case 'first':
-      return list(value).slice(0, op.count);
-    case 'unique':
-    case 'new': {
-      const known = new Set<string>();
-      return list(value).filter((item) => {
-        const key = textOf(lookUp(item, op.field ?? '') ?? null);
-        if (known.has(key) || (op.op === 'new' && seen(key))) return false;
-        known.add(key);
-        if (op.op === 'new') fresh.push(key);
-        return true;
-      });
     }
     case 'total': {
       const items = list(value);
@@ -428,20 +498,27 @@ function apply(
       return [...groups.values()].map(({ group, items: own }) => {
         const row = new Row();
         row.fields.set(by, group);
-        row.fields.set(op.what, total(op.what, op.field ?? '', own));
+        // `count` for each `count` needs two names.
+        const name = op.what === by ? 'total' : op.what;
+        row.fields.set(name, total(op.what, op.field ?? '', own));
         return row;
       });
     }
     case 'text': {
       const names = referencedVariables(op.template).filter(isItemReference);
+      const own = { ...vars };
+      let length = 0;
       const line = (item: Value, index = 0): string => {
-        const own = { ...vars };
         for (const name of names)
           own[name] =
             name === ITEM_NUMBER
               ? String(index + 1)
               : textOf(lookUp(item, name.replace(/^item\.?/, '')) ?? null);
-        return strict(op.template, own);
+        const text = strict(op.template, own);
+        length += Array.from(text).length + 1;
+        // The last line has no line break after it.
+        if (length > MAX_RESULT + 1) throw new Error(TOO_LONG);
+        return text;
       };
       return value instanceof Row
         ? line(value)
@@ -560,7 +637,7 @@ export function dataChangeProblems(change: DataChange): string[] {
     }
   });
   if (change.changes.filter((op) => op.op === 'new').length > 1)
-    found.push("Use 'Only new items' once in a step.");
+    found.push("Use 'Keep only new items' once in a step.");
   return found;
 }
 

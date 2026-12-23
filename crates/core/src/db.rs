@@ -252,8 +252,25 @@ pub(crate) fn finished_runs() -> String {
     )
 }
 
+/// A deleted run counts as a good one, so what a failed one let through goes
+/// before the runs that `which` names, and with them the runs they started.
+fn forget_lost_items(tx: &Connection, which: &str, values: impl rusqlite::Params) -> DbResult<()> {
+    tx.execute(
+        &format!(
+            "DELETE FROM seen_items WHERE run_id IN (
+               WITH RECURSIVE gone(id, status) AS (
+                 SELECT id, status FROM runs WHERE {which}
+                 UNION
+                 SELECT runs.id, runs.status FROM runs JOIN gone ON runs.parent_run_id = gone.id)
+               SELECT id FROM gone WHERE status IN ('failed', 'cancelled'))"
+        ),
+        values,
+    )?;
+    Ok(())
+}
+
 /// More than any list a step reads; the oldest are forgotten first.
-const MAX_SEEN_ITEMS: u32 = 20_000;
+pub const MAX_SEEN_ITEMS: usize = 20_000;
 
 /// An item can be long and private, so only its hash is kept.
 pub fn seen_key(item: &str) -> String {
@@ -425,6 +442,7 @@ impl SqliteDb {
                run_id TEXT NOT NULL,
                PRIMARY KEY (workflow_id, node_id, item, run_id)
              );
+             CREATE INDEX IF NOT EXISTS seen_items_run ON seen_items(run_id);
              CREATE TABLE IF NOT EXISTS observation_counts (
                key TEXT PRIMARY KEY,
                count INTEGER NOT NULL DEFAULT 0
@@ -1207,29 +1225,54 @@ impl SqliteDb {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn remember_items(
+    /// Keep the new items of a run for it. `false` when another run took one
+    /// of them since this run looked: nothing is kept then.
+    pub fn claim_items(
         &self,
         workflow_id: &str,
         node_id: &str,
         run_id: &str,
         items: &[String],
-    ) -> DbResult<()> {
+    ) -> DbResult<bool> {
         let mut conn = self.connection()?;
-        let tx = conn.transaction()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for item in items {
-            tx.execute(
+            let key = seen_key(item);
+            let taken: bool = tx
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM seen_items
+                     LEFT JOIN runs ON runs.id = seen_items.run_id
+                     WHERE seen_items.workflow_id = ?1 AND node_id = ?2 AND item = ?3
+                     AND run_id <> ?4
+                     AND COALESCE(runs.status, '') NOT IN ('failed', 'cancelled'))",
+                )?
+                .query_row(params![workflow_id, node_id, key, run_id], |row| row.get(0))?;
+            if taken {
+                return Ok(false);
+            }
+            tx.prepare_cached(
                 "INSERT OR IGNORE INTO seen_items (workflow_id, node_id, item, run_id) VALUES (?1, ?2, ?3, ?4)",
-                params![workflow_id, node_id, seen_key(item), run_id],
+            )?
+            .execute(params![workflow_id, node_id, key, run_id])?;
+        }
+        // The oldest go first. Failed runs have a limit of their own, and the
+        // items of runs that are not over stay: a run that fails later must
+        // not have pushed out what was handled before it.
+        for over in ["('', 'succeeded')", "('failed', 'cancelled')"] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM seen_items WHERE rowid IN (
+                       SELECT seen_items.rowid FROM seen_items
+                       LEFT JOIN runs ON runs.id = seen_items.run_id
+                       WHERE seen_items.workflow_id = ?1 AND node_id = ?2 AND run_id <> ?3
+                       AND COALESCE(runs.status, '') IN {over}
+                       ORDER BY seen_items.rowid DESC LIMIT -1 OFFSET ?4)"
+                ),
+                params![workflow_id, node_id, run_id, MAX_SEEN_ITEMS as i64],
             )?;
         }
-        tx.execute(
-            "DELETE FROM seen_items WHERE workflow_id = ?1 AND node_id = ?2 AND rowid NOT IN (
-               SELECT rowid FROM seen_items WHERE workflow_id = ?1 AND node_id = ?2
-               ORDER BY rowid DESC LIMIT ?3)",
-            params![workflow_id, node_id, MAX_SEEN_ITEMS],
-        )?;
         tx.commit()?;
-        Ok(())
+        Ok(true)
     }
 
     /// A recovered run that keeps a step's result keeps its items too, so
@@ -2442,6 +2485,7 @@ impl SqliteDb {
         }
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
         tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
+        forget_lost_items(&tx, "id = ?1", params![id])?;
         let changed = tx.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
         tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         tx.commit()?;
@@ -2457,6 +2501,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let tx = conn.transaction()?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
+        forget_lost_items(&tx, &finished_runs(), [])?;
         let removed = tx.execute(&format!("DELETE FROM runs WHERE {}", finished_runs()), [])?;
         tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         let kept: i64 = tx.query_row(

@@ -3,6 +3,7 @@ import type {
   StoredNodeResult,
   StoredRun,
   Workflow,
+  WorkflowNode,
   WorkflowEdge,
 } from './workflow';
 import type { FeedbackState } from './feedback';
@@ -146,6 +147,16 @@ export const isEffectful = (kind: NodeKind): boolean =>
     'http',
     'message',
   ].includes(kind);
+
+/**
+ * Steps that a recovery keeps by itself when nothing before them runs again
+ * (`carried` in `run_controls.rs`): a wait is over, and the items of a list
+ * count as handled only with the result that had them.
+ */
+export const isCarried = (node: WorkflowNode): boolean =>
+  node.type === 'wait' ||
+  (node.type === 'data' &&
+    (node.config.data?.changes ?? []).some((change) => change.op === 'new'));
 
 export function validateRunOptions(workflow: Workflow, options: RunOptions): void {
   const raw: unknown = options;

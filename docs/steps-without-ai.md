@@ -29,12 +29,12 @@ Choose **Send** to add, change or delete something in a service. Results of earl
 between quotes in JSON, such as `"text": "{{node.write.output}}"`; quotes and line breaks in
 them cannot break the JSON or add a field.
 
-Limits: an answer of up to 5 MB, 10 redirects, and 5 minutes unless you change the time limit.
+Limits: an answer of up to 5 MB, five redirects, and 60 seconds unless you change the time limit.
 A page that builds itself with JavaScript can be empty here; use a browser app (MCP) for it. A
 page behind a sign-in needs a key or an app too.
 
 A busy service gets another try for a read, after the time it asks for. Something sent is
-never sent twice by itself.
+sent again by itself only when the service says that it did not look at it.
 
 ## Work on a list
 
@@ -43,8 +43,10 @@ result while you edit. It reads data from a service, a table from a spreadsheet 
 line names the fields) and plain text with one item for each line.
 
 **Keep only new items** remembers what earlier runs let through, so a workflow that runs every
-hour tells you each thing once. Items of a failed or cancelled run count as new again. **Start
-again** in the step forgets them.
+hour tells you each thing once. Items that a later change in the same step leaves out, for
+example **Keep the first few**, were not handled, so the next run gets them again. So do the
+items of a failed or cancelled run, unless you recover that run. **Start again** in the step
+forgets everything it remembers.
 
 In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one field and
 `{{itemIndex}}` its number.
@@ -54,7 +56,8 @@ In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one 
 Without a choice, the message goes to your Inbox and to every service that is turned on in
 **Automations → Alerts on your phone and in chat**. You can also choose one service or only the
 Inbox. A service that fails does not stop the others, and the step says which one missed the
-message. If you chose one service and it fails, the step fails.
+message. If you chose one service and it fails, the step fails. A message that may have
+arrived is not sent a second time.
 
 These services belong to you. To write to a customer or a public channel, use an app (MCP) or a
 web step, with an approval before it.

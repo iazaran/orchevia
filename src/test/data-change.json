@@ -2,6 +2,42 @@
   "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10'.",
   "cases": [
     {
+      "name": "remembers only the new items that it hands on, and duplicates of them",
+      "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"a\"},{\"id\":3,\"t\":\"b\"},{\"id\":4,\"t\":\"c\"},{\"id\":5,\"t\":\"d\"}]",
+      "change": {
+        "changes": [
+          { "op": "new", "field": "id" },
+          { "op": "keep", "field": "t", "test": "isNot", "value": "d" },
+          { "op": "unique", "field": "t" },
+          { "op": "sort", "field": "id", "descending": true },
+          { "op": "first", "count": 2 },
+          { "op": "text", "template": "{{item.id}}" }
+        ]
+      },
+      "output": "4\n3",
+      "fresh": ["2", "4", "3"]
+    },
+    {
+      "name": "writes with the names of a table, and reads names in quotes",
+      "input": "\"Name;Region;Code\",First Name\nx,Ada\ny,Bo",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "text", "template": "{{item.First Name}}: {{ item.Name;Region;Code }}" }
+        ]
+      },
+      "output": "Ada: x\nBo: y"
+    },
+    {
+      "name": "counts for each value of a field called count",
+      "input": "[{\"count\":1},{\"count\":1},{\"count\":2}]",
+      "change": {
+        "changes": [{ "op": "total", "what": "count", "by": "count" }],
+        "write": "csv"
+      },
+      "output": "count,total\n1,2\n2,1"
+    },
+    {
       "name": "numbers the items of a text",
       "input": "Tea\nCake",
       "change": { "changes": [{ "op": "text", "template": "{{itemIndex}}. {{item}}" }] },
@@ -238,7 +274,7 @@
         "Change 2: keep at least one item.",
         "Change 3: write the text for each item.",
         "Change 5: 'a[x]' is not a path. Write field names with dots, such as 'data.items[0].name'.",
-        "Use 'Only new items' once in a step."
+        "Use 'Keep only new items' once in a step."
       ]
     ]
   ]

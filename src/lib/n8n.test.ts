@@ -776,3 +776,70 @@ it('exports CI and issue GitHub steps as gh commands', () => {
   expect(command('Wait for CI')).toContain('gh pr checks 12 --watch --fail-fast');
   expect(command('Read issue')).toContain('gh issue view 7');
 });
+
+it('leaves keys and passwords out of the workflow, and says so', () => {
+  const { document, notes } = fromN8n({
+    name: 'Orders',
+    nodes: [
+      { name: 'Start', type: 'n8n-nodes-base.manualTrigger', parameters: {} },
+      {
+        name: 'Values',
+        type: 'n8n-nodes-base.set',
+        parameters: {
+          assignments: {
+            assignments: [
+              { name: 'shop', value: 'main' },
+              { name: 'apiKey', value: 'secret-in-a-value' },
+            ],
+          },
+        },
+      },
+      {
+        name: 'Orders',
+        type: 'n8n-nodes-base.httpRequest',
+        parameters: {
+          method: 'POST',
+          url: '=https://me:secret-in-front@shop.example/{{ $json.shop }}?api_key=secret-in-query&page=1',
+          sendHeaders: true,
+          headerParameters: {
+            parameters: [
+              { name: 'X-Author', value: 'me' },
+              { name: 'X-Api-Key', value: '={{ $json.apiKey }}' },
+            ],
+          },
+          sendBody: true,
+          specifyBody: 'json',
+          jsonBody: '{"password": "secret-in-body", "max_tokens": 5}',
+        },
+      },
+    ],
+    connections: {
+      Start: { main: [[{ node: 'Values', type: 'main', index: 0 }]] },
+      Values: { main: [[{ node: 'Orders', type: 'main', index: 0 }]] },
+    },
+  });
+  expect(JSON.stringify(document)).not.toContain('secret-in');
+  expect(document.nodes.find((n) => n.label === 'Orders')?.config.http).toEqual({
+    method: 'post',
+    url: 'https://shop.example/{{input.shop}}?page=1',
+    headers: [{ name: 'X-Author', value: 'me' }],
+    body: { type: 'json', text: '{"password": "", "max_tokens": 5}' },
+    keep: 'raw',
+  });
+  expect(notes.join(' ')).toContain('without its key or password');
+});
+
+it.each([
+  [1, {}, 3600],
+  [1, { amount: 2 }, 7200],
+  [1.1, { amount: 2 }, 2],
+  [1.1, { unit: 'minutes' }, 300],
+])('reads a Wait node of version %s with %o', (typeVersion, parameters, secs) => {
+  const { document } = fromN8n({
+    name: 'Pause',
+    nodes: [{ name: 'Rest', type: 'n8n-nodes-base.wait', typeVersion, parameters }],
+    connections: {},
+  });
+  const step = document.nodes.find((n) => n.label === 'Rest');
+  expect(step?.config.waitSecs ?? null).toBe(secs);
+});

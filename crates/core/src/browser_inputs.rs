@@ -197,6 +197,18 @@ fn command_uses(node: &Node, printed: &Printed, found: &mut Uses) -> BTreeSet<St
     out
 }
 
+/// The texts behind the result of a step without a program.
+fn written(node: &Node) -> Option<Vec<String>> {
+    let config = &node.config;
+    let names = match node.kind {
+        NodeKind::Data => crate::data::referenced(config.data.as_ref()?),
+        NodeKind::Http => crate::web_request::referenced(config.http.as_ref()?),
+        NodeKind::Message => return config.message.clone().map(|text| vec![text]),
+        _ => return None,
+    };
+    Some(names.iter().map(|name| format!("{{{{{name}}}}}")).collect())
+}
+
 /// Where the steps of a workflow put its inputs, directly or in what they
 /// print. `below` has the same for the workflows that its steps run.
 fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
@@ -212,6 +224,9 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
         for node in &workflow.nodes {
             let out = if node.kind == NodeKind::Command {
                 command_uses(node, &printed, &mut found)
+            } else if let Some(texts) = written(node) {
+                // What it writes, or what a service answers to it.
+                texts.iter().flat_map(|t| reaching(t, &printed)).collect()
             } else if let Some(inner) =
                 crate::nested::target(node).and_then(|target| below.get(target))
             {
@@ -654,6 +669,30 @@ mod tests {
         };
         assert!(!ok(&asked("command"), &none, "text", "ls"));
         assert!(ok(&asked("agent"), &none, "text", "ls"));
+
+        // A list or a message is made of the text, and a service can answer
+        // with it.
+        for (kind, config) in [
+            (
+                "data",
+                json!({"data": {"source": "{{input.text}}", "changes": []}}),
+            ),
+            (
+                "data",
+                json!({"data": {"source": "x", "changes": [{"op": "text", "template": "{{input.text}}"}]}}),
+            ),
+            ("message", json!({"message": "{{input.text}}"})),
+            (
+                "http",
+                json!({"http": {"url": "https://a.example/?q={{input.text}}"}}),
+            ),
+        ] {
+            let mut made = asked("agent");
+            made.nodes[0] = serde_json::from_value(json!({"id": "say", "type": kind,
+                "position": {"x": 0, "y": 0}, "config": config}))
+            .expect("step");
+            assert!(!ok(&made, &none, "text", "ls"), "{kind}");
+        }
 
         // Into, and out of, a workflow that a step runs.
         let mut inner = workflow(

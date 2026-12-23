@@ -1166,7 +1166,8 @@ export function McpEditor({
         onCancel={onCancel}
         onPick={(chosen) => {
           setPresetId(chosen?.id ?? null);
-          setForm((f) =>
+          setForm(({ keys: _keys, ...f }) =>
+            // Keys chosen for one app never go to the next one.
             chosen === null
               ? { ...f, name: '', command: '', args: [] }
               : {

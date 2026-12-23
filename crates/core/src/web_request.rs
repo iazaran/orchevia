@@ -16,6 +16,17 @@ use std::time::Duration;
 /// More than this is not kept: a step's result has a limit of its own.
 const MAX_ANSWER: usize = 5_000_000;
 const MAX_REDIRECTS: usize = 5;
+/// How long a person has to unlock the credential store.
+const UNLOCK_WAIT: Duration = Duration::from_secs(120);
+/// Follow from the address and the content. Another `Host` could lead a key to
+/// another site behind the same address.
+const OWN_HEADERS: [&str; 5] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "upgrade",
+];
 /// The longest pause a service may ask for before another try.
 const MAX_PAUSE: Duration = Duration::from_secs(120);
 
@@ -166,6 +177,24 @@ pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
     if request.headers.iter().any(|h| !header_name(h.name.trim())) {
         say("A header name has letters, digits and dashes, such as Accept-Language.");
     }
+    let signs = match &request.auth {
+        Some(Auth::Header { name, .. }) => Some(name.as_str()),
+        _ => None,
+    };
+    let mut names = request.headers.iter().map(|h| h.name.as_str()).chain(signs);
+    if let Some(name) = names.find(|name| {
+        let name = name.trim().to_ascii_lowercase();
+        OWN_HEADERS.contains(&name.as_str())
+    }) {
+        found.push((
+            false,
+            format!(
+                "Leave out the header '{}'. Orchevia sets it from the address and the content.",
+                name.trim()
+            ),
+        ));
+    }
+    let mut say = |text: &str| found.push((false, text.to_string()));
     if let Some(Body::Form { fields }) = &request.body {
         if fields.is_empty() || fields.iter().any(|field| field.name.trim().is_empty()) {
             say("Name each field of the form.");
@@ -238,7 +267,7 @@ pub fn referenced(request: &WebRequest) -> Vec<String> {
 // -- Putting values in -----------------------------------------------------------
 
 /// Everything but letters, digits and `-_.~`, like `encodeURIComponent`.
-fn percent(value: &str) -> String {
+pub(crate) fn percent(value: &str) -> String {
     let mut out = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
@@ -485,7 +514,6 @@ fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready
             }
             Auth::Query { name, .. } => {
                 url.query_pairs_mut().append_pair(name.trim(), &key.value);
-                secrets.push(percent(&key.value));
             }
             Auth::Basic { user, .. } => {
                 let user = render_prompt_strict(user, vars)?;
@@ -527,13 +555,18 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// Follows a redirect, but never to plain `http`, and never with a key to
-/// another host.
-fn redirects(url: &reqwest::Url, signed: bool) -> reqwest::redirect::Policy {
-    let (host, scheme) = (url.host_str().map(str::to_string), url.scheme().to_string());
+/// another host or port. `moved` tells that the first address was reached.
+fn redirects(
+    url: &reqwest::Url,
+    signed: bool,
+    moved: Arc<AtomicBool>,
+) -> reqwest::redirect::Policy {
+    let (origin, scheme) = (url.origin(), url.scheme().to_string());
     reqwest::redirect::Policy::custom(move |attempt| {
+        moved.store(true, Ordering::SeqCst);
         let next = attempt.url();
         let weaker = scheme == "https" && next.scheme() != "https";
-        let elsewhere = signed && next.host_str().map(str::to_string) != host;
+        let elsewhere = signed && next.origin() != origin;
         if weaker || elsewhere {
             attempt.error("The service sent the request on to another address.")
         } else if attempt.previous().len() > MAX_REDIRECTS {
@@ -542,6 +575,25 @@ fn redirects(url: &reqwest::Url, signed: bool) -> reqwest::redirect::Policy {
             attempt.follow()
         }
     })
+}
+
+/// The links of a page start from its address, so a key in it would end up in
+/// each of them.
+fn without_secrets(url: &reqwest::Url, secrets: &[String]) -> reqwest::Url {
+    let mut url = url.clone();
+    let (kept, all): (Vec<_>, usize) = {
+        let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+        let count = pairs.len();
+        let safe = pairs.into_iter().filter(|(_, v)| !secrets.contains(v));
+        (safe.collect(), count)
+    };
+    if kept.len() < all {
+        url.set_query(None);
+        if !kept.is_empty() {
+            url.query_pairs_mut().extend_pairs(kept);
+        }
+    }
+    url
 }
 
 /// What went wrong, without the address: it can hold a key.
@@ -562,10 +614,13 @@ fn explain(error: &reqwest::Error, host: &str) -> String {
 
 async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer, Failed> {
     let host = ready.url.host_str().unwrap_or_default().to_string();
+    let moved = Arc::new(AtomicBool::new(false));
     let client = reqwest::Client::builder()
         .timeout(timeout)
         .connect_timeout(Duration::from_secs(20).min(timeout))
-        .redirect(redirects(&ready.url, ready.signed))
+        .redirect(redirects(&ready.url, ready.signed, Arc::clone(&moved)))
+        // The address of a request can hold a key.
+        .referer(false)
         .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")))
         .build()
         .map_err(|_| "The request could not be prepared.".to_string())?;
@@ -583,7 +638,9 @@ async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer
         call = call.body(body.clone());
     }
     let mut response = call.send().await.map_err(|error| Failed {
-        again: error.is_connect() || (method.repeatable() && !error.is_redirect()),
+        // After a redirect the first service already has the request.
+        again: (error.is_connect() && !moved.load(Ordering::SeqCst))
+            || (method.repeatable() && !error.is_redirect()),
         ..Failed::from(explain(&error, &host))
     })?;
     let status = response.status();
@@ -592,6 +649,7 @@ async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer
         value.and_then(|v| v.to_str().ok()).map(str::to_string)
     };
     let content_type = header(reqwest::header::CONTENT_TYPE).unwrap_or_default();
+    let content_type = crate::keys::hide(&content_type, &ready.secrets);
     let pause = header(reqwest::header::RETRY_AFTER)
         .and_then(|text| text.trim().parse().ok())
         .map(Duration::from_secs);
@@ -621,11 +679,11 @@ async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer
     let text = crate::web_text::decode(&bytes, &content_type);
     let answer = Answer {
         status: status.as_u16(),
-        content_type: crate::keys::hide(&content_type, &ready.secrets),
+        content_type,
         text: crate::keys::hide(&text, &ready.secrets),
         cut,
         note: None,
-        address: response.url().clone(),
+        address: without_secrets(response.url(), &ready.secrets),
         tries: 1,
     };
     if status.is_success() {
@@ -643,12 +701,14 @@ async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer
     } else {
         message.push_str(&format!(": {short}"));
     }
+    // `429` says that nothing was done. After `503` that is only likely.
     let busy = matches!(status.as_u16(), 429 | 503);
     Err(Failed {
         message,
         answer: Some(Box::new(answer)),
         cancelled: false,
-        again: busy || (method.repeatable() && matches!(status.as_u16(), 500 | 502 | 504)),
+        again: status.as_u16() == 429
+            || (method.repeatable() && matches!(status.as_u16(), 500 | 502..=504)),
         pause: pause.filter(|_| busy),
     })
 }
@@ -685,7 +745,7 @@ fn shape(keep: Keep, mut answer: Answer) -> Result<Answer, Result<reqwest::Url, 
 }
 
 /// Wait for `work`, unless the run is cancelled first.
-async fn unless_cancelled<T>(
+pub(crate) async fn unless_cancelled<T>(
     flag: &Arc<AtomicBool>,
     work: impl std::future::Future<Output = T>,
 ) -> Option<T> {
@@ -717,9 +777,10 @@ pub async fn send(
     let mut ready = {
         let (request, vars) = (request.clone(), vars.clone());
         let work = tokio::task::spawn_blocking(move || prepare(&request, &vars));
-        unless_cancelled(flag, work)
+        unless_cancelled(flag, tokio::time::timeout(UNLOCK_WAIT.max(timeout), work))
             .await
             .ok_or_else(cancelled)?
+            .map_err(|_| crate::keys::NO_ANSWER.to_string())?
             .map_err(|_| "The request could not be prepared.".to_string())??
     };
     let mut attempt = 1;
@@ -733,8 +794,10 @@ pub async fn send(
                 Ok(answer) => {
                     return Ok(Answer {
                         tries: attempt,
+                        // A page can write a key in a way that only shows now.
+                        text: crate::keys::hide(&answer.text, &ready.secrets),
                         ..answer
-                    })
+                    });
                 }
                 // The page itself was read, and a page that names itself as
                 // its feed would go around in circles.

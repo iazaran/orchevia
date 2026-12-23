@@ -169,3 +169,11 @@ fn older_pages_keep_their_letters() {
         "<?xml encoding='shift_jis'?>日"
     );
 }
+
+#[test]
+fn a_page_of_long_links_stays_small() {
+    let path = "a/".repeat(2_000);
+    let site = reqwest::Url::parse(&format!("https://a.example/{path}")).unwrap();
+    let html = "<a href=\"b\">x</a>".repeat(2_000);
+    assert!(page(&html, Some(&site)).len() < MAX_TEXT + 10_000);
+}

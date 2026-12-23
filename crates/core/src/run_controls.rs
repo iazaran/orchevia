@@ -1,7 +1,7 @@
 //! Additive run controls. Workflow routing remains owned by the engine.
 use crate::{
     db::{StoredNodeResult, StoredRun},
-    workflow::{NodeKind, Workflow},
+    workflow::{Node, NodeKind, Workflow},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -326,6 +326,19 @@ pub fn effectful(kind: NodeKind) -> bool {
             | NodeKind::Http
             | NodeKind::Message
     )
+}
+
+/// Steps that a recovery keeps by itself when nothing before them runs again:
+/// a wait is over, and the items of a list count as handled only with the
+/// result that had them.
+pub fn carried(node: &Node) -> bool {
+    use crate::data::DataOp;
+    let remembers = |change: &crate::data::DataChange| {
+        let mut changes = change.changes.iter();
+        changes.any(|op| matches!(op, DataOp::New { .. }))
+    };
+    node.kind == NodeKind::Wait
+        || (node.kind == NodeKind::Data && node.config.data.as_ref().is_some_and(remembers))
 }
 
 impl RunOptions {

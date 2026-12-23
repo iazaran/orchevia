@@ -1443,10 +1443,12 @@ export function effectiveExecutable(profile: AgentProfile): string {
 
 // -- Prompt templating --------------------------------------------------------
 
-const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\}\}/g;
+const PLACEHOLDER =
+  /\{\{\s*(item\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\}\}/g;
 const ESCAPED_OPEN = /\\\{\{/g;
 
-const VARIABLE_NAME = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
+// A field of an item has the name its table gives it: `item.First Name`.
+const VARIABLE_NAME = /^(?:item\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/;
 
 /**
  * Placeholder names a template references, sorted and unique. Scans exactly

@@ -774,7 +774,21 @@ const CHAT_NODES = new Set([
 const chatText = (p: Record<string, unknown>): string =>
   stringParam(p.text) || stringParam(p.content) || stringParam(p.message);
 
-const SECRET_NAME = /auth|token|secret|password|api[-_]?key|cookie/i;
+// `author` and `max_tokens` are no secrets.
+const SECRET_NAME =
+  /auth(?!or(?!i))|token(?!s)|secret|passw|api[-_ ]?key|cookie|credential/i;
+
+/** An address without a password or key written into it. */
+function withoutSecrets(address: string): string {
+  const [page = '', ...rest] = address.split('?');
+  const site = page.replace(/^(=?https?:\/\/)[^/@{}]*@/i, '$1');
+  if (rest.length === 0) return site;
+  const kept = rest
+    .join('?')
+    .split('&')
+    .filter((part) => !SECRET_NAME.test(part.split('=', 1)[0] ?? ''));
+  return kept.length === 0 ? site : `${site}?${kept.join('&')}`;
+}
 
 /** An HTTP Request node, and which parts of it were left out. */
 function webStep(
@@ -786,14 +800,26 @@ function webStep(
   const pairsOf = (value: unknown): Pair[] =>
     (isRecord(value) && Array.isArray(value.parameters) ? value.parameters : [])
       .filter(isRecord)
+      .filter((item) => {
+        const name = stringParam(item.name);
+        if (SECRET_NAME.test(name)) secret.found = true;
+        return name !== '' && !SECRET_NAME.test(name);
+      })
+      // Only now: what it refers to becomes an input with its value.
       .map((item) => ({
         name: stringParam(item.name),
         value: t(stringParam(item.value)),
-      }))
-      .filter((pair) => {
-        if (SECRET_NAME.test(pair.name)) secret.found = true;
-        return pair.name !== '' && !SECRET_NAME.test(pair.name);
-      });
+      }));
+  /** The values of fields such as `apiKey` go, the fields stay. */
+  const jsonOf = (text: string): string =>
+    text.replace(
+      /("(?:[^"\\]|\\.)*")(\s*:\s*)"((?:[^"\\]|\\.)+)"/g,
+      (whole, name: string, colon: string) => {
+        if (!SECRET_NAME.test(name)) return whole;
+        secret.found = true;
+        return `${name}${colon}""`;
+      },
+    );
   const name = (
     stringParam(p.method) ||
     stringParam(p.requestMethod) ||
@@ -803,7 +829,9 @@ function webStep(
     (m) => m === name,
   );
   if (method === undefined) left.push(`method ${name.toUpperCase()}`);
-  const http: WebRequest = { url: t(stringParam(p.url)), keep: 'raw' };
+  const address = withoutSecrets(stringParam(p.url));
+  if (address !== stringParam(p.url)) secret.found = true;
+  const http: WebRequest = { url: t(address), keep: 'raw' };
   if (method !== undefined && method !== 'get') http.method = method;
   const query = p.sendQuery === true ? pairsOf(p.queryParameters) : [];
   if (query.length > 0) http.query = query;
@@ -814,7 +842,7 @@ function webStep(
     const raw = stringParam(p.body);
     const fields = pairsOf(p.bodyParameters);
     if (stringParam(p.specifyBody) === 'json' && json !== '')
-      http.body = { type: 'json', text: t(json) };
+      http.body = { type: 'json', text: t(jsonOf(json)) };
     else if (stringParam(p.contentType) === 'raw' && raw !== '')
       http.body = { type: 'text', text: t(raw) };
     else if (fields.length > 0)
@@ -836,7 +864,7 @@ function webStep(
 }
 
 /** The seconds of a Wait node, when Orchevia can wait that long. */
-function waitSeconds(p: Record<string, unknown>): number | null {
+function waitSeconds(p: Record<string, unknown>, version: number): number | null {
   const resume = stringParam(p.resume);
   if (resume !== '' && resume !== 'timeInterval') return null;
   const units: Record<string, number> = {
@@ -846,9 +874,9 @@ function waitSeconds(p: Record<string, unknown>): number | null {
     days: 86400,
   };
   // n8n leaves out its defaults: 1 hour in version 1, 5 seconds later.
-  if (p.amount === undefined && p.unit === undefined) return null;
-  const amount = Number(p.amount ?? 1);
-  const secs = Math.round(amount * (units[stringParam(p.unit) || 'hours'] ?? 0));
+  const [count, unit] = version > 1 ? [5, 'seconds'] : [1, 'hours'];
+  const amount = Number(p.amount ?? count);
+  const secs = Math.round(amount * (units[stringParam(p.unit) || unit] ?? 0));
   return Number.isFinite(secs) && secs >= 1 && secs <= MAX_TIMEOUT_SECS ? secs : null;
 }
 
@@ -964,6 +992,7 @@ export function fromN8n(value: unknown): N8nImport {
   const n8nNodes = raw.nodes.filter(isRecord).map((n) => ({
     name: stringParam(n.name),
     type: stringParam(n.type),
+    version: typeof n.typeVersion === 'number' ? n.typeVersion : 1,
     parameters: isRecord(n.parameters) ? n.parameters : {},
     disabled: n.disabled === true,
     onError: stringParam(n.onError),
@@ -1117,7 +1146,11 @@ export function fromN8n(value: unknown): N8nImport {
           const name = field.replace(/[^\w-]/g, '_');
           inputs.add(name);
           const preset = setValues.get(source)?.get(field);
-          if (preset !== undefined && preset.startsWith('='))
+          if (preset !== undefined && preset !== '' && SECRET_NAME.test(field))
+            note(
+              `The value of ${field} in "${source}" was left out, because it looks like a key or password. Save it in Settings under Keys and choose it where it is needed.`,
+            );
+          else if (preset !== undefined && preset.startsWith('='))
             note(
               `"${source}" computes ${field} with an n8n expression; it became a run input you fill in.`,
             );
@@ -1179,12 +1212,12 @@ export function fromN8n(value: unknown): N8nImport {
         label: n.name,
         config: { http: { url: t(stringParam(p.url)), keep: 'entries' } },
       };
-    } else if (n.type === 'n8n-nodes-base.wait' && waitSeconds(p) !== null) {
+    } else if (n.type === 'n8n-nodes-base.wait' && waitSeconds(p, n.version) !== null) {
       node = {
         key,
         type: 'wait',
         label: n.name,
-        config: { waitSecs: waitSeconds(p) ?? 1 },
+        config: { waitSecs: waitSeconds(p, n.version) ?? 1 },
       };
     } else if (listChange(n.type, p) !== null) {
       const from = previous === undefined ? undefined : keys.get(previous);

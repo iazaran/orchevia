@@ -1,6 +1,6 @@
 // The settings of the four steps that need no AI and no program: Web page or
 // service, Work on a list, Wait and Send a message (v1.2.0).
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import type { AlertChannel } from '../lib/alerts';
 import {
@@ -206,6 +206,8 @@ export function WebStepEditor({
   const request: WebRequest = node.config.http ?? { url: '' };
   const method = request.method ?? 'get';
   const sending = method !== 'get';
+  /** What the step sent before it was switched to reading. */
+  const sent = useRef<WebRequest | null>(null);
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<WebAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -274,13 +276,18 @@ export function WebStepEditor({
             { value: 'send', label: 'Send' },
           ]}
           onChange={(next) => {
-            if (next === 'send')
+            // Looking at the other side must not cost what was written here.
+            if (next === 'send') {
+              const before = sent.current;
               patch({
-                method: 'post',
-                body: body ?? { type: 'json', text: '{\n  "text": ""\n}' },
+                method: before?.method ?? 'post',
+                body: before?.body ?? { type: 'json', text: '{\n  "text": ""\n}' },
                 keep: keep === 'entries' ? undefined : request.keep,
               });
-            else patch({ method: undefined, body: undefined });
+            } else {
+              sent.current = request;
+              patch({ method: undefined, body: undefined });
+            }
           }}
         />
       </div>
@@ -660,13 +667,17 @@ export function ListStepEditor({
   };
   /** A new source is read as a table when it is one; the choice stays visible. */
   const setSource = (source: string): void => {
-    const sample = /^\{\{([^{}]+)\}\}$/.exec(source.trim())?.[1]?.trim();
-    const text = sample === undefined ? source : (vars[sample] ?? '');
+    const textOf = (template: string): string => {
+      const name = /^\{\{([^{}]+)\}\}$/.exec(template.trim())?.[1]?.trim();
+      return name === undefined ? template : (vars[name] ?? '');
+    };
+    const byItself = change.read === 'csv' && looksLikeTable(textOf(change.source));
+    const text = textOf(source);
     const next: DataChange = { source, changes: change.changes };
     if (change.write !== undefined) next.write = change.write;
-    if (looksLikeTable(text)) next.read = 'csv';
-    // Nothing to look at yet: keep what was chosen.
-    else if (text === '' && change.read !== undefined) next.read = change.read;
+    // What a person or an import chose stays.
+    if (change.read !== undefined && (!byItself || text === '')) next.read = change.read;
+    else if (looksLikeTable(text)) next.read = 'csv';
     onChange({ ...node.config, data: next });
   };
   const setOp = (index: number, op: DataOp): void => {
@@ -1143,6 +1154,8 @@ export function ListStepEditor({
               {preview.itemsIn !== null &&
                 preview.itemsOut !== null &&
                 `${String(preview.itemsIn)} in, ${String(preview.itemsOut)} out. `}
+              {change.changes.some((op) => op.op === 'new') &&
+                'Every item counts as new here. A run leaves out those it had before. '}
               Nothing is saved here.
             </span>
             <pre className="step-sample" tabIndex={0}>

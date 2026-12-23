@@ -7,7 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use crate::db::SqliteDb;
 
@@ -17,6 +20,9 @@ const SETTING: &str = "keys.list";
 const MAX_KEYS: usize = 100;
 const MAX_VALUE: usize = 8_192;
 const MAX_HOSTS: usize = 10;
+/// The person did not unlock the credential store in time.
+pub const NO_ANSWER: &str =
+    "The credential store of this computer did not answer in time. Unlock it, then run this again.";
 
 /// The credential store. The app sets it at the start (`src-tauri/src/keys.rs`).
 pub trait Vault: Send + Sync {
@@ -225,6 +231,34 @@ pub fn read(name: &str) -> Result<Key> {
         return Ok(key.clone());
     }
     drop(known);
+    fresh(name)
+}
+
+/// [`read`] for a thread that may not wait for as long as the person takes.
+pub fn read_within(name: &str, limit: Duration, cancel: &AtomicBool) -> Result<Key> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let wanted = name.to_string();
+    std::thread::spawn(move || {
+        let _ = sender.send(read(&wanted));
+    });
+    let began = Instant::now();
+    loop {
+        match receiver.recv_timeout(Duration::from_millis(25)) {
+            Ok(result) => return result,
+            Err(RecvTimeoutError::Disconnected) => return Err(NO_ANSWER.into()),
+            Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::SeqCst) => {
+                return Err("Cancelled.".into())
+            }
+            Err(RecvTimeoutError::Timeout) if began.elapsed() >= limit => {
+                return Err(NO_ANSWER.into())
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
+}
+
+/// [`read`], from the credential store itself.
+fn fresh(name: &str) -> Result<Key> {
     let key: Key = vault()?
         .read(name)?
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -237,16 +271,94 @@ pub fn read(name: &str) -> Result<Key> {
     Ok(key)
 }
 
+/// Let a key go to one more address. What the credential store allows now
+/// counts, not the list: a restored backup can still name an address that was
+/// taken away.
+pub fn allow(db: &SqliteDb, name: &str, host: &str) -> Result<KeyInfo> {
+    let mut hosts = fresh(name)?.hosts;
+    hosts.push(host.to_string());
+    save(db, name, None, &hosts)
+}
+
+/// Every way a service may write a value that it repeats.
+pub fn forms(value: &str) -> Vec<String> {
+    let json = serde_json::to_string(value).unwrap_or_default();
+    let mut address = reqwest::Url::parse("https://a").ok();
+    let form = address.as_mut().and_then(|url| {
+        url.query_pairs_mut().append_pair("a", value);
+        Some(url.query()?.strip_prefix("a=")?.to_string())
+    });
+    let mut all = vec![
+        value.to_string(),
+        json.get(1..json.len().saturating_sub(1))
+            .unwrap_or("")
+            .to_string(),
+        crate::web_request::percent(value),
+        form.unwrap_or_default(),
+    ];
+    all.sort();
+    all.dedup();
+    all
+}
+
 /// Take the values of keys out of a text before it is stored or shown: some
-/// services repeat what they were sent.
+/// services repeat what they were sent. A short value only counts as a word of
+/// its own, or a password such as `a1` would take letters out of every text.
 pub fn hide(text: &str, secrets: &[String]) -> String {
+    let mut forms: Vec<String> = secrets.iter().flat_map(|secret| forms(secret)).collect();
+    forms.retain(|form| !form.trim().is_empty());
+    // A longer form can hold a shorter one.
+    forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
     let mut text = text.to_string();
-    for secret in secrets.iter().filter(|secret| secret.len() >= 6) {
-        if text.contains(secret.as_str()) {
-            text = text.replace(secret.as_str(), "•••");
+    for form in &forms {
+        if !text.contains(form.as_str()) {
+            continue;
         }
+        if form.len() >= 6 {
+            text = text.replace(form.as_str(), HIDDEN);
+            continue;
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find(form.as_str()) {
+            let (before, found) = rest.split_at(at);
+            let after = found.get(form.len()..).unwrap_or("");
+            let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+            let previous = before.chars().last().or_else(|| out.chars().last());
+            out.push_str(before);
+            out.push_str(if word(previous) || word(after.chars().next()) {
+                form
+            } else {
+                HIDDEN
+            });
+            rest = after;
+        }
+        out.push_str(rest);
+        text = out;
     }
     text
+}
+
+const HIDDEN: &str = "•••";
+
+/// [`hide`] in every text of a JSON value, names of fields included.
+pub fn hide_json(value: serde_json::Value, secrets: &[String]) -> serde_json::Value {
+    use serde_json::Value;
+    if secrets.is_empty() {
+        return value;
+    }
+    match value {
+        Value::String(text) => Value::String(hide(&text, secrets)),
+        Value::Array(items) => items
+            .into_iter()
+            .map(|item| hide_json(item, secrets))
+            .collect(),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (hide(&name, secrets), hide_json(value, secrets)))
+            .collect(),
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -312,6 +424,19 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn one_more_address_does_not_bring_back_one_that_was_taken_away() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let both = ["old.example.com".to_string(), "api.example.com".into()];
+        save(&db, "restored", Some("a-long-value"), &both).unwrap();
+        let backup = db.get_setting(SETTING).unwrap().unwrap();
+        save(&db, "restored", None, &both[1..]).unwrap();
+        db.set_setting(SETTING, &backup).unwrap();
+        let info = allow(&db, "restored", "new.example.com").unwrap();
+        assert_eq!(info.hosts, ["api.example.com", "new.example.com"]);
+        assert_eq!(list(&db).unwrap(), [info]);
+    }
+
+    #[test]
     fn a_key_only_goes_to_its_own_hosts() {
         let hosts = ["api.example.com".to_string(), "*.shop.test".into()];
         for host in [
@@ -337,7 +462,24 @@ pub(crate) mod tests {
 
     #[test]
     fn values_are_hidden_in_texts() {
-        let secrets = ["secret-value".to_string(), "abc".into()];
-        assert_eq!(hide("a secret-value, abc", &secrets), "a •••, abc");
+        let secrets = ["secret-value".to_string(), "abc".into(), String::new()];
+        assert_eq!(hide("a secret-value, abc", &secrets), "a •••, •••");
+        // A short one inside a word is part of that word.
+        assert_eq!(hide("abcd abc=abc", &secrets), "abcd •••=•••");
+        // As an address, a form and JSON write it.
+        let odd = ["a b~c\"d/e".to_string()];
+        for text in [
+            "a b~c\"d/e",
+            "a%20b~c%22d%2Fe",
+            "a+b%7Ec%22d%2Fe",
+            "a b~c\\\"d/e",
+        ] {
+            assert_eq!(hide(&format!("<{text}>"), &odd), "<•••>", "{text}");
+        }
+        let json = serde_json::json!({ "secret-value": ["x secret-value", 1, { "a": "abc" }] });
+        assert_eq!(
+            hide_json(json, &secrets),
+            serde_json::json!({ "•••": ["x •••", 1, { "a": "•••" }] })
+        );
     }
 }

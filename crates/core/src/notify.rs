@@ -337,14 +337,18 @@ pub(crate) fn deliver(message: Message) -> Delivery {
     }
 }
 
-/// Where the app keeps the list of services (`src-tauri/src/alerts.rs`).
+/// Where the app keeps the lists of services and of browsers that get alerts
+/// (`src-tauri/src/alerts.rs`).
 pub const SERVICES_SETTING: &str = "alerts.channels";
+pub const BROWSERS_SETTING: &str = "alerts.browsers";
 
 /// Whether a service with this id is set up. The list never holds an address.
 pub fn has_service(db: &crate::db::SqliteDb, id: &str) -> bool {
-    let list = db.get_setting(SERVICES_SETTING).ok().flatten();
-    list.and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok())
-        .is_some_and(|all| all.iter().any(|service| service["id"] == id))
+    [SERVICES_SETTING, BROWSERS_SETTING].iter().any(|setting| {
+        let list = db.get_setting(setting).ok().flatten();
+        list.and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).ok())
+            .is_some_and(|all| all.iter().any(|service| service["id"] == id))
+    })
 }
 
 /// Put a message in the Inbox, and on the screen when system notifications
@@ -440,6 +444,17 @@ mod tests {
     #[test]
     fn a_copy_that_is_not_installed_shows_no_notification() {
         assert!(!toast("Title", "Text").unwrap_or(false));
+    }
+
+    #[test]
+    fn a_message_can_go_to_a_service_or_to_a_browser() {
+        let db = crate::db::SqliteDb::open_in_memory().unwrap();
+        for (setting, id) in [(SERVICES_SETTING, "team"), (BROWSERS_SETTING, "phone")] {
+            db.set_setting(setting, &format!(r#"[{{"id":"{id}"}}]"#))
+                .unwrap();
+        }
+        assert!(has_service(&db, "team") && has_service(&db, "phone"));
+        assert!(!has_service(&db, "gone"));
     }
 
     #[test]

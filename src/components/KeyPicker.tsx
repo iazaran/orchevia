@@ -252,7 +252,7 @@ export function KeyPicker({
               onClick={() => {
                 setError(null);
                 void getBackend()
-                  .saveKey(chosen.name, null, [...chosen.hosts, host])
+                  .allowKeyHost(chosen.name, host)
                   .then(reload)
                   .catch((err: unknown) => {
                     setError(errorMessage(err));

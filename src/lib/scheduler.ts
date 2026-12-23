@@ -317,7 +317,8 @@ export function workflowRisks(
         break;
       case 'http':
         risks.add('webAccess');
-        if (isPublicationStep(node)) risks.add('remoteWrite');
+        // Whether feedback is asked before it changes nothing here.
+        if ((config.http?.method ?? 'get') !== 'get') risks.add('remoteWrite');
         break;
       case 'message':
         risks.add('sendMessages');

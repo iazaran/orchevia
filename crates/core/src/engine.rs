@@ -740,13 +740,14 @@ impl Engine {
             .iter()
             .filter(|r| superseded.get(&r.node_id).is_none_or(|after| r.id > *after))
             .filter(|r| {
-                (r.status == "succeeded" && choices.get(&r.node_id) == Some(&RecoveryChoice::Reuse))
-                    || (r.status == "approved"
-                        && !invalidated.contains(&r.node_id)
-                        && workflow
-                            .nodes
-                            .iter()
-                            .any(|n| n.id == r.node_id && n.kind == NodeKind::Approval))
+                let kept = |fits: &dyn Fn(&Node) -> bool| {
+                    !invalidated.contains(&r.node_id)
+                        && workflow.nodes.iter().any(|n| n.id == r.node_id && fits(n))
+                };
+                (r.status == "succeeded"
+                    && (choices.get(&r.node_id) == Some(&RecoveryChoice::Reuse)
+                        || kept(&run_controls::carried)))
+                    || (r.status == "approved" && kept(&|n| n.kind == NodeKind::Approval))
             })
             .cloned()
             .collect();
@@ -2269,6 +2270,7 @@ impl Engine {
                         motif,
                         session_locks: Arc::clone(&session_locks),
                         final_step,
+                        corrected: superseded.contains(id),
                         node,
                         workflow_id: workflow.id.clone(),
                         workflow_name: workflow.name.clone(),
@@ -3437,6 +3439,7 @@ impl Engine {
             session_locks: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             // A feedback check answers a question; it is not the run's result.
             final_step: false,
+            corrected: false,
             workspace_dir: task_workspace(&self.db, workflow, &node, &run.execution),
             node: node.clone(),
             workflow_id: workflow.id.clone(),
@@ -3733,21 +3736,27 @@ struct TaskInput {
     /// The step's reply is the run's result (`workflow::result_step_ids`), so
     /// it is asked to end it with a short `## Result` section.
     final_step: bool,
+    /// A feedback correction runs it again, so an earlier result is over.
+    corrected: bool,
 }
 
 type SessionLocks = Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
 
-fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
+/// The result of the recovered run for this visit of the step.
+fn reusable(db: &SqliteDb, task: &TaskInput) -> crate::db::DbResult<Option<StoredNodeResult>> {
     // Seeds are the source run's succeeded rows, numbered in order, so count
     // visits the same way: a pass that skipped this step is not a visit.
-    let visit = db.list_node_results(&task.run_id).map(|rows| {
-        rows.iter()
-            .filter(|r| r.node_id == task.node.id && r.status == "succeeded")
-            .count() as u32
-            + 1
-    });
-    let row = visit.and_then(|v| db.recovery_result(&task.run_id, &task.node.id, v));
-    match row {
+    let rows = db.list_node_results(&task.run_id)?;
+    let visit = rows
+        .iter()
+        .filter(|r| r.node_id == task.node.id && r.status == "succeeded")
+        .count() as u32
+        + 1;
+    db.recovery_result(&task.run_id, &task.node.id, visit)
+}
+
+fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
+    match reusable(db, task) {
         Ok(Some(row)) => {
             let mut metadata: serde_json::Value = serde_json::from_str(&row.structured_json)
                 .unwrap_or_else(|_| serde_json::json!({}));
@@ -4049,6 +4058,13 @@ async fn execute_node_task(
     flag: Arc<AtomicBool>,
 ) -> TaskOutcome {
     let node_id = task.node.id.clone();
+    if task.execution.recovered_from.is_some()
+        && !task.corrected
+        && run_controls::carried(&task.node)
+        && !matches!(reusable(&db, &task), Ok(None))
+    {
+        return execute_reused_task(&db, &task);
+    }
     if run_controls::effectful(task.node.kind) {
         if let Some(choice) = task.execution.recovery_choices.get(&node_id) {
             if *choice == RecoveryChoice::Skip {
@@ -8051,6 +8067,7 @@ mod tests {
             run_id: "run".to_string(),
             inputs: HashMap::new(),
             final_step: false,
+            corrected: false,
         }
     }
 
