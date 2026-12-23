@@ -3056,6 +3056,7 @@ impl SqliteDb {
                 self.get_setting(crate::abilities::ABILITIES_SETTING)?
                     .as_deref(),
             ),
+            servers: self.list_mcp_servers()?,
         })
     }
 
@@ -4421,6 +4422,7 @@ mod tests {
         use crate::agents::{AdapterKind, AgentProfile, WorkingDirMode};
         let db = SqliteDb::open_in_memory().expect("open");
         let profile = AgentProfile {
+            connection: None,
             id: "prof-1".to_string(),
             name: "Claude — Implementation".to_string(),
             adapter: AdapterKind::Claude,
@@ -4469,6 +4471,7 @@ mod tests {
         };
         let db = SqliteDb::open_in_memory().expect("open");
         let profile = |id: &str, permission_level| AgentProfile {
+            connection: None,
             id: id.to_string(),
             name: id.to_string(),
             adapter: AdapterKind::Claude,
@@ -4535,6 +4538,7 @@ mod tests {
         use crate::agents::{AdapterKind, AgentProfile, PermissionLevel, WorkingDirMode};
         let db = SqliteDb::open_in_memory().expect("open");
         db.upsert_agent_profile(&AgentProfile {
+            connection: None,
             id: "c".into(),
             name: "C".into(),
             adapter: AdapterKind::Claude,
@@ -4584,6 +4588,7 @@ mod tests {
         use crate::agents::{AdapterKind, AgentProfile, WorkingDirMode};
         let db = SqliteDb::open_in_memory().expect("open");
         let profile = AgentProfile {
+            connection: None,
             id: "bad".to_string(),
             name: "   ".to_string(),
             adapter: AdapterKind::Codex,

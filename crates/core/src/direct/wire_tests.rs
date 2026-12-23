@@ -1,0 +1,266 @@
+use super::*;
+
+fn talk(service: &str) -> Talk {
+    let service = super::super::service(service).unwrap();
+    let mut talk = Talk::new(service, "claude-opus-5-6", "Be brief.".into(), "Hello");
+    talk.tools = vec![Tool {
+        name: "Read".into(),
+        about: "Read a file".into(),
+        schema: json!({"type": "object", "properties": {}}),
+    }];
+    talk
+}
+
+fn read(protocol: Protocol, events: &[Value]) -> Reader {
+    let mut reader = Reader::new(protocol);
+    for event in events {
+        reader.event(event).unwrap();
+    }
+    reader
+}
+
+fn line(service: &str) -> Line {
+    Line {
+        client: reqwest::Client::new(),
+        address: "https://ai.example.com/v1".into(),
+        key: Some("sk-secret-123456".into()),
+        service: super::super::service(service).unwrap(),
+    }
+}
+
+#[test]
+fn a_stream_is_read_in_any_pieces() {
+    let text = "event: a\r\ndata: {\"n\":\r\ndata: 1}\r\n\r\n: ping\n\ndata: {\"n\":2}\n\ndata: [DONE]\n\ndata: {\"n\":3}";
+    for size in [1, 3, 7, text.len()] {
+        let mut lines = Lines::default();
+        let mut events = Vec::new();
+        for chunk in text.as_bytes().chunks(size) {
+            events.extend(lines.read(chunk));
+        }
+        events.extend(lines.rest());
+        assert_eq!(
+            events,
+            [json!({"n": 1}), json!({"n": 2}), json!({"n": 3})],
+            "{size}"
+        );
+    }
+    // A service that does not stream sends one plain answer.
+    let mut lines = Lines::default();
+    assert!(lines.read(b"{\"choices\":\n []}").is_empty());
+    assert_eq!(lines.rest(), Some(json!({"choices": []})));
+}
+
+#[test]
+fn an_answer_of_the_messages_form_keeps_every_block_as_it_came() {
+    let mut talk = talk("anthropic");
+    let reader = read(
+        Protocol::Messages,
+        &[
+            json!({"type": "message_start", "message": {"model": "claude-opus-5-6",
+                "usage": {"input_tokens": 9, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 20, "output_tokens": 1}}}),
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "abc"}}),
+            json!({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}),
+            json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Let me "}}),
+            json!({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "look."}}),
+            json!({"type": "content_block_start", "index": 2, "content_block": {"type": "tool_use", "id": "t1", "name": "Read", "input": {}}}),
+            json!({"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": "{\"file_"}}),
+            json!({"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": "path\":\"a\"}"}}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 30, "server_tool_use": {"web_search_requests": 2}}}),
+            json!({"type": "message_stop"}),
+        ],
+    );
+    assert!(reader.ended);
+    let turn = talk.keep(reader);
+    assert_eq!(turn.stop, Stop::Tools);
+    assert_eq!(turn.text, "Let me look.");
+    assert_eq!(turn.calls[0].input, Ok(json!({"file_path": "a"})));
+    let used = turn.used;
+    assert_eq!(
+        (
+            used.input,
+            used.read,
+            used.created,
+            used.output,
+            used.searches
+        ),
+        (9, 100, 20, 30, 2)
+    );
+    talk.answer(vec![Output {
+        id: "t1".into(),
+        text: "content".into(),
+        media: Some(Media {
+            kind: "application/pdf".into(),
+            data: "QQ==".into(),
+        }),
+        ..Output::default()
+    }]);
+    let body = talk.body();
+    // What it thought goes back unchanged, or the service refuses it.
+    assert_eq!(
+        body["messages"][1]["content"][0],
+        json!({"type": "thinking", "thinking": "", "signature": "abc"})
+    );
+    assert_eq!(
+        body["messages"][1]["content"][2]["input"],
+        json!({"file_path": "a"})
+    );
+    let result = &body["messages"][2]["content"][0];
+    assert_eq!(result["tool_use_id"], "t1");
+    assert_eq!(result["content"][1]["type"], "document");
+    assert_eq!(body["fallbacks"], "default");
+    assert_eq!(body["tools"][0]["eager_input_streaming"], true);
+    assert!(body.get("temperature").is_none());
+}
+
+#[test]
+fn a_broken_tool_input_never_runs() {
+    let mut talk = talk("anthropic");
+    let turn = talk.keep(read(
+        Protocol::Messages,
+        &[
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t1", "name": "Read", "input": {}}}),
+            json!({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": "{\"file"}}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "tool_use"}}),
+            json!({"type": "message_stop"}),
+        ],
+    ));
+    assert_eq!(turn.calls[0].input, Err("{\"file".into()));
+}
+
+#[test]
+fn a_declined_question_can_be_answered_by_another_model() {
+    let mut talk = talk("anthropic");
+    let turn = talk.keep(read(
+        Protocol::Messages,
+        &[
+            json!({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t1", "name": "Read", "input": {}}}),
+            json!({"type": "content_block_start", "index": 1, "content_block": {"type": "fallback", "to": {"model": "claude-opus-4-8"}}}),
+            json!({"type": "content_block_start", "index": 2, "content_block": {"type": "text", "text": "Here."}}),
+            json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"}}),
+            json!({"type": "message_stop"}),
+        ],
+    ));
+    assert_eq!((turn.stop, turn.calls.len()), (Stop::Done, 0));
+    assert_eq!(turn.model, "claude-opus-4-8");
+    let turn = talk.keep(read(
+        Protocol::Messages,
+        &[json!({"type": "message_delta", "delta": {"stop_reason": "refusal", "stop_details": {"category": "cyber"}}})],
+    ));
+    assert_eq!(turn.stop, Stop::Refused("cyber".into()));
+}
+
+#[test]
+fn an_answer_of_the_responses_form_is_read() {
+    let mut talk = talk("openai");
+    let items = json!([
+        {"type": "reasoning", "id": "r1", "encrypted_content": "x"},
+        {"type": "web_search_call", "action": {"query": "weather"}},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hi"}]},
+        {"type": "function_call", "call_id": "f1", "name": "Read", "arguments": "{\"file_path\":\"a\"}"}
+    ]);
+    let turn = talk.keep(read(
+        Protocol::Responses,
+        &[json!({"type": "response.completed", "response": {"model": "gpt", "output": items,
+            "usage": {"input_tokens": 50, "output_tokens": 7, "input_tokens_details": {"cached_tokens": 40}}}})],
+    ));
+    assert_eq!((turn.stop, turn.text.as_str()), (Stop::Tools, "Hi"));
+    assert_eq!(turn.searches, ["weather"]);
+    assert_eq!(
+        (turn.used.input, turn.used.read, turn.used.output),
+        (10, 40, 7)
+    );
+    talk.answer(vec![Output {
+        id: "f1".into(),
+        text: "ok".into(),
+        ..Output::default()
+    }]);
+    let body = talk.body();
+    assert_eq!(body["store"], false);
+    assert_eq!(body["input"].as_array().unwrap().len(), 6);
+    assert_eq!(
+        body["input"][5],
+        json!({"type": "function_call_output", "call_id": "f1", "output": "ok"})
+    );
+    // Some accounts do not get what a model thought.
+    assert!(talk.adapt("Encrypted content is not supported with this model."));
+    let body = talk.body();
+    assert!(body.get("include").is_none());
+    assert_eq!(body["input"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn calls_of_the_chat_form_are_told_apart() {
+    let mut talk = talk("google");
+    let turn = talk.keep(read(
+        Protocol::Chat,
+        &[
+            // Every call at the same place, each with its own id.
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "a", "function": {"name": "Read", "arguments": "{}"}}]}}]}),
+            json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "b", "function": {"name": "Glob", "arguments": "{\"pattern\":\"*\"}"}}]}}]}),
+            json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+        ],
+    ));
+    assert_eq!(turn.stop, Stop::Tools);
+    let names: Vec<_> = turn
+        .calls
+        .iter()
+        .map(|call| (call.id.as_str(), call.name.as_str()))
+        .collect();
+    assert_eq!(names, [("a", "Read"), ("b", "Glob")]);
+    // An answer that was cut leaves no call that nobody answers.
+    let mut talk = self::talk("ollama");
+    let turn = talk.keep(read(
+        Protocol::Chat,
+        &[json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "a", "function": {"name": "Read", "arguments": "{\"fi"}}]}, "finish_reason": "length"}]})],
+    ));
+    assert_eq!(turn.stop, Stop::Cut);
+    assert!(talk.body()["messages"][2].get("tool_calls").is_none());
+}
+
+#[test]
+fn thoughts_in_the_text_of_a_small_model_are_not_the_answer() {
+    assert_eq!(without_thoughts("<think>\nHm.\n</think>\n\nYes"), "Yes");
+    assert_eq!(without_thoughts("Say <think> here"), "Say <think> here");
+    assert_eq!(without_thoughts("<think>never ends"), "<think>never ends");
+}
+
+#[test]
+fn a_question_is_asked_again_in_a_way_the_service_takes() {
+    let mut talk = talk("anthropic");
+    assert!(talk.adapt("max_tokens: 64000 > 8192, which is the maximum allowed number"));
+    assert_eq!(talk.body()["max_tokens"], 8192);
+    assert!(!talk.adapt("max_tokens: 64000 > 8192, which is the maximum allowed number"));
+    let mut talk = self::talk("ollama");
+    assert!(talk.adapt("Unknown field stream_options"));
+    assert!(talk.body().get("stream_options").is_none());
+    assert!(!talk.adapt("Unknown field stream_options"));
+}
+
+#[test]
+fn a_person_reads_what_is_wrong_and_never_the_key() {
+    let line = line("openai");
+    let explain = |status, text: &str| line.explain(status, text, "gpt");
+    let error = |text: &str| json!({"error": {"message": text}}).to_string();
+    assert!(
+        explain(401, &error("Incorrect key sk-secret-123456")).contains("did not accept the key")
+    );
+    assert!(!explain(401, &error("Incorrect key sk-secret-123456")).contains("secret"));
+    assert!(explain(
+        429,
+        r#"{"error":{"message":"x","code":"insufficient_quota"}}"#
+    )
+    .contains("limit"));
+    assert!(explain(429, &error("insufficient_quota: add credit")).contains("no credit left"));
+    assert!(explain(404, "").contains("does not know the model 'gpt'"));
+    assert!(explain(
+        400,
+        &error("This model does not support tools: function calling")
+    )
+    .contains("cannot use tools"));
+    assert!(
+        explain(400, &error("maximum context length is 8192 tokens"))
+            .contains("longer than this model can read")
+    );
+    assert!(explain(503, "<html><h1>Down</h1></html>").contains("problem of its own"));
+}

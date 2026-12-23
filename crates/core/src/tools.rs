@@ -382,7 +382,7 @@ fn supports_invocation(path: &Path, adapter: crate::agents::AdapterKind) -> bool
         AdapterKind::Claude | AdapterKind::Antigravity => "--print",
         AdapterKind::Gemini => "--prompt",
         AdapterKind::OpenCode => "run",
-        AdapterKind::Custom => return false,
+        AdapterKind::Custom | AdapterKind::Direct => return false,
     };
     let spec = CommandSpec {
         executable: path.to_string_lossy().into_owned(),
@@ -1139,6 +1139,10 @@ pub fn find_executable(exe: &str) -> Option<PathBuf> {
     let exe = exe.trim();
     if exe.is_empty() {
         return None;
+    }
+    // Orchevia does this work itself, so it is always there.
+    if exe == crate::direct::PROGRAM {
+        return Some(PathBuf::from(exe));
     }
     if exe.contains('/') || exe.contains('\\') {
         #[cfg(windows)]

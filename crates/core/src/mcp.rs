@@ -133,7 +133,7 @@ pub fn read_tools(
         pipes,
         stderr_log,
     } = spawn_server(config, timeout, cancel)?;
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, |pipes| {
         pipes.initialize()?;
         pipes.list_tools()
     });
@@ -174,7 +174,7 @@ pub fn call_tool(
     let args_owned = arguments.clone();
     let server_id = config.id.clone();
     let server_name = config.name.clone();
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
         // The tool's own input schema says which values are numbers, lists
         // or objects; a server that cannot list its tools gets text.
@@ -342,7 +342,7 @@ pub fn call_first_listed(
     let wanted: Vec<String> = candidates.iter().map(|c| (*c).to_string()).collect();
     let fallback = fallback.map(str::to_string);
     let server_name = config.name.clone();
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
         let listed = pipes.list_tools().unwrap_or_default();
         let picked = wanted
@@ -471,6 +471,83 @@ struct SpawnedServer {
     stderr_log: Arc<Mutex<String>>,
 }
 
+/// One server that stays open for several calls: an AI service chooses its
+/// tools one after the other (v1.2.0). Dropping it stops the server.
+pub struct Session {
+    config: McpServerConfig,
+    /// The process and its group. Taken when the session ends.
+    running: Option<(Child, ProcessGroup)>,
+    /// `None` after a call that did not end well.
+    pipes: Option<McpPipes>,
+    stderr_log: Arc<Mutex<String>>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Session {
+    pub fn open(
+        config: &McpServerConfig,
+        timeout: Duration,
+        cancel: &Arc<AtomicBool>,
+    ) -> Result<Self, String> {
+        let spawned = spawn_server(config, timeout, cancel)?;
+        let mut session = Self {
+            config: config.clone(),
+            running: Some((spawned.child, spawned.group)),
+            pipes: Some(spawned.pipes),
+            stderr_log: spawned.stderr_log,
+            cancel: Arc::clone(cancel),
+        };
+        session.exchange(timeout, McpPipes::initialize)?;
+        Ok(session)
+    }
+
+    pub fn tools(&mut self, timeout: Duration) -> Result<Vec<McpToolInfo>, String> {
+        self.exchange(timeout, McpPipes::list_tools)
+    }
+
+    /// Whether the tool failed, and what it answered.
+    pub fn call(
+        &mut self,
+        tool: &str,
+        arguments: &serde_json::Value,
+        timeout: Duration,
+    ) -> Result<(bool, String), String> {
+        let (tool, arguments) = (tool.to_string(), arguments.clone());
+        self.exchange(timeout, move |pipes| pipes.call_tool(&tool, &arguments))
+    }
+
+    fn exchange<T: Send + 'static>(
+        &mut self,
+        timeout: Duration,
+        f: impl FnOnce(&mut McpPipes) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        let name = &self.config.name;
+        let (Some((child, group)), Some(pipes)) = (&mut self.running, self.pipes.take()) else {
+            return Err(format!("'{name}' stopped."));
+        };
+        let (result, pipes) = run_bounded(child, group, pipes, timeout, &self.cancel, f);
+        self.pipes = pipes;
+        // The answer of a service that refuses is not the end of the server.
+        result.map_err(|e| match e.starts_with("MCP error:") {
+            true => e,
+            false => format!(
+                "'{name}': {e} Server stderr: {}",
+                stderr_tail_wait(&self.stderr_log)
+            ),
+        })
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // The server ends by itself when nobody writes to it any more.
+        self.pipes = None;
+        if let Some((child, group)) = self.running.take() {
+            shutdown(child, group);
+        }
+    }
+}
+
 /// Read the drained stderr tail, waiting briefly for the drain thread: it may
 /// still be flushing right after the child was killed. Never blocks long and
 /// never returns values — presence of text only where the caller quotes it.
@@ -488,7 +565,8 @@ fn stderr_tail_wait(log: &Arc<Mutex<String>>) -> String {
 /// Run `f` on a detached worker thread while the calling thread enforces
 /// `timeout` and cooperative cancellation; the server's process group is
 /// stopped on expiry/cancel. The worker is never joined: a descendant that
-/// still holds the server's stdout cannot keep this call from returning.
+/// still holds the server's stdout cannot keep this call from returning. The
+/// pipes come back when the server can be used again.
 fn run_bounded<T: Send + 'static>(
     child: &mut Child,
     group: &ProcessGroup,
@@ -496,35 +574,38 @@ fn run_bounded<T: Send + 'static>(
     timeout: Duration,
     cancel: &Arc<AtomicBool>,
     f: impl FnOnce(&mut McpPipes) -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
+) -> (Result<T, String>, Option<McpPipes>) {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
+    let worker = std::thread::Builder::new()
         .name("orchevia-mcp".into())
         .spawn(move || {
             let mut owned = pipes;
             let result = f(&mut owned);
-            let _ = tx.send(result);
-        })
-        .map_err(|e| format!("MCP worker failed to start: {e}"))?;
+            let _ = tx.send((result, owned));
+        });
+    if let Err(e) = worker {
+        return (Err(format!("MCP worker failed to start: {e}")), None);
+    }
     let began = awake_time();
     loop {
         match rx.recv_timeout(Duration::from_millis(25)) {
-            Ok(result) => return result,
+            Ok((result, pipes)) => return (result, Some(pipes)),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 if cancel.load(Ordering::SeqCst) {
                     stop_server(child, group);
-                    return Err("Cancelled.".to_string());
+                    return (Err("Cancelled.".to_string()), None);
                 }
                 if awake_time() - began >= timeout {
                     stop_server(child, group);
-                    return Err(format!(
+                    let problem = format!(
                         "MCP exchange exceeded {}s and was killed.",
                         timeout.as_secs()
-                    ));
+                    );
+                    return (Err(problem), None);
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                return Err("MCP worker vanished.".to_string());
+                return (Err("MCP worker vanished.".to_string()), None);
             }
         }
     }
@@ -993,7 +1074,7 @@ fn check_exchange(
     } = spawn_server(config, timeout, cancel).map_err(|e| ("start", e, String::new()))?;
     let phase = Arc::new(Mutex::new("initialize"));
     let reached = Arc::clone(&phase);
-    let result = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
+    let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
         pipes.initialize()?;
         if let Ok(mut current) = reached.lock() {
             *current = "list";

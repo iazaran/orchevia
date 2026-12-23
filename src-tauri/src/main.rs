@@ -516,6 +516,8 @@ fn open_app() {
             services::open_service,
             services::service_action,
             services::find_registry_apps,
+            services::list_ai_models,
+            services::find_local_ai,
             keys::list_keys,
             keys::save_key,
             keys::allow_key_host,

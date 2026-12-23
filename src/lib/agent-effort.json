@@ -33,5 +33,12 @@
     "xhigh": "Extra high",
     "max": "Maximum",
     "ultra": "Ultra"
+  },
+  "direct": {
+    "low": "Quick and cheap",
+    "medium": "Balanced",
+    "high": "Thinks longer about hard tasks",
+    "xhigh": "Extra depth, more tokens",
+    "max": "The deepest, for the hardest tasks"
   }
 }

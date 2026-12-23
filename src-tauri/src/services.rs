@@ -1,6 +1,7 @@
 //! Online services by name (`orchevia_core::services`) for the interface.
 
 use orchevia_core::app_registry::{self, RegistryApp};
+use orchevia_core::direct::{self, Connection, LocalAi, ModelInfo};
 use orchevia_core::services::{self, ActionForm, Found, ServiceInfo};
 use tauri::{AppHandle, Manager};
 
@@ -38,4 +39,16 @@ pub async fn service_action(
 #[tauri::command]
 pub async fn find_registry_apps(query: String) -> Result<Vec<RegistryApp>> {
     app_registry::search(&query).await
+}
+
+/// The models that an AI service offers with a saved key.
+#[tauri::command]
+pub async fn list_ai_models(connection: Connection) -> Result<Vec<ModelInfo>> {
+    direct::models(&connection).await
+}
+
+/// AI programs that answer on this computer right now.
+#[tauri::command]
+pub async fn find_local_ai() -> Result<Vec<LocalAi>> {
+    Ok(direct::find_local().await)
 }

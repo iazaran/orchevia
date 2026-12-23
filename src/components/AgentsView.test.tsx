@@ -995,6 +995,7 @@ describe('new profile picker', () => {
       'Claude Code',
       'Codex',
       'Ollama (local models)',
+      'AI service or local model (no program)',
       'Custom CLI (any program)',
     ]);
     expect(picker).toHaveValue('claude');
@@ -1006,12 +1007,12 @@ describe('new profile picker', () => {
     );
   });
 
-  it('keeps Custom CLI when no AI CLI is found yet', () => {
+  it('starts with an AI service when no AI CLI is found yet', () => {
     __setMockBackendForTests();
     useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
     render(<AgentsView />);
     const picker = screen.getByLabelText<HTMLSelectElement>('AI CLI for new profile');
-    expect(Array.from(picker.options).map((o) => o.value)).toEqual(['custom']);
-    expect(picker).toHaveValue('custom');
+    expect(Array.from(picker.options).map((o) => o.value)).toEqual(['direct', 'custom']);
+    expect(picker).toHaveValue('direct');
   });
 });

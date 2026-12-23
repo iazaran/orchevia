@@ -1,5 +1,5 @@
 import { getBackend } from '../lib/backend';
-import { BUILTIN_ADAPTERS, type AdapterKind } from '../lib/agents';
+import { BUILTIN_ADAPTERS, isCliAdapter, type AdapterKind } from '../lib/agents';
 import { helperProfile, helpersNeeded } from '../lib/missing-helpers';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
@@ -19,9 +19,7 @@ export function helperAdapter(
   profiles: readonly { adapter: AdapterKind }[],
   installed: readonly AdapterKind[],
 ): AdapterKind {
-  const used = profiles
-    .map((p) => p.adapter)
-    .filter((adapter): adapter is Exclude<AdapterKind, 'custom'> => adapter !== 'custom');
+  const used = profiles.map((p) => p.adapter).filter(isCliAdapter);
   return (
     used.find((adapter) => installed.includes(adapter)) ??
     installed[0] ??

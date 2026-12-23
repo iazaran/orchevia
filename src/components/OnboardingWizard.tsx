@@ -17,7 +17,9 @@ import {
   presetToolId,
   installIsCommand,
   profileFromPreset,
+  serviceProfile,
   type AdapterKind,
+  type AgentProfile,
   type WellKnownRole,
 } from '../lib/agents';
 import {
@@ -49,6 +51,8 @@ import {
   type WorkSignals,
 } from '../lib/personal';
 import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
+import { AI_SERVICES, aiService, type LocalAi } from '../lib/ai-services';
+import { AiServiceEditor } from './AiServiceFields';
 import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
@@ -342,6 +346,99 @@ function WorkStep({
 
 // ------------------------------------------------------------------ Your AI
 
+/** An AI service with a key, or a model that already runs here. */
+function ConnectAi(): React.JSX.Element {
+  const profiles = useAppStore((s) => s.profiles);
+  const refreshProfiles = useAppStore((s) => s.refreshProfiles);
+  const [local, setLocal] = useState<LocalAi[]>([]);
+  const [editing, setEditing] = useState<AgentProfile | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let shown = true;
+    void getBackend()
+      .findLocalAi()
+      // A browser can be paired with an older computer.
+      .catch(() => [])
+      .then((found) => {
+        if (shown) setLocal(found);
+      });
+    return () => {
+      shown = false;
+    };
+  }, []);
+  const connected = profiles.filter((p) => p.adapter === 'direct');
+  const start = (id: string, model?: string): void => {
+    const service = aiService(id) ?? AI_SERVICES[0];
+    if (service === undefined) return;
+    setError(null);
+    setEditing({ ...serviceProfile(service, profiles), model });
+  };
+  const save = (profile: AgentProfile): void => {
+    setSaving(true);
+    void getBackend()
+      .saveAgentProfile(profile)
+      .then(() => refreshProfiles())
+      .then(() => setEditing(null))
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setSaving(false));
+  };
+  return (
+    <section className="wizard-block" aria-labelledby="setup-connect-title">
+      <h3 id="setup-connect-title">Or connect an AI and install nothing</h3>
+      <p className="field-hint">
+        Orchevia can talk to an AI service by itself. You need a key from the service, and
+        you pay it for what you use.
+      </p>
+      <div className="wizard-row">
+        <button type="button" className="btn" onClick={() => start('')}>
+          Connect with a key
+        </button>
+        {local.map((found) => (
+          <button
+            key={found.service}
+            type="button"
+            className="btn"
+            onClick={() => start(found.service, found.models[0]?.id)}
+          >
+            Use {found.name} on this computer, free
+          </button>
+        ))}
+      </div>
+      {connected.length > 0 && (
+        <ul className="helper-chips">
+          {connected.map((profile) => (
+            <li key={profile.id} className="is-have">
+              <Icon name="check" size={14} />
+              {profile.name}
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing !== null && (
+        <Modal
+          label="Connect an AI"
+          closeLabel="Close"
+          closeDisabled={saving}
+          onClose={() => setEditing(null)}
+        >
+          {error !== null && (
+            <Notice inline variant="error">
+              {error}
+            </Notice>
+          )}
+          <AiServiceEditor
+            initial={editing}
+            saving={saving}
+            onCancel={() => setEditing(null)}
+            onSave={save}
+          />
+        </Modal>
+      )}
+    </section>
+  );
+}
+
 function AiStep({
   chosen,
   onChange,
@@ -358,6 +455,7 @@ function AiStep({
   const search = query.trim().toLowerCase();
   const [checking, setChecking] = useState(false);
   const [explain, setExplain] = useState(false);
+  const connected = useAppStore((s) => s.profiles.some((p) => p.adapter === 'direct'));
   const installed = (toolId: string): boolean =>
     tools.some((t) => t.id === toolId && t.installed);
 
@@ -494,7 +592,9 @@ function AiStep({
         })}
       </div>
 
-      {chosen.length === 0 && (
+      <ConnectAi />
+
+      {chosen.length === 0 && !connected && (
         <p className="field-hint">
           No AI yet? You can try the First Workflow on the Ready step and add a tool later
           in Settings → AI agents.
@@ -695,6 +795,7 @@ function SetupStep({
           // identifies the tool without claiming a pinned path was detected.
           const custom = p.adapter === 'custom' ? profilePreset(p) : undefined;
           const id = custom ? presetToolId(custom) : p.adapter;
+          if (p.adapter === 'direct') return true;
           return (
             selectedIds.has(id) &&
             (!installed(id) || profileInstalled(p, tools) !== false)
@@ -807,7 +908,10 @@ function SetupStep({
       );
       await refreshWorkflows();
       onResult({
-        drafter: toolIds.size > 0 ? roleMap.workflowGenerator : undefined,
+        drafter:
+          toolIds.size > 0 || chosen.some((p) => p.adapter === 'direct')
+            ? roleMap.workflowGenerator
+            : undefined,
         profiles: made.map((p) => p.name),
         workflows,
         problems,

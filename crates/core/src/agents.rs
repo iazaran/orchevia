@@ -28,6 +28,9 @@ pub enum AdapterKind {
     /// model is set; `extra_args` come first. Effort is intentionally
     /// unmapped (the CLI's default applies).
     Custom,
+    /// No CLI at all: Orchevia talks to an AI service with a saved key, or to
+    /// a model on this computer ([`crate::direct`]).
+    Direct,
 }
 
 impl AdapterKind {
@@ -49,6 +52,7 @@ impl AdapterKind {
             Self::Antigravity => "antigravity",
             Self::OpenCode => "opencode",
             Self::Custom => "custom",
+            Self::Direct => "direct",
         }
     }
 
@@ -61,6 +65,7 @@ impl AdapterKind {
             Self::Antigravity => "Google Antigravity CLI",
             Self::OpenCode => "OpenCode",
             Self::Custom => "Custom CLI",
+            Self::Direct => "AI service",
         }
     }
 
@@ -68,6 +73,7 @@ impl AdapterKind {
         match self {
             Self::Antigravity => "agy",
             Self::Custom => "",
+            Self::Direct => crate::direct::PROGRAM,
             _ => self.as_str(),
         }
     }
@@ -75,7 +81,7 @@ impl AdapterKind {
     pub fn parse(s: &str) -> Option<Self> {
         Self::BUILTIN
             .into_iter()
-            .chain([Self::Custom])
+            .chain([Self::Custom, Self::Direct])
             .find(|kind| s.eq_ignore_ascii_case(kind.as_str()))
     }
 
@@ -84,7 +90,7 @@ impl AdapterKind {
     }
 
     pub fn all() -> Vec<AdapterInfo> {
-        Self::BUILTIN.into_iter().chain([Self::Custom]).map(|id| AdapterInfo {
+        Self::BUILTIN.into_iter().chain([Self::Custom, Self::Direct]).map(|id| AdapterInfo {
             id,
             display_name: id.display_name().into(),
             default_executable: id.default_executable().into(),
@@ -98,6 +104,7 @@ impl AdapterKind {
                 Self::Antigravity => "Runs agy in print mode using your Google sign-in and CLI settings.",
                 Self::OpenCode => "Runs opencode run with your connected provider and CLI settings.",
                 Self::Custom => "Your own coding CLI. Set the full binary path; prompt goes last.",
+                Self::Direct => "Needs no other program: a saved key, or a model on this computer.",
             }.into(),
         }).collect()
     }
@@ -411,10 +418,13 @@ pub fn parse_permission_default(value: &str) -> Result<PermissionLevel, String> 
 /// The app-wide choices a profile follows when it runs: the permission level
 /// ([`PERMISSION_DEFAULT_SETTING`]) and the abilities
 /// ([`crate::abilities::ABILITIES_SETTING`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AppAgentSettings {
     pub permission: PermissionLevel,
     pub abilities: crate::abilities::AppAbilities,
+    /// The saved apps, for profiles that name the ones they use
+    /// ([`crate::direct::Connection::apps`]).
+    pub servers: Vec<crate::mcp::McpServerConfig>,
 }
 
 impl Default for AppAgentSettings {
@@ -423,6 +433,7 @@ impl Default for AppAgentSettings {
         Self {
             permission: PermissionLevel::CliSettings,
             abilities: crate::abilities::AppAbilities::default(),
+            servers: Vec::new(),
         }
     }
 }
@@ -521,6 +532,9 @@ pub struct AgentProfile {
     /// ([`crate::abilities::AppAbilities::browser`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<bool>,
+    /// [`AdapterKind::Direct`] only: the AI service and what its model may do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<crate::direct::Connection>,
 }
 
 fn default_timeout() -> u64 {
@@ -627,6 +641,17 @@ impl AgentProfile {
         {
             errors.push("Custom CLI profiles need an explicit executable path.".to_string());
         }
+        match (self.adapter, &self.connection) {
+            (AdapterKind::Direct, Some(connection)) => {
+                errors.extend(connection.problems(self.model.as_deref(), self.effort.as_deref()));
+                if !self.extra_args.is_empty() || self.executable.is_some() {
+                    errors.push("An AI service has no program and no extra arguments.".into());
+                }
+            }
+            (AdapterKind::Direct, None) => errors.push("Choose an AI service.".into()),
+            (_, Some(_)) => errors.push("Only an AI service profile has a connection.".into()),
+            _ => {}
+        }
         if self.working_dir_mode == WorkingDirMode::Profile
             && self.working_dir.as_deref().unwrap_or("").trim().is_empty()
         {
@@ -692,6 +717,8 @@ impl AgentProfile {
                 errors.push("Effort must not be blank when set.".to_string());
             } else if trimmed.len() > 24 {
                 errors.push("Effort value is too long (max 24 chars).".to_string());
+            } else if self.adapter == AdapterKind::Direct {
+                // Each service has its own levels, checked with the connection.
             } else if !AgentEffort::supports(self.adapter, trimmed) {
                 errors.push(
                     "This CLI does not support that effort. Choose CLI default or a listed level."
@@ -853,6 +880,14 @@ impl AgentProfile {
     pub fn for_run(self, app: &AppAgentSettings) -> Self {
         let follows_app = self.permission_level == PermissionLevel::AppDefault;
         let mut profile = self.with_app_default(app.permission);
+        if let Some(connection) = &mut profile.connection {
+            connection.servers = app
+                .servers
+                .iter()
+                .filter(|server| connection.apps.contains(&server.id))
+                .cloned()
+                .collect();
+        }
         if profile.adapter != AdapterKind::Claude {
             profile.browser = None;
             return profile;
@@ -949,7 +984,7 @@ impl AgentProfile {
                         || arg == "--dangerously-skip-permissions=true"
                 }
                 AdapterKind::OpenCode => arg == "--auto" || arg == "--auto=true",
-                AdapterKind::Custom => false,
+                AdapterKind::Custom | AdapterKind::Direct => false,
             }
         })
     }
@@ -1039,6 +1074,7 @@ pub fn structured_output(profile: &AgentProfile) -> StructuredOutput {
     let flags: &[&str] = match profile.adapter {
         AdapterKind::Claude => &["--output-format"],
         AdapterKind::Codex => &["--json", "--experimental-json"],
+        AdapterKind::Direct => return StructuredOutput::Supported,
         _ => return StructuredOutput::Unsupported,
     };
     for flag in flags {
@@ -1233,6 +1269,9 @@ pub fn build_text_agent_command(
         prompt,
         effort,
     } = prepare(profile, rendered_prompt, node_working_dir)?;
+    if profile.adapter == AdapterKind::Direct {
+        return direct_command(profile, prompt, working_dir, effort.as_deref(), true);
+    }
     if matches!(
         profile.adapter,
         AdapterKind::Muse
@@ -1303,7 +1342,7 @@ pub fn build_text_agent_command(
             args.push(format!("{flag}={prompt}"));
             None
         }
-        AdapterKind::Custom => {
+        AdapterKind::Custom | AdapterKind::Direct => {
             push_model_options(&mut args, profile, None);
             args.extend(profile.extra_args.iter().cloned());
             args.push(prompt);
@@ -1318,6 +1357,24 @@ pub fn build_text_agent_command(
     })
 }
 
+/// The step of an AI service: its settings as one argument, the prompt on stdin.
+fn direct_command(
+    profile: &AgentProfile,
+    prompt: String,
+    working_dir: Option<String>,
+    effort: Option<&str>,
+    text: bool,
+) -> Result<CommandSpec, String> {
+    let connection = profile.connection.as_ref().ok_or("Choose an AI service.")?;
+    let model = profile.model.as_deref().unwrap_or_default();
+    Ok(CommandSpec {
+        executable: crate::direct::PROGRAM.into(),
+        args: crate::direct::arguments(connection, model, effort, text)?,
+        working_dir,
+        stdin: Some(prompt),
+    })
+}
+
 /// Claude `stream-json` / Codex JSONL invocation, optionally resuming an
 /// explicit session. The prompt travels on stdin.
 fn build_structured_command(
@@ -1326,7 +1383,8 @@ fn build_structured_command(
     node_working_dir: Option<&str>,
     resume_id: Option<&str>,
 ) -> Result<CommandSpec, String> {
-    if !profile.adapter.supports_profile_controls() {
+    let direct = profile.adapter == AdapterKind::Direct;
+    if !direct && !profile.adapter.supports_profile_controls() {
         return Err("This CLI profile does not support structured output.".into());
     }
     let Prepared {
@@ -1334,6 +1392,9 @@ fn build_structured_command(
         prompt,
         effort,
     } = prepare(profile, rendered_prompt, node_working_dir)?;
+    if direct {
+        return direct_command(profile, prompt, working_dir, effort.as_deref(), false);
+    }
     let mut args: Vec<String> = if profile.adapter == AdapterKind::Claude {
         vec![
             "-p".into(),
@@ -1496,6 +1557,7 @@ mod tests {
         let mut profiles: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../../../src/test/reader-profiles.json")).unwrap();
         let app = AppAgentSettings {
+            servers: Vec::new(),
             permission: PermissionLevel::FullAccess,
             abilities: crate::abilities::AppAbilities {
                 browser: true,
@@ -1589,6 +1651,7 @@ mod tests {
 
     fn claude_profile() -> AgentProfile {
         AgentProfile {
+            connection: None,
             id: "p1".to_string(),
             name: "Claude — Implementation".to_string(),
             adapter: AdapterKind::Claude,
@@ -2410,6 +2473,7 @@ mod tests {
 
     fn app(permission: PermissionLevel, browser: bool, allowed: &[&str]) -> AppAgentSettings {
         AppAgentSettings {
+            servers: Vec::new(),
             permission,
             abilities: crate::abilities::AppAbilities {
                 browser,

@@ -485,7 +485,7 @@ struct Ready {
     secrets: Vec<String>,
 }
 
-fn is_this_computer(url: &reqwest::Url) -> bool {
+pub(crate) fn is_this_computer(url: &reqwest::Url) -> bool {
     let host = url.host_str().unwrap_or_default();
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     host == "localhost"
@@ -595,7 +595,7 @@ fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready
     })
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {

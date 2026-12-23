@@ -8,7 +8,8 @@ use crate::agents::{
     build_agent_command, structured_output, AdapterKind, AgentProfile, PermissionLevel,
     StructuredOutput, WorkingDirMode,
 };
-use crate::process::{run_command, CommandSpec, ProcessResult};
+use crate::direct::FileAccess;
+use crate::process::{CommandSpec, ProcessResult};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -80,7 +81,12 @@ pub fn check_agent_setup(profile: &AgentProfile) -> SetupCheckReport {
 
 fn check_with_timeout(profile: &AgentProfile, timeout: Duration) -> SetupCheckReport {
     let started = std::time::Instant::now();
-    let items = run_checks(profile, timeout);
+    let mut items = run_checks(profile, timeout);
+    if profile.connection.is_some() {
+        for item in items.iter_mut().filter(|item| item.id == "answered") {
+            item.label = "Answers".into();
+        }
+    }
     let status = items
         .iter()
         .map(|i| i.status)
@@ -108,6 +114,7 @@ fn sign_in_hint(adapter: AdapterKind) -> &'static str {
         AdapterKind::Custom => {
             "Sign in to this CLI the way its documentation describes, then check again."
         }
+        AdapterKind::Direct => "Check that the key belongs to this service and still works, then check again.",
     }
 }
 
@@ -117,13 +124,12 @@ fn skipped_after(items: &mut Vec<SetupCheckItem>, ids: &[(&str, &str)], why: &st
     }
 }
 
-fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> {
-    let mut items = Vec::new();
-    let later = [
-        ("answered", ANSWERED),
-        ("readFile", READ_FILE),
-        ("editFile", EDIT_FILE),
-    ];
+/// The first check: the program is there. `false` ends the whole check.
+fn check_program(
+    profile: &AgentProfile,
+    later: &[(&str, &str)],
+    items: &mut Vec<SetupCheckItem>,
+) -> bool {
     let exe = profile.effective_executable();
     let Some(path) = crate::tools::find_executable(&exe) else {
         let hint = match profile.adapter {
@@ -143,13 +149,13 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             ),
             hint,
         ));
-        skipped_after(&mut items, &later, "Needs the CLI first.");
-        return items;
+        skipped_after(items, later, "Needs the CLI first.");
+        return false;
     };
     if let Some(problem) = crate::tools::wrong_program(&exe) {
         items.push(item("installed", INSTALLED, CheckStatus::Failed, problem));
-        skipped_after(&mut items, &later, "Needs the CLI first.");
-        return items;
+        skipped_after(items, later, "Needs the CLI first.");
+        return false;
     }
     let version = crate::tools::probe_version(&path, &["--version".to_string()]);
     items.push(item(
@@ -161,7 +167,24 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             None => path.display().to_string(),
         },
     ));
+    true
+}
 
+fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> {
+    let mut items = Vec::new();
+    // A program can always try to use files. The model of an AI service only
+    // gets what its profile allows.
+    let files = files_of(profile);
+    let mut later = vec![("answered", ANSWERED)];
+    if files != FileAccess::None {
+        later.push(("readFile", READ_FILE));
+    }
+    if files == FileAccess::Write {
+        later.push(("editFile", EDIT_FILE));
+    }
+    if profile.connection.is_none() && !check_program(profile, &later, &mut items) {
+        return items;
+    }
     let dir = match ProbeDir::create() {
         Ok(dir) => dir,
         Err(e) => {
@@ -187,7 +210,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         return items;
     }
 
-    let spec = match probe_command(profile, dir.path()) {
+    let spec = match probe_command(profile, dir.path(), &token) {
         Ok(spec) => spec,
         Err(e) => {
             items.push(with_hint(
@@ -198,7 +221,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             return items;
         }
     };
-    let outcome = match run_command(&spec, Some(timeout)) {
+    let outcome = match crate::direct::run(&spec, Some(timeout), None) {
         Ok(result) => decode(profile, &result),
         Err(e) => {
             items.push(item(
@@ -227,6 +250,9 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         ),
     ));
 
+    if files == FileAccess::None {
+        return items;
+    }
     let custom = profile.adapter == AdapterKind::Custom;
     items.push(if outcome.text.contains(&token) {
         item(
@@ -250,10 +276,16 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
                 CheckStatus::Failed,
                 denied_or("The reply did not contain the check file's text.", &outcome),
             ),
-            "Check the profile's extra arguments and permissions, then check again.",
+            match profile.connection.is_some() {
+                true => NEEDS_TOOLS,
+                false => "Check the profile's extra arguments and permissions, then check again.",
+            },
         )
     });
 
+    if files != FileAccess::Write {
+        return items;
+    }
     let wrote = std::fs::read_to_string(dir.path().join(REPLY_FILE))
         .is_ok_and(|text| text.contains(&token));
     items.push(if wrote {
@@ -337,6 +369,7 @@ fn answer_failure(
     outcome: &Outcome,
     timeout: Duration,
 ) -> Option<SetupCheckItem> {
+    let direct = profile.connection.is_some();
     if outcome.timed_out {
         return Some(with_hint(
             item(
@@ -345,7 +378,10 @@ fn answer_failure(
                 CheckStatus::Failed,
                 format!("No answer within {}s.", timeout.as_secs()),
             ),
-            "Run the CLI in a terminal: it may be waiting for a sign-in, an update or a prompt.",
+            match direct {
+                true => "The service may be busy. Try again, or choose a faster model.",
+                false => "Run the CLI in a terminal: it may be waiting for a sign-in, an update or a prompt.",
+            },
         ));
     }
     if outcome.limit_exhausted {
@@ -361,7 +397,10 @@ fn answer_failure(
                         .unwrap_or("The CLI stopped at a limit."),
                 ),
             ),
-            "Wait for your plan's limit to reset, or adjust the CLI limit, then check again.",
+            match direct {
+                true => "Choose another model, then check again.",
+                false => "Wait for your plan's limit to reset, or adjust the CLI limit, then check again.",
+            },
         ));
     }
     let succeeded = outcome.exit_code == Some(0)
@@ -384,7 +423,8 @@ fn answer_failure(
             None => "The CLI stopped without an answer.".into(),
         });
     let lower = format!("{message}\n{}", outcome.raw).to_lowercase();
-    let signed_out = SIGN_IN_MARKERS.iter().any(|m| lower.contains(m));
+    // An AI service already says what is wrong with a key, in plain words.
+    let signed_out = !direct && SIGN_IN_MARKERS.iter().any(|m| lower.contains(m));
     Some(if signed_out {
         with_hint(
             item(
@@ -398,7 +438,12 @@ fn answer_failure(
     } else {
         with_hint(
             item("answered", ANSWERED, CheckStatus::Failed, clip(&message)),
-            "Run the CLI in a terminal with a short prompt to see the full error.",
+            match direct {
+                true => {
+                    "Check the service, the key and the model of this profile, then check again."
+                }
+                false => "Run the CLI in a terminal with a short prompt to see the full error.",
+            },
         )
     })
 }
@@ -413,6 +458,12 @@ fn denied_or(fallback: &str, outcome: &Outcome) -> String {
 
 fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
     let what = denied_or("No file was written.", outcome);
+    if profile.connection.is_some() {
+        return with_hint(
+            item("editFile", EDIT_FILE, CheckStatus::Failed, what),
+            NEEDS_TOOLS,
+        );
+    }
     match profile.permission_level {
         PermissionLevel::FullAccess => with_hint(
             item(
@@ -452,19 +503,38 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
     }
 }
 
+const NEEDS_TOOLS: &str =
+    "This model does not use its tools well. Choose another model, then check again.";
+
 const PROBE_PROMPT: &str = "This is an Orchevia setup check. In the current folder, read the \
 file orchevia-setup-check.txt. Then create a file named orchevia-setup-reply.txt in the same \
 folder containing exactly that text. Finally reply with only that text. Do nothing else.";
 
+fn files_of(profile: &AgentProfile) -> FileAccess {
+    profile
+        .connection
+        .as_ref()
+        .map_or(FileAccess::Write, |connection| connection.files)
+}
+
 /// The node command for the check prompt, run inside the temporary folder
 /// whatever the profile's own working-folder mode.
-fn probe_command(profile: &AgentProfile, dir: &Path) -> Result<CommandSpec, String> {
+fn probe_command(profile: &AgentProfile, dir: &Path, token: &str) -> Result<CommandSpec, String> {
     let mut probe = profile.clone();
     probe.working_dir_mode = WorkingDirMode::Node;
     // Skills would be invoked by name before the prompt; the check tests the
     // CLI, its sign-in and its permissions, not a skill.
     probe.skills.clear();
-    let mut spec = build_agent_command(&probe, PROBE_PROMPT, Some(&dir.to_string_lossy()))?;
+    let prompt = match files_of(profile) {
+        FileAccess::Write => PROBE_PROMPT.to_string(),
+        FileAccess::Read => format!(
+            "This is an Orchevia setup check. Read the file {PROBE_FILE} in the current folder and reply with only its text."
+        ),
+        FileAccess::None => {
+            format!("This is an Orchevia setup check. Reply with only this text: {token}")
+        }
+    };
+    let mut spec = build_agent_command(&probe, &prompt, Some(&dir.to_string_lossy()))?;
     // `codex exec` refuses a folder that is not a Git repository.
     if profile.adapter == AdapterKind::Codex
         && !spec.args.iter().any(|a| a == "--skip-git-repo-check")
@@ -534,6 +604,7 @@ mod tests {
 
     fn profile(adapter: AdapterKind, executable: String, level: PermissionLevel) -> AgentProfile {
         AgentProfile {
+            connection: None,
             id: "p1".into(),
             name: "Checked".into(),
             adapter,
@@ -722,7 +793,7 @@ printf '{{"type":"turn.completed","usage":{{"input_tokens":3,"output_tokens":1}}
             PermissionLevel::FullAccess,
         );
         skilled.skills = vec!["code-review".into()];
-        let spec = probe_command(&skilled, dir.path()).unwrap();
+        let spec = probe_command(&skilled, dir.path(), "x").unwrap();
         let prompt = spec.stdin.unwrap();
         assert!(
             prompt.starts_with("This is an Orchevia setup check."),

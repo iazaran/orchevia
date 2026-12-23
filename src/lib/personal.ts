@@ -17,6 +17,7 @@ import {
   suggestedProfiles,
   withUniqueName,
   type AdapterKind,
+  type CliAdapter,
   type AgentProfile,
   type WellKnownRole,
 } from './agents';
@@ -383,7 +384,7 @@ export interface AiSubscription {
   /** A plan hint or the program name. */
   plans: string;
   /** The built-in CLI… */
-  adapter?: Exclude<AdapterKind, 'custom'>;
+  adapter?: CliAdapter;
   /** …or the More-CLIs preset (`CUSTOM_CLI_PRESETS` id). */
   preset?: string;
 }

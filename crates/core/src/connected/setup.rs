@@ -67,12 +67,12 @@ impl Setup {
         Ok(())
     }
     fn portable(&mut self) {
-        // A custom CLI requires an executable path. Never copy the binding or
-        // resolve its role to an unrelated local profile on another computer.
+        // A custom CLI requires an executable path, and an AI service a key that
+        // is saved on one computer. Never copy the binding or resolve its role to an unrelated local profile on another computer.
         let custom: std::collections::HashSet<_> = self
             .profiles
             .iter()
-            .filter(|p| p.adapter == AdapterKind::Custom)
+            .filter(|p| matches!(p.adapter, AdapterKind::Custom | AdapterKind::Direct))
             .map(|p| p.id.clone())
             .collect();
         let mut used = std::collections::HashSet::new();

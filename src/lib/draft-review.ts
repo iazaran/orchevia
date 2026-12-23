@@ -1,3 +1,4 @@
+import { connectionOnlyAnswers } from './ai-services';
 import { siteOf } from './plain-steps';
 import {
   ADAPTERS,
@@ -296,6 +297,12 @@ export function reviewDraft(
       if (c.scriptFile)
         risks.add(step + ' runs a script whose internal requirements are unverified.');
     }
+    if (
+      node.type === 'agent' &&
+      profile?.connection !== undefined &&
+      connectionOnlyAnswers(profile.connection)
+    )
+      risks.add(step + ' can only answer. It cannot read or change files.');
     if (node.type === 'agent' && profile?.adapter === 'custom')
       risks.add(step + ' uses a custom CLI. Verify the required tools and access.');
     if (node.type === 'git') commands.add('git');

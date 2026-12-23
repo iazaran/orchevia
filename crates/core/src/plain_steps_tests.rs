@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-fn flow(id: &str, steps: Vec<Value>) -> Workflow {
+pub(crate) fn flow(id: &str, steps: Vec<Value>) -> Workflow {
     let mut nodes = vec![json!({"id": "start", "type": "start"})];
     nodes.extend(steps);
     nodes.push(json!({"id": "end", "type": "end"}));
@@ -31,28 +31,34 @@ fn flow(id: &str, steps: Vec<Value>) -> Workflow {
     .unwrap()
 }
 
-fn step(id: &str, kind: &str, config: Value) -> Value {
+pub(crate) fn step(id: &str, kind: &str, config: Value) -> Value {
     json!({"id": id, "type": kind, "config": config})
 }
 
-struct Bench {
-    db: Arc<SqliteDb>,
-    cancel: CancellationRegistry,
+pub(crate) struct Bench {
+    pub(crate) db: Arc<SqliteDb>,
+    pub(crate) cancel: CancellationRegistry,
 }
 
 impl Bench {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             db: Arc::new(SqliteDb::open_in_memory().unwrap()),
             cancel: CancellationRegistry::default(),
         }
     }
 
-    fn engine(&self) -> Engine {
+    pub(crate) fn engine(&self) -> Engine {
         Engine::new(Arc::clone(&self.db), self.cancel.clone())
     }
 
-    async fn run(&self, wf: &Workflow, run: &str, list: &str, options: Value) -> RunStatus {
+    pub(crate) async fn run(
+        &self,
+        wf: &Workflow,
+        run: &str,
+        list: &str,
+        options: Value,
+    ) -> RunStatus {
         self.db.upsert_workflow(wf).unwrap();
         let inputs = HashMap::from([("list".to_string(), list.to_string())]);
         let options: RunOptions = serde_json::from_value(options).unwrap();
@@ -63,7 +69,7 @@ impl Bench {
         self.db.get_run(run).unwrap().unwrap().status
     }
 
-    fn row(&self, run: &str, node: &str) -> StoredNodeResult {
+    pub(crate) fn row(&self, run: &str, node: &str) -> StoredNodeResult {
         let rows = self.db.list_node_results(run).unwrap();
         rows.into_iter()
             .rev()

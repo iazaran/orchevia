@@ -1481,10 +1481,13 @@ pub fn well_known_roles() -> Vec<String> {
 /// The roles a role's steps use, in order, until a profile takes the role
 /// itself (mirrored by `ROLE_FALLBACKS` in `agents.ts`). The roles for work
 /// beyond code fall back to the one those template steps used before them,
-/// so a setup made before v0.5.2 runs every template unchanged.
+/// so a setup made before v0.5.2 runs every template unchanged. Every other
+/// role ends at General purpose, so one helper is enough to start (v1.2.0).
 pub fn role_fallbacks(role: &str) -> &'static [&'static str] {
     match role {
         "writer" | "researcher" | "analyst" | "designer" => &["implementation", "generalPurpose"],
+        "planning" | "implementation" | "fastReview" | "deepReview" | "workflowGenerator"
+        | "workflowAssistance" => &["generalPurpose"],
         _ => &[],
     }
 }

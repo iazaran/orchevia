@@ -643,12 +643,16 @@ mod tests {
         for role in ["researcher", "analyst", "designer"] {
             assert_eq!(map[role], "maker", "{role}");
         }
-        // Code roles never borrow another role's profile.
-        assert!(!map.contains_key("planning"));
-        assert!(!map.contains_key("deepReview"));
+        // Everything else goes to General purpose, so one agent is enough.
+        assert_eq!(map["planning"], "any");
+        assert_eq!(map["deepReview"], "any");
+        // Another kind of work never borrows a profile.
+        let only_maker = resolve_role_defaults(&profiles[..1], &[]);
+        assert!(!only_maker.contains_key("planning"));
         let only_general = resolve_role_defaults(&profiles[1..2], &[]);
         assert_eq!(only_general["designer"], "any");
-        assert!(!only_general.contains_key("implementation"));
+        assert_eq!(only_general["implementation"], "any");
+        assert_eq!(only_general["workflowGenerator"], "any");
     }
 
     #[test]

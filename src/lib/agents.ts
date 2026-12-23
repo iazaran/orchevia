@@ -18,6 +18,14 @@ import type { System } from './system';
 import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
 import { isQuestionRow } from './questions';
+import {
+  aiService,
+  connectionProblems,
+  newConnection,
+  serviceName,
+  type AiConnection,
+  type AiService,
+} from './ai-services';
 import effortDescriptions from './agent-effort.json';
 import cliPresets from './cli-presets.json';
 import {
@@ -59,6 +67,11 @@ export const ADAPTERS = {
     executable: 'opencode',
     notes: 'Runs opencode run with your connected provider and CLI settings.',
   },
+  direct: {
+    name: 'AI service',
+    executable: 'orchevia:ai',
+    notes: 'Needs no other program: a saved key, or a model on this computer.',
+  },
   custom: {
     name: 'Custom CLI',
     executable: '',
@@ -68,7 +81,12 @@ export const ADAPTERS = {
 
 export type AdapterKind = keyof typeof ADAPTERS;
 export const ADAPTER_KINDS = Object.keys(ADAPTERS) as AdapterKind[];
-export const BUILTIN_ADAPTERS = ADAPTER_KINDS.filter((id) => id !== 'custom');
+/** The kinds that are a program Orchevia knows how to start. */
+export type CliAdapter = Exclude<AdapterKind, 'custom' | 'direct'>;
+export function isCliAdapter(id: AdapterKind): id is CliAdapter {
+  return id !== 'custom' && id !== 'direct';
+}
+export const BUILTIN_ADAPTERS = ADAPTER_KINDS.filter(isCliAdapter);
 
 export function supportsProfileControls(adapter: AdapterKind): boolean {
   return adapter === 'claude' || adapter === 'codex';
@@ -99,7 +117,7 @@ export function supportsEffort(adapter: AdapterKind): boolean {
 export const AGENT_SETUP_GUIDE =
   'https://github.com/iazaran/orchevia/blob/main/docs/agents.md#supported-clis';
 
-const AGENT_SIGN_IN: Record<Exclude<AdapterKind, 'custom'>, string> = {
+const AGENT_SIGN_IN: Record<CliAdapter, string> = {
   claude: 'Open `claude` and complete sign-in.',
   codex: 'Run `codex login` in a terminal.',
   muse: 'Open `muse` and complete Meta sign-in.',
@@ -109,7 +127,7 @@ const AGENT_SIGN_IN: Record<Exclude<AdapterKind, 'custom'>, string> = {
   opencode: 'Open `opencode` and use `/connect` to configure a model provider.',
 };
 /** How to install each built-in CLI (checked against vendor docs, Nov 2026). */
-export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
+export const AGENT_INSTALL: Record<CliAdapter, string> = {
   claude: 'curl -fsSL https://claude.ai/install.sh | bash',
   codex: 'npm install -g @openai/codex',
   muse: 'curl -fsSL https://dev.meta.ai/install.sh | bash',
@@ -127,10 +145,7 @@ function inPowerShell(command: string): string {
 export function installNeedsNode(install: string): boolean {
   return /^(npm|npx)(\.cmd)? /.test(install);
 }
-export function agentSignIn(
-  adapter: Exclude<AdapterKind, 'custom'>,
-  system: System | null,
-): string {
+export function agentSignIn(adapter: CliAdapter, system: System | null): string {
   return adapter === 'codex' && system === 'windows'
     ? 'Run `codex.cmd login` in PowerShell, or `codex login` in Command Prompt.'
     : AGENT_SIGN_IN[adapter];
@@ -147,10 +162,7 @@ const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
 
 /** `system` is the one of the computer that runs the workflows, or `null` while
  * a paired browser does not know it. */
-export function agentInstall(
-  adapter: Exclude<AdapterKind, 'custom'>,
-  system: System | null,
-): string {
+export function agentInstall(adapter: CliAdapter, system: System | null): string {
   const windows = WINDOWS_INSTALL[adapter];
   if (windows === undefined)
     return system === 'windows'
@@ -289,7 +301,8 @@ export function modelSuggestions(adapter: AdapterKind, catalog?: ModelCatalog): 
 }
 
 function effortOptions(adapter: AdapterKind): Record<string, string> {
-  return adapter === 'codex' ||
+  return adapter === 'direct' ||
+    adapter === 'codex' ||
     adapter === 'claude' ||
     adapter === 'antigravity' ||
     adapter === 'muse'
@@ -303,7 +316,9 @@ export function effortChoices(
 ): { value: string; label: string; description: string }[] {
   const model = selectedModel(profile, catalog);
   const options = effortOptions(profile.adapter);
+  const own = aiService(profile.connection?.service)?.efforts;
   const levels =
+    own?.map((value) => ({ value, description: '' })) ??
     model?.efforts ??
     (catalog?.models.length && !model
       ? []
@@ -319,7 +334,7 @@ export function modelNotice(
   profile: AgentProfile,
   catalog?: ModelCatalog,
 ): string | null {
-  if (profile.adapter === 'custom') return null;
+  if (!isCliAdapter(profile.adapter)) return null;
   if (!catalog?.models.length && profile.executable?.trim())
     return 'Model access unverified. Choose Edit and check the full executable path.';
   if (!catalog?.models.length)
@@ -362,7 +377,7 @@ export function permissionLevels(adapter: AdapterKind): PermissionLevel[] {
   if (adapter === 'claude')
     return ['appDefault', 'cliSettings', 'allowedTools', 'fullAccess'];
   if (adapter === 'codex') return ['appDefault', 'cliSettings', 'fullAccess'];
-  if (adapter === 'custom') return ['appDefault'];
+  if (!isCliAdapter(adapter)) return ['appDefault'];
   return ['cliSettings'];
 }
 
@@ -617,6 +632,7 @@ export const MODEL_PRESETS: Record<AdapterKind, string[]> = {
     'openai/gpt-6.2-sol',
     'ollama/gemma4:e4b',
   ],
+  direct: [],
   custom: [],
 };
 
@@ -667,6 +683,8 @@ export interface AgentProfile {
    * the app-wide abilities (`agents.abilities`).
    */
   browser?: boolean | undefined;
+  /** `direct` only: the AI service and what its model may do. */
+  connection?: AiConnection | undefined;
 }
 
 export interface AdapterInfo {
@@ -864,6 +882,7 @@ function isWellKnownRole(role: string): role is WellKnownRole {
 }
 
 export function profileProviderName(profile: AgentProfile): string {
+  if (profile.adapter === 'direct') return serviceName(profile.connection?.service);
   return profile.adapter === 'custom'
     ? (profilePreset(profile)?.name ?? ADAPTER_LABELS.custom)
     : ADAPTER_LABELS[profile.adapter];
@@ -910,8 +929,15 @@ export function roleLabel(role: string): string {
  * The roles a role's steps use until a profile takes the role itself
  * (Rust `role_fallbacks`): work beyond code falls back to the role those
  * template steps used before v0.5.2, so older setups run them unchanged.
+ * Every other role ends at General purpose, so one helper is enough to start.
  */
 export const ROLE_FALLBACKS: Partial<Record<WellKnownRole, readonly WellKnownRole[]>> = {
+  planning: ['generalPurpose'],
+  implementation: ['generalPurpose'],
+  fastReview: ['generalPurpose'],
+  deepReview: ['generalPurpose'],
+  workflowGenerator: ['generalPurpose'],
+  workflowAssistance: ['generalPurpose'],
   writer: ['implementation', 'generalPurpose'],
   researcher: ['implementation', 'generalPurpose'],
   analyst: ['implementation', 'generalPurpose'],
@@ -936,6 +962,7 @@ export function withRoleFallbacks(map: Record<string, string>): Record<string, s
  * does not look for the program (a CLI of the user's own).
  */
 export function profileToolId(profile: AgentProfile): string | null {
+  if (profile.adapter === 'direct') return null;
   const exe = effectiveExecutable(profile);
   if (profile.adapter !== 'custom' && exe === ADAPTERS[profile.adapter].executable)
     return profile.adapter;
@@ -1015,6 +1042,35 @@ export function createDefaultProfile(adapter: AdapterKind): AgentProfile {
     defaultTimeoutSecs: 3600,
     role,
   };
+}
+
+/** `Anthropic — Writer`, told apart from the profiles that are here. */
+export function serviceProfileName(
+  profile: AgentProfile,
+  existing: readonly Pick<AgentProfile, 'id' | 'name'>[],
+): string {
+  const service = serviceName(profile.connection?.service);
+  const role = (profile.role ?? '').trim();
+  return uniqueProfileName(
+    role === '' ? service : `${service} — ${roleLabel(role)}`,
+    existing,
+    profile.id,
+  );
+}
+
+/** An agent for an AI service. The first one does every kind of work. */
+export function serviceProfile(
+  service: AiService,
+  existing: readonly AgentProfile[],
+): AgentProfile {
+  const profile: AgentProfile = {
+    ...createDefaultProfile('direct'),
+    connection: newConnection(service),
+    role: existing.some((p) => p.role === 'generalPurpose')
+      ? undefined
+      : 'generalPurpose',
+  };
+  return { ...profile, name: serviceProfileName(profile, existing) };
 }
 
 /** Use CLI ordering and current aliases. An unverified preset is never a new
@@ -1122,7 +1178,7 @@ export function adapterFromProfileName(name: string): AdapterKind | null {
   // Helpers made before v0.5.2 were named `Claude — …` for Claude Code.
   return (
     ADAPTER_KINDS.find(
-      (id) => id !== 'custom' && ADAPTERS[id].name.toLowerCase().startsWith(`${head} `),
+      (id) => isCliAdapter(id) && ADAPTERS[id].name.toLowerCase().startsWith(`${head} `),
     ) ?? null
   );
 }
@@ -1187,6 +1243,7 @@ export function switchProfileAdapter(
     allowedTools: adapter === 'claude' ? form.allowedTools : undefined,
     browser: adapter === 'claude' ? form.browser : undefined,
     model: model !== '' && options.knownModels.includes(model) ? form.model : undefined,
+    connection: adapter === 'direct' ? form.connection : undefined,
     // A program path and its arguments belong to the CLI they were set for.
     executable: undefined,
     extraArgs: [],
@@ -1365,6 +1422,17 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   if (profile.adapter === 'custom' && (profile.executable ?? '').trim() === '') {
     errors.push('Custom CLI profiles need an explicit executable path.');
   }
+  if (profile.adapter === 'direct') {
+    if (profile.connection === undefined) errors.push('Choose an AI service.');
+    else
+      errors.push(
+        ...connectionProblems(profile.connection, profile.model, profile.effort),
+      );
+    if (profile.extraArgs.length > 0 || profile.executable !== undefined)
+      errors.push('An AI service has no program and no extra arguments.');
+  } else if (profile.connection !== undefined) {
+    errors.push('Only an AI service profile has a connection.');
+  }
   if (profile.workingDirMode === 'profile' && (profile.workingDir ?? '').trim() === '') {
     errors.push('Profile working directory mode requires a directory.');
   }
@@ -1404,7 +1472,9 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     const trimmed = profile.effort.trim().toLowerCase();
     if (trimmed === '') errors.push('Effort must not be blank when set.');
     else if (trimmed.length > 24) errors.push('Effort value is too long (max 24 chars).');
-    else if (!Object.hasOwn(effortOptions(profile.adapter), trimmed))
+    else if (profile.adapter === 'direct') {
+      // Each service has its own levels, checked with the connection.
+    } else if (!Object.hasOwn(effortOptions(profile.adapter), trimmed))
       errors.push(
         'This CLI does not support that effort. Choose CLI default or a listed level.',
       );

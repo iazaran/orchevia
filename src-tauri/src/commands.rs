@@ -2393,6 +2393,9 @@ pub async fn generate_workflow(
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+    if let Some(problem) = orchevia_core::direct::missing(&state.db, &profile) {
+        return Err(problem);
+    }
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
             "Profile '{}' needs '{}', which was not found on PATH. Set the full executable \

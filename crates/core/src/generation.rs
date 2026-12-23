@@ -1707,6 +1707,15 @@ pub fn build_assistance_context(
 /// asking: its connected apps by name, the web, and the signed-in browser.
 fn allowed_apps(profile: &crate::agents::AgentProfile) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
+    if let Some(connection) = &profile.connection {
+        let apps = connection.servers.iter().map(|app| app.name.as_str());
+        let web = connection.web.then_some("WebFetch");
+        return apps
+            .chain(web)
+            .map(|name| crate::draft_context::one_line(name, 80))
+            .take(20)
+            .collect();
+    }
     if profile.browser == Some(true) {
         found.push("signed-in Chrome browser".into());
     }
@@ -1785,7 +1794,8 @@ pub fn build_profile_context(
                 "speed": p.speed,
                 "cliFound": crate::tools::profile_program_found(&exe),
                 "preset": preset.map(|preset| preset.label()),
-                "textOnly": preset.is_some_and(|preset| preset.text_only),
+                "textOnly": preset.is_some_and(|preset| preset.text_only)
+                    || p.connection.as_ref().is_some_and(crate::direct::Connection::is_text_only),
                 "preferredFor": preferred,
                 "bestFor": hint,
                 "alreadyAllowed": allowed_apps(p),
@@ -1943,6 +1953,18 @@ pub(crate) fn generator_command(
     if prompt.len() > MAX_PROMPT_BYTES {
         return Err("Generation context is too large. Shorten workflow prompts or developer instructions before retrying.".into());
     }
+    // A draft needs the facts of the project at most, never the person's apps.
+    let mut profile = std::borrow::Cow::Borrowed(profile);
+    if profile.connection.is_some() {
+        let reads = repo_dir.is_some();
+        if let Some(connection) = &mut profile.to_mut().connection {
+            match reads {
+                true => connection.only_reads(),
+                false => connection.only_answers(),
+            }
+        }
+    }
+    let profile = profile.as_ref();
     // Text mode: the proposal JSON is parsed from the CLI's plain response.
     let mut spec = crate::agents::build_text_agent_command(profile, prompt, None)?;
     if let Some(dir) = repo_dir {
@@ -1990,7 +2012,7 @@ pub fn run_generator_observed(
         return Err("Cancelled.".to_string());
     }
     let spec = generator_command(profile, prompt, repo_dir)?;
-    let result = crate::process::run_observed(
+    let result = crate::direct::run(
         &spec,
         Some(std::time::Duration::from_secs(
             profile.default_timeout_secs.clamp(1, MAX_TIMEOUT_SECS),

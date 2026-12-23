@@ -8,6 +8,8 @@ import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
   type AdapterKind,
+  type CliAdapter,
+  isCliAdapter,
   type AgentProfile,
 } from './agents';
 import type { Backend } from './backend';
@@ -238,12 +240,13 @@ export function reviewAssignments(
     const pick = picks.get(node.id);
     if (node.type === 'agent') {
       const role = node.config.agentRole;
-      // A custom CLI's executable, flags and access belong to its saved
-      // profile. Reuse it for a missing role, never clone its permissions.
+      // The program, service and access of a custom CLI or an AI service
+      // belong to its saved profile. Reuse it for a missing role, never clone its permissions.
       const fallback =
         role !== undefined &&
         original.unmappedRoles.includes(role) &&
-        drafter?.adapter === 'custom'
+        drafter !== undefined &&
+        !isCliAdapter(drafter.adapter)
           ? drafter.id
           : undefined;
       const id = pick ?? fallback ?? node.config.agentProfileId;
@@ -777,8 +780,7 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
  * could draft with Codex while the picker said Claude).
  */
 export type DrafterChoice =
-  | { kind: 'profile'; id: string }
-  | { kind: 'new'; adapter: Exclude<AdapterKind, 'custom'> };
+  { kind: 'profile'; id: string } | { kind: 'new'; adapter: CliAdapter };
 
 type DrafterProfile = Pick<AgentProfile, 'id' | 'adapter' | 'role'>;
 
@@ -873,9 +875,7 @@ export function defaultDrafter<T extends DrafterProfile>(
   }
   const found = profiles.find((p) => available(p) === true);
   if (found) return { kind: 'profile', id: found.id };
-  const first = installed.find(
-    (a): a is Exclude<AdapterKind, 'custom'> => a !== 'custom',
-  );
+  const first = installed.find(isCliAdapter);
   if (first !== undefined) {
     const onIt = profiles.find((p) => p.adapter === first);
     return onIt !== undefined

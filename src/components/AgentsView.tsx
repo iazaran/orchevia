@@ -26,6 +26,8 @@ import {
   modelSuggestions,
   modelNotice,
   mergeModelSuggestions,
+  isCliAdapter,
+  serviceProfile,
   WELL_KNOWN_ROLES,
   BUILTIN_ADAPTERS,
   ROLE_LABELS,
@@ -75,6 +77,8 @@ import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { errorMessage } from '../lib/errors';
 import { LinesTextarea } from './DraftText';
+import { AI_SERVICES, connectionAccess, newConnection } from '../lib/ai-services';
+import { AiServiceEditor } from './AiServiceFields';
 import { CopyButton } from './CopyButton';
 import {
   SETUP_CHECK_COST_NOTE,
@@ -107,6 +111,9 @@ function emptyForm(
   tools: ToolStatus[],
 ): AgentProfile {
   const base = createDefaultProfile(adapter);
+  const service = AI_SERVICES[0];
+  if (adapter === 'direct' && service !== undefined)
+    return serviceProfile(service, existing);
   if (adapter === 'custom') return withUniqueName(base, existing);
   return withUniqueName(
     createRoleProfile(adapter, base.role ?? 'generalPurpose', tools),
@@ -202,19 +209,17 @@ export function AgentsView(): React.JSX.Element {
       label: preset.name,
     })),
   ];
-  const selectedKind = [...newKinds.map((k) => k.value), 'custom'].includes(newKind)
+  const selectedKind = [...newKinds.map((k) => k.value), 'direct', 'custom'].includes(
+    newKind,
+  )
     ? newKind
-    : (newKinds[0]?.value ?? 'custom');
+    : (newKinds[0]?.value ?? 'direct');
   const startNewProfile = (): void => {
     const preset = CUSTOM_CLI_PRESETS.find((p) => `preset:${p.id}` === selectedKind);
     setEditing(
       preset !== undefined
         ? withUniqueName(profileFromPreset(preset, tools), profiles)
-        : emptyForm(
-            selectedKind === 'custom' ? 'custom' : (selectedKind as AdapterKind),
-            profiles,
-            tools,
-          ),
+        : emptyForm(selectedKind as AdapterKind, profiles, tools),
     );
     setMessage(null);
   };
@@ -450,6 +455,15 @@ export function AgentsView(): React.JSX.Element {
       ...(tool === undefined ? {} : { tool }),
     });
   }
+  catalog.set('direct', {
+    id: 'direct',
+    label: 'AI services',
+    executable: 'Your key, or a model on this computer',
+    notes:
+      'Orchevia talks to the service itself, so you install nothing. Choose one of the services, or a model that runs on this computer with Ollama or LM Studio.',
+    profiles: [],
+    create: () => emptyForm('direct', profiles, tools),
+  });
   for (const preset of CUSTOM_CLI_PRESETS) {
     const id = presetToolId(preset);
     const tool = toolsById.get(id);
@@ -516,7 +530,7 @@ export function AgentsView(): React.JSX.Element {
         [
           provider,
           p.name,
-          effectiveExecutable(p),
+          p.connection === undefined ? effectiveExecutable(p) : profileProviderName(p),
           profileModelName(p),
           p.bestFor,
           roleLabel(p.role ?? ''),
@@ -541,7 +555,13 @@ export function AgentsView(): React.JSX.Element {
         )
           return false;
         // A direct search still finds a CLI to install, even before detection.
-        if (filter === 'all' && terms.length === 0 && !installed && !configured)
+        if (
+          filter === 'all' &&
+          terms.length === 0 &&
+          !installed &&
+          !configured &&
+          agent.id !== 'direct'
+        )
           return false;
       }
       return (
@@ -648,22 +668,40 @@ export function AgentsView(): React.JSX.Element {
                 </dd>
               </div>
             )}
-            <div>
-              <dt>Executable</dt>
-              <dd title={cli?.path ?? effectiveExecutable(p)}>
-                {cli?.path ?? effectiveExecutable(p)} {cli?.version}
-              </dd>
-            </div>
+            {p.connection === undefined ? (
+              <div>
+                <dt>Executable</dt>
+                <dd title={cli?.path ?? effectiveExecutable(p)}>
+                  {cli?.path ?? effectiveExecutable(p)} {cli?.version}
+                </dd>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <dt>Service</dt>
+                  <dd>
+                    {profileProviderName(p)}
+                    {p.connection.key ? ` · key ${p.connection.key}` : ''}
+                  </dd>
+                </div>
+                <div>
+                  <dt>What it may do</dt>
+                  <dd>{connectionAccess(p.connection)}</dd>
+                </div>
+              </>
+            )}
             <div>
               <dt>Effort</dt>
               <dd>{effortLabel(p)}</dd>
             </div>
-            <div>
-              <dt>Skills</dt>
-              <dd title={p.skills?.join(', ')}>
-                {p.skills?.join(', ') || 'CLI chooses'}
-              </dd>
-            </div>
+            {p.connection === undefined && (
+              <div>
+                <dt>Skills</dt>
+                <dd title={p.skills?.join(', ')}>
+                  {p.skills?.join(', ') || 'CLI chooses'}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Directory</dt>
               <dd title={p.workingDirMode === 'profile' ? p.workingDir : undefined}>
@@ -737,10 +775,15 @@ export function AgentsView(): React.JSX.Element {
   };
 
   const renderAgent = (agent: CatalogAgent): React.JSX.Element => {
+    const service = agent.id === 'direct';
     const status =
-      agent.create === undefined ? 'Custom executable' : cliStatus(agent.tool);
+      agent.create === undefined
+        ? 'Custom executable'
+        : service
+          ? 'Nothing to install'
+          : cliStatus(agent.tool);
     const statusClass =
-      agent.tool?.installed === true
+      service || agent.tool?.installed === true
         ? 'status-succeeded'
         : agent.tool?.installed === false
           ? 'status-cancelled'
@@ -768,7 +811,11 @@ export function AgentsView(): React.JSX.Element {
             <div className="agent-entry-title">
               <h3>{agent.label}</h3>
               <div className="agent-entry-meta">
-                <code title={agent.executable}>{agent.executable}</code>
+                {service ? (
+                  <span>{agent.executable}</span>
+                ) : (
+                  <code title={agent.executable}>{agent.executable}</code>
+                )}
                 {agent.tool?.installed === true && agent.tool.version !== undefined && (
                   <span className="agent-version" title={agent.tool.version}>
                     {agent.tool.version}
@@ -778,7 +825,8 @@ export function AgentsView(): React.JSX.Element {
             </div>
             <span className={`agent-cli-status ${statusClass}`}>{status}</span>
           </div>
-          {(agent.notes !== undefined || missing) && (
+          {service && <p className="field-hint agent-entry-note">{agent.notes}</p>}
+          {!service && (agent.notes !== undefined || missing) && (
             <details
               className="agent-check-details provider-instructions"
               open={agent.profiles.length === 0 && missing}
@@ -820,10 +868,16 @@ export function AgentsView(): React.JSX.Element {
           <div className="agent-entry-actions">
             {create !== undefined && (
               <button
-                className={`btn${agent.tool?.installed === true && agent.profiles.length === 0 ? ' btn-primary' : ''}`}
+                className={`btn${(service || agent.tool?.installed === true) && agent.profiles.length === 0 ? ' btn-primary' : ''}`}
                 onClick={() => openEditor(create())}
               >
-                {agent.profiles.length > 0 ? 'Add profile' : 'Create profile'}
+                {service
+                  ? agent.profiles.length > 0
+                    ? 'Connect another AI'
+                    : 'Connect an AI'
+                  : agent.profiles.length > 0
+                    ? 'Add profile'
+                    : 'Create profile'}
               </button>
             )}
             {canConfigurePlan && (
@@ -868,7 +922,10 @@ export function AgentsView(): React.JSX.Element {
                   ))}
                 </optgroup>
               )}
-              <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
+              <optgroup label="More ways">
+                <option value="direct">AI service or local model (no program)</option>
+                <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
+              </optgroup>
             </select>
             <button className="btn btn-primary" onClick={startNewProfile}>
               + New profile
@@ -967,7 +1024,7 @@ export function AgentsView(): React.JSX.Element {
                       onClick={() => {
                         if (discovering) setDiscoveryId(agent.id);
                         else setProviderId(agent.id);
-                        if (agent.tool?.installed === true)
+                        if (agent.id === 'direct' || agent.tool?.installed === true)
                           setNewKind(agent.id.replace(/^cli-/, 'preset:'));
                       }}
                     >
@@ -980,7 +1037,11 @@ export function AgentsView(): React.JSX.Element {
                       <span>
                         <strong title={label}>{label}</strong>
                         <small>
-                          {agent.create === undefined ? 'Custom' : cliStatus(agent.tool)}
+                          {agent.id === 'direct'
+                            ? 'Nothing to install'
+                            : agent.create === undefined
+                              ? 'Custom'
+                              : cliStatus(agent.tool)}
                           {count > 0 &&
                             ` · ${String(count)} profile${count === 1 ? '' : 's'}`}
                         </small>
@@ -1108,15 +1169,25 @@ export function AgentsView(): React.JSX.Element {
               if (!saving) setEditing(null);
             }}
           >
-            <ProfileEditor
-              initial={editing}
-              saving={saving}
-              customModels={customModels}
-              onCancel={() => {
-                setEditing(null);
-              }}
-              onSave={save}
-            />
+            {editing.adapter === 'direct' ? (
+              <AiServiceEditor
+                initial={editing}
+                saving={saving}
+                onCancel={() => setEditing(null)}
+                onSave={(profile) => save(profile, () => undefined)}
+              />
+            ) : (
+              <ProfileEditor
+                initial={editing}
+                saving={saving}
+                customModels={customModels}
+                onCancel={() => {
+                  setEditing(null);
+                }}
+                onService={setEditing}
+                onSave={save}
+              />
+            )}
           </Modal>
         )}
       </div>
@@ -1148,7 +1219,7 @@ function ModelCatalog({
         profile editor; availability depends on your CLI and account.
       </p>
       <div className="tool-grid agent-model-grid">
-        {ADAPTER_KINDS.map((adapter) => (
+        {ADAPTER_KINDS.filter((id) => id !== 'direct').map((adapter) => (
           <div key={adapter} className="tool-card">
             <h3 style={{ margin: 0 }}>{ADAPTER_LABELS[adapter]}</h3>
             <p className="field-hint">
@@ -1234,12 +1305,15 @@ function ProfileEditor({
   saving,
   customModels,
   onCancel,
+  onService,
   onSave,
 }: {
   initial: AgentProfile;
   saving: boolean;
   customModels: Partial<Record<AdapterKind, string[]>>;
   onCancel: () => void;
+  /** Go on with an AI service: it has a form of its own. */
+  onService: (p: AgentProfile) => void;
   onSave: (p: AgentProfile, onFailure: () => void) => void;
 }): React.JSX.Element {
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
@@ -1266,7 +1340,7 @@ function ProfileEditor({
   // Custom CLI.
   const adapterChoices = ADAPTER_KINDS.filter(
     (id) =>
-      id === 'custom' ||
+      !isCliAdapter(id) ||
       id === initial.adapter ||
       id === form.adapter ||
       tools.some((t) => t.id === id && t.installed),
@@ -1479,6 +1553,11 @@ function ProfileEditor({
                 ),
                 existing: profiles,
               });
+              const service = AI_SERVICES[0];
+              if (adapter === 'direct' && service !== undefined) {
+                onService({ ...next, connection: newConnection(service) });
+                return;
+              }
               if (isNew && !modelEdited.current && next.role)
                 next.model = recommendedModel(adapter, next.role, tools);
               setForm(next);
@@ -1487,7 +1566,7 @@ function ProfileEditor({
             {adapterChoices.map((id) => (
               <option key={id} value={id}>
                 {ADAPTER_LABELS[id]}
-                {id !== 'custom' && !tools.some((t) => t.id === id && t.installed)
+                {isCliAdapter(id) && !tools.some((t) => t.id === id && t.installed)
                   ? ' (not found here)'
                   : ''}
               </option>

@@ -1342,6 +1342,14 @@ impl Engine {
                                 node_id: Some(node.id.clone()),
                                 edge_id: None,
                             });
+                        } else if let Some(message) = crate::direct::missing(&self.db, &profile) {
+                            issues.push(crate::workflow::ValidationIssue {
+                                code: "agent-service-unavailable".to_string(),
+                                message,
+                                severity: ValidationSeverity::Error,
+                                node_id: Some(node.id.clone()),
+                                edge_id: None,
+                            });
                         }
                     }
                     Ok(None) => issues.push(crate::workflow::ValidationIssue {
@@ -3979,6 +3987,9 @@ async fn run_check_attempt(
             profile.effective_executable()
         ));
     }
+    if let Some(problem) = crate::direct::missing(db, &profile) {
+        return fail(&problem);
+    }
     let spec = match build_agent_command(&profile, prompt, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => return fail(&e),
@@ -4463,6 +4474,9 @@ async fn execute_agent_task(
                 profile.effective_executable()
             ),
         );
+    }
+    if let Some(problem) = crate::direct::missing(db, &profile) {
+        return agent_failure(db, task, node_id, &problem);
     }
     let mut vars = match build_vars(
         db,
@@ -7439,6 +7453,60 @@ enum CommandOutcome {
     },
 }
 
+/// What a step waits for.
+enum Work {
+    Program {
+        child: Box<tokio::process::Child>,
+        group: crate::process::ProcessGroup,
+    },
+    /// Orchevia talks to an AI service itself ([`crate::direct`]).
+    Service {
+        task: tokio::task::JoinHandle<i32>,
+        stop: Arc<AtomicBool>,
+    },
+}
+
+impl Work {
+    /// The exit code once it ended by itself.
+    async fn ended(&mut self) -> std::io::Result<Option<Option<i32>>> {
+        match self {
+            Self::Program { child, group } => {
+                let Some(status) = child.try_wait()? else {
+                    return Ok(None);
+                };
+                let _ = child.wait().await;
+                // A normal exit leaves deliberately backgrounded descendants alone.
+                group.release();
+                Ok(Some(status.code()))
+            }
+            Self::Service { task, .. } if task.is_finished() => Ok(Some(task.await.ok())),
+            Self::Service { .. } => Ok(None),
+        }
+    }
+
+    async fn stop(&mut self) {
+        match self {
+            Self::Program { child, group } => stop_process_tree(child, group).await,
+            Self::Service { task, stop } => {
+                stop.store(true, Ordering::SeqCst);
+                task.abort();
+                let _ = task.await;
+            }
+        }
+    }
+}
+
+/// A run that goes away takes its question to an AI service with it, as
+/// `kill_on_drop` does for a program.
+impl Drop for Work {
+    fn drop(&mut self) {
+        if let Self::Service { task, stop } = self {
+            stop.store(true, Ordering::SeqCst);
+            task.abort();
+        }
+    }
+}
+
 /// Run a command with timeout + cancellation. The child is killed on cancel
 /// or timeout (kill-on-drop + explicit kill).
 ///
@@ -7468,6 +7536,37 @@ async fn run_command_cancellable(
         None,
     )
     .await
+}
+
+/// Start a program for [`run_command_with_output`].
+fn start_program(
+    executable: &str,
+    args: &[String],
+    working_dir: Option<&str>,
+    piped_stdin: bool,
+) -> Result<(tokio::process::Child, crate::process::ProcessGroup), String> {
+    let resolved = crate::tools::require_executable(executable)?;
+    let mut cmd = crate::process::command(&resolved, args);
+    if let Some(dir) = working_dir {
+        crate::process::start_in(&mut cmd, dir);
+    }
+    let mut cmd = tokio::process::Command::from(cmd);
+    cmd.stdin(if piped_stdin {
+        std::process::Stdio::piped()
+    } else {
+        std::process::Stdio::null()
+    });
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    // Ensure no orphaned children on drop; the process group covers descendants.
+    cmd.kill_on_drop(true);
+    crate::process::isolate_process_group(cmd.as_std_mut());
+    let failed = |e: std::io::Error| format!("Failed to spawn '{executable}': {e}");
+    let child = crate::process::spawn_retrying(|| cmd.spawn())
+        .map_err(|e| failed(crate::process::spawn_error(cmd.as_std(), e)))?;
+    // Dropping the child ends it.
+    let group = crate::process::ProcessGroup::new(child.id()).map_err(failed)?;
+    Ok((child, group))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7502,77 +7601,6 @@ async fn run_command_with_output(
             };
         }
     }
-    let resolved = match crate::tools::require_executable(executable) {
-        Ok(path) => path,
-        Err(message) => {
-            return CommandOutcome::Completed {
-                code: None,
-                stdout: String::new(),
-                stderr: message,
-                timed_out: false,
-                started: false,
-            };
-        }
-    };
-    let mut cmd = crate::process::command(&resolved, args);
-    if let Some(dir) = working_dir {
-        crate::process::start_in(&mut cmd, dir);
-    }
-    let mut cmd = tokio::process::Command::from(cmd);
-    cmd.stdin(if stdin.is_some() {
-        std::process::Stdio::piped()
-    } else {
-        std::process::Stdio::null()
-    });
-    cmd.stdout(std::process::Stdio::piped());
-    cmd.stderr(std::process::Stdio::piped());
-    // Ensure no orphaned children on drop; the process group covers descendants.
-    cmd.kill_on_drop(true);
-    crate::process::isolate_process_group(cmd.as_std_mut());
-
-    let mut child = match crate::process::spawn_retrying(|| cmd.spawn()) {
-        Ok(child) => child,
-        Err(e) => {
-            let e = crate::process::spawn_error(cmd.as_std(), e);
-            return CommandOutcome::Completed {
-                code: None,
-                stdout: String::new(),
-                stderr: format!("Failed to spawn '{executable}': {e}"),
-                timed_out: false,
-                started: false,
-            };
-        }
-    };
-    let mut group = match crate::process::ProcessGroup::new(child.id()) {
-        Ok(group) => group,
-        // Dropping the child ends it.
-        Err(e) => {
-            return CommandOutcome::Completed {
-                code: None,
-                stdout: String::new(),
-                stderr: format!("Failed to spawn '{executable}': {e}"),
-                timed_out: false,
-                started: false,
-            };
-        }
-    };
-    // Prompts go to stdin from a separate task, then stdin closes (EOF). A CLI
-    // that exits early yields EPIPE, which is ignored.
-    let stdin_task = match (stdin, child.stdin.take()) {
-        (Some(text), Some(mut pipe)) => {
-            let text = text.to_string();
-            Some(tokio::spawn(async move {
-                let _ = tokio::io::AsyncWriteExt::write_all(&mut pipe, text.as_bytes()).await;
-            }))
-        }
-        _ => None,
-    };
-    let stop_stdin = |task: &Option<tokio::task::JoinHandle<()>>| {
-        if let Some(task) = task {
-            task.abort();
-        }
-    };
-
     // Time asleep does not count: a step that was working when the laptop closed
     // goes on when it opens again.
     let started = awake_time();
@@ -7585,6 +7613,67 @@ async fn run_command_with_output(
         last_output: started,
         agent_output: agent_output.clone(),
     }));
+    let mut stdin_task = None;
+    let mut pipes = (None, None);
+    // Only an agent's step speaks to an AI service, never a Command step.
+    let mut work = if executable == crate::direct::PROGRAM && agent_output.is_some() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let heard = Arc::clone(&capture);
+        let listener: crate::direct::Listener = Arc::new(move |said| {
+            use crate::direct::Said;
+            if let Ok(mut capture) = heard.lock() {
+                match said {
+                    Said::Alive => capture.append(&[], true),
+                    Said::Out(bytes) => capture.append(bytes, true),
+                    Said::Err(text) => capture.append(text.as_bytes(), false),
+                }
+            }
+        });
+        let step = crate::direct::work(
+            args.to_vec(),
+            stdin.unwrap_or_default().to_string(),
+            working_dir.map(str::to_string),
+            listener,
+            Arc::clone(&stop),
+        );
+        Work::Service {
+            task: tokio::spawn(step),
+            stop,
+        }
+    } else {
+        let (mut child, group) = match start_program(executable, args, working_dir, stdin.is_some())
+        {
+            Ok(started) => started,
+            Err(message) => {
+                return CommandOutcome::Completed {
+                    code: None,
+                    stdout: String::new(),
+                    stderr: message,
+                    timed_out: false,
+                    started: false,
+                };
+            }
+        };
+        // Prompts go to stdin from a separate task, then stdin closes (EOF). A CLI
+        // that exits early yields EPIPE, which is ignored.
+        if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            let text = text.to_string();
+            stdin_task = Some(tokio::spawn(async move {
+                let _ = tokio::io::AsyncWriteExt::write_all(&mut pipe, text.as_bytes()).await;
+            }));
+        }
+        pipes = (child.stdout.take(), child.stderr.take());
+        Work::Program {
+            child: Box::new(child),
+            group,
+        }
+    };
+    let stop_stdin = |task: &Option<tokio::task::JoinHandle<()>>| {
+        if let Some(task) = task {
+            task.abort();
+        }
+    };
+
     async fn pump_pipe<R>(
         pipe: Option<R>,
         capture: std::sync::Arc<std::sync::Mutex<Capture>>,
@@ -7608,16 +7697,8 @@ async fn run_command_with_output(
             }
         }
     }
-    let mut out_handle = tokio::spawn(pump_pipe(
-        child.stdout.take(),
-        std::sync::Arc::clone(&capture),
-        true,
-    ));
-    let mut err_handle = tokio::spawn(pump_pipe(
-        child.stderr.take(),
-        std::sync::Arc::clone(&capture),
-        false,
-    ));
+    let mut out_handle = tokio::spawn(pump_pipe(pipes.0, std::sync::Arc::clone(&capture), true));
+    let mut err_handle = tokio::spawn(pump_pipe(pipes.1, std::sync::Arc::clone(&capture), false));
     let take_output = |ceiling_hit: bool| {
         let guard = capture.lock().ok();
         let (mut stdout, mut stderr) = match guard.as_deref() {
@@ -7645,7 +7726,7 @@ async fn run_command_with_output(
     let mut last_flush = started;
     loop {
         if cancel.load(Ordering::SeqCst) {
-            stop_process_tree(&mut child, &mut group).await;
+            work.stop().await;
             stop_stdin(&stdin_task);
             // Keep what the stopped tree already wrote; never wait on a pipe
             // held by a descendant that escaped the process group.
@@ -7707,11 +7788,8 @@ async fn run_command_with_output(
         };
         // A step that finished counts as finished, even when the deadline
         // passed in the same poll: it is never killed and retried.
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                let _ = child.wait().await;
-                // A normal exit leaves deliberately backgrounded descendants alone.
-                group.release();
+        match work.ended().await {
+            Ok(Some(code)) => {
                 stop_stdin(&stdin_task);
                 // Bounded drain: grandchildren can hold pipes open after the
                 // child dies; never wait on them forever.
@@ -7721,7 +7799,7 @@ async fn run_command_with_output(
                 .await;
                 let (stdout, stderr) = take_output(false);
                 return CommandOutcome::Completed {
-                    code: status.code(),
+                    code,
                     stdout,
                     stderr,
                     timed_out: false,
@@ -7731,7 +7809,7 @@ async fn run_command_with_output(
             // Still running: the deadline checks below decide.
             Ok(None) => {}
             Err(_) => {
-                stop_process_tree(&mut child, &mut group).await;
+                work.stop().await;
                 stop_stdin(&stdin_task);
                 return CommandOutcome::Completed {
                     code: None,
@@ -7743,7 +7821,7 @@ async fn run_command_with_output(
             }
         }
         if now >= absolute_ceiling && extend_on_output {
-            stop_process_tree(&mut child, &mut group).await;
+            work.stop().await;
             stop_stdin(&stdin_task);
             // Bounded drain: grandchildren can hold pipes open after the
             // child dies; never wait on them forever.
@@ -7761,7 +7839,7 @@ async fn run_command_with_output(
             };
         }
         if now >= deadline {
-            stop_process_tree(&mut child, &mut group).await;
+            work.stop().await;
             stop_stdin(&stdin_task);
             // Bounded drain: grandchildren can hold pipes open after the
             // child dies; never wait on them forever.
@@ -8768,6 +8846,7 @@ mod tests {
 
     fn echo_profile(id: &str) -> crate::agents::AgentProfile {
         crate::agents::AgentProfile {
+            connection: None,
             id: id.to_string(),
             name: format!("Echo {id}"),
             adapter: crate::agents::AdapterKind::Claude,

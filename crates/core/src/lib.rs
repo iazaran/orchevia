@@ -19,6 +19,7 @@ pub mod connected;
 pub mod data;
 pub mod db;
 pub mod desktop;
+pub mod direct;
 pub mod draft_context;
 pub mod engine;
 pub mod feedback;

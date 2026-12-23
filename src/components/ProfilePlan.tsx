@@ -1,3 +1,4 @@
+import { connectionOnlyAnswers } from '../lib/ai-services';
 import {
   profileOptionLabel,
   profilePreset,
@@ -8,7 +9,10 @@ import {
 } from '../lib/agents';
 
 function textOnly(profile: AgentProfile): boolean {
-  return profile.adapter === 'custom' && profilePreset(profile)?.textOnly === true;
+  return (
+    connectionOnlyAnswers(profile.connection) ||
+    (profile.adapter === 'custom' && profilePreset(profile)?.textOnly === true)
+  );
 }
 
 /** Use the exact profiles that setup or Settings will save. */

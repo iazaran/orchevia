@@ -1093,3 +1093,23 @@ it('reuses a pinned Ollama Writer with its configured model when the preset is s
     workflow?.definition.nodes.find((n) => n.type === 'agent')?.config.agentProfileId,
   ).toBe(saved.id);
 });
+
+it('connects an AI that runs on this computer without installing a program', async () => {
+  const backend = setup();
+  vi.spyOn(backend, 'findLocalAi').mockResolvedValue([
+    { service: 'ollama', name: 'Ollama', models: [{ id: 'tiny', name: 'Tiny' }] },
+  ]);
+  const user = userEvent.setup();
+  render(<OnboardingWizard onClose={() => {}} />);
+  await user.click(await screen.findByRole('button', { name: 'Step 3: Your AI' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Use Ollama on this computer, free' }),
+  );
+  const dialog = screen.getByRole('dialog', { name: 'Connect an AI' });
+  expect(within(dialog).getByLabelText('Model')).toHaveValue('tiny');
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Ollama — General purpose')).toBeVisible();
+  const made = (await backend.listAgentProfiles()).find((p) => p.adapter === 'direct');
+  expect(made?.model).toBe('tiny');
+  expect(made?.connection).toEqual({ service: 'ollama', files: 'write', web: false });
+});

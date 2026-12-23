@@ -17,6 +17,7 @@ import {
   hasFullAccess,
   withAppDefault,
   withUniqueName,
+  isCliAdapter,
   supportsProfileControls,
   BUILTIN_ADAPTERS,
   applySupportedSessions,
@@ -434,11 +435,11 @@ export function WorkflowsView(): React.JSX.Element {
   const drafterPreset =
     drafterProfile === undefined ? undefined : profilePreset(drafterProfile);
   const install =
-    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+    drafterAdapter !== undefined && isCliAdapter(drafterAdapter)
       ? agentInstall(drafterAdapter, system)
       : drafterPreset && presetInstall(drafterPreset, system);
   const signIn =
-    drafterAdapter !== undefined && drafterAdapter !== 'custom'
+    drafterAdapter !== undefined && isCliAdapter(drafterAdapter)
       ? agentSignIn(drafterAdapter, system)
       : drafterPreset?.setup;
   const [generating, setGenerating] = useState(false);
@@ -1270,7 +1271,7 @@ export function WorkflowsView(): React.JSX.Element {
         }
         for (const role of missingRoles) {
           const adapter = draftedBy?.adapter;
-          if (adapter === undefined || adapter === 'custom')
+          if (adapter === undefined || !isCliAdapter(adapter))
             throw new Error('Choose a profile for each missing role before accepting.');
           const fresh = withUniqueName(createRoleProfile(adapter, role, tools), [
             ...profiles,

@@ -1513,6 +1513,9 @@ pub fn summarizer_profile(mut profile: crate::agents::AgentProfile) -> crate::ag
     } else {
         Vec::new()
     };
+    if let Some(connection) = &mut profile.connection {
+        connection.only_answers();
+    }
     match profile.adapter {
         AdapterKind::Claude => profile.extra_args.extend([
             "--tools".to_string(),
@@ -2048,6 +2051,7 @@ mod tests {
     #[test]
     fn the_summarizer_runs_without_tools_or_bypass() {
         let mut profile = crate::agents::AgentProfile {
+            connection: None,
             id: "s".into(),
             name: "S".into(),
             adapter: crate::agents::AdapterKind::Claude,
@@ -2394,6 +2398,7 @@ mod tests {
     fn deleting_a_summarizer_profile_clears_it_and_runs_are_checked_first() {
         let db = SqliteDb::open_in_memory().unwrap();
         let profile = crate::agents::AgentProfile {
+            connection: None,
             id: "sum".into(),
             name: "Summarizer".into(),
             adapter: crate::agents::AdapterKind::Claude,
@@ -2447,6 +2452,7 @@ mod tests {
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o700)).unwrap();
         let db = SqliteDb::open_in_memory().unwrap();
         let mut profile = crate::agents::AgentProfile {
+            connection: None,
             id: "sum".into(),
             name: "Summarizer".into(),
             adapter: crate::agents::AdapterKind::Claude,

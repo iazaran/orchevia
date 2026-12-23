@@ -9,6 +9,7 @@
  * convert, so nothing disappears silently. Both directions are pure: the
  * result is checked by the normal workflow validation before it is saved.
  */
+import { serviceName } from './ai-services';
 import type { DataOp } from './data-change';
 import { dataChangeText } from './plain-steps';
 import type { Pair, WebRequest } from './web-request';
@@ -112,7 +113,7 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
 type Quote = (arg: string) => string;
 
 const CLI_PROMPT: Record<
-  AdapterKind,
+  Exclude<AdapterKind, 'direct'>,
   (prompt: string, model: string | undefined, q: Quote) => string
 > = {
   claude: (p, m, q) => `claude -p ${m ? `--model ${q(m)} ` : ''}${q(p)}`,
@@ -444,6 +445,16 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
           )
           .join('');
         const prompt = (c.prompt ?? '') + context;
+        if (adapter === 'direct') {
+          const model = profile?.model ?? 'the model you like';
+          nodes.push(
+            placeholder(
+              node,
+              `Add an AI node of ${serviceName(profile?.connection?.service)} with ${model} and this prompt:\n\n${prompt}`,
+            ),
+          );
+          break;
+        }
         const p = param();
         nodes.push(
           execute(

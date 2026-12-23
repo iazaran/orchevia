@@ -62,6 +62,9 @@ impl CommandSpec {
     /// Human-readable preview with shell escaping (display only). Stdin
     /// content is summarized, never inlined.
     pub fn preview(&self) -> String {
+        if self.executable == crate::direct::PROGRAM {
+            return crate::direct::preview(&self.args);
+        }
         let mut parts = vec![shell_escape::escape(self.executable.clone().into()).to_string()];
         for arg in &self.args {
             parts.push(shell_escape::escape(arg.clone().into()).to_string());

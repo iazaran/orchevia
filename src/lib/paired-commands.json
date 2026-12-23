@@ -44,6 +44,8 @@
   "open_service": "live",
   "service_action": "live",
   "find_registry_apps": "live",
+  "list_ai_models": "live",
+  "find_local_ai": "live",
   "list_keys": "read",
   "save_key": "local",
   "allow_key_host": "local",

@@ -420,6 +420,8 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree) -> DbResult<Vec<String>> {
                                 ));
                             } else if let Some(problem) = crate::tools::wrong_program(&program) {
                                 say(format!("Agent Profile '{}': {problem}", profile.name));
+                            } else if let Some(problem) = crate::direct::missing(db, &profile) {
+                                say(problem);
                             }
                         }
                     }

@@ -520,11 +520,18 @@ describe('Agents view', () => {
     const user = await renderView(<AgentsView />);
     await expectNoAxeViolations();
     const opener = screen.getByRole('button', { name: '+ New profile' });
-    await user.click(opener);
-    const dialog = screen.getByRole('dialog', { name: 'New agent profile' });
-    expect(within(dialog).getByRole('heading', { name: 'New profile' })).toBeVisible();
-    await user.keyboard('{Escape}');
-    await checkDialog(user, opener, 'New agent profile');
+    const picker = screen.getByLabelText('AI CLI for new profile');
+    for (const [kind, title] of [
+      ['custom', 'New profile'],
+      ['direct', 'Connect an AI'],
+    ] as const) {
+      await user.selectOptions(picker, kind);
+      await user.click(opener);
+      const dialog = screen.getByRole('dialog', { name: 'New agent profile' });
+      expect(within(dialog).getByRole('heading', { name: title })).toBeVisible();
+      await user.keyboard('{Escape}');
+      await checkDialog(user, opener, 'New agent profile');
+    }
   });
 
   it('is accessible with profiles and in the edit-profile dialog', async () => {

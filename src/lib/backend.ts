@@ -1,3 +1,11 @@
+import {
+  aiService,
+  connectionAddress,
+  connectionShown,
+  type AiConnection,
+  type AiModel,
+  type LocalAi,
+} from './ai-services';
 import type { DraftResource, ResourceState } from './draft-review';
 import {
   checkNested,
@@ -644,6 +652,10 @@ export interface Backend {
   serviceAction(source: string, id: string, asked: boolean): Promise<ActionForm | null>;
   /** Apps of the public MCP registry, which nobody at Orchevia has checked. */
   findRegistryApps(query: string): Promise<RegistryApp[]>;
+  /** The models that an AI service offers, newest first. */
+  listAiModels(connection: AiConnection): Promise<AiModel[]>;
+  /** AI programs that answer on this computer right now. */
+  findLocalAi(): Promise<LocalAi[]>;
   listKeys(): Promise<KeyInfo[]>;
   /** Add or change one; null keeps its stored value. */
   saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo>;
@@ -1300,6 +1312,12 @@ class TauriBackend implements Backend {
   }
   findRegistryApps(query: string): Promise<RegistryApp[]> {
     return this.invoke('find_registry_apps', { query });
+  }
+  listAiModels(connection: AiConnection): Promise<AiModel[]> {
+    return this.invoke('list_ai_models', { connection });
+  }
+  findLocalAi(): Promise<LocalAi[]> {
+    return this.invoke('find_local_ai');
   }
   listKeys(): Promise<KeyInfo[]> {
     return this.invoke('list_keys');
@@ -2127,7 +2145,7 @@ class MockBackend implements Backend {
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
     if (runOptions.dryRun !== true)
       for (const node of [wf.definition, ...below].flatMap((w) => w.nodes)) {
-        const problem = setupProblem(node, this.keys(), []);
+        const problem = setupProblem(node, this.keys(), []) ?? this.missingForAgent(node);
         if (problem !== null) throw new Error(problem);
       }
     const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
@@ -5567,6 +5585,15 @@ class MockBackend implements Backend {
         ? 'prompt preview (unresolved variables shown verbatim)'
         : promptTemplate,
     );
+    if (profile.connection !== undefined) {
+      const { connection, model = '' } = profile;
+      return {
+        executable: exe,
+        args: [JSON.stringify({ connection, model, effort: profile.effort ?? null })],
+        preview: connectionShown(connection, model.trim()),
+        referencedVariables: referencedVariables(promptTemplate),
+      };
+    }
     if (
       !supportsProfileControls(profile.adapter) &&
       new TextEncoder().encode(effectivePrompt).length > 120 * 1024
@@ -6117,6 +6144,45 @@ class MockBackend implements Backend {
 
   async findRegistryApps(query: string): Promise<RegistryApp[]> {
     return mockRegistryApps(query);
+  }
+
+  async listAiModels(connection: AiConnection): Promise<AiModel[]> {
+    const found = connectionAddress(connection);
+    if ('problem' in found) throw new Error(found.problem);
+    const missing = this.missingKey(connection);
+    if (missing !== null) throw new Error(missing);
+    const service = aiService(connection.service);
+    const ids = service?.suggested ?? ['example-large', 'example-small'];
+    return ids.map((id) => ({ id, name: id }));
+  }
+
+  /** The preview looks for nothing on this computer. */
+  async findLocalAi(): Promise<LocalAi[]> {
+    return [];
+  }
+
+  /** Mirrors Rust `direct::missing` for the agent of a step. */
+  private missingForAgent(node: WorkflowNode): string | null {
+    const profile = this.profiles.get(node.config.agentProfileId ?? '');
+    if (node.type !== 'agent' || profile?.connection === undefined) return null;
+    const { connection } = profile;
+    const app = (connection.apps ?? []).some(
+      (id) => this.mcpServers.get(id)?.enabled !== true,
+    );
+    const problem =
+      this.missingKey(connection) ??
+      (app
+        ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.'
+        : null);
+    return problem === null ? null : `Agent Profile '${profile.name}': ${problem}`;
+  }
+
+  /** Mirrors the key part of Rust `Connection::missing`. */
+  private missingKey(connection: AiConnection): string | null {
+    const name = (connection.key ?? '').trim();
+    return name === '' || this.keys().some((key) => key.name === name)
+      ? null
+      : `The key '${name}' is not saved on this computer. Add it in Settings under Keys.`;
   }
 
   async listKeys(): Promise<KeyInfo[]> {

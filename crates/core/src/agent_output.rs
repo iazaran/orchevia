@@ -420,6 +420,8 @@ impl AgentDigest {
 
 pub(crate) struct AgentOutput {
     adapter: AdapterKind,
+    /// The events come from [`crate::direct`], not from a CLI.
+    direct: bool,
     /// Keep non-JSON lines as activity instead of failing (ordinary nodes:
     /// wrapper scripts or runtimes may print a stray line). Session turns stay
     /// strict so malformed conversations are never reused.
@@ -459,8 +461,11 @@ pub(crate) struct AgentOutput {
 
 impl AgentOutput {
     pub fn new(adapter: AdapterKind) -> Self {
+        let direct = adapter == AdapterKind::Direct;
         Self {
-            adapter,
+            // An AI service step speaks in the events of Claude Code.
+            adapter: if direct { AdapterKind::Claude } else { adapter },
+            direct,
             tolerant: false,
             pending: Vec::new(),
             discarding: false,
@@ -1019,7 +1024,15 @@ impl AgentOutput {
                 if cap {
                     self.incomplete = true;
                     self.limit_exhausted = true;
-                    self.error = Some(format!("CLI stopped before completing required work ({}). Adjust the CLI limit and recover deliberately; extending Orchevia's attempt budget does not change this CLI limit.", value["subtype"].as_str().unwrap_or("max_tokens")));
+                    let limit = value["subtype"]
+                        .as_str()
+                        .filter(|kind| *kind != "success")
+                        .unwrap_or("max_tokens");
+                    self.error = Some(if self.direct {
+                        crate::direct::limit_reached(limit).into()
+                    } else {
+                        format!("CLI stopped before completing required work ({}). Adjust the CLI limit and recover deliberately; extending Orchevia's attempt budget does not change this CLI limit.", value["subtype"].as_str().unwrap_or("max_tokens"))
+                    });
                 } else if value.get("is_error").and_then(Value::as_bool) == Some(true) {
                     // A signed-out or refused CLI puts its reason in `result`
                     // ("Not logged in · Please run /login") with no `errors`.
@@ -1109,7 +1122,13 @@ impl AgentOutput {
         }
         if self.complete && self.text.is_none() && self.error.is_none() {
             self.incomplete = true;
-            self.error = Some("CLI completed without a response.".into());
+            self.error = Some(
+                match self.direct {
+                    true => "The AI service gave no answer.",
+                    false => "CLI completed without a response.",
+                }
+                .into(),
+            );
         }
     }
 }
