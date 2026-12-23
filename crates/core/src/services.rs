@@ -395,7 +395,11 @@ fn slim(raw: &str) -> Result<Vec<ServiceInfo>, String> {
                 &format!("{company}. {}", plain(&text(&info["description"]))),
                 160,
             ),
-            source: version["swaggerUrl"].as_str()?.to_string(),
+            source: version["swaggerUrl"]
+                .as_str()
+                // Only a person names a place of their own network.
+                .filter(|source| !on_own_network(source, &[]))?
+                .to_string(),
             origin: Origin::Directory,
             updated: text(&version["updated"]).chars().take(10).collect(),
         })
@@ -1230,7 +1234,7 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
     let site = |servers: &Value, security: &Value| {
         let (mut base, mut server) = base_of(root, servers, address, old);
         // The internet does not say which place of this network gets a request.
-        if on_own_network(&base) && !on_own_network(address) {
+        if on_own_network(&base, &server) && !on_own_network(address, &[]) {
             (base, server) = (String::new(), vec![]);
         }
         Site {
@@ -1294,11 +1298,18 @@ fn read_service(root: &Value, address: &str) -> Result<Service, String> {
     })
 }
 
-fn on_own_network(address: &str) -> bool {
-    let url = reqwest::Url::parse(&address.replace(['{', '}'], "")).ok();
-    url.as_ref()
-        .and_then(|url| url.host_str())
-        .is_some_and(crate::web_request::names_own_network)
+/// Whether an address is on this network, as it is written or with what its
+/// parts start with.
+fn on_own_network(address: &str, parts: &[Field]) -> bool {
+    let filled = parts.iter().fold(address.to_string(), |address, part| {
+        address.replace(&format!("{{{}}}", part.path.join(".")), &part.preset)
+    });
+    [address.to_string(), filled].iter().any(|address| {
+        let url = reqwest::Url::parse(&address.replace(['{', '}'], "")).ok();
+        url.as_ref()
+            .and_then(|url| url.host_str())
+            .is_some_and(crate::web_request::names_own_network)
+    })
 }
 
 /// The address every action starts with, and the parts a person fills in.
@@ -1446,24 +1457,31 @@ fn one_way(reader: &Reader<'_>, scheme: &Value) -> Option<SignIn> {
     }
 }
 
-/// Whether each way to sign in takes more than one key. The same key twice, as
-/// some descriptions name their OAuth, counts once.
+/// How many keys one of the ways to sign in takes. The same key twice, as some
+/// descriptions name their OAuth, counts once.
+fn keys_of(reader: &Reader<'_>, schemes: &Value, way: &Map<String, Value>) -> usize {
+    let mut found: Vec<SignIn> = Vec::new();
+    for key in way
+        .keys()
+        .filter_map(|name| one_way(reader, &schemes[name]))
+    {
+        if !found.contains(&key) {
+            found.push(key);
+        }
+    }
+    found.len()
+}
+
+/// Whether each way to sign in takes more than one key.
 fn needs_two_keys(reader: &Reader<'_>, security: &Value, old: bool) -> bool {
     let all = schemes(reader, old);
-    let keys = |one: &Value| {
-        let mut found: Vec<SignIn> = Vec::new();
-        for name in one.as_object().into_iter().flat_map(|one| one.keys()) {
-            if let Some(way) = one_way(reader, &all[name]) {
-                if !found.contains(&way) {
-                    found.push(way);
-                }
-            }
-        }
-        found.len()
+    let two = |way: &Value| {
+        way.as_object()
+            .is_some_and(|way| keys_of(reader, all, way) > 1)
     };
     security
         .as_array()
-        .is_some_and(|ways| !ways.is_empty() && ways.iter().all(|one| keys(one) > 1))
+        .is_some_and(|ways| !ways.is_empty() && ways.iter().all(two))
 }
 
 /// The first way to sign in that one key can do.
@@ -1476,8 +1494,10 @@ fn sign_in(reader: &Reader<'_>, security: &Value, old: bool) -> Option<SignIn> {
     let of = |name: &str| one_way(reader, &schemes[name]);
     let asked = security.as_array().into_iter().flatten();
     let mut asked: Vec<_> = asked.filter_map(Value::as_object).collect();
-    // One key alone before two together.
-    asked.sort_by_key(|one| one.len());
+    // One of two keys that belong together is no way to sign in.
+    if asked.iter().any(|way| keys_of(&reader, schemes, way) == 1) {
+        asked.retain(|way| keys_of(&reader, schemes, way) == 1);
+    }
     let mut names: Vec<&String> = asked.iter().flat_map(|one| one.keys()).collect();
     if security.is_null() {
         // Many services list their ways to sign in and forget to ask for one.

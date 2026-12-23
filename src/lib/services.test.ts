@@ -253,6 +253,38 @@ describe('the form of a service', () => {
     expect(valuesOf(at, list)).toBeNull();
   });
 
+  it('opens a form whose parts are still empty', () => {
+    const at = form([field('path', 'start-date'), field('path', 'end-date')], {
+      path: '/reports/{start-date}-{end-date}',
+    });
+    expect(valuesOf(at, newRequest(at, { url: '' }))).toEqual({});
+  });
+
+  it('adds no content to a request that has none', () => {
+    const at = form([field('query', 'color'), field('body', 'size')]);
+    const saved = { method: 'post' as const, url: 'https://api.shop.example/v1/items' };
+    expect(valuesOf(at, saved)).toEqual({});
+    const next = requestOf(at, { 'query\ncolor': 'red' }, saved);
+    expect(next).not.toHaveProperty('body');
+    expect(requestOf(at, { 'body\nsize': 'L' }, saved).body?.type).toBe('json');
+  });
+
+  it('does not turn round two headers of the same name', () => {
+    const at = form([field('header', 'X-Mode')]);
+    const mode = (name: string, value: string): { name: string; value: string } => ({
+      name,
+      value,
+    });
+    const saved = {
+      method: 'post' as const,
+      url: 'https://api.shop.example/v1/items',
+      headers: [mode('x-mode', 'old'), mode('X-Mode', 'new')],
+    };
+    expect(valuesOf(at, saved)).toBeNull();
+    const other = { ...saved, headers: [mode('X-Other', 'a'), mode('X-Mode', 'new')] };
+    expect(valuesOf(at, other)).toEqual({ 'header\nX-Mode': 'new' });
+  });
+
   it('keeps the commas of a plain text', () => {
     const at = form([field('header', 'X-Colors', 'text', { joined: true })]);
     const saved = requestOf(at, fill(at, ['red,blue']), { url: '' });
@@ -302,6 +334,10 @@ describe('the form of a service', () => {
     const other = signed('X-Key');
     other.service.base = 'https://{account}.other.example/v1';
     expect(newRequest(other, first).auth).toMatchObject({ key: '' });
+    // The same part twice has to say the same.
+    const twice = signed('X-Key');
+    twice.service.base = 'https://{account}.shop.example/{account}';
+    expect(newRequest(twice, first).auth).toMatchObject({ key: '' });
   });
 
   it('checks numbers, and accepts a result in their place', () => {

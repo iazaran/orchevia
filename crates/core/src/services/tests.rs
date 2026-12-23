@@ -311,6 +311,10 @@ fn a_description_from_the_internet_names_no_place_of_this_network() {
         "https://{port}.local",
         "http://[::1]/",
     ] {
+        // As it is written, and as the usual value of a part of it.
+        let mut hidden = description("{all}/x");
+        hidden["servers"][0]["variables"] = serde_json::json!({"all": {"default": server}});
+        assert_eq!(read(&hidden).site.base, "", "{server}");
         assert_eq!(read(&description(server)).site.base, "", "{server}");
         let near = read_service(&description(server), "http://192.168.1.7/openapi.json");
         assert_eq!(near.unwrap().site.base, server.trim_end_matches('/'));
@@ -332,6 +336,7 @@ fn an_action_says_what_a_step_cannot_send() {
             "/both": {"get": {"security": [{"key": [], "app": []}]}},
             "/either": {"get": {"security": [{"key": [], "app": []}, {"app": []}]}},
             "/same": {"get": {"security": [{"one": [], "two": []}]}},
+            "/oauth": {"get": {"security": [{"key": [], "app": []}, {"one": []}]}},
             "/csv": {"post": {"requestBody": {"content": {"text/csv": {"schema": {"type": "string"}}}}}},
             "/api": {"post": {"requestBody": {"content": {
                 "application/vnd.api+json": {"schema": {"type": "object"}}}}}},
@@ -351,6 +356,8 @@ fn an_action_says_what_a_step_cannot_send() {
         .as_ref();
     assert_eq!(sign_in.unwrap().name, "X-App");
     assert_eq!(action("/same").note, None);
+    let oauth = action("/oauth").place.as_ref().unwrap();
+    assert_eq!(oauth.sign_in.as_ref().unwrap().kind, "bearer");
     assert_eq!(action("/csv").content, "text/csv");
     assert_eq!(action("/csv").fields[0].place, Place::Text);
     assert_eq!(action("/api").content, "application/vnd.api+json");

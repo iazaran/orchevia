@@ -1322,7 +1322,7 @@ export function McpEditor({
             validation.attempt(() => {
               const own = preset === undefined && found === null;
               const gone = Object.keys(initial.keys ?? {}).filter(
-                // Any other variable may still come from the computer itself.
+                // “No key” for these. Others may come from the computer itself.
                 (name) => name.startsWith('ORCHEVIA_') && !form.keys?.[name],
               );
               onSave(own ? { ...form, args: argsWithoutKeys(form.args, gone) } : form);

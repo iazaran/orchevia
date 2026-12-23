@@ -39,7 +39,12 @@ export function AppKeys({
       value={valueOf(variable)}
       suggestedName={variable}
       forApp
-      empty="From my computer’s settings (shell)"
+      empty={
+        // Orchevia made these names up, so no computer has them.
+        variable.startsWith('ORCHEVIA_')
+          ? 'No key'
+          : 'From my computer’s settings (shell)'
+      }
       onChange={(key) => set(variable, key)}
     />
   );

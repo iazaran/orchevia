@@ -386,6 +386,32 @@ fn public_host(address: &str) -> Option<String> {
     (named && plain).then_some(host)
 }
 
+/// Whether a version stays the same program. A word such as `next` or `stable`
+/// means another one tomorrow, and so does a part of a version.
+fn is_exact(version: &str, kind: &str) -> bool {
+    let usual = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-' | '!');
+    let number = match kind {
+        "oci" => version.strip_prefix('v').unwrap_or(version),
+        _ => version,
+    };
+    let digits = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
+    let mut parts = number.splitn(3, '.');
+    let start = digits(parts.next().unwrap_or_default());
+    let whole = match kind {
+        // npm reads `1.2` as any 1.2.x.
+        "npm" => {
+            let last = |part: &str| part.starts_with(|c: char| c.is_ascii_digit());
+            parts.next().is_some_and(digits)
+                && parts
+                    .next()
+                    .is_some_and(|part| last(part) && !part.ends_with(".x"))
+        }
+        "oci" => parts.next().is_some_and(|part| !part.is_empty()),
+        _ => start,
+    };
+    start && whole && version.chars().all(usual)
+}
+
 fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
     if package["transport"]["type"] != "stdio" {
         return None;
@@ -393,10 +419,6 @@ fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
     let kind = package["registryType"].as_str()?;
     let name = said(&package["identifier"]);
     let version = said(&package["version"]);
-    let version_ok = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-');
-    if !version.chars().all(version_ok) || version == "latest" {
-        return None;
-    }
     let ok = |more: &str| {
         name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '@')
             && !name.contains("..")
@@ -413,7 +435,7 @@ fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
         return None;
     }
     // One fixed version: what was looked over is what runs.
-    let at = |sign: &str| (!version.is_empty()).then(|| format!("{name}{sign}{version}"));
+    let at = |sign: &str| is_exact(&version, kind).then(|| format!("{name}{sign}{version}"));
     let (mut needed, mut optional) = (vec![], vec![]);
     let mut fixed = vec![];
     for item in list(&package["environmentVariables"]) {
@@ -435,6 +457,13 @@ fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
             fixed.push(format!("{}={always}", value.variable));
         } else if item["isRequired"] == true && usual.is_empty() {
             needed.push(value);
+        } else if item["isRequired"] == true
+            && kind == "oci"
+            && variable_ok(&value.variable)
+            && item["isSecret"] != true
+            && !usual.contains('{')
+        {
+            fixed.push(format!("{}={usual}", value.variable));
         } else if variable_ok(&value.variable) {
             optional.push(value);
         }
@@ -451,11 +480,13 @@ fn program(app: &mut RegistryApp, package: &Value) -> Option<()> {
                 args.extend(["-e".to_string(), value]);
             }
             let tag = name.rsplit('/').next()?.split_once(':').map(|(_, tag)| tag);
-            args.push(match (name.contains("@sha256:"), tag) {
-                (true, _) => name.clone(),
-                (false, Some("" | "latest")) => return None,
-                (false, Some(_)) => name.clone(),
-                (false, None) => at(":")?,
+            args.push(match (name.split_once("@sha256:"), tag) {
+                (Some((_, digest)), _) => {
+                    let whole = digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit());
+                    whole.then(|| name.clone())?
+                }
+                (None, Some(tag)) => is_exact(tag, kind).then(|| name.clone())?,
+                (None, None) => at(":")?,
             });
             // Docker gets only the variables that are named before the image.
             optional.clear();
@@ -626,7 +657,7 @@ mod tests {
             assert!(!remote(url), "{url}");
         }
         let package = |more: Value| {
-            let mut package = json!({"registryType": "oci", "identifier": "a/b:1", "transport": {"type": "stdio"}});
+            let mut package = json!({"registryType": "oci", "identifier": "a/b:1.0", "transport": {"type": "stdio"}});
             package
                 .as_object_mut()
                 .unwrap()
@@ -672,10 +703,25 @@ mod tests {
         };
         // Without one version, another program could run next time.
         assert_eq!(run("npm", "files", json!({})), None);
-        for name in ["a/b", "a/b:latest", "a/b:", "a/b@v1"] {
+        for name in [
+            "a/b",
+            "a/b:latest",
+            "a/b:stable",
+            "a/b:",
+            "a/b@v1",
+            "a/b@sha256:0123",
+        ] {
             assert_eq!(run("oci", name, json!({})), None, "{name}");
         }
-        let image = "a/b@sha256:0123";
+        for version in ["next", "latest", "1", "1.2", "1.x.0", "^1.2.0", ""] {
+            assert_eq!(
+                run("npm", "files", json!({"version": version})),
+                None,
+                "{version}"
+            );
+        }
+        assert!(run("npm", "files", json!({"version": "1.2.0-beta.1"})).is_some());
+        let image = &format!("a/b@sha256:{}", "0a".repeat(32));
         assert_eq!(
             run("oci", image, json!({})).unwrap(),
             format!("run -i --rm {image}")
@@ -697,6 +743,11 @@ mod tests {
         assert_eq!(run("npm", "files", mode.clone()), None);
         assert_eq!(
             run("oci", "a/b", mode).unwrap(),
+            "run -i --rm -e MODE=stdio a/b:1.0.0"
+        );
+        let usual = json!([{"name": "MODE", "default": "stdio", "isRequired": true}]);
+        assert_eq!(
+            run("oci", "a/b", version("environmentVariables", usual)).unwrap(),
             "run -i --rm -e MODE=stdio a/b:1.0.0"
         );
     }

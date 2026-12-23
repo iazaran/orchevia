@@ -326,8 +326,10 @@ export function requestOf(
     if (plainText !== '') return { type: 'text', text: plainText };
     if (formPairs.length > 0) return { type: 'form', fields: formPairs };
     if (whole !== undefined) return { type: 'json', text: writeJson(whole) };
-    const known = bodyFields.some((field) => field.path.length > 0);
-    return known ? { type: 'json', text: writeJson(body) } : undefined;
+    if (!bodyFields.some((field) => field.path.length > 0)) return undefined;
+    // A saved request that sends nothing keeps doing so.
+    const silent = before.url !== '' && before.body === undefined && isEmpty(body);
+    return silent ? undefined : { type: 'json', text: writeJson(body) };
   };
   const sent = content();
   if (action.content && sent !== undefined)
@@ -393,6 +395,8 @@ function accountOf(service: Service, request: WebRequest): FormValues | null {
   for (const [at, field] of names.entries()) {
     const text = found[at + 1] ?? '';
     if (text === '' || text === `{${field.path[0] ?? ''}}`) return null;
+    // The same part twice, with two values, is another address.
+    if ((values[fieldKey(field)] ?? text) !== text) return null;
     values[fieldKey(field)] = text;
   }
   return values;
@@ -448,8 +452,11 @@ export function valuesOf(form: ActionForm, request: WebRequest): FormValues | nu
   // The form must be able to write what it read, or the first edit of another
   // field would change the rest of the request.
   const again = requestOf(form, values, request);
-  const sorted = (pairs: readonly Pair[] | undefined): string[] =>
-    (pairs ?? []).map((pair) => JSON.stringify([pair.name, pair.value ?? ''])).sort();
+  // Only the order of values with the same name means something.
+  const sorted = (pairs: readonly Pair[] | undefined): string[][] =>
+    (pairs ?? [])
+      .map((pair) => [pair.name.toLowerCase(), pair.name, pair.value ?? ''])
+      .sort(([a = ''], [b = '']) => (a < b ? -1 : a > b ? 1 : 0));
   const content = (body: WebRequest['body']): unknown =>
     body?.type === 'json'
       ? readJson(body.text)
@@ -460,9 +467,11 @@ export function valuesOf(form: ActionForm, request: WebRequest): FormValues | nu
     again.url === request.url &&
     sameJson(sorted(again.query), sorted(request.query)) &&
     sameJson(sorted(again.headers), sorted(request.headers)) &&
-    (again.body?.type === request.body?.type || isEmpty(content(again.body))) &&
-    (sameJson(content(again.body), content(request.body)) ||
-      (request.body === undefined && isEmpty(content(again.body))));
+    (again.body?.type === request.body?.type
+      ? sameJson(content(again.body), content(request.body))
+      : again.body === undefined &&
+        request.body?.type !== 'json' &&
+        isEmpty(content(request.body)));
   return same ? values : null;
 }
 
@@ -500,7 +509,8 @@ function addressPattern(
       const field = fields.find((f) => f.place === place && f.path[0] === name);
       if (field === undefined) return '.*?';
       names.push(field);
-      return '((?:\\{\\{[^{}]*\\}\\}|.)*?)';
+      // A part that is still open, `{start-date}`, is one piece.
+      return '((?:\\{\\{[^{}]*\\}\\}|\\{[^{}]*\\}|.)*?)';
     })
     .join('');
 }
