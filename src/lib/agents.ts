@@ -99,7 +99,7 @@ export function supportsEffort(adapter: AdapterKind): boolean {
 export const AGENT_SETUP_GUIDE =
   'https://github.com/iazaran/orchevia/blob/main/docs/agents.md#supported-clis';
 
-export const AGENT_SIGN_IN: Record<Exclude<AdapterKind, 'custom'>, string> = {
+const AGENT_SIGN_IN: Record<Exclude<AdapterKind, 'custom'>, string> = {
   claude: 'Open `claude` and complete sign-in.',
   codex: 'Run `codex login` in a terminal.',
   muse: 'Open `muse` and complete Meta sign-in.',
@@ -118,6 +118,24 @@ export const AGENT_INSTALL: Record<Exclude<AdapterKind, 'custom'>, string> = {
   opencode: 'npm install -g @opencode/cli',
 };
 
+/** PowerShell starts the `.ps1` file that npm makes for a command, and a new
+ * Windows blocks scripts. The `.cmd` file next to it always works. */
+function inPowerShell(command: string): string {
+  return command.replace(/^(npm|npx) /, '$1.cmd ');
+}
+/** An install command that only works after Node.js is installed. */
+export function installNeedsNode(install: string): boolean {
+  return /^(npm|npx)(\.cmd)? /.test(install);
+}
+export function agentSignIn(
+  adapter: Exclude<AdapterKind, 'custom'>,
+  system: System | null,
+): string {
+  return adapter === 'codex' && system === 'windows'
+    ? 'Run `codex.cmd login` in PowerShell, or `codex login` in Command Prompt.'
+    : AGENT_SIGN_IN[adapter];
+}
+
 /** The same on Windows, where the vendor documents another way (Dec 2026). */
 const WINDOWS_INSTALL: Partial<typeof AGENT_INSTALL> = {
   claude: 'irm https://claude.ai/install.ps1 | iex',
@@ -134,7 +152,10 @@ export function agentInstall(
   system: System | null,
 ): string {
   const windows = WINDOWS_INSTALL[adapter];
-  if (windows === undefined) return AGENT_INSTALL[adapter];
+  if (windows === undefined)
+    return system === 'windows'
+      ? inPowerShell(AGENT_INSTALL[adapter])
+      : AGENT_INSTALL[adapter];
   if (system === null)
     return `Follow the instructions on the site of ${ADAPTERS[adapter].name}.`;
   return system === 'windows' ? windows : AGENT_INSTALL[adapter];
@@ -142,7 +163,8 @@ export function agentInstall(
 
 /** A command for another shell is no help on Windows, and vendors differ. */
 export function presetInstall(preset: CustomCliPreset, system: System | null): string {
-  if (!/^curl /.test(preset.install)) return preset.install;
+  if (!/^curl /.test(preset.install))
+    return system === 'windows' ? inPowerShell(preset.install) : preset.install;
   if (system === null) return `Follow the instructions on the site of ${preset.name}.`;
   return system === 'windows'
     ? `Follow the Windows instructions on the site of ${preset.name}.`

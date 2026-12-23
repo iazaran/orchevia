@@ -1,6 +1,7 @@
 /**
  * Integration types (TypeScript mirror of `orchevia-core` git/github/mcp).
  */
+import type { System } from './system';
 
 export interface McpServerConfig {
   id: string;
@@ -2631,17 +2632,25 @@ export function mcpSetupUpdate(server: McpServerConfig): McpSetupUpdate | null {
   };
 }
 
-/** `export NAME="…"` lines for a preset's variables, for the user's shell
- * profile. On Windows the `setx` command keeps them. */
-export function mcpEnvSnippet(preset: McpPreset, windows = false): string {
+/** How to give a preset's variables to Orchevia, as lines to copy. Apps opened
+ * from the Dock or from an app menu do not read what a terminal reads. */
+export function mcpEnvSnippet(preset: McpPreset, system: System = 'linux'): string {
   const names = [...preset.env, ...(preset.envOptional ?? [])];
   if (names.length === 0) return '';
+  const how = {
+    windows: 'run in PowerShell, then restart Orchevia.',
+    macos:
+      'run in Terminal, then quit and reopen Orchevia. Repeat it after you restart the Mac.',
+    linux: 'add to ~/.profile, then sign out and in again.',
+  }[system];
   const set = (name: string): string =>
-    windows ? `setx ${name} "…"` : `export ${name}="…"`;
+    ({
+      windows: `setx ${name} "…"`,
+      macos: `launchctl setenv ${name} "…"`,
+      linux: `export ${name}="…"`,
+    })[system];
   return [
-    windows
-      ? `# ${preset.name}: run in PowerShell, then restart Orchevia.`
-      : `# ${preset.name}: add to ~/.profile, ~/.zshenv or ~/.bashrc, then restart Orchevia.`,
+    `# ${preset.name}: ${how}`,
     ...(preset.envAnyOf === true ? ['# Set one of these:'] : []),
     ...preset.env.map(set),
     ...(preset.envOptional ?? []).map((name) => `# ${set(name)}  (optional)`),

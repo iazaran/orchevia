@@ -615,12 +615,12 @@ fn below_other_spelling<'a>(path: &'a Path, folder: &Path, canonical: &Path) -> 
     path.strip_prefix(same).ok()
 }
 
-/// The path with its names as they are on the disk: Windows finds `Report.pdf`
-/// also as `report.pdf`. A link keeps its own name, and is refused later.
+/// The path with its names as they are on the disk: Windows and macOS find
+/// `Report.pdf` also as `report.pdf`. A link keeps its own name, and is refused later.
 fn spelled(path: PathBuf) -> PathBuf {
     let plain = |path: &Path| crate::paths::with_slashes(path).to_lowercase();
     let real = || crate::paths::real(&path).ok();
-    let found = cfg!(windows).then(real).flatten();
+    let found = cfg!(any(windows, target_os = "macos")).then(real).flatten();
     found
         .filter(|real| plain(real) == plain(&path))
         .unwrap_or(path)
@@ -2119,9 +2119,14 @@ mod tests {
         for name in ["../a.pdf", outside.to_str().unwrap()] {
             assert_eq!(named(name), None, "{name}");
         }
+        // The names on the disk count, however the step wrote them.
+        #[cfg(target_os = "macos")]
+        {
+            let found = named("OUT/report.PDF").unwrap();
+            assert_eq!(found.as_os_str(), report.as_os_str());
+        }
         #[cfg(windows)]
         {
-            // The names on the disk count, however the step wrote them.
             let shouted = full.to_str().unwrap().to_uppercase();
             for name in ["OUT\\report.PDF", shouted.as_str()] {
                 let found = named(name).unwrap();

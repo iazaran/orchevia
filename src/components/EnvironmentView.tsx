@@ -20,7 +20,7 @@ import {
   type McpToolInfo,
   type McpCheckReport,
 } from '../lib/integrations';
-import { ADAPTERS, AGENT_SIGN_IN, BUILTIN_ADAPTERS } from '../lib/agents';
+import { ADAPTERS, agentSignIn, BUILTIN_ADAPTERS } from '../lib/agents';
 import { readLocal, writeLocal } from '../lib/storage';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
@@ -581,7 +581,7 @@ function LocalToolCard({
               Install <code>{ADAPTERS[agent].executable}</code>.{' '}
             </>
           )}
-          {AGENT_SIGN_IN[agent].replaceAll('`', '')}
+          {agentSignIn(agent, system).replaceAll('`', '')}
         </p>
       )}
     </div>
@@ -1071,7 +1071,7 @@ function McpPresetPicker({
 
 function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
   const system = useSystem();
-  const snippet = system === null ? '' : mcpEnvSnippet(preset, system === 'windows');
+  const snippet = system === null ? '' : mcpEnvSnippet(preset, system);
   const names = [...preset.env, ...(preset.envOptional ?? [])];
   return (
     <div className="mcp-guide">
@@ -1293,6 +1293,7 @@ function McpEnvironmentCheck({
   /** More buttons shown beside the check. */
   actions?: React.ReactNode;
 }): React.JSX.Element {
+  const system = useSystem();
   const [envState, setEnvState] = useState<{ name: string; present: boolean }[] | null>(
     null,
   );
@@ -1336,8 +1337,13 @@ function McpEnvironmentCheck({
           </div>
           <p className="field-hint" style={{ marginTop: 6 }}>
             Orchevia shows only whether these variables are present. If they are available
-            in your terminal, launch <code>orchevia</code> from that terminal and check
-            again.
+            in your terminal, start{' '}
+            <code>
+              {system === 'macos'
+                ? '/Applications/Orchevia.app/Contents/MacOS/orchevia'
+                : 'orchevia'}
+            </code>{' '}
+            from that terminal and check again.
           </p>
         </div>
       )}

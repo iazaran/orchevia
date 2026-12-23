@@ -116,6 +116,42 @@ fn replaced(exe: &Path) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// Whether macOS runs this copy from a place that is gone later: still in its
+/// disk image, or moved aside because it was opened where it was downloaded.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn is_temporary(exe: &Path, read_only: impl Fn(&Path) -> bool) -> bool {
+    let path = exe.to_string_lossy();
+    path.contains("/AppTranslocation/") || (path.starts_with("/Volumes/") && read_only(exe))
+}
+
+/// An installed app on another disk is on a volume too, but can be written.
+#[cfg(target_os = "macos")]
+fn on_read_only_volume(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: all zeros is a valid `statfs`, and both pointers are valid for the
+    // call, which only writes that struct.
+    unsafe {
+        let mut volume: libc::statfs = std::mem::zeroed();
+        libc::statfs(path.as_ptr(), &mut volume) == 0
+            && volume.f_flags & libc::MNT_RDONLY as u32 != 0
+    }
+}
+
+/// Refuse what only works for an app that stays where it is.
+pub fn stays_here() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if own_program().is_some_and(|exe| is_temporary(&exe, on_read_only_volume)) {
+        return Err(
+            "Orchevia runs from a temporary place. Quit it, move it to your Applications folder, open it from there and try again."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 fn own_entry() -> Option<Entry> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     entry(
@@ -255,12 +291,19 @@ pub fn set_enabled(on: bool) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     {
+        if on {
+            stays_here()?;
+        }
         switch(&own_entry().ok_or(CANNOT)?, on)
     }
 }
 
 /// Call once at startup.
 pub fn refresh() {
+    // A new version opened from its disk image must not replace the good path.
+    if stays_here().is_err() {
+        return;
+    }
     #[cfg(windows)]
     if let Some(value) = RunValue::own() {
         value.follow();
@@ -274,6 +317,21 @@ pub fn refresh() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_that_macos_runs_from_a_temporary_place_is_known() {
+        let app = "Orchevia.app/Contents/MacOS/orchevia";
+        let temporary = |folder: &str, read_only: bool| {
+            is_temporary(&Path::new(folder).join(app), |_| read_only)
+        };
+        let aside = "/private/var/folders/x/T/AppTranslocation/1F-2C/d";
+        assert!(temporary(aside, false));
+        assert!(temporary("/Volumes/Orchevia", true));
+        // Installed on another disk, or as usual.
+        assert!(!temporary("/Volumes/Work/Applications", false));
+        assert!(!temporary("/Applications", false));
+        assert!(!temporary("/Users/ada/Applications", true));
+    }
 
     #[test]
     fn windows_starts_a_quoted_program_of_a_length_it_can_take() {

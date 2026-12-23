@@ -98,6 +98,12 @@ For a short name in PowerShell, open your profile with `notepad $PROFILE` and ad
 Set-Alias orchevia "$env:LOCALAPPDATA\Orchevia\bin\orchevia.cmd"
 ```
 
+PowerShell reads that file only when scripts are allowed, and on a new Windows they are
+not. Without them, add `%LOCALAPPDATA%\Orchevia\bin` to **Path** in your account's
+environment variables and open a new terminal: `orchevia list` then works everywhere. For
+the same reason, `npm` and `codex` can fail in PowerShell with "running scripts is
+disabled". Type `npm.cmd` and `codex.cmd` there, or use Command Prompt.
+
 Use the file in `bin`, not `orchevia.exe`: a terminal does not wait for a program with
 windows, so the output would come too late. After Ctrl+C, Windows may ask **Terminate
 batch job (Y/N)?** The run is cancelled with both answers. The
@@ -107,8 +113,9 @@ batch job (Y/N)?** The run is cancelled with both answers. The
 
 - Open a new terminal and type the name of the tool. If that works, choose **Refresh
   detection** in **Settings → AI agents**. Orchevia reads your `PATH` again.
-- Orchevia does not use the short links that the Microsoft Store makes for Python and
-  other apps. Install Python from [python.org](https://www.python.org/downloads/).
+- Windows without Python has short links named `python` that only open the Microsoft
+  Store. Orchevia skips them. Install Python from
+  [python.org](https://www.python.org/downloads/) or from the Store.
 - Tools inside WSL are not found. Install the Windows version.
 - Otherwise set the full path of the program in the AI profile or in the step.
 

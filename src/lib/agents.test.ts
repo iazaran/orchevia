@@ -33,9 +33,11 @@ import {
   readPermissionDefault,
   withAppDefault,
   agentInstall,
+  agentSignIn,
   BUILTIN_ADAPTERS,
   CUSTOM_CLI_PRESETS,
   installIsCommand,
+  installNeedsNode,
   presetExecutable,
   presetInstall,
   presetToolId,
@@ -439,7 +441,15 @@ describe('more AI CLIs', () => {
     }
     expect(installIsCommand(agentInstall('claude', 'windows'))).toBe(true);
     expect(installIsCommand(agentInstall('opencode', 'windows'))).toBe(false);
-    expect(agentInstall('codex', 'windows')).toBe(agentInstall('codex', 'linux'));
+    // PowerShell blocks the script that plain `npm` starts there.
+    expect(agentInstall('codex', 'windows')).toBe('npm.cmd install -g @openai/codex');
+    expect(agentInstall('codex', 'linux')).toBe('npm install -g @openai/codex');
+    for (const install of windows) expect(install).not.toMatch(/^(npm|npx) /);
+    expect(installNeedsNode(agentInstall('codex', 'windows'))).toBe(true);
+    expect(installNeedsNode(agentInstall('codex', 'macos'))).toBe(true);
+    expect(installNeedsNode(agentInstall('claude', 'windows'))).toBe(false);
+    expect(agentSignIn('codex', 'windows')).toContain('`codex.cmd login`');
+    expect(agentSignIn('codex', null)).toBe('Run `codex login` in a terminal.');
     for (const preset of CUSTOM_CLI_PRESETS)
       expect(presetInstall(preset, 'macos')).toBe(preset.install);
   });

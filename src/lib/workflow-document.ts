@@ -344,7 +344,8 @@ function reference(text: string, map: Record<string, string>): string {
 }
 function rewrite(value: unknown, map: Record<string, string>): unknown {
   if (typeof value === 'string') {
-    return value.replace(/(?<!\\)\{\{([^{}]+)\}\}/g, (_, token: string) => {
+    return value.replace(/(\\?)\{\{([^{}]+)\}\}/g, (all, escaped, token: string) => {
+      if (escaped !== '') return all;
       const trimmed = token.trim();
       if (!trimmed) return `{{${token}}}`;
       const leading = token.slice(0, token.length - token.trimStart().length);

@@ -111,7 +111,31 @@ fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
     true
 }
 
-/// Tray Quit: ask first while runs are running.
+/// The menu bar of macOS. Its standard Quit (⌘Q) ends the app at once and
+/// nothing can hold it, so Orchevia has its own, which works like Quit in the
+/// tray. Both have the id `quit`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.first() {
+        // The standard one is the last of the app's own menu.
+        if let Some(last) = own.items()?.len().checked_sub(1) {
+            own.remove_at(last)?;
+        }
+        let keys = Some("CmdOrCtrl+Q");
+        own.append(&MenuItem::with_id(
+            app,
+            "quit",
+            "Quit Orchevia",
+            true,
+            keys,
+        )?)?;
+    }
+    Ok(menu)
+}
+
+/// Quit in the tray or the menu bar: ask first while runs are running.
 fn request_quit(app: &tauri::AppHandle) {
     if !ask_before_quitting(app) {
         app.exit(0);
@@ -251,7 +275,7 @@ fn open_app() {
                 // Runs that a command in a terminal asks for need the same PATH.
                 tauri::async_runtime::spawn(terminal::serve(commands_app));
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
-                let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Instant)> =
+                let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Duration)> =
                     None;
                 loop {
                     // Runs whose own run got its answer just before a quit.
@@ -262,14 +286,15 @@ fn open_app() {
                     // noticed late; the missed-run policy covers only time the
                     // app was closed or the computer slept.
                     let now = chrono::Utc::now();
+                    let awake = orchevia_core::awake::awake_time();
                     let window = orchevia_core::schedule::check_window(
                         previous.map(|(wall, _)| wall),
                         previous
-                            .map(|(_, instant)| instant.elapsed())
+                            .map(|(_, before)| awake.saturating_sub(before))
                             .unwrap_or_default(),
                         now,
                     );
-                    previous = Some((now, std::time::Instant::now()));
+                    previous = Some((now, awake));
                     let notes = scheduler.tick(&starter, now, window).await;
                     for note in notes {
                         eprintln!("[scheduler] {note}");
@@ -289,6 +314,8 @@ fn open_app() {
             // the app runs, and closing the window quits unless the user
             // opted into background mode in Settings.
             let handle = app.handle();
+            #[cfg(target_os = "macos")]
+            app.set_menu(menu_bar(handle)?)?;
             let show = tauri::menu::MenuItem::with_id(
                 handle,
                 "show",
@@ -309,6 +336,7 @@ fn open_app() {
                 .tooltip("Orchevia — local workflow automation")
                 .menu(&menu)
                 .show_menu_on_left_click(true)
+                // Gets the choices in the menu bar of macOS too.
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
                     "show" => show_main_window(app_handle),
                     "quit" => request_quit(app_handle),
@@ -324,6 +352,9 @@ fn open_app() {
             for config in &app.config().app.windows {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
                     .visible(!hidden)
+                    // On Windows, F5 and Ctrl+R would load the page again, and
+                    // what was typed would be gone.
+                    .browser_accelerator_keys(false)
                     .build()?;
             }
             Ok(())
@@ -513,9 +544,9 @@ fn open_app() {
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_handle, event| match event {
-            // A quit the person asked for outside the app's own controls (⌘Q,
-            // the last window closing) asks first while runs are running. The
-            // app's own quit passes an exit code and is never held.
+            // Closing the last window asks first while runs are running. The
+            // app's own quit passes an exit code and is never held. macOS sends
+            // nothing here for Quit in the Dock and for signing out.
             tauri::RunEvent::ExitRequested {
                 code: None, api, ..
             } => {
