@@ -778,6 +778,30 @@ const chatText = (p: Record<string, unknown>): string =>
 const SECRET_NAME =
   /auth(?!or(?!i))|token(?!s)|secret|passw|api[-_ ]?key|cookie|credential/i;
 
+function isSecret(name: string): boolean {
+  let plain = name;
+  try {
+    plain = decodeURIComponent(name.replaceAll('+', ' '));
+  } catch {
+    // Not encoded. It is read as it is.
+  }
+  return SECRET_NAME.test(plain) || /^(key|sig|signature|pwd|pass)$/i.test(plain.trim());
+}
+
+/** Data without the values of fields such as `apiKey`. The fields stay. */
+function emptied(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(emptied);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([name, inner]) => [
+      name,
+      isSecret(name) && inner !== null && typeof inner !== 'boolean'
+        ? ''
+        : emptied(inner),
+    ]),
+  );
+}
+
 /** An address without a password or key written into it. */
 function withoutSecrets(address: string): string {
   const [page = '', ...rest] = address.split('?');
@@ -786,7 +810,7 @@ function withoutSecrets(address: string): string {
   const kept = rest
     .join('?')
     .split('&')
-    .filter((part) => !SECRET_NAME.test(part.split('=', 1)[0] ?? ''));
+    .filter((part) => !isSecret(part.split('=', 1)[0] ?? ''));
   return kept.length === 0 ? site : `${site}?${kept.join('&')}`;
 }
 
@@ -802,24 +826,29 @@ function webStep(
       .filter(isRecord)
       .filter((item) => {
         const name = stringParam(item.name);
-        if (SECRET_NAME.test(name)) secret.found = true;
-        return name !== '' && !SECRET_NAME.test(name);
+        if (isSecret(name)) secret.found = true;
+        return name !== '' && !isSecret(name);
       })
       // Only now: what it refers to becomes an input with its value.
       .map((item) => ({
         name: stringParam(item.name),
         value: t(stringParam(item.value)),
       }));
-  /** The values of fields such as `apiKey` go, the fields stay. */
-  const jsonOf = (text: string): string =>
-    text.replace(
-      /("(?:[^"\\]|\\.)*")(\s*:\s*)"((?:[^"\\]|\\.)+)"/g,
-      (whole, name: string, colon: string) => {
-        if (!SECRET_NAME.test(name)) return whole;
-        secret.found = true;
-        return `${name}${colon}""`;
-      },
-    );
+  /** The text without secrets, or nothing when it cannot be told. */
+  const safe = (text: string): string | null => {
+    const body = text.startsWith('=') ? text.slice(1) : text;
+    try {
+      const data: unknown = JSON.parse(body);
+      const clean = emptied(data);
+      if (JSON.stringify(clean) === JSON.stringify(data)) return text;
+      secret.found = true;
+      return JSON.stringify(clean, null, 2);
+    } catch {
+      if (!SECRET_NAME.test(body)) return text;
+      secret.found = true;
+      return null;
+    }
+  };
   const name = (
     stringParam(p.method) ||
     stringParam(p.requestMethod) ||
@@ -838,13 +867,14 @@ function webStep(
   const headers = p.sendHeaders === true ? pairsOf(p.headerParameters) : [];
   if (headers.length > 0) http.headers = headers;
   if (p.sendBody === true && http.method !== undefined) {
-    const json = stringParam(p.jsonBody);
-    const raw = stringParam(p.body);
+    const isJson = stringParam(p.specifyBody) === 'json';
+    const written = stringParam(isJson ? p.jsonBody : p.body);
+    const text = written === '' ? '' : safe(written);
     const fields = pairsOf(p.bodyParameters);
-    if (stringParam(p.specifyBody) === 'json' && json !== '')
-      http.body = { type: 'json', text: t(jsonOf(json)) };
-    else if (stringParam(p.contentType) === 'raw' && raw !== '')
-      http.body = { type: 'text', text: t(raw) };
+    if (text === null) left.push('content');
+    else if (isJson && text !== '') http.body = { type: 'json', text: t(text) };
+    else if (stringParam(p.contentType) === 'raw' && text !== '')
+      http.body = { type: 'text', text: t(text) };
     else if (fields.length > 0)
       http.body = /form/.test(stringParam(p.contentType))
         ? { type: 'form', fields }
@@ -1146,7 +1176,7 @@ export function fromN8n(value: unknown): N8nImport {
           const name = field.replace(/[^\w-]/g, '_');
           inputs.add(name);
           const preset = setValues.get(source)?.get(field);
-          if (preset !== undefined && preset !== '' && SECRET_NAME.test(field))
+          if (preset !== undefined && preset !== '' && isSecret(field))
             note(
               `The value of ${field} in "${source}" was left out, because it looks like a key or password. Save it in Settings under Keys and choose it where it is needed.`,
             );
@@ -1210,7 +1240,7 @@ export function fromN8n(value: unknown): N8nImport {
         key,
         type: 'http',
         label: n.name,
-        config: { http: { url: t(stringParam(p.url)), keep: 'entries' } },
+        config: { http: { url: t(withoutSecrets(stringParam(p.url))), keep: 'entries' } },
       };
     } else if (n.type === 'n8n-nodes-base.wait' && waitSeconds(p, n.version) !== null) {
       node = {

@@ -3746,18 +3746,23 @@ type SessionLocks = Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mute
 fn reusable(db: &SqliteDb, task: &TaskInput) -> crate::db::DbResult<Option<StoredNodeResult>> {
     // Seeds are the source run's succeeded rows, numbered in order, so count
     // visits the same way: a pass that skipped this step is not a visit.
-    let rows = db.list_node_results(&task.run_id)?;
-    let visit = rows
-        .iter()
-        .filter(|r| r.node_id == task.node.id && r.status == "succeeded")
-        .count() as u32
-        + 1;
+    let visit = db.successes(&task.run_id, &task.node.id)? + 1;
     db.recovery_result(&task.run_id, &task.node.id, visit)
 }
 
-fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
-    match reusable(db, task) {
-        Ok(Some(row)) => {
+fn execute_reused_task(
+    db: &SqliteDb,
+    task: &TaskInput,
+    found: Option<StoredNodeResult>,
+) -> TaskOutcome {
+    let refuse = |reason: &str| {
+        let (run, node) = (&task.run_id, &task.node.id);
+        let result = NewNodeResult::simple(run, node, "failed", None, Some(reason));
+        let _ = db.record_node_result(result);
+        TaskOutcome::Failed
+    };
+    match found {
+        Some(row) => {
             let mut metadata: serde_json::Value = serde_json::from_str(&row.structured_json)
                 .unwrap_or_else(|_| serde_json::json!({}));
             if let Some(object) = metadata.as_object_mut() {
@@ -3768,6 +3773,15 @@ fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
                 metadata = serde_json::json!({});
             }
             metadata["reusedFrom"] = serde_json::json!({"runId":row.run_id,"resultId":row.id});
+            if task.node.kind == NodeKind::Data && !task.execution.options.dry_run {
+                let count = metadata["data"]["remembered"].as_u64().unwrap_or(0);
+                let (workflow, node) = (&task.workflow_id, &task.node.id);
+                match db.carry_items(workflow, node, &row.run_id, &task.run_id, count as usize) {
+                    Ok(true) => {}
+                    Ok(false) => return refuse(crate::data::HANDLED_SINCE),
+                    Err(error) => return refuse(&error.to_string()),
+                }
+            }
             if task.execution.options.dry_run {
                 metadata["simulated"] = serde_json::json!(true);
             }
@@ -3783,27 +3797,13 @@ fn execute_reused_task(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
                 duration_ms: 0,
                 structured_json: &metadata.to_string(),
             });
-            let carried = task.node.kind != NodeKind::Data
-                || task.execution.options.dry_run
-                || db
-                    .carry_items(&task.workflow_id, &task.node.id, &row.run_id, &task.run_id)
-                    .is_ok();
-            if recorded.is_ok() && carried {
+            if recorded.is_ok() {
                 TaskOutcome::Succeeded
             } else {
                 TaskOutcome::Failed
             }
         }
-        _ => {
-            let _ = db.record_node_result(NewNodeResult::simple(
-                &task.run_id,
-                &task.node.id,
-                "failed",
-                None,
-                Some("No reusable result for this visit; choose replay instead."),
-            ));
-            TaskOutcome::Failed
-        }
+        None => refuse("No reusable result for this visit; choose replay instead."),
     }
 }
 
@@ -4061,9 +4061,10 @@ async fn execute_node_task(
     if task.execution.recovered_from.is_some()
         && !task.corrected
         && run_controls::carried(&task.node)
-        && !matches!(reusable(&db, &task), Ok(None))
     {
-        return execute_reused_task(&db, &task);
+        if let found @ Some(_) = reusable(&db, &task).unwrap_or(None) {
+            return execute_reused_task(&db, &task, found);
+        }
     }
     if run_controls::effectful(task.node.kind) {
         if let Some(choice) = task.execution.recovery_choices.get(&node_id) {
@@ -4078,7 +4079,8 @@ async fn execute_node_task(
                 return TaskOutcome::Skipped;
             }
             if *choice == RecoveryChoice::Reuse {
-                return execute_reused_task(&db, &task);
+                let found = reusable(&db, &task).unwrap_or(None);
+                return execute_reused_task(&db, &task, found);
             }
         }
         // Without a result of its own, a step that runs a workflow goes

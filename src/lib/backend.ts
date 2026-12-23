@@ -302,7 +302,7 @@ import {
   type BrowserActivity,
 } from './access';
 import type { AlertAddress, AlertChannel } from './alerts';
-import { runDataChange } from './data-change';
+import { HANDLED_SINCE, MAX_SEEN_ITEMS, runDataChange } from './data-change';
 import {
   cleanHost,
   keyEnding,
@@ -2921,6 +2921,8 @@ class MockBackend implements Backend {
         const key = `${workflow.id}/${nodeId}`;
         const known = this.seen.get(key) ?? [];
         const own = known.filter((item) => item.runId === seed.runId);
+        const others = this.seenBefore(workflow.id, nodeId, runId);
+        if (own.some(({ item }) => others.has(item))) throw new Error(HANDLED_SINCE);
         this.seen.set(key, [...known, ...own.map((item) => ({ ...item, runId }))]);
       }
       if (carried || (isEffectful(node.type) && choice === 'reuse')) {
@@ -6183,6 +6185,10 @@ class MockBackend implements Backend {
         const change = node.config.data ?? { source: '', changes: [] };
         const seen = this.seenBefore(workflow.id, node.id, run.id);
         const changed = runDataChange(change, vars, (item) => seen.has(item));
+        if (!dryRun && changed.fresh.length > MAX_SEEN_ITEMS)
+          throw new Error(
+            `This list has ${String(changed.fresh.length)} new items, and a step can remember ${String(MAX_SEEN_ITEMS)}. Add 'Keep the first few' after 'Keep only new items': the next runs get the rest.`,
+          );
         if (!dryRun && changed.fresh.length > 0) {
           const key = `${workflow.id}/${node.id}`;
           this.seen.set(key, [
@@ -6192,7 +6198,11 @@ class MockBackend implements Backend {
         }
         this.pushResult(run.id, node.id, 'succeeded', changed.text).structuredJson =
           JSON.stringify({
-            data: { itemsIn: changed.itemsIn, itemsOut: changed.itemsOut },
+            data: {
+              remembered: dryRun ? 0 : changed.fresh.length,
+              itemsIn: changed.itemsIn,
+              itemsOut: changed.itemsOut,
+            },
           });
       } else if (node.type === 'wait') {
         const time = waitText(node.config.waitSecs ?? 0);

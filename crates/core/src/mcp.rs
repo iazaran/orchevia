@@ -397,8 +397,10 @@ fn spawn_server(
         .map_err(|message| format!("Failed to spawn MCP server '{}': {message}", config.command))?;
     let mut cmd = crate::process::command(&exe, &config.args);
     let mut secrets = Vec::new();
+    let began = awake_time();
     for (variable, name) in &config.keys {
-        let key = crate::keys::read_within(name, timeout, cancel)
+        let left = timeout.saturating_sub(awake_time() - began);
+        let key = crate::keys::read_within(name, left, cancel)
             .map_err(|e| format!("'{}': {e}", config.name))?;
         cmd.env(variable, &key.value);
         secrets.push(key.value);
@@ -599,14 +601,20 @@ impl McpPipes {
             let msg = self.recv()?;
             // Skip notifications / other ids; match our response id.
             if msg.get("id").and_then(|v| v.as_i64()) == Some(id) {
-                let msg = crate::keys::hide_json(msg, &self.secrets);
-                if let Some(error) = msg.get("error") {
+                let part = |name: &str| {
+                    let part = msg.get(name).cloned();
+                    part.map(|part| crate::keys::hide_json(part, &self.secrets))
+                };
+                if let Some(error) = part("error") {
                     return Err(format!("MCP error: {error}"));
                 }
-                return msg
-                    .get("result")
-                    .cloned()
-                    .ok_or_else(|| "MCP response has no result.".to_string());
+                let mut result = part("result").ok_or("MCP response has no result.")?;
+                // Whether a tool failed must not depend on the words in a key.
+                let failed = msg["result"].get("isError").cloned();
+                if let (Some(failed), Some(fields)) = (failed, result.as_object_mut()) {
+                    fields.insert("isError".into(), failed);
+                }
+                return Ok(result);
             }
         }
     }

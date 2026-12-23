@@ -38,6 +38,11 @@ export const MAX_CHANGES = 20;
 const MAX_ITEMS = 100_000;
 /** What a step keeps of its result, in characters (`MAX_RESULT` in `data.rs`). */
 const MAX_RESULT = 200_000;
+/** More than any list a step reads (`MAX_SEEN_ITEMS` in `db.rs`). */
+export const MAX_SEEN_ITEMS = 20_000;
+/** Why a recovery cannot go on with a list of new items. */
+export const HANDLED_SINCE =
+  'Another run handled some of these items since, or they are too old. Start the workflow again to get those that are left.';
 const TOO_LONG =
   "The result is too long for a step. Keep fewer items or fields, for example with 'Keep the first few'.";
 
@@ -381,13 +386,19 @@ function list(value: Value): Value[] {
  */
 interface Handled {
   seen: (key: string) => boolean;
-  keys: string[] | null;
+  /** For each item its own and those of its duplicates. */
+  keys: string[][] | null;
   done: string[];
 }
 
 function settle(handled: Handled): void {
-  handled.done.push(...(handled.keys ?? []));
+  for (const key of (handled.keys ?? []).flat()) handled.done.push(key);
   handled.keys = null;
+}
+
+function follow(handled: Handled, picked: number[]): void {
+  const { keys } = handled;
+  if (keys !== null) handled.keys = picked.flatMap((at) => (keys[at] ? [keys[at]] : []));
 }
 
 function pickItems(
@@ -424,28 +435,29 @@ function pickItems(
       break;
     case 'unique':
     case 'new': {
-      const known = new Set<string>();
+      const known = new Map<string, number>();
       picked = picked.filter((at) => {
         const key = textOf(part(at, op.field));
-        if (known.has(key) || (op.op === 'new' && handled.seen(key))) return false;
-        known.add(key);
-        return true;
+        if (op.op === 'new' && handled.seen(key)) return false;
+        const stays = known.get(key);
+        if (stays === undefined) {
+          known.set(key, at);
+          return true;
+        }
+        // A duplicate is handled with the item that stays for it.
+        if (op.op === 'unique')
+          handled.keys?.[stays]?.push(...(handled.keys[at]?.splice(0) ?? []));
+        return false;
       });
       if (op.op === 'new') {
         settle(handled);
-        handled.keys = [...known];
+        handled.keys = [...known.keys()].map((key) => [key]);
         return picked.map((at) => items[at] ?? null);
       }
       break;
     }
   }
-  if (handled.keys !== null) {
-    const { keys } = handled;
-    const kept = new Set(picked);
-    // A duplicate of an item that stays is handled with it.
-    if (op.op === 'unique') handled.done.push(...keys.filter((_, at) => !kept.has(at)));
-    handled.keys = picked.map((at) => keys[at] ?? '');
-  }
+  follow(handled, picked);
   return picked.map((at) => items[at] ?? null);
 }
 
@@ -455,6 +467,11 @@ function apply(
   vars: Record<string, string>,
   handled: Handled,
 ): Value {
+  if (op.op === 'take' && Array.isArray(value)) {
+    // One item of the list: the others were not handled.
+    const first = pathParts(op.path)[0];
+    if (first !== undefined && /^\d+$/.test(first)) follow(handled, [Number(first)]);
+  }
   if (op.op === 'take' || op.op === 'total' || op.op === 'text') settle(handled);
   switch (op.op) {
     case 'take': {

@@ -1275,22 +1275,49 @@ impl SqliteDb {
         Ok(true)
     }
 
-    /// A recovered run that keeps a step's result keeps its items too, so
-    /// they do not count as new once more after it succeeds.
+    /// A recovered run that keeps a step's result keeps its `count` items too,
+    /// so they do not count as new once more after it succeeds. `false` when
+    /// another run handled one of them since, or when they are forgotten.
     pub fn carry_items(
         &self,
         workflow_id: &str,
         node_id: &str,
         from: &str,
         to: &str,
-    ) -> DbResult<()> {
-        self.connection()?.execute(
+        count: usize,
+    ) -> DbResult<bool> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let taken: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM seen_items AS mine
+             JOIN seen_items AS other USING (workflow_id, node_id, item)
+             LEFT JOIN runs ON runs.id = other.run_id
+             WHERE mine.workflow_id = ?1 AND mine.node_id = ?2 AND mine.run_id = ?3
+             AND other.run_id NOT IN (?3, ?4)
+             AND COALESCE(runs.status, '') NOT IN ('failed', 'cancelled'))",
+            params![workflow_id, node_id, from, to],
+            |row| row.get(0),
+        )?;
+        if taken {
+            return Ok(false);
+        }
+        let known: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM seen_items
+             WHERE workflow_id = ?1 AND node_id = ?2 AND run_id = ?3",
+            params![workflow_id, node_id, from],
+            |row| row.get(0),
+        )?;
+        if known < count as i64 {
+            return Ok(false);
+        }
+        tx.execute(
             "INSERT OR IGNORE INTO seen_items (workflow_id, node_id, item, run_id)
              SELECT workflow_id, node_id, item, ?4 FROM seen_items
              WHERE workflow_id = ?1 AND node_id = ?2 AND run_id = ?3",
             params![workflow_id, node_id, from, to],
         )?;
-        Ok(())
+        tx.commit()?;
+        Ok(true)
     }
 
     /// Let every item of a step count as new again. Returns how many it knew.
@@ -1300,6 +1327,17 @@ impl SqliteDb {
             params![workflow_id, node_id],
         )?;
         Ok(changed)
+    }
+
+    /// How many times a step of a run succeeded.
+    pub fn successes(&self, run_id: &str, node_id: &str) -> DbResult<u32> {
+        let count = self.connection()?.query_row(
+            "SELECT COUNT(*) FROM node_results
+             WHERE run_id = ?1 AND node_id = ?2 AND status = 'succeeded'",
+            params![run_id, node_id],
+            |row| row.get(0),
+        )?;
+        Ok(count)
     }
 
     // -- Runs ---------------------------------------------------------------

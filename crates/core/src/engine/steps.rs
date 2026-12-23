@@ -235,6 +235,7 @@ pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOut
         Err(_) => return live.fail("The data could not be changed."),
     };
     let about = serde_json::json!({ "data": {
+        "remembered": if keeps { changed.fresh.len() } else { 0 },
         "itemsIn": changed.items_in,
         "itemsOut": changed.items_out,
     }});

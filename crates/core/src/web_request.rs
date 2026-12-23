@@ -79,8 +79,14 @@ pub enum Body {
 pub enum Auth {
     /// `Authorization: Bearer <key>`
     Bearer { key: String },
-    /// A header of its own, such as `X-Api-Key`.
-    Header { key: String, name: String },
+    /// A header of its own, such as `X-Api-Key`. Some services want a word
+    /// before the key, such as `Authorization: Bot <key>`.
+    Header {
+        key: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        prefix: String,
+    },
     /// A part of the address, such as `?api_key=`.
     Query { key: String, name: String },
     /// A user name, with the key as the password.
@@ -134,6 +140,19 @@ pub struct WebRequest {
     pub auth: Option<Auth>,
     #[serde(skip_serializing_if = "Keep::is_text")]
     pub keep: Keep,
+    /// The action of a service that filled this in, so its form opens again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<ServiceAction>,
+}
+
+/// Names one action of `services.rs`. A run does not need it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ServiceAction {
+    pub source: String,
+    pub action: String,
+    pub service: String,
+    pub name: String,
 }
 
 /// Header names that are for keys. Mirrored in `web-request.ts`.
@@ -509,8 +528,9 @@ fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready
                 let value = header(&format!("Bearer {}", key.value))?;
                 headers.insert(AUTHORIZATION, hidden(value));
             }
-            Auth::Header { name, .. } => {
-                headers.insert(named(name)?, hidden(header(&key.value)?));
+            Auth::Header { name, prefix, .. } => {
+                let value = format!("{} {}", prefix.trim(), key.value);
+                headers.insert(named(name)?, hidden(header(value.trim())?));
             }
             Auth::Query { name, .. } => {
                 url.query_pairs_mut().append_pair(name.trim(), &key.value);
@@ -707,7 +727,8 @@ async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer
         message,
         answer: Some(Box::new(answer)),
         cancelled: false,
-        again: status.as_u16() == 429
+        // The page after a redirect says it only for itself.
+        again: (status.as_u16() == 429 && !moved.load(Ordering::SeqCst))
             || (method.repeatable() && matches!(status.as_u16(), 500 | 502..=504)),
         pause: pause.filter(|_| busy),
     })

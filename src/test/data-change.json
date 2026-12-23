@@ -2,6 +2,32 @@
   "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10'.",
   "cases": [
     {
+      "name": "a duplicate is remembered with the item that stays for it",
+      "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"a\"},{\"id\":3,\"t\":\"b\"}]",
+      "change": {
+        "changes": [
+          { "op": "new", "field": "id" },
+          { "op": "unique", "field": "t" },
+          { "op": "first", "count": 1 },
+          { "op": "fields", "fields": [{ "from": "t" }] }
+        ]
+      },
+      "output": "[\n  {\n    \"t\": \"a\"\n  }\n]",
+      "fresh": ["1", "2"]
+    },
+    {
+      "name": "one item taken from the new ones leaves the others for later",
+      "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"b\"}]",
+      "change": {
+        "changes": [
+          { "op": "new", "field": "id" },
+          { "op": "take", "path": "[1].t" }
+        ]
+      },
+      "output": "b",
+      "fresh": ["2"]
+    },
+    {
       "name": "remembers only the new items that it hands on, and duplicates of them",
       "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"a\"},{\"id\":3,\"t\":\"b\"},{\"id\":4,\"t\":\"c\"},{\"id\":5,\"t\":\"d\"}]",
       "change": {
@@ -15,7 +41,7 @@
         ]
       },
       "output": "4\n3",
-      "fresh": ["2", "4", "3"]
+      "fresh": ["4", "3"]
     },
     {
       "name": "writes with the names of a table, and reads names in quotes",

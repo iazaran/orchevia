@@ -790,7 +790,7 @@ fn no_answer(error: &reqwest::Error, who: &str) -> Failure {
 
 /// An error that a service can also answer after it took the message.
 fn is_unsure(code: u16) -> bool {
-    code == 408 || (code >= 500 && code != 503)
+    code == 408 || code >= 500
 }
 
 fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
@@ -1307,7 +1307,7 @@ mod tests {
             run_id: "run-1".into(),
         };
         // It was not taken, so it can be sent again.
-        let (address, busy) = service(vec![429, 503, 200]).await;
+        let (address, busy) = service(vec![429, 429, 200]).await;
         let mut team = channel(ChannelKind::Webhook);
         team.name = "Team".into();
         let team = alerts.save(team, Some(url(&address))).unwrap();
@@ -1316,7 +1316,7 @@ mod tests {
         assert_eq!(busy.await.unwrap().len(), 3);
 
         // It may be there already.
-        let (address, broken) = service(vec![500]).await;
+        let (address, broken) = service(vec![503]).await;
         alerts.save(team.clone(), Some(url(&address))).unwrap();
         let only = message(Some(&team.id));
         let error = Arc::clone(&alerts).message(only).await.unwrap_err();

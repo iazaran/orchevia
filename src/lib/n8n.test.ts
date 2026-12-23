@@ -799,7 +799,7 @@ it('leaves keys and passwords out of the workflow, and says so', () => {
         type: 'n8n-nodes-base.httpRequest',
         parameters: {
           method: 'POST',
-          url: '=https://me:secret-in-front@shop.example/{{ $json.shop }}?api_key=secret-in-query&page=1',
+          url: '=https://me:secret-in-front@shop.example/{{ $json.shop }}?api%5Fkey=secret-in-query&page=1',
           sendHeaders: true,
           headerParameters: {
             parameters: [
@@ -809,7 +809,8 @@ it('leaves keys and passwords out of the workflow, and says so', () => {
           },
           sendBody: true,
           specifyBody: 'json',
-          jsonBody: '{"password": "secret-in-body", "max_tokens": 5}',
+          jsonBody:
+            '{"password": 12345, "max_tokens": 5, "in": {"key": "secret-in-body"}}',
         },
       },
     ],
@@ -823,7 +824,10 @@ it('leaves keys and passwords out of the workflow, and says so', () => {
     method: 'post',
     url: 'https://shop.example/{{input.shop}}?page=1',
     headers: [{ name: 'X-Author', value: 'me' }],
-    body: { type: 'json', text: '{"password": "", "max_tokens": 5}' },
+    body: {
+      type: 'json',
+      text: JSON.stringify({ password: '', max_tokens: 5, in: { key: '' } }, null, 2),
+    },
     keep: 'raw',
   });
   expect(notes.join(' ')).toContain('without its key or password');

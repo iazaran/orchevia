@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::{Duration, Instant};
@@ -34,6 +34,10 @@ pub trait Vault: Send + Sync {
 static VAULT: RwLock<Option<Arc<dyn Vault>>> = RwLock::new(None);
 /// Read once, so that a run does not ask to unlock the store for each step.
 static KNOWN: Mutex<Option<HashMap<String, Key>>> = Mutex::new(None);
+/// Counts changes, so that a slow read does not bring back an older value.
+static CHANGES: AtomicU64 = AtomicU64::new(0);
+/// Held while a key is changed: each change starts from what is saved.
+static CHANGING: Mutex<()> = Mutex::new(());
 
 pub fn set_vault(vault: Arc<dyn Vault>) {
     *VAULT.write().unwrap_or_else(PoisonError::into_inner) = Some(vault);
@@ -148,6 +152,11 @@ fn store(db: &SqliteDb, keys: &[KeyInfo]) -> Result<()> {
 
 /// Add or change a key. Without a value, the stored one stays.
 pub fn save(db: &SqliteDb, name: &str, value: Option<&str>, hosts: &[String]) -> Result<KeyInfo> {
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+    change(db, name, value, hosts)
+}
+
+fn change(db: &SqliteDb, name: &str, value: Option<&str>, hosts: &[String]) -> Result<KeyInfo> {
     let name = name.trim();
     if let Some(problem) = name_problem(name) {
         return Err(problem.into());
@@ -165,7 +174,7 @@ pub fn save(db: &SqliteDb, name: &str, value: Option<&str>, hosts: &[String]) ->
     let mut keys = list(db)?;
     let value = match value.map(str::trim).filter(|value| !value.is_empty()) {
         Some(value) => value.to_string(),
-        None if keys.iter().any(|key| key.name == name) => read(name)?.value,
+        None if keys.iter().any(|key| key.name == name) => fresh(name)?.value,
         None => return Err("Paste the key.".into()),
     };
     if value.len() > MAX_VALUE || value.contains(['\0', '\n', '\r']) {
@@ -207,6 +216,7 @@ fn ending(value: &str) -> String {
 }
 
 pub fn remove(db: &SqliteDb, name: &str) -> Result<()> {
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     // The value first: a secret must not stay behind unseen.
     vault()?.remove(name)?;
     remember(name, None);
@@ -217,6 +227,7 @@ pub fn remove(db: &SqliteDb, name: &str) -> Result<()> {
 
 fn remember(name: &str, key: Option<Key>) {
     let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    CHANGES.fetch_add(1, Ordering::SeqCst);
     let known = known.get_or_insert_with(HashMap::new);
     match key {
         Some(key) => known.insert(name.to_string(), key),
@@ -259,6 +270,7 @@ pub fn read_within(name: &str, limit: Duration, cancel: &AtomicBool) -> Result<K
 
 /// [`read`], from the credential store itself.
 fn fresh(name: &str) -> Result<Key> {
+    let changes = CHANGES.load(Ordering::SeqCst);
     let key: Key = vault()?
         .read(name)?
         .and_then(|text| serde_json::from_str(&text).ok())
@@ -267,7 +279,11 @@ fn fresh(name: &str) -> Result<Key> {
                 "The key '{name}' is not saved on this computer. Add it in Settings under Keys."
             )
         })?;
-    remember(name, Some(key.clone()));
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if CHANGES.load(Ordering::SeqCst) == changes {
+        let known = known.get_or_insert_with(HashMap::new);
+        known.insert(name.to_string(), key.clone());
+    }
     Ok(key)
 }
 
@@ -275,9 +291,10 @@ fn fresh(name: &str) -> Result<Key> {
 /// counts, not the list: a restored backup can still name an address that was
 /// taken away.
 pub fn allow(db: &SqliteDb, name: &str, host: &str) -> Result<KeyInfo> {
+    let _changing = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
     let mut hosts = fresh(name)?.hosts;
     hosts.push(host.to_string());
-    save(db, name, None, &hosts)
+    change(db, name, None, &hosts)
 }
 
 /// Every way a service may write a value that it repeats.
@@ -336,6 +353,15 @@ pub fn hide(text: &str, secrets: &[String]) -> String {
         out.push_str(rest);
         text = out;
     }
+    // JSON can write each letter in more than one way, such as `\/`.
+    if !forms.is_empty() && text.contains('\\') && text.trim_start().starts_with(['{', '[']) {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
+            let clean = hide_json(value.clone(), secrets);
+            if clean != value {
+                return clean.to_string();
+            }
+        }
+    }
     text
 }
 
@@ -357,6 +383,7 @@ pub fn hide_json(value: serde_json::Value, secrets: &[String]) -> serde_json::Va
             .into_iter()
             .map(|(name, value)| (hide(&name, secrets), hide_json(value, secrets)))
             .collect(),
+        Value::Number(number) if secrets.contains(&number.to_string()) => HIDDEN.into(),
         other => other,
     }
 }

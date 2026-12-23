@@ -687,3 +687,6 @@ pub fn decode(bytes: &[u8], content_type: &str) -> String {
         .0
         .into_owned()
 }
+
+#[cfg(test)]
+mod tests;

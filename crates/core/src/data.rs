@@ -19,6 +19,8 @@ const MAX_ITEMS: usize = 100_000;
 /// What a step keeps of its result, in characters. Checked while the text is
 /// written: a few long templates or many columns could fill the memory.
 pub const MAX_RESULT: usize = 200_000;
+/// Why a recovery cannot go on with a list of new items.
+pub const HANDLED_SINCE: &str = "Another run handled some of these items since, or they are too old. Start the workflow again to get those that are left.";
 const TOO_LONG: &str = "The result is too long for a step. Keep fewer items or fields, for example with 'Keep the first few'.";
 
 /// What a Change data step does.
@@ -719,31 +721,35 @@ fn list(value: Value) -> Result<Vec<Value>, String> {
 /// handled, so the next run gets it again.
 struct Handled<'a> {
     seen: &'a dyn Fn(&str) -> bool,
-    /// One for each item, while the list still has the same items.
-    keys: Option<Vec<String>>,
+    /// For each item its own and those of its duplicates, while the list still
+    /// has the same items.
+    keys: Option<Vec<Vec<String>>>,
     /// Those that no longer follow the list.
     done: Vec<String>,
 }
 
 impl Handled<'_> {
-    fn follow(&mut self, picked: &[usize], op: &DataOp) {
-        let Some(keys) = &mut self.keys else {
-            return;
-        };
-        let mut old: Vec<Option<String>> = std::mem::take(keys).into_iter().map(Some).collect();
-        *keys = picked
-            .iter()
-            .filter_map(|at| old.get_mut(*at).and_then(Option::take))
-            .collect();
-        // A duplicate of an item that stays is handled with it.
-        if matches!(op, DataOp::Unique { .. }) {
-            self.done.extend(old.into_iter().flatten());
+    fn follow(&mut self, picked: &[usize]) {
+        if let Some(keys) = &mut self.keys {
+            let mut taken = |at: &usize| keys.get_mut(*at).map(std::mem::take);
+            *keys = picked.iter().filter_map(&mut taken).collect();
+        }
+    }
+
+    /// A duplicate is handled with the item that stays for it.
+    fn join(&mut self, duplicate: usize, stays: usize) {
+        if let Some(keys) = &mut self.keys {
+            let more = keys.get_mut(duplicate).map(std::mem::take);
+            if let Some(own) = keys.get_mut(stays) {
+                own.extend(more.into_iter().flatten());
+            }
         }
     }
 
     /// The data is no longer this list of items.
     fn settle(&mut self) {
-        self.done.extend(self.keys.take().into_iter().flatten());
+        self.done
+            .extend(self.keys.take().into_iter().flatten().flatten());
     }
 }
 
@@ -805,15 +811,23 @@ fn pick(
         DataOp::First { count } => (0..items.len().min(*count as usize)).collect(),
         DataOp::Unique { field } | DataOp::New { field } => {
             let new = matches!(op, DataOp::New { .. });
-            let mut known = HashSet::new();
+            let mut known: HashMap<String, usize> = HashMap::new();
             let mut kept = Vec::new();
             let mut keys = Vec::new();
             for (at, item) in all() {
                 let key = key_of(item, field)?;
-                if !(new && (handled.seen)(&key)) && known.insert(key.clone()) {
-                    kept.push(at);
-                    keys.push(key);
+                if new && (handled.seen)(&key) {
+                    continue;
                 }
+                if let Some(stays) = known.get(&key) {
+                    if !new {
+                        handled.join(at, *stays);
+                    }
+                    continue;
+                }
+                kept.push(at);
+                keys.push(vec![key.clone()]);
+                known.insert(key, at);
             }
             if new {
                 handled.settle();
@@ -824,7 +838,7 @@ fn pick(
         }
         _ => all().map(|(at, _)| at).collect(),
     };
-    handled.follow(&picked, op);
+    handled.follow(&picked);
     Ok(picked)
 }
 
@@ -834,6 +848,13 @@ fn apply(
     vars: &HashMap<String, String>,
     handled: &mut Handled<'_>,
 ) -> Result<Value, String> {
+    if let (DataOp::Take { path }, Value::List(_)) = (op, &value) {
+        // One item of the list: the others were not handled.
+        let first = path_parts(path)?.into_iter().next();
+        if let Some(at) = first.and_then(|part| part.parse().ok()) {
+            handled.follow(&[at]);
+        }
+    }
     if matches!(
         op,
         DataOp::Take { .. } | DataOp::Total { .. } | DataOp::Text { .. }

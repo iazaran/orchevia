@@ -145,7 +145,7 @@ async fn a_list_from_the_web_is_shortened_and_sent_as_a_message() {
     assert_eq!(about["http"]["tries"], 2);
     assert_eq!(bench.row("r1", "pick").stdout, "- Two\n- Three");
     let about: Value = serde_json::from_str(&bench.row("r1", "pick").structured_json).unwrap();
-    assert_eq!(about["data"], json!({"itemsIn": 3, "itemsOut": 2}));
+    assert_eq!(about["data"], json!({"remembered": 0, "itemsIn": 3, "itemsOut": 2}));
     let note = bench.db.list_notifications(10, false).unwrap().remove(0);
     assert_eq!(note.title, "News for a&b");
     assert_eq!(note.body, "Today:\n- Two\n- Three");
@@ -236,7 +236,7 @@ async fn a_recovered_run_keeps_its_items_and_does_not_wait_again() {
 
     let engine = bench.engine();
     let plan = engine.preview_recovery("r1").unwrap();
-    let choices = plan
+    let choices: HashMap<String, RecoveryChoice> = plan
         .nodes
         .iter()
         .map(|node| {
@@ -262,6 +262,15 @@ async fn a_recovered_run_keeps_its_items_and_does_not_wait_again() {
     // The item was handled in the recovered run.
     bench.run(&wf, "r3", "stop\nd", json!({})).await;
     assert_eq!(bench.row("r3", "new").stdout, "d");
+    // By now another run handled it, so it must not go out twice.
+    let plan = engine.preview_recovery("r1").unwrap();
+    engine
+        .recover_run("r1", "r4", &choices, &plan.fingerprint, "r4")
+        .unwrap();
+    let snapshot = bench.db.get_run_workflow("r4").unwrap().unwrap();
+    engine.execute(snapshot, "r4".into()).await;
+    let row = bench.row("r4", "new");
+    assert_eq!(row.error.as_deref(), Some(crate::data::HANDLED_SINCE));
 }
 
 #[tokio::test]

@@ -151,6 +151,24 @@ async fn sends_a_signed_form_and_hides_the_key_in_the_answer() {
 }
 
 #[tokio::test]
+async fn a_header_can_have_a_word_before_the_key() {
+    key("web-bot", "secret-token-654", "127.0.0.1");
+    let (url, served) = serve(vec![answer("200 OK", "", "Bot secret-token-654")]);
+    let request = WebRequest {
+        url,
+        auth: Some(Auth::Header {
+            key: "web-bot".into(),
+            name: "Authorization".into(),
+            prefix: " Bot ".into(),
+        }),
+        ..Default::default()
+    };
+    assert_eq!(go(&request, 1).await.unwrap().text, "Bot •••");
+    let sent = served.join().unwrap().remove(0);
+    assert!(sent.contains("authorization: Bot secret-token-654\r\n"));
+}
+
+#[tokio::test]
 async fn a_key_never_goes_to_another_host_or_over_plain_http() {
     key("web-host", "secret-token-456", "api.example.com");
     let mut request = WebRequest {
@@ -158,6 +176,7 @@ async fn a_key_never_goes_to_another_host_or_over_plain_http() {
         auth: Some(Auth::Header {
             key: "web-host".into(),
             name: "X-Api-Key".into(),
+            prefix: String::new(),
         }),
         ..Default::default()
     };
@@ -210,7 +229,7 @@ async fn a_signed_request_follows_the_same_site_and_is_sent_once() {
     key("web-same", "secret-token-321", "127.0.0.1");
     let (base, served) = serve(vec![
         answer("302 Found", "Location: /b\r\n", ""),
-        answer("503 Service Unavailable", "", "secret-token-321"),
+        answer("429 Too Many Requests", "", r#"{"key":"secret\u002dtoken-321","n":1}"#),
     ]);
     let request = WebRequest {
         method: Method::Post,
@@ -223,7 +242,7 @@ async fn a_signed_request_follows_the_same_site_and_is_sent_once() {
     };
     // The first page may have done the work, so the start is not repeated.
     let failed = go(&request, 3).await.unwrap_err();
-    assert!(!failed.message.contains("secret-token"), "{failed:?}");
+    assert!(failed.message.contains(r#"{"key":"•••","n":1}"#), "{failed:?}");
     let sent = served.join().unwrap();
     assert_eq!(sent.len(), 2);
     assert!(sent[1].starts_with("GET /b "));
