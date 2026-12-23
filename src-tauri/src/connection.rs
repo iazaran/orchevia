@@ -23,6 +23,7 @@ use orchevia_core::{
 use pace::Channel;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
@@ -265,6 +266,9 @@ struct Session {
     pending: Option<Offer>,
     issue: Option<String>,
     challenge: Option<(String, i64)>,
+    /// Uploads without an answer, by draft: a digest of the revision and the
+    /// outline of each. The service may have stored one of them.
+    unanswered: HashMap<String, HashSet<String>>,
     generation: u64,
 }
 struct Offer {
@@ -477,14 +481,21 @@ fn client() -> Result<reqwest::Client> {
         .map_err(|_| "Network unavailable.")?;
     Ok(CLIENT.get_or_init(|| client).clone())
 }
+/// How long a request may take. A large reply needs its time on a slow line:
+/// when it fails, it is sent again, and later replies wait behind it.
+fn patience(bytes: usize) -> Duration {
+    Duration::from_secs(10 + bytes as u64 / 25_000)
+}
 async fn post<T: serde::de::DeserializeOwned>(key: &str, path: &str, body: Value) -> Result<T> {
     let base = origin().ok_or("This build has no workspace service configured.")?;
+    let body = serde_json::to_vec(&body).map_err(|_| "Could not prepare request.")?;
     let sent = Utc::now().timestamp_millis();
     let response = client()?
         .post(format!("{base}/api/device/{path}"))
         .bearer_auth(key)
+        .timeout(patience(body.len()))
         .header("content-type", "application/json")
-        .body(serde_json::to_vec(&body).map_err(|_| "Could not prepare request.")?)
+        .body(body)
         .send()
         .await
         .map_err(|error| {
@@ -616,22 +627,20 @@ impl Session {
         self.paused_until.is_some_and(|until| now < until)
     }
     /// Whether to contact the relay now. A computer that shares only outlines
-    /// and progress has no socket. It asks less often while nothing happens on
-    /// either side. Otherwise every check does without an announced period.
+    /// and progress has no socket, and some networks block it. Then it asks
+    /// less often while nothing happens on either side: all computers share
+    /// what the relay can answer in a day. A socket without an announced
+    /// period leaves the pace to the checks.
     fn due(&mut self, db: &SqliteDb, now: std::time::Instant, clock: i64) -> bool {
         if self.on_break(now) {
             return false;
         }
-        let limited = self
-            .data
-            .as_ref()
-            .is_some_and(|d| paired::grant(d).is_none());
         let recent = self
             .stirred
             .is_some_and(|at| now.saturating_duration_since(at) < STIRRED);
         let period = match self.channel() {
             Channel::Idle(period) => period,
-            Channel::Closed if limited && !recent => CALM,
+            Channel::Closed if !recent => CALM,
             _ => return true,
         };
         if self.pending.is_some() || self.active.is_none() || self.changed || self.failures > 0 {
@@ -1884,18 +1893,32 @@ impl Connector {
         let mut payload = data.outgoing(db, now, &nonce)?;
         if let Some((link, out)) = data.pending() {
             let id = link.grant.id.clone();
-            if self.inner.lock().await.generation != generation {
-                return Ok(None);
+            let upload = connected::digest(&(link.grant.revision.saturating_add(1), &link.graph))?;
+            {
+                let mut l = self.inner.lock().await;
+                if l.generation != generation {
+                    return Ok(None);
+                }
+                l.unanswered.entry(id.clone()).or_default().insert(upload);
             }
             let saved = post::<Draft>(&key, "drafts", out).await;
             let mut l = self.inner.lock().await;
             if l.generation != generation {
                 return Ok(None);
             }
+            let earlier = match &saved {
+                Ok(draft) => {
+                    let stored = connected::digest(&(draft.revision, &draft.graph))?;
+                    let sent = l.unanswered.remove(&id);
+                    sent.is_some_and(|sent| sent.contains(&stored))
+                }
+                Err(_) => false,
+            };
             match saved {
                 Ok(draft) if draft.deleted && draft.id == id && data.retry_missing_pointer(&id) => {
                 }
                 Err(error) if error == MISSING && data.retry_missing_pointer(&id) => (),
+                Ok(draft) if earlier && data.continue_from(&id, &draft) => (),
                 Ok(draft) => {
                     if let Err(error) = data.accept_saved(&id, draft) {
                         data.suspend_upload(&id);

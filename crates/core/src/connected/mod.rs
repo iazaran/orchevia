@@ -959,6 +959,29 @@ impl State {
         link.pending = false;
         Ok(())
     }
+    /// The service stored an upload whose answer got lost, and the workflow
+    /// changed here since. `draft` is that upload, so nobody else wrote there:
+    /// the change follows it as the next version.
+    pub fn continue_from(&mut self, id: &str, draft: &Draft) -> bool {
+        let Some(link) = self
+            .links
+            .iter_mut()
+            .find(|l| l.grant.id == id && l.can_upload())
+        else {
+            return false;
+        };
+        if draft.id != id
+            || draft.deleted
+            || draft.revision != link.grant.revision.saturating_add(1)
+            || draft.graph == link.graph
+            || draft.validate().is_err()
+        {
+            return false;
+        }
+        link.relinking = false;
+        link.grant.revision = draft.revision;
+        true
+    }
     pub fn receive(
         &mut self,
         db: &SqliteDb,
