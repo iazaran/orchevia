@@ -1,0 +1,341 @@
+.plan-view {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow-y: auto;
+  background: var(--bg-0);
+}
+.plan-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 64px 24px 96px;
+}
+.workflows-layout[data-panel] .plan-page {
+  padding: 12px 12px 96px;
+}
+.plan-lines,
+.plan-ways {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-line,
+.plan-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.plan-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.plan-card:hover {
+  border-color: var(--border);
+}
+.plan-card:has(> [aria-current]) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.plan-card[data-status='failed'] {
+  border-color: var(--danger);
+}
+.plan-card[data-status='succeeded'] {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border-card));
+}
+.plan-step {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  padding: 12px 8px 12px 14px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.plan-step:focus-visible,
+.plan-goto:focus-visible,
+.plan-plus:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.plan-number {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--node-accent, var(--accent)) 18%, var(--bg-1));
+  color: var(--text-0);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.plan-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-text > strong {
+  color: var(--text-0);
+  font-size: 15px;
+  line-height: 1.35;
+}
+.plan-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-1);
+  font-size: 12px;
+}
+.plan-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.plan-issue {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 2px;
+  color: var(--warning);
+  font-size: 13px;
+}
+.plan-issue.is-error {
+  color: var(--danger);
+}
+.plan-issue > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.plan-whole {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.plan-card .plan-more {
+  min-width: 40px;
+  min-height: 40px;
+  margin: 6px 6px 0 0;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+}
+.plan-start {
+  border: 1px dashed var(--border);
+}
+.plan-start:hover {
+  background: var(--bg-1);
+}
+.plan-start[aria-current] {
+  border-color: var(--accent);
+}
+
+/* The plus sits on the line that leads from one step to the next. */
+.plan-line::before {
+  content: '';
+  justify-self: center;
+  width: 2px;
+  height: 14px;
+  background: var(--border);
+}
+.plan-line:has(> .plan-plus)::before {
+  height: 6px;
+}
+.plan-line.is-end::before {
+  height: 10px;
+}
+.plan-plus {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: center;
+  gap: 6px;
+  width: 26px;
+  height: 26px;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--bg-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+/* A finger needs more room than the eye. */
+.plan-plus::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+.plan-plus:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg-0);
+}
+.plan-plus.has-words {
+  width: auto;
+  margin: 0;
+  padding: 0 12px 0 9px;
+}
+.plan-way > .plan-plus {
+  margin: 6px 0 0;
+}
+.plan-ways {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0 14px;
+}
+.plan-way {
+  --way: var(--border);
+  padding: 0 0 4px 16px;
+  border-inline-start: 3px solid var(--way);
+}
+.plan-way.is-yes {
+  --way: var(--success);
+}
+.plan-way.is-no {
+  --way: var(--warning);
+}
+.plan-way.is-failed {
+  --way: var(--danger);
+}
+.plan-way.is-also {
+  --way: var(--accent);
+}
+.plan-when {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--way) 18%, var(--bg-1));
+  color: var(--text-0);
+  font-size: 13px;
+  font-weight: 600;
+}
+.plan-way > .plan-lines > .plan-line:first-child::before {
+  height: 8px;
+  background: none;
+}
+.plan-nothing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 4px;
+  color: var(--text-1);
+}
+.plan-on {
+  justify-self: center;
+  margin: 4px 0 8px;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.plan-goto {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.plan-goto:hover {
+  border-color: var(--accent);
+  color: var(--text-0);
+}
+.plan-goto > svg {
+  flex: none;
+}
+.plan-goto > span {
+  min-width: 0;
+}
+.plan-done {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-1);
+  font-weight: 600;
+}
+.plan-done > svg {
+  color: var(--success);
+}
+.plan-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 0;
+  color: var(--text-1);
+  text-align: center;
+}
+.plan-empty > p {
+  margin: 0;
+}
+.plan-loose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 32px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-soft);
+}
+.plan-loose :is(h3, p) {
+  margin: 0;
+}
+
+/* The choice between the steps and the map. */
+.view-switch {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+}
+.canvas-wrap:has(> .view-switch) > .canvas-toolbar {
+  max-width: calc(100% - 200px);
+}
+.plan-status {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+}
+@media (pointer: coarse) {
+  .plan-card .plan-more {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .plan-plus {
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+  }
+}
+@media (forced-colors: active) {
+  .plan-line::before {
+    background: CanvasText;
+  }
+}

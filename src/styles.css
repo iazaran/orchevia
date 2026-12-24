@@ -316,6 +316,9 @@ body:has(.app-shell.sidebar-collapsed) {
   font-size: 12px;
   color: var(--text-2);
 }
+.sidebar-foot > .segmented {
+  margin-top: 8px;
+}
 .nav-workspace .nav-icon,
 .home-workspace > svg {
   color: var(--accent);
@@ -9671,41 +9674,6 @@ textarea.textarea,
     flex-direction: column;
     --page-gutter: 12px;
   }
-  .app-shell .sidebar,
-  .app-shell.sidebar-collapsed .sidebar {
-    width: 100%;
-    padding: 5px 6px;
-    flex-direction: row;
-    gap: 2px;
-    overflow: auto;
-    border: 0;
-    border-bottom: 1px solid var(--border-soft);
-  }
-  /* Keep the logo's SVG definitions available to the General view. */
-  .app-shell .sidebar .sidebar-header {
-    position: absolute;
-    width: 0;
-    height: 0;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .sidebar :is(.sidebar-toggle, .sidebar-foot, .nav-search, .nav-live, .nav-badge),
-  .sidebar .nav-btn .nav-btn-label {
-    display: none;
-  }
-  .sidebar .nav-btn,
-  .app-shell.sidebar-collapsed .sidebar .nav-btn {
-    flex: 1 0 36px;
-    padding: 9px 4px;
-    width: auto;
-    min-width: 0;
-    margin: 0;
-    justify-content: center;
-    min-height: 40px;
-  }
-  .sidebar .nav-btn.active::before {
-    display: none;
-  }
   .app-shell .main {
     min-height: 0;
     width: 100%;
@@ -9809,10 +9777,66 @@ textarea.textarea,
   overflow-wrap: anywhere;
 }
 .workflows-layout[data-panel]:not([data-panel='details']) .inspector,
-.workflows-layout[data-panel]:not([data-panel='graph']) .compact-tools {
+.workflows-layout[data-panel]:not([data-panel='map']) .compact-tools {
   display: none;
 }
-.workflows-layout[data-panel]:not([data-panel='graph']) .react-flow {
+.workflows-layout[data-panel]:not([data-panel='map']) .react-flow {
+  opacity: 0;
+}
+.workflow-choice {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 4px 12px;
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  gap: 8px;
+  cursor: pointer;
+}
+.workflow-choice > span {
+  flex: 1;
+  min-width: 0;
+}
+.workflow-choice :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workflow-choice small {
+  color: var(--text-2);
+}
+.workflow-choice::after {
+  content: '';
+  border: solid var(--text-1);
+  border-width: 0 2px 2px 0;
+  width: 7px;
+  height: 7px;
+  transform: translateY(-2px) rotate(45deg);
+}
+.workflow-picker .wf-list {
+  padding: 2px;
+  border: 0;
+}
+.workflow-picker .wf-card-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workflow-panels {
+  background: var(--bg-1);
+  padding: 0 var(--page-gutter) 8px;
+}
+.workflow-panels .segmented-option {
+  min-height: 40px;
+  padding-inline: 3px;
+}
+.compact-tools {
+  display: none;
+}
+.workflows-layout[data-panel]:not([data-panel='map']) .react-flow {
   opacity: 0;
 }
 .workflow-choice {

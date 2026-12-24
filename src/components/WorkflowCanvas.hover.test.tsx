@@ -216,7 +216,7 @@ it('ignores canvas deletion shortcuts behind a modal workflow picker', async () 
     <>
       <WorkflowCanvas
         workflow={hoverWorkflow()}
-        compact={{ panel: 'graph', show: vi.fn() }}
+        compact={{ panel: 'map', show: vi.fn() }}
       />
       <div role="dialog" aria-modal="true" aria-label="Choose workflow" />
     </>,

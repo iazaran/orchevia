@@ -1,0 +1,109 @@
+.phone-nav {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  padding: 4px max(4px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom))
+    max(4px, env(safe-area-inset-left));
+  border-top: 1px solid var(--border-soft);
+  background: var(--bg-1);
+}
+.phone-nav > button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.phone-nav > button > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-nav > button[aria-current] {
+  color: var(--accent);
+}
+.phone-nav > button[aria-current] .phone-nav-icon {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.phone-nav > button:focus-visible,
+.phone-place:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.phone-nav-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 28px;
+  border-radius: 14px;
+}
+.phone-nav-count {
+  position: absolute;
+  top: -3px;
+  inset-inline-start: 30px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  text-align: center;
+}
+.phone-sheet .modal-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.phone-place {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: none;
+  color: var(--text-0);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.phone-place:hover,
+.phone-place[aria-current] {
+  background: var(--bg-2);
+}
+.phone-place > svg {
+  color: var(--accent);
+}
+.phone-place > span,
+.phone-place > span > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.phone-place > span > span {
+  color: var(--text-1);
+  font-size: 13px;
+}
+.phone-workspace:empty {
+  display: none;
+}
+.phone-workspace .nav-btn {
+  width: 100%;
+  min-height: 48px;
+}

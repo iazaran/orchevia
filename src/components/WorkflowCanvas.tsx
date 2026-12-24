@@ -1,4 +1,3 @@
-import { fileText } from '../lib/file-step';
 import {
   useCallback,
   useEffect,
@@ -25,11 +24,7 @@ import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
 import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
-import { conditionText, readableText } from '../lib/plain-condition';
-import { gitText, githubText } from '../lib/git-words';
-import { dataChangeText, waitText, webStepText } from '../lib/plain-steps';
 import { withDraftInputs } from '../lib/outlook';
-import { missingIn } from '../lib/unfinished';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   NODE_KIND_META,
@@ -37,7 +32,6 @@ import {
   arrangeWorkflowPositions,
   bypassedEdgeIds,
   classifyEdgeLabel,
-  commandArgv,
   newId,
   nextBranchLabel,
   removeFromWorkflow,
@@ -47,11 +41,14 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from '../lib/workflow';
-import { statusWords } from '../lib/run-status';
+import { stepDetail } from '../lib/step-detail';
 import { usualProfile } from '../lib/step-choices';
+import type { WorkflowLook } from '../lib/ui-mode';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
+import { PlanView } from './PlanView';
+import { Segmented } from './Segmented';
 import { SetupStatus } from './SetupStatus';
 import { RoutedEdge, Routes } from './RoutedEdge';
 import { AddAfter, OrcheviaFlowNode, type CanvasNodeData } from './FlowNode';
@@ -60,39 +57,8 @@ import { StepPicker, type StepPickerStart } from './StepPicker';
 const nodeTypes = { orchevia: OrcheviaFlowNode };
 const edgeTypes = { default: RoutedEdge };
 
-function nodeDetail(workflow: Workflow, n: WorkflowNode): string {
-  const text = readableText(workflow, detailOf(workflow, n));
-  // Two lines of the card. The whole text is in the panel.
-  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
-}
-
-function detailOf(workflow: Workflow, n: WorkflowNode): string {
-  if (missingIn(n) !== undefined) return 'Not finished yet';
-  if (n.type === 'command') return commandArgv(n.config).join(' ').trim();
-  if (n.type === 'approval') return n.config.message ?? 'Waits for your yes';
-  if (n.type === 'agent') {
-    return (n.config.prompt ?? '').trim().split('\n')[0] ?? '';
-  }
-  if (n.type === 'condition' && n.config.condition !== undefined) {
-    return conditionText(workflow, n.config.condition);
-  }
-  if (n.type === 'git') return gitText(n.config.gitOp);
-  if (n.type === 'github') return githubText(n.config.githubOp);
-  if (n.type === 'ticket') return (n.config.ticketKey ?? '').split('\n')[0] ?? '';
-  if (n.type === 'mcp') return (n.config.mcpTool ?? '').split('\n')[0] ?? '';
-  if (n.type === 'http') return webStepText(n.config);
-  if (n.type === 'data') return dataChangeText(n.config.data);
-  if (n.type === 'wait') return waitText(n.config.waitSecs ?? 0);
-  if (n.type === 'file') return fileText(n.config.file);
-  if (n.type === 'message') return (n.config.message ?? '').split('\n')[0] ?? '';
-  if (n.type === 'workflow') {
-    const { workflows } = useAppStore.getState();
-    const target = workflows.find((w) => w.id === n.config.workflowId)?.name;
-    const each = n.config.forEach === undefined ? '' : ' · for each item';
-    return `${target ?? 'No workflow chosen'}${each}`;
-  }
-  return '';
-}
+const nodeDetail = (workflow: Workflow, node: WorkflowNode): string =>
+  stepDetail(workflow, node, useAppStore.getState().workflows);
 
 function toFlowNodes(
   wf: Workflow,
@@ -229,23 +195,28 @@ function writeWorkflowViewport(workflowId: string, viewport: SavedViewport): voi
   writeLocal(VIEWPORT_STORAGE_KEY, JSON.stringify(map));
 }
 
-export type WorkflowPanel = 'graph' | 'steps' | 'details';
+export type WorkflowPanel = WorkflowLook | 'details';
 
 export function WorkflowCanvas({
   workflow,
   readOnly = false,
   compact,
+  wide,
 }: {
   workflow: Workflow;
   readOnly?: boolean;
+  /** A small screen shows one of the three at a time. */
   compact?: { panel: WorkflowPanel; show: (panel: WorkflowPanel) => void };
+  /** On a wide one the settings stand beside the steps or the map. */
+  wide?: { look: WorkflowLook; show: (look: WorkflowLook) => void };
 }): React.JSX.Element {
   const narrow = compact !== undefined;
+  const asSteps = (compact?.panel ?? wide?.look) === 'steps';
   const [toolsOpen, setToolsOpen] = useState(false);
   if (!narrow && toolsOpen) setToolsOpen(false);
   // A swipe starting on a phone-sized step should pan without saving a move.
   const [moving, setMoving] = useState(false);
-  if (moving && (readOnly || compact?.panel !== 'graph')) setMoving(false);
+  if (moving && (readOnly || compact?.panel !== 'map')) setMoving(false);
   const canMove = !readOnly && (!narrow || moving);
   const closeTools = (): void => setToolsOpen(false);
   const [picker, setPicker] = useState<StepPickerStart | null>(null);
@@ -792,51 +763,52 @@ export function WorkflowCanvas({
         setFocusedNodeId(node?.dataset.id ?? null);
       }}
     >
-      {compact?.panel === 'steps' && (
-        <div className="workflow-steps" role="group" aria-label="Workflow steps">
-          {workflow.nodes.length === 0 && (
-            <p className="field-hint">Nothing here yet. Add the first step.</p>
-          )}
-          {workflow.nodes
-            .slice()
-            .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
-            .map((node) => {
-              const meta = stepMeta(node);
-              const status = overlay[node.id];
-              return (
-                <button
-                  key={node.id}
-                  className="wf-card"
-                  aria-current={selectedNodeId === node.id ? 'true' : undefined}
-                  style={{ borderLeftColor: meta.accent }}
-                  onClick={() => {
-                    selectNode(node.id);
-                    void flowInstance.current?.fitView(focusOptions(node.id));
-                    compact.show('graph');
-                  }}
-                >
-                  <span className="wf-card-meta">
-                    {meta.label}
-                    {status && ' · ' + statusWords(status)}
-                  </span>
-                  <strong>{node.label || meta.label}</strong>
-                  <Icon name="target" size={18} />
-                </button>
-              );
-            })}
-          {!readOnly && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setPicker({ nodeId: selectedNodeId })}
-            >
-              <Icon name="plus" size={16} /> Add a step
-            </button>
-          )}
+      {wide !== undefined && (
+        <div className="view-switch">
+          <Segmented<WorkflowLook>
+            label="Workflow view"
+            size="small"
+            value={wide.look}
+            onChange={wide.show}
+            options={[
+              { value: 'steps', label: 'Steps', title: 'Read the workflow as a plan' },
+              { value: 'map', label: 'Map', title: 'See how the steps are connected' },
+            ]}
+          />
+        </div>
+      )}
+      {asSteps && (
+        <PlanView
+          workflow={workflow}
+          readOnly={readOnly}
+          statuses={overlay}
+          issues={validation}
+          selectedId={selectedNodeId}
+          onSelect={(id) => {
+            selectNode(id);
+            compact?.show('details');
+          }}
+          onAdd={setPicker}
+          onChange={(changed, select) => {
+            updateActiveWorkflow(changed);
+            selectNode(select);
+            revalidate(changed);
+          }}
+          onMap={(id) => {
+            selectNode(id);
+            compact?.show('map');
+            wide?.show('map');
+            void flowInstance.current?.fitView(focusOptions(id));
+          }}
+        />
+      )}
+      {asSteps && !narrow && !readOnly && (
+        <div className="plan-status">
+          <SetupStatus workflow={workflow} issues={validation} />
         </div>
       )}
       {!narrow
-        ? tools
+        ? !asSteps && tools
         : !readOnly && (
             <div className="compact-tools">
               <button
@@ -886,7 +858,7 @@ export function WorkflowCanvas({
         <AddAfter.Provider value={readOnly || narrow ? null : addAfter}>
           <ReactFlow
             key={narrow ? 'compact' : 'wide'}
-            inert={compact !== undefined && compact.panel !== 'graph'}
+            inert={asSteps || compact?.panel === 'details'}
             nodes={nodes}
             edges={edges}
             onInit={(instance) => {
@@ -1001,7 +973,7 @@ export function WorkflowCanvas({
             nodesConnectable={!readOnly}
             edgesReconnectable={!readOnly}
             deleteKeyCode={
-              readOnly || toolsOpen || picker || (compact && compact.panel !== 'graph')
+              readOnly || toolsOpen || picker || (compact && compact.panel !== 'map')
                 ? null
                 : ['Backspace', 'Delete']
             }

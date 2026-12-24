@@ -98,6 +98,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { NodeInspector } from './NodeInspector';
+import { setWorkflowLook, useWorkflowLook } from '../lib/ui-mode';
 import { WorkflowCanvas, type WorkflowPanel } from './WorkflowCanvas';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
@@ -416,7 +417,7 @@ export function WorkflowsView(): React.JSX.Element {
     intent?.kind === 'lessAi' ? intent.stepId : null,
   );
   const [panel, setPanel] = useState<WorkflowPanel>(
-    intent?.kind === 'examples' ? 'details' : 'graph',
+    intent?.kind === 'examples' ? 'details' : 'steps',
   );
   /** The workflow to repair, when this view opens for that. */
   const [toRepair] = useState(() =>
@@ -1855,7 +1856,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [panelKey, setPanelKey] = useState(workflowKey);
   if (panelKey !== workflowKey) {
     setPanelKey(workflowKey);
-    setPanel('graph');
+    setPanel('steps');
     setHistoryOpen(false);
     setExamplesOpen(false);
     setVersion(null);
@@ -1875,7 +1876,7 @@ export function WorkflowsView(): React.JSX.Element {
     const change = (): void => {
       setCompact(media.matches);
       setPicking(false);
-      setPanel('graph');
+      setPanel('steps');
     };
     media.addEventListener('change', change);
     return () => media.removeEventListener('change', change);
@@ -1889,7 +1890,10 @@ export function WorkflowsView(): React.JSX.Element {
         ?.focus({ preventScroll: true }),
     );
   };
-  const canvasProps = compact ? { compact: { panel, show: showPanel } } : {};
+  const look = useWorkflowLook();
+  const canvasProps = compact
+    ? { compact: { panel, show: showPanel } }
+    : { wide: { look, show: setWorkflowLook } };
   const closePicker = (): void => setPicking(false);
   const workflowList = (
     <div className="wf-list" aria-label="Workflow list">
@@ -1927,7 +1931,7 @@ export function WorkflowsView(): React.JSX.Element {
             onClick={() => {
               selectWorkflow(w.id);
               setPicking(false);
-              setPanel('graph');
+              setPanel('steps');
             }}
           >
             <div className="wf-card-name">{w.name}</div>
@@ -3430,8 +3434,8 @@ export function WorkflowsView(): React.JSX.Element {
             value={panel}
             onChange={setPanel}
             options={[
-              { value: 'graph', label: 'Graph' },
-              { value: 'steps', label: 'Steps (' + String(current.nodes.length) + ')' },
+              { value: 'steps', label: 'Steps' },
+              { value: 'map', label: 'Map' },
               { value: 'details', label: 'Details' },
             ]}
           />

@@ -10,6 +10,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 
 ### Added
 
+**Easy to read, for everyone**
+
+- **Steps** shows a workflow as a plan that reads from top to bottom, with what happens if yes, if
+  no and if something fails. Add, move, copy and delete steps right there, also on a phone. The
+  picture with boxes and lines is now called **Map**.
+- **Simple** and **Advanced**: begin with what most people need, or see every setting at once.
+  Workflows do the same in both.
+- **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
+
 **Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
 
 - **Web page or service** reads a page as clean text, finds the newest entries of a news site,

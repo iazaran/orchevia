@@ -2083,7 +2083,7 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
     }
     await user.keyboard('{Escape}');
     act(() => useAppStore.getState().selectWorkflow(first.id));
-    expect(screen.getByRole('radio', { name: 'Graph' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Steps' })).toBeChecked();
     act(() => {
       media.matches = false;
       media.dispatchEvent(new Event('change'));

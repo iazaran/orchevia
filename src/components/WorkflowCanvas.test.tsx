@@ -80,7 +80,7 @@ it('pans over compact steps until Move is enabled and keeps snapshots locked', a
     },
   );
   const workflow = createEmptyWorkflow('Phone');
-  const compact = { panel: 'graph' as const, show: vi.fn() };
+  const compact = { panel: 'map' as const, show: vi.fn() };
   const update = vi.fn();
   useAppStore.setState({ updateActiveWorkflow: update });
   const view = render(<WorkflowCanvas workflow={workflow} compact={compact} />);

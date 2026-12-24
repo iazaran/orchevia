@@ -28,6 +28,10 @@ export interface StepPlace {
   moves: string[];
   /** The label of the connection into the new step. */
   label?: string;
+  /** More connections that lead to the new step, from the other ways that meet
+   * here, and the step where those ways part. */
+  joins?: string[];
+  fork?: string;
 }
 
 export interface NewStep {
@@ -231,6 +235,19 @@ export function resultBefore(
   fits: (node: WorkflowNode) => boolean = (node) => !givesVerdict(node),
 ): WorkflowNode | null {
   if (place === null) return null;
+  // Where several ways meet, only what came before them is sure.
+  if (place.fork !== undefined) {
+    const { joins: _joins, fork, ...one } = place;
+    const isQuestion = workflow.nodes.some(
+      (node) => node.id === fork && node.type === 'condition',
+    );
+    const { label: _label, ...plain } = one;
+    return resultBefore(
+      workflow,
+      { ...plain, after: fork, ...(isQuestion && { label: 'true' }) },
+      fits,
+    );
+  }
   const seen = new Set<string>();
   const sure = surelyDone(workflow, place);
   // A step that did not work has no result: look before it.
@@ -357,9 +374,14 @@ export function insertStep(
     target: edge.target,
     ...(isCondition && { label: 'true' }),
   });
+  const joins = new Set(place.joins);
   const targets: WorkflowNode[] = [];
   const edges: WorkflowEdge[] = [];
   for (const edge of workflow.edges) {
+    if (joins.has(edge.id)) {
+      edges.push({ ...edge, target: id });
+      continue;
+    }
     if (!moves.has(edge.id)) {
       edges.push(edge);
       continue;

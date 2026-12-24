@@ -417,7 +417,7 @@ it('opens a compact canvas on Start and jumps to any step without changing the w
   useAppStore.setState({ selectedNodeId: null, updateActiveWorkflow: vi.fn() });
   const show = vi.fn();
   const view = render(
-    <WorkflowCanvas workflow={workflow} compact={{ panel: 'graph', show }} />,
+    <WorkflowCanvas workflow={workflow} compact={{ panel: 'map', show }} />,
   );
   const props = flow.current as unknown as {
     fitViewOptions: { nodes: { id: string }[] };
@@ -432,19 +432,21 @@ it('opens a compact canvas on Start and jumps to any step without changing the w
   view.rerender(
     <WorkflowCanvas workflow={workflow} compact={{ panel: 'steps', show }} />,
   );
-  await userEvent.setup().click(screen.getByRole('button', { name: /Check 38/ }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Change “Check 38”' }));
+  await user.click(screen.getByRole('menuitem', { name: 'Show on the map' }));
   expect(useAppStore.getState().selectedNodeId).toBe('step-38');
   expect(fit).toHaveBeenCalledWith(
     expect.objectContaining({ nodes: [{ id: 'step-38' }] }),
   );
-  expect(show).toHaveBeenCalledWith('graph');
+  expect(show).toHaveBeenCalledWith('map');
   expect(useAppStore.getState().updateActiveWorkflow).not.toHaveBeenCalled();
   localStorage.removeItem(key);
 });
 
 it('offers compact tools only on editable workflows', async () => {
   const workflow = createEmptyWorkflow('Snapshot');
-  const compact = { panel: 'graph' as const, show: vi.fn() };
+  const compact = { panel: 'map' as const, show: vi.fn() };
   const view = render(<WorkflowCanvas workflow={workflow} compact={compact} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Workflow tools' }));

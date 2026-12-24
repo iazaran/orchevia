@@ -10,6 +10,7 @@ import {
 } from '../lib/add-step';
 import { appStep, findAppChoices, type AppChoice } from '../lib/app-choices';
 import { KIND_ICONS } from '../lib/node-icons';
+import { placeInGap, type PlanGap } from '../lib/plan';
 import { newRequest } from '../lib/services';
 import {
   CHOICE_GROUPS,
@@ -35,6 +36,8 @@ const FEW = 6;
 export interface StepPickerStart {
   nodeId?: string | null;
   edgeId?: string | null;
+  /** A place between two lines of the plan. */
+  gap?: PlanGap;
 }
 
 function Sign({ kind }: { kind: StepChoice['kind'] }): React.JSX.Element {
@@ -74,10 +77,14 @@ export function StepPicker({
   const [searched, setSearched] = useState('');
   const { after, failed, usual } = useMemo(() => {
     const places = stepPlaces(workflow);
-    const edge = start.edgeId ? placeOnEdge(workflow, start.edgeId) : null;
+    const edge = start.gap
+      ? placeInGap(workflow, start.gap, places)
+      : start.edgeId
+        ? placeOnEdge(workflow, start.edgeId)
+        : null;
     const next = places.filter((place) => !place.id.endsWith(':failure'));
     return {
-      after: edge === null ? next : [edge, ...next],
+      after: edge === null || places.includes(edge) ? next : [edge, ...next],
       failed: places.filter((place) => place.id.endsWith(':failure')),
       usual: edge ?? usualPlace(workflow, places, start.nodeId ?? null),
     };

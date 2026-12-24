@@ -20,6 +20,7 @@ import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { SharedReports } from './SharedReports';
 import { Notice, useNoticeMessage } from './Notice';
+import { ModeSwitch } from './ModeSwitch';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
 import { version } from '../../package.json';
@@ -358,7 +359,13 @@ export function GeneralSettings({
           </h2>
           <div className="settings-theme">
             <ThemeToggle theme={theme} setTheme={setTheme} />
+            <ModeSwitch />
           </div>
+          <p className="field-hint">
+            Simple shows what most people need, and puts the rest one click away. Advanced
+            shows every setting at once. Your workflows do the same in both. This choice
+            is for this device.
+          </p>
         </section>
 
         <PrivacySection />

@@ -33,6 +33,7 @@ import type {
 } from './lib/workflow';
 import { errorMessage, isSaveConflict } from './lib/errors';
 import { isTextField } from './lib/shortcuts';
+import { beginUiMode } from './lib/ui-mode';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
 import type { ReplaceReason } from './lib/workflow-history';
 import { lacksInstaller, type UpdateCheck } from './lib/updates';
@@ -642,6 +643,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         get().refreshNotifications(),
         get().refreshLibrary(),
       ]);
+      beginUiMode(get().workflows.length > 0);
     } catch (err) {
       set({ error: errorMessage(err) });
     } finally {

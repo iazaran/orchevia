@@ -448,19 +448,39 @@ another workflow is one step here, and the review says whether that workflow pub
 needs you. Scripts and AI responses may have other effects. You can accept a draft to
 edit it even when it needs work before unattended use.
 
-## Workflows on small screens
+## Read a workflow as steps, or as a map
 
-In a narrow window or a paired browser with Full workspace, tap the workflow
-name to switch workflows. Open **Steps** and choose a step to find it on the
-graph. Tap its box to open **Details**. Return to **Graph** to keep exploring.
-Swipe across a step to pan. To reposition steps, tap **Move**, drag a step
-and tap **Done**.
+A workflow has two views of the same thing. Change it in either one.
 
-Use **Fit View** to see the whole workflow and **Focus step** to return to the
-selected step or Start. **Tools** holds the step types, Duplicate and Arrange.
-Open the menu beside **Run** for Rehearse, New workflow, Generate and Refine.
+- **Steps** reads from top to bottom, like a list of what to do. Under a question
+  you see what happens **If yes** and **If no**, and after a step what happens
+  **If it does not work**. **+** between two steps adds one right there. The menu
+  of a step moves it up or down, copies it, or deletes it and closes the gap.
+  When something only belongs to the step that you delete, Orchevia names it and
+  asks first.
+- **Map** shows every step as a box with its connections. Use it to connect steps
+  freely, for example back to an earlier one.
 
-![The Steps list for a 41-step workflow on a phone](./images/workflow-steps-phone.jpg)
+While you look at a run, both show how far each step is.
+
+## Simple and Advanced
+
+The switch at the foot of the sidebar, in **Settings → General** and on a phone
+under **More** decides how much you see at once. **Simple** begins with the steps
+and shows what most people need, with the rest one click away. **Advanced** opens
+every setting. Your workflows do exactly the same in both, a setting that is in
+use is always named, and search finds every page. The choice is for this device.
+
+## On a phone
+
+In a narrow window or a paired browser with Full workspace, the pages are at the
+bottom: **Home**, **Workflows**, **Runs**, **Inbox** and **More**. Tap the
+workflow name to switch workflows. **Steps** opens first, and a tap on a step
+opens its **Details**. On the **Map**, swipe to pan, tap **Move** to drag a step
+and **Done** when it is right. **Fit View** shows the whole workflow, and
+**Focus step** returns to the selected step. **Tools** holds Duplicate and
+Arrange. The menu beside **Run** has Undo, Rehearse, New workflow, Generate and
+Refine.
 
 ## Reuse the parts that work
 

@@ -38,8 +38,11 @@ import { isNestedRun } from './lib/nested';
 import { errorMessage } from './lib/errors';
 import { onboardingCompleted } from './lib/onboarding';
 import { readLocal, writeLocal } from './lib/storage';
+import { PHONE, useMedia } from './lib/use-media';
 import { getBackend, mayEdit, pairedBrowser } from './lib/backend';
 import { AccessNote } from './components/EditOnly';
+import { ModeSwitch } from './components/ModeSwitch';
+import { PhoneNav } from './components/PhoneNav';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
 import { BrandMark, Icon, type IconName } from './components/Icon';
@@ -79,6 +82,7 @@ export function App(): React.JSX.Element {
   const runsCurrent = useAppStore((s) => s.runsCurrent);
   const runningCount = runsCurrent ? running.length : 0;
   const { theme, setTheme } = useTheme();
+  const phone = useMedia(PHONE);
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
@@ -340,126 +344,129 @@ export function App(): React.JSX.Element {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <nav className="sidebar" aria-label="Primary">
-        <div className="sidebar-header">
-          <div className="brand">
-            <div className="brand-mark" aria-hidden="true">
-              <BrandMark />
+      {!phone && (
+        <nav className="sidebar" aria-label="Primary">
+          <div className="sidebar-header">
+            <div className="brand">
+              <div className="brand-mark" aria-hidden="true">
+                <BrandMark />
+              </div>
+              <div className="brand-copy">
+                <div className="brand-name">Orchevia</div>
+                <div className="brand-sub">v{version}</div>
+              </div>
             </div>
-            <div className="brand-copy">
-              <div className="brand-name">Orchevia</div>
-              <div className="brand-sub">v{version}</div>
-            </div>
+            <button
+              className="sidebar-toggle"
+              onClick={toggleSidebar}
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!collapsed}
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="2.5" y="3" width="15" height="14" rx="2" />
+                <path d="M7.5 3v14" />
+                <path d={collapsed ? 'm11 8 2 2-2 2' : 'm13 8-2 2 2 2'} />
+              </svg>
+            </button>
           </div>
           <button
-            className="sidebar-toggle"
-            onClick={toggleSidebar}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
+            className="nav-search"
+            onClick={() => {
+              setPaletteOpen(true);
+            }}
+            title="Find a view, workflow, template or action (Ctrl/⌘ + K)"
+            aria-label="Search (Ctrl or Command + K)"
+            aria-keyshortcuts="Control+K Meta+K"
           >
-            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-              <rect x="2.5" y="3" width="15" height="14" rx="2" />
-              <path d="M7.5 3v14" />
-              <path d={collapsed ? 'm11 8 2 2-2 2' : 'm13 8-2 2 2 2'} />
-            </svg>
-          </button>
-        </div>
-        <button
-          className="nav-search"
-          onClick={() => {
-            setPaletteOpen(true);
-          }}
-          title="Find a view, workflow, template or action (Ctrl/⌘ + K)"
-          aria-label="Search (Ctrl or Command + K)"
-          aria-keyshortcuts="Control+K Meta+K"
-        >
-          <span className="nav-icon" aria-hidden="true">
-            <Icon name="search" />
-          </span>
-          <span className="nav-btn-label">Search</span>
-          <kbd className="nav-kbd" aria-hidden="true">
-            {/mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
-          </kbd>
-        </button>
-        {NAV.filter((item) => viewAllowed(item.id)).map((item) => {
-          const live = item.id === 'runs' && runningCount > 0;
-          return (
-            <button
-              key={item.id}
-              className={`nav-btn${view === item.id ? ' active' : ''}`}
-              onClick={() => {
-                setView(item.id);
-              }}
-              // The button's own label hides its content, so the count goes in it.
-              aria-label={
-                live ? `${item.label}, ${String(runningCount)} running` : item.label
-              }
-              title={
-                collapsed
-                  ? live
-                    ? `${item.label}, ${String(runningCount)} running`
-                    : item.label
-                  : undefined
-              }
-              aria-current={view === item.id ? 'page' : undefined}
-            >
-              <span className="nav-icon" aria-hidden="true">
-                <Icon name={item.icon} />
-              </span>
-              <span className="nav-btn-label">{item.label}</span>
-              {live && (
-                <span className="nav-live" aria-hidden="true">
-                  <span className="live-dot" />
-                  {runningCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        <div className="sidebar-foot">
-          {loading ? 'Loading…' : 'Saved on your computer'}
-        </div>
-        <WorkspaceShortcut />
-        <button
-          className={`nav-btn${['inbox', 'sent', 'records'].includes(view) ? ' active' : ''}`}
-          onClick={() => {
-            setView('inbox');
-          }}
-          title="Notifications"
-          // The button's own label hides its content, so the count goes in it.
-          aria-label={unread > 0 ? `Inbox, ${String(unread)} unread` : 'Inbox'}
-          aria-current={view === 'inbox' ? 'page' : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">
-            <Icon name="inbox" />
-          </span>
-          <span className="nav-btn-label">Inbox</span>
-          {unread > 0 && (
-            <span className="nav-badge" aria-hidden="true">
-              {unread}
+            <span className="nav-icon" aria-hidden="true">
+              <Icon name="search" />
             </span>
-          )}
-        </button>
-        <button
-          className={`nav-btn${isSettingsView(view) ? ' active' : ''}`}
-          onClick={() => {
-            setView('settings');
-          }}
-          title={
-            collapsed
-              ? 'Settings'
-              : 'Version and updates, AI agents, apps, tools, playbooks, memory and usage'
-          }
-          aria-label="Settings"
-          aria-current={isSettingsView(view) ? 'page' : undefined}
-        >
-          <span className="nav-icon" aria-hidden="true">
-            <Icon name="settings" />
-          </span>
-          <span className="nav-btn-label">Settings</span>
-        </button>
-      </nav>
+            <span className="nav-btn-label">Search</span>
+            <kbd className="nav-kbd" aria-hidden="true">
+              {/mac/i.test(navigator.platform) ? '⌘K' : 'Ctrl K'}
+            </kbd>
+          </button>
+          {NAV.filter((item) => viewAllowed(item.id)).map((item) => {
+            const live = item.id === 'runs' && runningCount > 0;
+            return (
+              <button
+                key={item.id}
+                className={`nav-btn${view === item.id ? ' active' : ''}`}
+                onClick={() => {
+                  setView(item.id);
+                }}
+                // The button's own label hides its content, so the count goes in it.
+                aria-label={
+                  live ? `${item.label}, ${String(runningCount)} running` : item.label
+                }
+                title={
+                  collapsed
+                    ? live
+                      ? `${item.label}, ${String(runningCount)} running`
+                      : item.label
+                    : undefined
+                }
+                aria-current={view === item.id ? 'page' : undefined}
+              >
+                <span className="nav-icon" aria-hidden="true">
+                  <Icon name={item.icon} />
+                </span>
+                <span className="nav-btn-label">{item.label}</span>
+                {live && (
+                  <span className="nav-live" aria-hidden="true">
+                    <span className="live-dot" />
+                    {runningCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+          <div className="sidebar-foot">
+            {loading ? 'Loading…' : 'Saved on your computer'}
+            {!collapsed && <ModeSwitch size="small" />}
+          </div>
+          <WorkspaceShortcut />
+          <button
+            className={`nav-btn${['inbox', 'sent', 'records'].includes(view) ? ' active' : ''}`}
+            onClick={() => {
+              setView('inbox');
+            }}
+            title="Notifications"
+            // The button's own label hides its content, so the count goes in it.
+            aria-label={unread > 0 ? `Inbox, ${String(unread)} unread` : 'Inbox'}
+            aria-current={view === 'inbox' ? 'page' : undefined}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              <Icon name="inbox" />
+            </span>
+            <span className="nav-btn-label">Inbox</span>
+            {unread > 0 && (
+              <span className="nav-badge" aria-hidden="true">
+                {unread}
+              </span>
+            )}
+          </button>
+          <button
+            className={`nav-btn${isSettingsView(view) ? ' active' : ''}`}
+            onClick={() => {
+              setView('settings');
+            }}
+            title={
+              collapsed
+                ? 'Settings'
+                : 'Version and updates, AI agents, apps, tools, playbooks, memory and usage'
+            }
+            aria-label="Settings"
+            aria-current={isSettingsView(view) ? 'page' : undefined}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              <Icon name="settings" />
+            </span>
+            <span className="nav-btn-label">Settings</span>
+          </button>
+        </nav>
+      )}
       <main className="main" id="main-content" tabIndex={-1} aria-busy={loading}>
         {error !== null && (
           <Notice
@@ -556,6 +563,15 @@ export function App(): React.JSX.Element {
         {/* Last, so a confirmation asked for by an open dialog is the top dialog. */}
         <ConfirmHost />
       </main>
+      {phone && (
+        <PhoneNav
+          view={view}
+          onView={setView}
+          onSearch={() => setPaletteOpen(true)}
+          running={runningCount}
+          unread={unread}
+        />
+      )}
     </div>
   );
 }
