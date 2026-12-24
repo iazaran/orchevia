@@ -15,7 +15,7 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'scripts/app-walk/**'
-      - 'scripts/verify-windows-app.ps1'
+      - 'scripts/*windows*.ps1'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
 
@@ -100,6 +100,31 @@ jobs:
           path: ${{ runner.temp }}/orchevia-w*
           if-no-files-found: ignore
           retention-days: 5
+      # A release signs with a certificate of its owner. These two steps take the
+      # same way with one that only this computer trusts and that is gone after the
+      # job. They come last: the installer that people try is the unsigned one.
+      - name: Package it again with a test signature
+        id: signed
+        if: "!cancelled() && steps.package.outcome == 'success'"
+        env:
+          WINDOWS_SIGN_PUBLISHER: Orchevia signing test
+        run: |
+          . ./scripts/windows-signature.ps1
+          $problem = Get-SignatureProblem target/release/orchevia.exe $env:WINDOWS_SIGN_PUBLISHER
+          if ($problem -notmatch 'no valid signature') { throw "An unsigned app passed: $problem" }
+          $certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$env:WINDOWS_SIGN_PUBLISHER" -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+          $public = "$env:RUNNER_TEMP/signing-test.cer"
+          Export-Certificate -Cert $certificate -FilePath $public | Out-Null
+          Import-Certificate $public -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          $env:WINDOWS_SIGN_TEST_CERTIFICATE = $certificate.Thumbprint
+          ./scripts/package-windows.ps1
+          $setup = (Get-ChildItem target/release/bundle/nsis/*-setup.exe).FullName
+          $problem = Get-SignatureProblem $setup 'Somebody else'
+          if ($problem -notmatch 'is signed by') { throw "Another publisher passed: $problem" }
+      - name: Check the signatures and update the installed copy
+        if: "!cancelled() && steps.signed.outcome == 'success'"
+        timeout-minutes: 10
+        run: ./scripts/verify-windows-app.ps1 target/release/bundle -Publisher 'Orchevia signing test' -Update
 
   # GitHub's x86_64 computers run Windows Server. This one runs Windows 11 itself, on
   # ARM, where Windows translates the x86_64 app like it does for a person.

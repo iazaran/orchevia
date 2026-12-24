@@ -773,39 +773,223 @@ test('the Windows preview can never hold up or change a Linux or macOS release',
   assert.doesNotMatch(build, /permissions:|secrets\.|name: release-/);
 
   const publish = job(release, 'windows-publish');
-  assert.match(publish, /needs: \[publish, windows-build\]\n/);
+  assert.match(publish, /needs: \[publish, windows-sign, windows-update\]\n/);
+  assert.match(publish, /needs\.publish\.result == 'success'/);
+  assert.match(publish, /needs\.windows-update\.result == 'success'\n/);
   assert.match(publish, /permissions:\n {6}contents: write\n {4}runs-on/);
   assert.doesNotMatch(publish, /secrets\.|actions\/checkout/);
+  // Only Windows has this list. The one of the others is published by then.
+  assert.doesNotMatch(publish, /latest\.json/);
 });
 
-test('the Windows preview adds its installer and a checksum that matches', () => {
-  const upload = runBlock(
-    '.github/workflows/release.yml',
-    'Upload the Windows installer and its checksum',
+test('only the signing job of Windows can ask for an identity, and it stores no secret', () => {
+  const release = '.github/workflows/release.yml';
+  const sign = job(release, 'windows-sign');
+  assert.match(sign, /if: needs\.windows-build\.outputs\.sign == 'true'\n/);
+  assert.match(
+    sign,
+    /permissions:\n {6}contents: read\n {6}id-token: write\n {4}environment: windows-signing\n/,
   );
-  const cwd = mkdtempSync(join(tmpdir(), 'orchevia-windows-'));
+  assert.doesNotMatch(sign, /secrets\.|contents: write|cargo|tauri build/);
+  const source = readFileSync(release, 'utf8');
+  assert.equal(source.match(/id-token: write/g)?.length, 1);
+  // The identity is there for the signatures alone, not for the app that starts next.
+  const at = (text) => {
+    assert.notEqual(sign.indexOf(text), -1, text);
+    return sign.indexOf(text);
+  };
+  assert.ok(at('pnpm install') < at('azure/login@v3'));
+  assert.ok(at('package-windows.ps1') < at('az account clear'));
+  assert.ok(at('az account clear') < at('verify-windows-app.ps1'));
+  // The package called "sign" without a version is of somebody else.
+  assert.match(sign, /dotnet tool install sign --version \d\S+ --tool-path/);
+  // What ships is checked against the publisher, and before it is handed on.
+  assert.match(
+    sign,
+    /verify-windows-app\.ps1 target\/release\/bundle -Publisher \$env:WINDOWS_SIGN_PUBLISHER\n/,
+  );
+  assert.ok(at('-Publisher') < at('name: windows-signed'));
+
+  // A failed signature stops the Windows files: nothing falls back to unsigned.
+  const update = job(release, 'windows-update');
+  assert.match(update, /needs: \[windows-build, windows-sign\]\n/);
+  assert.match(
+    update,
+    /needs\.windows-build\.result == 'success' &&\n\s+\(needs\.windows-sign\.result == 'success' \|\| needs\.windows-build\.outputs\.sign == 'false'\)\n/,
+  );
+  assert.match(
+    update,
+    /name: \$\{\{ needs\.windows-build\.outputs\.sign == 'true' && 'windows-signed' \|\| 'windows-preview' \}\}\n/,
+  );
+  assert.doesNotMatch(update, /permissions:/);
+});
+
+test('Windows signing is off unless it is switched on completely', () => {
+  const select = runBlock('.github/workflows/release.yml', 'Select Windows signing mode');
+  const cwd = mkdtempSync(join(tmpdir(), 'orchevia-windows-mode-'));
+  const common = {
+    WINDOWS_SIGN: 'true',
+    WINDOWS_SIGN_PUBLISHER: 'Example Ltd',
+    AZURE_CLIENT_ID: 'client',
+    AZURE_TENANT_ID: 'tenant',
+  };
+  const artifact = {
+    ...common,
+    WINDOWS_SIGN_ENDPOINT: 'https://weu.codesigning.azure.net',
+    WINDOWS_SIGN_ACCOUNT: 'account',
+    WINDOWS_SIGN_PROFILE: 'profile',
+  };
+  const vault = {
+    ...common,
+    WINDOWS_SIGN_KEY_VAULT_URL: 'https://example.vault.azure.net',
+    WINDOWS_SIGN_KEY_VAULT_CERTIFICATE: 'code-signing',
+  };
+  const mode = (env) => {
+    const output = join(cwd, 'output');
+    writeFileSync(output, '');
+    const result = execute(select, {
+      cwd,
+      env: { PATH: process.env.PATH, ...env, GITHUB_OUTPUT: output },
+    });
+    return { ...result, output: readFileSync(output, 'utf8') };
+  };
   try {
-    mkdirSync(join(cwd, 'windows-preview'));
-    writeFileSync(join(cwd, 'windows-preview/Orchevia_1.4.0_x64-setup.exe'), 'installer');
-    const run = execute(
-      `gh() { printf '%s\\n' "$@"; sha256sum -c *.sha256; }\n${upload}`,
+    for (const value of ['', 'false'])
+      assert.equal(mode({ ...artifact, WINDOWS_SIGN: value }).output, 'sign=false\n');
+    for (const env of [artifact, vault]) {
+      const on = mode(env);
+      assert.equal(on.status, 0, on.stderr);
+      assert.equal(on.output, 'sign=true\n');
+      // GitHub gives an empty text for a variable that does not exist.
+      for (const name of Object.keys(env).filter((key) => key !== 'WINDOWS_SIGN')) {
+        const missing = mode({ ...env, [name]: '' });
+        assert.notEqual(missing.status, 0, name);
+        assert.equal(missing.output, '', name);
+        assert.match(missing.stderr, /WINDOWS_SIGN is true, but the variable \w+ is/);
+      }
+    }
+    assert.match(mode({ ...artifact, ...vault }).stderr, /not both/);
+    for (const value of ['yes', 'True', '1']) {
+      const typo = mode({ ...artifact, WINDOWS_SIGN: value });
+      assert.notEqual(typo.status, 0, 'a typo must not quietly give an unsigned release');
+      assert.match(typo.stderr, /true, false or unset/);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('the Windows installer gets a checksum that matches and an update signature with the key', () => {
+  const prepare = runBlock(
+    '.github/workflows/release.yml',
+    'Name, sum and sign the Windows installer',
+  );
+  const run = (key) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'orchevia-windows-'));
+    mkdirSync(join(cwd, 'windows-files'));
+    writeFileSync(join(cwd, 'windows-files/Orchevia_1.4.0_x64-setup.exe'), 'installer');
+    const result = execute(
+      `pnpm() { printf '%s\\n' "$@"; echo signature > "\${!#}.sig"; }\n${prepare}\ncd windows-files; sha256sum -c *.sha256`,
       {
         cwd,
-        env: { ...process.env, GITHUB_REF_NAME: 'v1.4.0', GITHUB_REPOSITORY: 'o/r' },
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_REF_NAME: 'v1.4.0',
+          TAURI_SIGNING_PRIVATE_KEY: key,
+        },
       },
     );
-    assert.equal(run.status, 0, run.stderr);
-    assert.deepEqual(run.stdout.trim().split('\n'), [
-      'release',
-      'upload',
-      'v1.4.0',
-      '--repo',
-      'o/r',
-      '--clobber',
-      'Orchevia-windows-x86_64-setup.exe',
-      'Orchevia-windows-x86_64-setup.exe.sha256',
-      'Orchevia-windows-x86_64-setup.exe: OK',
-    ]);
+    const files = readdirSync(join(cwd, 'windows-files')).sort();
+    rmSync(cwd, { recursive: true, force: true });
+    assert.equal(result.status, 0, result.stderr);
+    return { files, lines: result.stdout.trim().split('\n') };
+  };
+  const setup = 'Orchevia-windows-x86_64-setup.exe';
+  const signed = run('key');
+  assert.deepEqual(signed.lines, [
+    'tauri',
+    'signer',
+    'sign',
+    '--app-version',
+    '1.4.0',
+    `windows-files/${setup}`,
+    `${setup}: OK`,
+  ]);
+  assert.deepEqual(signed.files, [setup, `${setup}.sha256`, `${setup}.sig`]);
+  const unsigned = run('');
+  assert.deepEqual(unsigned.files, [setup, `${setup}.sha256`]);
+});
+
+test('copies hear of a Windows update only after its files are there', () => {
+  const upload = runBlock('.github/workflows/release.yml', 'Upload the Windows files');
+  const setup = 'Orchevia-windows-x86_64-setup.exe';
+  const run = (files) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'orchevia-windows-'));
+    mkdirSync(join(cwd, 'windows-files'));
+    for (const file of files) writeFileSync(join(cwd, 'windows-files', file), file);
+    const result = execute(`gh() { echo "$*"; }\n${upload}`, {
+      cwd,
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_REF_NAME: 'v1.4.0',
+        GITHUB_REPOSITORY: 'o/r',
+      },
+    });
+    rmSync(cwd, { recursive: true, force: true });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim().split('\n');
+  };
+  const start = 'release upload v1.4.0 --repo o/r --clobber';
+  assert.deepEqual(run([setup, `${setup}.sha256`]), [
+    `${start} ${setup} ${setup}.sha256`,
+  ]);
+  assert.deepEqual(
+    run([setup, `${setup}.sha256`, `${setup}.sig`, 'latest-windows.json']),
+    [`${start} ${setup} ${setup}.sha256 ${setup}.sig`, `${start} latest-windows.json`],
+  );
+});
+
+test('the release notes say how this Windows installer was really made', () => {
+  const release = '.github/workflows/release.yml';
+  const write = runBlock(release, 'Add the Windows preview to the release notes');
+  assert.match(
+    job(release, 'windows-publish'),
+    /SIGNED: \$\{\{ needs\.windows-sign\.result == 'success' \}\}\n/,
+  );
+  const cwd = mkdtempSync(join(tmpdir(), 'orchevia-windows-notes-'));
+  mkdirSync(join(cwd, 'windows-files'));
+  const body = join(cwd, 'body');
+  const run = (signed) => {
+    const result = execute(
+      `gh() { if [ "$2" = view ]; then cat body; else cp "\${!#}" body; fi; }\n${write}`,
+      {
+        cwd,
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_REF_NAME: 'v1.4.0',
+          GITHUB_REPOSITORY: 'o/r',
+          SIGNED: signed,
+          PUBLISHER: 'Example Ltd',
+        },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return readFileSync(body, 'utf8');
+  };
+  try {
+    writeFileSync(body, '> Mac text\n\n## What changed\n\n* A change\n');
+    let notes = run('false');
+    assert.ok(notes.startsWith('> Mac text\n\n## What changed\n\n* A change\n'));
+    assert.match(notes, /is not signed with a certificate/);
+    assert.doesNotMatch(notes, /are signed by|Copies of/);
+    // The run is repeated, now with a signature and an update list.
+    writeFileSync(join(cwd, 'windows-files/latest-windows.json'), '{}');
+    notes = run('true');
+    assert.match(notes, /are signed by \*\*Example Ltd\*\*/);
+    assert.match(notes, /Copies of 1\.2\.0 and later can install this version/);
+    assert.doesNotMatch(notes, /not signed/);
+    assert.equal(notes.match(/## Windows preview/g)?.length, 1);
+    assert.equal(notes.match(/\* A change/g)?.length, 1);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -820,4 +1004,13 @@ test('the Windows workflow reports on its own and can only read', () => {
   const [before, after] = windows.split('- name: Build the installer');
   assert.doesNotMatch(before, /ORCHEVIA_WORKSPACE_ORIGIN/);
   assert.match(after, /ORCHEVIA_WORKSPACE_ORIGIN/);
+  // People try the unsigned installer. The one with a test signature stays here.
+  const signed = after.indexOf('./scripts/package-windows.ps1');
+  assert.ok(signed > after.indexOf('name: orchevia-windows-x86_64-preview'));
+  assert.match(
+    after.slice(signed),
+    /verify-windows-app\.ps1 target\/release\/bundle -Publisher '[^']+' -Update\n/,
+  );
+  // Every script of the Windows release starts this workflow.
+  assert.match(windows, /- 'scripts\/\*windows\*\.ps1'\n/);
 });

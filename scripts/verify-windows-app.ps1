@@ -1,22 +1,38 @@
 # Refuse a Windows installer whose app does not start: the counterpart of
 # verify-linux-app.sh and verify-macos-app.sh.
 #
-#   pwsh scripts/verify-windows-app.ps1 <bundle-dir> [-Screenshot <file.png>] [-Walk <folder>]
+#   pwsh scripts/verify-windows-app.ps1 <bundle-dir> [-Publisher <name>] [-Update]
+#     [-Screenshot <file.png>] [-Walk <folder>]
 #
 # <bundle-dir> is Tauri's target/release/bundle. The installer runs silently for
 # the current user, the app has to open its database and show its window, the
 # terminal command has to answer, and the uninstaller has to leave only the data.
+# -Publisher refuses an installer, app or uninstaller without a valid signature of
+# that name. -Update also runs the installer over the installed copy the way the app
+# does when it updates itself.
 # -Walk also clicks through the app like a person (scripts/app-walk) and keeps a
 # picture of every page in that folder.
 # It changes the account it runs in, so it runs on GitHub's own computers only.
 param(
   [Parameter(Mandatory)] [string] $Bundle,
+  [string] $Publisher,
+  [switch] $Update,
   [string] $Screenshot,
   [string] $Walk
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This installs and removes Orchevia. Run it on a GitHub runner only.' }
+
+. (Join-Path $PSScriptRoot 'windows-signature.ps1')
+# An empty name must not turn the check off.
+$signed = $PSBoundParameters.ContainsKey('Publisher')
+function Assert-Signed([string] $File) {
+  if (-not $signed) { return }
+  $problem = Get-SignatureProblem $File $Publisher
+  if ($problem) { throw "Wrong: $File $problem" }
+  Write-Host "ok - $File is signed by $Publisher"
+}
 
 # The identifier in tauri.conf.json names the data folder and the Start menu entry.
 $identifier = 'dev.orchevia.app'
@@ -48,6 +64,7 @@ function Check([bool] $Holds, [string] $What, $Seen = '') {
 
 $setup = @(Get-ChildItem (Join-Path $Bundle 'nsis') -Filter '*-setup.exe' -File)
 Assert ($setup.Count -eq 1) 'one installer was built'
+Assert-Signed $setup[0].FullName
 
 # Install, without administrator rights and without questions.
 $installer = Start-Process $setup[0].FullName -ArgumentList '/S' -Wait -PassThru
@@ -58,6 +75,8 @@ $command = Join-Path $folder 'bin\orchevia.cmd'
 Assert ($folder.StartsWith($env:LOCALAPPDATA)) "it installs for this person only: $folder"
 Assert (Test-Path $app) 'the program is there'
 Assert (Test-Path $command) 'the terminal command is there'
+Assert-Signed $app
+Assert-Signed (Join-Path $folder 'uninstall.exe')
 $entry = Wait-Until 'the entry in the Start menu' 30 { Get-StartApps | Where-Object AppID -EQ $identifier }
 Assert ($entry.Name -eq 'Orchevia') 'the Start menu names the app, which notifications need'
 
@@ -120,6 +139,20 @@ try {
   Check ($process.WaitForExit(30000)) 'closing the window ends the app'
   Get-App | Stop-Process -Force
   Wait-Until 'no copy is left' 20 { -not (Get-App) } | Out-Null
+
+  # An update as the app starts it: the installer works without questions, keeps
+  # the data and opens the app again.
+  if ($Update) {
+    $updater = Start-Process $setup[0].FullName -ArgumentList '/P /UPDATE /R /ARGS' -PassThru
+    Assert ($updater.WaitForExit(120000)) 'the update ends by itself'
+    Check ($updater.ExitCode -eq 0) 'the update ends well' $updater.ExitCode
+    Wait-Until 'the app opens again after the update' 60 { Get-App } | Out-Null
+    $output = & $command list
+    Check ("$output".Contains($sample)) 'the workflows are still there after the update' $output
+    Assert-Signed $app
+    Get-App | Stop-Process -Force
+    Wait-Until 'no copy is left after the update' 20 { -not (Get-App) } | Out-Null
+  }
 
   # The terminal command without the app.
   $output = & $command run $sample 2>&1

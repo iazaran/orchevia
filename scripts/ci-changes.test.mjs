@@ -75,6 +75,9 @@ test('the CLI canary, the Windows workflow and the launch checks are linted with
     'scripts/verify-linux-app.sh',
     '.github/workflows/windows.yml',
     'scripts/verify-windows-app.ps1',
+    'scripts/sign-windows.ps1',
+    'scripts/package-windows.ps1',
+    'scripts/windows-signature.ps1',
   ]) {
     assert.deepEqual(classifyChanges([path]), { ...none, workflows: true });
   }
