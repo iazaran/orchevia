@@ -469,14 +469,14 @@ function ArrivalNotice({
       This workflow does not read what arrives, so every run would do the same.{' '}
       {step === undefined ? (
         <>
-          Write{' '}
+          To use it, write one of these in a step:{' '}
           {names.map(({ name }, at) => (
             <span key={name}>
               {at > 0 && ', '}
               <code>{`{{input.${name}}}`}</code>
             </span>
-          ))}{' '}
-          in one of its steps.
+          ))}
+          .
         </>
       ) : (
         <button

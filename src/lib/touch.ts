@@ -17,6 +17,7 @@ import { connectionHost, staysHere } from './ai-services';
 import type { AlertChannel } from './alerts';
 import type { McpServerConfig } from './integrations';
 import { nestedSteps, type WorkflowLookup } from './nested';
+import { readableText } from './plain-condition';
 import { messageTarget, siteOf } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
 import {
@@ -347,7 +348,11 @@ class Collector {
       if (only && !isFree) continue;
       const asks = asked || (!isFree && all.has(node.id));
       const own = node.config.workingDir?.trim() ?? '';
-      const add: Add = (group, what, where) => this.add(group, what, where, asks);
+      const add: Add = (group, what, where) => {
+        // `Result {{run.date}}.md` as Result (date of the run).md
+        const place = node.type === 'file' ? readableText(one, where ?? '') : where;
+        this.add(group, what, place, asks);
+      };
       stepTouches(
         node,
         own === '' ? folder : folderName(own),

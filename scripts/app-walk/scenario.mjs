@@ -7,9 +7,9 @@ export const PAGES = [
   // On its canvas: a small window has the list of workflows behind a menu.
   ['Workflows', 'Inspect Environment'],
   ['Templates', 'Pick a starting point'],
-  ['Runs', 'History of explicit workflow executions.'],
-  ['Automations', 'Schedules, watchers, and notifications'],
-  ['Inbox', 'approvals, failures, findings, feedback'],
+  ['Runs', 'Everything your workflows did'],
+  ['Automations', 'What starts by itself'],
+  ['Inbox', 'What needs you, and'],
   ['Settings', 'General'],
 ];
 /** The line under the title: the name itself is on every page, in the tabs. */
@@ -106,11 +106,18 @@ export async function walk(open, log = console.log) {
     await sees('Try a run with a local command, an approval', 'a template');
     await press('Create workflow');
     await sees('First Workflow', 'the canvas');
+    await press('+ Add a step');
+    await sees('What should happen next?', 'the choice of a step');
+    await press('Close');
     await press('▶ Run');
     await press('Runs');
     await sees('Approve & continue', 'a run that waits', 40);
     await press('Approve & continue');
     await sees(ALL_DONE, 'the approved run', 40);
+    await press('Automations');
+    await press('When something happens');
+    await sees('What should start the workflow?', 'the choice of a start');
+    await press('Close');
     await quit();
 
     // The second start knows the data of the first.

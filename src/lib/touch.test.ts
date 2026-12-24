@@ -453,6 +453,10 @@ describe('what a workflow can touch', () => {
     expect(touchSentence(touchLabel(workflow, names()))).toBe(
       'saves a new file week.md in letters; replaces the file ~/Sites/index.html.',
     );
+    const dated = chain('w', save('Report {{run.date}}.md'));
+    expect(touchSentence(touchLabel(dated, names()))).toBe(
+      'saves a new file Report (date of the run).md in the folder of the run.',
+    );
   });
 
   it('knows every word for a failure, and a run that ends without a last step', () => {
