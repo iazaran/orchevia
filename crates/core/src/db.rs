@@ -5070,6 +5070,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "upgrade_tests.rs"]
+mod upgrade_tests;
+
+#[cfg(test)]
 mod automation_tests {
     use super::*;
     use crate::schedule::{Schedule, ScheduleKind, Watcher};
