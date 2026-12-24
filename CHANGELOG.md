@@ -132,6 +132,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   unusual wait in the Inbox. You see the old and the new row, correct a value and see what that does
   to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
   like this now.
+- **Ready-made workflows bring their own examples.** The code review, the invoices and the mail
+  replies come with made-up cases, also difficult ones. Test the new workflow at once: no AI is
+  asked and nothing is sent.
+- **Watch it catch a mistake.** Three short demos in the app: a comment about old code is stopped, an
+  invoice that comes twice is kept out, and a promise that nobody made is found. Change the texts, or
+  break the connection, and see what happens.
+- **Compare it yourself** ([kit](./comparison/README.md)). The same 18 cases with made-up files, a small
+  local test destination and a score sheet, for Orchevia, another tool or doing it by hand. It counts what
+  you measured and claims nothing that you did not.
 - **Share a workflow that shows that it works** ([guide](./docs/share-a-routine.md)). Save a
   workflow as one file with made-up examples. Orchevia looks for names, addresses and keys first
   and asks what should happen with each. The other person tries it on their own computer before
@@ -161,6 +170,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   ([guide](./docs/steps-without-ai.md#check-the-facts-in-a-text)). A new step compares the prices,
   dates, times and promises in a text with your bookings, files and mails, on your computer and
   without AI. You see the exact words of the source for each fact, and what has none is marked.
+- **A Draft Reply for Every Mail** checks its drafts like this now. A draft with a price, a time or a
+  promise that nobody confirmed comes to your Inbox first, with the reason beside it.
 - **Drafts that became wrong step back.** When a later mail or file cancels or changes something while
   a text waits for your yes, it is no longer listed as ready, and you see why.
 - **Your own rules for texts**, such as "Do not offer discounts", with the exception that a booking

@@ -453,6 +453,9 @@ passing test never merges anything unless you add that write step.
 | Run another workflow, once or for each list item  | Run a workflow       | Workflow, its inputs, optional list  |
 | Choose a path or pause for a decision             | Condition / Approval | Condition or approval message        |
 
+Not sure whether it fits? [Compare it yourself](comparison/README.md) with the same 18 cases, for
+Orchevia, another tool or doing it by hand.
+
 More: [install, update and recover](docs/install-and-recover.md),
 [the Windows preview](docs/windows.md),
 [running from the terminal](docs/command-line.md),

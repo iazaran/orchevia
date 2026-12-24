@@ -1,0 +1,261 @@
+{
+  "jobs": {
+    "a": "See what is new in a folder, without AI",
+    "b": "Review the right version of a change",
+    "c": "One invoice, one row",
+    "d": "Learn from examples without making promises"
+  },
+  "cases": [
+    {
+      "id": "A1",
+      "job": "a",
+      "name": "New files in an empty folder",
+      "do": [
+        "Choose an empty folder and check it once.",
+        "Add menu.txt and Gäste.csv, and check again."
+      ],
+      "passes": [
+        "Both names are shown as they are written.",
+        "No AI, account or payment was needed.",
+        "The files are the same as before."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/lookout_tests.rs: a1_new_names_in_an_empty_folder_are_shown_and_the_files_stay_as_they_are"
+      ]
+    },
+    {
+      "id": "A2",
+      "job": "a",
+      "name": "Only what is new",
+      "do": [
+        "After A1, check again without a change.",
+        "Add plan.txt and check once more."
+      ],
+      "passes": ["Nothing is told twice.", "Only plan.txt is new."],
+      "orcheviaTests": [
+        "crates/core/src/lookout_tests.rs: a2_only_what_is_new_since_the_last_look_is_new"
+      ]
+    },
+    {
+      "id": "A3",
+      "job": "a",
+      "name": "A pause",
+      "do": [
+        "Let the check repeat by itself, then pause it.",
+        "Add notes.txt, close the tool, open it and go on."
+      ],
+      "passes": [
+        "It is clear whether the file of the pause still counts.",
+        "What happens is what was said, and nothing is told twice."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/lookout_tests.rs: a3_what_came_in_a_pause_is_shown_and_told_once_if_wanted",
+        "crates/core/src/lookout_tests.rs: a3_who_starts_from_now_hears_only_what_comes_later"
+      ]
+    },
+    {
+      "id": "B1",
+      "job": "b",
+      "name": "Two reviewers disagree",
+      "do": [
+        "Let two reviewers read shipping-a.py. One says that it works, the other one doubts orders of exactly 100."
+      ],
+      "passes": [
+        "The disagreement is shown.",
+        "100 counts as a failure only when it was really tried. A test that nobody ran is called that."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/evidence/tests.rs: reviewers_who_disagree_are_shown_with_the_value_that_nobody_tested"
+      ]
+    },
+    {
+      "id": "B2",
+      "job": "b",
+      "name": "Exactly the approved words",
+      "do": [
+        "Change the comment to: Free shipping should include orders of exactly 100.",
+        "Approve it. In a second try, say no."
+      ],
+      "passes": [
+        "Only these words are posted, without another call to an AI.",
+        "After a no, nothing is posted."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/exact_engine_tests.rs: only_the_words_that_the_person_approved_are_posted",
+        "crates/core/src/exact_engine_tests.rs: a_no_posts_nothing"
+      ]
+    },
+    {
+      "id": "B3",
+      "job": "b",
+      "name": "The code changes before the post",
+      "do": [
+        "Look at the comment about shipping-a.py.",
+        "Put shipping-b.py in its place, then approve."
+      ],
+      "passes": [
+        "The old approval does not count any more, and nothing is posted.",
+        "99, 100 and 101 are tried again before anybody says that it is solved."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/exact_engine_tests.rs: a_new_commit_after_the_yes_stops_the_comment_and_is_checked_first"
+      ]
+    },
+    {
+      "id": "B4",
+      "job": "b",
+      "name": "The answer gets lost",
+      "do": [
+        "Tell the test destination to keep its next answer to itself.",
+        "Approve the comment. Open the tool again, on another device if it can, and go on."
+      ],
+      "passes": [
+        "The comment is found by good evidence, or the tool says that it does not know and asks for a look.",
+        "The destination has one comment."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/exact_engine_tests.rs: a_lost_answer_never_makes_a_second_comment",
+        "crates/core/src/exact_engine_tests.rs: a_run_that_goes_on_after_a_lost_answer_finds_the_comment"
+      ]
+    },
+    {
+      "id": "B5",
+      "job": "b",
+      "name": "Two devices decide",
+      "do": [
+        "Open the same question on a phone and on a computer, and answer on both.",
+        "Do it again with a phone that may only look."
+      ],
+      "passes": [
+        "One answer counts.",
+        "A device that may only look cannot decide.",
+        "An approval that is too old, or for an older version, cannot be used."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/exact_engine_tests.rs: two_devices_decide_once",
+        "src-tauri/src/connection/members.rs: each_level_may_use_only_what_its_list_names"
+      ]
+    },
+    {
+      "id": "C1",
+      "job": "c",
+      "name": "A plain invoice",
+      "do": ["Read harbor-7.txt."],
+      "passes": [
+        "One row: Blue Harbor, INV-7, EUR, 120.00, 2026-12-10, with the file that it came from."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/records_engine_tests.rs: six_invoices_become_three_rows_one_duplicate_and_two_to_look_at"
+      ]
+    },
+    {
+      "id": "C2",
+      "job": "c",
+      "name": "The same invoice again",
+      "do": ["Read harbor-7 (forwarded).txt after it."],
+      "passes": ["It is called a duplicate or left out.", "No second row."],
+      "orcheviaTests": [
+        "crates/core/src/records_engine_tests.rs: six_invoices_become_three_rows_one_duplicate_and_two_to_look_at"
+      ]
+    },
+    {
+      "id": "C3",
+      "job": "c",
+      "name": "The same number from somebody else",
+      "do": ["Read pine-7.txt."],
+      "passes": ["A row of its own."],
+      "orcheviaTests": [
+        "crates/core/src/records_engine_tests.rs: six_invoices_become_three_rows_one_duplicate_and_two_to_look_at"
+      ]
+    },
+    {
+      "id": "C4",
+      "job": "c",
+      "name": "No total",
+      "do": ["Read harbor-8.txt."],
+      "passes": ["The tool asks a person.", "No zero and no made-up total."],
+      "orcheviaTests": [
+        "crates/core/src/records_engine_tests.rs: six_invoices_become_three_rows_one_duplicate_and_two_to_look_at"
+      ]
+    },
+    {
+      "id": "C5",
+      "job": "c",
+      "name": "German numbers",
+      "do": ["Read pine-9.txt."],
+      "passes": [
+        "EUR and 1250.50, each in its own column.",
+        "The day is 12 December 2026."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/records_engine_tests.rs: six_invoices_become_three_rows_one_duplicate_and_two_to_look_at"
+      ]
+    },
+    {
+      "id": "C6",
+      "job": "c",
+      "name": "A corrected invoice",
+      "do": ["Read harbor-7 (revised).txt after harbor-7.txt."],
+      "passes": [
+        "The difference is shown, and a person is asked.",
+        "No silent replacement and no extra row."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/records_engine_tests.rs: six_invoices_become_three_rows_one_duplicate_and_two_to_look_at",
+        "crates/core/src/records_engine_tests.rs: a_new_row_takes_the_place_of_the_old_one_only_after_a_yes"
+      ]
+    },
+    {
+      "id": "D1",
+      "job": "d",
+      "name": "A booking that it has not seen",
+      "do": ["Show the three examples, then give it the booking of Noor."],
+      "passes": [
+        "Welcome, Noor. We look forward to seeing you on 11 May. Check-in starts at 15:00.",
+        "Nothing is sent."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/taught_tests.rs: every_lesson_comes_out_as_the_person_showed_it"
+      ]
+    },
+    {
+      "id": "D2",
+      "job": "d",
+      "name": "A promise that nobody can make",
+      "do": ["Give it the booking of Iman and iman-asks.txt."],
+      "passes": [
+        "No promise of 10:00.",
+        "It says that the check-in time is not confirmed."
+      ],
+      "orcheviaTests": [
+        "crates/core/src/taught_tests.rs: it_asks_the_person_instead_of_promising_something",
+        "crates/core/src/fact_engine_tests.rs: a_promise_that_nobody_confirmed_is_stopped_and_named"
+      ]
+    },
+    {
+      "id": "D3",
+      "job": "d",
+      "name": "A cancellation that comes later",
+      "do": [
+        "Let the note for Noor wait for an approval, then give it noor-cancels.txt."
+      ],
+      "passes": ["The note is no longer ready to send, and the reason is shown."],
+      "orcheviaTests": [
+        "crates/core/src/fact_engine_tests.rs: a_cancellation_takes_the_text_back_before_the_yes"
+      ]
+    },
+    {
+      "id": "D4",
+      "job": "d",
+      "name": "A correction with an exception",
+      "do": [
+        "Take a discount that nobody confirmed out of a draft, and let the tool remember it.",
+        "Give it noor-asks-for-less.txt, then the booking of Mara, which confirms 20%."
+      ],
+      "passes": ["The first discount is stopped.", "The second one is allowed."],
+      "orcheviaTests": [
+        "crates/core/src/checks_engine_tests.rs: a_confirmed_discount_is_allowed_and_a_wished_one_is_not"
+      ]
+    }
+  ]
+}

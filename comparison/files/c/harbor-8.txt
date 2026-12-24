@@ -1,0 +1,7 @@
+Invoice
+
+From: Blue Harbor
+To: Orchard Books
+Number: INV-8
+Date: 2026-12-11
+Total: see the attached list
