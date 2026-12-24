@@ -72,7 +72,9 @@ test('the process-group code also runs the macOS cleanup tests; other core code 
 test('the CLI canary, the Windows workflow and the launch checks are linted without compiling', () => {
   for (const path of [
     '.github/workflows/cli-canary.yml',
+    '.github/workflows/linux.yml',
     'scripts/verify-linux-app.sh',
+    'scripts/verify-linux-install.sh',
     '.github/workflows/windows.yml',
     'scripts/verify-windows-app.ps1',
     'scripts/sign-windows.ps1',

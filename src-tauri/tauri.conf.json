@@ -33,7 +33,7 @@
     "longDescription": "Orchevia runs visual workflows with your local tools and AI assistants. Use the desktop without an Orchevia account or model API key. No telemetry.",
     "linux": {
       "deb": {
-        "depends": []
+        "depends": ["libc6 (>= 2.38)"]
       },
       "appimage": {
         "bundleMediaFramework": true

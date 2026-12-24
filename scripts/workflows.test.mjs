@@ -510,6 +510,29 @@ test('Linux packages are launched before they ship', () => {
   );
 });
 
+test('Linux packages are installed on clean systems before they ship', () => {
+  const release = readFileSync('.github/workflows/release.yml', 'utf8');
+  const check =
+    'run: bash scripts/verify-linux-install.sh target/release/bundle latest\n';
+  const at = release.indexOf(check);
+  assert.ok(at > release.indexOf('- name: Verify the Linux packages launch'));
+  assert.ok(at < release.indexOf('- name: Stage artifacts'));
+
+  const linux = readFileSync('.github/workflows/linux.yml', 'utf8');
+  assert.ok(linux.endsWith(check));
+  assert.match(linux, /\npermissions:\n {2}contents: read\n/);
+  assert.doesNotMatch(linux, /secrets\.|write|\n {2}push:/);
+  // The same system and packages as a release.
+  assert.match(linux, /runs-on: ubuntu-24\.04\n/);
+  assert.match(linux, /pnpm tauri build --ci --bundles deb,appimage -- --locked\n/);
+  // Everything that the check runs in the containers starts this workflow.
+  const script = readFileSync('scripts/verify-linux-install.sh', 'utf8');
+  const [, copied = ''] = /\ncp ("\$here\/.*) "\$work\/check\/"\n/.exec(script) ?? [];
+  const scripts = copied.match(/[\w-]+\.sh/g) ?? [];
+  assert.equal(scripts.length, 3);
+  for (const name of scripts) assert.ok(linux.includes(`- 'scripts/${name}'\n`), name);
+});
+
 // Test functions of a top-level module, as libtest names them.
 function testsIn(file, module) {
   const source = readFileSync(`crates/core/src/${file}.rs`, 'utf8');

@@ -36,8 +36,10 @@ export function classifyChanges(paths) {
       changes.workflows = changes.macos = true;
     } else if (
       path === '.github/workflows/cli-canary.yml' ||
+      path === '.github/workflows/linux.yml' ||
       path === '.github/workflows/windows.yml' ||
       path === 'scripts/verify-linux-app.sh' ||
+      path === 'scripts/verify-linux-install.sh' ||
       /^scripts\/[\w-]*windows[\w-]*\.ps1$/.test(path)
     ) {
       // The weekly canary, the Windows preview and the launch checks: actionlint
