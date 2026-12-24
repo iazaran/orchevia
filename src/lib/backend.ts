@@ -366,6 +366,8 @@ import {
 } from './earlier';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
+import { MockTrials } from './mock-trials';
+import type { Allowed, Example, Judged, Trial, TrialRun } from './examples';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import {
   ASKED,
@@ -652,6 +654,28 @@ export interface Backend {
   listOutsideActions(which: WhichActions): Promise<OutsideAction[]>;
   /** The person looked, and says whether it is there. */
   settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction>;
+  /** The past work that changes of a workflow are tested on, without the
+   * answers of its steps. */
+  listExamples(workflowId: string): Promise<Example[]>;
+  /** Keep a run that is over as an example. */
+  keepExample(runId: string): Promise<Example>;
+  saveExample(example: Example): Promise<Example>;
+  deleteExample(id: string): Promise<boolean>;
+  /** Test a workflow on its examples; `before` is what it was. Nothing is sent
+   * or changed. No `examples`: all that are on. */
+  startTrial(
+    workflow: Workflow,
+    before: Workflow | null,
+    examples: string[],
+    allowed: Allowed,
+  ): Promise<Trial>;
+  allowTrial(trialId: string, allowed: Allowed): Promise<Trial>;
+  stopTrial(trialId: string): Promise<Trial | null>;
+  getTrial(trialId: string): Promise<Trial | null>;
+  listTrials(workflowId: string): Promise<Trial[]>;
+  judgeCase(trialId: string, exampleId: string, judged: Judged | null): Promise<Trial>;
+  /** From now on, what came out of the test is what is right. */
+  acceptCase(trialId: string, exampleId: string): Promise<Example>;
   /** What the person did before with the approval that a run waits for. */
   approvalHabit(runId: string): Promise<ApprovalHabit | null>;
   /** After a yes: let this approval go on by itself the next times. */
@@ -1307,6 +1331,44 @@ class TauriBackend implements Backend {
   }
   settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction> {
     return this.invoke('settle_outside_action', { id, happened });
+  }
+  listExamples(workflowId: string): Promise<Example[]> {
+    return this.invoke('list_examples', { workflowId });
+  }
+  keepExample(runId: string): Promise<Example> {
+    return this.invoke('keep_example', { runId });
+  }
+  saveExample(example: Example): Promise<Example> {
+    return this.invoke('save_example', { example });
+  }
+  deleteExample(id: string): Promise<boolean> {
+    return this.invoke('delete_example', { id });
+  }
+  startTrial(
+    workflow: Workflow,
+    before: Workflow | null,
+    examples: string[],
+    allowed: Allowed,
+  ): Promise<Trial> {
+    return this.invoke('start_trial', { workflow, before, examples, allowed });
+  }
+  allowTrial(trialId: string, allowed: Allowed): Promise<Trial> {
+    return this.invoke('allow_trial', { trialId, allowed });
+  }
+  stopTrial(trialId: string): Promise<Trial | null> {
+    return this.invoke('stop_trial', { trialId });
+  }
+  getTrial(trialId: string): Promise<Trial | null> {
+    return this.invoke('get_trial', { trialId });
+  }
+  listTrials(workflowId: string): Promise<Trial[]> {
+    return this.invoke('list_trials', { workflowId });
+  }
+  judgeCase(trialId: string, exampleId: string, judged: Judged | null): Promise<Trial> {
+    return this.invoke('judge_case', { trialId, exampleId, judged });
+  }
+  acceptCase(trialId: string, exampleId: string): Promise<Example> {
+    return this.invoke('accept_case', { trialId, exampleId });
   }
   getRun(runId: string): Promise<StoredRun | null> {
     return this.invoke('get_run', { runId });
@@ -2189,12 +2251,20 @@ class MockBackend implements Backend {
         memories?: Memory[];
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
+        examples?: Example[];
+        trials?: Trial[];
         seen?: [string, { item: string; runId: string }[]][];
         outside?: OutsideAction[];
         projectFiles?: MockProjectData;
       };
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.versions = new Map(data.versions ?? []);
+      this.trials.examples = data.examples ?? [];
+      // Nobody goes on with a test that was at work.
+      this.trials.trials = (data.trials ?? []).map((trial) => ({
+        ...trial,
+        state: trial.state === 'running' ? 'stopped' : trial.state,
+      }));
       this.versionCounter = data.versionCounter ?? 1;
       this.runs = data.runs ?? [];
       this.results = new Map(data.results ?? []);
@@ -2277,6 +2347,9 @@ class MockBackend implements Backend {
           feedbackCounter: this.feedbackCounter,
           recoveryRequests: [...this.recoveryRequests.entries()],
           counter: this.counter,
+          ...(this.trials.examples.length === 0
+            ? {}
+            : { examples: this.trials.examples, trials: this.trials.trials }),
           preferences: [...this.preferences.values()],
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
@@ -2419,6 +2492,7 @@ class MockBackend implements Backend {
       );
     const removed = this.workflows.delete(id);
     if (removed) {
+      this.trials.forget(id);
       this.projectFiles.forget(id);
       this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
@@ -2553,6 +2627,7 @@ class MockBackend implements Backend {
     inputs: Record<string, string> | undefined,
     runOptions: RunOptions,
     nested: boolean,
+    trial = false,
   ): Workflow[] {
     validateRunOptions(workflow, runOptions);
     const below = nested ? [] : this.workflowsBelow(workflow);
@@ -2562,7 +2637,8 @@ class MockBackend implements Backend {
     ].filter((i) => i.severity === 'error');
     if (structural.length)
       throw new Error(structural.map((i) => issueLine(workflow, i)).join(' '));
-    if (runOptions.dryRun !== true)
+    // A step of a test that is really done says itself what it lacks.
+    if (runOptions.dryRun !== true && !trial)
       for (const each of [workflow, ...below]) {
         // A rehearsal needs nothing for the steps it only shows.
         const shown =
@@ -2622,6 +2698,7 @@ class MockBackend implements Backend {
     runOptions: RunOptions,
     nested?: { origin: NestedOrigin; limits: ResolvedLimits },
     file?: RunExecution['file'],
+    past?: { trial: TrialRun; memory: RunMemory | undefined },
   ): string {
     const workflowId = wf.definition.id;
     const below = this.checkStart(
@@ -2629,6 +2706,7 @@ class MockBackend implements Backend {
       inputs,
       runOptions,
       nested !== undefined,
+      past !== undefined,
     );
     const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
     const motif = isMotif(wf.definition);
@@ -2639,8 +2717,8 @@ class MockBackend implements Backend {
     if ((workspace !== null && !runOptions.rehearsal) || (motif && !runOptions.dryRun))
       this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
     // A dry run simulates steps, so it neither reads nor adds to memory.
-    let memory: RunMemory | null = null;
-    if (runOptions.dryRun !== true && !motif) {
+    let memory: RunMemory | null = past?.memory ?? null;
+    if (runOptions.dryRun !== true && !motif && past === undefined) {
       const name = resolveRunMemoryName(
         wf.definition,
         runOptions.memory,
@@ -2694,6 +2772,7 @@ class MockBackend implements Backend {
         ...(worktree === undefined ? {} : { worktree }),
         ...(memory === null ? {} : { memory }),
         ...(file === undefined ? {} : { file }),
+        ...(past === undefined ? {} : { trial: past.trial }),
       },
       status: 'running',
       startedAt: new Date().toISOString(),
@@ -3528,6 +3607,14 @@ class MockBackend implements Backend {
         execution?.options.rehearsal === true
           ? this.shownIn(workflow, run, node, results)
           : null;
+      const tested = this.trials.answer(workflow, run, node, results, why);
+      if (tested !== null) {
+        const row = this.pushResult(runId, nodeId, tested.status, tested.answer);
+        row.durationMs = 0;
+        row.structuredJson = JSON.stringify(tested.about);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        continue;
+      }
       // Reuse and skip choices stop applying once a feedback correction
       // reruns the step (`superseded_by_corrections` in the engine).
       const superseded = correctedSteps(results).has(nodeId);
@@ -3620,31 +3707,8 @@ class MockBackend implements Backend {
         continue;
       }
       if (why !== null) {
-        const inputs = run.inputs ?? {};
         try {
-          const { answer, about } = mockShownStep(
-            workflow,
-            node,
-            why,
-            mockVariables(workflow, runId, results, inputs),
-            {
-              command:
-                node.type === 'command'
-                  ? mockStepCommand(workflow, runId, node, inputs)
-                  : '',
-              app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
-              mailboxes: this.outlook.accounts(),
-              file:
-                node.type === 'file'
-                  ? this.mockFilePlace(
-                      workflow,
-                      run,
-                      node,
-                      mockVariables(workflow, runId, results, inputs),
-                    )
-                  : '',
-            },
-          );
+          const { answer, about } = this.shownStep(workflow, run, node, results, why);
           const status = node.type === 'approval' ? 'approved' : 'succeeded';
           const row = this.pushResult(runId, nodeId, status, answer);
           row.durationMs = 0;
@@ -4183,7 +4247,9 @@ class MockBackend implements Backend {
         continue;
       }
       await new Promise((resolve) => {
-        this.timers.set(runId, setTimeout(resolve, 350));
+        // Nobody watches the steps of a test on past work.
+        const shown = execution?.trial === undefined ? 350 : 0;
+        this.timers.set(runId, setTimeout(resolve, shown));
       });
       const stillRunning = this.runs.find((r) => r.id === runId)?.status === 'running';
       if (!stillRunning) return;
@@ -5260,7 +5326,7 @@ class MockBackend implements Backend {
     return this.runs
       .filter((run) => {
         // A run with the runs its steps started counts once.
-        if (isNestedRun(run)) return false;
+        if (isNestedRun(run) || run.execution?.trial !== undefined) return false;
         const started = Date.parse(run.startedAt);
         return Number.isFinite(started) && started >= from;
       })
@@ -6147,7 +6213,7 @@ class MockBackend implements Backend {
   }
   async listRuns(limit = 50): Promise<StoredRun[]> {
     return this.runs
-      .filter((run) => !isNestedRun(run))
+      .filter((run) => !isNestedRun(run) && run.execution?.trial === undefined)
       .slice(0, limit)
       .map(withoutMemoryText);
   }
@@ -6161,6 +6227,7 @@ class MockBackend implements Backend {
 
   async searchRuns(filter: RunFilter): Promise<StoredRun[]> {
     return this.runs
+      .filter((run) => run.execution?.trial === undefined)
       .filter((run) =>
         runMatches(run, filter, [
           this.workflows.get(run.workflowId)?.name,
@@ -6833,7 +6900,9 @@ class MockBackend implements Backend {
     this.persist();
     return {
       removed: finished.length,
-      kept: this.runs.filter((run) => !isNestedRun(run)).length,
+      kept: this.runs.filter(
+        (run) => !isNestedRun(run) && run.execution?.trial === undefined,
+      ).length,
     };
   }
 
@@ -7673,6 +7742,89 @@ class MockBackend implements Backend {
   }
 
   /** Made-up mailboxes: the preview never contacts Microsoft. */
+  private readonly trials = new MockTrials({
+    run: (id) => this.runs.find((run) => run.id === id),
+    workflow: (runId) => this.runWorkflows.get(runId),
+    rows: (runId) => this.results.get(runId) ?? [],
+    profile: (id) => this.profiles.get(id),
+    vars: (workflow, run, rows) => mockVariables(workflow, run, rows, run.inputs ?? {}),
+    reason: (workflow, run, node, rows) => this.shownIn(workflow, run, node, rows),
+    shown: (workflow, run, node, rows, why) => {
+      const { answer, about } = this.shownStep(workflow, run, node, rows, why);
+      return { answer, about: { ...about } };
+    },
+    approved: (runId, nodeId) => {
+      const rows = this.results.get(runId) ?? [];
+      const exact = [...rows].reverse().map((row) => exactIn(row));
+      const actions = exact.flatMap((one) => one?.actions ?? []);
+      const action = actions.find((one) => one.nodeId === nodeId);
+      return action?.edited === true ? { content: action.content } : null;
+    },
+    start: (workflow, inputs, trial, memory) =>
+      this.startRun(
+        { definition: workflow },
+        inputs,
+        { rehearsal: true },
+        undefined,
+        undefined,
+        { trial, memory },
+      ),
+    remove: (runId) => {
+      const run = this.runs.find((one) => one.id === runId);
+      if (run !== undefined) this.removeRuns([run]);
+    },
+    corrections: (runId) =>
+      new Set(
+        (this.feedback.get(runId) ?? []).flatMap((item) => item.correctionResultIds),
+      ),
+    persist: () => {
+      this.persist();
+    },
+  });
+
+  async listExamples(workflowId: string): Promise<Example[]> {
+    return this.trials.list(workflowId);
+  }
+  async keepExample(runId: string): Promise<Example> {
+    return this.trials.keep(runId);
+  }
+  async saveExample(example: Example): Promise<Example> {
+    return this.trials.save(example);
+  }
+  async deleteExample(id: string): Promise<boolean> {
+    return this.trials.remove(id);
+  }
+  async startTrial(
+    workflow: Workflow,
+    before: Workflow | null,
+    examples: string[],
+    allowed: Allowed,
+  ): Promise<Trial> {
+    return this.trials.start(workflow, before, examples, allowed);
+  }
+  async allowTrial(trialId: string, allowed: Allowed): Promise<Trial> {
+    return this.trials.allow(trialId, allowed);
+  }
+  async stopTrial(trialId: string): Promise<Trial | null> {
+    return this.trials.stop(trialId);
+  }
+  async getTrial(trialId: string): Promise<Trial | null> {
+    return this.trials.get(trialId);
+  }
+  async listTrials(workflowId: string): Promise<Trial[]> {
+    return this.trials.of(workflowId);
+  }
+  async judgeCase(
+    trialId: string,
+    exampleId: string,
+    judged: Judged | null,
+  ): Promise<Trial> {
+    return this.trials.judge(trialId, exampleId, judged);
+  }
+  async acceptCase(trialId: string, exampleId: string): Promise<Example> {
+    return this.trials.accept(trialId, exampleId);
+  }
+
   private readonly outlook = new MockOutlook({
     get: (key) => this.settings.get(key),
     set: (key, value) => {
@@ -7757,6 +7909,25 @@ class MockBackend implements Backend {
     );
   }
 
+  /** What this step would do, with its values (`rehearse::show`). */
+  private shownStep(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    why: ShownReason,
+  ): ReturnType<typeof mockShownStep> {
+    const inputs = run.inputs ?? {};
+    const vars = mockVariables(workflow, run, rows, inputs);
+    return mockShownStep(workflow, node, why, vars, {
+      command:
+        node.type === 'command' ? mockStepCommand(workflow, run.id, node, inputs) : '',
+      app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
+      mailboxes: this.outlook.accounts(),
+      file: node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '',
+    });
+  }
+
   /** Why a rehearsal only shows this step after `rows` (`rehearse::reason`). */
   private shownIn(
     workflow: Workflow,
@@ -7771,7 +7942,7 @@ class MockBackend implements Backend {
       (dependsOnUnknown(node, unknownAnswers(workflow, rows)) ? 'depends' : null);
     if (reason !== null || config.onlyReads === true) return reason;
     // With its values filled in, a step can turn out to do more than read.
-    const vars = mockVariables(workflow, run.id, rows, run.inputs ?? {});
+    const vars = mockVariables(workflow, run, rows, run.inputs ?? {});
     if (type === 'command') {
       const args = (config.args ?? []).map((arg) => renderPromptLenient(arg, vars));
       return commandOnlyReads(config.executable ?? '', args) ? null : 'changes';
@@ -8754,14 +8925,19 @@ function approvalText(prompt: string, vars: Record<string, string>): string {
 
 function mockVariables(
   workflow: Workflow,
-  runId: string,
+  run: string | StoredRun,
   priorResults: StoredNodeResult[],
   inputs: Record<string, string>,
 ): Record<string, string> {
   const vars: Record<string, string> = {
     'workflow.name': workflow.name,
-    'run.id': runId,
-    'run.date': localDay(Date.now()),
+    'run.id': typeof run === 'string' ? run : run.id,
+    // A test on past work goes back to its day.
+    'run.date': localDay(
+      Date.parse(
+        (typeof run === 'string' ? undefined : run.execution?.trial?.at) ?? '',
+      ) || Date.now(),
+    ),
     'workflow.id': workflow.id,
   };
   for (const input of workflow.inputs ?? []) {

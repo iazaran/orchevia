@@ -24,7 +24,7 @@ import {
  * `crates/core/src/rehearsal.rs`; `src/test/rehearsal.json` pins both.
  */
 export type ShownReason =
-  'asks' | 'waits' | 'sends' | 'changes' | 'app' | 'program' | 'depends';
+  'asks' | 'waits' | 'sends' | 'changes' | 'app' | 'program' | 'depends' | 'untested';
 
 /** Why, in the words of the start form and of the run. */
 export const SHOWN_WHY: Record<ShownReason, string> = {
@@ -35,6 +35,7 @@ export const SHOWN_WHY: Record<ShownReason, string> = {
   app: 'an app could do anything with it',
   program: 'this AI program cannot be held to only reading',
   depends: 'needs an answer that only a real run has',
+  untested: 'past work has no answer for it',
 };
 
 const includes = (list: string, word: string): boolean => list.split(' ').includes(word);

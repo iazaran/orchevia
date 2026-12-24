@@ -28,6 +28,8 @@ pub enum Reason {
     Program,
     /// It works with the answer of a step that was only shown.
     Depends,
+    /// A test on past work has no answer for it (`examples.rs`).
+    Untested,
 }
 
 /// The tools that Claude Code may use in a rehearsal.

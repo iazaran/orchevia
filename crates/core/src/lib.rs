@@ -26,6 +26,7 @@ pub mod draft_context;
 mod earlier;
 pub mod engine;
 pub mod exact;
+pub mod examples;
 pub mod feedback;
 pub mod file_step;
 pub mod generation;

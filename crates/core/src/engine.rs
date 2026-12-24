@@ -43,6 +43,7 @@ mod rehearse;
 mod reply_draft;
 mod sending;
 mod steps;
+mod trial;
 pub(crate) use sending::mark_exact;
 pub(crate) use steps::{missing_setup, wait_text};
 
@@ -728,6 +729,12 @@ struct Start<'a> {
     rehearsal: Option<&'a str>,
     /// The event of a watcher.
     event: Option<&'a run_controls::StartEvent>,
+    /// The test on an example that it belongs to, and what the workflow
+    /// remembered of earlier runs then.
+    trial: Option<(
+        &'a crate::examples::TrialRun,
+        Option<&'a crate::run_memory::RunMemory>,
+    )>,
 }
 
 /// What a feedback round decided for the scheduler.
@@ -915,7 +922,8 @@ impl Engine {
             let saved = crate::run_requests::chosen_version(saved, version)
                 .map_err(EngineError::Validation)?;
             let options = &from.source.execution.options;
-            let (inputs, below) = self.check_start(&saved, &from.source.inputs, options, false)?;
+            let (inputs, below) =
+                self.check_start(&saved, &from.source.inputs, options, false, false)?;
             crate::worktree::check_change(&self.db, &saved, &from.source, &[])
                 .map_err(EngineError::Validation)?;
             let limits = run_controls::resolve_limits(saved.limits.as_ref(), options);
@@ -1093,6 +1101,7 @@ impl Engine {
             usage_pause: None,
             questions_pause: None,
             nested,
+            trial: None,
             child_pause: None,
             file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
@@ -1638,6 +1647,7 @@ impl Engine {
         inputs: &HashMap<String, String>,
         options: &RunOptions,
         nested: bool,
+        trial: bool,
     ) -> Result<(HashMap<String, String>, Tree), EngineError> {
         options
             .validate(workflow)
@@ -1658,7 +1668,8 @@ impl Engine {
         if motif {
             crate::motif::validate(workflow, &merged).map_err(EngineError::Validation)?;
         }
-        if !options.dry_run {
+        // A step of a trial that is really done says itself what it lacks.
+        if !options.dry_run && !trial {
             // A rehearsal needs nothing for the steps it only shows.
             let only_shown = if options.rehearsal {
                 crate::rehearsal::plan(workflow, |id| {
@@ -1859,9 +1870,11 @@ impl Engine {
             from,
             rehearsal,
             event,
+            trial,
         }: Start<'_>,
     ) -> Result<(), EngineError> {
-        let (merged, below) = self.check_start(workflow, inputs, options, from.is_some())?;
+        let (merged, below) =
+            self.check_start(workflow, inputs, options, from.is_some(), trial.is_some())?;
         // The definitions that this run keeps, not those that are saved later.
         if let Some(rehearsal) = rehearsal {
             self.check_rehearsed(rehearsal, workflow, &below)?;
@@ -1891,6 +1904,8 @@ impl Engine {
         // memory. A dry run simulates steps: it neither reads nor adds to memory.
         let memory = if options.dry_run || motif {
             None
+        } else if let Some((_, memory)) = trial {
+            memory.cloned()
         } else if options.rehearsal {
             crate::run_memory::peek_for_run(&self.db, workflow, options.memory.as_deref(), &merged)
                 .map_err(EngineError::Validation)?
@@ -1938,6 +1953,7 @@ impl Engine {
                 nested,
                 event: event.cloned(),
                 file,
+                trial: trial.map(|(trial, _)| trial.clone()),
                 ..RunExecution::default()
             },
             &below,
@@ -4825,7 +4841,12 @@ async fn execute_node_task(
             return execute_fixture_task(&db, &task, &flag).await;
         }
     }
-    if let Some(reason) = rehearse::reason(&db, &task) {
+    let held = rehearse::reason(&db, &task);
+    if let Some(trial) = &task.execution.trial {
+        if let Some(over) = trial::answer(&db, &task, trial, held) {
+            return over;
+        }
+    } else if let Some(reason) = held {
         return rehearse::show(&db, &task, reason);
     }
     if let Err(error) =
@@ -8270,19 +8291,36 @@ fn build_vars(
     run_id: &str,
     inputs: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>, EngineError> {
+    let rows = db.list_node_results(run_id)?;
+    let started = db.get_run(run_id)?.map(|run| day_of(&run));
+    let names = (workflow_id, workflow_name, run_id);
+    Ok(vars_of_rows(names, started, inputs, &rows))
+}
+
+/// The time that a run takes for now: a test on past work goes back to then.
+fn day_of(run: &crate::db::StoredRun) -> chrono::DateTime<chrono::Utc> {
+    let trial = run.execution.trial.as_ref();
+    trial.map_or(run.started_at, |trial| trial.at)
+}
+
+fn vars_of_rows(
+    (workflow_id, workflow_name, run_id): (&str, &str, &str),
+    started: Option<chrono::DateTime<chrono::Utc>>,
+    inputs: &HashMap<String, String>,
+    rows: &[crate::db::StoredNodeResult],
+) -> HashMap<String, String> {
     let mut vars = HashMap::new();
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
     vars.insert("run.id".to_string(), run_id.to_string());
-    if let Some(run) = db.get_run(run_id)? {
-        let day = run.started_at.with_timezone(&chrono::Local);
+    if let Some(started) = started {
+        let day = started.with_timezone(&chrono::Local);
         vars.insert("run.date".to_string(), day.format("%Y-%m-%d").to_string());
     }
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());
     }
     let mut visits: HashMap<String, u32> = HashMap::new();
-    let rows = db.list_node_results(run_id)?;
     // A feedback check is a row about a step, not one of its results: it
     // never becomes the step's output, status or severity. Nor do questions
     // a step asked and their answers.
@@ -8303,8 +8341,8 @@ fn build_vars(
     for (node_id, count) in visits {
         vars.insert(format!("node.{node_id}.visits"), count.to_string());
     }
-    insert_ticket_from_rows(&mut vars, &rows);
-    Ok(vars)
+    insert_ticket_from_rows(&mut vars, rows);
+    vars
 }
 
 /// Row-driven `ticket.*` aliases from the latest successful Ticket node, so

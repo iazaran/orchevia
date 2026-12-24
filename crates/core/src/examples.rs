@@ -1,0 +1,776 @@
+//! Past work that a change is tested on (v1.2.0).
+//!
+//! An example holds what one run got, what the steps answered then, and what
+//! came out of it. A trial goes through the changed workflow with the same
+//! values: a step that would ask the same again takes its answer of then, one
+//! that sends or changes something is only shown, and the rest is asked anew
+//! only when the person allows it. What nobody could test is called untested,
+//! never fine. The engine part is in `engine/trial.rs`.
+
+use crate::db::{DbError, DbResult, SqliteDb};
+use crate::workflow::Workflow;
+use chrono::{DateTime, Utc};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+pub(crate) const TABLES: &str = "CREATE TABLE IF NOT EXISTS examples (
+   id TEXT PRIMARY KEY,
+   workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+   definition TEXT NOT NULL,
+   created_at TEXT NOT NULL,
+   updated_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS examples_workflow ON examples(workflow_id);
+ CREATE TABLE IF NOT EXISTS trials (
+   id TEXT PRIMARY KEY,
+   workflow_id TEXT NOT NULL REFERENCES workflows(id) ON DELETE CASCADE,
+   definition TEXT NOT NULL,
+   created_at TEXT NOT NULL,
+   updated_at TEXT NOT NULL
+ );
+ CREATE INDEX IF NOT EXISTS trials_workflow ON trials(workflow_id, created_at);";
+
+/// The most examples of one workflow.
+pub const MAX_EXAMPLES: usize = 100;
+/// The most examples that one trial goes through.
+pub const MAX_CASES: usize = 50;
+/// Everything that one example holds.
+const MAX_BYTES: usize = 4_000_000;
+const MAX_NAME: usize = 200;
+/// Trials that are kept for a workflow.
+const KEPT_TRIALS: usize = 10;
+
+fn yes() -> bool {
+    true
+}
+
+/// One thing that a run sent or changed, or would have.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Act {
+    pub node_id: String,
+    pub step: String,
+    /// In words for people, with where it goes.
+    pub what: String,
+    pub text: String,
+}
+
+/// Something that a trial could not find out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Untested {
+    pub node_id: String,
+    pub step: String,
+    pub why: String,
+}
+
+/// What came out of a run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Outcome {
+    /// The text that the run ended with.
+    pub text: String,
+    /// What it sent and changed.
+    pub actions: Vec<Act>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub untested: Vec<Untested>,
+    /// Why it ended early.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub problem: String,
+}
+
+/// What a step answered.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    pub node_id: String,
+    /// What the step was asked, with every value filled in, as a hash. The
+    /// answer stands for the same question only.
+    pub asked: String,
+    pub result: crate::run_controls::FixtureResult,
+}
+
+/// Mirrors `Example` in `src/lib/examples.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Example {
+    pub id: String,
+    pub workflow_id: String,
+    pub name: String,
+    #[serde(default)]
+    pub inputs: BTreeMap<String, String>,
+    /// The day it is about: a trial takes this one for today.
+    pub at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<Answer>,
+    /// The steps with an answer, for lists without the answers themselves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stored: Vec<String>,
+    /// What the workflow remembered of earlier runs then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::run_memory::RunMemory>,
+    /// What is right for these values, as the person accepted it.
+    pub expected: Outcome,
+    /// Kept away from everything that learns, to see whether it learned.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
+    /// Made-up values, so it may be given to others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub invented: bool,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// The run that it comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(default = "Utc::now")]
+    pub created_at: DateTime<Utc>,
+    #[serde(default = "Utc::now")]
+    pub updated_at: DateTime<Utc>,
+}
+
+impl Example {
+    fn check(&self) -> Result<(), String> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err("Give the example a name.".into());
+        }
+        if name.chars().count() > MAX_NAME {
+            return Err(format!("The name has at most {MAX_NAME} characters."));
+        }
+        Ok(())
+    }
+
+    /// Without the answers of its steps, for a list.
+    pub(crate) fn short(mut self) -> Self {
+        self.memory = None;
+        self.stored.clear();
+        for answer in self.answers.drain(..) {
+            if !self.stored.contains(&answer.node_id) {
+                self.stored.push(answer.node_id);
+            }
+        }
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Part {
+    /// The text at the end, or one field of it.
+    Result,
+    /// Something that is sent or changed.
+    Action,
+}
+
+/// One difference. Without `then` it is new, without `now` it is missing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Change {
+    pub part: Part,
+    /// The field, or what the action does. Empty for a whole text.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub then: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Verdict {
+    Same,
+    /// Whether that is better, only the person can say.
+    Different,
+    /// It ends in a mistake, or against a check that the person made.
+    Broken,
+    /// Some of it could not be found out.
+    Untested,
+}
+
+/// What the person thinks of a difference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Judged {
+    Better,
+    AsGood,
+    Worse,
+}
+
+/// One example in a trial.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Case {
+    pub example_id: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    /// What is right, as the person accepted it.
+    pub then: Outcome,
+    /// What the workflow did before the change, with the answers of then, and
+    /// whether that was right.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub was: Option<Verdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub now: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<Verdict>,
+    #[serde(default)]
+    pub changes: Vec<Change>,
+    /// The checks of the person that it broke, in words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<String>,
+    /// Steps that took their answer of then, and steps that were asked anew.
+    #[serde(default)]
+    pub stored: Vec<String>,
+    #[serde(default)]
+    pub asked: Vec<String>,
+    /// What the AI said that it cost, and how many of them said nothing.
+    #[serde(default)]
+    pub cost_usd: f64,
+    #[serde(default)]
+    pub unknown_costs: usize,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judged: Option<Judged>,
+}
+
+impl Case {
+    pub(crate) fn of(example: &Example) -> Self {
+        Self {
+            example_id: example.id.clone(),
+            name: example.name.clone(),
+            run_id: None,
+            then: example.expected.clone(),
+            before: None,
+            was: None,
+            now: None,
+            verdict: None,
+            changes: Vec::new(),
+            broken: Vec::new(),
+            stored: Vec::new(),
+            asked: Vec::new(),
+            cost_usd: 0.0,
+            unknown_costs: 0,
+            duration_ms: 0,
+            judged: None,
+        }
+    }
+
+    /// Whether it needs another go when the person allows more.
+    pub(crate) fn is_open(&self) -> bool {
+        self.verdict.is_none()
+            || self
+                .now
+                .as_ref()
+                .is_some_and(|now| !now.untested.is_empty())
+    }
+
+    /// It could not even start.
+    pub(crate) fn failed(mut self, problem: &str) -> Self {
+        self.now = Some(Outcome {
+            problem: problem.into(),
+            ..Outcome::default()
+        });
+        self.verdict = Some(Verdict::Broken);
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrialState {
+    Running,
+    Done,
+    /// The person stopped it, or Orchevia was closed.
+    Stopped,
+}
+
+/// What a trial may do beside taking the answers of then.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Allowed {
+    /// Ask the AI anew where the question is another one now.
+    pub ask: bool,
+    /// Read pages, files and apps anew where the step is another one now.
+    pub read: bool,
+}
+
+/// Mirrors `Trial` in `src/lib/examples.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trial {
+    pub id: String,
+    pub workflow_id: String,
+    /// The workflow that was tested, as it was then.
+    pub workflow: Workflow,
+    /// What it was before the change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<Workflow>,
+    pub allowed: Allowed,
+    pub state: TrialState,
+    pub cases: Vec<Case>,
+    pub created_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<DateTime<Utc>>,
+}
+
+/// How a run knows that it is part of a trial.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrialRun {
+    pub trial_id: String,
+    pub example_id: String,
+    pub allowed: Allowed,
+    pub at: DateTime<Utc>,
+    /// The run that the example comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_run: Option<String>,
+}
+
+// -- Comparing ---------------------------------------------------------------
+
+/// The JSON of a text, also inside a fenced block.
+fn json_in(text: &str) -> Option<serde_json::Value> {
+    let text = text.trim();
+    let inner = text
+        .strip_prefix("```")
+        .and_then(|rest| rest.split_once('\n'))
+        .and_then(|(_, rest)| rest.trim_end().strip_suffix("```"))
+        .unwrap_or(text)
+        .trim();
+    if !inner.starts_with(['{', '[']) {
+        return None;
+    }
+    serde_json::from_str(inner).ok()
+}
+
+/// Every value of a JSON text with its place, such as `2 › amount`.
+fn fields_of(value: &serde_json::Value, place: &str, into: &mut BTreeMap<String, String>) {
+    let below = |name: String| {
+        if place.is_empty() {
+            name
+        } else {
+            format!("{place} › {name}")
+        }
+    };
+    match value {
+        serde_json::Value::Object(all) if !all.is_empty() => {
+            for (name, value) in all {
+                fields_of(value, &below(name.clone()), into);
+            }
+        }
+        serde_json::Value::Array(all) if !all.is_empty() => {
+            for (at, value) in all.iter().enumerate() {
+                fields_of(value, &below((at + 1).to_string()), into);
+            }
+        }
+        serde_json::Value::String(text) => {
+            into.insert(place.to_string(), text.trim().to_string());
+        }
+        other => {
+            into.insert(place.to_string(), other.to_string());
+        }
+    }
+}
+
+/// Without what nobody sees: line ends, spaces at the end, empty lines around.
+fn plain(text: &str) -> String {
+    let lines: Vec<&str> = text.trim().lines().map(str::trim_end).collect();
+    lines.join("\n")
+}
+
+/// The differences of two texts; for two JSON texts, those of their fields.
+fn text_changes(part: Part, name: &str, then: &str, now: &str) -> Vec<Change> {
+    let (then, now) = (plain(then), plain(now));
+    if then == now {
+        return Vec::new();
+    }
+    if let (Some(then), Some(now)) = (json_in(&then), json_in(&now)) {
+        let (mut old, mut new) = (BTreeMap::new(), BTreeMap::new());
+        fields_of(&then, "", &mut old);
+        fields_of(&now, "", &mut new);
+        let names: std::collections::BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+        return names
+            .into_iter()
+            .filter(|field| old.get(*field) != new.get(*field))
+            .map(|field| Change {
+                part,
+                name: [name, field.as_str()]
+                    .iter()
+                    .filter(|part| !part.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" › "),
+                then: old.get(field).cloned(),
+                now: new.get(field).cloned(),
+            })
+            .collect();
+    }
+    let some = |text: String| (!text.is_empty()).then_some(text);
+    vec![Change {
+        part,
+        name: name.into(),
+        then: some(then),
+        now: some(now),
+    }]
+}
+
+/// What is another one now. An action is the same one when it is the same step,
+/// or when it does the same at the same place.
+pub fn changes(then: &Outcome, now: &Outcome) -> Vec<Change> {
+    let mut found = Vec::new();
+    let mut left: Vec<&Act> = now.actions.iter().collect();
+    let mut pairs: Vec<(&Act, Option<&Act>)> = then.actions.iter().map(|act| (act, None)).collect();
+    let same: [fn(&Act, &Act) -> bool; 3] = [
+        |a, b| a.what == b.what && plain(&a.text) == plain(&b.text),
+        |a, b| !a.node_id.is_empty() && a.node_id == b.node_id,
+        |a, b| a.what == b.what,
+    ];
+    for same in same {
+        for (old, new) in pairs.iter_mut().filter(|(_, new)| new.is_none()) {
+            if let Some(at) = left.iter().position(|act| same(old, act)) {
+                *new = Some(left.remove(at));
+            }
+        }
+    }
+    let whole = |act: &Act| {
+        if act.text.trim().is_empty() {
+            act.what.clone()
+        } else {
+            act.text.clone()
+        }
+    };
+    for (old, new) in pairs {
+        let Some(new) = new else {
+            found.push(Change {
+                part: Part::Action,
+                name: old.what.clone(),
+                then: Some(whole(old)),
+                now: None,
+            });
+            continue;
+        };
+        if old.what != new.what {
+            found.push(Change {
+                part: Part::Action,
+                name: old.step.clone(),
+                then: Some(old.what.clone()),
+                now: Some(new.what.clone()),
+            });
+        }
+        found.extend(text_changes(Part::Action, &new.what, &old.text, &new.text));
+    }
+    found.extend(left.into_iter().map(|act| Change {
+        part: Part::Action,
+        name: act.what.clone(),
+        then: None,
+        now: Some(whole(act)),
+    }));
+    // What was sent is compared already, so the same text is not told twice.
+    let told = |outcome: &Outcome| {
+        let text = plain(&outcome.text);
+        (outcome.actions.iter()).any(|act| plain(&act.text) == text)
+    };
+    if !(told(then) && told(now)) {
+        found.extend(text_changes(Part::Result, "", &then.text, &now.text));
+    }
+    found
+}
+
+/// What an example says about a change.
+pub fn verdict(now: &Outcome, changes: &[Change], broken: &[String]) -> Verdict {
+    if !broken.is_empty() || !now.problem.is_empty() {
+        Verdict::Broken
+    } else if !now.untested.is_empty() {
+        Verdict::Untested
+    } else if changes.is_empty() {
+        Verdict::Same
+    } else {
+        Verdict::Different
+    }
+}
+
+// -- Storage -----------------------------------------------------------------
+
+fn new_id(kind: &str) -> String {
+    format!("{kind}-{}", uuid::Uuid::new_v4().simple())
+}
+
+fn read<T: serde::de::DeserializeOwned>(text: &str) -> DbResult<T> {
+    Ok(serde_json::from_str(text)?)
+}
+
+impl SqliteDb {
+    /// The examples of a workflow, oldest first, without the answers.
+    pub fn list_examples(&self, workflow_id: &str) -> DbResult<Vec<Example>> {
+        Ok(self
+            .examples_of(workflow_id)?
+            .into_iter()
+            .map(Example::short)
+            .collect())
+    }
+
+    pub(crate) fn examples_of(&self, workflow_id: &str) -> DbResult<Vec<Example>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT definition FROM examples WHERE workflow_id = ?1 ORDER BY created_at, rowid",
+        )?;
+        let texts = stmt.query_map([workflow_id], |row| row.get::<_, String>(0))?;
+        texts.map(|text| read(&text?)).collect()
+    }
+
+    pub(crate) fn example(&self, id: &str) -> DbResult<Option<Example>> {
+        let conn = self.connection()?;
+        let text: Option<String> = conn
+            .query_row(
+                "SELECT definition FROM examples WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        text.map(|text| read(&text)).transpose()
+    }
+
+    /// Write a new example, or change one. The answers of its steps stay,
+    /// because a list does not show them: only new inputs make them useless.
+    pub fn save_example(&self, example: Example) -> DbResult<Example> {
+        let refuse = |problem: String| DbError::Refused(problem);
+        example.check().map_err(refuse)?;
+        let old = (!example.id.is_empty())
+            .then(|| self.example(&example.id))
+            .transpose()?
+            .flatten();
+        let mut example = example;
+        example.name = example.name.trim().to_string();
+        example.stored.clear();
+        example.updated_at = Utc::now();
+        match old {
+            Some(old) => {
+                example.workflow_id = old.workflow_id;
+                example.created_at = old.created_at;
+                example.run_id = old.run_id;
+                if example.answers.is_empty() && example.inputs == old.inputs {
+                    example.answers = old.answers;
+                    example.memory = old.memory;
+                }
+            }
+            None => {
+                if self.examples_of(&example.workflow_id)?.len() >= MAX_EXAMPLES {
+                    return Err(refuse(format!(
+                        "A workflow has at most {MAX_EXAMPLES} examples. Delete one first."
+                    )));
+                }
+                if example.id.is_empty() {
+                    example.id = new_id("example");
+                }
+                example.created_at = example.updated_at;
+            }
+        }
+        let text = serde_json::to_string(&example)?;
+        if text.len() > MAX_BYTES {
+            return Err(refuse("This is too much text for one example.".into()));
+        }
+        self.connection()?.execute(
+            "INSERT INTO examples (id, workflow_id, definition, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET definition = excluded.definition,
+                                           updated_at = excluded.updated_at",
+            params![
+                example.id,
+                example.workflow_id,
+                text,
+                example.created_at.to_rfc3339(),
+                example.updated_at.to_rfc3339()
+            ],
+        )?;
+        Ok(example.short())
+    }
+
+    /// Keep what a trial asked anew. The answers of the example itself come
+    /// first, and the oldest others go when it gets too much.
+    pub(crate) fn add_answers(&self, id: &str, answers: Vec<Answer>) -> DbResult<()> {
+        let Some(mut example) = self.example(id)? else {
+            return Ok(());
+        };
+        let own = example.answers.len();
+        for answer in answers {
+            if !example.answers.iter().any(|one| one.asked == answer.asked) {
+                example.answers.push(answer);
+            }
+        }
+        while example.answers.len() > own && serde_json::to_string(&example)?.len() > MAX_BYTES {
+            example.answers.remove(own);
+        }
+        self.connection()?.execute(
+            "UPDATE examples SET definition = ?2 WHERE id = ?1",
+            params![id, serde_json::to_string(&example)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_example(&self, id: &str) -> DbResult<bool> {
+        let gone = self
+            .connection()?
+            .execute("DELETE FROM examples WHERE id = ?1", [id])?;
+        Ok(gone > 0)
+    }
+
+    /// The newest trials of a workflow first.
+    pub fn list_trials(&self, workflow_id: &str) -> DbResult<Vec<Trial>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT definition FROM trials WHERE workflow_id = ?1
+             ORDER BY created_at DESC, rowid DESC",
+        )?;
+        let texts = stmt.query_map([workflow_id], |row| row.get::<_, String>(0))?;
+        texts.map(|text| read(&text?)).collect()
+    }
+
+    pub fn get_trial(&self, id: &str) -> DbResult<Option<Trial>> {
+        let conn = self.connection()?;
+        let text: Option<String> = conn
+            .query_row("SELECT definition FROM trials WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        text.map(|text| read(&text)).transpose()
+    }
+
+    /// Create a trial. The oldest ones go, with their runs. The free ones after
+    /// each change do not push out those that asked an AI.
+    pub(crate) fn add_trial(&self, trial: &Trial) -> DbResult<()> {
+        let (asked, free): (Vec<_>, Vec<_>) = self
+            .list_trials(&trial.workflow_id)?
+            .into_iter()
+            .partition(|one| {
+                one.allowed.ask
+                    || one.allowed.read
+                    || one.cases.iter().any(|case| case.judged.is_some())
+            });
+        let kinds = [(asked, KEPT_TRIALS), (free, KEPT_TRIALS - 1)];
+        for one in kinds.iter().flat_map(|(old, kept)| old.iter().skip(*kept)) {
+            if one.state != TrialState::Running {
+                self.delete_trial(&one.id)?;
+            }
+        }
+        self.connection()?.execute(
+            "INSERT INTO trials (id, workflow_id, definition, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?4)",
+            params![
+                trial.id,
+                trial.workflow_id,
+                serde_json::to_string(trial)?,
+                trial.created_at.to_rfc3339()
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Change a trial with nobody else in between.
+    pub(crate) fn change_trial(
+        &self,
+        id: &str,
+        change: impl FnOnce(&mut Trial),
+    ) -> DbResult<Option<Trial>> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let text: Option<String> = tx
+            .query_row("SELECT definition FROM trials WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let Some(text) = text else { return Ok(None) };
+        let mut trial: Trial = read(&text)?;
+        change(&mut trial);
+        tx.execute(
+            "UPDATE trials SET definition = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, serde_json::to_string(&trial)?, Utc::now().to_rfc3339()],
+        )?;
+        tx.commit()?;
+        Ok(Some(trial))
+    }
+
+    /// What the person thinks of a difference; `None` takes it back.
+    pub fn judge_case(
+        &self,
+        trial_id: &str,
+        example_id: &str,
+        judged: Option<Judged>,
+    ) -> DbResult<Trial> {
+        self.change_trial(trial_id, |trial| {
+            for case in &mut trial.cases {
+                if case.example_id == example_id {
+                    case.judged = judged;
+                }
+            }
+        })?
+        .ok_or_else(|| DbError::Refused("This test is gone.".into()))
+    }
+
+    /// From now on, what came out of a trial is what is right.
+    pub fn accept_case(&self, trial_id: &str, example_id: &str) -> DbResult<Example> {
+        let gone = || DbError::Refused("This test or its example is gone.".into());
+        let trial = self.get_trial(trial_id)?.ok_or_else(gone)?;
+        let case = trial.cases.iter().find(|one| one.example_id == example_id);
+        let now = case.and_then(|case| case.now.clone()).ok_or_else(gone)?;
+        if !now.untested.is_empty() || !now.problem.is_empty() {
+            return Err(DbError::Refused(
+                "Only a result that was tested to its end can become the right one.".into(),
+            ));
+        }
+        let mut example = self.example(example_id)?.ok_or_else(gone)?;
+        example.expected = now;
+        self.save_example(example)
+    }
+
+    pub(crate) fn trial_runs(&self, id: &str) -> DbResult<Vec<String>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare("SELECT id FROM runs WHERE trial_id = ?1")?;
+        let ids = stmt.query_map([id], |row| row.get(0))?;
+        Ok(ids.collect::<Result<_, _>>()?)
+    }
+
+    pub fn delete_trial(&self, id: &str) -> DbResult<bool> {
+        for run in self.trial_runs(id)? {
+            self.delete_run(&run)?;
+        }
+        let gone = self
+            .connection()?
+            .execute("DELETE FROM trials WHERE id = ?1", [id])?;
+        Ok(gone > 0)
+    }
+
+    /// Nobody goes on with the trials that were at work when Orchevia ended.
+    /// Those of another window that is open have a run or changed just now.
+    pub(crate) fn close_trials(&self) -> DbResult<()> {
+        let quiet = Utc::now() - chrono::Duration::minutes(2);
+        let open: Vec<String> = {
+            let conn = self.connection()?;
+            let mut stmt = conn.prepare(
+                "SELECT id FROM trials WHERE json_extract(definition, '$.state') = 'running'
+                 AND updated_at < ?1 AND NOT EXISTS (
+                   SELECT 1 FROM runs WHERE trial_id = trials.id AND status = 'running')",
+            )?;
+            let ids = stmt.query_map([quiet.to_rfc3339()], |row| row.get(0))?;
+            ids.collect::<Result<_, _>>()?
+        };
+        for id in open {
+            self.change_trial(&id, |trial| {
+                trial.state = TrialState::Stopped;
+                trial.finished_at = Some(Utc::now());
+            })?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "examples_tests.rs"]
+mod tests;

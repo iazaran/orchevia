@@ -84,6 +84,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { CloseButton } from './CloseButton';
 import { Icon } from './Icon';
 import { Notice, useNoticeMessage } from './Notice';
+import { KeepExampleButton } from './Examples';
 import { RememberRunButton, RunMemoryChip } from './RememberRun';
 import { ShareReportDialog } from './SharedReports';
 import { PermissionDenials } from './PermissionDenials';
@@ -1860,6 +1861,14 @@ export function RunsView(): React.JSX.Element {
                       >
                         Show on canvas
                       </button>
+                    )}
+                    {mayEdit() && !isNestedRun(activeRun) && (
+                      <KeepExampleButton
+                        run={activeRun}
+                        onMessage={(text, variant) => {
+                          setMessage(text, variant);
+                        }}
+                      />
                     )}
                     {mayEdit() && (
                       <RememberRunButton

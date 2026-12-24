@@ -171,6 +171,37 @@ pub(super) async fn dispatch(
             arg!("id"),
             arg!("happened"),
         )?),
+        "list_examples" => encode(commands::list_examples(state, arg!("workflowId"))?),
+        "keep_example" => encode(commands::keep_example(state, arg!("runId"))?),
+        "save_example" => encode(commands::save_example(state, arg!("example"))?),
+        "delete_example" => encode(commands::delete_example(state, arg!("id"))?),
+        "start_trial" => encode(
+            commands::start_trial(
+                state,
+                arg!("workflow"),
+                arg!("before"),
+                arg!("examples"),
+                arg!("allowed"),
+            )
+            .await?,
+        ),
+        "allow_trial" => {
+            encode(commands::allow_trial(state, arg!("trialId"), arg!("allowed")).await?)
+        }
+        "stop_trial" => encode(commands::stop_trial(state, arg!("trialId"))?),
+        "get_trial" => encode(commands::get_trial(state, arg!("trialId"))?),
+        "list_trials" => encode(commands::list_trials(state, arg!("workflowId"))?),
+        "judge_case" => encode(commands::judge_case(
+            state,
+            arg!("trialId"),
+            arg!("exampleId"),
+            arg!("judged"),
+        )?),
+        "accept_case" => encode(commands::accept_case(
+            state,
+            arg!("trialId"),
+            arg!("exampleId"),
+        )?),
         "approval_habit" => encode(commands::approval_habit(state, arg!("runId"))?),
         "let_approval_pass" => encode(commands::let_approval_pass(
             state,

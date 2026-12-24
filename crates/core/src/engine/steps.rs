@@ -282,16 +282,24 @@ pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOut
         task.run_id.clone(),
     );
     let keeps = remembers && !task.execution.options.practice();
+    let trial = task.execution.trial.clone();
     // A long list takes a moment, and other steps go on meanwhile.
     let work = tokio::task::spawn_blocking({
         let db = Arc::clone(db);
         move || -> Result<crate::data::Changed, String> {
             for _ in 0..MAX_CLAIMS {
-                let seen = if remembers {
-                    db.seen_items(&workflow_id, &node_id, &run_id)
-                        .map_err(|error| error.to_string())?
-                } else {
-                    HashSet::new()
+                let seen = match &trial {
+                    _ if !remembers => HashSet::new(),
+                    // What was new then. Typed values are all new.
+                    Some(trial) => match &trial.from_run {
+                        Some(run) => {
+                            db.seen_items_until(&workflow_id, &node_id, run, Some(trial.at))
+                        }
+                        None => Ok(HashSet::new()),
+                    }
+                    .map_err(|error| error.to_string())?,
+                    None => (db.seen_items(&workflow_id, &node_id, &run_id))
+                        .map_err(|error| error.to_string())?,
                 };
                 let changed = crate::data::run(&change, &vars, &|key| {
                     seen.contains(&crate::db::seen_key(key))

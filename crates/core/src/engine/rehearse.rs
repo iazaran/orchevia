@@ -52,17 +52,23 @@ pub(super) fn reason(db: &SqliteDb, task: &TaskInput) -> Option<Reason> {
     if let found @ Some(_) = reason_now(db, &task.node, &unknown) {
         return found;
     }
-    // With its values filled in, a step can turn out to do more than read.
     let mut vars = vars_of(db, task).ok()?;
+    if task.node.kind == NodeKind::Command {
+        task.origins.tame(&mut vars);
+    }
+    acts_with(task, &vars)
+}
+
+/// With its values filled in, a step can turn out to do more than read.
+fn acts_with(task: &TaskInput, vars: &HashMap<String, String>) -> Option<Reason> {
     let config = &task.node.config;
     let (filled, reason) = match task.node.kind {
         NodeKind::Command => {
-            task.origins.tame(&mut vars);
-            let (program, args) = command_invocation(task, &vars, false).ok()?;
+            let (program, args) = command_invocation(task, vars, false).ok()?;
             (Filled::Command(program, args), Reason::Changes)
         }
         NodeKind::Http => {
-            let (address, _) = crate::web_request::preview(config.http.as_ref()?, &vars).ok()?;
+            let (address, _) = crate::web_request::preview(config.http.as_ref()?, vars).ok()?;
             (Filled::Address(address), Reason::Sends)
         }
         _ => return None,
@@ -70,7 +76,7 @@ pub(super) fn reason(db: &SqliteDb, task: &TaskInput) -> Option<Reason> {
     (!crate::rehearsal::still_reads(&task.node, &filled)).then_some(reason)
 }
 
-fn vars_of(db: &SqliteDb, task: &TaskInput) -> Result<HashMap<String, String>, String> {
+pub(super) fn vars_of(db: &SqliteDb, task: &TaskInput) -> Result<HashMap<String, String>, String> {
     build_vars(
         db,
         &task.workflow_id,
@@ -107,6 +113,16 @@ pub(super) fn tidy(db: &SqliteDb, run_id: &str) {
 /// Record what the step would have done. It counts as done, so the steps after
 /// it go on.
 pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutcome {
+    show_with(db, task, reason, None)
+}
+
+/// [`show`], with the answer that the step got then and what it was asked.
+pub(super) fn show_with(
+    db: &SqliteDb,
+    task: &TaskInput,
+    reason: Reason,
+    then: Option<(&run_controls::FixtureResult, &str)>,
+) -> TaskOutcome {
     if task.node.kind == NodeKind::Condition {
         return decide(db, task);
     }
@@ -119,7 +135,7 @@ pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutco
         would(db, task, &vars)
     });
     match would {
-        Ok(would) => record(db, &task.run_id, &task.node, reason, &would),
+        Ok(would) => record(db, &task.run_id, &task.node, reason, &would, then),
         // What a real run would stop at too.
         Err(problem) => {
             let row =
@@ -162,16 +178,101 @@ pub(super) fn show_approval(db: &SqliteDb, run_id: &str, node: &Node, question: 
         what: "Ask you before it goes on".into(),
         text: question.into(),
     };
-    record(db, run_id, node, Reason::Asks, &would);
+    record(db, run_id, node, Reason::Asks, &would, None);
 }
 
-fn record(db: &SqliteDb, run_id: &str, node: &Node, reason: Reason, would: &Would) -> TaskOutcome {
+/// A step that a test on past work could not try, and why.
+pub(super) fn untested(db: &SqliteDb, task: &TaskInput, why: &str) -> TaskOutcome {
+    let label = sending::step_name(&task.node);
+    let about = serde_json::json!({
+        "rehearsed": {
+            "reason": Reason::Untested,
+            "what": "Not tested",
+            "text": "",
+            "unknown": true,
+            "untested": why,
+        },
+        "notDispatched": true,
+    });
+    let recorded = db.record_node_result(NewNodeResult {
+        stdout: &crate::rehearsal::no_answer(&label),
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple(&task.run_id, &task.node.id, "succeeded", Some(0), None)
+    });
+    match recorded {
+        Ok(_) => TaskOutcome::Succeeded,
+        Err(_) => TaskOutcome::Failed,
+    }
+}
+
+/// What a step sent or changed, or would have, with the values that it had.
+/// `None` when it only reads, asks or waits. The words that a person approved
+/// count instead of those that the run made.
+pub(super) fn act(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+    before: &[StoredNodeResult],
+) -> Option<crate::examples::Act> {
+    let node = &task.node;
+    if matches!(
+        node.kind,
+        NodeKind::Agent
+            | NodeKind::Approval
+            | NodeKind::Condition
+            | NodeKind::Data
+            | NodeKind::End
+            | NodeKind::Start
+            | NodeKind::Ticket
+            | NodeKind::Wait
+    ) {
+        return None;
+    }
+    let mut vars = vars.clone();
+    if node.kind == NodeKind::Command {
+        task.origins.tame(&mut vars);
+    }
+    let acts = node.kind == NodeKind::Workflow
+        || reason_now(db, node, &HashSet::new()).is_some()
+        || acts_with(task, &vars).is_some();
+    if !acts {
+        return None;
+    }
+    let mut would = would(db, task, &vars).ok()?;
+    if let crate::exact::Standing::Approved(approved) = crate::exact::standing(before, &node.id) {
+        if approved.action.edited {
+            would.text = approved.action.content.clone();
+            if let (NodeKind::Message, Some(title)) = (node.kind, &approved.action.title) {
+                would.what = format!("Send “{title}” to {}", approved.action.target);
+            }
+        }
+    }
+    Some(crate::examples::Act {
+        what: would.what,
+        text: would.text,
+        ..crate::examples::Act::default()
+    })
+}
+
+fn record(
+    db: &SqliteDb,
+    run_id: &str,
+    node: &Node,
+    reason: Reason,
+    would: &Would,
+    then: Option<(&run_controls::FixtureResult, &str)>,
+) -> TaskOutcome {
     let label = node.label.as_deref().unwrap_or("").trim();
     let label = if label.is_empty() { &node.id } else { label };
     // A message is its own answer, and waiting or asking has none.
     let (answer, unknown) = match node.kind {
         NodeKind::Message => (would.text.clone(), false),
         NodeKind::Wait | NodeKind::Approval => (String::new(), false),
+        _ if then.is_some() => (
+            then.map(|(result, _)| result.stdout.clone())
+                .unwrap_or_default(),
+            false,
+        ),
         _ => (crate::rehearsal::no_answer(label), true),
     };
     let about = serde_json::json!({
@@ -184,6 +285,11 @@ fn record(db: &SqliteDb, run_id: &str, node: &Node, reason: Reason, would: &Woul
         // No AI was asked, so it uses up none of the allowed attempts.
         "notDispatched": true,
     });
+    let mut about = about;
+    if let Some((_, asked)) = then {
+        about["asked"] = serde_json::json!(asked);
+        about["stored"] = serde_json::json!(true);
+    }
     let status = if node.kind == NodeKind::Approval {
         "approved"
     } else {

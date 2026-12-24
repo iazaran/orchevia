@@ -809,6 +809,144 @@ pub fn settle_outside_action(
         .map_err(|e| e.to_string())
 }
 
+fn plainly(error: orchevia_core::engine::EngineError) -> String {
+    match error {
+        orchevia_core::engine::EngineError::Validation(message) => message,
+        other => other.to_string(),
+    }
+}
+
+/// The past work that changes of this workflow are tested on.
+#[tauri::command]
+pub fn list_examples(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<orchevia_core::examples::Example>, String> {
+    state
+        .db
+        .list_examples(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+/// Keep a run that is over as an example.
+#[tauri::command]
+pub fn keep_example(
+    state: State<AppState>,
+    run_id: String,
+) -> Result<orchevia_core::examples::Example, String> {
+    state.engine.keep_example(&run_id).map_err(plainly)
+}
+
+#[tauri::command]
+pub fn save_example(
+    state: State<AppState>,
+    example: orchevia_core::examples::Example,
+) -> Result<orchevia_core::examples::Example, String> {
+    state.db.save_example(example).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn delete_example(state: State<AppState>, id: String) -> Result<bool, String> {
+    state.db.delete_example(&id).map_err(|e| e.to_string())
+}
+
+fn go_on_with_trial(state: &AppState, trial_id: String) {
+    let (db, cancel) = (Arc::clone(&state.db), state.cancel.clone());
+    tokio::spawn(async move {
+        if let Err(error) = Engine::new(db, cancel).run_trial(&trial_id).await {
+            eprintln!("[orchevia] a test on examples stopped: {error}");
+        }
+    });
+}
+
+/// Test a workflow on its examples. It sends and changes nothing.
+#[tauri::command]
+pub async fn start_trial(
+    state: State<'_, AppState>,
+    workflow: Workflow,
+    before: Option<Workflow>,
+    examples: Vec<String>,
+    allowed: orchevia_core::examples::Allowed,
+) -> Result<orchevia_core::examples::Trial, String> {
+    let trial = state
+        .engine
+        .new_trial(before.as_ref(), &workflow, &examples, allowed)
+        .map_err(plainly)?;
+    go_on_with_trial(&state, trial.id.clone());
+    Ok(trial)
+}
+
+/// Go on with what the test could not try, now that the person allows more.
+#[tauri::command]
+pub async fn allow_trial(
+    state: State<'_, AppState>,
+    trial_id: String,
+    allowed: orchevia_core::examples::Allowed,
+) -> Result<orchevia_core::examples::Trial, String> {
+    let trial = state
+        .engine
+        .allow_trial(&trial_id, allowed)
+        .map_err(plainly)?;
+    go_on_with_trial(&state, trial_id);
+    Ok(trial)
+}
+
+#[tauri::command]
+pub fn stop_trial(
+    state: State<AppState>,
+    trial_id: String,
+) -> Result<Option<orchevia_core::examples::Trial>, String> {
+    let runtime = tauri::async_runtime::handle();
+    let _entered = runtime.inner().enter();
+    state.engine.stop_trial(&trial_id).map_err(plainly)
+}
+
+#[tauri::command]
+pub fn get_trial(
+    state: State<AppState>,
+    trial_id: String,
+) -> Result<Option<orchevia_core::examples::Trial>, String> {
+    state.db.get_trial(&trial_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn list_trials(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<orchevia_core::examples::Trial>, String> {
+    state
+        .db
+        .list_trials(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+/// What the person thinks of a difference.
+#[tauri::command]
+pub fn judge_case(
+    state: State<AppState>,
+    trial_id: String,
+    example_id: String,
+    judged: Option<orchevia_core::examples::Judged>,
+) -> Result<orchevia_core::examples::Trial, String> {
+    state
+        .db
+        .judge_case(&trial_id, &example_id, judged)
+        .map_err(|e| e.to_string())
+}
+
+/// From now on, what came out of the test is what is right.
+#[tauri::command]
+pub fn accept_case(
+    state: State<AppState>,
+    trial_id: String,
+    example_id: String,
+) -> Result<orchevia_core::examples::Example, String> {
+    state
+        .db
+        .accept_case(&trial_id, &example_id)
+        .map_err(|e| e.to_string())
+}
+
 /// What the person did before with the approval that a run waits for.
 #[tauri::command]
 pub fn approval_habit(

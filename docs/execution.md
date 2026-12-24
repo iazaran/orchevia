@@ -501,6 +501,53 @@ this way: if this workflow or one that it runs changed in the meantime, rehearse
   when a draft changes it, and when a workflow comes from a file. The form names the steps that have
   it. Do not set it on a step that changes something.
 
+## Test a change on past work
+
+You change one sentence in a workflow. Does it still handle last month's difficult mail? Keep that run
+as an example, and Orchevia tells you.
+
+1. Open a run that went well and choose **Keep as an example**. Or open the workflow, choose **More →
+   Examples and tests**, and pick from its past runs. Three to ten different ones are a good start.
+2. Change the workflow. A moment after each change, Orchevia tries it on up to ten of your newest
+   examples and shows a note at the top when one of them comes out differently. **Test on …
+   examples** tries all that are on, up to 50.
+3. Open an example to see the difference: each text, each field of a table or a JSON text, and each
+   thing it would send or change, **Then** and **Now**. If the new one is better, choose **The new one
+   is right**. From then on, this is what later changes are compared with.
+
+**Nothing is sent or changed in a test.** Its rules are those of a [rehearsal](#rehearse-a-workflow).
+It does not appear in **Runs**, keeps no item of a "Only new items" list, adds nothing to a memory and
+starts no other workflow.
+
+An example keeps what each step answered then. A test uses that answer for as long as the step asks the
+same question, so it is free and does not depend on today's web page. `{{run.date}}` is the day of the
+example. When the change makes a step ask something else, that answer does not count any more. Then the
+example is **Not tested** until you decide:
+
+- **Ask the AI** names who gets the texts of the examples and gives the number of AI attempts, with the
+  cost range that earlier attempts suggest. The AI can only read. Its new answer is kept in the example,
+  so the same question is never paid for twice.
+- **Read them now** opens the changed pages, files and apps anew.
+
+| Result     | Meaning                                                                          |
+| ---------- | -------------------------------------------------------------------------------- |
+| Same       | The same result, and the same things sent and changed. Line ends do not matter.  |
+| Different  | Something came out differently. Only you know whether that is better.            |
+| Went wrong | It ended with an error.                                                          |
+| Not tested | A step could not be tried. It never counts as passed, and it says which and why. |
+
+Each result also says when an example was different before your change already. A step that runs another
+workflow is not tested here: give that workflow examples of its own. The same goes for an AI program that
+Orchevia cannot hold to reading.
+
+**When an AI proposes a change** (**Refine**), **Test it on … examples** tries the draft before you take
+it.
+
+Examples hold real texts, like the runs they come from. They stay on this computer and in your backups. An
+example keeps its texts also when you delete its run. In **Examples and tests** you can rename them, correct
+the right result, add a note, turn them off and delete them. A workflow can have 100, and one example at
+most 4 MB.
+
 ## Undo file changes
 
 After a run, its page says what it did to your files, for example "3 changed, 1 new". **Undo file

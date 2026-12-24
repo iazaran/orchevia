@@ -44,7 +44,7 @@ pub struct RunOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<String>,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FixtureResult {
     pub status: String,
@@ -64,6 +64,9 @@ pub struct RunExecution {
     pub options: RunOptions,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovered_from: Option<String>,
+    /// The test on past work that this run belongs to (`examples.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<crate::examples::TrialRun>,
     #[serde(default)]
     pub recovery_choices: HashMap<String, RecoveryChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -816,7 +819,10 @@ pub(crate) fn reported_cost(status: &str, structured_json: &str) -> Option<Optio
         return None;
     }
     let metadata: serde_json::Value = serde_json::from_str(structured_json).unwrap_or_default();
-    if metadata.get("reusedFrom").is_some() || metadata["simulated"] == true {
+    if metadata.get("reusedFrom").is_some()
+        || metadata["simulated"] == true
+        || metadata["notDispatched"] == true
+    {
         return None;
     }
     let cost = metadata["agentUsage"]["reported_cost_usd"].as_f64();

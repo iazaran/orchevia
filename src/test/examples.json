@@ -1,0 +1,69 @@
+[
+  {
+    "name": "nobody sees the end of a line",
+    "then": { "text": "a \nb\n", "actions": [] },
+    "now": { "text": "a\nb", "actions": [] },
+    "changes": []
+  },
+  {
+    "name": "two JSON texts are compared field by field",
+    "then": {
+      "text": "```json\n{\"total\": \"120.00\", \"tax\": 1, \"same\": true}\n```",
+      "actions": []
+    },
+    "now": {
+      "text": "{\"total\": \"135.00\", \"same\": true, \"currency\": \"EUR\"}",
+      "actions": []
+    },
+    "changes": [
+      { "part": "result", "name": "currency", "now": "EUR" },
+      { "part": "result", "name": "tax", "then": "1" },
+      { "part": "result", "name": "total", "then": "120.00", "now": "135.00" }
+    ]
+  },
+  {
+    "name": "lists have a place for each item",
+    "then": { "text": "[{\"a\": 1}, {\"a\": 2}]", "actions": [] },
+    "now": { "text": "[{\"a\": 1}, {\"a\": 3}, {}]", "actions": [] },
+    "changes": [
+      { "part": "result", "name": "2 › a", "then": "2", "now": "3" },
+      { "part": "result", "name": "3", "now": "{}" }
+    ]
+  },
+  {
+    "name": "actions go together by step, and what is new or missing is told",
+    "then": {
+      "text": "Hi",
+      "actions": [
+        { "nodeId": "a", "step": "Mail", "what": "Send to Ada", "text": "Hi" },
+        { "nodeId": "b", "step": "Save", "what": "Write x.csv", "text": "1" }
+      ]
+    },
+    "now": {
+      "text": "Hi there",
+      "actions": [
+        { "nodeId": "a", "step": "Mail", "what": "Send to Ada", "text": "Hi there" },
+        { "nodeId": "c", "step": "Ask", "what": "Open a page", "text": "" }
+      ]
+    },
+    "changes": [
+      { "part": "action", "name": "Send to Ada", "then": "Hi", "now": "Hi there" },
+      { "part": "action", "name": "Write x.csv", "then": "1" },
+      { "part": "action", "name": "Open a page", "now": "Open a page" }
+    ]
+  },
+  {
+    "name": "another receiver is a change of its own",
+    "then": {
+      "text": "",
+      "actions": [{ "nodeId": "a", "step": "Mail", "what": "Send to Ada", "text": "Hi" }]
+    },
+    "now": {
+      "text": "",
+      "actions": [{ "nodeId": "a", "step": "Mail", "what": "Send to Bo", "text": "Hi" }]
+    },
+    "changes": [
+      { "part": "action", "name": "Mail", "then": "Send to Ada", "now": "Send to Bo" }
+    ]
+  }
+]

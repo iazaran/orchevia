@@ -1,3 +1,4 @@
+import type { TrialRun } from './examples';
 import type {
   NodeKind,
   StoredNodeResult,
@@ -74,6 +75,8 @@ export interface ResolvedLimits {
 export interface RunExecution {
   options: RunOptions;
   recoveredFrom?: string;
+  /** The test on past work that this run belongs to (`examples.ts`). */
+  trial?: TrialRun;
   recoveryChoices?: Record<string, RecoveryChoice>;
   spendPause?: SpendPause;
   resolvedLimits?: ResolvedLimits;
@@ -481,7 +484,12 @@ export function reportedSpend(
     )
       continue;
     const data = resultMetadata(row);
-    if (data.reusedFrom !== undefined || data.simulated === true) continue;
+    if (
+      data.reusedFrom !== undefined ||
+      data.simulated === true ||
+      data.notDispatched === true
+    )
+      continue;
     const cost = isRecord(data.agentUsage)
       ? data.agentUsage.reported_cost_usd
       : undefined;

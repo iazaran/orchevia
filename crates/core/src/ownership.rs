@@ -392,6 +392,7 @@ fn close_runs(db: &SqliteDb, unowned: bool) {
     for run_id in closed {
         let _ = crate::run_memory::record_interrupted_run(db, &run_id);
     }
+    let _ = db.close_trials();
 }
 
 #[cfg(all(test, any(unix, windows)))]

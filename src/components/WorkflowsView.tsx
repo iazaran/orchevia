@@ -108,9 +108,12 @@ import { WorkflowTransfer } from './WorkflowTransfer';
 import { MenuButton, type MenuItem } from './Menu';
 import { offerMissingHelpers } from './MissingHelpers';
 import { Icon } from './Icon';
+import { ExamplesPanel, ProposalTest } from './Examples';
 import { WorkflowHistory } from './WorkflowHistory';
 import { isTextField, undoShortcutFor } from '../lib/shortcuts';
 import { formatRelative, formatTime } from '../lib/time';
+import { madeWorse } from '../lib/examples';
+import { useQuietTest } from '../lib/useTrial';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
 import { useSystem } from './useSystem';
 
@@ -1742,6 +1745,8 @@ export function WorkflowsView(): React.JSX.Element {
   const [picking, setPicking] = useState(false);
   const workflowKey = overlayRunId ?? active?.id;
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [examplesOpen, setExamplesOpen] = useState(false);
+  const { warning, dismiss: settleWarning } = useQuietTest(active);
   /** An earlier version on the canvas, and the current one it was opened over. */
   const [version, setVersion] = useState<{
     content: WorkflowVersionContent;
@@ -1753,9 +1758,12 @@ export function WorkflowsView(): React.JSX.Element {
     setPanelKey(workflowKey);
     setPanel('graph');
     setHistoryOpen(false);
+    setExamplesOpen(false);
     setVersion(null);
   }
   // Selecting a step to edit it brings its settings back.
+  if (examplesOpen && (selectedNodeId !== null || selectedEdgeId !== null))
+    setExamplesOpen(false);
   if (
     historyOpen &&
     version === null &&
@@ -1898,7 +1906,14 @@ export function WorkflowsView(): React.JSX.Element {
     if (activeSaveState?.status === 'saving')
       void saveActiveWorkflow().catch(() => undefined);
     selectNode(null);
+    setExamplesOpen(false);
     setHistoryOpen(true);
+    if (compact) showPanel('details');
+  };
+  const openExamples = (): void => {
+    selectNode(null);
+    setHistoryOpen(false);
+    setExamplesOpen(true);
     if (compact) showPanel('details');
   };
   const viewVersion = (content: WorkflowVersionContent | null): void => {
@@ -2033,6 +2048,18 @@ export function WorkflowsView(): React.JSX.Element {
           style={{ border: 0, margin: 0, marginLeft: 'auto', padding: 0, minWidth: 0 }}
           disabled={overlayRunId !== null || version !== null}
         >
+          {warning !== null && !examplesOpen && (
+            <button
+              className="btn examples-warning"
+              title="See what your last change does to your examples"
+              onClick={openExamples}
+            >
+              <Icon name="alert" />
+              {madeWorse(warning).length === 1
+                ? '1 example comes out differently'
+                : `${String(madeWorse(warning).length)} examples come out differently`}
+            </button>
+          )}
           <div className="btn-group" role="group" aria-label="Create">
             {!compact && mayEdit() && (
               <button className="btn" onClick={createWorkflow}>
@@ -2172,6 +2199,14 @@ export function WorkflowsView(): React.JSX.Element {
                 title: 'See, restore or copy earlier versions of this workflow',
                 disabled: active === null,
                 onSelect: openHistory,
+              },
+              {
+                id: 'examples',
+                label: 'Examples and tests',
+                icon: 'flask',
+                title: 'Try changes on past work before they count',
+                disabled: active === null,
+                onSelect: openExamples,
               },
               {
                 id: 'samples',
@@ -2856,6 +2891,11 @@ export function WorkflowsView(): React.JSX.Element {
                     )}
                   </section>
                 )}
+                {assistanceBase !== null &&
+                  !repairing &&
+                  (refinementChanges?.details.length ?? 0) > 0 && (
+                    <ProposalTest proposed={preview.workflow} current={assistanceBase} />
+                  )}
                 <details
                   className="preview-section"
                   open={
@@ -3246,6 +3286,14 @@ export function WorkflowsView(): React.JSX.Element {
               </>
             )}
           </aside>
+        ) : examplesOpen && active !== null ? (
+          <ExamplesPanel
+            key={active.id}
+            workflow={active}
+            warning={warning}
+            onSettled={settleWarning}
+            onClose={() => setExamplesOpen(false)}
+          />
         ) : historyOpen && active !== null ? (
           <WorkflowHistory
             workflow={active}

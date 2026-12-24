@@ -524,6 +524,7 @@ impl SqliteDb {
         conn.execute_batch(crate::run_requests::TABLE)?;
         conn.execute_batch(crate::shared_reports::TABLE)?;
         conn.execute_batch(crate::actions::TABLE)?;
+        conn.execute_batch(crate::examples::TABLES)?;
         conn.execute_batch(crate::project_files::TABLES)?;
         conn.execute_batch(crate::browser_activity::TABLES)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
@@ -543,6 +544,8 @@ impl SqliteDb {
                 "TEXT REFERENCES runs(id) ON DELETE CASCADE",
             ),
             ("runs", "parent_result_id", "INTEGER"),
+            // The test on past work that it belongs to (v1.2.0, `examples.rs`).
+            ("runs", "trial_id", "TEXT"),
             ("runs", "item_index", "INTEGER"),
             // The workflows below a run as they were when it started, by id.
             ("runs", "nested_definitions", "TEXT"),
@@ -1325,14 +1328,29 @@ impl SqliteDb {
         node_id: &str,
         run_id: &str,
     ) -> DbResult<std::collections::HashSet<String>> {
+        self.seen_items_until(workflow_id, node_id, run_id, None)
+    }
+
+    /// [`Self::seen_items`] of the runs that started before `until`.
+    pub(crate) fn seen_items_until(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        run_id: &str,
+        until: Option<DateTime<Utc>>,
+    ) -> DbResult<std::collections::HashSet<String>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(
             "SELECT DISTINCT item FROM seen_items
              LEFT JOIN runs ON runs.id = seen_items.run_id
              WHERE seen_items.workflow_id = ?1 AND node_id = ?2 AND run_id <> ?3
-             AND COALESCE(runs.status, '') NOT IN ('failed', 'cancelled')",
+             AND COALESCE(runs.status, '') NOT IN ('failed', 'cancelled')
+             AND (?4 IS NULL OR runs.started_at IS NULL OR runs.started_at < ?4)",
         )?;
-        let rows = stmt.query_map(params![workflow_id, node_id, run_id], |row| row.get(0))?;
+        let until = until.map(|time| time.to_rfc3339());
+        let rows = stmt.query_map(params![workflow_id, node_id, run_id, until], |row| {
+            row.get(0)
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -1509,7 +1527,7 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         conn.execute(
-            "INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json, nested_definitions, parent_run_id, parent_result_id, item_index, owner) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            "INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json, nested_definitions, parent_run_id, parent_result_id, item_index, owner, trial_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 id,
                 workflow_id,
@@ -1522,7 +1540,8 @@ impl SqliteDb {
                 origin.map(|origin| &origin.parent_run_id),
                 origin.map(|origin| origin.result_id),
                 origin.map(|origin| origin.index),
-                self.owner()
+                self.owner(),
+                execution.trial.as_ref().map(|trial| &trial.trial_id)
             ],
         )?;
         Ok(StoredRun {
@@ -1780,7 +1799,7 @@ impl SqliteDb {
     /// The newest runs, without those a step of another run started: they
     /// show in that run.
     pub fn list_runs(&self, limit: i64) -> DbResult<Vec<StoredRun>> {
-        self.list_run_rows(limit, "parent_run_id IS NULL", None)
+        self.list_run_rows(limit, "parent_run_id IS NULL AND trial_id IS NULL", None)
     }
 
     /// Every stored run, newest first. Used by usage analytics, which must
@@ -1802,7 +1821,7 @@ impl SqliteDb {
             "SELECT status, started_at, finished_at, workflow_id,
                         COALESCE(json_extract(execution_json, '$.options.dryRun'), 0)
                           OR COALESCE(json_extract(execution_json, '$.options.rehearsal'), 0)
-                      FROM runs WHERE parent_run_id IS NULL ORDER BY started_at DESC",
+                      FROM runs WHERE parent_run_id IS NULL AND trial_id IS NULL ORDER BY started_at DESC",
         )?;
         let rows = stmt.query_map([], |row| {
             Ok((
@@ -1850,7 +1869,7 @@ impl SqliteDb {
                     CASE WHEN ?4 AND json_valid(r.workflow_definition)
                          THEN json_extract(r.workflow_definition, '$.name') END
              FROM runs r LEFT JOIN workflows w ON w.id = r.workflow_id
-             WHERE (?1 = '' OR r.workflow_id = ?1)
+             WHERE r.trial_id IS NULL AND (?1 = '' OR r.workflow_id = ?1)
                AND (?2 = '' OR r.status = ?2
                     OR (?2 = 'active' AND r.status IN ('pending', 'running', 'paused')))
                AND (r.parent_run_id IS NULL OR ?4 OR ?1 != '' OR ?2 != '')
@@ -2039,13 +2058,14 @@ impl SqliteDb {
             "SELECT COUNT(*) FROM node_results n JOIN runs r ON r.id=n.run_id
              WHERE r.workflow_id=?1 AND julianday(n.started_at)>=julianday(?2)
              AND n.status!='skipped' AND coalesce(json_extract(r.execution_json,'$.options.dryRun'),0)=0
+             AND (r.trial_id IS NULL OR coalesce(json_extract(n.structured_json,'$.notDispatched'),0)=0)
              AND EXISTS (SELECT 1 FROM json_each(r.workflow_definition,'$.nodes') a
                          WHERE json_extract(a.value,'$.id')=n.node_id AND json_extract(a.value,'$.type')='agent')",
             params![workflow,since.to_rfc3339()],|r|r.get(0))?)
     }
 
     pub fn list_workflow_runs(&self, workflow_id: &str, limit: i64) -> DbResult<Vec<StoredRun>> {
-        self.list_run_rows(limit, "1", Some(workflow_id))
+        self.list_run_rows(limit, "trial_id IS NULL", Some(workflow_id))
     }
 
     /// Runs that ended this way at `since` or later, with the time, those that
@@ -2062,7 +2082,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         // The times are all written the same way, so their text sorts too.
         let mut stmt = conn.prepare(
-            "SELECT id, finished_at FROM runs WHERE parent_run_id IS NULL AND status = ?1 AND finished_at >= ?2 ORDER BY finished_at, id LIMIT ?3",
+            "SELECT id, finished_at FROM runs WHERE parent_run_id IS NULL AND trial_id IS NULL AND status = ?1 AND finished_at >= ?2 ORDER BY finished_at, id LIMIT ?3",
         )?;
         let rows = stmt.query_map(
             params![status.as_str(), since.to_rfc3339(), limit as i64],
@@ -2831,7 +2851,7 @@ impl SqliteDb {
         let removed = tx.execute(&format!("DELETE FROM runs WHERE {}", finished_runs()), [])?;
         tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         let kept: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM runs WHERE parent_run_id IS NULL",
+            "SELECT COUNT(*) FROM runs WHERE parent_run_id IS NULL AND trial_id IS NULL",
             [],
             |row| row.get(0),
         )?;

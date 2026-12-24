@@ -1,0 +1,676 @@
+/** Tests on past work in the browser copy (twin of `engine/trial.rs`). */
+import { referencedVariables, renderPromptLenient, type AgentProfile } from './agents';
+import {
+  ASK_AGAIN,
+  exampleName,
+  exampleProblem,
+  firstLine,
+  MAX_CASES,
+  MAX_EXAMPLES,
+  outcomeChanges,
+  READ_AGAIN,
+  USES_UNTESTED,
+  verdictOf,
+  type Act,
+  type Allowed,
+  type Example,
+  type Judged,
+  type Outcome,
+  type StoredAnswer,
+  type Trial,
+  type TrialCase,
+  type TrialRun,
+  type Untested,
+} from './examples';
+import {
+  dependsOnUnknown,
+  noAnswer,
+  unknownAnswers,
+  type ShownReason,
+} from './rehearsal';
+import { reportResult, stepLabel } from './run-report';
+import { reportedSpend } from './run-controls';
+import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
+
+type Vars = Record<string, string>;
+
+interface Answered extends ShownRow {
+  status: string;
+}
+
+export interface ShownRow {
+  answer: string;
+  about: Record<string, unknown>;
+}
+
+/** What the tests need from the browser copy of the engine. */
+export interface TrialHost {
+  run(id: string): StoredRun | undefined;
+  workflow(runId: string): Workflow | undefined;
+  rows(runId: string): StoredNodeResult[];
+  profile(id: string): AgentProfile | undefined;
+  vars(workflow: Workflow, run: StoredRun, rows: StoredNodeResult[]): Vars;
+  /** Why the step would only be shown. */
+  reason(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): ShownReason | null;
+  shown(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    why: ShownReason,
+  ): ShownRow;
+  /** The words that a person approved for a step. */
+  approved(runId: string, nodeId: string): { content: string } | null;
+  start(
+    workflow: Workflow,
+    inputs: Vars,
+    trial: TrialRun,
+    memory: Example['memory'],
+  ): string;
+  remove(runId: string): void;
+  corrections(runId: string): Set<number>;
+  persist(): void;
+}
+
+const MANNERS = new Set([
+  'agentProfileId',
+  'agentRole',
+  'askQuestions',
+  'exact',
+  'extendOnOutput',
+  'includeMemory',
+  'maxQuestionRounds',
+  'maxSubagents',
+  'maxToolCalls',
+  'maxVisits',
+  'onItemFailure',
+  'onlyReads',
+  'publishes',
+  'retry',
+  'sessionGroup',
+  'sessionMaxTurns',
+  'timeoutSecs',
+]);
+
+const about = (row: StoredNodeResult): Record<string, unknown> => {
+  try {
+    return JSON.parse(row.structuredJson ?? '{}') as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+};
+
+interface Held {
+  reason?: string;
+  unknown?: boolean;
+  untested?: string;
+}
+const held = (row: StoredNodeResult): Held | undefined =>
+  about(row).rehearsed as Held | undefined;
+
+const isAnswer = (row: StoredNodeResult): boolean =>
+  row.status === 'succeeded' || row.status === 'failed';
+
+/** Kinds whose answer comes from outside the run, so an example keeps it. */
+const isKept = (type: WorkflowNode['type']): boolean =>
+  !['start', 'end', 'approval', 'condition', 'wait', 'message'].includes(type);
+
+const filled = (value: unknown, vars: Vars): unknown =>
+  typeof value === 'string'
+    ? renderPromptLenient(value, vars)
+    : Array.isArray(value)
+      ? value.map((one) => filled(one, vars))
+      : typeof value === 'object' && value !== null
+        ? Object.fromEntries(
+            Object.entries(value).map(([name, one]) => [name, filled(one, vars)]),
+          )
+        : value;
+
+/** A short name for a text. */
+function named(text: string): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  return `${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}-${String(text.length)}`;
+}
+
+function uses(node: WorkflowNode, unknown: ReadonlySet<string>): boolean {
+  if (node.type !== 'agent') return dependsOnUnknown(node, unknown);
+  const names = referencedVariables(node.config.prompt ?? '')
+    .filter((name) => name.startsWith('node.'))
+    .map((name) => name.split('.')[1] ?? '');
+  return [...names, ...(node.config.contextRefs ?? [])].some((id) => unknown.has(id));
+}
+
+const short = (example: Example): Example => {
+  const { answers = [], memory: _memory, ...rest } = example;
+  return structuredClone({
+    ...rest,
+    stored: [...new Set(answers.map(({ nodeId }) => nodeId))],
+  });
+};
+
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+export class MockTrials {
+  examples: Example[] = [];
+  trials: Trial[] = [];
+  private counter = 1;
+
+  constructor(private readonly host: TrialHost) {}
+
+  private id(kind: string): string {
+    return `${kind}-${Date.now().toString(36)}-${String(this.counter++)}`;
+  }
+
+  private question(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): string {
+    const vars = { ...this.host.vars(workflow, run, rows), 'run.id': 'run' };
+    const config = Object.fromEntries(
+      Object.entries(node.config).filter(([name]) => !MANNERS.has(name)),
+    );
+    const profile =
+      node.type === 'agent'
+        ? this.host.profile(node.config.agentProfileId ?? '')
+        : undefined;
+    const ai = profile && [
+      profile.adapter,
+      profile.model ?? '',
+      profile.effort ?? '',
+      profile.permissionLevel ?? '',
+    ];
+    return named(
+      JSON.stringify([node.type, filled(config, vars), workflow.defaults?.repoDir, ai]),
+    );
+  }
+
+  /** A step of a test that is over, or `null` when it is really done now. */
+  answer(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    why: ShownReason | null,
+  ): Answered | null {
+    const trial = run.execution?.trial;
+    if (trial === undefined || node.type === 'start' || node.type === 'end') return null;
+    const show = (reason: ShownReason): Answered => ({
+      status: node.type === 'approval' ? 'approved' : 'succeeded',
+      ...this.host.shown(workflow, run, node, rows, reason),
+    });
+    if (node.type === 'condition') return why === null ? null : show(why);
+    if (!isKept(node.type)) return show(why ?? 'sends');
+    const asked = this.question(workflow, run, node, rows);
+    const answers = this.examples.find(({ id }) => id === trial.exampleId)?.answers ?? [];
+    const visit = rows.filter((row) => about(row).asked === asked).length;
+    let found = answers.filter((one) => one.asked === asked)[visit];
+    if (why !== null && why !== 'depends' && why !== 'program') {
+      const shown = show(why);
+      if (found === undefined && ['file', 'git', 'github'].includes(node.type))
+        found = [...answers]
+          .reverse()
+          .find((one) => one.nodeId === node.id && one.result.status === 'succeeded');
+      if (found === undefined) return shown;
+      const rehearsed = { ...(shown.about.rehearsed as object), unknown: false };
+      return {
+        ...shown,
+        answer: found.result.stdout ?? '',
+        about: { ...shown.about, rehearsed, asked, stored: true },
+      };
+    }
+    if (found !== undefined)
+      return {
+        status: found.result.status,
+        answer: found.result.stdout ?? '',
+        about: { ...found.result.structured, asked, stored: true, notDispatched: true },
+      };
+    const left = this.leftOut(workflow, node, rows, why, trial.allowed);
+    if (left === null) return null;
+    return {
+      status: 'succeeded',
+      answer: noAnswer(stepLabel(node.id, node.label)),
+      about: {
+        rehearsed: {
+          reason: 'untested',
+          what: 'Not tested',
+          text: '',
+          unknown: true,
+          untested: left,
+        },
+        notDispatched: true,
+      },
+    };
+  }
+
+  private leftOut(
+    workflow: Workflow,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    why: ShownReason | null,
+    allowed: Allowed,
+  ): string | null {
+    if (uses(node, unknownAnswers(workflow, rows))) return USES_UNTESTED;
+    if (node.type === 'data') return null;
+    if (node.type === 'workflow')
+      return 'It runs another workflow. Test that one with its own examples.';
+    if (node.type === 'agent') {
+      if (why !== null) return 'This AI cannot be kept from changing things.';
+      return allowed.ask ? null : ASK_AGAIN;
+    }
+    return allowed.read ? null : READ_AGAIN;
+  }
+
+  /** Goes through the rows of a run with the values that each step had. */
+  private look(run: StoredRun): { answers: StoredAnswer[]; outcome: Outcome } {
+    const workflow = this.host.workflow(run.id);
+    if (workflow === undefined) throw new Error('The workflow of this run is gone.');
+    const rows = this.host
+      .rows(run.id)
+      .filter((row) => !['checked', 'asking', 'answered'].includes(row.status));
+    const corrections = this.host.corrections(run.id);
+    const answers: StoredAnswer[] = [];
+    const untested: Untested[] = [];
+    let actions: Act[] = [];
+    rows.forEach((row, at) => {
+      const node = workflow.nodes.find(({ id }) => id === row.nodeId);
+      if (node === undefined) return;
+      const before = rows.slice(0, at);
+      const next = rows.slice(at + 1).find((one) => one.nodeId === node.id);
+      const again = next !== undefined && (next.attempt ?? 1) > (row.attempt ?? 1);
+      const over = again || (next !== undefined && corrections.has(next.id));
+      const step = stepLabel(node.id, node.label);
+      const why = held(row)?.untested;
+      if (why !== undefined) {
+        untested.push({ nodeId: node.id, step, why });
+        return;
+      }
+      if (
+        held(row)?.reason === 'depends' ||
+        uses(node, unknownAnswers(workflow, before))
+      ) {
+        untested.push({ nodeId: node.id, step, why: USES_UNTESTED });
+        return;
+      }
+      if (!isAnswer(row) || node.type === 'start' || node.type === 'end') return;
+      if (
+        isKept(node.type) &&
+        !again &&
+        held(row)?.unknown !== true &&
+        !corrections.has(row.id)
+      ) {
+        const {
+          rehearsed: _rehearsed,
+          asked: _asked,
+          stored: _stored,
+          notDispatched: _none,
+          exact: _exact,
+          ...structured
+        } = about(row);
+        answers.push({
+          nodeId: node.id,
+          asked: this.question(workflow, run, node, before),
+          result: {
+            status: row.status,
+            stdout: row.stdout,
+            stderr: row.stderr,
+            ...(row.exitCode === undefined ? {} : { exitCode: row.exitCode }),
+            structured,
+          },
+        });
+      }
+      if (over || row.status !== 'succeeded') return;
+      const act = this.act(workflow, run, node, before);
+      if (act === null) return;
+      if (corrections.has(row.id))
+        actions = actions.filter(({ nodeId }) => nodeId !== node.id);
+      actions.push({ nodeId: node.id, step, ...act });
+    });
+    const outcome: Outcome = {
+      text: reportResult(workflow, rows)?.stdout ?? '',
+      actions,
+    };
+    if (untested.length > 0) outcome.untested = untested;
+    if (run.status === 'failed') {
+      const failed = [...rows].reverse().find((row) => row.status === 'failed');
+      const node = workflow.nodes.find(({ id }) => id === failed?.nodeId);
+      outcome.problem =
+        failed === undefined || node === undefined
+          ? (failed?.error ?? 'The run failed.')
+          : `“${stepLabel(node.id, node.label)}”: ${failed.error ?? 'It failed.'}`;
+    } else if (run.status !== 'succeeded')
+      outcome.problem = 'The run did not come to its end.';
+    return { answers, outcome };
+  }
+
+  private act(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    before: StoredNodeResult[],
+  ): { what: string; text: string } | null {
+    if (['agent', 'approval', 'condition', 'data', 'ticket', 'wait'].includes(node.type))
+      return null;
+    if (
+      node.type !== 'workflow' &&
+      this.host.reason(workflow, run, node, before) === null
+    )
+      return null;
+    try {
+      const { about: shown } = this.host.shown(workflow, run, node, before, 'sends');
+      const { what, text } = shown.rehearsed as { what: string; text: string };
+      const words = this.host.approved(run.id, node.id);
+      return { what, text: words?.content ?? text };
+    } catch {
+      return null;
+    }
+  }
+
+  // -- Examples ----------------------------------------------------------------
+
+  list(workflowId: string): Example[] {
+    return this.examples.filter((one) => one.workflowId === workflowId).map(short);
+  }
+
+  keep(runId: string): Example {
+    const run = this.host.run(runId);
+    if (run === undefined) throw new Error('This run is not there any more.');
+    const known = this.examples.find((one) => one.runId === runId);
+    if (known !== undefined) return short(known);
+    if (
+      run.execution?.options.rehearsal === true ||
+      run.execution?.options.dryRun === true
+    )
+      throw new Error(
+        'Only a real run can become an example. This one was a rehearsal or a dry run.',
+      );
+    if (run.status !== 'succeeded' && run.status !== 'failed')
+      throw new Error('Wait until this run is over.');
+    const { answers, outcome } = this.look(run);
+    const inputs = run.inputs ?? {};
+    const first = exampleName(this.host.workflow(runId), inputs);
+    const day = new Date(run.startedAt);
+    const two = (part: number): string => String(part).padStart(2, '0');
+    const name =
+      first ??
+      (outcome.actions[0] === undefined
+        ? undefined
+        : firstLine(outcome.actions[0].what)) ??
+      `Run of ${String(day.getFullYear())}-${two(day.getMonth() + 1)}-${two(day.getDate())} ${two(day.getHours())}:${two(day.getMinutes())}`;
+    return this.save({
+      id: '',
+      workflowId: run.workflowId,
+      name,
+      inputs: { ...inputs },
+      at: run.startedAt,
+      answers,
+      ...(run.execution?.memory === undefined ? {} : { memory: run.execution.memory }),
+      expected: outcome,
+      enabled: true,
+      runId,
+    });
+  }
+
+  save(given: Example): Example {
+    const problem = exampleProblem(given.name);
+    if (problem !== null) throw new Error(problem);
+    const now = new Date().toISOString();
+    const { stored: _stored, ...rest } = structuredClone(given);
+    const example: Example = { ...rest, name: rest.name.trim(), updatedAt: now };
+    const at = this.examples.findIndex((one) => one.id === example.id && one.id !== '');
+    const old = this.examples[at];
+    if (old === undefined) {
+      const own = this.examples.filter((one) => one.workflowId === example.workflowId);
+      if (own.length >= MAX_EXAMPLES)
+        throw new Error(
+          `A workflow has at most ${String(MAX_EXAMPLES)} examples. Delete one first.`,
+        );
+      if (example.id === '') example.id = this.id('example');
+      example.createdAt = now;
+      this.examples.push(example);
+    } else {
+      example.workflowId = old.workflowId;
+      if (old.createdAt !== undefined) example.createdAt = old.createdAt;
+      if (old.runId !== undefined) example.runId = old.runId;
+      const same = JSON.stringify(example.inputs) === JSON.stringify(old.inputs);
+      if ((example.answers ?? []).length === 0 && same) {
+        if (old.answers !== undefined) example.answers = old.answers;
+        if (old.memory !== undefined) example.memory = old.memory;
+      }
+      this.examples[at] = example;
+    }
+    this.host.persist();
+    return short(example);
+  }
+
+  remove(id: string): boolean {
+    const left = this.examples.filter((one) => one.id !== id);
+    const gone = left.length < this.examples.length;
+    this.examples = left;
+    this.host.persist();
+    return gone;
+  }
+
+  forget(workflowId: string): void {
+    this.examples = this.examples.filter((one) => one.workflowId !== workflowId);
+    this.trials = this.trials.filter((one) => one.workflowId !== workflowId);
+  }
+
+  // -- Tests ---------------------------------------------------------------------
+
+  of(workflowId: string): Trial[] {
+    return structuredClone(this.trials.filter((one) => one.workflowId === workflowId));
+  }
+
+  get(id: string): Trial | null {
+    return structuredClone(this.trials.find((one) => one.id === id) ?? null);
+  }
+
+  start(
+    workflow: Workflow,
+    before: Workflow | null,
+    ids: string[],
+    allowed: Allowed,
+  ): Trial {
+    const chosen = this.examples.filter(
+      (one) =>
+        one.workflowId === workflow.id &&
+        (ids.length === 0 ? one.enabled : ids.includes(one.id)),
+    );
+    if (chosen.length === 0)
+      throw new Error(
+        'This workflow has no example yet. Open a run that went well and choose “Keep as an example”.',
+      );
+    if (chosen.length > MAX_CASES)
+      throw new Error(
+        `One test goes through at most ${String(MAX_CASES)} examples. Turn some off.`,
+      );
+    const trial: Trial = {
+      id: this.id('trial'),
+      workflowId: workflow.id,
+      workflow: structuredClone(workflow),
+      ...(before === null ? {} : { before: structuredClone(before) }),
+      allowed,
+      state: 'running',
+      cases: chosen.map((one) => ({
+        exampleId: one.id,
+        name: one.name,
+        then: structuredClone(one.expected),
+        changes: [],
+        stored: [],
+        asked: [],
+        costUsd: 0,
+        unknownCosts: 0,
+        durationMs: 0,
+      })),
+      createdAt: new Date().toISOString(),
+    };
+    this.trials = [trial, ...this.trials].slice(0, 30);
+    void this.go(trial);
+    return structuredClone(trial);
+  }
+
+  allow(id: string, allowed: Allowed): Trial {
+    const trial = this.wanted(id);
+    if (trial.state === 'running') throw new Error('This test still runs.');
+    trial.allowed = allowed;
+    trial.state = 'running';
+    delete trial.finishedAt;
+    for (const one of trial.cases) {
+      const open = one.verdict === undefined || (one.now?.untested ?? []).length > 0;
+      if (!open) continue;
+      if (one.runId !== undefined) this.host.remove(one.runId);
+      delete one.verdict;
+      delete one.runId;
+      delete one.now;
+    }
+    void this.go(trial);
+    return structuredClone(trial);
+  }
+
+  stop(id: string): Trial | null {
+    const trial = this.trials.find((one) => one.id === id);
+    if (trial === undefined) return null;
+    if (trial.state === 'running') trial.state = 'stopped';
+    this.host.persist();
+    return structuredClone(trial);
+  }
+
+  private wanted(id: string): Trial {
+    const trial = this.trials.find((one) => one.id === id);
+    if (trial === undefined) throw new Error('This test is gone.');
+    return trial;
+  }
+
+  judge(id: string, exampleId: string, judged: Judged | null): Trial {
+    const trial = this.wanted(id);
+    for (const one of trial.cases.filter((c) => c.exampleId === exampleId)) {
+      if (judged === null) delete one.judged;
+      else one.judged = judged;
+    }
+    this.host.persist();
+    return structuredClone(trial);
+  }
+
+  accept(id: string, exampleId: string): Example {
+    const now = this.trials
+      .find((one) => one.id === id)
+      ?.cases.find((one) => one.exampleId === exampleId)?.now;
+    const example = this.examples.find((one) => one.id === exampleId);
+    if (now === undefined || example === undefined)
+      throw new Error('This test or its example is gone.');
+    if ((now.untested ?? []).length > 0 || (now.problem ?? '') !== '')
+      throw new Error(
+        'Only a result that was tested to its end can become the right one.',
+      );
+    return this.save({ ...example, expected: structuredClone(now) });
+  }
+
+  private async go(trial: Trial): Promise<void> {
+    await pause(0);
+    for (const one of trial.cases) {
+      if (trial.state !== 'running') break;
+      if (one.verdict !== undefined) continue;
+      const example = this.examples.find(({ id }) => id === one.exampleId);
+      if (example === undefined) {
+        one.now = { text: '', actions: [], problem: 'This example was deleted.' };
+        one.verdict = 'broken';
+      } else await this.compare(trial, one, example);
+      this.host.persist();
+    }
+    // `stop` can have changed it meanwhile.
+    if (this.trials.find(({ id }) => id === trial.id)?.state === 'running')
+      trial.state = 'done';
+    trial.finishedAt = new Date().toISOString();
+    this.host.persist();
+  }
+
+  private async compare(trial: Trial, one: TrialCase, example: Example): Promise<void> {
+    if (trial.before !== undefined && one.was === undefined) {
+      const free = { ask: false, read: false };
+      const old = await this.through('', trial.before, example, free);
+      one.before = old.outcome;
+      one.was = verdictOf(old.outcome, outcomeChanges(example.expected, old.outcome));
+      if (old.run !== undefined) this.host.remove(old.run.id);
+    }
+    const { workflow } = trial;
+    const { run, outcome } = await this.through(
+      trial.id,
+      workflow,
+      example,
+      trial.allowed,
+    );
+    one.now = outcome;
+    one.changes = outcomeChanges(example.expected, outcome);
+    one.verdict = verdictOf(outcome, one.changes, one.broken);
+    if (run === undefined) return;
+    one.runId = run.id;
+    const rows = this.host.rows(run.id);
+    one.stored = rows.filter((row) => about(row).stored === true).map((r) => r.nodeId);
+    one.asked = rows
+      .filter((row) => {
+        const type = workflow.nodes.find(({ id }) => id === row.nodeId)?.type;
+        return (
+          type !== undefined &&
+          isKept(type) &&
+          type !== 'data' &&
+          isAnswer(row) &&
+          about(row).stored !== true &&
+          held(row) === undefined
+        );
+      })
+      .map((row) => row.nodeId);
+    const spend = reportedSpend(workflow, rows);
+    one.costUsd = spend.reportedUsd;
+    one.unknownCosts = spend.unknownAttempts;
+    if (one.asked.length > 0) {
+      const known = (example.answers ??= []);
+      for (const answer of this.look(run).answers)
+        if (!known.some(({ asked }) => asked === answer.asked)) known.push(answer);
+    }
+  }
+
+  private async through(
+    trialId: string,
+    workflow: Workflow,
+    example: Example,
+    allowed: Allowed,
+  ): Promise<{ run?: StoredRun; outcome: Outcome }> {
+    try {
+      const id = this.host.start(
+        workflow,
+        example.inputs,
+        {
+          trialId,
+          exampleId: example.id,
+          allowed,
+          at: example.at,
+          ...(example.runId === undefined ? {} : { fromRun: example.runId }),
+        },
+        example.memory,
+      );
+      let run = this.host.run(id);
+      while (run?.status === 'running') {
+        await pause(10);
+        run = this.host.run(id);
+      }
+      if (run === undefined) throw new Error('The run of this test is gone.');
+      return { run, outcome: this.look(run).outcome };
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : String(error);
+      return { outcome: { text: '', actions: [], problem } };
+    }
+  }
+}

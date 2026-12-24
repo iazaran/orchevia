@@ -94,6 +94,13 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   and value filled in, and the ones that you marked as only reading. Claude Code and Codex get no
   apps, plug-ins or hooks.
 
+- **Try a change on past work first** ([guide](./docs/execution.md#test-a-change-on-past-work)). Keep
+  runs that went well as examples. After each change Orchevia goes through the workflow with them and
+  shows what comes out differently: each text, each field and each message, then and now. The answers
+  of then are used again, so this costs nothing. When the AI has to be asked anew, you read who gets
+  the texts and what it could cost before you say yes. What could not be tested says so and never
+  counts as passed. Works for the changes that an AI proposes too.
+
 - **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
   page lists the files that an AI or a command changed, made or deleted. Put all of them back, or
   only some, and bring the changes back if you change your mind. It works without Git. Files over
