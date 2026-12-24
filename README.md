@@ -4,7 +4,7 @@
 
 # Orchevia
 
-**Your AI agents, one reviewable workflow — on your machine.**
+**Hand over the work that comes back. Check it before it goes out. Keep it on your computer.**
 
 [![CI](https://github.com/iazaran/orchevia/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/iazaran/orchevia/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/iazaran/orchevia?sort=semver&color=6ea8fe)](https://github.com/iazaran/orchevia/releases/latest)
@@ -22,17 +22,24 @@
 
 </div>
 
-Orchevia is a free desktop app that runs the AI you already use (**Claude Code, Codex,
-Gemini CLI, GitHub Copilot CLI, Cursor CLI, OpenCode, Ollama** and 29 more) as a
-visual workflow on your computer. Tell it what you do (developer, YouTuber, travel
-agent, coach, shop owner) and it sets up your AI and the workflows that fit. A run
-plans the work, pauses for your approval, has a second agent check the first, and
-opens with a short result and a table.
+Orchevia is a free desktop app for work that comes back: answering mails, putting invoices
+into a table, collecting news, checking a pull request. Say what you want in your own words,
+try it on real work without sending anything, and let it repeat when you trust it.
 
-**Orchevia Desktop and Orchevia Web are free.** The desktop app is open source,
-runs locally without an account and sends no telemetry. Your AI providers and
-connected apps may charge for their own services. Try the first workflow below
-without an AI account.
+It uses the AI you already have (**Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cursor
+CLI, OpenCode, Ollama** and 29 more), an AI service with a key, or an AI that runs only on your
+computer. Many jobs need no AI at all.
+
+- **For any work.** A hotel, a shop, an office, a studio or a software team. Choose what you do
+  and start with a real task from it.
+- **You decide.** Read the exact words before they are sent. Orchevia keeps a line for each
+  thing it sent or changed, and asks you when it is not sure that something arrived.
+- **On your computer.** No account, no telemetry, and your workflows and results stay here. You
+  see which service gets which text.
+
+**Orchevia Desktop and Orchevia Web are free**, and the desktop app is open source. Your AI
+providers and connected apps may charge for their own services. English, French, Dutch, German
+and Spanish.
 
 ## Take your work with you
 
@@ -182,44 +189,49 @@ If Orchevia is useful to you, [star the repository on GitHub](https://github.com
 
 ## What's new
 
-**Version 1.2** takes repeated work off your hands. Type a task on Home and your AI does it
-at once; keep it if it should repeat. Workflows start on a new mail, a new post, a changed
-page or a file, and use [online services by name](./docs/steps-without-ai.md). An AI needs
-only a key now, or runs on your own computer. [Rehearse](./docs/execution.md#rehearse-a-workflow)
-a workflow before it does anything, see what it can touch, and
-[undo](./docs/execution.md#undo-file-changes) what it did to your files. Orchevia also
-[finds the work you repeat](./docs/getting-started.md#find-the-work-you-repeat), says why a
-run failed and suggests a repair. Every screen now speaks plain words. From 1.0.0 to 1.0.2,
-install it once by hand or with apt: these versions could not check for updates.
+**Version 1.2** is made for everyone who has work that comes back, not only for developers.
 
-Downloads track the [latest published release](https://github.com/iazaran/orchevia/releases/latest).
-Check its version before pairing. See the [changelog](./CHANGELOG.md) for earlier releases.
+- **Begin at once.** The first screen offers real tasks from your work. [Do it now](./docs/getting-started.md#do-a-task-once-then-let-it-repeat)
+  does a task once, and **Let it repeat** keeps it.
+- **Read a workflow like a plan.** Steps go from top to bottom, also on a phone. **Simple** shows
+  what most people need, **Advanced** shows everything.
+- **[Assistants](./docs/assistants.md)** for the front desk, bookkeeping, the office, sales,
+  customer care, deliveries and recruitment prepare work and leave the decision to you.
+- **[Business apps](./docs/business-apps.md) and [e-invoices](./docs/e-invoices.md)**: Odoo, Pennylane,
+  Billit, Excel, HubSpot and more, in small forms.
+- **[Teach by example](./docs/teach-by-example.md)** and [work alongside me](./docs/work-alongside-me.md):
+  show what you want, or let Orchevia prepare in private for a week and compare.
+- **Know before it runs.** [Rehearse](./docs/execution.md#rehearse-a-workflow) with real data, see what a
+  workflow can touch, [test a change on past work](./docs/execution.md#test-a-change-on-past-work), and
+  [undo](./docs/execution.md#undo-file-changes) what it did to your files.
+
+From 1.0.0 to 1.0.2, install it once by hand or with apt: these versions could not check for
+updates. See the [changelog](./CHANGELOG.md) for everything else and for earlier releases.
 
 ## Why Orchevia
 
-- **Set up for your work.** Pick what you do, or let Orchevia look at your local AI
-  CLI history if you want, and setup creates AI profiles for the subscription you have,
-  adds ready-made workflows for your job and explains what a CLI is when you need one.
-- **Bring your own tools.** Sign in through the CLIs you already use. Orchevia needs
-  no account and keeps workflows and run history in local SQLite.
-- **Connect your stack.** 123 ready-made MCP setups — Google Workspace, Microsoft 365,
-  Slack, Notion, Jira, GitHub, Trello, ClickUp, Attio, Square, Strava, flights, weather
-  and more. Follow the sign-in steps and check which environment variables
-  are present without displaying their values.
-- **Approve, answer and give feedback.** Pause at an Approval step, answer the
-  questions an AI step asks before it starts, one at a time, or give a running step
-  feedback before a push or PR comment.
-- **Beyond code.** Templates for content, research, media and data work run in their
-  own workspace folder, read the files you pick (Word, PDF, Excel, video and more),
-  and each run shows the documents, images, audio and video it made, with previews.
-- **A profile for every kind of work.** Maker, Writer, Researcher, Analyst, Designer,
-  Planner and reviewers are named for the work, not for code, and any step can use
-  any of them.
-- **Continue work across runs.** A memory hands each AI step what earlier runs did
-  (inputs, results, files, links), within a budget, and folds older runs into an
-  editable summary when it grows. [How memory works](./docs/run-memory.md)
-- **Reuse and share.** Templates, Playbooks that detect your repository's commands, and
-  workflow import and export as portable JSON.
+- **It stops before a mistake goes out.** You [approve the exact version](./docs/execution.md#approve-the-exact-words)
+  that is sent. When the mail, the file or the pull request behind it changed in the meantime, the yes
+  no longer counts and Orchevia asks again.
+- **It checks what an AI says.** Prices, dates and promises are [compared with your own
+  sources](./docs/steps-without-ai.md#check-the-facts-in-a-text), and [another AI can check the
+  answer](./docs/second-opinion.md) and has to quote what it read.
+- **It does not do things twice.** After a crash or a lost answer, Orchevia looks whether the message
+  or the entry arrived. When it cannot know, it asks you.
+- **It learns from your corrections.** Correct an answer once and [make it a
+  check](./docs/execution.md#turn-a-correction-into-a-check-v120) for every later run.
+- **It uses less AI when it can.** Orchevia finds steps that a [fixed
+  rule](./docs/execution.md#does-this-step-need-an-ai) does as well, and compares AIs on your own
+  examples before you pay for a bigger one.
+- **It says what is certain.** Each run separates what was
+  [observed](./docs/execution.md#what-is-certain-v120) from what an AI only said, and
+  [what it brought](./docs/what-if-and-benefit.md) opens every number to the runs behind it.
+- **No AI is a must.** Give an AI a [second one](./docs/agents.md#when-an-ai-does-not-answer) for when
+  it does not answer, use [agents from other systems](./docs/agents-elsewhere.md), and let [other AIs
+  use your workflows](./docs/use-from-other-ais.md).
+
+Not sure whether it fits? [Compare it yourself](comparison/README.md) with the same 18 cases, for
+Orchevia, another tool or doing it by hand.
 
 <img src="./docs/images/home.webp" alt="Home with a workflow prompt, recent runs, usage and a review waiting for a decision." width="100%" />
 
@@ -277,8 +289,8 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 <td width="50%" valign="top">
 
 **Start from a template.** Search 69 templates for code, content, research, media
-and data, or for mail, news and invoices that start by themselves. Choose a helper and check the apps each step needs. If nothing
-matches, **Draft from this search** opens your words in the workflow editor.
+and data, or for mail, news and invoices that start by themselves. Many bring made-up examples, so
+you can test them first. If nothing matches, **Draft from this search** starts from your words.
 
 <img src="./docs/images/templates.webp" alt="Templates with First Workflow and Notes to a Follow-up Email shortcuts, filters and cards showing the required inputs." />
 
@@ -343,135 +355,73 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 
 <br clear="all" />
 
-## What you get
+## What you can build
 
-- **Visual workflow canvas.** Start, Command, Approval, AI step, Condition, Git,
-  GitHub, Ticket (Jira or Shortcut via MCP), App tool, Run a workflow and End nodes; validation badges, run overlays,
-  dependency-aware layout, and Simple/Advanced JSON.
-- **Real control flow.** Constrained conditions (no scripting), parallel branches with
-  joins, failure edges, bounded retries with backoff, guarded review/fix loops, per-node
-  timeouts and typed workflow inputs.
-- **Agent profiles.** Model, working directory and setup checks per profile for Claude
-  Code, Codex, Gemini CLI, Google Antigravity CLI, OpenCode and Muse Code, plus
-  one-click Custom CLI setups for thirty more, including GitHub Copilot CLI, Cursor
-  CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline, Junie, Rovo Dev,
-  Qoder, Kilo, Letta Code, Pi, Hermes, Devin, OpenClaw, CodeBuddy Code, Command Code,
-  Deep Agents Code, gptme and MiMo Code. + Add an AI
-  offers the CLIs found on this computer. Claude Code
-  and Codex also support managed sessions and structured run activity.
-  [Supported CLI capabilities](./docs/agents.md#supported-clis)
-- **Reports with evidence.** Check the outcome, item status and next actions
-  at the top of a finished run. Open the full report, compare it with **Raw**
-  or save a Markdown copy. Check receipts for actions outside Orchevia.
-- **Readable runs.** Step cards built from what the CLI reported: files changed, test
-  results from the runner's own exit code and summary, failed commands, the agent's
-  task list and what it is doing now. Text the agent wrote about itself is labelled as
-  its words. **Review rounds** shows fixed, still-open, new and reintroduced
-  findings with severity changes.
-- **Questions before a step starts.** Turn on **Ask me questions before starting** and
-  an AI step can stop to ask what only you can decide (audience, scope, tone). Runs
-  shows the questions one at a time with their choices; you pick, type or leave one to
-  the AI, review and send, and the step continues with your answers, for up to the
-  rounds you allow. [How questions work](./docs/execution.md#questions-from-an-ai-step-v053)
-- **Feedback during a run.** Write a note on any step while the run is going. Before
-  the run publishes, hits an approval or finishes, the step checks it against its work;
-  if a change is needed it reruns with your note, and the steps that use its work
-  rerun after it. Feedback that arrives after publishing is recorded, never applied.
-- **Integrations.** Safe Git operations (dirty or lossy states refused), GitHub through
-  your own `gh` (draft PRs, waiting for CI, Actions runs with their artifacts, issues as
-  tickets, comments), and 123 ready-made MCP setups for Jira, Shortcut,
-  Slack, Google Workspace, Microsoft 365, Notion, GitHub, Linear, Sentry, Firebase,
-  Netlify, Vercel, Lovable, mobile devices, Maestro, Canva, Hugging Face, Replicate,
-  MarkItDown, Zapier, Airtable, Miro, Perplexity, PostHog, Grafana, Obsidian, ClickUp,
-  Trello, Calendly, Granola, Fireflies, Excel, Attio, Pipedrive, Klaviyo, Google
-  Analytics, Square, Xero, Kiwi.com flights, Airbnb search, Open-Meteo, Strava,
-  YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn, OpenAI Docs, HubSpot, Asana,
-  Box, n8n, Datadog, BigQuery and Kubernetes. Use **Check this app**
-  to test one before a workflow depends on it. Steps that push, open pull requests,
-  comment, deploy or upload to an app store are marked as publishing.
-- **Import and export.** Move workflows and templates as portable JSON or use
-  [n8n workflow JSON](./docs/integrations.md#n8n-import-and-export) with conversion notes.
-  Inspect commands and prompts for sensitive data before sharing.
-- **Local automation.** Durable schedules in any time zone, watchers for PRs, failed
-  checks, new issues and folders with loop guards, a notification inbox and opt-in
-  background mode. Get approvals and failures through ntfy, Slack, Discord, Microsoft
-  Teams, email or a webhook. [Save inputs per
-  automation](./docs/scheduling.md#inputs-for-schedules-and-watchers) or follow
-  workflow defaults. Write-capable automations require explicit trust.
-- **Workflows in your repository.** Keep a team's workflows as files in the project,
-  see what changed in Git, and choose which version to use.
-  [Share workflows in a project folder](./docs/project-workflows.md)
-- **Command line.** `orchevia run "Weekly notes"` starts a workflow from a terminal,
-  a script or cron, with clear exit codes and JSON output. It works without a
-  display. [Commands and exit codes](./docs/command-line.md)
-- **Templates and Playbooks.** Fifty-one built-in templates for code, business and
-  daily work, content, research, media and data (four need an app over MCP), searchable by kind, versioned JSON import
-  and export, and per-repository test, lint and build commands, conventions
-  and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,
-  Makefile, go.mod, pyproject.toml and more.
-- **Memory between runs.** Named, local memories that runs continue: each AI step
-  reads the summary, the newest runs in full and older ones in a line, within a
-  character budget; finished runs add their notes (tokens scrubbed), and a summarizer
-  profile can compact older runs automatically. Edit or delete any of it on the
-  Memory page.
-- **Rehearsal.** See what a workflow would send or change, with real data and real AI,
-  before anything happens.
-- **Run controls.** Dry runs with fixtures, agent-attempt budgets, an optional guard on
-  CLI-reported spend, and failed runs that go on from the step that failed. A monthly
-  budget for AI steps can hold schedules and watchers until the next month.
+| Your work                 | For example                                                                         | It needs                                 |
+| ------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------- |
+| Mails that come in        | Draft a reply for each one, checked against your prices and opening hours           | A mailbox, an AI                         |
+| Invoices                  | Read each one, add it to your table once, and show you what is not clear            | A folder. E-invoices need no AI          |
+| Who arrives tomorrow      | Make the list from your bookings each evening                                       | A table, no AI                           |
+| Unpaid invoices           | Prepare friendly reminders in your words                                            | Your list of invoices                    |
+| News and changed pages    | Tell you what is new, or sum it up each morning                                     | Addresses. The sum-up needs an AI        |
+| A post, a video, a launch | Outline → Draft → Check the facts → You approve → Posts for each channel            | An AI, your notes                        |
+| A question to research    | Research with sources → A second AI checks every source                             | An AI that may search the web            |
+| Applications              | Put the facts of each one side by side. It decides nothing                          | A mailbox or a folder, an AI             |
+| A change in your code     | Plan → You approve → Implement → Test → Review                                      | A project folder, an AI program          |
+| A ticket                  | Read the ticket → Plan → You approve → Implement → Test → Draft pull request        | Jira, Shortcut or GitHub, `git` and `gh` |
+| A pull request            | Independent reviews → Summary → You approve the exact comment                       | `gh`, one or more AIs                    |
+| A failed check            | Wait for the checks → on failure, fix and push again, at most as often as you allow | `gh`, a pushed branch                    |
 
-## Workflow recipes
+Workflows [start by themselves](./docs/scheduling.md) at a time you choose, on a new mail, post or file,
+on a changed page, or when something happens on GitHub. They wait for you where you want to
+decide, on the computer or on [your phone](#take-your-work-with-you).
 
-| Start with                    | Typical sequence                                                | What you configure                                                                   |
-| ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| A change you want to make     | Plan → Approve → Implement → Test → Review                      | Repository, agent profiles, real test command                                        |
-| A tracked ticket              | Read Ticket → Plan → Approve → Implement → Test → Draft PR      | Jira or Shortcut MCP (or a GitHub issue), `git`/`gh`, profiles, explicit write steps |
-| A change that must pass CI    | Implement → Push → Wait for CI → on failure, fix and push again | Authenticated `gh`, a pushed branch or PR, a bounded loop                            |
-| A build or release in Actions | Approve → Run an Actions workflow → Download its artifacts      | A `workflow_dispatch` workflow, an artifacts folder                                  |
-| An existing PR                | Read PR → Independent reviews → Summarize → Human decision      | Authenticated `gh`, PR input, reviewer profiles                                      |
-| A nightly sweep               | Schedule or watcher → Review → Inbox notification               | Trusted schedule, read-only scope, reviewer profiles                                 |
-| A page, docs or a channel     | MCP tool (Fetch, AWS Knowledge, Slack) → Brief                  | The MCP setup, a planning profile                                                    |
-| A blog post or launch         | Outline → Draft → Fact-check loop → Approve → Social posts      | A topic and notes; files land in the workspace                                       |
-| A research question           | Research with sources → Second agent checks every source        | Agent web search allowed                                                             |
-| Images or a video             | Prompts → Approve → Images · or FFmpeg cuts → Captions          | Codex for images (ChatGPT plan), FFmpeg for video                                    |
-| A trip, a week, a customer    | Research → Plan with tables · or one step that drafts replies   | Destination, notes or messages; files land in the workspace                          |
+### The steps
 
-Keep commits, pushes, comments and PR creation explicit in the graph. A review or a
-passing test never merges anything unless you add that write step.
+| What should happen                                 | Step                                                                      |
+| -------------------------------------------------- | ------------------------------------------------------------------------- |
+| Let an AI write, read, plan, review or change code | AI step                                                                   |
+| Read a page, a feed or an online service           | [Web page or service](./docs/steps-without-ai.md#web-page-or-service)     |
+| Look something up or prepare it in a business app  | [Business app](./docs/business-apps.md)                                   |
+| Sort, filter, compare or add up a list             | [Work on a list](./docs/steps-without-ai.md#work-on-a-list)               |
+| Take names, dates and amounts out of a text        | [Pick values](./docs/steps-without-ai.md#pick-values-out-of-a-text)       |
+| Keep each record once in a table                   | [Read or save a file](./docs/steps-without-ai.md#keep-records-in-a-table) |
+| Tell you or somebody else                          | [Send a message](./docs/steps-without-ai.md#send-a-message)               |
+| Ask you, or choose a way                           | Approval, Condition                                                       |
+| Use an app through MCP                             | [App tool](./docs/integrations.md#connection-recipes), Ticket             |
+| Work with a project                                | Git, GitHub, Command                                                      |
+| Run another workflow, once or for each item        | Run a workflow                                                            |
 
-## Choose the right node
+Commits, pushes, comments, messages and changes in an app are always steps of their own. A good review
+or a passed test never merges or sends anything unless you add that step.
 
-| Work                                              | Node                 | Configuration                        |
-| ------------------------------------------------- | -------------------- | ------------------------------------ |
-| Implement, plan, or review code                   | AI step              | Profile, prompt, repository, timeout |
-| Inspect a repository or manage branches/worktrees | Git                  | Supported operation and repository   |
-| Inspect a PR, create a draft PR, or add a comment | GitHub               | Operation through authenticated `gh` |
-| Wait for CI, run an Actions workflow, read issues | GitHub               | Operation through authenticated `gh` |
-| Read a Jira issue or a Shortcut story             | Ticket               | Enabled MCP server and ticket key    |
-| Call another integration operation                | App tool             | Discovered tool and JSON arguments   |
-| Run tests, Docker, or unsupported CLI operations  | Command              | Executable and separate arguments    |
-| Run another workflow, once or for each list item  | Run a workflow       | Workflow, its inputs, optional list  |
-| Choose a path or pause for a decision             | Condition / Approval | Condition or approval message        |
+### And also
 
-Not sure whether it fits? [Compare it yourself](comparison/README.md) with the same 18 cases, for
-Orchevia, another tool or doing it by hand.
+- **123 ready-made MCP setups** for the apps your AI may use, such as Google Workspace, Microsoft 365,
+  Slack, Notion, Jira, GitHub, Canva and Airtable, thousands more from the public registry, and any
+  [online service that describes itself](./docs/steps-without-ai.md#find-a-service-by-name).
+- **Questions and feedback.** An AI step can [ask you first](./docs/execution.md#questions-from-an-ai-step-v053),
+  and you can write a note on a step while it runs.
+- **[Memory between runs](./docs/run-memory.md).** A workflow can know what earlier runs did. You can read,
+  change and delete all of it.
+- **Costs in view.** AI attempts, estimates and limits for each run and each month.
+- **Take it along.** Share a [workflow with made-up examples](./docs/share-a-routine.md), bring one [from
+  n8n](./docs/integrations.md#bring-a-workflow-from-n8n) with a report of what still needs you, or keep a
+  team's workflows [in the project folder](./docs/project-workflows.md).
+- **From a terminal.** `orchevia run "Weekly notes"` works in scripts and cron, with clear [exit
+  codes](./docs/command-line.md).
 
-More: [install, update and recover](docs/install-and-recover.md),
-[the Windows preview](docs/windows.md),
-[running from the terminal](docs/command-line.md),
-[workflows in a project folder](docs/project-workflows.md),
-[execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
-[memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
-[workflow costs](docs/workflow-costs.md) and the [workflow schema](docs/workflow-schema.md).
-
-For everyday work: [steps without AI](docs/steps-without-ai.md),
-[teach by example](docs/teach-by-example.md), [work alongside me](docs/work-alongside-me.md),
-[assistants for a small business](docs/assistants.md), [business apps](docs/business-apps.md), [e-invoices](docs/e-invoices.md),
-[what if and what it brought](docs/what-if-and-benefit.md) and
-[share a workflow with examples](docs/share-a-routine.md).
+More guides: [getting started](docs/getting-started.md), [AIs and what they may
+do](docs/agents.md), [how a run works](docs/execution.md), [starting by itself](docs/scheduling.md),
+[what could Orchevia do for you?](docs/advisor.md), [costs](docs/workflow-costs.md),
+[languages](docs/languages.md), [the Windows preview](docs/windows.md) and the [workflow
+schema](docs/workflow-schema.md).
 
 ## Safety model
 
+- **What may leave this computer.** Choose for each workflow: everything a step needs, hide
+  personal data first, or [nothing leaves this computer](./docs/security.md#what-may-leave-this-computer-v120).
+  Rules cannot find every private detail, so each AI step shows the exact text it sends.
 - **Explicit execution.** Opening, importing or previewing a workflow never runs it.
   Executables and arguments are passed separately; a shell runs only when a Command node
   asks for one.
@@ -479,8 +429,9 @@ For everyday work: [steps without AI](docs/steps-without-ai.md),
   Orchevia never edits your Claude Code or Codex settings. Tools that Claude Code refuses
   fail the step instead of passing silently.
 - **Untrusted input stays data.** Ticket text, PR content, imported workflows and AI
-  output are treated as untrusted. Imports refuse files that contain credential-like
-  fields.
+  output are treated as untrusted. That lowers the risk of hidden instructions in a mail or a
+  page but cannot rule it out, so keep an approval before anything important. Imports refuse
+  files that contain credential-like fields.
 - **Your machine, your permissions.** Steps run with your user permissions and are not
   sandboxed. Cancel and timeouts stop a step together with the programs it started.
 
@@ -534,7 +485,7 @@ improvements, bug reports with a redacted log, or code. Start with
 [roadmap](./ROADMAP.md). Questions go through [SUPPORT.md](./SUPPORT.md); please report
 vulnerabilities privately as described in [SECURITY.md](./SECURITY.md).
 
-If Orchevia saves you a few terminal round-trips, a ⭐ helps other developers find it.
+If Orchevia gives you back some time, a ⭐ helps others find it.
 
 ## License
 

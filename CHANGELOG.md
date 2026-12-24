@@ -25,6 +25,9 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **Help** on every page says what it is for, how to do the usual things, and shows you where.
 - **Usage & costs** has three parts: costs, results and plans. Steps in a business app carry its
   name, and a text says in plain words which results it uses.
+- **Five languages** ([guide](./docs/languages.md)): English, French, Dutch, German and Spanish, for the
+  pages, messages, alerts and ready-made workflows. Orchevia starts in the language of your computer,
+  and **Settings → General** changes it at once. What you wrote yourself stays as it is.
 - **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
 
 **Assistants for a small business** ([guide](./docs/assistants.md))
@@ -50,6 +53,10 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   Code, Codex, Cursor, VS Code, Gemini CLI and other apps can start the workflows that you switch on
   for them, and get the result. You still approve every step that asks you, and you set how many runs
   they may start in a day. **Settings → Apps** shows the text to paste for each app.
+- **A second AI for when the first one does not answer** ([guide](./docs/agents.md#when-an-ai-does-not-answer)).
+  Your plan reached its limit, or an AI is signed out, has no credit or cannot be reached: the step goes
+  on with the other AI, and Runs says who did it and why. Nobody else is asked once the first AI has
+  started to change something, or when it may not get the texts.
 - **Newer apps for your AI.** Orchevia can now use apps that speak only the newest version of MCP.
 
 **Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
@@ -135,6 +142,10 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 
 **Find out what to automate**
 
+- **What could Orchevia do for you?** ([guide](./docs/advisor.md)). Look once, with your yes, at your
+  runs, a folder, a mailbox or a description of your work. Orchevia names the work that comes back,
+  what preparing it could save each month and how sure that is, and says where it is better left as it
+  is. It looks on your computer and forgets everything when you say so.
 - **Do it now** ([guide](./docs/getting-started.md#do-a-task-once-then-let-it-repeat)). Type a task on
   Home and your AI does it, once, without building a workflow first. When it was good, **Let it
   repeat** keeps it: every day, every week, when something happens, or when you press Run. Choose the
