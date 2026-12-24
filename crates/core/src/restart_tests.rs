@@ -216,7 +216,8 @@ impl RunStarter for Started {
 #[tokio::test]
 async fn after_a_day_of_sleep_each_schedule_does_what_its_policy_says() {
     let db = Arc::new(SqliteDb::open_in_memory().unwrap());
-    let now: DateTime<Utc> = Utc::now();
+    // Between two slots: hourly ones are due at the full hour.
+    let now: DateTime<Utc> = "2026-03-10T12:20:00Z".parse().unwrap();
     let asleep = now - Duration::hours(25);
     for (id, policy) in [("catches-up", "runOnce"), ("waits", "skip")] {
         db.upsert_workflow(&workflow(id, Path::new("/"), &["one"]))
