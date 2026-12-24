@@ -10,7 +10,8 @@ Open it with **Teach by example** on Home, in the menu of **Workflows** or with 
 2. Press **Find the rule**. Orchevia shows which values it takes out of a text, where each one
    stands, what it writes, and when it does nothing. You can give the values other names.
 3. Where your examples leave something open, it asks. Each question has an answer already, so
-   you only change what is wrong.
+   you only change what is wrong. A limit that is no number, or that your examples contradict, is
+   named, and you cannot save with it.
 4. Try a text that it has not seen. **This is right** keeps it as a test. **It should be
    different** teaches it one more example.
 5. Say where new texts come from: you paste them in, or they come from new mails, a site or a page

@@ -548,7 +548,8 @@ What the nodes become:
 
 Orchevia follows only simple n8n expressions, such as `{{ $json.title }}` and
 `{{ $('Get rates').item.json.total }}`. It never runs JavaScript of a file. The report names every other
-expression, and the step that needs it is not finished.
+expression, and the step that needs it is not finished. When a node reads several fields that Orchevia
+cannot know, each one becomes a question of its own, with the name of the field.
 
 Files of more than 5 MB, files that are not complete and files with several nodes of the same name are
 refused with the reason. Remove pinned data in n8n when a file is too large.

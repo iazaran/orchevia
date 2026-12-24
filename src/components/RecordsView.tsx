@@ -20,7 +20,7 @@ import type { StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { CorrectionOffer } from './CorrectionOffer';
 import { Notice } from './Notice';
-import { forgetCorrection, RecordCard, type Decide } from './RecordCard';
+import { forgetCorrection, hasCorrection, RecordCard, type Decide } from './RecordCard';
 import './RecordsView.css';
 import './RecordValues.css';
 import { useWaitingRecords } from './WaitingRecords';
@@ -49,10 +49,13 @@ function Group({
   onOpenRun: (runId: string) => void;
 }): React.JSX.Element {
   const [shown, setShown] = useState(PER_GROUP);
-  const ready =
-    outcome === 'ready' ? entries.filter((one) => one.can.includes('add')) : [];
-  const same =
-    outcome === 'duplicate' ? entries.filter((one) => one.can.includes('keep')) : [];
+  // Something was typed for these and is not saved: only their own buttons write that.
+  const [, setTyped] = useState(0);
+  const open = entries.filter((one) => hasCorrection(one.id));
+  const together = (act: RecordDo): RecordEntry[] =>
+    entries.filter((one) => one.can.includes(act) && !open.includes(one));
+  const ready = outcome === 'ready' ? together('add') : [];
+  const same = outcome === 'duplicate' ? together('keep') : [];
   const { label } = OUTCOME_NAMES[outcome];
   return (
     <section className="record-group" aria-labelledby={`records-${outcome}`}>
@@ -71,6 +74,13 @@ function Group({
             {addAllWords(ready.length, review.name)}
           </button>
         </div>
+      )}
+      {may && open.length > 0 && (ready.length > 0 || same.length > 1) && (
+        <p className="field-hint">
+          {open.length === 1
+            ? 'Without 1 entry that you are correcting. Decide about it below.'
+            : `Without ${String(open.length)} entries that you are correcting. Decide about them below.`}
+        </p>
       )}
       {may && same.length > 1 && (
         <div className="record-buttons">
@@ -100,6 +110,7 @@ function Group({
             busy={busy}
             may={may}
             onDecide={onDecide}
+            onTyped={() => setTyped((now) => now + 1)}
             onOpenRun={() => onOpenRun(one.runId)}
           />
         ))}

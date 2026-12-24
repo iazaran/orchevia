@@ -3,12 +3,10 @@
 //! names.
 
 use crate::data::{column_key, Value as Json};
+use crate::records::NUMBER;
 use crate::values::{self, quoted, DayOrder, Decimal, Decimals, Money, Style};
 use chrono::NaiveDate;
 
-/// Stands before a number of JSON. Its point is always in front of decimals. No
-/// text has this sign: it belongs to no script.
-const MARK: &str = "\u{e0ce}";
 /// More than an order or an invoice has.
 pub(super) const MAX_ROWS: usize = 5000;
 
@@ -52,7 +50,7 @@ impl Row {
             value => {
                 let text = value.text();
                 let (is_number, text) = text
-                    .strip_prefix(MARK)
+                    .strip_prefix(NUMBER)
                     .map_or((false, text.as_str()), |rest| (true, rest));
                 let text = text.trim().to_string();
                 if !text.is_empty() {
@@ -147,7 +145,10 @@ pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
     if text.is_empty() {
         return Ok(Vec::new());
     }
-    let json = crate::records::json_in(text, MARK)?;
+    let mut json = crate::records::json_in(text, NUMBER)?;
+    if crate::records::is_only_cells(text, &json) {
+        json.clear();
+    }
     let mut all = Vec::new();
     if json.is_empty() {
         let inner = crate::data::fenced(text).map_or(text, str::trim);
@@ -252,17 +253,46 @@ impl Word {
             .map_err(|unclear| format!("“{}”: {}", self.name, unclear.why))
     }
 
-    pub fn number(&self, style: Style) -> Result<Option<Decimal>, String> {
-        Ok(self.money(style)?.map(|money| money.amount))
+    /// An amount of money in this currency, or without one beside it.
+    pub fn money_in(
+        &self,
+        currency: Option<&str>,
+        style: Style,
+    ) -> Result<Option<Decimal>, String> {
+        let Some(money) = self.money(style)? else {
+            return Ok(None);
+        };
+        match currency {
+            Some(own) if !money.is_in(own) => Err(format!(
+                "“{}” is {}, and the invoice is in {own}.",
+                self.name,
+                quoted(&self.text)
+            )),
+            _ => Ok(Some(money.amount)),
+        }
     }
 
-    /// `21` and `21%`.
-    pub fn percent(&self, style: Style) -> Result<Option<Decimal>, String> {
-        let plain = Self {
+    /// A number that is no money, such as how many.
+    pub fn number(&self, style: Style) -> Result<Option<Decimal>, String> {
+        let Some(money) = self.money(style)? else {
+            return Ok(None);
+        };
+        if money.currencies.is_empty() {
+            return Ok(Some(money.amount));
+        }
+        Err(format!(
+            "“{}” is {}. That is an amount of money.",
+            self.name,
+            quoted(&self.text)
+        ))
+    }
+
+    /// `21%` is `21`.
+    pub fn without_percent(&self) -> Self {
+        Self {
             text: self.text.trim_end_matches('%').trim().to_string(),
             ..self.clone()
-        };
-        plain.number(style)
+        }
     }
 
     pub fn is_percent(&self) -> bool {

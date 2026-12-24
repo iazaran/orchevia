@@ -371,6 +371,7 @@ async fn changed_words_are_checked_again_and_one_can_be_allowed_once() {
     assert!(refused.to_string().contains("“14:00”"), "{refused}");
     let allow = |note: &str| Allow {
         node_id: "send".into(),
+        check: "check".into(),
         key: claim.key.clone(),
         note: note.into(),
     };
@@ -388,6 +389,130 @@ async fn changed_words_are_checked_again_and_one_can_be_allowed_once() {
     let allowed = &kept.actions[0].checks[0].allowed[0];
     assert_eq!(allowed.words, "14:00");
     assert_eq!(allowed.note, "I called Noor, the room is ready early.");
+}
+
+/// Notes do not know the discount, and Bookings says another one.
+#[tokio::test]
+async fn a_reason_for_one_check_says_nothing_about_another_one() {
+    let mut desk = Desk::new(bookings());
+    let mut raw = serde_json::to_value(&desk.workflow).unwrap();
+    let mut notes = raw["nodes"][3].clone();
+    notes["id"] = "notes".into();
+    notes["label"] = "Check the notes".into();
+    notes["config"]["data"]["changes"][0]["sources"] =
+        json!([{"name": "Notes", "text": "Noor likes a quiet room."}]);
+    raw["nodes"].as_array_mut().unwrap().push(notes);
+    for edge in raw["edges"].as_array_mut().unwrap() {
+        if edge["id"] == "draft-check" {
+            edge["target"] = "notes".into();
+        } else if edge["id"] == "fits-open" {
+            edge["target"] = "gate".into();
+        }
+    }
+    let edge = json!({"id": "notes-check", "source": "notes", "target": "check"});
+    raw["edges"].as_array_mut().unwrap().push(edge);
+    desk.workflow = serde_json::from_value(raw).unwrap();
+    desk.say("bookings.csv", "Confirmed, Noor, 11 May, 10 % discount\n");
+    let draft = "Dear Noor, you get a 20 % discount.";
+    assert_eq!(desk.answer("one", "Noor", draft).await, RunStatus::Paused);
+    let (id, exact) = desk.asked("one");
+    let checks = &exact.actions[0].checks;
+    let key = &checks[0].open()[0].key;
+    assert_eq!((checks.len(), key), (2, &checks[1].open()[0].key));
+
+    let allow = |check: &str| Allow {
+        node_id: "send".into(),
+        check: check.into(),
+        key: key.clone(),
+        note: "The notes are old.".into(),
+    };
+    let mut reviewed = yes(&exact);
+    for (given, why) in [
+        (vec![allow("notes")], "is not ready"),
+        // Twice the same, or without the name of the check.
+        (
+            vec![allow("notes"), allow("notes")],
+            "that this text does not say",
+        ),
+        (vec![allow(""), allow("")], "Several checks"),
+    ] {
+        reviewed.allow = given;
+        let refused = desk.decide("one", id, &reviewed).await.unwrap_err();
+        assert!(refused.to_string().contains(why), "{refused}");
+        assert!(desk.sent().is_empty());
+    }
+    reviewed.allow = vec![allow("notes"), allow("check")];
+    desk.decide("one", id, &reviewed).await.unwrap();
+    assert_eq!(desk.sent(), [draft]);
+}
+
+/// A run that goes on although no source says it.
+#[tokio::test]
+async fn a_fact_that_a_source_contradicts_later_is_a_new_problem() {
+    let mut desk = Desk::with(bookings(), false);
+    let mut raw = serde_json::to_value(&desk.workflow).unwrap();
+    for edge in raw["edges"].as_array_mut().unwrap() {
+        if edge["id"] == "fits-open" {
+            edge["target"] = "gate".into();
+        }
+    }
+    desk.workflow = serde_json::from_value(raw).unwrap();
+    let draft = "Dear Noor, check-in at 10:00.";
+    let go_on = async |run: &str, then: &str| {
+        desk.say("bookings.csv", "Confirmed, Noor, 11 May\n");
+        assert_eq!(desk.answer(run, "Noor", draft).await, RunStatus::Paused);
+        assert_eq!(desk.bench.row(run, "check").stdout, "FAIL");
+        desk.say("bookings.csv", then);
+        let id = desk.bench.row(run, "gate").id;
+        let engine = desk.bench.engine();
+        let wf = desk.workflow.clone();
+        let next = engine.claim_approval(run, true, None, Some(id), None, wf);
+        engine.execute(next.unwrap().unwrap(), run.into()).await;
+        desk.status(run)
+    };
+    // Whoever let it go on knew that nobody confirmed the time.
+    let same = "Confirmed, Noor, 11 May\nConfirmed, Iman, 12 May\n";
+    assert_eq!(go_on("one", same).await, RunStatus::Succeeded);
+    assert_eq!(desk.sent(), [draft]);
+    let other = "Confirmed, Noor, 11 May, check-in 15:00\n";
+    assert_eq!(go_on("two", other).await, RunStatus::Failed);
+    let problem = desk.bench.row("two", "send").error.unwrap();
+    assert!(problem.contains("something changed since"), "{problem}");
+    assert_eq!(desk.sent(), [draft]);
+}
+
+/// A reason was for "nobody says it", and then somebody says something else.
+#[tokio::test]
+async fn a_reason_ends_when_a_source_says_something_new() {
+    let mut desk = Desk::new(json!({"about": "Noor",
+        "sources": [{"name": "Mails", "from": "folder", "text": "mails"}]}));
+    let folder = desk.file("mails").to_string_lossy().into_owned();
+    let mut raw = serde_json::to_value(&desk.workflow).unwrap();
+    raw["nodes"][3]["config"]["data"]["changes"][0]["sources"][0]["text"] = folder.into();
+    for edge in raw["edges"].as_array_mut().unwrap() {
+        if edge["id"] == "fits-open" {
+            edge["target"] = "gate".into();
+        }
+    }
+    desk.workflow = serde_json::from_value(raw).unwrap();
+    desk.say("mails/a.txt", "Noor, 11 May, two nights.");
+    let draft = "Dear Noor, check-in at 10:00.";
+    assert_eq!(desk.answer("one", "Noor", draft).await, RunStatus::Paused);
+    let (id, exact) = desk.asked("one");
+    let mut reviewed = yes(&exact);
+    reviewed.allow = vec![Allow {
+        node_id: "send".into(),
+        check: "check".into(),
+        key: exact.actions[0].checks[0].open()[0].key.clone(),
+        note: "I will write it down.".into(),
+    }];
+    let engine = desk.bench.engine();
+    let wf = desk.workflow.clone();
+    let next = engine.claim_approval("one", true, None, Some(id), Some(&reviewed), wf);
+    desk.say("mails/b.txt", "Noor, check-in 15:00.");
+    engine.execute(next.unwrap().unwrap(), "one".into()).await;
+    assert!(desk.sent().is_empty());
+    assert_eq!(desk.status("one"), RunStatus::Paused);
 }
 
 #[tokio::test]
@@ -408,6 +533,7 @@ async fn true_words_need_no_note_and_other_pages_cannot_skip_the_check() {
     reviewed.edits[0].title = Some("See you on 11 May".into());
     reviewed.allow = vec![Allow {
         node_id: "send".into(),
+        check: "check".into(),
         key: "something".into(),
         note: "yes".into(),
     }];
@@ -770,6 +896,7 @@ async fn the_evidence_keeps_a_problem_that_a_person_let_through() {
     reviewed.edits = vec![edit];
     reviewed.allow = vec![Allow {
         node_id: "send".into(),
+        check: "check".into(),
         key: checks[0].report.claims[0].key.clone(),
         note: "I called Noor.".into(),
     }];

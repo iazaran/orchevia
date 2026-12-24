@@ -85,6 +85,10 @@ const GROSS: &str =
     "gross grosstotal totalgross grossamount totalwithvat amountwithvat totalinclvat totalincludingvat";
 const TOTAL: &str = "total totalamount amount invoicetotal";
 const TO_PAY: &str = "topay amountdue payable";
+/// In the row of a line too, these are no price and no rate of the line.
+const NET_OF_ALL: &str = "totalnet totalwithoutvat amountwithoutvat totalexclvat totalexcludingvat";
+const VAT_OF_ALL: &str = "vatamount vattotal totalvat taxamount";
+const GROSS_OF_ALL: &str = "invoicetotal";
 
 const LINES: &str = "lines items positions products invoicelines";
 const ITEM: &str = "item itemnumber itemid itemcode article articlenumber articleid sku productnumber productid productcode";
@@ -282,6 +286,8 @@ struct Data {
     /// What the step itself says.
     own: Row,
     style: Style,
+    /// The currency of the invoice, once it is read.
+    currency: Option<String>,
 }
 
 impl Data {
@@ -321,6 +327,7 @@ impl Data {
             rows: heads.cloned().collect(),
             own: Row::default(),
             style: self.style,
+            currency: self.currency.clone(),
         }
     }
 
@@ -337,9 +344,9 @@ impl Data {
         })
     }
 
-    fn number(&self, names: &str, problems: &mut Problems) -> Option<Decimal> {
-        let word = problems.take(self.word(names))?;
-        problems.take(word.number(self.style))
+    /// An amount in the currency of the invoice.
+    fn money(&self, word: &Word) -> Result<Option<Decimal>, String> {
+        word.money_in(self.currency.as_deref(), self.style)
     }
 
     fn lists(&self, names: &str) -> impl Iterator<Item = &Row> {
@@ -418,6 +425,29 @@ fn plain_figure(number: Decimal, unit: Option<&str>) -> Figure {
     Figure::of(&number.to_string(), unit)
 }
 
+/// What a sum in the row of a line can be about.
+enum LineSum {
+    Net,
+    Vat,
+    Gross,
+}
+
+impl LineSum {
+    fn value(&self, line: &Line) -> Option<Decimal> {
+        let net = super::model::value(&line.net)?;
+        let rate = super::model::value(&line.rate).unwrap_or(Decimal::zero());
+        let vat = net
+            .times(rate)?
+            .over(Decimal::whole_number(100))?
+            .rounded(2);
+        match self {
+            Self::Net => Some(net),
+            Self::Vat => Some(vat),
+            Self::Gross => net.plus(vat),
+        }
+    }
+}
+
 struct Maker {
     data: Data,
     problems: Problems,
@@ -447,7 +477,12 @@ pub fn make(form: Form, text: &str, own: &BTreeMap<String, String>) -> Result<Ma
     }
     let style = given::style_of(&rows, AMOUNTS, DAYS);
     let mut maker = Maker {
-        data: Data { rows, own, style },
+        data: Data {
+            rows,
+            own,
+            style,
+            currency: None,
+        },
         problems: Problems::default(),
     };
     let unused = maker.unused();
@@ -547,6 +582,7 @@ impl Maker {
             VAT_REASON,
             LINE_DISCOUNT,
             LINE_NET,
+            CURRENCY,
             "line",
         ];
         let mut found: Vec<String> = Vec::new();
@@ -571,19 +607,16 @@ impl Maker {
 
     fn invoice(&mut self, form: Form) -> Invoice {
         let (kind, is_credit) = self.kind();
+        let word = self.problems.take(self.data.word(CURRENCY));
+        self.data.currency = word.map(|word| {
+            let found = crate::values::currency(&word.text);
+            let read = self
+                .problems
+                .take(found.map_err(|unclear| format!("“currency”: {}", unclear.why)));
+            read.unwrap_or(word.text)
+        });
         let (data, problems) = (&self.data, &mut self.problems);
         let number = data.text(NUMBER, problems);
-        let currency = data.text(CURRENCY, problems).map(|text| {
-            let found = crate::values::read(crate::values::Kind::Currency, &text, Style::default());
-            match found {
-                Ok(Some(value)) => value.to_string(),
-                Ok(None) => text,
-                Err(unclear) => {
-                    problems.add(format!("“currency”: {}", unclear.why));
-                    text
-                }
-            }
-        });
         let earlier = data.text(CORRECTS, problems).map(|number| Earlier {
             number: Some(number),
             date: data.day(CORRECTS_DATE, problems),
@@ -620,7 +653,7 @@ impl Maker {
             due: data.day(DUE, problems),
             kind: Some(kind),
             is_credit_document: is_credit && form == Form::Peppol,
-            currency,
+            currency: data.currency.clone(),
             notes: data.text(NOTE, problems).into_iter().collect(),
             buyer_reference: data.text(REFERENCE, problems),
             order: data.text(ORDER, problems),
@@ -769,12 +802,36 @@ impl Maker {
             (Some(item), None, description) => (None, Some(item), description),
             (None, None, description) => (None, description, None),
         };
-        let mut number = |names: &str| {
-            let word = problems.take(row.get(names))?;
-            problems.take(word.number(style))
+        // The value, and whether something is wrong with it.
+        let mut number = |names: &str, is_money: bool| {
+            let before = problems.0.len();
+            let value = problems.take(row.get(names)).and_then(|word| {
+                problems.take(if is_money {
+                    self.data.money(word)
+                } else {
+                    word.number(style)
+                })
+            });
+            (value, problems.0.len() > before)
         };
-        let (quantity, price, per) = (number(QUANTITY), number(PRICE), number(PER));
-        let stated = number(LINE_NET);
+        let (quantity, price) = (number(QUANTITY, false), number(PRICE, true));
+        let ((per, _), (stated, _)) = (number(PER, false), number(LINE_NET, true));
+        if let Some(word) = problems.take(row.get(CURRENCY)) {
+            let own = self.data.currency.as_deref().unwrap_or("");
+            let fits = match crate::values::currency(&word.text) {
+                Ok(found) => found.is_none_or(|found| found == own),
+                Err(unclear) => {
+                    alike(&word.text) == alike(own) || unclear.may.iter().any(|one| one == own)
+                }
+            };
+            if !fits && !own.is_empty() {
+                problems.add(format!(
+                    "“{}” is {}, and the invoice is in {own}.",
+                    word.name,
+                    quoted(&word.text)
+                ));
+            }
+        }
         let code = unit.as_deref().unwrap_or("");
         let code = (UNITS.iter())
             .find(|(name, _)| alike(name) == alike(code))
@@ -789,18 +846,14 @@ impl Maker {
                 quoted(unit.as_deref().unwrap_or(""))
             ));
         }
-        for (value, what) in [(quantity, "quantity"), (price, "price")] {
-            if value.is_none()
-                && !problems
-                    .0
-                    .iter()
-                    .any(|why| why.starts_with(&format!("“{what}")))
-            {
+        for ((value, is_wrong), what) in [(quantity, "quantity"), (price, "price")] {
+            if value.is_none() && !is_wrong {
                 problems.add(format!(
                     "The {what} is missing. The data can give it as “{what}”."
                 ));
             }
         }
+        let (quantity, price) = (quantity.0, price.0);
         let gross = quantity.zip(price).and_then(|(quantity, price)| {
             let sum = quantity.times(price)?;
             match per.filter(|per| !per.is_zero()) {
@@ -810,8 +863,8 @@ impl Maker {
         });
         let gross = gross.map(|sum| sum.rounded(2));
         let discount = problems.take(row.get(LINE_DISCOUNT)).cloned();
-        let extra =
-            discount.and_then(|word| Self::extra(&Change::discount(word), gross, style, problems));
+        let extra = discount
+            .and_then(|word| Self::extra(&self.data, &Change::discount(word), gross, problems));
         let net = match &extra {
             Some(extra) => gross
                 .zip(extra.amount.as_ref().and_then(|one| one.value))
@@ -855,7 +908,7 @@ impl Maker {
         let problems = &mut self.problems;
         let own = problems.take(row.get(RATE)).cloned();
         let word = own.or_else(|| problems.take(heads.word(HEAD_RATE)));
-        let rate = word.and_then(|word| problems.take(word.percent(style)));
+        let rate = word.and_then(|word| problems.take(word.without_percent().number(style)));
         let kind = problems.take(row.get(VAT_KIND)).cloned();
         let kind = kind.or_else(|| problems.take(heads.word(VAT_KIND)));
         let reason = problems.take(row.get(VAT_REASON)).cloned();
@@ -913,9 +966,9 @@ impl Maker {
 
     /// Something that is taken off or added: an amount, or a part in percent.
     fn extra(
+        data: &Data,
         change: &Change,
         base: Option<Decimal>,
-        style: Style,
         problems: &mut Problems,
     ) -> Option<Extra> {
         let word = &change.word;
@@ -926,13 +979,13 @@ impl Maker {
             ..Extra::default()
         };
         let amount = if word.is_percent() {
-            let percent = problems.take(word.percent(style))?;
+            let percent = problems.take(word.without_percent().number(data.style))?;
             let base = base?;
             extra.percent = Some(Figure::of(&short(percent), None));
             extra.base = Some(cents(base));
             base.times(percent)?.over(Decimal::whole_number(100))?
         } else {
-            problems.take(word.number(style))?
+            problems.take(data.money(word))?
         };
         if amount.is_zero() {
             return None;
@@ -950,7 +1003,6 @@ impl Maker {
 
     /// What is taken off or added for the whole invoice.
     fn extras(&mut self, invoice: &mut Invoice, only: Option<&Vat>, vats: &mut Vec<Vat>) {
-        let style = self.data.style;
         let base = total(
             invoice
                 .lines
@@ -1015,7 +1067,7 @@ impl Maker {
                     continue;
                 }
             };
-            let made = Self::extra(&change, base, style, &mut self.problems);
+            let made = Self::extra(&self.data, &change, base, &mut self.problems);
             if let Some(mut extra) = made {
                 extra.category = Some(vat.category.clone());
                 extra.rate = vat.figure();
@@ -1039,7 +1091,6 @@ impl Maker {
             invoice.vat_total(),
             of(&totals.due),
         );
-        let style = self.data.style;
         // In the row of a line, `total` is about the line.
         let heads = self.data.heads();
         for (names, right, hint) in [
@@ -1052,7 +1103,7 @@ impl Maker {
             let Some(word) = self.problems.take(heads.word(names)) else {
                 continue;
             };
-            let Some(stated) = self.problems.take(word.percent(style)) else {
+            let Some(stated) = self.problems.take(self.data.money(&word.without_percent())) else {
                 continue;
             };
             if !right.contains(&Some(stated)) {
@@ -1065,6 +1116,60 @@ impl Maker {
                 ));
             }
         }
+        for (names, right, is_of) in [
+            (NET_OF_ALL, net, Some(LineSum::Net)),
+            (VAT_OF_ALL, vat, Some(LineSum::Vat)),
+            (GROSS, gross, Some(LineSum::Gross)),
+            (GROSS_OF_ALL, gross, None),
+            (TO_PAY, due, None),
+        ] {
+            self.sum_in_lines(invoice, names, right, is_of);
+        }
+    }
+
+    /// A sum in the rows of a table that has a row for each line. It is there
+    /// for the whole invoice, or in each row for its own line.
+    fn sum_in_lines(
+        &mut self,
+        invoice: &Invoice,
+        names: &str,
+        right: Option<Decimal>,
+        is_of: Option<LineSum>,
+    ) {
+        let mut stated: Vec<(Decimal, Option<Decimal>)> = Vec::new();
+        let mut called = None;
+        let mut at = 0;
+        for row in &self.data.rows {
+            let line = is_line(row).then(|| invoice.lines.get(at)).flatten();
+            at += usize::from(is_line(row)) + row.list(LINES).len();
+            let Some(line) = line else { continue };
+            let Some(word) = self.problems.take(row.get(names)) else {
+                continue;
+            };
+            let Some(amount) = self.problems.take(self.data.money(word)) else {
+                continue;
+            };
+            called.get_or_insert(&word.name);
+            stated.push((amount, is_of.as_ref().and_then(|of| of.value(line))));
+        }
+        let Some(name) = called else { return };
+        let of_all = stated.iter().all(|(amount, _)| Some(*amount) == right);
+        let of_each = stated.iter().all(|(amount, own)| Some(*amount) == *own);
+        if of_all || of_each {
+            return;
+        }
+        let mut amounts: Vec<String> = Vec::new();
+        for (amount, _) in &stated {
+            let amount = amount.as_money();
+            if !amounts.contains(&amount) {
+                amounts.push(amount);
+            }
+        }
+        self.problems.add(format!(
+            "“{name}” is {} in the data, and the lines give {}.",
+            amounts.join(" and "),
+            right.map_or("something else".into(), Decimal::as_money)
+        ));
     }
 
     /// All sums, as the rules want them. `None`: they are too large.
@@ -1129,7 +1234,8 @@ impl Maker {
             });
         }
         let gross = net.plus(tax)?;
-        let paid = self.data.number(PAID, &mut self.problems);
+        let paid = self.problems.take(self.data.word(PAID));
+        let paid = paid.and_then(|word| self.problems.take(self.data.money(&word)));
         let due = gross.minus(paid.unwrap_or(Decimal::zero()))?;
         invoice.totals = Totals {
             lines: Some(cents(lines)),

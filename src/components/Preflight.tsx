@@ -101,6 +101,8 @@ function HidingNotice({ hiding }: { hiding: Hiding }): React.JSX.Element | null 
   );
 }
 
+const PAIRED_PAUSE_MS = 1_500;
+
 interface Looked {
   report: PreflightReport | null;
   error: string | null;
@@ -109,9 +111,8 @@ interface Looked {
 
 /** Look now and after each change, a moment after the last one. */
 function useLook(workflow: Workflow, by: Starter, programs: boolean, turn = 0): Looked {
-  // A paired browser asks when the form opens, not for each letter.
-  const once = pairedBrowser() !== null;
-  const key = JSON.stringify([workflow, once ? by.kind : by, programs, turn]);
+  // Without full control only what is saved is checked, whatever the form holds.
+  const key = JSON.stringify([workflow, mayEdit() ? by : by.kind, programs, turn]);
   const [done, setDone] = useState<{
     key: string;
     report: PreflightReport | null;
@@ -130,7 +131,8 @@ function useLook(workflow: Workflow, by: Starter, programs: boolean, turn = 0): 
           },
         );
       },
-      programs ? 0 : 400,
+      // A paired browser asks over the internet, so not for each letter.
+      programs ? 0 : pairedBrowser() === null ? 400 : PAIRED_PAUSE_MS,
     );
     return () => {
       alive = false;
@@ -139,10 +141,12 @@ function useLook(workflow: Workflow, by: Starter, programs: boolean, turn = 0): 
     // The key holds everything that the question depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  // What was true before the last change may be wrong now.
+  const now = done?.key === key ? done : null;
   return {
-    report: done?.report ?? null,
-    error: done?.error ?? null,
-    checking: done?.key !== key,
+    report: now?.report ?? null,
+    error: now?.error ?? null,
+    checking: now === null,
   };
 }
 

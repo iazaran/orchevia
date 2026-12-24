@@ -4,7 +4,7 @@
  * devices, and its files never change, so none of that is claimed here.
  */
 import type { OutsideAction } from './actions';
-import { checksIn } from './checks';
+import { checksIn, type BrokenCheck } from './checks';
 import { renderCondition } from './conditions';
 import { exactIn } from './exact';
 import type {
@@ -46,6 +46,7 @@ import type { FoundKind, PrivateText } from './share-copy';
 import { reportedSeverity } from './severity';
 import { standingOf } from './standing';
 import { digestOf, looksLikeTestCommand, parseTestCounts } from './step-summary';
+import { alike } from './values';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 
 interface SimulatedRun {
@@ -89,10 +90,62 @@ function kindOf(node: WorkflowNode, workflow: Workflow): Check['kind'] | null {
   }
 }
 
+/** What a check of invoices looked at (`Invoices` in `evidence/checks.rs`). */
+interface Invoices {
+  seen: { called: string | null; file: string; good: boolean }[];
+  retried: boolean;
+  round: number;
+}
+
+function invoicesOf(rows: readonly StoredNodeResult[], row: StoredNodeResult): Invoices {
+  let list: unknown = [];
+  try {
+    list = (JSON.parse(row.stdout) as { invoices?: unknown }).invoices;
+  } catch {
+    // It gave no result.
+  }
+  const seen = (Array.isArray(list) ? list : []).map((one: Record<string, unknown>) => {
+    const text = (name: string): string =>
+      typeof one[name] === 'string' ? one[name] : '';
+    const [supplier, number] = [alike(text('supplier')), alike(text('number'))];
+    return {
+      called:
+        supplier === '' || number === '' ? null : JSON.stringify([supplier, number]),
+      file: text('file') || text('source'),
+      good: text('result') === 'good',
+    };
+  });
+  const firsts = rows.filter(
+    (one) => one.nodeId === row.nodeId && one.id <= row.id && (one.attempt ?? 1) <= 1,
+  );
+  return { seen, retried: row.status === 'retrying', round: firsts.length };
+}
+
+/** Whether a later check looked again at the invoices that were not good. */
+function areIn(
+  own: Invoices | undefined,
+  later: Invoices | undefined,
+  sameStep: boolean,
+): boolean {
+  if (own === undefined || later === undefined) return false;
+  if (own.seen.length === 0) return own.retried && sameStep && own.round === later.round;
+  const allGood = own.seen.every(({ good }) => good);
+  return own.seen
+    .filter(({ good }) => allGood || !good)
+    .every((one) =>
+      later.seen.some((other) =>
+        one.called !== null && other.called !== null
+          ? one.called === other.called
+          : one.file !== '' && one.file === other.file,
+      ),
+    );
+}
+
 function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
   const all: Check[] = [];
   const practice = run.execution?.options.dryRun === true;
   const last = new Map(rows.map((row) => [row.nodeId, row.id]));
+  const invoices = new Map<Check, Invoices>();
   for (const row of rows) {
     const node = workflow.nodes.find((one) => one.id === row.nodeId);
     if (node === undefined || TALK.has(row.status)) continue;
@@ -152,7 +205,8 @@ function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
             : '',
       ),
       outcome: row.status === 'succeeded' ? 'passed' : 'failed',
-      ...(last.get(node.id) !== row.id && { superseded: true }),
+      // Another round can be about another invoice, so the last part decides.
+      ...(last.get(node.id) !== row.id && kind !== 'invoices' && { superseded: true }),
     };
     if (row.status === 'skipped') {
       if (kind === 'condition' && row.error !== LEFT_OUT) continue;
@@ -195,6 +249,7 @@ function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
       const told = about.invoicesChecked as ToldOfInvoices | undefined;
       check.detail = line(told?.summary ?? row.error ?? '');
       if ((told?.problems ?? 0) > 0) check.outcome = 'failed';
+      invoices.set(check, invoicesOf(rows, row));
     }
     all.push(check);
   }
@@ -219,8 +274,10 @@ function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
         (one) =>
           one.outcome !== 'skipped' &&
           one.kind === check.kind &&
-          one.nodeId === check.nodeId &&
-          (check.kind !== 'yours' || one.what === check.what),
+          (check.kind === 'invoices'
+            ? areIn(invoices.get(check), invoices.get(one), one.nodeId === check.nodeId)
+            : one.nodeId === check.nodeId &&
+              (check.kind !== 'yours' || one.what === check.what)),
       )
       .at(-1);
     if (later === undefined) return;
@@ -295,6 +352,9 @@ function disagreementOf(statements: readonly Statement[]): Disagreement[] {
   ];
 }
 
+const letThrough = (rules: readonly BrokenCheck[]): NonNullable<Decision['allowed']> =>
+  rules.map(({ says, why }) => ({ words: says, why, note: '' }));
+
 function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Decision[] {
   const all: Decision[] = [];
   for (const row of rows) {
@@ -306,7 +366,10 @@ function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Dec
         kind: 'letPass',
         step,
         at,
-        allowed: passed.rules.map(({ says, why }) => ({ words: says, why, note: '' })),
+        // Without `before` the rules are those that stopped the words of the AI.
+        allowed: letThrough(passed.before ?? passed.rules),
+        ...(passed.before !== undefined &&
+          passed.rules.length > 0 && { broken: letThrough(passed.rules) }),
         ...(passed.edited && { result: 'edited' }),
         device: passed.browser == null ? {} : { browser: passed.browser },
       });
@@ -492,9 +555,10 @@ function openOf(
       });
   }
   for (const row of latest.values()) {
-    // Words that the person wrote are not those that broke the check.
+    // Words that the person wrote are not those that broke the check, but they
+    // can break one themselves.
     const passed = checksIn(row)?.letPass;
-    if (passed !== undefined && !passed.edited)
+    if (passed !== undefined && (!passed.edited || passed.before !== undefined))
       for (const { says, why } of passed.rules)
         all.push({ kind: 'allowed', step: name(row.nodeId), words: `${says} ${why}` });
   }

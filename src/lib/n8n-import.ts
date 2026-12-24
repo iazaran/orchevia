@@ -8,7 +8,7 @@
  * (`unfinished.ts`): every run stops there and says why. The file comes from
  * outside, so nothing of it is followed, and nothing is guessed.
  */
-import type { DataOp, DataTest, FieldPick } from './data-change';
+import { textNumber, type DataOp, type DataTest, type FieldPick } from './data-change';
 import type { ImportInput, ImportLine, ImportReport, LineResult } from './import-report';
 import { errorMessage } from './errors';
 import { markExact } from './exact-steps';
@@ -29,7 +29,7 @@ import {
   type N8nFileNode,
 } from './n8n-file';
 import { agentCall, SHELL_WORDS, shellTokens } from './n8n-shell';
-import { arrivesAs, isTrigger, startOf } from './n8n-starts';
+import { arrivesAs, broughtBy, isTrigger, startOf } from './n8n-starts';
 import { isSecret, webStep, withoutSecrets } from './n8n-web';
 import { expressionParts, holdsKey, inert, readExpression, shown } from './n8n-words';
 import type { DeveloperNode, DeveloperWorkflow } from './workflow-document';
@@ -220,6 +220,8 @@ interface Test {
   op: ConditionOp;
   right: string;
   strict?: boolean;
+  /** n8n compares texts, not numbers. */
+  text: boolean;
 }
 
 /** The comparisons of an If or Filter node, and those that nobody can follow. */
@@ -250,7 +252,8 @@ function readTests(node: N8nFileNode): {
       ? `={{ ${left.slice(VERDICT_START.length, -VERDICT_END.length)} }}`
       : left;
     const push = (op: ConditionOp, to: string): void => {
-      tests.push({ left: value, op, right: to, ...(strict && { strict }) });
+      const text = kind !== 'number';
+      tests.push({ left: value, op, right: to, text, ...(strict && { strict }) });
     };
     if (kind === 'boolean') {
       const wanted =
@@ -716,9 +719,7 @@ class Import {
       // A key that somebody types in would stay in the history of the runs.
       if (names.size !== 1 || name === null || name === undefined || isSecret(path))
         return null;
-      if (!this.inputs.has(name))
-        this.inputs.set(name, { from: { input: name, node: trigger.name, field: path } });
-      return `{{input.${name}}}`;
+      return `{{input.${this.ask(name, trigger, path)}}}`;
     }
     const [origin] = origins;
     if (origin === undefined || origins.length > 1) return null;
@@ -759,16 +760,35 @@ class Import {
       if (parts.every((part) => part !== null)) return parts.join('');
     }
     // The person fills it in when the run starts.
-    const name = path.replace(/[^\w-]/g, '_').slice(0, 60);
-    if (/^[_-]*$/.test(name)) return null;
-    const known = this.inputs.get(name);
-    if (known !== undefined && (known.from.node !== origin || known.from.field !== path))
-      return null;
-    this.inputs.set(name, {
-      from: { input: name, node: origin, field: path },
-      ...(preset !== '' && !preset.startsWith('=') && { preset: inert(preset) }),
-    });
-    return `{{input.${name}}}`;
+    const name = path.replace(/[^\w-]/g, '_');
+    const node = this.file.byName.get(origin);
+    if (/^[_-]*$/.test(name.slice(0, 60)) || node === undefined) return null;
+    const fixed = preset !== '' && !preset.startsWith('=');
+    return `{{input.${this.ask(name, node, path, fixed ? inert(preset) : undefined)}}}`;
+  }
+
+  /** The question at the start that holds this field. Two fields that would
+   * have the same name get two questions. */
+  private ask(name: string, node: N8nFileNode, path: string, preset?: string): string {
+    const isStart = (one: string): boolean => this.roles.get(one) === 'trigger';
+    const brought = isStart(node.name) && broughtBy(node).includes(name);
+    const taken = new Set(brought ? [] : this.triggers.flatMap(broughtBy));
+    for (let count = 1; ; count++) {
+      const end = count === 1 ? '' : `_${String(count)}`;
+      const own = `${name.slice(0, 60 - end.length)}${end}`;
+      const known = this.inputs.get(own)?.from;
+      if (known === undefined && !taken.has(own)) {
+        this.inputs.set(own, {
+          from: { input: own, node: node.name, field: path },
+          ...(preset !== undefined && { preset }),
+        });
+        return own;
+      }
+      // One start or the other brings it, never both.
+      const same =
+        known?.node === node.name || (isStart(known?.node ?? '') && isStart(node.name));
+      if (brought || (same && known?.field === path)) return own;
+    }
   }
 
   private fieldOf(
@@ -922,10 +942,7 @@ class Import {
       for (const one of listOf(inside(node.parameters, 'workflowInputs', 'values'))) {
         const path = textOf(field(one, 'name'));
         const name = arrivesAs(node, path);
-        if (name !== null && !isSecret(path) && !this.inputs.has(name))
-          this.inputs.set(name, {
-            from: { input: name, node: node.name, field: path },
-          });
+        if (name !== null && !isSecret(path)) this.ask(name, node, path);
       }
   }
 
@@ -1632,6 +1649,10 @@ class Import {
               field: [name, ...tail].join('.'),
               test: known,
               value: inert(test.right),
+              // A list compares numbers as numbers, and these are texts.
+              ...(test.text &&
+                ['is', 'isNot'].includes(known) &&
+                textNumber(test.right) !== null && { exact: true }),
             },
       ];
     });

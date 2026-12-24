@@ -378,6 +378,113 @@ describe('what an expression reads', () => {
     expect(line(made, 'By Ada').steps).toEqual(['by_ada', 'by_ada_left']);
   });
 
+  it('keeps the code 7 apart from 007, and compares numbers as numbers', () => {
+    const changes = (type: string, operation: string, rightValue: string): unknown =>
+      step(
+        row(
+          LIST,
+          [
+            'Some',
+            'filter',
+            {
+              conditions: {
+                conditions: [
+                  {
+                    leftValue: '={{ $json.title }}',
+                    rightValue,
+                    operator: { type, operation },
+                  },
+                ],
+              },
+            },
+          ],
+          TELL('={{ $json.title }}'),
+        ),
+        'Some',
+      ).config.data?.changes;
+    const keep = { op: 'keep', field: 'title', value: '7' };
+    expect(changes('string', 'equals', '7')).toEqual([
+      { ...keep, test: 'is', exact: true },
+    ]);
+    expect(changes('string', 'notEquals', '7')).toEqual([
+      { ...keep, test: 'isNot', exact: true },
+    ]);
+    expect(changes('string', 'contains', '7')).toEqual([{ ...keep, test: 'contains' }]);
+    expect(changes('number', 'equals', '7')).toEqual([{ ...keep, test: 'is' }]);
+    expect(changes('string', 'equals', 'Ada')).toEqual([
+      { ...keep, test: 'is', value: 'Ada' },
+    ]);
+  });
+
+  it('never leaves out what an expression does to a text', () => {
+    const asks = (leftValue: string): N8nImport =>
+      row([
+        'Known?',
+        'if',
+        {
+          conditions: {
+            conditions: [
+              {
+                leftValue,
+                rightValue: 'AB12',
+                operator: { type: 'string', operation: 'equals' },
+              },
+            ],
+          },
+        },
+      ]);
+    for (const more of [
+      '.replaceAll("-", "")',
+      `.replaceAll("'", "")`,
+      '.replaceAll("\\u0027", "")',
+    ]) {
+      const made = asks(`={{ String($json.code ?? "")${more} }}`);
+      expect(line(made, 'Known?').result).toBe('unsupported');
+      expect(step(made, 'Known?').config.unfinished).toContain('replaceAll');
+    }
+    const plain = asks('={{ String($json.code ?? "") }}');
+    expect(step(plain, 'Known?').config.condition?.clauses).toEqual([
+      { left: 'input.code', op: 'equals', right: 'AB12' },
+    ]);
+  });
+
+  it('gives each field of a start its own question', () => {
+    const made = row(
+      TELL(
+        '={{ $json.body.order.id }}/{{ $json.body.order_id }}/{{ $json.body.order.id }}',
+      ),
+    );
+    expect(step(made, 'Tell').config.message).toBe(
+      '{{input.body_order_id}}/{{input.body_order_id_2}}/{{input.body_order_id}}',
+    );
+    expect(made.report.inputs).toEqual([
+      { input: 'body_order_id', node: 'Go', field: 'body.order.id' },
+      { input: 'body_order_id_2', node: 'Go', field: 'body.order_id' },
+    ]);
+    // A long name keeps what makes it another one.
+    const long = 'a'.repeat(70);
+    const two = row(TELL(`={{ $json.${long}b }}/{{ $json.${long}c }}`));
+    expect(two.document.inputs?.map(({ name }) => name)).toEqual([
+      'a'.repeat(60),
+      `${'a'.repeat(58)}_2`,
+    ]);
+    // A value that a node sets is not the field of the start with this name.
+    const set = row(
+      [
+        'Fixed',
+        'set',
+        {
+          assignments: { assignments: [{ name: 'code', value: 'A', type: 'string' }] },
+        },
+      ],
+      TELL(`={{ $json.code }}/{{ $('Go').item.json.code }}`),
+    );
+    expect(set.report.inputs).toEqual([
+      { input: 'code', node: 'Fixed', field: 'code' },
+      { input: 'code_2', node: 'Go', field: 'code' },
+    ]);
+  });
+
   it('does not do a test of n8n that it does not have', () => {
     const test = (operator: object, options: object = {}): N8nImport =>
       row(LIST, [

@@ -161,6 +161,8 @@ function dataShape(data: Fields): void {
       case 'keep':
         text(change, 'field', '');
         text(change, 'value', '');
+        if (change.exact !== undefined && typeof change.exact !== 'boolean')
+          throw new Error('Invalid exact: expected a boolean.');
         choice(
           change,
           'test',

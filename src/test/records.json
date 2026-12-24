@@ -186,6 +186,44 @@
       "after": null
     },
     {
+      "about": "a number of JSON has a point before its decimals, whatever the source does",
+      "file": null,
+      "work": { "decimals": "comma" },
+      "text": "[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":1.250,\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"2\",\"Currency\":\"EUR\",\"Amount\":12.50,\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"3\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"Date\":\"2026-12-01\"}]",
+      "outcomes": ["unclear", "ready", "ready"],
+      "problems": [[0, "Amount", "unclear", "“1.250” can mean 1250 or 1.25."]],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,2,EUR,12.50,2026-12-01\n,A,3,EUR,1250,2026-12-01\n"
+    },
+    {
+      "about": "brackets in the cells of a table are no list of entries",
+      "file": null,
+      "text": "Tags,Supplier,Number,Currency,Amount,Date\nnew,A,[],EUR,5.00,2026-12-01\n[],B,2,EUR,6.00,2026-12-01\n\"{\"\"Number\"\":\"\"9\"\"}\",C,3,EUR,7.00,2026-12-01\n",
+      "outcomes": ["ready", "ready", "ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,[],EUR,5.00,2026-12-01\n,B,2,EUR,6.00,2026-12-01\n,C,3,EUR,7.00,2026-12-01\n"
+    },
+    {
+      "about": "brackets in a table in a fenced block, which has not every name",
+      "file": null,
+      "text": "Here they are:\n```csv\nSupplier,Currency,Amount,Date\n[],EUR,5.00,2026-12-01\n```\n",
+      "outcomes": ["incomplete"],
+      "problems": [[0, "Number", "incomplete", "“Number” is missing."]],
+      "after": null
+    },
+    {
+      "about": "an empty list below a sentence with the names of fields",
+      "file": null,
+      "text": "Supplier, Number: nothing was found.\n\n[]",
+      "outcomes": [],
+      "after": null
+    },
+    {
+      "about": "entries below a sentence with the names of fields",
+      "file": null,
+      "text": "Supplier, Number, and the rest:\n[{\"Supplier\":\"A\",\"Number\":\"1\",\n\"Currency\":\"EUR\",\"Amount\":\"5.00\",\"Date\":\"2026-12-01\"}]\nThat is all.",
+      "outcomes": ["ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5.00,2026-12-01\n"
+    },
+    {
       "about": "nothing is there",
       "file": null,
       "text": "[]",

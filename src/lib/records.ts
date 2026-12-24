@@ -39,7 +39,11 @@ import {
 
 export const MAX_FIELDS = 50;
 export const MAX_ENTRIES = 1_000;
+/** Places in a text where JSON could begin and did not. */
 const MAX_TRIES = 200;
+/** Stands before a number of JSON, whose point is always in front of decimals. No text
+ * has this sign: it belongs to no script. */
+const NUMBER = '\uE0CE';
 /** A list of sentences in an entry with this name says what a person should look at
  *  before the entry goes into the table. */
 const TO_CHECK = 'toCheck';
@@ -152,6 +156,8 @@ export interface EntryPart {
   text: string;
   /** A list or a record stood there, and `text` is its JSON. */
   several?: boolean;
+  /** It was a number of JSON, and no text. */
+  number?: boolean;
 }
 export type Entry = EntryPart[];
 /** The values that a person typed instead, by the name of the field. */
@@ -180,13 +186,13 @@ function endOfJson(text: string, start: number): number | null {
   return null;
 }
 
-/** JSON with its numbers as texts: `1.250` stays what it is, and no amount goes
- * through a binary number. `undefined`: this is no JSON. */
+/** JSON with its numbers as texts that start with `NUMBER`: `1.250` stays what it is, and
+ * no amount goes through a binary number. `undefined`: this is no JSON. */
 function parsed(json: string): Json | undefined {
   try {
     JSON.parse(json);
     const text = json.replace(/"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*/g, (part) =>
-      part.startsWith('"') ? part : `"${part}"`,
+      part.startsWith('"') ? part : `"${NUMBER}${part}"`,
     );
     return JSON.parse(text) as Json;
   } catch {
@@ -194,15 +200,26 @@ function parsed(json: string): Json | undefined {
   }
 }
 
+/** Whether this looks like the beginning of records, and not like brackets in a sentence. */
+const isLikeRecords = (rest: string): boolean => /^(?:\{\s*"|\[\s*\{\s*["}])/.test(rest);
+
 /** Every list of records and every record in the text, also inside of a fenced
  * block or between sentences. */
 function jsonIn(text: string): Json[] {
   const found: Json[] = [];
   let from = 0;
-  for (let tries = 0; tries < MAX_TRIES; tries++) {
+  let tries = 0;
+  for (;;) {
     const next = text.slice(from).search(/[{[]/);
     if (next < 0) break;
     const start = from + next;
+    if (tries >= MAX_TRIES) {
+      if (/\{\s*"|\[\s*\{\s*["}]/.test(text.slice(start)))
+        throw new Error(
+          'The text has so many other brackets that entries could be missed. Give the step only the entries.',
+        );
+      break;
+    }
     const end = endOfJson(text, start);
     const value = end === null ? undefined : parsed(text.slice(start, end));
     if (end !== null && value !== undefined) {
@@ -223,20 +240,85 @@ function jsonIn(text: string): Json[] {
       }
     }
     // Brackets in a sentence are no records that were cut off.
-    if (value === undefined && /^(?:\{\s*"|\[\s*\{\s*["}])/.test(text.slice(start)))
+    if (value === undefined && isLikeRecords(text.slice(start)))
       throw new Error(
         'The entries are not complete JSON. They may have been cut off: ask the step before for fewer at once.',
       );
     from = start + 1;
+    tries++;
   }
   return found;
 }
 
+/** Whether a list or a record of JSON has lines for itself. In the cell of a table
+ * something else stands beside it. */
+function hasOwnJson(text: string): boolean {
+  let from = 0;
+  for (const line of text.split('\n')) {
+    const start = from + (line.length - line.trimStart().length);
+    from += line.length + 1;
+    if (!/^[{[]/.test(text.slice(start, start + 1))) continue;
+    const end = endOfJson(text, start);
+    if (end === null) {
+      if (isLikeRecords(text.slice(start))) return true;
+      continue;
+    }
+    const [rest = ''] = text.slice(end).split('\n', 1);
+    if (rest.trim() === '' && parsed(text.slice(start, end)) !== undefined) return true;
+  }
+  return false;
+}
+
+/** Whether entries begin in the first line of a text. Then it has no names. */
+function startsJson(text: string): boolean {
+  const [line = ''] = text.split('\n', 1);
+  return [...line.matchAll(/[{[]/g)].some(({ index }) => {
+    const rest = text.slice(index);
+    return isLikeRecords(rest) || /^\[\s*\]/.test(rest);
+  });
+}
+
+/** How much a text looks like a table with the names of the fields first: `some` of them
+ * can stand in a sentence too, `whole` has every name that tells records apart. */
+function headerOf(work: RecordWork, text: string): 'none' | 'some' | 'whole' {
+  const [line = ''] = text.split('\n', 1);
+  const names = cellsOf(line, cellSign(line)).flat().map(columnKey);
+  const has = ({ name }: RecordField): boolean => names.includes(columnKey(name));
+  if (startsJson(text) || !work.fields.some(has)) return 'none';
+  return work.fields.filter(({ key }) => key === true).every(has) ? 'whole' : 'some';
+}
+
+const fencedOr = (text: string): string =>
+  /^```[^\n]*\n([^]*?)\n?```/m.exec(text)?.[1]?.trim() ?? text;
+
+/** The JSON of a text that holds entries. Empty: read it as a table. Brackets in a cell
+ * are no entries: `A,[]` would lose every row. */
+function jsonEntries(work: RecordWork, text: string): Json[] {
+  const inner = fencedOr(text);
+  const header = headerOf(work, inner);
+  const isTable = (): boolean => header !== 'none' && !hasOwnJson(inner);
+  let json: Json[];
+  try {
+    json = jsonIn(text);
+  } catch (error) {
+    if (header === 'whole' && isTable()) return [];
+    throw error;
+  }
+  const isEmpty = (one: Json): boolean => Array.isArray(one) && one.length === 0;
+  const known = (one: Json): boolean =>
+    recordsOf(work, one).some((entry) => entry.some((part) => isField(work, part.name)));
+  const isOther = header === 'some' ? json.every(isEmpty) : !json.some(known);
+  return isTable() && isOther ? [] : json;
+}
+
 function partOf([name, value]: [string, Json]): EntryPart {
   if (value === null) return { name, text: '' };
+  if (typeof value === 'string' && value.startsWith(NUMBER))
+    return { name, text: value.slice(NUMBER.length), number: true };
   if (typeof value !== 'object') return { name, text: String(value) };
-  const several = Object.keys(value).length > 0;
-  return several ? { name, text: JSON.stringify(value), several } : { name, text: '' };
+  if (Object.keys(value).length === 0) return { name, text: '' };
+  const text = JSON.stringify(value).split(NUMBER).join('');
+  return { name, text, several: true };
 }
 
 const isField = (work: RecordWork, name: string): boolean => {
@@ -264,11 +346,11 @@ function recordsOf(work: RecordWork, value: Json): Entry[] {
 export function entriesOf(work: RecordWork, raw: string): Entry[] {
   const text = raw.replace(/^\uFEFF+/, '').trim();
   if (text === '') return [];
-  const json = jsonIn(text);
+  const json = jsonEntries(work, text);
   const names = (): string => fieldNames(work).slice(0, 8).join(', ');
   let found: Entry[];
   if (json.length === 0) {
-    const inner = /^```[^\n]*\n([^]*?)\n?```/m.exec(text)?.[1]?.trim() ?? text;
+    const inner = fencedOr(text);
     const sign = cellSign(inner);
     const [columns = [], ...rows] = cellsOf(inner, sign).filter(hasContent);
     if (!columns.some((name) => isField(work, name)))
@@ -329,9 +411,9 @@ const problemOf = (
   may: string[] = [],
 ): RecordProblem => ({ field, what, why, ...(may.length > 0 ? { may } : {}) });
 
-/** The one text of an entry for a field. */
-function textFor(name: string, entry: Entry, typed: Typed): string {
-  if (Object.hasOwn(typed, name)) return typed[name] ?? '';
+/** The one text of an entry for a field, and whether it was a number of JSON. */
+function textFor(name: string, entry: Entry, typed: Typed): Omit<EntryPart, 'name'> {
+  if (Object.hasOwn(typed, name)) return { text: typed[name] ?? '' };
   const key = columnKey(name);
   const parts: EntryPart[] = [];
   for (const part of entry)
@@ -342,13 +424,13 @@ function textFor(name: string, entry: Entry, typed: Typed): string {
     )
       parts.push(part);
   const [first, second] = parts;
-  if (first === undefined) return '';
+  if (first === undefined) return { text: '' };
   if (second !== undefined)
     throw new Error(
       `“${name}” is there twice: ${quoted(first.text)} and ${quoted(second.text)}.`,
     );
   if (first.several === true) throw new Error(`“${name}” holds more than one value.`);
-  return first.text;
+  return first;
 }
 
 interface Sign {
@@ -439,13 +521,17 @@ export function readEntry(
   today: string,
 ): Said {
   const said: Said = { values: [], problems: toCheck(work, entry) };
-  const style = styleFor(work);
   const signs: Sign[] = [];
   for (const field of work.fields) {
     const name = field.name.trim();
+    const style = styleFor(work);
     let text: string;
     try {
-      text = textFor(name, entry, typed);
+      const found = textFor(name, entry, typed);
+      text = found.text;
+      // The way of the source is about texts. `1.250` as a number of JSON is 1.25, and an
+      // AI that copied it can mean a thousand: the person says it.
+      if (found.number === true && style.decimals === 'comma') style.decimals = 'unknown';
     } catch (error) {
       said.problems.push(
         problemOf(name, 'unclear', error instanceof Error ? error.message : ''),

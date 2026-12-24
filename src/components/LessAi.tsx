@@ -26,6 +26,20 @@ const answers = (count: number): string =>
 
 type Looked = { past: PastAnswer[]; found: Found };
 
+/** Why there is no rule to take. */
+function noRule(found: Exclude<Found, { proposal: Proposal }>): string {
+  if (found.none === 'checked') {
+    if (found.checks === 0)
+      return 'Yes. Another AI checks the answers of this step, and only an AI step can have that. So it keeps its AI.';
+    return found.checks === 1
+      ? 'Yes. This step has a check of yours, and only an AI step can have one. It keeps its AI, so the check counts for the next answers too.'
+      : 'Yes. This step has checks of yours, and only an AI step can have them. It keeps its AI, so the checks count for the next answers too.';
+  }
+  if (found.none === 'few')
+    return `There ${found.answers === 1 ? 'is' : 'are'} ${answers(found.answers)} to different texts with the task of today. It takes at least ${String(MIN_ANSWERS)} to see a rule, so look again after some more runs.`;
+  return `Yes. No fixed rule gives these ${answers(found.answers)}, so an AI is right here.`;
+}
+
 function Savings({ past }: { past: readonly PastAnswer[] }): React.JSX.Element {
   const { answers: count, eachMs, costUsd, unknownCosts } = savingOf(past);
   return (
@@ -180,11 +194,7 @@ export function LessAi({
           <p role="status">Looking at past answers…</p>
         )}
         {looked !== null && 'none' in looked.found && (
-          <Notice inline>
-            {looked.found.none === 'few'
-              ? `There ${looked.found.answers === 1 ? 'is' : 'are'} ${answers(looked.found.answers)} to different texts with the task of today. It takes at least ${String(MIN_ANSWERS)} to see a rule, so look again after some more runs.`
-              : `Yes. No fixed rule gives these ${answers(looked.found.answers)}, so an AI is right here.`}
-          </Notice>
+          <Notice inline>{noRule(looked.found)}</Notice>
         )}
         {looked !== null && proposal !== null && (
           <>

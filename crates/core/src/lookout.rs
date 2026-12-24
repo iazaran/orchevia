@@ -18,7 +18,7 @@ use crate::watch::{
     outside_text, scan, whole_name, FolderState, FoundFile, ScanProblem, MAX_WATCHED,
 };
 use crate::watch_web::{EntryState, Found, Site};
-use crate::workflow::{NodeKind, Workflow};
+use crate::workflow::{Node, NodeKind, Workflow};
 use chrono::{DateTime, SecondsFormat, SubsecRound, Utc};
 use rusqlite::{params, OptionalExtension};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -234,17 +234,31 @@ pub(crate) fn names_only(workflow: &Workflow) -> bool {
     reads("fileNames") && !reads("filePath") && !reads("filePaths")
 }
 
-/// The workflow tells what is new and does nothing else with it.
+/// The workflow puts everything that is new into the Inbox and does nothing
+/// else with it. Only then does the person know it already after a look: a
+/// service tells others, and a condition may choose.
 pub(crate) fn tells_only(workflow: &Workflow) -> bool {
-    let mut tells = false;
-    for node in &workflow.nodes {
-        match node.kind {
-            NodeKind::Message if node.config.draft.is_none() => tells = true,
-            NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Data => {}
-            _ => return false,
-        }
-    }
-    tells
+    let to_inbox = |node: &Node| {
+        node.kind == NodeKind::Message
+            && node.config.draft.is_none()
+            && node.config.send_to.as_deref() == Some("inbox")
+    };
+    let ends = |node: &Node| matches!(node.kind, NodeKind::Start | NodeKind::End);
+    workflow.nodes.iter().any(to_inbox)
+        && (workflow.nodes.iter()).all(|node| ends(node) || to_inbox(node))
+}
+
+/// The workflow only tells, whoever it is and whatever it chooses first. It
+/// changes no file.
+pub(crate) fn changes_no_file(workflow: &Workflow) -> bool {
+    let quiet = |node: &Node| match node.kind {
+        NodeKind::Message => node.config.draft.is_none(),
+        kind => matches!(
+            kind,
+            NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Data
+        ),
+    };
+    workflow.nodes.iter().all(quiet)
 }
 
 struct Repeating {

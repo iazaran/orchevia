@@ -58,13 +58,22 @@ impl Judge {
     /// The mark of words that the person goes on with. They count, also when
     /// they break a check.
     pub fn accept(&self, words: &str, metadata: &mut Value) {
+        if !self.broken(words).is_empty() {
+            self.pass(words, &[], None, metadata);
+        } else {
+            self.mark(&[], metadata);
+        }
+    }
+
+    /// `before` stopped the answer that these words replace.
+    fn pass(&self, words: &str, before: &[Broken], from: Option<String>, metadata: &mut Value) {
         let broken = self.broken(words);
         self.mark(&broken, metadata);
-        if let (false, Some(mark)) = (broken.is_empty(), metadata[MARK].as_object_mut()) {
+        if let Some(mark) = metadata[MARK].as_object_mut() {
             mark.remove("broken");
             mark.insert(
                 "letPass".into(),
-                json!({ "rules": broken, "edited": true, "browser": Value::Null }),
+                json!({ "before": before, "rules": broken, "edited": true, "browser": from }),
             );
         }
     }
@@ -103,8 +112,13 @@ pub(super) fn of_sample(
 }
 
 /// The answer that a check stopped, with the words that the person goes on
-/// with. `None` when no check stopped this step.
-pub(super) fn let_pass(row: &StoredNodeResult, words: &str) -> Option<StoredNodeResult> {
+/// with. Other words are tested again, so that the result tells about them.
+/// `None` when no check stopped this step.
+pub(super) fn let_pass(
+    row: &StoredNodeResult,
+    words: &str,
+    judge: Option<&Judge>,
+) -> Option<StoredNodeResult> {
     if row.status != "failed" {
         return None;
     }
@@ -113,16 +127,18 @@ pub(super) fn let_pass(row: &StoredNodeResult, words: &str) -> Option<StoredNode
         return None;
     }
     let mut about: Value = serde_json::from_str(&row.structured_json).ok()?;
-    let mark = about[MARK].as_object_mut()?;
-    mark.remove("broken");
-    mark.insert(
-        "letPass".into(),
-        json!({
-            "rules": broken,
-            "edited": words.trim() != row.stdout.trim(),
-            "browser": crate::decided_from::here(),
-        }),
-    );
+    let edited = words.trim() != row.stdout.trim();
+    let from = crate::decided_from::here();
+    if let Some(judge) = judge.filter(|_| edited) {
+        judge.pass(words, &broken, from, &mut about);
+    } else {
+        let mark = about[MARK].as_object_mut()?;
+        mark.remove("broken");
+        mark.insert(
+            "letPass".into(),
+            json!({ "rules": broken, "edited": edited, "browser": from }),
+        );
+    }
     // The severity and the like were read from the old words.
     if let Some(severity) = crate::review::reported_severity(words) {
         about["severity"] = json!(severity);

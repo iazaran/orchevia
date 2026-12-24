@@ -61,9 +61,15 @@ export interface Allowed {
 export interface Allow {
   /** The step that sends the words. */
   nodeId: string;
+  /** The step that checked them. Another check needs its own reason. */
+  check: string;
   key: string;
   note: string;
 }
+
+/** Names a problem of one check among those of all checks of a text. */
+export const noteKey = (check: Pick<TextCheck, 'nodeId'>, key: string): string =>
+  `${check.nodeId}\n${key}`;
 
 /** The checked words of an action. */
 export interface TextCheck {

@@ -162,6 +162,8 @@ export interface Decision {
   words?: string;
   changedWords?: string[];
   allowed?: { words: string; why: string; note: string }[];
+  /** The checks that the words of the person break. */
+  broken?: { words: string; why: string; note: string }[];
   answers?: { question: string; answer: string }[];
   result?: string;
   again?: string[];
@@ -795,6 +797,8 @@ function decisionLine(one: Decision, index: number): ProofLine {
           ? 'The person changed the words of the AI and went on with them.'
           : 'The person went on with the words as they were.',
     });
+    for (const { words, why } of one.broken ?? [])
+      notes.push({ words: `Their words break this check: “${words}”`, quote: why });
   }
   if (one.kind === 'byItself')
     notes.push({

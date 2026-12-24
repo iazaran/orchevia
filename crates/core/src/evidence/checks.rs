@@ -89,6 +89,78 @@ fn empty(one: &One<'_>, node: &Node, kind: CheckKind, key: String) -> Check {
         superseded: false,
         ran_on: None,
         changed: None,
+        invoices: Invoices::default(),
+    }
+}
+
+/// One invoice, as the check of it wrote it down.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Seen {
+    /// Its supplier and its number, when it has both.
+    called: Option<(String, String)>,
+    file: String,
+    is_good: bool,
+}
+
+impl Seen {
+    fn is_same(&self, other: &Self) -> bool {
+        match (&self.called, &other.called) {
+            (Some(own), Some(other)) => own == other,
+            _ => !self.file.is_empty() && self.file == other.file,
+        }
+    }
+}
+
+/// What a check of invoices looked at.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Invoices {
+    seen: Vec<Seen>,
+    /// It failed, and the step tried it again.
+    is_retried: bool,
+    /// Which round of the step it belongs to, with all its tries.
+    round: usize,
+}
+
+impl Invoices {
+    fn of(one: &One<'_>, row: &StoredNodeResult) -> Self {
+        let json: Value = serde_json::from_str(&row.stdout).unwrap_or_default();
+        let seen = (json["invoices"].as_array().into_iter().flatten()).map(|one| {
+            let text = |name: &str| one[name].as_str().unwrap_or_default();
+            let called = [text("supplier"), text("number")].map(crate::values::alike);
+            let file = [text("file"), text("source")];
+            Seen {
+                called: (called.iter().all(|part| !part.is_empty())).then(|| {
+                    let [supplier, number] = called;
+                    (supplier, number)
+                }),
+                file: file
+                    .into_iter()
+                    .find(|name| !name.is_empty())
+                    .unwrap_or_default()
+                    .into(),
+                is_good: text("result") == "good",
+            }
+        });
+        Self {
+            seen: seen.collect(),
+            is_retried: row.status == "retrying",
+            round: (one.rows.iter())
+                .filter(|other| other.node_id == row.node_id && other.attempt <= 1)
+                .filter(|first| first.id <= row.id)
+                .count(),
+        }
+    }
+
+    /// Whether a later check looked again at each invoice that was not good, or
+    /// at all of them when they were.
+    fn are_in(&self, later: &Self, same_step: bool) -> bool {
+        if self.seen.is_empty() {
+            return self.is_retried && same_step && self.round == later.round;
+        }
+        let all_good = self.seen.iter().all(|one| one.is_good);
+        (self.seen.iter())
+            .filter(|one| all_good || !one.is_good)
+            .all(|one| later.seen.iter().any(|other| one.is_same(other)))
     }
 }
 
@@ -274,6 +346,7 @@ fn of_row(one: &One<'_>, node: &Node, kind: CheckKind, row: &StoredNodeResult) -
                 .unwrap_or_default();
         }
         CheckKind::Invoices => {
+            check.invoices = Invoices::of(one, row);
             let told = &about[crate::engine::INVOICES_CHECKED];
             if told["problems"].as_u64().is_some_and(|count| count > 0) {
                 check.outcome = Outcome::Failed;
@@ -433,7 +506,8 @@ fn recorded(one: &One<'_>) -> Vec<Check> {
         if check.outcome == Outcome::Skipped && !is_latest {
             continue;
         }
-        check.superseded = !is_latest;
+        // Another round can be about another invoice, so [`settle`] decides.
+        check.superseded = !is_latest && kind != CheckKind::Invoices;
         all.push(check);
     }
     let reached: Vec<&str> = latest.keys().copied().collect();
@@ -463,12 +537,13 @@ fn settle(all: &mut [Check]) {
             continue;
         };
         let same = |later: &&Check| {
-            let words = later.what == check.what;
+            let words = !check.what.is_empty() && later.what == check.what;
             let step = later.node_id == check.node_id;
             later.ran()
                 && later.kind == check.kind
                 && match check.kind {
                     CheckKind::Yours => words && step,
+                    CheckKind::Invoices => check.invoices.are_in(&later.invoices, step),
                     _ => words || (!later.by_ai && step),
                 }
         };

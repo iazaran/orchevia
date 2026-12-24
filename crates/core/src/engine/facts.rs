@@ -543,10 +543,13 @@ pub(super) fn no_longer(
         let node = workflow.nodes.iter().find(|node| node.id == check.node_id);
         let node = node.ok_or("The step that checked the facts is gone.")?;
         let (evidence, _) = gather(db, &task(node))?;
-        let now = TextCheck {
+        let mut now = TextCheck {
             report: evidence.check(&words),
             ..check.clone()
         };
+        // A reason counts for what the person saw, and not for something new.
+        now.allowed
+            .retain(|one| check.report.agrees_on(&now.report, &one.key));
         if let Some(problem) = fact_check::why_not(&now.report, &now.open()) {
             return Ok(Some(problem.why));
         }
@@ -592,12 +595,17 @@ pub(super) fn new_problem(
         let name = then.get(&check.node_id).map_or("", String::as_str);
         let known = db.evidence(&task.run_id, &check.node_id, name);
         let known = known.ok().flatten().map(|evidence| {
-            let problems = evidence.check(&words).problems(&evidence.pass);
-            problems.into_iter().map(|one| one.key).collect::<Vec<_>>()
+            let report = evidence.check(&words);
+            let problems = report.problems(&evidence.pass);
+            (report, problems)
         });
-        let known = known.unwrap_or_default();
         let mut open = check.open();
-        open.retain(|one| !known.contains(&one.key));
+        open.retain(|one| {
+            !known.as_ref().is_some_and(|(report, problems)| {
+                problems.iter().any(|old| old.key == one.key)
+                    && report.agrees_on(&check.report, &one.key)
+            })
+        });
         if let Some(problem) = fact_check::why_not(&check.report, &open) {
             return Ok(Some(problem.why));
         }

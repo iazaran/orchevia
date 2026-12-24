@@ -93,3 +93,24 @@ it('writes a new text into one row and leaves the others', () => {
     'A;B;C\r\n"x";n;"q;q"\r\nz;;\r\nn;;\r\n',
   );
 });
+
+const ONE: RecordWork = { fields: [{ name: 'ID', type: 'text', key: true }] };
+
+it('takes every entry of a long list of JSON lines', () => {
+  const lines = (count: number): string =>
+    Array.from({ length: count }, (_, at) => `{"ID":"n${String(at)}"}`).join('\n');
+  expect(entriesOf(ONE, lines(201))).toHaveLength(201);
+  expect(entriesOf(ONE, lines(1000))).toHaveLength(1000);
+  expect(() => entriesOf(ONE, lines(1001))).toThrow('There are 1001.');
+});
+
+it('says so when it cannot look at every bracket of a text', () => {
+  const odd = '[1] '.repeat(400);
+  const entry = '{"ID":"A"}';
+  expect(() => entriesOf(ONE, `${entry} ${odd} {"ID":"B"}`)).toThrow(
+    'The text has so many other brackets that entries could be missed.',
+  );
+  // Nothing more can come there.
+  expect(entriesOf(ONE, `${entry} ${odd}`)).toHaveLength(1);
+  expect(entriesOf(ONE, `ID,Note\n${`A,${odd}\n`.repeat(3)}`)).toHaveLength(3);
+});

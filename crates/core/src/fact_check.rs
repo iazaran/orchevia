@@ -247,6 +247,10 @@ pub struct Allowed {
 pub struct Allow {
     /// The step that sends the words.
     pub node_id: String,
+    /// The step that checked them. Another check can find something else in the
+    /// same words, and needs its own reason.
+    #[serde(default)]
+    pub check: String,
     pub key: String,
     pub note: String,
 }

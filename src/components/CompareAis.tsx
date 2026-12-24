@@ -13,7 +13,7 @@ import {
 import type { DataChange } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
 import type { Judged, Trial } from '../lib/examples';
-import { ruleSentences, withoutAi } from '../lib/less-ai';
+import { ruleSentences, testedBy, withoutAi } from '../lib/less-ai';
 import { lessAi } from '../lib/past-answers';
 import { stepLabel } from '../lib/run-report';
 import { useTrials } from '../lib/useTrial';
@@ -328,7 +328,7 @@ export function CompareAis({
   const advice =
     now === undefined || running
       ? null
-      : suggestion(scores, now, (one) => !stay || local(one));
+      : suggestion(scores, now, (one) => (!stay || local(one)) && !(one.rule && kept));
   const labels = (ids: readonly string[]): string =>
     ids
       .map((id) => workflow.nodes.find((node) => node.id === id))
@@ -344,6 +344,10 @@ export function CompareAis({
       ? workflow
       : withoutAi(workflow, did.id, did.config.data);
   };
+  /** A check came after the comparison, and only an AI step can have one. */
+  const kept = workflow.nodes.some(
+    (node) => compared.includes(node.id) && testedBy(node) !== null,
+  );
   const choosing = trials.length === 0 || asking;
   return (
     <Modal label="Compare AIs" onClose={onClose} maxWidth={820}>
@@ -497,7 +501,7 @@ export function CompareAis({
                 )}
                 <div className="example-actions">
                   {scores
-                    .filter((one) => one !== now && one.right > 0)
+                    .filter((one) => one !== now && one.right > 0 && !(one.rule && kept))
                     .sort((one) => (one === advice?.take ? -1 : 0))
                     .map((one) => (
                       <button

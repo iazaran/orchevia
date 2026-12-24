@@ -295,11 +295,13 @@ function unread(one: StoredRecord): RecordEntry {
 const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** The entries with the same settings are judged together. */
-function groupsOf(rows: readonly StoredRecord[]): StoredRecord[][] {
+/** The entries with the same settings are judged together. Each step of a run writes its
+ * own rows (`apart`), so that taking back one run leaves those of the others. */
+function groupsOf(rows: readonly StoredRecord[], apart = false): StoredRecord[][] {
   const groups = new Map<string, StoredRecord[]>();
   for (const one of rows) {
-    const key = JSON.stringify(one.settings);
+    const { settings, runId, nodeId } = one;
+    const key = JSON.stringify(apart ? [settings, runId, nodeId] : settings);
     groups.set(key, [...(groups.get(key) ?? []), one]);
   }
   return [...groups.values()];
@@ -643,7 +645,10 @@ export class MockRecords {
       else if (decision.do === 'reopen') this.settle(one, 'waiting', one.typed);
       else open.push({ one, decision });
     }
-    for (const group of groupsOf(open.map(({ one }) => one)))
+    for (const group of groupsOf(
+      open.map(({ one }) => one),
+      true,
+    ))
       for (const place of new Set(group.map((one) => one.place))) {
         const here = open.filter(({ one }) => one.place === place && group.includes(one));
         try {

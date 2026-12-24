@@ -2,7 +2,7 @@
 import { getBackend, pairedBrowser, type Backend } from './backend';
 import { fieldOf, referencedVariables } from './agents';
 import { resultFields } from './data-change';
-import { findRule, type LessAi, type PastAnswer } from './less-ai';
+import { findRule, testedBy, type LessAi, type PastAnswer } from './less-ai';
 import { isPractice, isPrivate } from './run-controls';
 import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
@@ -111,7 +111,9 @@ export async function lessAi(
   workflow: Workflow,
   stepId: string,
 ): Promise<{ past: PastAnswer[]; found: LessAi }> {
+  const node = workflow.nodes.find(({ id }) => id === stepId);
+  const tested = testedBy(node);
+  if (tested !== null) return { past: [], found: tested };
   const past = await pastAnswers(workflow, stepId);
-  const prompt = workflow.nodes.find((node) => node.id === stepId)?.config.prompt ?? '';
-  return { past, found: findRule(prompt, past) };
+  return { past, found: findRule(node?.config.prompt ?? '', past) };
 }

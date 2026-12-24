@@ -304,13 +304,15 @@ bookings or applicants, when the same thing can come twice or when a wrong numbe
 written as `1250.50`, or with a comma when your table does so, and `EUR` goes into the field for the
 currency. But `1,250` can be a thousand or a
 little more than one, and `03/04/2026` can be in March or in April. Say in the step how your sources
-write numbers and dates, or decide each time.
+write numbers and dates, or decide each time. When you said that your sources write a comma before the
+cents and an AI gives the number `1.250` without quotes, the step asks: it can mean both.
 
 **Decide about what waits.** The Inbox and the page of the run lead to **Entries for your tables**.
 Each entry shows its values, what is different, the source, and the exact row before and after. You
 can add it, put it in place of the old row, keep the old row, leave it out, or correct a value. A
 correction shows what it changes, also for other entries, before you save it. What you decide is
-remembered: when the same entry comes again, you are not asked again.
+remembered: when the same entry comes again, you are not asked again. A button for several entries at
+once leaves out those that you are correcting, so no correction gets lost.
 
 - You can decide later, also after a restart, and on a phone that may run and approve. When two
   devices decide about the same entry, the first one counts and the other one is told.
@@ -318,7 +320,8 @@ remembered: when the same entry comes again, you are not asked again.
   columns that it does not know, the order, the separator and the line ends stay as they are. When
   the first line of the table does not have the names of the fields, nothing is written.
 - Two runs can use the same table at the same time. After a crash the step looks into the table
-  first, so no row is there twice.
+  first, so no row is there twice. When you add entries of several runs at once, each run keeps its own
+  rows, and **Undo file changes** of one run leaves those of the others.
 - Close the table in Excel or LibreOffice before you decide, or it can save its older version over
   the new rows. The page says so when it notices this.
 - `{{node.<step>.summary}}` is a sentence such as `3 added, 1 was already there, 2 need a look.`

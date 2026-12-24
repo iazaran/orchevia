@@ -54,13 +54,21 @@ const ITEM = /^\$(?:json|input\.(?:item|first\(\)|last\(\))\.json)(?![\w$])/;
 const TODAY =
   /^\$(?:now|today)\.(?:toISODate\(\)|(?:format|toFormat)\(\s*(['"])yyyy-MM-dd\1\s*\))$/;
 
+/**
+ * The export of Orchevia writes values as `String(<path> ?? "")`, and this
+ * behind it inside single quotes: every single quote becomes `'\''`, so the
+ * value stays one word. No literal quote appears in the expression itself.
+ */
+export const ONE_WORD = '.replaceAll("\\u0027", "\\u0027\\\\\\u0027\\u0027")';
+
 /** What the inside of `{{ }}` reads, or null when it does more than read. */
 export function readExpression(inner: string): Reads | null {
   if (inner.length > MAX_EXPRESSION) return null;
   let text = inner.trim();
-  // The export of Orchevia writes values as String(<path> ?? "").replaceAll(…).
-  const own = /^String\((.+?)\s*\?\?\s*""\)(?:\.replaceAll\([^()]*\))?$/.exec(text);
-  if (own?.[1] !== undefined) text = own[1].trim();
+  // Anything else that is done to the text would be lost.
+  const own = /^String\((.+?)\s*\?\?\s*""\)(.*)$/.exec(text);
+  if (own?.[1] !== undefined && ['', ONE_WORD].includes(own[2] ?? ''))
+    text = own[1].trim();
   if (TODAY.test(text)) return { run: 'run.date' };
   if (text === '$execution.id') return { run: 'run.id' };
   if (text === '$workflow.name') return { run: 'workflow.name' };

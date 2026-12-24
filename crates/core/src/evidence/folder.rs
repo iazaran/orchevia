@@ -118,18 +118,31 @@ pub(crate) fn compare(tested: &Tested) -> Now {
         .chain(then.files.keys())
         .chain(after.into_iter().flat_map(|after| after.files.keys()))
         .collect();
-    let version = |state: &State, name: &String| state.files.get(name).cloned();
-    let files: Vec<String> = names
-        .into_iter()
-        .filter(|name| {
-            // As in the commit of then, or what it holds.
-            let here = now
-                .contains(*name)
-                .then(|| fingerprint(&Path::new(&then.folder).join(name)));
-            here != version(then, name) && after.is_none_or(|after| here != version(after, name))
+    // As in the commit of then, or what it holds.
+    let here: Vec<(&String, Option<String>)> = (names.into_iter())
+        .map(|name| {
+            let is_other = now.contains(name);
+            (
+                name,
+                is_other.then(|| fingerprint(&Path::new(&then.folder).join(name))),
+            )
         })
-        .cloned()
         .collect();
+    let others = |state: &State| -> Vec<String> {
+        (here.iter())
+            .filter(|(name, here)| here.as_ref() != state.files.get(*name))
+            .map(|(name, _)| (*name).clone())
+            .collect()
+    };
+    // Everything as before the check, or everything as it left it. A part of
+    // both was never tested together.
+    let mut files = others(then);
+    if let Some(after) = after {
+        let left = others(after);
+        if left.len() <= files.len() {
+            files = left;
+        }
+    }
     if !files.is_empty() {
         return Now::Changed { files, commit };
     }
@@ -224,6 +237,28 @@ mod tests {
         assert_eq!(compare(&tested), Now::Same { commit: None });
         write(&root, "coverage.txt", "80");
         assert_eq!(changed(&compare(&tested)), ["coverage.txt"]);
+    }
+
+    /// Files from before the check beside files from after it were never tested
+    /// together.
+    #[test]
+    fn a_mix_of_before_and_after_is_a_change() {
+        let (_dir, root) = repo();
+        let before = state_of(&root).unwrap();
+        write(&root, "a.txt", "made anew");
+        write(&root, "b.txt", "made anew");
+        let tested = Tested {
+            before,
+            after: state_of(&root),
+        };
+        assert_eq!(compare(&tested), Now::Same { commit: None });
+        write(&root, "a.txt", "one");
+        assert_eq!(changed(&compare(&tested)), ["a.txt"]);
+        write(&root, "b.txt", "b");
+        assert!(matches!(compare(&tested), Now::Same { .. }));
+        // Nearer to how it was before: the other one is named.
+        write(&root, "b.txt", "else");
+        assert_eq!(changed(&compare(&tested)), ["b.txt"]);
     }
 
     #[test]

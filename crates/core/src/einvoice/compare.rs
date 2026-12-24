@@ -31,6 +31,11 @@ const PER: &str = "per priceper pricequantity";
 const LINE_NET: &str =
     "net linetotal linenet lineamount nettotal netamount total amount totalamount subtotal sum";
 
+/// In the row of a line too, these are no price and no rate of the line.
+const NET_OF_ALL: &str = "totalnet totalwithoutvat amountwithoutvat totalexclvat totalexcludingvat";
+const VAT_OF_ALL: &str = "vatamount vattotal totalvat taxamount";
+const TOTAL_OF_ALL: &str = "ordertotal orderamount";
+
 const DATE: &str = "date invoicedate issuedate issued";
 const NUMBER: &str = "number invoicenumber invoiceno invoicenr invoice invoiceid";
 
@@ -349,36 +354,61 @@ impl Order {
         let currency = invoice.currency.clone().unwrap_or_default();
         let net = value(&invoice.totals.net);
         let gross = value(&invoice.totals.gross);
-        let mut number = |names: &str| match heads.word(names) {
-            Ok(None) => None,
-            Ok(Some(word)) => match word.money(style) {
-                Ok(money) => {
-                    let money = money?;
-                    let names_other = !money.currencies.is_empty()
-                        && !money.currencies.iter().any(|one| *one == currency);
-                    if names_other {
-                        found.look(
-                            "Currency",
-                            format!(
-                                "You expected {}, and the invoice is in {currency}.",
-                                quoted(&word.text)
-                            ),
-                        );
-                    }
-                    Some((word.name.clone(), money.amount))
+        let amount = |word: &Word, found: &mut Differences| match word.money(style) {
+            Ok(money) => {
+                let money = money?;
+                if !money.is_in(&currency) {
+                    found.look("Currency", in_other(word, &currency));
                 }
-                Err(why) => {
-                    found.look("", format!("What you compare with is not clear. {why}"));
-                    None
-                }
-            },
+                Some(money.amount)
+            }
             Err(why) => {
-                found.look("", why);
+                found.look("", format!("What you compare with is not clear. {why}"));
                 None
             }
         };
-        let (expected_net, expected_vat, expected_gross, total) =
-            (number(NET), number(VAT), number(GROSS), number(TOTAL));
+        let mut number = |names: &str, of_all: &str, stated: [Option<Decimal>; 2]| {
+            match heads.word(names) {
+                Ok(None) => {}
+                Ok(Some(word)) => {
+                    return amount(word, found).map(|sum| (word.name.clone(), sum));
+                }
+                Err(why) => {
+                    found.look("", why);
+                    return None;
+                }
+            }
+            // A table with a row for each line has the sum in each of them, or
+            // a part of it.
+            let mut name = None;
+            let mut sums: Vec<Decimal> = Vec::new();
+            for row in self.rows.iter().filter(|row| is_line(row)) {
+                match row.get(of_all) {
+                    Ok(None) => {}
+                    Ok(Some(word)) => {
+                        name.get_or_insert(&word.name);
+                        sums.extend(amount(word, found));
+                    }
+                    Err(why) => found.look("", why),
+                }
+            }
+            let first = *sums.first()?;
+            let all = total(sums.iter().copied().map(Some))?;
+            let is_one = sums.iter().all(|sum| *sum == first);
+            let sum = if is_one && !stated.contains(&Some(all)) {
+                first
+            } else {
+                all
+            };
+            Some((name?.clone(), sum))
+        };
+        let tax = invoice.vat_total();
+        let (expected_net, expected_vat, expected_gross, total) = (
+            number(NET, NET_OF_ALL, [net, net]),
+            number(VAT, VAT_OF_ALL, [tax, tax]),
+            number(GROSS, GROSS, [gross, gross]),
+            number(TOTAL, TOTAL_OF_ALL, [net, gross]),
+        );
         let mut sum =
             |what: &str, expected: &Option<(String, Decimal)>, stated: Option<Decimal>| {
                 if let (Some((_, expected)), Some(stated)) = (expected, stated) {
@@ -395,7 +425,7 @@ impl Order {
                 }
             };
         sum("without VAT", &expected_net, net);
-        sum("of VAT", &expected_vat, invoice.vat_total());
+        sum("of VAT", &expected_vat, tax);
         sum("with VAT", &expected_gross, gross);
         let Some((name, total)) = total else {
             return;
@@ -442,7 +472,7 @@ impl Order {
         }
         let mut wanted: Vec<Wanted> = Vec::new();
         for row in rows {
-            match Wanted::of(row, style) {
+            match Wanted::of(row, style, invoice.currency.as_deref()) {
                 Ok(Some(one)) => match wanted.iter_mut().find(|known| known.is_same(&one)) {
                     Some(known) => known.add(one),
                     None => wanted.push(one),
@@ -495,8 +525,19 @@ struct Wanted {
     quantity: Option<Decimal>,
     /// For one piece.
     prices: Vec<Decimal>,
+    /// The price and the quantity of each line of the order.
+    parts: Vec<(Option<Decimal>, Option<Decimal>)>,
     net: Option<Decimal>,
+    /// Amounts in another currency than the invoice. Nobody can compare them.
+    others: Vec<String>,
     is_unsure: bool,
+}
+
+fn in_other(word: &Word, currency: &str) -> String {
+    format!(
+        "You expected {}, and the invoice is in {currency}.",
+        quoted(&word.text)
+    )
 }
 
 /// The price of one, exact. A price can be for a hundred.
@@ -508,10 +549,24 @@ fn price_of_one(price: Decimal, per: Option<Decimal>) -> Option<Decimal> {
 }
 
 impl Wanted {
-    fn of(row: &Row, style: Style) -> Result<Option<Self>, String> {
+    fn of(row: &Row, style: Style, currency: Option<&str>) -> Result<Option<Self>, String> {
         let number = |names: &str| match row.get(names)? {
-            Some(word) => word.number(style),
-            None => Ok(None),
+            Some(word) => Ok(word.money(style)?.map(|money| money.amount)),
+            None => Ok::<_, String>(None),
+        };
+        let mut others: Vec<String> = Vec::new();
+        let mut amount = |names: &str| {
+            let Some(word) = row.get(names)? else {
+                return Ok(None);
+            };
+            let money = word.money(style)?;
+            match (money, currency) {
+                (Some(money), Some(own)) if !money.is_in(own) => {
+                    others.push(in_other(word, own));
+                    Ok(None)
+                }
+                (money, _) => Ok::<_, String>(money.map(|money| money.amount)),
+            }
         };
         let mut names: Vec<String> = Vec::new();
         for one in [ITEM, NAME] {
@@ -527,16 +582,16 @@ impl Wanted {
         if names.is_empty() {
             return Ok(None);
         }
-        let price = number(PRICE)?;
-        let per = number(PER)?;
+        let (quantity, per) = (number(QUANTITY)?, number(PER)?);
+        let price = amount(PRICE)?.and_then(|price| price_of_one(price, per));
+        let net = amount(LINE_NET)?;
         Ok(Some(Self {
             names,
-            quantity: number(QUANTITY)?,
-            prices: price
-                .and_then(|price| price_of_one(price, per))
-                .into_iter()
-                .collect(),
-            net: number(LINE_NET)?,
+            quantity,
+            prices: price.into_iter().collect(),
+            parts: vec![(price, quantity)],
+            net,
+            others,
             is_unsure: false,
         }))
     }
@@ -555,6 +610,12 @@ impl Wanted {
         let both = |a: Option<Decimal>, b: Option<Decimal>| a?.plus(b?);
         self.quantity = both(self.quantity, other.quantity);
         self.net = both(self.net, other.net);
+        self.parts.extend(other.parts);
+        for says in other.others {
+            if !self.others.contains(&says) {
+                self.others.push(says);
+            }
+        }
         for price in other.prices {
             if !self.prices.contains(&price) {
                 self.prices.push(price);
@@ -596,6 +657,9 @@ impl Wanted {
                 format!("Lines {}", ids.join(", "))
             }
         };
+        for says in &self.others {
+            found.look(&place, says);
+        }
         let sum = |of: &dyn Fn(&Line) -> &Option<Figure>| {
             total(lines.iter().map(|(_, line)| value(of(line))))
         };
@@ -613,9 +677,7 @@ impl Wanted {
         }
         if !self.prices.is_empty() {
             for (_, line) in lines {
-                let Some(price) = value(&line.price)
-                    .and_then(|price| price_of_one(price, value(&line.price_quantity)))
-                else {
+                let Some(price) = price_in(line) else {
                     continue;
                 };
                 if !self.prices.contains(&price) {
@@ -632,6 +694,7 @@ impl Wanted {
                 }
             }
         }
+        self.compare_at_prices(lines, &place, currency, found);
         if let (Some(expected), Some(stated)) = (self.net, sum(&|line| &line.net)) {
             if expected != stated {
                 found.look(
@@ -645,6 +708,66 @@ impl Wanted {
             }
         }
     }
+}
+
+impl Wanted {
+    /// The same thing was ordered at several prices: how many at each.
+    fn compare_at_prices(
+        &self,
+        lines: &[(usize, &Line)],
+        place: &str,
+        currency: &str,
+        found: &mut Differences,
+    ) {
+        if self.prices.len() < 2 || self.parts.iter().all(|(_, quantity)| quantity.is_none()) {
+            return;
+        }
+        let called = quoted(self.called());
+        let is_clear = (self.parts.iter()).all(|(price, many)| price.is_some() && many.is_some());
+        let mut unclear: Vec<String> = Vec::new();
+        for price in &self.prices {
+            let own = lines
+                .iter()
+                .filter(|(_, line)| price_in(line) == Some(*price));
+            let Some(stated) = total(own.map(|(_, line)| value(&line.quantity))) else {
+                continue;
+            };
+            let at = format!("{} {currency}", money(*price));
+            if !is_clear {
+                if !stated.is_zero() {
+                    unclear.push(format!("{} at {at}", short(stated)));
+                }
+                continue;
+            }
+            let ordered = (self.parts.iter())
+                .filter(|(own, _)| own.as_ref() == Some(price))
+                .map(|(_, quantity)| *quantity);
+            if let Some(expected) = total(ordered).filter(|expected| *expected < stated) {
+                found.look(
+                    place,
+                    format!(
+                        "You expected {} of {called} at {at}, and the invoice has {} at this price.",
+                        short(expected),
+                        short(stated)
+                    ),
+                );
+            }
+        }
+        if !unclear.is_empty() {
+            found.look(
+                place,
+                format!(
+                    "You expected {called} at several prices, and nothing says how many at each. Look whether {} is right.",
+                    unclear.join(" and ")
+                ),
+            );
+        }
+    }
+}
+
+/// The price of one on the invoice.
+fn price_in(line: &Line) -> Option<Decimal> {
+    price_of_one(value(&line.price)?, value(&line.price_quantity))
 }
 
 /// A price without the zeros behind its cents.

@@ -422,13 +422,20 @@ pub(crate) fn decide(
     for allow in &reviewed.allow {
         let known = |action: &&mut Planned| action.node_id == allow.node_id && !action.done;
         let action = exact.actions.iter_mut().find(known);
-        let mut checks = action.into_iter().flat_map(|action| &mut action.checks);
-        let found = checks.find_map(|check| {
-            let mut open = check.open().into_iter();
+        let checks = action.into_iter().flat_map(|action| &mut action.checks);
+        let mut found = checks.filter_map(|check| {
+            let is_its = allow.check.is_empty() || allow.check == check.node_id;
+            let mut open = check.open().into_iter().filter(|_| is_its);
             Some((open.find(|one| one.key == allow.key)?, check))
         });
-        let (problem, check) =
-            found.ok_or("You allowed something that this text does not say. Look at it again.")?;
+        let (problem, check) = (found.next())
+            .ok_or("You allowed something that this text does not say. Look at it again.")?;
+        if found.next().is_some() {
+            return Err(format!(
+                "Several checks stop “{}”, and each one needs its own reason. Load this page again, then decide.",
+                problem.words
+            ));
+        }
         let note = allow.note.trim();
         if note.is_empty() {
             return Err(format!(

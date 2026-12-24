@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { spokenTime, type Claim, type ClaimVerdict, type Passage } from '../lib/claims';
 import {
   markProblems,
+  noteKey,
   openProblems,
   type OutgoingPart,
   type TextCheck,
@@ -163,8 +164,8 @@ function OneCheck({
     return (
       <AllowOnce
         words={words}
-        note={notes[key]}
-        onNote={(note) => onNote(key, note)}
+        note={notes[noteKey(check, key)]}
+        onNote={(note) => onNote(noteKey(check, key), note)}
         locked={locked}
       />
     );
@@ -242,7 +243,7 @@ export function FactsChecked({
   locked = false,
 }: {
   checks: readonly TextCheck[];
-  /** What the person wrote about facts without a source, by the key. */
+  /** What the person wrote about facts without a source, by `noteKey`. */
   notes?: Readonly<Partial<Record<string, string>>>;
   /** Absent: this person can only look. */
   onNote?: (key: string, note: string | undefined) => void;

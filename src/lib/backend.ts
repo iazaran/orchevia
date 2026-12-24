@@ -5526,7 +5526,8 @@ class MockBackend implements Backend {
     if (Array.from(words).length > 200_000) throw new Error('This text is too long.');
     await this.previewRecovery(runId);
     const from = this.recoveryOf(runId);
-    const row = [...from.rows].reverse().find((one) => one.nodeId === nodeId);
+    const at = from.rows.map((one) => one.nodeId).lastIndexOf(nodeId);
+    const row = from.rows[at];
     if (row === undefined) throw new Error('This step has no answer any more.');
     const broken = row.status === 'failed' ? brokenIn(row) : [];
     if (broken.length === 0) throw new Error('No check of yours stopped this step.');
@@ -5534,6 +5535,19 @@ class MockBackend implements Backend {
     const { broken: _broken, ...mark } = checks as Record<string, unknown>;
     const severity = reportedSeverity(words);
     const { error: _error, ...rest } = row;
+    const { source, workflow } = from;
+    const node = workflow.nodes.find((one) => one.id === nodeId);
+    const edited = words.trim() !== row.stdout.trim();
+    const vars = mockVariables(
+      workflow,
+      source,
+      from.rows.slice(0, at),
+      source.inputs ?? {},
+    );
+    // Other words are tested again, so that the result tells about them.
+    const judge = edited && node !== undefined ? judgeOf(node, vars) : null;
+    const now = judge?.broken(words) ?? [];
+    const { broken: _now, ...tested } = judge?.mark(now) ?? {};
     const passed: StoredNodeResult = {
       ...rest,
       status: 'succeeded',
@@ -5541,14 +5555,13 @@ class MockBackend implements Backend {
       structuredJson: JSON.stringify({
         ...about,
         ...(severity !== null && { severity }),
-        checks: {
-          ...mark,
-          letPass: {
-            rules: broken,
-            edited: words.trim() !== row.stdout.trim(),
-            browser: null,
-          },
-        },
+        checks:
+          judge === null
+            ? { ...mark, letPass: { rules: broken, edited, browser: null } }
+            : {
+                ...tested,
+                letPass: { before: broken, rules: now, edited, browser: null },
+              },
       }),
     };
     from.rows = from.rows.map((one) => (one === row ? passed : one));

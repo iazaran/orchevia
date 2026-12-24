@@ -21,6 +21,7 @@ fn decision(kind: DecisionKind, step: String, at: String) -> Decision {
         words: String::new(),
         changed_words: Vec::new(),
         allowed: Vec::new(),
+        broken: Vec::new(),
         answers: Vec::new(),
         result: String::new(),
         again: Vec::new(),
@@ -138,15 +139,24 @@ fn entries(one: &One<'_>) -> DbResult<Vec<Entry>> {
 /// result of the earlier run says it, and this run uses it.
 fn let_pass(one: &One<'_>, row: &StoredNodeResult) -> Option<Decision> {
     let mark = &one.about(row)["checks"]["letPass"];
-    let rules: Vec<crate::checks::Broken> = serde_json::from_value(mark["rules"].clone()).ok()?;
+    let read = |name: &str| -> Option<Vec<LetThrough>> {
+        let rules: Vec<crate::checks::Broken> = serde_json::from_value(mark[name].clone()).ok()?;
+        let rules = rules.into_iter().map(|rule| LetThrough {
+            words: rule.says,
+            why: rule.why,
+            note: String::new(),
+        });
+        Some(rules.collect())
+    };
+    let rules = read("rules")?;
+    // Without `before` the rules are those that stopped the words of the AI.
+    let (allowed, broken) = match read("before") {
+        Some(before) => (before, rules),
+        None => (rules, Vec::new()),
+    };
     Some(Decision {
-        allowed: (rules.into_iter())
-            .map(|rule| LetThrough {
-                words: rule.says,
-                why: rule.why,
-                note: String::new(),
-            })
-            .collect(),
+        allowed,
+        broken,
         result: match mark["edited"] == true {
             true => "edited".into(),
             false => String::new(),
@@ -363,10 +373,13 @@ pub(super) fn open(
     let mut rows: Vec<&&StoredNodeResult> = latest.values().collect();
     rows.sort_by_key(|row| row.id);
     for row in rows {
-        // Words that the person wrote are not those that broke the check.
-        let through = let_pass(one, row).filter(|one| one.result.is_empty());
-        let allowed = through.map(|one| one.allowed).unwrap_or_default();
-        all.extend(allowed.into_iter().map(|rule| Open {
+        // Words that the person wrote are not those that broke the check, but
+        // they can break one themselves.
+        let through = let_pass(one, row).map(|one| match one.result.is_empty() {
+            true => one.allowed,
+            false => one.broken,
+        });
+        all.extend(through.into_iter().flatten().map(|rule| Open {
             ..Open::new(
                 OpenKind::Allowed,
                 &one.step(&row.node_id),

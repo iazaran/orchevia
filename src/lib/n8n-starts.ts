@@ -277,13 +277,18 @@ const ARRIVES = new Map<string, [string, string][]>([
   ],
 ]);
 
+/** The questions that Orchevia fills in by itself when a trigger starts a run. */
+export const broughtBy = (node: N8nFileNode): string[] =>
+  (ARRIVES.get(shortType(node.type)) ?? []).map(([, name]) => name);
+
 /** The question at the start of a run that holds a field of a trigger. Null
- * when the start of Orchevia does not bring it. */
+ * when the start of Orchevia does not bring it. Other fields can lead to the
+ * same name, except for those in `broughtBy`. */
 export function arrivesAs(node: N8nFileNode, path: string): string | null {
   const type = shortType(node.type);
   const known = ARRIVES.get(type);
   if (known !== undefined) return known.find(([from]) => from === path)?.[1] ?? null;
   if (/^(schedule|cron|interval)/i.test(type)) return null;
   const name = path.replace(/[^\w-]/g, '_');
-  return /^[_-]*$/.test(name) ? null : name.slice(0, 60);
+  return /^[_-]*$/.test(name.slice(0, 60)) ? null : name;
 }

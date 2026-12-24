@@ -12,6 +12,7 @@ import {
   openProblems,
   outgoingText,
   whyNot,
+  type Allow,
   type Evidence,
   type NotReady,
   type TextCheck,
@@ -369,7 +370,10 @@ function allowing(action: PlannedAction, reviewed: Reviewed): PlannedAction {
     ...check,
     allowed: openProblems(check).flatMap((problem) => {
       const allow = (reviewed.allow ?? []).find(
-        (one) => one.nodeId === action.nodeId && one.key === problem.key,
+        (one) =>
+          one.nodeId === action.nodeId &&
+          one.check === check.nodeId &&
+          one.key === problem.key,
       );
       if (allow === undefined) return [];
       if (allow.note.trim() === '')
@@ -412,10 +416,14 @@ export function mockDecide(
   });
   const known = actions.flatMap((action) =>
     (action.checks ?? []).flatMap((check) =>
-      (check.allowed ?? []).map((one) => `${action.nodeId}\n${one.key}`),
+      (check.allowed ?? []).map((one) =>
+        JSON.stringify([action.nodeId, check.nodeId, one.key]),
+      ),
     ),
   );
-  if ((reviewed.allow ?? []).some((one) => !known.includes(`${one.nodeId}\n${one.key}`)))
+  const isKnown = ({ nodeId, check, key }: Allow): boolean =>
+    known.includes(JSON.stringify([nodeId, check, key]));
+  if (!(reviewed.allow ?? []).every(isKnown))
     throw new Error(
       'You allowed something that this text does not say. Look at it again.',
     );

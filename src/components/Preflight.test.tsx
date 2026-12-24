@@ -18,6 +18,7 @@ import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 
+const WAIT = { timeout: 5_000 };
 const byHand: Starter = { kind: 'person', inputs: {} };
 const folder: Finding = {
   code: 'folder-missing',
@@ -154,6 +155,44 @@ it('says the offer in the start form too, and nothing to a browser that may not 
   render(<StartCheck workflow={workflow} by={byHand} />);
   expect(await screen.findByText('Ready')).toBeVisible();
   expect(screen.queryByText(offer.problem)).toBeNull();
+});
+
+it('never shows a paired browser what was true before the last change', async () => {
+  vi.spyOn(backendModule, 'pairedBrowser').mockReturnValue({} as never);
+  const look = vi
+    .spyOn(backend, 'preflight')
+    .mockImplementation((_, by) =>
+      Promise.resolve(
+        finds(by.kind === 'person' && by.inputs.file === '/here' ? [fine] : [folder]),
+      ),
+    );
+  const line = (file: string): React.JSX.Element => (
+    <StartCheck workflow={workflow} by={{ kind: 'person', inputs: { file } }} />
+  );
+  const { rerender } = render(line('/here'));
+  expect(await screen.findByText('Ready')).toBeVisible();
+  // Not for each letter, and nothing old in the meantime.
+  for (const file of ['/g', '/go', '/gon', '/gone']) {
+    rerender(line(file));
+    expect(screen.queryByText('Ready')).toBeNull();
+    expect(screen.getByText('Checking what it needs…')).toBeVisible();
+  }
+  expect(await screen.findByText('1 thing to fix first', {}, WAIT)).toBeVisible();
+  expect(look).toHaveBeenCalledTimes(2);
+});
+
+it('asks once for a browser whose answer does not depend on the form', async () => {
+  vi.spyOn(backendModule, 'pairedBrowser').mockReturnValue({} as never);
+  vi.spyOn(backendModule, 'mayEdit').mockReturnValue(false);
+  const look = vi.spyOn(backend, 'preflightSaved').mockResolvedValue(finds([fine]));
+  const line = (file: string): React.JSX.Element => (
+    <StartCheck workflow={workflow} by={{ kind: 'person', inputs: { file } }} />
+  );
+  const { rerender } = render(line('/here'));
+  expect(await screen.findByText('Ready')).toBeVisible();
+  rerender(line('/gone'));
+  expect(screen.getByText('Ready')).toBeVisible();
+  expect(look).toHaveBeenCalledTimes(1);
 });
 
 it('keeps an edit that was not saved yet when the offer is taken', async () => {

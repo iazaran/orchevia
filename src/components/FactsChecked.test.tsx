@@ -261,3 +261,57 @@ it('tries a pasted text right in the settings', async () => {
   );
   expect(await within(area).findByText('1 fact checked, it has a source.')).toBeVisible();
 });
+
+it('asks for a reason for each check that stops the same words', async () => {
+  const user = userEvent.setup();
+  const check = guests.nodes[1];
+  const change = check?.config.data?.changes[0];
+  if (check === undefined || change === undefined) throw new Error('It has a check.');
+  const notes = { ...change, sources: [{ name: 'Notes', text: 'Noor likes tea.' }] };
+  await backend.saveWorkflow({
+    ...guests,
+    nodes: [
+      ...guests.nodes,
+      {
+        ...check,
+        id: 'notes',
+        label: 'Check the notes',
+        config: { data: { source: '{{input.draft}}', changes: [notes] } },
+      },
+    ],
+    edges: [
+      ...guests.edges.map((edge) =>
+        edge.id === 'b' ? { ...edge, target: 'notes' } : edge,
+      ),
+      { id: 'e', source: 'notes', target: 'ok' },
+    ],
+  });
+  const { runId } = await backend.runWorkflow('guests', {
+    draft: 'Dear Noor, you get a 20 % discount.',
+    booking: 'Confirmed, Noor, 11 May, 10 % discount',
+  });
+  await waitFor(async () => expect((await backend.getRun(runId))?.status).toBe('paused'));
+  await useAppStore.getState().refreshAll();
+  await useAppStore.getState().refreshActiveRuns();
+  render(<InboxView />);
+  await user.click(await screen.findByText('Answer guests'));
+  const allow = { name: 'Allow it this one time: 20 %' };
+  const [first] = await screen.findAllByRole('button', allow);
+  expect(screen.getAllByRole('button', allow)).toHaveLength(2);
+  if (first === undefined) throw new Error('One can be allowed.');
+  await user.click(first);
+  const why = { name: /^Why may it go out/ };
+  await user.type(screen.getByRole('textbox', why), 'The notes are old.');
+  const approve = screen.getByRole('button', { name: 'Approve exactly this' });
+  expect(approve).toBeDisabled();
+  expect(screen.getByText(/^One thing in the text still needs you/)).toBeVisible();
+
+  await user.click(screen.getByRole('button', allow));
+  const [, second] = screen.getAllByRole('textbox', why);
+  if (second === undefined) throw new Error('The other one has its own reason.');
+  expect(second).toHaveValue('');
+  await user.type(second, 'I asked her.');
+  await waitFor(() => expect(approve).toBeEnabled());
+  await user.click(approve);
+  await waitFor(async () => expect(await sent(runId)).toHaveLength(1));
+});

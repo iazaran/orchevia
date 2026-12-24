@@ -7,7 +7,7 @@ const LOOK_MS = 400;
 /** The person is still typing before. */
 const QUIET_MS = 2500;
 /** A quiet test stays small, however many examples there are. */
-export const QUIET_EXAMPLES = 10;
+const QUIET_EXAMPLES = 10;
 
 /** Follows a test until it is over. */
 export function useTrial(): {

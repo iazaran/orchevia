@@ -766,6 +766,15 @@ impl Verdict {
     }
 }
 
+/// What speaks against something, with each source and its words. Another one is
+/// news, also for whoever let it through.
+#[derive(PartialEq)]
+struct Reason<'a> {
+    verdict: Option<Verdict>,
+    why: &'a str,
+    sources: Vec<(&'a str, &'a str)>,
+}
+
 impl Report {
     /// What a person has to decide on before the text can go out.
     pub fn problems(&self, pass: &[Verdict]) -> Vec<Problem> {
@@ -804,6 +813,37 @@ impl Report {
             });
         }
         found
+    }
+
+    fn reason(&self, key: &str) -> Option<Reason<'_>> {
+        fn words(passage: &Passage) -> (&str, &str) {
+            (&passage.source, &passage.words)
+        }
+        if let Some(back) = self.taken_back.as_ref().filter(|one| one.key == key) {
+            return Some(Reason {
+                verdict: None,
+                why: &back.why,
+                sources: vec![words(&back.passage)],
+            });
+        }
+        if let Some(broken) = self.broken.iter().find(|one| one.key == key) {
+            return Some(Reason {
+                verdict: None,
+                why: &broken.rule,
+                sources: Vec::new(),
+            });
+        }
+        let claim = self.claims.iter().find(|one| one.key == key)?;
+        Some(Reason {
+            verdict: Some(claim.verdict),
+            why: &claim.why,
+            sources: claim.passages.iter().map(words).collect(),
+        })
+    }
+
+    /// Whether both reports have the same against it.
+    pub(crate) fn agrees_on(&self, other: &Self, key: &str) -> bool {
+        self.reason(key) == other.reason(key) && self.left_out == other.left_out
     }
 
     /// A short text for people, with the words of the sources.

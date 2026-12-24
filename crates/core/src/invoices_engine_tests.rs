@@ -244,6 +244,45 @@ async fn the_files_of_a_trigger_are_read_one_after_another() {
     assert!(desk.text("r4", "check").contains("credit note"));
 }
 
+/// A good invoice says nothing about another one that is wrong.
+#[tokio::test]
+async fn a_good_invoice_never_repairs_another_one() {
+    let desk = Desk::new();
+    let wrong = samples::changed(samples::UBL, &[(">984.86<", ">985.86<")]);
+    let other = samples::changed(
+        samples::UBL,
+        &[("<cbc:ID>2026-0417</cbc:ID>", "<cbc:ID>2026-0418</cbc:ID>")],
+    );
+    let one = desk.put("a.xml", &wrong);
+    let mut second = check(desk.put("b.xml", &other), json!({}));
+    second["id"] = "second".into();
+    let steps = vec![check(&one, json!({})), second, tell("done")];
+    desk.run("r1", steps, "", json!({})).await;
+    let db = &desk.bench.db;
+    let counts = || {
+        let proof = crate::evidence::of_run(db, "r1").unwrap();
+        (proof.counts.failed, proof.counts.repaired)
+    };
+    assert_eq!(counts(), (1, 0), "two steps");
+    // The same step comes to another invoice in the next round of a loop.
+    let again = |row: &crate::db::StoredNodeResult| {
+        db.record_node_result(crate::db::NewNodeResult {
+            stdout: &row.stdout,
+            structured_json: &row.structured_json,
+            ..crate::db::NewNodeResult::simple("r1", "check", "succeeded", None, None)
+        })
+        .unwrap();
+    };
+    again(&desk.bench.row("r1", "second"));
+    assert_eq!(counts(), (1, 0), "two rounds");
+    // The same invoice in a new file.
+    let mended = desk.put("a-new.xml", samples::UBL);
+    let steps = vec![check(&mended, json!({})), tell("done")];
+    desk.run("r2", steps, "", json!({})).await;
+    again(&desk.bench.row("r2", "check"));
+    assert_eq!(counts(), (0, 1), "mended");
+}
+
 #[tokio::test]
 async fn an_invoice_is_compared_with_the_order_of_a_step_before() {
     let desk = Desk::new();

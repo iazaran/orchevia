@@ -97,6 +97,7 @@ function Correction({
   looks,
   busy,
   onDecide,
+  onTyped,
   onClose,
 }: {
   entry: RecordEntry;
@@ -104,6 +105,7 @@ function Correction({
   looks: number;
   busy: boolean;
   onDecide: Decide;
+  onTyped: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const id = useId();
@@ -145,6 +147,7 @@ function Correction({
     const next = { ...values, [field]: text };
     drafts.set(entry.id, next);
     setValues(next);
+    onTyped();
   };
   const changed = Object.keys(values).length > 0;
   const check = changed && found?.values === values ? found.check : null;
@@ -252,6 +255,7 @@ function Correction({
           className="btn btn-ghost"
           onClick={() => {
             drafts.delete(entry.id);
+            onTyped();
             onClose();
           }}
         >
@@ -270,6 +274,7 @@ export function RecordCard({
   busy,
   may,
   onDecide,
+  onTyped,
   onOpenRun,
 }: {
   entry: RecordEntry;
@@ -283,6 +288,8 @@ export function RecordCard({
   /** Whether this window can decide, and not only look. */
   may: boolean;
   onDecide: Decide;
+  /** Something was typed for this entry, or is not needed any more. */
+  onTyped: () => void;
   onOpenRun: () => void;
 }): React.JSX.Element {
   const id = useId();
@@ -378,6 +385,7 @@ export function RecordCard({
             looks={looks}
             busy={busy}
             onDecide={onDecide}
+            onTyped={onTyped}
             onClose={() => {
               setCorrecting(false);
               requestAnimationFrame(() => button.current?.focus());
@@ -414,6 +422,9 @@ export function RecordCard({
     </li>
   );
 }
+
+/** Whether something was typed for this entry that is not saved yet. */
+export const hasCorrection = (id: number): boolean => drafts.has(id);
 
 /** A decision is made, so what was typed for it is not needed any more. */
 export const forgetCorrection = (id: number): boolean => drafts.delete(id);

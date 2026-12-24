@@ -205,7 +205,8 @@ describe('the entries of a table that wait', () => {
     ).toHaveValue('88.00');
   });
 
-  it('adds all that are ready with one press, and says how many', async () => {
+  /** Two new entries that wait for a yes. */
+  async function twoReady(): Promise<void> {
     const asking = invoices('Ask first');
     const step = asking.nodes.find((node) => node.id === 'keep')?.config.file;
     if (step?.records === undefined) throw new Error('The step keeps records.');
@@ -215,6 +216,34 @@ describe('the entries of a table that wait', () => {
       bill('Oak Print', 'A-1', '10.00'),
       bill('Oak Print', 'A-2', '20.00'),
     ]);
+  }
+
+  it('never adds an entry together with others while its correction is open', async () => {
+    await twoReady();
+    show();
+    const user = userEvent.setup();
+    const first = within(await card('Oak Print · A-1'));
+    await user.click(first.getByRole('button', { name: 'Correct a value' }));
+    await user.clear(first.getByLabelText(/^Amount/));
+    await user.type(first.getByLabelText(/^Amount/), '1.00');
+    expect(
+      screen.getByText('Without 1 entry that you are correcting. Decide about it below.'),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Add 1 new row to “Invoices.csv”' }),
+    );
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(table()).toContain('Oak Print.pdf,Oak Print,A-2,20.00\n');
+    expect(table()).not.toContain('A-1');
+    // What was typed is still there, and is what the button of the entry writes.
+    const again = within(await card('Oak Print · A-1'));
+    expect(again.getByLabelText(/^Amount/)).toHaveValue('1.00');
+    await user.click(await again.findByRole('button', { name: 'Add this row' }));
+    await waitFor(() => expect(table()).toContain('Oak Print.pdf,Oak Print,A-1,1.00\n'));
+  });
+
+  it('adds all that are ready with one press, and says how many', async () => {
+    await twoReady();
     show();
     await userEvent.click(
       await screen.findByRole('button', { name: 'Add 2 new rows to “Invoices.csv”' }),

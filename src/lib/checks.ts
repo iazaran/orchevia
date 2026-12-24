@@ -273,6 +273,18 @@ export function stoppedByCheck(broken: readonly BrokenCheck[]): string {
 
 // -- Results -----------------------------------------------------------------
 
+export interface LetPass {
+  /** The checks that the words break which the run went on with. */
+  rules: BrokenCheck[];
+  /**
+   * The checks that stopped the words of the AI, when the person changed them.
+   * Without it, `rules` are those.
+   */
+  before?: BrokenCheck[];
+  edited: boolean;
+  browser?: string | null;
+}
+
 /** What a result says about the checks (`Judge::mark`). */
 export interface ChecksMark {
   /** The rules that the answer keeps, as Orchevia tested them. */
@@ -280,8 +292,8 @@ export interface ChecksMark {
   /** The rules that the AI was only told. */
   told: string[];
   broken?: BrokenCheck[];
-  /** The person went on with an answer that these checks had stopped. */
-  letPass?: { rules: BrokenCheck[]; edited: boolean; browser?: string | null };
+  /** The person went on with words that break these checks, or was stopped. */
+  letPass?: LetPass;
 }
 
 export function markOf(
@@ -320,6 +332,7 @@ export function checksIn(row: StoredNodeResult): ChecksMark | null {
       areBroken(letPass.rules) && {
         letPass: {
           rules: letPass.rules,
+          ...(areBroken(letPass.before) && { before: letPass.before }),
           edited: letPass.edited === true,
           browser: typeof letPass.browser === 'string' ? letPass.browser : null,
         },

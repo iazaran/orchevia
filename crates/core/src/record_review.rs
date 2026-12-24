@@ -1003,12 +1003,28 @@ fn decide_in(
         problems.extend(open.iter().map(|(one, _)| (one.id, problem.clone())));
         return Ok(problems);
     }
-    let settings: HashSet<String> = open.iter().map(|(one, _)| one.settings.clone()).collect();
-    for settings in settings {
-        let group: Vec<&(Stored, &Decision)> = (open.iter())
-            .filter(|(one, _)| one.settings == settings)
-            .collect();
-        match write_group(db, path, &read_settings(&settings), &group) {
+    // Each step of a run writes its own rows, so that taking back one run leaves
+    // those of the others.
+    let mut groups: Vec<Vec<&(Stored, &Decision)>> = Vec::new();
+    for one in &open {
+        let its = |one: &Stored| {
+            (
+                one.settings.clone(),
+                one.run_id.clone(),
+                one.node_id.clone(),
+            )
+        };
+        let same = |group: &&mut Vec<&(Stored, &Decision)>| {
+            (group.first()).is_some_and(|first| its(&first.0) == its(&one.0))
+        };
+        match groups.iter_mut().find(same) {
+            Some(group) => group.push(one),
+            None => groups.push(vec![one]),
+        }
+    }
+    for group in groups {
+        let settings = group.first().map(|(one, _)| read_settings(&one.settings));
+        match write_group(db, path, &settings.unwrap_or_default(), &group) {
             Ok(found) => problems.extend(found),
             Err(problem) => {
                 problems.extend(group.iter().map(|(one, _)| (one.id, problem.clone())));

@@ -103,6 +103,62 @@ it('learns from an answer that was wrong', async () => {
   expect(screen.queryByRole('group', { name: 'Nothing to do 2' })).toBeNull();
 });
 
+it('saves the limit that stands on the screen, or nothing', async () => {
+  open();
+  await userEvent.type(screen.getByLabelText('What is it for?'), 'Shipping');
+  await write('Example 1', 'Order A, total 120.00 EUR', 'Order A ships free.');
+  await write('Example 2', 'Order B, total 250.00 EUR', 'Order B ships free.');
+  await write('Nothing to do', 'Order C, total 80.00 EUR');
+  await click('Find the rule');
+  const limit = screen.getByRole('textbox', { name: /^From which total on/ });
+  expect(limit).toHaveValue('120');
+  await userEvent.clear(limit);
+  await userEvent.type(limit, '130');
+  expect(limit).toHaveValue('130');
+  expect(limit).toBeInvalid();
+  expect(limit).toHaveAccessibleDescription(
+    /130 does not fit your examples. Write a number above 80, and at most 120./,
+  );
+  expect(button('Make the workflow')).toBeDisabled();
+  await userEvent.clear(limit);
+  await userEvent.type(limit, '100');
+  expect(limit).toBeValid();
+  expect(screen.getByText('Nothing happens when “total” is below 100.')).toBeVisible();
+  await click('Make the workflow');
+  await waitFor(() => expect(useAppStore.getState().teachOpen).toBe(false));
+  const [made] = await backend.listWorkflows();
+  expect(JSON.stringify(made?.definition)).toContain('"100"');
+});
+
+it('asks up to which number it writes when larger ones get no answer', async () => {
+  open();
+  await userEvent.type(screen.getByLabelText('What is it for?'), 'Small orders');
+  await write('Example 1', 'Order A, total 120.00 EUR', 'Order A ships today.');
+  await write('Example 2', 'Order B, total 90.00 EUR', 'Order B ships today.');
+  await write('Nothing to do', 'Order C, total 300.00 EUR');
+  await click('Find the rule');
+  const limit = screen.getByRole('textbox', { name: /^Up to which total/ });
+  expect(limit).toHaveValue('120');
+  await userEvent.clear(limit);
+  await userEvent.type(limit, '300');
+  expect(limit).toHaveAccessibleDescription(/Write a number from 120 on, and below 300./);
+});
+
+it('shows the name that a value really has', async () => {
+  open();
+  await userEvent.type(screen.getByLabelText('What is it for?'), 'Greetings');
+  await write('Example 1', 'Ada; 3 June; table 4', 'Hello Ada, see you on 3 June.');
+  await write('Example 2', 'Bo; 5 June; table 2', 'Hello Bo, see you on 5 June.');
+  await write('Nothing to do', 'closed');
+  await click('Find the rule');
+  // Another value has this name already.
+  const date = screen.getByLabelText('Name of date');
+  await userEvent.clear(date);
+  await userEvent.type(date, 'name');
+  await userEvent.tab();
+  expect(screen.getByLabelText('Name of date')).toHaveValue('date');
+});
+
 it('offers an AI for what no rule can write', async () => {
   const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
   useAppStore.setState({ profiles: [profile] });

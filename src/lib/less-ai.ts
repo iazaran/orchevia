@@ -24,8 +24,8 @@ import {
 } from './data-change';
 import { jsonFields, learn, MAX_LESSON, placeText, type Learned } from './learn';
 import { shown, t } from './language';
-import { textChanges } from './text-changes';
-import type { Workflow } from './workflow';
+import { jsonIn, textChanges } from './text-changes';
+import { sameContent, type Workflow, type WorkflowNode } from './workflow';
 
 /** What came into an AI step once, and what the AI answered. */
 export interface PastAnswer {
@@ -55,7 +55,11 @@ export interface Proposal {
   learnedFrom: number;
   tried: Tried[];
 }
-export type LessAi = { proposal: Proposal } | { none: 'few' | 'noRule'; answers: number };
+export type LessAi =
+  | { proposal: Proposal }
+  | { none: 'few' | 'noRule'; answers: number }
+  /** Only an AI step can have what this one has. */
+  | { none: 'checked'; checks: number };
 
 /** Fewer past answers than this prove nothing. */
 export const MIN_ANSWERS = 5;
@@ -67,8 +71,13 @@ const GOOD = 0.8;
 const MAX_TRIES = 400;
 const MAX_ENTRIES = 2_000;
 
-const same = (then: string, now: string): boolean =>
-  textChanges('result', '', then, now).length === 0;
+/** The next step gets the result, so in data every sign and every type counts. */
+const same = (then: string, now: string): boolean => {
+  const [old, fresh] = [jsonIn(then), jsonIn(now)];
+  return old !== undefined && fresh !== undefined
+    ? sameContent(old, fresh)
+    : textChanges('result', '', then, now).length === 0;
+};
 
 function tryOn(change: DataChange, past: PastAnswer): Tried {
   try {
@@ -977,6 +986,14 @@ export function ruleSentences(change: DataChange, sample?: PastAnswer): string[]
   });
   const writes = WRITE_WORDS[change.write ?? 'auto'];
   return writes === null ? said : [...said, writes];
+}
+
+/** What tests the answers of a step and would be gone without its AI. */
+export function testedBy(node: WorkflowNode | undefined): LessAi | null {
+  const { checks = [], secondOpinion } = node?.config ?? {};
+  return checks.length > 0 || secondOpinion !== undefined
+    ? { none: 'checked', checks: checks.length }
+    : null;
 }
 
 /** The workflow with a step without AI in the place of this one. Its lines and

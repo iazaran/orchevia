@@ -130,6 +130,46 @@ describe('steps that need no AI', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('never takes a check or a second opinion away', async () => {
+    history(sorted);
+    const guarded = (config: object): Workflow => ({
+      ...workflow,
+      nodes: workflow.nodes.map((node) =>
+        node.id === 'think' ? { ...node, config: { ...node.config, ...config } } : node,
+      ),
+    });
+    const check = { says: 'No discount.', test: { kind: 'without', words: ['off'] } };
+    for (const [config, why] of [
+      [{ checks: [check] }, /has a check of yours, and only an AI step can have one/],
+      [{ checks: [check, { ...check, off: true }] }, /has checks of yours, and only/],
+      [{ secondOpinion: { by: [] } }, /Another AI checks the answers of this step/],
+    ] as const) {
+      const { unmount } = render(
+        <LessAi
+          workflow={guarded(config)}
+          stepId="think"
+          onUse={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(await screen.findByText(why)).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Use the step without AI' }),
+      ).not.toBeInTheDocument();
+      unmount();
+    }
+    const [stored] = useAppStore.getState().workflows;
+    if (stored === undefined) throw new Error('no workflow');
+    act(() =>
+      useAppStore.setState({
+        workflows: [{ ...stored, definition: guarded({ checks: [check] }) }],
+      }),
+    );
+    render(<LessAiFinder />);
+    fireEvent.click(screen.getByRole('button', { name: 'Look for them' }));
+    expect(await screen.findByText(/No such step found/)).toBeInTheDocument();
+  });
+
   it('finds such steps in all workflows and opens the right one', async () => {
     history(sorted);
     render(<LessAiFinder />);

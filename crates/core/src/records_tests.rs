@@ -151,3 +151,43 @@ fn a_long_text_with_many_brackets_takes_no_time() {
     let _ = entries(&work, &"[ {".repeat(60_000));
     assert!(start.elapsed().as_secs() < 5);
 }
+
+fn only_id() -> RecordWork {
+    RecordWork {
+        fields: vec![RecordField {
+            name: "ID".into(),
+            key: true,
+            ..RecordField::default()
+        }],
+        ..RecordWork::default()
+    }
+}
+
+#[test]
+fn a_long_list_of_json_lines_is_taken_whole() {
+    let lines = |count: usize| -> String {
+        let all = (0..count).map(|at| format!("{{\"ID\":\"n{at}\"}}"));
+        all.collect::<Vec<_>>().join("\n")
+    };
+    let work = only_id();
+    assert_eq!(entries(&work, &lines(201)).expect("entries").len(), 201);
+    assert_eq!(entries(&work, &lines(1000)).expect("entries").len(), 1000);
+    let error = entries(&work, &lines(1001)).expect_err("too many");
+    assert!(error.ends_with("There are 1001."), "{error}");
+}
+
+#[test]
+fn too_many_other_brackets_are_told() {
+    let work = only_id();
+    let odd = "[1] ".repeat(400);
+    let one = "{\"ID\":\"A\"}";
+    assert_eq!(
+        entries(&work, &format!("{one} {odd} {{\"ID\":\"B\"}}")).expect_err("one is not read"),
+        "The text has so many other brackets that entries could be missed. Give the step only the entries."
+    );
+    // Nothing more can come there.
+    let found = entries(&work, &format!("{one} {odd}")).expect("entries");
+    assert_eq!(found.len(), 1);
+    let table = format!("ID,Note\n{}", format!("A,{odd}\n").repeat(3));
+    assert_eq!(entries(&work, &table).expect("entries").len(), 3);
+}

@@ -90,6 +90,9 @@ pub enum DataOp {
         /// A `{{…}}` template.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         value: String,
+        /// `is` and `isNot` compare the texts, so 007 is not 7.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exact: bool,
     },
     /// Keep only these fields, in this order, under new names if given.
     Fields {
@@ -1157,7 +1160,12 @@ fn pick(
 ) -> Result<Vec<usize>, String> {
     let all = || items.iter().enumerate();
     let picked = match op {
-        DataOp::Keep { field, test, value } => {
+        DataOp::Keep {
+            field,
+            test,
+            value,
+            exact,
+        } => {
             let wanted = if test.needs_value() {
                 crate::prompt::render_prompt_strict(value, vars)?
             } else {
@@ -1166,7 +1174,7 @@ fn pick(
             let mut kept = Vec::new();
             for (at, item) in all() {
                 let found = look_up(item, field)?.unwrap_or(&Value::Null);
-                if passes(found, *test, &wanted) {
+                if passes(found, *test, &wanted, *exact) {
                     kept.push(at);
                 }
             }
@@ -1441,7 +1449,7 @@ fn key_of(item: &Value, field: &str) -> Result<String, String> {
     Ok(look_up(item, field)?.map(Value::text).unwrap_or_default())
 }
 
-fn passes(found: &Value, test: DataTest, wanted: &str) -> bool {
+fn passes(found: &Value, test: DataTest, wanted: &str, exact: bool) -> bool {
     let has = |value: &Value| match value {
         Value::List(items) => items.iter().any(|item| item.text() == wanted),
         other => other.text().contains(wanted),
@@ -1453,7 +1461,7 @@ fn passes(found: &Value, test: DataTest, wanted: &str) -> bool {
         _ => None,
     };
     let same = || match (found.as_number(), text_number(wanted)) {
-        (Some(a), Some(b)) => a == b,
+        (Some(a), Some(b)) if !exact => a == b,
         _ => found.text() == wanted,
     };
     match test {
@@ -1522,7 +1530,9 @@ pub fn problems(change: &DataChange) -> Vec<String> {
                 }
                 vec![path]
             }
-            DataOp::Keep { field, test, value } => {
+            DataOp::Keep {
+                field, test, value, ..
+            } => {
                 if test.needs_value() && value.is_empty() {
                     say("enter the value to compare with.".into());
                 }

@@ -18,6 +18,7 @@ import type { Pair } from './web-request';
 import type { AdapterKind, AgentProfile } from './agents';
 import { clauseOp } from './conditions';
 import { shellQuote } from './n8n-shell';
+import { ONE_WORD } from './n8n-words';
 import { missingIn, waitingCommand } from './unfinished';
 import {
   arrangeWorkflowPositions,
@@ -203,16 +204,8 @@ function nameLiteral(name: string): string {
   return JSON.stringify(name).replaceAll('{', '\\u007b').replaceAll('}', '\\u007d');
 }
 
-/**
- * An n8n expression that yields `path` as text with every single quote
- * written as `'\''`, so the value stays one word inside single quotes. No
- * literal quote appears in the expression itself.
- */
-function inQuotes(path: string): string {
-  // `'` is a single quote inside the n8n expression's JS strings.
-  const quote = '\\u0027';
-  return `String(${path} ?? "").replaceAll("${quote}", "${quote}\\\\${quote}${quote}")`;
-}
+/** An n8n expression that yields `path` as one word inside single quotes. */
+const inQuotes = (path: string): string => `String(${path} ?? "")${ONE_WORD}`;
 
 /** n8n has no strict PASS or FAIL test, so the value itself refuses other text. */
 export const VERDICT_START =

@@ -160,15 +160,15 @@ export function beforeLine(kind: PlaceKind, before: News, now?: number): string 
     : `${n} headlines were new at ${at}`;
 }
 
-/** The workflow tells what is new and does nothing else with it. Mirrors
- * `tells_only`. */
+/** The workflow puts everything that is new into the Inbox and does nothing
+ * else with it. Mirrors `tells_only`. */
 export function tellsOnly(workflow: Workflow): boolean {
-  const quiet = new Set(['start', 'end', 'condition', 'data']);
-  const tells = workflow.nodes.filter(
-    (node) => node.type === 'message' && node.config.draft === undefined,
-  );
+  const steps = workflow.nodes.filter(({ type }) => type !== 'start' && type !== 'end');
   return (
-    tells.length > 0 &&
-    workflow.nodes.every((node) => quiet.has(node.type) || tells.includes(node))
+    steps.length > 0 &&
+    steps.every(
+      ({ type, config }) =>
+        type === 'message' && config.draft === undefined && config.sendTo === 'inbox',
+    )
   );
 }

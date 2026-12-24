@@ -81,6 +81,16 @@ describe('private mode without the app', () => {
     expect(local.text).toContain('Jan Peeters');
   });
 
+  it('never takes two addresses of computers for one', async () => {
+    // Without its dots, 10.1.23.4 reads like 10.12.3.4.
+    const letter = 'From 10.1.23.4 to 10.12.3.4, 2001:db8:0:0:0:0:0:1 or 2001:DB8::1';
+    const inputs = { letter };
+    const shown = await backend.previewAiText(workflow('cloud', 'hide'), 'write', inputs);
+    expect(shown.text).toBe(
+      'Answer: From IP address 1 to IP address 2, IP address 3 or IP address 3',
+    );
+  });
+
   it('refuses a run whose texts would leave, and names the step', async () => {
     await backend.saveWorkflow(workflow('cloud', 'local'));
     await expect(backend.runWorkflow('w', { letter: LETTER })).rejects.toThrow(

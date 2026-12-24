@@ -51,7 +51,14 @@ export interface FieldPick {
 
 export type DataOp =
   | { op: 'take'; path: string }
-  | { op: 'keep'; field?: string; test: DataTest; value?: string }
+  | {
+      op: 'keep';
+      field?: string;
+      test: DataTest;
+      value?: string;
+      /** `is` and `isNot` compare the texts, so 007 is not 7. */
+      exact?: boolean;
+    }
   | { op: 'fields'; fields: FieldPick[] }
   | { op: 'sort'; field?: string; descending?: boolean }
   | { op: 'first'; count: number }
@@ -105,7 +112,7 @@ export const needsValue = (test: DataTest): boolean =>
   test !== 'empty' && test !== 'notEmpty';
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
-const textNumber = (text: string): number | null =>
+export const textNumber = (text: string): number | null =>
   NUMBER.test(text.trim()) ? Number(text.trim()) : null;
 
 function tidy(value: number): number {
@@ -610,7 +617,9 @@ function pickItems(
   switch (op.op) {
     case 'keep': {
       const wanted = needsValue(op.test) ? strict(op.value ?? '', vars) : '';
-      picked = picked.filter((at) => passes(part(at, op.field), op.test, wanted));
+      picked = picked.filter((at) =>
+        passes(part(at, op.field), op.test, wanted, op.exact),
+      );
       break;
     }
     case 'sort': {
@@ -842,10 +851,15 @@ const ITEM_NUMBER = 'itemIndex';
 export const isItemReference = (name: string): boolean =>
   name === 'item' || name === ITEM_NUMBER || name.startsWith('item.');
 
-export function passes(found: Value, test: DataTest, wanted: string): boolean {
+export function passes(
+  found: Value,
+  test: DataTest,
+  wanted: string,
+  exact = false,
+): boolean {
   const a = numberOf(found);
   const b = textNumber(wanted);
-  const same = a !== null && b !== null ? a === b : textOf(found) === wanted;
+  const same = !exact && a !== null && b !== null ? a === b : textOf(found) === wanted;
   const has = Array.isArray(found)
     ? found.some((item) => textOf(item) === wanted)
     : textOf(found).includes(wanted);

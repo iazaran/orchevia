@@ -207,6 +207,28 @@
       "output": "[\n  {\n    \"d\": \"2026-12-24\"\n  }\n]"
     },
     {
+      "name": "tells a number from a code that looks like it only when asked to",
+      "input": "[{\"id\":\"007\"},{\"id\":\"7\"},{\"id\":7},{\"id\":\"7.0\"}]",
+      "change": {
+        "changes": [
+          { "op": "keep", "field": "id", "test": "is", "value": "7", "exact": true },
+          { "op": "total", "what": "count" }
+        ]
+      },
+      "output": "2"
+    },
+    {
+      "name": "leaves out one code and keeps the others that are the same number",
+      "input": "[{\"id\":\"007\"},{\"id\":\"7\"},{\"id\":\"8\"}]",
+      "change": {
+        "changes": [
+          { "op": "keep", "field": "id", "test": "isNot", "value": "7", "exact": true },
+          { "op": "total", "what": "count" }
+        ]
+      },
+      "output": "2"
+    },
+    {
       "name": "finds a value in a list of tags, not a part of one",
       "input": "[{\"tags\":[\"bug\",\"ui\"]},{\"tags\":[\"debug\"]}]",
       "change": {

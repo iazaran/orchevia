@@ -530,6 +530,53 @@ async fn all_that_are_ready_go_into_the_table_together() {
     assert_eq!(desk.entry("Fwd harbor.pdf").id, copy.id);
 }
 
+/// Two runs, one press: each run can be taken back without the other.
+#[tokio::test]
+async fn rows_of_two_runs_that_are_added_together_are_taken_back_apart() {
+    use crate::undo::{changes, put_back, ChosenFile, FileState};
+    let dir = tempfile::tempdir().unwrap();
+    let old = format!("{HEAD}\nold.pdf,Old Mill,INV-1,EUR,9.00,2026-12-01\n");
+    let mut desk = Desk::with("Invoices.csv", Some(old.as_bytes()));
+    let db = crate::db::SqliteDb::open(&dir.path().join("orchevia.db")).unwrap();
+    desk.bench.db = std::sync::Arc::new(db);
+    let mut ask = keep(&desk.table);
+    ask["config"]["file"]["records"]["ask"] = json!(true);
+    desk.wf = flow("ask", vec![ask]);
+    let invoice = |number: &str| {
+        json!([{"Source": format!("{number}.pdf"), "Supplier": "Blue Harbor", "Number": number,
+            "Currency": "EUR", "Amount": "5.00", "Date": "2026-12-02"}])
+        .to_string()
+    };
+    desk.run("r1", &invoice("A-1")).await;
+    desk.run("r2", &invoice("B-2")).await;
+    let row = |number: &str| format!("{number}.pdf,Blue Harbor,{number},EUR,5.00,2026-12-02\n");
+    let both: Vec<Decision> = (desk.review().entries.iter())
+        .map(|one| decision(one, Do::Add, &[]))
+        .collect();
+    let done = decide(&desk.bench.db, &both).unwrap();
+    assert!(done.iter().all(|one| one.problem.is_none()), "{done:?}");
+    assert_eq!(desk.text(), format!("{old}{}{}", row("A-1"), row("B-2")));
+
+    let files = |run: &str| changes(&desk.bench.db, run).unwrap().files;
+    let back = |run: &str| {
+        let chosen: Vec<ChosenFile> = (files(run).into_iter())
+            .map(|file| ChosenFile {
+                path: file.path,
+                seen: file.seen,
+            })
+            .collect();
+        put_back(&desk.bench.db, run, &chosen, false).unwrap()
+    };
+    // The first run says that something else changed the table after it.
+    assert_eq!(files("r1")[0].state, FileState::Later);
+    assert_eq!(files("r2")[0].state, FileState::Ready);
+    back("r2");
+    assert_eq!(desk.text(), format!("{old}{}", row("A-1")));
+    assert_eq!(files("r1")[0].state, FileState::Ready);
+    back("r1");
+    assert_eq!(desk.text(), old);
+}
+
 #[tokio::test]
 async fn a_table_from_excel_keeps_every_byte_that_is_not_new() {
     let old = "\u{feff}Notiz;Lieferant;Nummer;Währung;Betrag;Datum\r\n\"gut; bezahlt\";Müller GmbH;M-1;EUR;1.250,50;03.12.2026\r\n;Bäckerei Groß;7;EUR; 12,00 ;04.12.2026\r\n";

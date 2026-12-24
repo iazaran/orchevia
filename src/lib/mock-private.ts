@@ -29,9 +29,15 @@ const LONGEST_WORD = 200;
 const keyOf = (kind: PrivateKind, value: string): string => {
   const plain = value.trim().replace(/\s+/g, ' ');
   if (kind === 'secret') return value;
-  return ['iban', 'card', 'nationalNumber', 'vatNumber', 'phone', 'ipAddress'].includes(
-    kind,
-  )
+  // Its dots and colons say which one it is.
+  if (kind === 'ipAddress') {
+    try {
+      return new URL(`http://${plain.includes(':') ? `[${plain}]` : plain}`).hostname;
+    } catch {
+      return plain.toLowerCase();
+    }
+  }
+  return ['iban', 'card', 'nationalNumber', 'vatNumber', 'phone'].includes(kind)
     ? plain.replace(/[^\p{L}\p{N}+:]/gu, '').toLowerCase()
     : plain.toLowerCase();
 };

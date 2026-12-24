@@ -259,6 +259,9 @@ pub struct Check {
     pub ran_on: Option<RanOn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Changed>,
+    /// Which invoices it looked at. One says nothing about another.
+    #[serde(skip)]
+    pub(crate) invoices: checks::Invoices,
 }
 
 impl Check {
@@ -448,6 +451,9 @@ pub struct Decision {
     pub changed_words: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed: Vec<LetThrough>,
+    /// The checks that the words of the person break.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<LetThrough>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<Answered>,
     /// What became of feedback or of an entry.

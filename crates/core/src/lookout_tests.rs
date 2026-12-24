@@ -704,6 +704,79 @@ async fn a_look_takes_no_work_from_a_workflow_that_does_more() {
     assert_eq!(runs.len(), 3, "{:?}", app.watcher(&id).last_result);
 }
 
+/// A look leaves alone what an automation tells somebody else, or what it
+/// chooses from first.
+#[tokio::test]
+async fn a_look_takes_nothing_from_an_automation_that_tells_others() {
+    let everywhere = |workflow: &mut crate::workflow::Workflow| {
+        for node in &mut workflow.nodes {
+            node.config.send_to = None;
+        }
+    };
+    let a_team = |workflow: &mut crate::workflow::Workflow| {
+        for node in &mut workflow.nodes {
+            if node.kind == NodeKind::Message {
+                node.config.send_to = Some("team".into());
+            }
+        }
+    };
+    let with_a_question = |workflow: &mut crate::workflow::Workflow| {
+        let id = |kind: NodeKind| {
+            let found = workflow.nodes.iter().find(|node| node.kind == kind);
+            found.unwrap().id.clone()
+        };
+        let (start, end) = (id(NodeKind::Start), id(NodeKind::End));
+        let question = serde_json::json!({
+            "id": "ask", "type": "condition", "label": "Is it about us?", "position": {"x": 0, "y": 0},
+            "config": {"condition": {"logic": "and", "clauses": [
+                {"left": "input.entryList", "op": "contains", "right": "Four"}
+            ]}}
+        });
+        workflow
+            .nodes
+            .push(serde_json::from_value(question).unwrap());
+        for edge in &mut workflow.edges {
+            if edge.source == start {
+                edge.source = "ask".into();
+                edge.label = Some("true".into());
+            }
+        }
+        let ways = serde_json::json!([
+            {"id": "to-ask", "source": start, "target": "ask"},
+            {"id": "no", "source": "ask", "target": end, "label": "false"}
+        ]);
+        workflow
+            .edges
+            .extend(serde_json::from_value::<Vec<crate::workflow::Edge>>(ways).unwrap());
+    };
+    let changes: [&dyn Fn(&mut crate::workflow::Workflow); 3] =
+        [&everywhere, &a_team, &with_a_question];
+    for change in changes {
+        let site = WebSite::new(feed(&["One"]));
+        let app = App::new();
+        let services = r#"[{"id":"team","kind":"ntfy","enabled":false}]"#;
+        app.db
+            .set_setting(crate::notify::SERVICES_SETTING, services)
+            .unwrap();
+        headlines(&app, &site).await.unwrap();
+        let made = repeat(&app.db, PlaceKind::Feed, &site.address).await;
+        let id = made.unwrap().watcher_id;
+        let mut workflow = app.db.list_workflows().unwrap()[0].definition.clone();
+        change(&mut workflow);
+        app.db.upsert_workflow(&workflow).unwrap();
+        app.wait().await;
+
+        site.show(feed(&["Two", "One"]));
+        let shown = headlines(&app, &site).await.unwrap();
+        assert_eq!(names(&shown.fresh), ["Two"]);
+        assert!(!shown.repeat.unwrap().only_tells);
+        app.wait().await;
+        let runs = app.db.list_workflow_runs(&workflow.id, 10).unwrap();
+        assert_eq!(runs.len(), 1, "{:?}", app.watcher(&id).last_result);
+        assert!(runs[0].inputs["entryList"].starts_with("Two\n"));
+    }
+}
+
 #[tokio::test]
 async fn a_folder_with_an_odd_name_needs_a_workflow_that_only_reads_names() {
     let app = App::with_folder("it's");

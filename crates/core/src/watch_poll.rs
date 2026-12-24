@@ -476,7 +476,7 @@ impl Scheduler {
         };
         // A workflow that only tells changes no file: what arrives while it
         // works is news like any other.
-        let spans = if crate::lookout::tells_only(workflow) {
+        let spans = if crate::lookout::changes_no_file(workflow) {
             Vec::new()
         } else {
             let since = self

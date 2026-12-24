@@ -354,7 +354,8 @@ source, and marks in the text what has none.
 - Words that you change are compared again with the same sources. You can say yes when the result
   for exactly these words is there.
 - Something without a source can go out this one time when you write why. Your reason stays with the
-  run. The next run asks again.
+  run. The next run asks again. When two checks stop the same words, each one needs its own reason. When
+  a source says something else since you wrote it, you are asked again.
 - When a source takes the text back while it waits, such as a mail that cancels the booking, the
   Inbox moves it from the texts that only need your yes to those that are not ready, and says why:
   "Noor cancelled on 10 May at 14:12." An older window or another device cannot send it any more.
@@ -495,7 +496,8 @@ cannot know, such as a file that an earlier step still makes, or a step with a w
 its failure. You can start anyway. **Good to know** is no problem, for example a path that
 is only known in the run. The button beside an entry opens the place where you can change
 it. The list never blocks more than before: what cannot start is decided when you press
-Start.
+Start. When you change an answer in the start form, the check looks again, and a result never
+stands beside other answers than its own.
 
 The check only reads. It changes nothing, gives no permission, sends no message, not even a
 test, and asks no AI. So it cannot always tell whether an AI is signed in. It then says so
@@ -674,7 +676,8 @@ costs → Steps that may not need an AI** look through all workflows.
    computer, and no AI is asked. Rehearsals, tests and runs with another task do not count. It needs at
    least five answers to different texts.
 2. It looks for a rule in the older answers: which entries stay, their order, the first ones, a total, how
-   a line is written, or which values of a text go into a sentence.
+   a line is written, or which values of a text go into a sentence. In JSON the number `1` and the text
+   `"1"` are not the same answer.
 3. It tries the rule on the newer answers, which it did not learn from. You see how many are the same, and
    every one that is not, side by side. When fewer than four of five are the same, it says that an AI is
    right here. Examples that you keep apart are never learned from.
@@ -687,7 +690,8 @@ half a text.
 **Compare AIs** offers the same rule beside your AIs, on the examples that you kept.
 
 Keep the AI when the step also changes files or uses apps, or when new texts will look different from the
-old ones: past answers cannot show that.
+old ones: past answers cannot show that. For a step with your own checks, or whose answer another AI checks,
+no rule is offered, because these checks would get lost with the AI.
 
 **Use …** puts that AI into the step. Your workflow changes only then, and the version before stays in its
 history.
@@ -722,14 +726,15 @@ through. **Exceptions** are words that turn a check off when a text that the ste
 such as "VIP".
 
 **Try it on your examples** says, without an AI and without costs, which results that you called right
-would break the check. With **Also keep this run as an example** the corrected words become the right
+would break the check. An example without an answer of this step cannot be tried, and is named as such. With **Also keep this run as an example** the corrected words become the right
 result, and later changes are tested with them.
 
 **When an answer breaks a check**, the AI writes it once more and reads why. This is one more AI attempt.
 A step that sends or publishes something by itself is not asked twice, because that would happen twice. When the
 answer still breaks a check, the step stops and nothing after it runs. The run page then offers:
 
-- **Go on with my words**: change the answer, and the next steps get your words. No AI is asked.
+- **Go on with my words**: change the answer, and the next steps get your words. No AI is asked. Your words
+  count, also when they break a check, and **What is certain** then names that check.
 - **Allow it this time**: the next steps get the answer as it is. The check stays, and **What is certain**
   says that you let it through.
 - **Ask the AI again**.
@@ -1015,6 +1020,8 @@ No AI is asked for this. It comes from what Orchevia recorded while the run work
   `cargo clippy`, `eslint` or `ruff`), or when the workflow goes another way after it
   fails. Tests that an AI ran inside its step are listed too, with the end that its
   program reported.
+- **One invoice says nothing about another.** A problem with an invoice counts as solved only when a
+  later check looked at the same invoice again.
 - **Rehearsals, dry runs and tests on past work** carry their name beside the title.
   Steps that only showed something, or used a sample result, count as skipped.
 
@@ -1023,7 +1030,8 @@ Orchevia compares when you open the run and when you press **Look again**, and t
 last line says when that was. It reads files and Git on the computer. Only **Look
 again** also asks GitHub whether a pull request has newer commits. A check is compared
 with the files of its folder in Git: when they changed after it ran, its result is
-about an older version. Mails, web pages and folders without Git cannot be compared
+about an older version. A mix of files from before and after the check counts as changed
+too, because nobody tested it. Mails, web pages and folders without Git cannot be compared
 later, and the page does not say that they are the same.
 
 A paired browser that is set to **View only** sees the same, without the names of

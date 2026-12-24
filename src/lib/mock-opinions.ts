@@ -651,7 +651,7 @@ class Check {
       about.checks =
         rules.length === 0
           ? mark
-          : { ...mark, letPass: { rules, edited: true, browser: null } };
+          : { ...mark, letPass: { before: [], rules, edited: true, browser: null } };
     }
     const row = this.host.push(problem === undefined ? 'succeeded' : 'failed', answer);
     row.exitCode = 0;

@@ -9,6 +9,7 @@ import { stepLabel } from '../lib/run-report';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   isMotif,
+  sameContent,
   type StoredNodeResult,
   type StoredRun,
   type Workflow,
@@ -96,10 +97,18 @@ export function CorrectionOffer({
   const { pushUiNotice } = useAppStore.getState();
   const mayKeep = run.status === 'succeeded';
   const save = async (check: Check): Promise<void> => {
-    await changeStep(run.workflowId, node.id, (config) => ({
-      ...config,
-      checks: [...(config.checks ?? []).filter(({ says }) => says !== check.says), check],
-    }));
+    await changeStep(run.workflowId, node.id, (config) => {
+      const checks = config.checks ?? [];
+      const same = checks.find(({ says }) => says.trim() === check.says);
+      if (same === undefined) return { ...config, checks: [...checks, check] };
+      const { off: _off, ...rule } = same;
+      if (!sameContent(rule, check))
+        throw new Error(
+          `This step already has another check with these words: “${check.says}”. Use other words for this one, so that both count.`,
+        );
+      // The person wants it to count again.
+      return { ...config, checks: checks.map((one) => (one === same ? check : one)) };
+    });
     finish();
     let kept = '';
     if (mayKeep && keep)

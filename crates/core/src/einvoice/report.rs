@@ -121,8 +121,12 @@ pub fn check_all(
             one.findings.extend(expected.compare(invoice));
         }
         if task.before.is_some() {
-            one.findings.extend(before.compare(invoice));
-            before.add(invoice);
+            let news = before.compare(invoice);
+            // An account that a person has to look at first is not known yet.
+            if news.is_empty() {
+                before.add(invoice);
+            }
+            one.findings.extend(news);
         }
     }
     Ok(report)

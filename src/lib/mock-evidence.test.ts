@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 import { firstLine } from './evidence';
 import { simulatedEvidence, simulatedPrivateText } from './mock-evidence';
-import { createEmptyWorkflow, type StoredNodeResult, type Workflow } from './workflow';
+import {
+  createEmptyWorkflow,
+  type StoredNodeResult,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
 
 const position = { x: 0, y: 0 };
 function shop(): Workflow {
@@ -83,6 +88,64 @@ it('shows a disagreement, and a claim beside the tests that ran', () => {
   expect(firstLine(found)).toBe(
     '1 check ran. 1 check failed at first and passed later. 1 thing is open.',
   );
+});
+
+it('never lets a good invoice repair another one', () => {
+  const file = (id: string): WorkflowNode => ({
+    id,
+    type: 'file',
+    label: id,
+    position,
+    config: { file: { action: 'invoice', path: '{{input.file}}' } },
+  });
+  const flow = createEmptyWorkflow('Invoices');
+  flow.nodes.push(file('check'), file('second'));
+  const checked = (
+    nodeId: string,
+    number: string,
+    problems: number,
+    more: Partial<StoredNodeResult> = {},
+  ): StoredNodeResult =>
+    row(
+      nodeId,
+      'succeeded',
+      JSON.stringify({
+        invoices: [
+          {
+            file: `/mail/${number}-${String(problems)}.xml`,
+            result: problems > 0 ? 'wrong' : 'good',
+            supplier: 'Molenbos Print BV',
+            number,
+          },
+        ],
+      }),
+      {
+        structuredJson: JSON.stringify({ invoicesChecked: { summary: 'x', problems } }),
+        ...more,
+      },
+    );
+  const counts = (rows: StoredNodeResult[]): [number, number] => {
+    const { checks } = simulatedEvidence({
+      run: { id: 'r', workflowId: 'w', status: 'running', startedAt: '' },
+      workflow: flow,
+      rows,
+      outside: [],
+      feedback: [],
+      files: [],
+    });
+    return [
+      checks.filter((one) => one.outcome === 'failed' && one.superseded !== true).length,
+      checks.filter((one) => one.repairedAt !== undefined).length,
+    ];
+  };
+  expect(counts([checked('check', '1', 1), checked('second', '2', 0)])).toEqual([1, 0]);
+  expect(counts([checked('check', '1', 1), checked('check', '2', 0)])).toEqual([1, 0]);
+  expect(counts([checked('check', '1', 1), checked('check', '1', 0)])).toEqual([0, 1]);
+  // Another try of the same round repairs it, another round does not.
+  const failed = (status: string): StoredNodeResult => row('check', status, '');
+  const next = checked('check', '1', 0, { attempt: 2 });
+  expect(counts([failed('retrying'), { ...next, id: ++id }])).toEqual([0, 1]);
+  expect(counts([failed('failed'), checked('check', '1', 0)])).toEqual([1, 0]);
 });
 
 it('says that no step did a test that an AI claims', () => {

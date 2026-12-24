@@ -149,6 +149,103 @@ it('shows a wrong check instead of saving it', async () => {
   );
 });
 
+it('never puts a check in the place of another one with the same words', async () => {
+  const says = 'Do not offer a discount that is not confirmed.';
+  const old: Check = { says, test: { kind: 'without', words: ['!'] } };
+  const put = async (checks: Check[]): Promise<void> => {
+    const now = await backend.getWorkflow('reply');
+    if (now === null) throw new Error('no workflow');
+    const nodes = now.definition.nodes.map((node) =>
+      node.type === 'agent' ? { ...node, config: { ...node.config, checks } } : node,
+    );
+    stored = await backend.saveWorkflow({ ...now.definition, nodes }, now.updatedAt);
+    useAppStore.setState({ workflows: [stored] });
+  };
+  await put([old]);
+  offer();
+  await userEvent.click(button('Make this a check'));
+  await userEvent.click(button('Save the check'));
+  expect(
+    await screen.findByText(/already has another check with these words/),
+  ).toBeVisible();
+  expect(await checks()).toEqual([old]);
+  // The words are open to change, and then both count.
+  const words = screen.getByRole('textbox', { name: 'The rule, in your words' });
+  await userEvent.clear(words);
+  await userEvent.type(words, 'Do not promise 20% off.');
+  await userEvent.click(button('Save the check'));
+  await waitFor(async () => expect(await checks()).toHaveLength(2));
+  const [, made] = (await checks()) ?? [];
+  expect(made).toMatchObject({ says: 'Do not promise 20% off.' });
+  // The same correction once more changes nothing.
+  offer([{ ...correction, key: '4/send' }]);
+  await put([old, { ...made!, says }].slice(1));
+  await userEvent.click(button('Make this a check'));
+  await userEvent.click(button('Save the check'));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await checks()).toHaveLength(1);
+});
+
+it('tries a check on every example, and names those that it cannot try', async () => {
+  const example = (at: number): never =>
+    ({ id: `e${String(at)}`, name: `Guest ${String(at)}`, enabled: true }) as never;
+  const all = Array.from({ length: 12 }, (_, at) => example(at));
+  vi.spyOn(backend, 'listExamples').mockResolvedValue(all);
+  let odd = (_at: number): object => ({});
+  const start = vi
+    .spyOn(backend, 'startTrial')
+    .mockImplementation((workflow, _before, ids = []) =>
+      Promise.resolve({
+        id: 't',
+        workflow,
+        state: 'done',
+        cases: ids.map((exampleId, at) => ({
+          exampleId,
+          name: exampleId,
+          stored: ['write'],
+          ...odd(at),
+        })),
+      } as never),
+    );
+  render(
+    <ChecksEditor
+      workflow={stored.definition}
+      node={stored.definition.nodes[1]!}
+      onChange={() => {}}
+    />,
+  );
+  await userEvent.click(button('+ Add a check'));
+  await userEvent.type(
+    screen.getByRole('textbox', { name: 'The rule, in your words' }),
+    'No hello.',
+  );
+  await userEvent.selectOptions(
+    screen.getByRole('combobox', { name: 'How Orchevia tests it' }),
+    'These words must not be in the answer',
+  );
+  await userEvent.type(
+    screen.getByRole('textbox', { name: 'The words, one in each line' }),
+    'Hello',
+  );
+  odd = (at) => (at === 0 ? { broken: ['No hello.'] } : {});
+  await userEvent.click(await screen.findByRole('button', { name: /your 12 examples$/ }));
+  expect(await screen.findByText(/^1 of 12 results/)).toBeVisible();
+  expect(start.mock.calls[0]?.[2]).toHaveLength(12);
+  // An example without an answer of this step says nothing about the check.
+  odd = (at) => (at < 2 ? { stored: [] } : {});
+  await userEvent.click(button(/your 12 examples$/));
+  expect(
+    await screen.findByText(
+      'None of the 10 right results that it was tried on breaks it.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByText(/^2 examples were not tried/)).toBeVisible();
+  odd = () => ({ stored: [] });
+  await userEvent.click(button(/your 12 examples$/));
+  expect(await screen.findByText(/^It was tried on no example/)).toBeVisible();
+  expect(screen.queryByText(/right results? .*it/)).toBeNull();
+});
+
 it('says so when the workflow changed and cannot be saved', async () => {
   offer();
   await userEvent.click(button('Make this a check'));

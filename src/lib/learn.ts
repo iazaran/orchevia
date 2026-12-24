@@ -46,7 +46,15 @@ export type Question =
    * The lessons show what happens at `nothing` and at `answer`, and nothing in
    * between. `chosen` is the limit.
    */
-  | { ask: 'limit'; value: string; nothing: string; answer: string; chosen: string }
+  | {
+      ask: 'limit';
+      value: string;
+      nothing: string;
+      answer: string;
+      chosen: string;
+      /** The person wrote what the lessons contradict, or no number. It does not count. */
+      wrong?: true;
+    }
   /** Whether a person looks at a text that says more than the lessons. */
   | { ask: 'more'; stop: boolean }
   /** A text that is the same in all lessons, and stands in each of them. */
@@ -587,6 +595,14 @@ function reasonsFor(
   return found;
 }
 
+/** A number that the person typed, or none when it is not clear which one. */
+function typed(text: string, style: ValueStyle): number {
+  const plain = text.trim();
+  if (/^\d+(?:\.\d{1,2})?$/.test(plain)) return Number(plain);
+  const read = plainForm('number', plain, style);
+  return 'form' in read && read.form !== null ? Number(read.form) : Number.NaN;
+}
+
 /** Rules that explain every lesson, or the part that no rule explains. */
 export function learn(lessons: readonly Lesson[], answers: Answers = {}): Learning {
   const own = lessons.filter(({ input }) => input.trim() !== '');
@@ -720,15 +736,22 @@ export function learn(lessons: readonly Lesson[], answers: Answers = {}): Learni
   }
   if (because?.other !== undefined && nothing && 'than' in nothing) {
     const { than, value } = nothing;
-    const wanted = Number(answers.limit ?? '');
+    const wanted =
+      answers.limit === undefined ? Number(than) : typed(answers.limit, style);
     const [low, high] = [Number(because.other), Number(than)].sort((a, b) => a - b);
     const between =
-      (answers.limit ?? '').trim() !== '' &&
-      (nothing.why === 'below'
+      nothing.why === 'below'
         ? wanted > (low ?? 0) && wanted <= (high ?? 0)
-        : wanted >= (low ?? 0) && wanted < (high ?? 0));
+        : wanted >= (low ?? 0) && wanted < (high ?? 0);
     const chosen = between ? String(wanted) : than;
-    questions.push({ ask: 'limit', value, nothing: because.other, answer: than, chosen });
+    questions.push({
+      ask: 'limit',
+      value,
+      nothing: because.other,
+      answer: than,
+      chosen,
+      ...(!between && { wrong: true }),
+    });
     nothing = { ...nothing, than: chosen };
   }
   const usual = usualWords(texts, { values: picks, ...style });

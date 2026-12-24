@@ -438,8 +438,15 @@ pub(crate) fn json_in(text: &str) -> Option<serde_json::Value> {
     serde_json::from_str(inner).ok()
 }
 
+/// A value of a JSON text. The text "1" is another one than the number 1.
+#[derive(Debug, Clone, PartialEq)]
+struct Field {
+    says: String,
+    is_text: bool,
+}
+
 /// Every value of a JSON text with its place, such as `2 › amount`.
-fn fields_of(value: &serde_json::Value, place: &str, into: &mut BTreeMap<String, String>) {
+fn fields_of(value: &serde_json::Value, place: &str, into: &mut BTreeMap<String, Field>) {
     let below = |name: String| {
         if place.is_empty() {
             name
@@ -459,10 +466,14 @@ fn fields_of(value: &serde_json::Value, place: &str, into: &mut BTreeMap<String,
             }
         }
         serde_json::Value::String(text) => {
-            into.insert(place.to_string(), text.trim().to_string());
+            let says = text.trim().to_string();
+            let is_text = true;
+            into.insert(place.to_string(), Field { says, is_text });
         }
         other => {
-            into.insert(place.to_string(), other.to_string());
+            let says = other.to_string();
+            let is_text = false;
+            into.insert(place.to_string(), Field { says, is_text });
         }
     }
 }
@@ -487,16 +498,27 @@ pub(crate) fn text_changes(part: Part, name: &str, then: &str, now: &str) -> Vec
         return names
             .into_iter()
             .filter(|field| old.get(*field) != new.get(*field))
-            .map(|field| Change {
-                part,
-                name: [name, field.as_str()]
-                    .iter()
-                    .filter(|part| !part.is_empty())
-                    .copied()
-                    .collect::<Vec<_>>()
-                    .join(" › "),
-                then: old.get(field).cloned(),
-                now: new.get(field).cloned(),
+            .map(|field| {
+                let (then, now) = (old.get(field), new.get(field));
+                // Only the quotes show this difference.
+                let alike = then.map(|one| &one.says) == now.map(|one| &one.says);
+                let shown = |one: Option<&Field>| {
+                    one.map(|one| match alike && one.is_text {
+                        true => format!("\"{}\"", one.says),
+                        false => one.says.clone(),
+                    })
+                };
+                Change {
+                    part,
+                    name: [name, field.as_str()]
+                        .iter()
+                        .filter(|part| !part.is_empty())
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" › "),
+                    then: shown(then),
+                    now: shown(now),
+                }
             })
             .collect();
     }

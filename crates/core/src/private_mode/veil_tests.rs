@@ -45,6 +45,22 @@ fn a_value_has_one_stand_in_in_all_texts() {
     );
 }
 
+/// Without its dots `10.1.23.4` reads like `10.12.3.4`.
+#[test]
+fn two_addresses_of_computers_are_never_one() {
+    let veil = veil();
+    let text = "From 10.1.23.4 to 10.12.3.4, and back to 10.1.23.4";
+    let hidden = sent(&veil, text);
+    assert_eq!(
+        hidden,
+        "From IP address 1 to IP address 2, and back to IP address 1"
+    );
+    assert_eq!(veil.restore(&hidden), text);
+    // Two ways to write the same address.
+    let same = sent(&veil, "2001:db8:0:0:0:0:0:1 or 2001:DB8::1");
+    assert_eq!(same, "IP address 3 or IP address 3");
+}
+
 #[test]
 fn an_answer_may_change_a_stand_in_a_little() {
     let veil = veil();

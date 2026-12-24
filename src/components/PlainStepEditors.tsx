@@ -1033,6 +1033,7 @@ function ChangesEditor({
                 const test = TESTS.find((t) => t.value === e.target.value)?.value ?? 'is';
                 const next: DataOp = { ...op, test };
                 if (!needsValue(test)) delete next.value;
+                if (test !== 'is' && test !== 'isNot') delete next.exact;
                 setOp(index, next);
               }}
             >
@@ -1050,6 +1051,9 @@ function ChangesEditor({
                 value={op.value ?? ''}
                 onChange={(e) => setOp(index, { ...op, value: e.target.value })}
               />
+            )}
+            {op.exact === true && (
+              <p className="field-hint">It compares every sign, so 007 is not 7.</p>
             )}
           </div>
         );

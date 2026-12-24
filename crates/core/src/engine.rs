@@ -667,6 +667,15 @@ struct Recovery {
 }
 
 impl Recovery {
+    /// What tests an answer of this step, with what stood in `before` it.
+    fn judge_of(&self, node_id: &str, before: &[StoredNodeResult]) -> Option<checking::Judge> {
+        let node = self.workflow.nodes.iter().find(|node| node.id == node_id)?;
+        let run = &self.source;
+        let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
+        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before);
+        checking::Judge::of(node, vars)
+    }
+
     /// Like [`Self::change_to`], when anything is not as it was.
     fn use_version(&mut self, now: &Workflow, then_below: &Tree, now_below: &Tree) {
         if self.workflow != *now || then_below != now_below {
@@ -993,10 +1002,11 @@ impl Engine {
         }
         self.preview_recovery(source_id)?;
         let mut from = self.recovery_of(source_id)?;
-        let row = (from.rows.iter_mut())
-            .rfind(|row| row.node_id == node_id)
+        let at = (from.rows.iter())
+            .rposition(|row| row.node_id == node_id)
             .ok_or_else(|| refuse("This step has no answer any more."))?;
-        *row = checking::let_pass(row, words)
+        let judge = from.judge_of(node_id, &from.rows[..at]);
+        from.rows[at] = checking::let_pass(&from.rows[at], words, judge.as_ref())
             .ok_or_else(|| refuse("No check of yours stopped this step."))?;
         let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
         let choices = keep_what_stands(&from, &plan);
@@ -4287,8 +4297,15 @@ impl Engine {
                 })
             }
             TaskOutcome::UsageExhausted => {
-                let consumed = run_controls::count_agent_attempts(workflow, &rows)
-                    + crate::nested::Tick::read(&self.db, workflow, run_id, &rows)?.attempts;
+                let below = crate::nested::Tick::read(&self.db, workflow, run_id, &rows)?;
+                if opinion::limit_reached(&self.db, run_id)? {
+                    let spent = run_controls::reported_spend(workflow, &rows, false);
+                    let all = spent.reported_usd + below.spent_usd;
+                    return Ok(CheckResult::Stopped {
+                        pending_again: FeedbackStep::SpendPaused(all),
+                    });
+                }
+                let consumed = run_controls::count_agent_attempts(workflow, &rows) + below.attempts;
                 return Ok(CheckResult::Stopped {
                     pending_again: FeedbackStep::UsagePaused {
                         consumed,

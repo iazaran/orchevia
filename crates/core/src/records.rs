@@ -16,8 +16,11 @@ use std::path::Path;
 
 pub const MAX_FIELDS: usize = 50;
 pub const MAX_ENTRIES: usize = 1_000;
-/// Places in a text where JSON could begin.
+/// Places in a text where JSON could begin and did not.
 const MAX_TRIES: usize = 200;
+/// Stands before a number of JSON, whose point is always in front of decimals.
+/// No text has this sign: it belongs to no script.
+pub(crate) const NUMBER: &str = "\u{e0ce}";
 
 // -- Settings --------------------------------------------------------------------
 
@@ -198,6 +201,9 @@ pub struct Part {
     /// A list or a record stood there, and `text` is its JSON.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub several: bool,
+    /// It was a number of JSON, and no text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub number: bool,
 }
 
 /// An entry as it came from the step before, also with the values that the
@@ -214,6 +220,7 @@ pub(crate) const TO_CHECK: &str = "toCheck";
 const MAX_TO_CHECK: usize = 50;
 
 const CUT_OFF: &str = "The entries are not complete JSON. They may have been cut off: ask the step before for fewer at once.";
+const TOO_MANY: &str = "The text has so many other brackets that entries could be missed. Give the step only the entries.";
 
 /// The end of the JSON that begins at `start`, when its brackets close.
 fn end_of_json(text: &str, start: usize) -> Option<usize> {
@@ -278,8 +285,9 @@ fn numbers_as_text(json: &str, mark: &str) -> String {
 
 fn parsed(json: &str, mark: &str) -> Option<Json> {
     // The numbers are checked first: `"1.2.3"` would pass as a text.
-    serde_json::from_str::<serde::de::IgnoredAny>(json).ok()?;
-    serde_json::from_str(&numbers_as_text(json, mark)).ok()
+    is_json(json)
+        .then(|| serde_json::from_str(&numbers_as_text(json, mark)).ok())
+        .flatten()
 }
 
 /// Whether this looks like the beginning of records, and not like brackets in a
@@ -297,11 +305,15 @@ fn is_like_records(rest: &str) -> bool {
 /// block or between sentences. A number is a text that starts with `mark`.
 pub(crate) fn json_in(text: &str, mark: &str) -> Result<Vec<Json>, String> {
     let mut found = Vec::new();
-    let mut from = 0;
-    for _ in 0..MAX_TRIES {
-        let Some(start) = text[from..].find(['{', '[']).map(|at| from + at) else {
+    let (mut from, mut tries) = (0, 0);
+    while let Some(start) = text[from..].find(['{', '[']).map(|at| from + at) {
+        if tries >= MAX_TRIES {
+            let mut rest = text[start..].match_indices(['{', '[']);
+            if rest.any(|(at, _)| is_like_records(&text[start + at..])) {
+                return Err(TOO_MANY.into());
+            }
             break;
-        };
+        }
         let end = end_of_json(text, start);
         let value = end.and_then(|end| parsed(&text[start..end], mark));
         let is_record = |one: &Json| matches!(one, Json::Record(_));
@@ -323,10 +335,112 @@ pub(crate) fn json_in(text: &str, mark: &str) -> Result<Vec<Json>, String> {
                 from = end;
             }
             (None, _) if is_like_records(&text[start..]) => return Err(CUT_OFF.into()),
-            _ => from = start + 1,
+            _ => {
+                from = start + 1;
+                tries += 1;
+            }
         }
     }
     Ok(found)
+}
+
+/// Whether a list or a record of JSON has lines for itself. In the cell of a
+/// table something else stands beside it.
+fn has_own_json(text: &str) -> bool {
+    let mut from = 0;
+    for line in text.split_inclusive('\n') {
+        let start = from + (line.len() - line.trim_start().len());
+        from += line.len();
+        if !text[start..].starts_with(['{', '[']) {
+            continue;
+        }
+        let is_own = match end_of_json(text, start) {
+            None => is_like_records(&text[start..]),
+            Some(end) => {
+                let rest = text[end..].split('\n').next().unwrap_or_default();
+                rest.trim().is_empty() && is_json(&text[start..end])
+            }
+        };
+        if is_own {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_json(text: &str) -> bool {
+    serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
+}
+
+/// Whether entries begin in the first line of a text. Then it has no names.
+fn starts_json(text: &str) -> bool {
+    let line = text.lines().next().unwrap_or_default();
+    line.match_indices(['{', '[']).any(|(at, sign)| {
+        let after = text[at + sign.len()..].trim_start();
+        is_like_records(&text[at..]) || (sign == "[" && after.starts_with(']'))
+    })
+}
+
+fn is_empty_list(value: &Json) -> bool {
+    *value == Json::List(Vec::new())
+}
+
+/// Whether the only JSON of a table are empty brackets in some of its cells.
+pub(crate) fn is_only_cells(text: &str, json: &[Json]) -> bool {
+    let inner = crate::data::fenced(text).map_or(text, str::trim);
+    json.iter().all(is_empty_list) && !starts_json(inner) && !has_own_json(inner)
+}
+
+/// How much a text looks like a table with the names of the fields first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Header {
+    /// The first line has no name of a field, or JSON begins there.
+    None,
+    /// It has some of them. A sentence can have that too.
+    Some,
+    /// It has every name that tells records apart.
+    Whole,
+}
+
+fn header_of(work: &RecordWork, text: &str) -> Header {
+    let line = text.lines().next().unwrap_or_default();
+    let names = crate::data::cells_of(line, crate::data::cell_sign(line));
+    let names: Vec<String> = names.concat().iter().map(|name| column_key(name)).collect();
+    let has = |field: &RecordField| names.contains(&column_key(&field.name));
+    if starts_json(text) || !work.fields.iter().any(has) {
+        Header::None
+    } else if work.fields.iter().filter(|field| field.key).all(has) {
+        Header::Whole
+    } else {
+        Header::Some
+    }
+}
+
+/// The JSON of a text that holds entries. Empty: read it as a table. Brackets
+/// in a cell are no entries: `A,[]` would lose every row.
+fn json_entries(work: &RecordWork, text: &str) -> Result<Vec<Json>, String> {
+    let inner = crate::data::fenced(text).map_or(text, str::trim);
+    let header = header_of(work, inner);
+    let is_table = |header: Header| header != Header::None && !has_own_json(inner);
+    let json = match json_in(text, NUMBER) {
+        Err(_) if header == Header::Whole && is_table(header) => return Ok(Vec::new()),
+        found => found?,
+    };
+    let known = |one: &Json| {
+        let entries = records_of(work, one.clone());
+        let mut parts = entries.iter().flatten();
+        parts.any(|part| is_field(work, &part.name))
+    };
+    let is_other = match header {
+        Header::None => false,
+        Header::Some => json.iter().all(is_empty_list),
+        Header::Whole => !json.iter().any(known),
+    };
+    Ok(if is_other && is_table(header) {
+        Vec::new()
+    } else {
+        json
+    })
 }
 
 fn part((name, value): (String, Json)) -> Part {
@@ -339,10 +453,16 @@ fn part((name, value): (String, Json)) -> Part {
         Json::List(_) | Json::Record(_) if !several => String::new(),
         value => value.text(),
     };
+    let number = !several && text.starts_with(NUMBER);
     Part {
         name,
-        text,
+        text: if number || several {
+            text.replace(NUMBER, "")
+        } else {
+            text
+        },
         several,
+        number,
     }
 }
 
@@ -386,7 +506,7 @@ pub fn entries(work: &RecordWork, text: &str) -> Result<Vec<Entry>, String> {
     if text.is_empty() {
         return Ok(Vec::new());
     }
-    let json = json_in(text, "")?;
+    let json = json_entries(work, text)?;
     let names = || {
         let names: Vec<String> = work.names().into_iter().take(8).collect();
         names.join(", ")
@@ -411,13 +531,13 @@ pub fn entries(work: &RecordWork, text: &str) -> Result<Vec<Entry>, String> {
                 return vec![Part {
                     name: "Line".into(),
                     text: crate::data::csv_line(&row, sign),
-                    several: false,
+                    ..Part::default()
                 }];
             }
             let cell = |(name, text): (&String, String)| Part {
                 name: name.trim().to_string(),
                 text,
-                several: false,
+                ..Part::default()
             };
             columns.iter().zip(row).map(cell).collect()
         };
@@ -511,8 +631,8 @@ pub fn read_entry(work: &RecordWork, entry: &Entry, typed: &Typed, today: NaiveD
                 may: unclear.may,
             });
         };
-        let text = match text_for(field, entry, typed) {
-            Ok(text) => text,
+        let (text, is_number) = match text_for(field, entry, typed) {
+            Ok(found) => found,
             Err(why) => {
                 problem(
                     Outcome::Unclear,
@@ -524,6 +644,15 @@ pub fn read_entry(work: &RecordWork, entry: &Entry, typed: &Typed, today: NaiveD
                 said.values.push(None);
                 continue;
             }
+        };
+        // The way of the source is about texts. `1.250` as a number of JSON is
+        // 1.25, and an AI that copied it can mean a thousand: the person says it.
+        let style = Style {
+            decimals: match style.decimals {
+                Decimals::Comma if is_number => Decimals::Unknown,
+                decimals => decimals,
+            },
+            ..style
         };
         let found = values::read(field.kind.kind(), &text, style);
         if field.kind == FieldType::Amount {
@@ -588,11 +717,11 @@ fn said_about(problems: &[Problem], field: &str) -> bool {
     problems.iter().any(|one| one.field == field)
 }
 
-/// The one text of an entry for a field.
-fn text_for(field: &RecordField, entry: &Entry, typed: &Typed) -> Result<String, String> {
+/// The one text of an entry for a field, and whether it was a number of JSON.
+fn text_for(field: &RecordField, entry: &Entry, typed: &Typed) -> Result<(String, bool), String> {
     let name = field.name.trim();
     if let Some(text) = typed.get(name) {
-        return Ok(text.clone());
+        return Ok((text.clone(), false));
     }
     let key = column_key(name);
     let mut texts: Vec<&Part> = Vec::new();
@@ -603,9 +732,9 @@ fn text_for(field: &RecordField, entry: &Entry, typed: &Typed) -> Result<String,
         }
     }
     match texts.as_slice() {
-        [] => Ok(String::new()),
+        [] => Ok((String::new(), false)),
         [one] if one.several => Err(format!("“{name}” holds more than one value.")),
-        [one] => Ok(one.text.clone()),
+        [one] => Ok((one.text.clone(), one.number)),
         [a, b, ..] => Err(format!(
             "“{name}” is there twice: {} and {}.",
             values::quoted(&a.text),

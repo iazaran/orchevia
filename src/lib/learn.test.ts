@@ -171,6 +171,22 @@ describe('other kinds of work', () => {
     // A limit that the examples contradict is not taken.
     const wrong = learned(orders, { limit: '130' }).nothing;
     expect(wrong && reasonText(wrong)).toBe('“total” is below 120');
+    // It is said, so nobody saves another limit than the one on the screen.
+    const limit = (typed: string): object | undefined => {
+      const found = learn(orders, { limit: typed });
+      if (!('questions' in found)) return undefined;
+      return found.questions.find(({ ask }) => ask === 'limit');
+    };
+    for (const typed of ['130', '80', '', 'many', '1.000'])
+      expect(limit(typed)).toMatchObject({ chosen: '120', wrong: true });
+    for (const [typed, chosen] of [
+      ['100', '100'],
+      [' 100.50 ', '100.5'],
+      ['99,5', '99.5'],
+    ] as const) {
+      expect(limit(typed)).toMatchObject({ chosen });
+      expect(limit(typed)).not.toHaveProperty('wrong');
+    }
   });
 
   it('does nothing without any value, and asks when only one is missing', () => {

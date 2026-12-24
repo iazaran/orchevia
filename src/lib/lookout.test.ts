@@ -95,6 +95,24 @@ describe('the workflows behind it', () => {
     expect(tellsOnly(files)).toBe(true);
     expect(tellsOnly(template('new-headlines'))).toBe(true);
     expect(tellsOnly(template('folder-table'))).toBe(false);
+    // A service tells others, and a condition may choose.
+    const told = (change: object): Workflow => ({
+      ...files,
+      nodes: files.nodes.map((node) =>
+        node.type === 'message'
+          ? { ...node, config: { ...node.config, ...change } }
+          : node,
+      ),
+    });
+    expect(tellsOnly(told({ sendTo: 'team' }))).toBe(false);
+    expect(tellsOnly(told({ sendTo: undefined }))).toBe(false);
+    const choosing = files.nodes.concat({
+      id: 'choose',
+      type: 'condition',
+      position: { x: 0, y: 0 },
+      config: {},
+    });
+    expect(tellsOnly({ ...files, nodes: choosing })).toBe(false);
     const inputs = automationTriggerInputs(files, watcher({}));
     expect(Object.keys(inputs)).toContain('fileNames');
     expect(Object.keys(inputs)).not.toContain('filePaths');

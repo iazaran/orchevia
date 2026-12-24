@@ -65,5 +65,20 @@
     "changes": [
       { "part": "action", "name": "Mail", "then": "Send to Ada", "now": "Send to Bo" }
     ]
+  },
+  {
+    "name": "a number that became a text is a change",
+    "then": {
+      "text": "[{\"id\": \"1\", \"paid\": true, \"note\": \"a \"}]",
+      "actions": []
+    },
+    "now": {
+      "text": "[{\"id\": 1, \"paid\": \"true\", \"note\": \"a\"}]",
+      "actions": []
+    },
+    "changes": [
+      { "part": "result", "name": "1 › id", "then": "\"1\"", "now": "1" },
+      { "part": "result", "name": "1 › paid", "then": "true", "now": "\"true\"" }
+    ]
   }
 ]

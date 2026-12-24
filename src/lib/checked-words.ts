@@ -10,7 +10,7 @@ import {
   type ExactDraft,
   type PlannedAction,
 } from './exact';
-import { openProblems, type Allow, type TextCheck } from './fact-check';
+import { noteKey, openProblems, type Allow, type TextCheck } from './fact-check';
 
 /** How long to wait after the last key. */
 const PAUSE_MS = 400;
@@ -107,11 +107,12 @@ export function answerFacts(
     if (action.checks === undefined || action.done === true) continue;
     const { checks } = checked(action);
     if (checks === undefined) answer.waiting = true;
-    for (const { key } of (checks ?? []).flatMap(openProblems)) {
-      const note = (notes[action.nodeId]?.[key] ?? '').trim();
-      if (note === '') answer.open += 1;
-      else answer.allow.push({ nodeId: action.nodeId, key, note });
-    }
+    for (const check of checks ?? [])
+      for (const { key } of openProblems(check)) {
+        const note = (notes[action.nodeId]?.[noteKey(check, key)] ?? '').trim();
+        if (note === '') answer.open += 1;
+        else answer.allow.push({ nodeId: action.nodeId, check: check.nodeId, key, note });
+      }
   }
   return answer;
 }

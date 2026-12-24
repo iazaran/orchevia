@@ -306,6 +306,64 @@ async fn the_person_goes_on_with_other_words_or_with_the_same() {
     );
 }
 
+/// The words that the person writes are the ones that count, so nothing stays
+/// from the answer that they replace.
+#[tokio::test]
+async fn other_words_are_tested_against_every_check() {
+    let bench = Bench::new();
+    let (starts, calm) = ("Start with Hello.", "No exclamation marks.");
+    let checks = json!([
+        {"says": starts, "test": {"kind": "starts", "words": ["Hello"]}},
+        {"says": calm, "test": {"kind": "without", "words": ["!"]}},
+    ]);
+    let _ai = Ai::new(&bench, &["Hello Noor!", "Hello Noor!"]);
+    let workflow = replies(&bench, checks, json!({}));
+    assert_eq!(
+        go(&bench, &workflow, "r1", "a", "b").await,
+        RunStatus::Failed
+    );
+    let engine = bench.engine();
+    let on = |words: &str, run: &str, id: u8| {
+        let id = format!("00000000-0000-4000-8000-00000000000{id}");
+        engine.go_on_with("r1", run, "think", words, &id).unwrap()
+    };
+    let next = on("Hi Noor.", "r2", 1);
+    engine.execute(workflow.clone(), next.clone()).await;
+    let about = mark(&answers(&bench, &next).pop().unwrap());
+    assert_eq!(about["kept"], json!([calm]), "{about:#}");
+    assert_eq!(about["letPass"]["before"][0]["says"], calm);
+    assert_eq!(about["letPass"]["rules"][0]["says"], starts);
+    assert_eq!(about["letPass"]["rules"].as_array().unwrap().len(), 1);
+    // The run that stopped still says why it did.
+    let stopped = mark(&answers(&bench, "r1").pop().unwrap());
+    assert_eq!(stopped["broken"][0]["says"], calm);
+
+    let proof = |run: &str| {
+        let proof = crate::evidence::of_run(&bench.db, run).unwrap();
+        serde_json::to_value(proof).unwrap()
+    };
+    let shown = proof(&next);
+    let decision = &shown["decisions"][0];
+    assert_eq!(decision["allowed"][0]["words"], calm, "{shown:#}");
+    assert_eq!(decision["broken"][0]["words"], starts, "{shown:#}");
+    let allowed = |shown: &Value| -> Vec<String> {
+        let open = shown["open"].as_array().unwrap().iter();
+        open.filter(|one| one["kind"] == "allowed")
+            .map(|one| one["words"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(allowed(&shown).len(), 1, "{shown:#}");
+    assert!(allowed(&shown)[0].starts_with(starts));
+
+    // Words that keep to all of them leave nothing open.
+    let next = on("Hello Noor.", "r3", 2);
+    engine.execute(workflow.clone(), next.clone()).await;
+    let about = mark(&answers(&bench, &next).pop().unwrap());
+    assert_eq!(about["kept"], json!([starts, calm]));
+    assert_eq!(about["letPass"]["rules"], json!([]));
+    assert_eq!(allowed(&proof(&next)), Vec::<String>::new());
+}
+
 #[tokio::test]
 async fn a_sample_of_a_dry_run_is_tested_too() {
     let bench = Bench::new();

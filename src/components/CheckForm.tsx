@@ -17,7 +17,8 @@ import {
   witnesses,
 } from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
-import { QUIET_EXAMPLES, useTrial } from '../lib/useTrial';
+import { MAX_CASES } from '../lib/examples';
+import { useTrial } from '../lib/useTrial';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { LinesTextarea } from './DraftText';
 import { Modal } from './Modal';
@@ -279,7 +280,7 @@ function OnExamples({
         await backend.startTrial(
           withChecks(workflow, node.id, [...others, check]),
           null,
-          examples.slice(-QUIET_EXAMPLES).map(({ id }) => id),
+          examples.slice(-MAX_CASES).map(({ id }) => id),
           { ask: false, read: false },
         ),
       );
@@ -287,10 +288,11 @@ function OnExamples({
       .catch((err: unknown) => setProblem(errorMessage(err)))
       .finally(() => setStarting(false));
   };
-  const broke = (shown?.cases ?? []).filter(({ broken = [] }) =>
-    broken.includes(check.says.trim()),
-  );
-  const total = shown?.cases.length ?? 0;
+  // Without an answer of this step, an example says nothing about its checks.
+  const tried = (shown?.cases ?? []).filter(({ stored }) => stored.includes(node.id));
+  const broke = tried.filter(({ broken = [] }) => broken.includes(check.says.trim()));
+  const total = tried.length;
+  const left = Math.max(count, shown?.cases.length ?? 0) - total;
   return (
     <div className="check-tried">
       <button type="button" className="btn" disabled={running} onClick={start}>
@@ -298,16 +300,24 @@ function OnExamples({
           ? 'Trying it…'
           : count === 1
             ? 'Try it on your example'
-            : `Try it on your ${String(count)} examples`}
+            : count > MAX_CASES
+              ? `Try it on the newest ${String(MAX_CASES)} of your ${String(count)} examples`
+              : `Try it on your ${String(count)} examples`}
       </button>
       <div role="status">
         {problem !== null && <p className="exact-problem">{problem}</p>}
         {!running && shown !== null && (
           <>
             <p>
-              {broke.length === 0
-                ? 'No right result breaks it.'
-                : `${String(broke.length)} of ${String(total)} results that you called right would break it:`}
+              {broke.length > 0
+                ? `${String(broke.length)} of ${String(total)} results that you called right would break it:`
+                : total === 0
+                  ? 'It was tried on no example, because none has an answer of this step.'
+                  : left === 0
+                    ? 'No right result breaks it.'
+                    : total === 1
+                      ? 'The right result that it was tried on does not break it.'
+                      : `None of the ${String(total)} right results that it was tried on breaks it.`}
             </p>
             {broke.length > 0 && (
               <ul>
@@ -317,6 +327,13 @@ function OnExamples({
                   </li>
                 ))}
               </ul>
+            )}
+            {total > 0 && left > 0 && (
+              <p className="field-hint">
+                {left === 1
+                  ? '1 example was not tried, so look at it yourself.'
+                  : `${String(left)} examples were not tried, so look at them yourself.`}
+              </p>
             )}
           </>
         )}
@@ -392,6 +409,7 @@ export function CheckForm({
     setProblem(null);
     onSave({ ...check, says: check.says.trim() }).catch((err: unknown) => {
       setProblem(errorMessage(err));
+      setOpen(true);
       setBusy(false);
     });
   };

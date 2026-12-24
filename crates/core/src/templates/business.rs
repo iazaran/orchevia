@@ -167,6 +167,7 @@ fn keep(field: &str, test: DataTest, value: &str) -> DataOp {
         field: field.into(),
         test,
         value: value.into(),
+        exact: false,
     }
 }
 

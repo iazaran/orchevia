@@ -253,6 +253,33 @@ describe('rules in place of an AI', () => {
     });
   });
 
+  it('never takes numbers for the texts that the AI wrote', () => {
+    const [prompt, none] = ['Give the ids. {{input.list}}', 'noRule'];
+    const some = lists.map((ids, at) => ids.slice(0, 2 + (at % 2)));
+    const given = (write: (id: number) => unknown): PastAnswer[] =>
+      some.map((ids) =>
+        past(
+          { 'input.list': JSON.stringify(ids.map((id) => ({ id, name: 'x' }))) },
+          JSON.stringify(ids.map((id) => ({ id: write(id) }))),
+        ),
+      );
+    expect(
+      proposal(
+        prompt,
+        given((id) => id),
+      ).tried.every((one) => one.same),
+    ).toBe(true);
+    expect(findRule(prompt, given(String))).toMatchObject({ none });
+    // Spaces in a text of the data count too.
+    const spaced = some.map((ids) =>
+      past(
+        { 'input.list': JSON.stringify(ids.map((id) => ({ id: `${String(id)} ` }))) },
+        JSON.stringify(ids.map((id) => ({ id: String(id) }))),
+      ),
+    );
+    expect(findRule(prompt, spaced)).toMatchObject({ none });
+  });
+
   it('learns from an answer that it got wrong, and then does not count it', () => {
     // The first lists come sorted, so only a later one shows that it sorts.
     const found = proposal(

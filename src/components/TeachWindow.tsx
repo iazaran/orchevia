@@ -357,8 +357,9 @@ export function LearnedRule({
                     maxLength={60}
                     onBlur={(e) => {
                       const next = e.target.value.trim();
+                      // Another value may have this name. Then it keeps its own.
+                      e.target.value = name;
                       if (next !== '' && next !== name) onName(name, next);
-                      else e.target.value = name;
                     }}
                   />
                 )}
@@ -436,25 +437,44 @@ function Questions({
                 ))}
               </fieldset>
             );
-          case 'limit':
+          case 'limit': {
+            const written = answers.limit ?? question.chosen;
+            const upTo = Number(question.nothing) > Number(question.answer);
             return (
-              <label key="limit" className="field">
-                <span className="field-label">
-                  From which {question.value} on does it write an answer?
-                </span>
+              <div key="limit" className="field">
+                <label className="field-label" htmlFor="teach-limit">
+                  {upTo
+                    ? `Up to which ${question.value} does it write an answer?`
+                    : `From which ${question.value} on does it write an answer?`}
+                </label>
                 <input
+                  id="teach-limit"
                   className="input"
                   inputMode="decimal"
-                  key={question.chosen}
-                  defaultValue={question.chosen}
-                  onBlur={(e) => onAnswers({ ...answers, limit: e.target.value })}
+                  value={written}
+                  aria-invalid={question.wrong === true}
+                  aria-describedby="teach-limit-hint"
+                  onChange={(e) => onAnswers({ ...answers, limit: e.target.value })}
                 />
-                <span className="field-hint">
-                  Your examples say nothing about the numbers between {question.nothing}{' '}
-                  and {question.answer}.
+                <span id="teach-limit-hint">
+                  {question.wrong === true && (
+                    <span className="field-error" role="alert">
+                      {written.trim() === ''
+                        ? 'A number is missing here.'
+                        : `${written.trim()} does not fit your examples.`}{' '}
+                      {upTo
+                        ? `Write a number from ${question.answer} on, and below ${question.nothing}.`
+                        : `Write a number above ${question.nothing}, and at most ${question.answer}.`}
+                    </span>
+                  )}
+                  <span className="field-hint">
+                    Your examples say nothing about the numbers between {question.nothing}{' '}
+                    and {question.answer}.
+                  </span>
                 </span>
-              </label>
+              </div>
             );
+          }
           case 'more':
             return (
               <label key="more" className="check-row">
@@ -610,6 +630,7 @@ function Found({
       </>
     );
   const { learned, questions } = found;
+  const unclear = questions.some((one) => one.ask === 'limit' && one.wrong === true);
   return (
     <>
       <div className="modal-body teach">
@@ -647,7 +668,7 @@ function Found({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={saving}
+          disabled={saving || unclear}
           onClick={() => make(taughtWorkflow(name, learned, lessons, from))}
         >
           {saving ? 'Making it…' : 'Make the workflow'}

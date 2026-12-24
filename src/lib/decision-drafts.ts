@@ -6,7 +6,8 @@ export type FactNotes = Partial<Record<string, Partial<Record<string, string>>>>
 export interface DecisionDraft {
   note: string;
   words: ExactDraft;
-  /** Why facts without a source may go out: by the step, then by the fact. */
+  /** Why facts without a source may go out: by the step, then by the check and
+   * the fact (`noteKey`). */
   allow?: FactNotes;
 }
 

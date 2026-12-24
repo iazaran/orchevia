@@ -52,12 +52,13 @@ impl Entry {
 fn key_of(kind: Kind, value: &str) -> String {
     match kind {
         Kind::Secret => value.to_string(),
-        Kind::Iban
-        | Kind::Card
-        | Kind::NationalNumber
-        | Kind::VatNumber
-        | Kind::Phone
-        | Kind::IpAddress => value
+        // Its dots and colons say which one it is.
+        Kind::IpAddress => {
+            let plain = value.trim().to_lowercase();
+            let read = plain.parse::<std::net::IpAddr>();
+            read.map_or(plain, |address| address.to_string())
+        }
+        Kind::Iban | Kind::Card | Kind::NationalNumber | Kind::VatNumber | Kind::Phone => value
             .chars()
             .filter(|c| c.is_alphanumeric() || matches!(c, '+' | ':'))
             .flat_map(char::to_lowercase)

@@ -263,9 +263,9 @@ new names or headlines into your Inbox. You can open and change both. Folders ar
 minute, sites every 15 minutes. The computer has to be on with Orchevia open.
 
 - **Never twice.** The window and the watcher share one memory. What the window showed you does not
-  come to the Inbox as well, and the other way round. This also holds after a restart. When you
-  build more into the workflow than a message, it gets a memory of its own, so that a look takes no
-  work away from it.
+  come to the Inbox as well, and the other way round. This also holds after a restart. When the
+  workflow does more than put a message into your Inbox, for example when it tells a service such as
+  Slack or chooses first, it gets a memory of its own, so that a look takes nothing away from it.
 - **While Orchevia is closed** nobody looks. At the next start you hear once about what came in the
   meantime. Sites list only their latest headlines, so some may be gone by then.
 - **While it is paused** nothing is lost. When you resume, in the window or in **Automations**, you
