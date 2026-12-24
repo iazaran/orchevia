@@ -735,6 +735,9 @@ fn prepare_inputs(
             inputs.insert(name.clone(), crate::workflow::file_list(&files));
             continue;
         }
+        if !again.insert(name) {
+            return Err(format!("The input '{name}' is there twice."));
+        }
         let nearby = (input.path_kind().is_some() && !value.trim().is_empty())
             .then(|| near(value))
             .flatten();

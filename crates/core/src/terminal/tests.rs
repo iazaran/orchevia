@@ -630,6 +630,13 @@ async fn an_input_for_several_files_is_given_once_for_each_file() {
         .await;
     assert_eq!(done.code, NOT_STARTED);
     assert!(done.err.contains("is not there"), "{}", done.err);
+    // Every other input has one value.
+    let inputs = json!([{"name": "topic"}]);
+    home.save("t", "T", inputs, &[("s", shell("true"))]);
+    let line = ["run", "t", "--input", "topic=a", "--input", "topic=b"];
+    let done = home.call(&line).await;
+    assert_ne!(done.code, SUCCEEDED);
+    assert!(done.err.contains("is there twice"), "{}", done.err);
 }
 
 fn team_file(home: &Home) -> String {

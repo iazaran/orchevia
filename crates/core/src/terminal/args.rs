@@ -232,11 +232,8 @@ fn run(words: &mut Words<'_>) -> Result<RunArgs, String> {
                     .split_once('=')
                     .filter(|(name, _)| !name.trim().is_empty())
                     .ok_or("Write an input as --input name=value.")?;
-                let name = name.trim();
-                if inputs.iter().any(|(known, _)| known == name) {
-                    return Err(format!("The input '{name}' is there twice."));
-                }
-                inputs.push((name.to_string(), value.to_string()));
+                // Only an input for several files may come more than once.
+                inputs.push((name.trim().to_string(), value.to_string()));
             }
             "--file" => {
                 if file.replace(words.value(word)?.to_string()).is_some() {
