@@ -159,7 +159,6 @@ export function BeginAlongside({
         <Consent
           workflow={workflow}
           plan={plan}
-          before={before}
           onBack={() => setPlan(null)}
           onBegun={onBegun}
         />
@@ -615,13 +614,11 @@ function HowLong({
 export function Consent({
   workflow,
   plan,
-  before,
   onBack,
   onBegun,
 }: {
   workflow: Workflow;
   plan: AlongsidePlan;
-  before: Glance | undefined;
   onBack?: (() => void) | undefined;
   onBegun: (glance: Glance) => void;
 }): React.JSX.Element {
@@ -649,7 +646,7 @@ export function Consent({
     setBusy(true);
     setError(null);
     getBackend()
-      .startAlongside(terms.plan, terms.fingerprint, before !== undefined && keep)
+      .startAlongside(terms.plan, terms.fingerprint, terms.before !== undefined && keep)
       .then(onBegun)
       .catch((err: unknown) => {
         // What they read is not what would happen now: show it anew.
@@ -660,6 +657,8 @@ export function Consent({
       });
   };
   const refused = terms !== null && terms.problems.length > 0;
+  // As the terms know it: only that one is what the yes is about.
+  const before = terms?.before;
   return (
     <>
       <div className="modal-body alongside" aria-busy={terms === null && error === null}>
@@ -673,7 +672,7 @@ export function Consent({
         ) : (
           <Terms workflow={workflow} terms={terms} />
         )}
-        {before !== undefined && terms !== null && !refused && (
+        {before !== undefined && !refused && (
           <fieldset className="alongside-before">
             <legend>There is a comparison from before</legend>
             <label className="check-row">

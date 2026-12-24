@@ -299,6 +299,10 @@ async fn send(
     }
 }
 
+fn unreadable(name: &str) -> String {
+    format!("A part of the answer of {name} cannot be read. It may have done its work all the same: look there before you run this step again.")
+}
+
 fn lost(name: &str) -> String {
     format!("The connection to {name} broke off after it got the task. It may have done its work all the same: look there before you run this step again.")
 }
@@ -1003,6 +1007,8 @@ async fn dify(line: &Line, prompt: &str, alive: &(dyn Fn() + Sync)) -> Heard<Rep
     let mut response = send(line, signed(call, "authorization", bearer(line))?, alive).await?;
     let mut lines = Lines::default();
     let mut reply = Reply::default();
+    // Whether all of the text so far came in the parts of an agent.
+    let mut in_parts = false;
     let mut ended = false;
     let mut size = 0;
     loop {
@@ -1022,13 +1028,17 @@ async fn dify(line: &Line, prompt: &str, alive: &(dyn Fn() + Sync)) -> Heard<Rep
             None => std::mem::take(&mut lines).rest().into_iter().collect(),
         };
         for piece in pieces {
-            let Piece::Event(event) = piece else {
-                continue;
+            let event = match piece {
+                Piece::Event(event) => event,
+                Piece::End => continue,
+                Piece::Damaged if ended => continue,
+                // Without this part the rest means something else.
+                Piece::Damaged => return Err(Trouble::Unsure(unreadable(&line.name()))),
             };
             if event["event"] != "ping" {
                 alive();
             }
-            ended |= of_dify(line, &event, &mut reply)?;
+            ended |= of_dify(line, &event, &mut reply, &mut in_parts)?;
         }
         if chunk.is_none() {
             break;
@@ -1041,7 +1051,7 @@ async fn dify(line: &Line, prompt: &str, alive: &(dyn Fn() + Sync)) -> Heard<Rep
 }
 
 /// One event of Dify. Gives whether the answer is whole.
-fn of_dify(line: &Line, event: &Value, reply: &mut Reply) -> Heard<bool> {
+fn of_dify(line: &Line, event: &Value, reply: &mut Reply, in_parts: &mut bool) -> Heard<bool> {
     let answer = event["answer"].as_str().unwrap_or_default();
     let failed = |said: &Value| {
         let said = said.as_str().unwrap_or("it did not say why");
@@ -1049,12 +1059,20 @@ fn of_dify(line: &Line, event: &Value, reply: &mut Reply) -> Heard<bool> {
         Trouble::Failed(format!("{} could not do the task: {said}", line.name()))
     };
     match event["event"].as_str().unwrap_or_default() {
-        "agent_message" => reply.text.push_str(answer),
-        // After the parts of an agent, this holds the whole answer once more.
-        "message" if !answer.is_empty() && answer.starts_with(reply.text.as_str()) => {
-            reply.text = answer.to_string();
+        "agent_message" => {
+            *in_parts |= reply.text.is_empty();
+            reply.text.push_str(answer);
         }
-        "message" => reply.text.push_str(answer),
+        // After the parts of an agent, this holds the whole answer once more.
+        // Every other message is the next part, also when it says the same.
+        "message" if *in_parts && answer.starts_with(reply.text.as_str()) => {
+            reply.text = answer.to_string();
+            *in_parts = false;
+        }
+        "message" => {
+            reply.text.push_str(answer);
+            *in_parts = false;
+        }
         "message_replace" => reply.text = answer.to_string(),
         "message_end" => {
             let usage = &event["metadata"]["usage"];
@@ -1092,7 +1110,8 @@ fn of_dify(line: &Line, event: &Value, reply: &mut Reply) -> Heard<bool> {
 }
 
 /// The answer of a chat of n8n: one object, or one for each part in its own
-/// line.
+/// line, from a `begin` to an `end` for each step that speaks. A part that is
+/// missing or broken is no answer.
 fn from_n8n(line: &Line, text: &str) -> Heard<String> {
     if let Ok(answer) = serde_json::from_str::<Value>(text) {
         let answer = answer.get(0).unwrap_or(&answer);
@@ -1108,15 +1127,31 @@ fn from_n8n(line: &Line, text: &str) -> Heard<String> {
             });
         }
     }
+    let parts: Vec<Option<Value>> = (text.lines().map(str::trim))
+        .filter(|one| !one.is_empty())
+        .map(|one| serde_json::from_str(one).ok())
+        .collect();
+    let frame = |part: &Value| {
+        let kind = part["type"].as_str();
+        kind.is_some_and(|kind| matches!(kind, "begin" | "item" | "end" | "error"))
+    };
+    if !parts.iter().flatten().any(frame) {
+        return Ok(text.to_string());
+    }
     let mut whole = String::new();
-    let mut known = false;
-    for one in text.lines().map(str::trim).filter(|one| !one.is_empty()) {
-        let Ok(part) = serde_json::from_str::<Value>(one) else {
-            continue;
-        };
+    let (mut open, mut ended) = (0_usize, false);
+    let broken = || Trouble::Unsure(unreadable(&line.name()));
+    for part in parts {
+        let part = part.ok_or_else(broken)?;
         let content = part["content"].as_str().unwrap_or_default();
         match part["type"].as_str() {
-            Some("item") => whole.push_str(content),
+            Some("begin") => open += 1,
+            Some("end") => {
+                open = open.checked_sub(1).ok_or_else(broken)?;
+                ended = true;
+            }
+            Some("item") if open > 0 => whole.push_str(content),
+            Some("item") | None => return Err(broken()),
             Some("error") => {
                 let said = line.hide(&crate::services::shorten(content, 300));
                 return Err(Trouble::Failed(format!(
@@ -1124,12 +1159,14 @@ fn from_n8n(line: &Line, text: &str) -> Heard<String> {
                     line.name()
                 )));
             }
+            // News about its tools.
             Some(_) => {}
-            None => continue,
         }
-        known = true;
     }
-    Ok(if known { whole } else { text.to_string() })
+    match ended && open == 0 {
+        true => Ok(whole),
+        false => Err(Trouble::Unsure(lost(&line.name()))),
+    }
 }
 
 #[cfg(test)]

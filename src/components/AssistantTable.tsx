@@ -201,7 +201,7 @@ export function AssistantTableWindow({
               })}
             </fieldset>
             <div className="assistant-columns">
-              {holds('number') && (
+              {(holds('number') || holds('money')) && (
                 <div className="field">
                   <label className="field-label" htmlFor="table-decimals">
                     How amounts are written

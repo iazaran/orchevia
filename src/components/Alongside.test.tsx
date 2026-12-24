@@ -176,6 +176,27 @@ describe('the yes', () => {
     expect(await backend.listAlongside()).toEqual([]);
   });
 
+  it('names a comparison that began on another device before it deletes that', async () => {
+    useAppStore.getState().setAlongside({
+      kind: 'begin',
+      workflowId: 'files',
+      watcher: { kind: 'folderChanged', repoDir: '/work/in' },
+    });
+    render(<Host />);
+    await userEvent.click(await screen.findByRole('button', { name: /See what you/ }));
+    await screen.findByText(/ends by itself/);
+    expect(screen.queryByText('There is a comparison from before')).toBeNull();
+    const id = await begin();
+    await arrive(id, 'anna.pdf');
+    await userEvent.click(button('Yes, work alongside me'));
+    expect(await screen.findByText(/changed meanwhile/)).toBeVisible();
+    expect(await screen.findByText('There is a comparison from before')).toBeVisible();
+    expect(screen.getByRole('radio', { name: /^Go on with it/ })).toBeChecked();
+    await userEvent.click(button('Yes, work alongside me'));
+    expect(await screen.findByText('anna.pdf')).toBeVisible();
+    expect(await backend.listAlongside()).toMatchObject([{ observation: { id } }]);
+  });
+
   it('is only for somebody with full access', async () => {
     vi.spyOn(access, 'mayEdit').mockReturnValue(false);
     useAppStore.getState().setAlongside({ kind: 'begin', workflowId: 'files' });
@@ -339,6 +360,8 @@ describe('turning it on', () => {
   it('is a step of its own, and what came meanwhile is done', async () => {
     const id = await turnOn();
     await screen.findByRole('dialog', { name: 'What came during the comparison' });
+    // Until there is an answer, it works with nothing.
+    expect(await backend.listWatchers()).toMatchObject([{ enabled: false }]);
     await userEvent.click(button('They are done'));
     expect(await screen.findByText(/works with what comes from now on/)).toBeVisible();
     const [watcher] = await backend.listWatchers();
@@ -355,6 +378,21 @@ describe('turning it on', () => {
     await userEvent.click(button('Work with them now'));
     expect(await screen.findByText(/It works now with what came/)).toBeVisible();
     expect(work).toHaveBeenCalledWith(expect.any(String), expect.any(String), true);
+    expect(await backend.listWatchers()).toMatchObject([{ enabled: true }]);
+  });
+
+  it('stays off when it cannot be turned on, and nobody is stuck in the question', async () => {
+    await turnOn();
+    await screen.findByRole('dialog', { name: 'What came during the comparison' });
+    vi.spyOn(backend, 'handOverAlongside').mockRejectedValue(
+      new Error('Allow it first.'),
+    );
+    await userEvent.click(button('They are done'));
+    expect(await screen.findByText('Allow it first.')).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    expect(await screen.findByText(/It is off\.$/)).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: /^What came during/ })).toBeNull();
+    expect(await backend.listWatchers()).toMatchObject([{ enabled: false }]);
   });
 });
 

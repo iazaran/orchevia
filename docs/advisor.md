@@ -10,14 +10,14 @@ Open it with **Find out** on Home, or type `advisor` in the search (Ctrl/⌘ + K
 Every place is off until you choose it. Orchevia opens it once, when you press **Read it only once,
 now**, and changes nothing in it. Nobody watches it afterwards.
 
-| Place                       | What it reads                                                                                                        | What it does not read                       |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| A folder                    | Names, types, sizes and dates of the files, also in the folders inside it                                            | What is in the files. None is opened        |
-| A mailbox                   | Sender, subject and day of the mails of the last 90 days, whether a file hangs on them and whether you answered      | The text of a mail. Every mail stays unread |
-| A table (CSV or TSV)        | The names of the columns, how many rows were added in which week, and how many cells are empty                       | The values are only counted                 |
-| Your workflows              | When you started them yourself, how often you corrected or refused a result, and how long a step waited for somebody | The text of a run                           |
-| Your questions to an AI     | What you asked Claude Code, Codex and Gemini CLI on this computer, compared with each other                          | Nothing is sent, and no AI reads them       |
-| A process that you describe | The text that you write, or a document that you pick                                                                 | Anything else on the computer               |
+| Place                       | What it reads                                                                                                                                               | What it does not read                       |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| A folder                    | Names, types, sizes and dates of the files, also in the folders inside it                                                                                   | What is in the files. None is opened        |
+| A mailbox                   | Sender, subject and day of the mails of the last 90 days, whether a file hangs on them and whether you answered                                             | The text of a mail. Every mail stays unread |
+| A table (CSV or TSV)        | The names of the columns, how many rows were added in which week, and how many cells are empty                                                              | The values are only counted                 |
+| Your workflows              | When you started them yourself (not an automation and not another AI), how often you corrected or refused a result, and how long a step waited for somebody | The text of a run                           |
+| Your questions to an AI     | What you asked Claude Code, Codex and Gemini CLI on this computer, compared with each other                                                                 | Nothing is sent, and no AI reads them       |
+| A process that you describe | The text that you write, or a document that you pick                                                                                                        | Anything else on the computer               |
 
 A look goes back 90 days at most, and stops at 20,000 files or 2,000 mails. When it stops early, the page
 says so, and the result counts as less sure. **Stop** ends a look at any time, and then nothing of it is

@@ -7,6 +7,7 @@ import {
   type AssistantView,
   type Business,
 } from '../lib/assistants';
+import { mayAct } from '../lib/ai-services';
 import { getBackend, mayEdit } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { inputFiles } from '../lib/workflow';
@@ -42,10 +43,11 @@ export function AssistantTaskWindow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fits = jobForTask(kind, task);
+  const acts = mayAct(profiles.find((one) => one.id === profile)?.connection);
   const start = async (): Promise<void> => {
     const backend = getBackend();
-    // It had only jobs without an AI, or its AI is gone.
-    if (!known)
+    // It had only jobs without an AI, its AI is gone, or this is another one.
+    if (profile !== '' && profile !== view.profile)
       await backend.setUpAssistant({
         id: kind.id,
         jobs: [],
@@ -80,7 +82,9 @@ export function AssistantTaskWindow({
             onChange={(e) => setTask(e.target.value)}
           />
           <span className="field-hint">
-            You get a draft. What it says without a source is marked, and nothing is sent.
+            {acts
+              ? 'You get a draft. What it says without a source is marked.'
+              : 'You get a draft. What it says without a source is marked, and nothing is sent.'}
           </span>
         </div>
         {fits !== null && (
@@ -107,7 +111,7 @@ export function AssistantTaskWindow({
             onChange={setFiles}
           />
         </div>
-        {!known && mayEdit() && (
+        {mayEdit() && (
           <ChooseAi id="assistant-task-ai" value={profile} onChange={setProfile} />
         )}
       </div>

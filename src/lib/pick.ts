@@ -5,12 +5,16 @@
 import { onlyValue } from './claims';
 import {
   alike,
+  currenciesOf,
   isMonth,
+  moneyOfPlain,
+  plainMoney,
   quoted,
   readAmount,
   readDate,
   readDone,
   decimalText,
+  shownCurrency,
   type ValueStyle,
 } from './values';
 
@@ -22,10 +26,20 @@ export const ITEM_TEXT = 'text';
 const MAX_VALUE = 2_000;
 const MAX_MORE = 14;
 
-export const SHAPES = ['text', 'number', 'date', 'time', 'done'] as const;
+export const SHAPES = [
+  'text',
+  'number',
+  'money',
+  'currency',
+  'date',
+  'time',
+  'done',
+] as const;
 /**
- * What a value has to be. A date can be without its year. `done` is `yes` or
- * `no`: nothing there is a no, a date or a tick is a yes.
+ * What a value has to be. `money` is an amount with its currency, when it names
+ * one, and `currency` that of the amounts beside it. A date can be without its
+ * year. `done` is `yes` or `no`: nothing there is a no, a date or a tick is a
+ * yes.
  */
 export type Shape = (typeof SHAPES)[number];
 export const WRITINGS = ['asIs', 'capital', 'small', 'large', 'plain'] as const;
@@ -51,6 +65,9 @@ export interface Pick {
   known?: string[];
   /** It may be missing. */
   optional?: boolean;
+  /** The person chose this field in their own table. When it is not there any
+   * more, that is a problem, also when the value may be missing. */
+  expected?: boolean;
   /** Words in front of the value, only when there is one: `, room `. */
   lead?: string;
 }
@@ -252,6 +269,17 @@ function between(text: string, before: string, behind: string): string | undefin
   return undefined;
 }
 
+/** The name that a path in quotes stands for: `["Invoice no."]`. */
+export function plainPath(path: string): string {
+  if (!path.startsWith('[') || !path.endsWith(']')) return path;
+  try {
+    const name: unknown = JSON.parse(path.slice(1, -1));
+    return typeof name === 'string' ? name : path;
+  } catch {
+    return path;
+  }
+}
+
 /** Reads a field of an item: the text of it, or nothing. A column can have
  * another name, and more than one column can fit. */
 export type FieldOf = (path: string) => string | readonly string[] | undefined;
@@ -300,6 +328,16 @@ export function plainForm(shape: Shape, text: string, style: ValueStyle = {}): F
     if ('unclear' in found)
       return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
     return found.value === null ? { why: '' } : { form: decimalText(found.value.amount) };
+  }
+  if (shape === 'money') {
+    const found = readAmount(text, style);
+    if ('unclear' in found)
+      return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
+    return found.value === null ? { why: '' } : { form: plainMoney(found.value) };
+  }
+  if (shape === 'currency') {
+    const name = shownCurrency(currenciesOf(text));
+    return name === '' ? { why: '' } : { form: name };
   }
   if (shape === 'done') {
     const done = readDone(text, style);
@@ -397,6 +435,31 @@ function moreThan(text: string, known: Set<string>): string {
   return more.join(' ');
 }
 
+/** The amounts of an item get the currency that a field beside them names. */
+function nameCurrency(picked: { pick: Pick; text: string }[], problems: string[]): void {
+  const named = picked.filter(
+    ({ pick, text }) => pick.shape === 'currency' && text !== '',
+  );
+  const [beside] = named;
+  if (beside === undefined || named.length > 1) return;
+  const may = currenciesOf(beside.text);
+  if (may.length === 0) return;
+  for (const one of picked) {
+    if (one.pick.shape !== 'money' || one.pick.write !== 'plain') continue;
+    const money = moneyOfPlain(one.text);
+    if (money === null) continue;
+    const currencies =
+      money.currencies.length === 0
+        ? may
+        : money.currencies.filter((name) => may.includes(name));
+    if (currencies.length === 0)
+      problems.push(
+        `${quoted(one.pick.name)} and ${quoted(beside.pick.name)} name two currencies: ${quoted(one.text)} and ${quoted(beside.text)}.`,
+      );
+    else one.text = plainMoney({ ...money, currencies });
+  }
+}
+
 /** The values of one item, and what is wrong with them. */
 export function pickValues(
   text: string,
@@ -406,13 +469,29 @@ export function pickValues(
 ): Picked {
   const picked: Picked = { values: [], problems: [] };
   const known = new Set<string>();
+  const own: { pick: Pick; text: string }[] = [];
   for (const pick of picks.values) {
+    if (
+      pick.from.place === 'field' &&
+      (pick.expected === true || pick.optional !== true) &&
+      fieldOf?.(pick.from.path) === undefined
+    ) {
+      // A column that has another name now says nothing about its values.
+      picked.problems.push(
+        `${quoted(pick.name)} is missing: nothing here is called ${quoted(plainPath(pick.from.path))}.`,
+      );
+      own.push({ pick, text: '' });
+      continue;
+    }
     const found = placesIn(text, pick.from, fieldOf ?? (() => undefined));
     for (const word of found.flatMap(wordsOf)) known.add(alike(word));
     const one = settlePick(pick, found, picks);
     if ('problem' in one) picked.problems.push(one.problem);
-    const own = 'text' in one ? one.text : '';
-    const value = own === '' ? '' : (pick.lead ?? '') + own;
+    own.push({ pick, text: 'text' in one ? one.text : '' });
+  }
+  nameCurrency(own, picked.problems);
+  for (const { pick, text: found } of own) {
+    const value = found === '' ? '' : (pick.lead ?? '') + found;
     picked.values.push([
       pick.name.trim(),
       Array.from(value).slice(0, MAX_VALUE).join(''),

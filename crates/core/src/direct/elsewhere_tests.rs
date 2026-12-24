@@ -572,7 +572,45 @@ fn the_parts_of_n8n_make_one_answer() {
     assert_eq!(from_n8n(&line, "[{\"text\":\"List\"}]").unwrap(), "List");
     assert_eq!(from_n8n(&line, "Only words").unwrap(), "Only words");
     let broken = "{\"type\":\"begin\"}\n{\"type\":\"error\",\"content\":\"No model\"}\n";
-    assert!(from_n8n(&line, broken).is_err());
+    assert!(matches!(from_n8n(&line, broken), Err(Trouble::Failed(_))));
+    // Two steps speak, one inside the other, and one uses a tool.
+    let two = r#"{"type":"begin","metadata":{"nodeName":"A"}}
+{"type":"item","content":"One, "}
+{"type":"tool-call-start"}
+
+{"type":"begin","metadata":{"nodeName":"B"}}
+{"type":"item","content":"two"}
+{"type":"end"}
+{"type":"end"}"#;
+    assert_eq!(from_n8n(&line, two).unwrap(), "One, two");
+    // Its own answer can have a field with this name, and lines of its own.
+    let own = r#"{"type":"invoice","total":5}"#;
+    assert_eq!(from_n8n(&line, own).unwrap(), own);
+    assert_eq!(
+        from_n8n(&line, "{\"a\":1}\n{\"a\":2}").unwrap(),
+        "{\"a\":1}\n{\"a\":2}"
+    );
+}
+
+#[test]
+fn half_an_answer_of_n8n_is_no_answer() {
+    let line = line("n8n-agent", "https://n8n.example/webhook/1/chat", None);
+    let begin = r#"{"type":"begin"}"#;
+    let item = r#"{"type":"item","content":"Total: 1"}"#;
+    let end = r#"{"type":"end"}"#;
+    for lines in [
+        vec![begin, item],
+        vec![begin, item, r#"{"type":"item","content":"2"#],
+        vec![begin, item, r#"{"type":"item","con"#, end],
+        vec![begin, begin, item, end],
+        vec![item, end],
+        vec![item],
+        vec![begin],
+    ] {
+        let heard = from_n8n(&line, &lines.join("\n"));
+        // It may have done something, so nobody asks it again without a yes.
+        assert!(matches!(heard, Err(Trouble::Unsure(_))), "{lines:?}");
+    }
 }
 
 #[tokio::test]
@@ -601,12 +639,25 @@ async fn dify_answers_in_parts_and_says_its_price() {
         events(&[
             json!({"event": "workflow_finished", "data": {"status": "failed", "error": "No model"}}),
         ]),
+        // The next part can say the same as the one before.
+        events(&[
+            json!({"event": "message", "answer": "1"}),
+            json!({"event": "message", "answer": "1"}),
+            json!({"event": "message", "answer": "10"}),
+            end.clone(),
+        ]),
+        // One part arrived broken.
+        format!(
+            "{}data: {{\"event\": \"message\", \"ans\n\n{}",
+            events(&[json!({"event": "message", "answer": "Total: "})]),
+            events(&[end])
+        ),
     ];
     let agent = Agent::start(move |_, _, count| ("200 OK", all[count].clone()));
     let line = line("dify", &agent.base, Some("app-1"));
     let connection = Connection::default();
     let mut found = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..6 {
         found.push(ask(&line, &connection, "", "Hi", &|| {}).await);
     }
     let first = found[0].as_ref().unwrap();
@@ -615,6 +666,8 @@ async fn dify_answers_in_parts_and_says_its_price() {
     assert_eq!(found[1].as_ref().unwrap().text, "Not shown");
     assert!(matches!(found[2], Err(Trouble::Unsure(_))));
     assert!(matches!(&found[3], Err(Trouble::Failed(text)) if text.contains("No model")));
+    assert_eq!(found[4].as_ref().unwrap().text, "1110");
+    assert!(matches!(found[5], Err(Trouble::Unsure(_))));
     assert_eq!(agent.asked()[0].line, "POST /chat-messages");
     assert_eq!(agent.asked()[0].body["response_mode"], "streaming");
 }

@@ -58,7 +58,7 @@ Each job has the same way from trying to trusting:
 
 The page shows for each job where it is: _Not started_, _Works beside you_, _Repeats by itself_,
 _Paused_ or _Needs you_. Above the jobs stands what waits for you, and below them what the assistant
-did lately.
+did lately. A run that waits for your yes stays there, however many runs came after it.
 
 ## Your tables
 
@@ -71,12 +71,19 @@ column once and save.
   has to be saved without those lines first.
 - Say how amounts and dates are written. With **Not sure**, a value that can mean two things, such as
   03/04/2026, goes to the list _What needs a look_. Orchevia never guesses a day, an amount or a name.
+- A column that you chose has to be in every table that you save later. When it is gone, the job says so
+  and prepares nothing from that table. An empty cell is fine.
+- Two columns with the same name are shown as _Price (1)_ and _Price (2)_, with their first values.
+- An amount in another currency never counts as the same amount. When your table has a column for the
+  currency, choose it. When only one of two tables names a currency, the pair goes to _What needs a look_.
 - A job reads your table and does not change it.
 
 ## Give it a task
 
 **Give it a task** is for work that comes once. Write what you need and add files if you want. You
-get one run of a normal workflow, with what the assistant knows and its limits. Claims without a
+get one run of a normal workflow, with what the assistant knows and its limits. The window names the AI
+that gets the task, and you can choose another one. An agent of another system can act there, and the
+window says so before you start. Claims without a
 source are [marked](./steps-without-ai.md) in the draft. The draft is compared with your files that are
 texts or tables, and not with pictures, Word or PDF files. When one of its jobs fits, the assistant
 offers that job.
@@ -86,7 +93,8 @@ offers that job.
 - **Pause all jobs** turns off everything that starts its jobs, and ends working alongside you. **Go
   on with its jobs** turns on what was on before, and nothing else.
 - **Remove it** asks whether its workflows stay. When they stay, what the assistant knows on that day
-  is written into their inputs, so look at these before you share one.
+  is written into their inputs, so look at these before you share one. When they go too, all of them
+  go or none: while a run of one is open, everything stays, also what you compared beside it.
 - You can change or delete any workflow yourself. The job then disappears from the page, and you can
   add it again.
 

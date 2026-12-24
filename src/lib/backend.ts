@@ -100,6 +100,7 @@ import {
   type RunOptions,
   type RecoveryChoice,
   type RecoveryPlan,
+  isKeptBack,
   type ResolvedLimits,
   type RunExecution,
   type RunWorktree,
@@ -3326,7 +3327,7 @@ class MockBackend implements Backend {
     return stored;
   }
 
-  async deleteWorkflow(id: string): Promise<boolean> {
+  private mayDeleteWorkflow(id: string): void {
     if (
       this.runs.some(
         (run) =>
@@ -3346,6 +3347,9 @@ class MockBackend implements Backend {
       throw new Error(
         `A run of '${this.runWorkflows.get(needing.id)?.name ?? needing.workflowId}' still needs this workflow. Let it finish or cancel it before deleting.`,
       );
+  }
+  async deleteWorkflow(id: string): Promise<boolean> {
+    this.mayDeleteWorkflow(id);
     const removed = this.workflows.delete(id);
     if (removed) {
       this.trials.forget(id);
@@ -9755,6 +9759,7 @@ class MockBackend implements Backend {
     workflow: (id) => this.workflows.get(id),
     save: (workflow) => this.saveWorkflow(workflow),
     remove: (id) => this.deleteWorkflow(id),
+    mayRemove: (id) => this.mayDeleteWorkflow(id),
     template: (id) => this.findTemplate(id, true),
     instantiate: (template, roles) => instantiateTemplateLocal(template, roles).workflow,
     addSamples: (workflowId, templateId) =>
@@ -9862,6 +9867,7 @@ class MockBackend implements Backend {
     tell: (title, body) => {
       this.tellInbox('alongside', title, body);
     },
+    turnOn: (watcher) => this.saveWatcher(watcher),
     persist: () => {
       this.persist();
     },
@@ -11397,14 +11403,23 @@ function mockVariables(
   for (const r of priorResults.filter(
     (row) => row.status !== 'checked' && !isQuestionRow(row.status),
   )) {
-    vars[`node.${r.nodeId}`] = r.stdout;
-    vars[`node.${r.nodeId}.output`] = r.stdout;
-    last.set(r.nodeId, r.stdout);
+    const keptBack = isKeptBack(r);
+    if (keptBack) {
+      // Not that of an earlier visit either: a text that needs it fails.
+      for (const name of Object.keys(vars))
+        if (name === `node.${r.nodeId}` || name.startsWith(`node.${r.nodeId}.`))
+          Reflect.deleteProperty(vars, name);
+      last.delete(r.nodeId);
+    } else {
+      vars[`node.${r.nodeId}`] = r.stdout;
+      vars[`node.${r.nodeId}.output`] = r.stdout;
+      last.set(r.nodeId, r.stdout);
+    }
     vars[`node.${r.nodeId}.status`] = r.status;
     if (r.exitCode !== undefined) vars[`node.${r.nodeId}.exitCode`] = String(r.exitCode);
-    for (const [part, text] of factParts(r.structuredJson, (one) =>
-      inResults(one, language),
-    ))
+    for (const [part, text] of keptBack
+      ? []
+      : factParts(r.structuredJson, (one) => inResults(one, language)))
       vars[`node.${r.nodeId}.${part}`] = text;
     if (['succeeded', 'failed', 'approved', 'rejected'].includes(r.status))
       visits.set(r.nodeId, (visits.get(r.nodeId) ?? 0) + 1);

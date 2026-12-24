@@ -148,6 +148,59 @@ describe('working alongside in the browser copy', () => {
     expect(await backend.listAlongside()).toEqual([]);
   });
 
+  it('never deletes a comparison that the form did not know', async () => {
+    const form = await backend.alongsideTerms(planOf());
+    expect(form.before).toBeUndefined();
+    const { observation } = await begin();
+    for (const keep of [false, true])
+      await expect(
+        backend.startAlongside(form.plan, form.fingerprint, keep),
+      ).rejects.toThrow('changed meanwhile');
+    const now = await backend.alongsideTerms(planOf());
+    expect(now.before?.observation.id).toBe(observation.id);
+    const anew = await backend.startAlongside(now.plan, now.fingerprint, false);
+    expect(anew.observation.id).not.toBe(observation.id);
+    expect(await backend.listAlongside()).toHaveLength(1);
+  });
+
+  it('opens no more for a changed workflow than the yes allowed', async () => {
+    const asks = (prompt: string): Promise<unknown> =>
+      backend.saveWorkflow(
+        flow('letters', [think(prompt), save, tell], ['fileNames', 'filePath']),
+      );
+    await asks('Say {{input.fileNames}}');
+    const { observation } = await begin();
+    await asks('Tell {{input.fileNames}}');
+    backend.alongside.arrive('letters', { name: 'a.pdf' });
+    await asks('Read {{input.filePath}}');
+    backend.alongside.arrive('letters', { name: 'b.pdf' });
+    const { items, observation: seen } = await view(observation.id);
+    expect(seen.stage).toBe('changed');
+    expect(items.map(({ name }) => name)).toEqual(['a.pdf']);
+  });
+
+  it('ends with its time, also with things that still waited', async () => {
+    const { observation } = await begin(planOf({}, { maxAttempts: 1 }));
+    const [one] = backend.alongside.data();
+    if (one === undefined) throw new Error('gone');
+    // The app was closed until the end.
+    one.seen.until = new Date(Date.now() - 1_000).toISOString();
+    one.items.push({
+      id: 'late',
+      at: one.seen.startedAt,
+      name: 'late.pdf',
+      inputs: {},
+      version: 1,
+      state: 'waiting',
+      tries: 0,
+    });
+    const { items, observation: seen } = await view(observation.id);
+    expect(seen.stage).toBe('done');
+    expect(items).toMatchObject([
+      { verdict: 'unclear', why: expect.stringContaining('The time was over') as string },
+    ]);
+  });
+
   it.each([
     [{ folder: '/work/in/done' }, {}, 'have to be apart'],
     [{ table: '/work/in/a.csv' }, {}, 'in the folder with new files'],
@@ -329,6 +382,28 @@ describe('working alongside in the browser copy', () => {
     expect(seen).toMatchObject({ stage: 'stopped', turnedOn: 'real' });
     expect(seen.endedWhy).toBeUndefined();
     expect(await backend.standingApprovals('letters')).toEqual([]);
+  });
+
+  it('turns it on only after its place to begin is known', async () => {
+    const { observation } = await begin();
+    backend.alongside.arrive('letters', { name: 'a.pdf' });
+    await over(observation.id);
+    const watcher = { ...folder, id: 'real', startWithNewest: true };
+    await backend.saveWatcher({ ...watcher, enabled: true });
+    await expect(backend.handOverAlongside(observation.id, 'real', true)).rejects.toThrow(
+      'looked there already',
+    );
+    await backend.saveWatcher(watcher);
+    const { observation: seen } = await backend.handOverAlongside(
+      observation.id,
+      'real',
+      true,
+    );
+    expect(seen).toMatchObject({ stage: 'stopped', turnedOn: 'real' });
+    const [saved] = await backend.listWatchers();
+    // The newest one is among those that came meanwhile.
+    expect(saved).toMatchObject({ id: 'real', enabled: true });
+    expect(saved?.startWithNewest).toBeFalsy();
   });
 
   it('takes pasted texts', async () => {

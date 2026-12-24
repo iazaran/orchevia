@@ -2206,8 +2206,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "channel_id": "{{input.channel}}",
-              "limit": "{{input.period}}"
+              "limit": "{{input.period}}",
+              "channel_id": "{{input.channel}}"
             }
           },
           "label": "Read the channel"
@@ -8808,8 +8808,18 @@
                         "place": "field",
                         "path": "Amount"
                       },
-                      "shape": "number",
+                      "shape": "money",
                       "write": "plain"
+                    },
+                    {
+                      "name": "currency",
+                      "from": {
+                        "place": "field",
+                        "path": "Currency"
+                      },
+                      "shape": "currency",
+                      "write": "plain",
+                      "optional": true
                     },
                     {
                       "name": "paid",
@@ -8899,8 +8909,18 @@
                         "place": "field",
                         "path": "Amount"
                       },
-                      "shape": "number",
+                      "shape": "money",
                       "write": "plain"
+                    },
+                    {
+                      "name": "currency",
+                      "from": {
+                        "place": "field",
+                        "path": "Currency"
+                      },
+                      "shape": "currency",
+                      "write": "plain",
+                      "optional": true
                     },
                     {
                       "name": "says",
@@ -10795,8 +10815,18 @@
                         "place": "field",
                         "path": "Price"
                       },
-                      "shape": "number",
+                      "shape": "money",
                       "write": "plain"
+                    },
+                    {
+                      "name": "currency",
+                      "from": {
+                        "place": "field",
+                        "path": "Currency"
+                      },
+                      "shape": "currency",
+                      "write": "plain",
+                      "optional": true
                     },
                     {
                       "name": "unit",

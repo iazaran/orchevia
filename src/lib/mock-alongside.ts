@@ -14,6 +14,7 @@ import {
   MAX_ITEMS,
   MAX_TEXT,
   MAX_WAIT_HOURS,
+  samePlace,
   type ActKind,
   type AlongsideItem,
   type AlongsidePlan,
@@ -70,6 +71,9 @@ const isInside = (path: string, folder: string): boolean =>
 const GONE = 'This comparison is gone.';
 const ITEM_GONE = 'This item is gone.';
 const TOO_LONG = 'This text is too long. Paste a part of it.';
+const LOOKED =
+  'This automation looked there already, so it starts with what comes from now on.';
+const TOO_LATE = 'The time was over before its suggestion was prepared.';
 const CHANGED =
   'Something about this workflow changed meanwhile. Read again what it will do, and then say yes.';
 export const ONLY_DRAFTS =
@@ -95,6 +99,8 @@ export interface AlongsideHost {
   /** The runs that a step of this run started. */
   runsOf(run: StoredRun, nodeId: string): StoredRun[];
   look(run: StoredRun): { answers: StoredAnswer[]; outcome: Outcome };
+  /** Save an automation that is on now. */
+  turnOn(watcher: Watcher): Promise<unknown>;
   /** The file of a File step, and the rows that one with records is for. */
   place(run: StoredRun, node: WorkflowNode, text: string): Place;
   remove(runId: string): void;
@@ -114,10 +120,20 @@ interface Stored {
   /** The oldest first. */
   items: AlongsideItem[];
   answers: Record<string, StoredAnswer[]>;
+  /** What the person said yes to open. Without another yes it is no more. */
+  opens?: string[];
   toldStage?: Observation['stage'];
 }
 
 export type MockAlongsideData = Stored[];
+
+/** What this workflow opens of the new things that are watched. */
+const opened = ({ watcher }: AlongsidePlan, workflow: Workflow): string[] => [
+  ...(watcher?.kind === 'folderChanged' && !namesOnly(workflow) ? ['files'] : []),
+  ...(watcher?.kind === 'newMail' && workflowConsumesInput(workflow, 'mailFiles')
+    ? ['attached files']
+    : []),
+];
 
 const id = (kind: string): string => `${kind}-${crypto.randomUUID().replaceAll('-', '')}`;
 const pause = (ms: number): Promise<void> =>
@@ -358,6 +374,7 @@ export class MockAlongside {
       const problem = this.host.startProblem(workflow, this.sample(plan, workflow));
       if (problem !== null) problems.push(problem);
     }
+    const before = this.all.find(({ seen }) => seen.workflowId === workflow.id);
     return {
       plan,
       workflowName: workflow.name,
@@ -368,7 +385,8 @@ export class MockAlongside {
       held,
       problems: [...new Set(problems)],
       notes,
-      fingerprint: JSON.stringify([plan, this.digest(workflow)]),
+      ...(before !== undefined && { before: this.glance(before) }),
+      fingerprint: JSON.stringify([plan, this.digest(workflow), markOf(before?.seen)]),
     };
   }
 
@@ -529,9 +547,10 @@ export class MockAlongside {
       delete seen.trouble;
       delete seen.turnedOn;
       delete before.toldStage;
+      before.opens = opened(plan, workflow);
+      // One that is being prepared belongs to the workflow of before.
       for (const item of before.items)
-        if (item.state === 'waiting' || item.state === 'working')
-          item.version = seen.version;
+        if (item.state === 'waiting') item.version = seen.version;
       this.changed();
       return this.glance(before);
     }
@@ -554,6 +573,7 @@ export class MockAlongside {
       },
       items: [],
       answers: {},
+      opens: opened(plan, workflow),
     };
     this.all.unshift(one);
     this.changed();
@@ -574,6 +594,11 @@ export class MockAlongside {
     this.look();
     const { seen, items } = one;
     if (!['running', 'changed'].includes(seen.stage)) return;
+    // A real look leaves it where it is, and finds it after the next yes.
+    const more = opened(seen.plan, workflow).some(
+      (it) => one.opens?.includes(it) !== true,
+    );
+    if (seen.stage === 'changed' && more) return;
     if (items.length >= MAX_ITEMS) return;
     const { watcher } = seen.plan;
     const brought =
@@ -707,6 +732,10 @@ export class MockAlongside {
       if (seen.stage !== 'running') this.dropUnfinished(one);
       seen.stage = 'comparing';
     }
+    // Nobody is asked after the end, so what still waits ends too.
+    if (seen.stage === 'comparing')
+      for (const item of one.items.filter(({ state }) => state === 'waiting'))
+        Object.assign(item, { state: 'failed', problem: TOO_LATE });
     const over = one.items.every(
       (item) => !['preparing', 'waiting'].includes(judge(item, seen, now).verdict),
     );
@@ -1097,7 +1126,7 @@ export class MockAlongside {
     if (one !== undefined) this.discard(one.seen.id);
   }
 
-  handOver(wanted: string, watcherId: string, work: boolean): Glance {
+  async handOver(wanted: string, watcherId: string, work: boolean): Promise<Glance> {
     const one = this.find(wanted);
     const watcher = this.host.watchers().find(({ id: w }) => w === watcherId);
     if (watcher?.workflowId !== one.seen.workflowId)
@@ -1106,6 +1135,18 @@ export class MockAlongside {
       throw new Error(
         'This automation looks at another place, so it starts with what comes from now on.',
       );
+    const looked = watcher.lastCheckedAt ?? '';
+    if (work && (watcher.enabled || looked > one.seen.startedAt)) throw new Error(LOOKED);
+    if (!watcher.enabled) {
+      const { startWithNewest, ...rest } = watcher;
+      // What came meanwhile is done or on its way, so the newest of it is too.
+      const newest = one.items.length === 0 || !samePlace(one.seen.plan.watcher, watcher);
+      await this.host.turnOn({
+        ...rest,
+        ...(newest && startWithNewest !== undefined && { startWithNewest }),
+        enabled: true,
+      });
+    }
     this.halt(one);
     one.seen.turnedOn = watcher.id;
     delete one.seen.endedWhy;
@@ -1113,6 +1154,10 @@ export class MockAlongside {
     return this.glance(one);
   }
 }
+
+/** The comparison that a yes is about. Each yes gives it another end. */
+const markOf = (seen: Observation | undefined): unknown =>
+  seen === undefined ? null : [seen.id, seen.version, seen.until, isOpen(seen.stage)];
 
 function asked(step: string, profile: AgentProfile): Asked {
   const { connection } = profile;

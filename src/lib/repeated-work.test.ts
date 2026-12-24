@@ -129,6 +129,9 @@ describe('workflows that a person starts like a clock', () => {
     expect(
       find(runs(() => ({ execution: { options: {}, recoveredFrom: 'run-0' } }))),
     ).toBe(0);
+    // Another AI that starts it every Monday is no habit of the person.
+    const startedBy = { app: 'Claude Desktop', start: 's' };
+    expect(find(runs(() => ({ execution: { options: {}, startedBy } })))).toBe(0);
   });
 });
 

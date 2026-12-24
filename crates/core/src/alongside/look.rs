@@ -32,6 +32,7 @@ const COMPARE_MAILS: i64 = 300;
 const SLACK: i64 = 10;
 /// Without a look for so long, the computer slept or Orchevia was closed.
 const GAP_MINUTES: i64 = 20;
+const TOO_LATE: &str = "What was still waiting there when the time was over";
 /// Letters that a name or a cell needs to say which item it is about.
 const TELLING: usize = 4;
 
@@ -234,10 +235,8 @@ fn new_files(
         *state = to_state(&FolderState::first(&files))?;
         return Ok(News::default());
     };
-    let gets = match crate::lookout::names_only(workflow) {
-        true => Gets::Name,
-        false => Gets::Path,
-    };
+    let opens = seen.plan.takes(workflow).contents;
+    let gets = if opens { Gets::Path } else { Gets::Name };
     let spans = spans(db, &seen.workflow_id)?;
     let notes = now.review(folder, &files, &spans, WAITING, gets);
     let mut news = News::default();
@@ -268,7 +267,10 @@ fn new_files(
         let at = files.iter().find(|file| file.path == *path).map(changed_at);
         let mut item = Item::new(path.clone(), at.unwrap_or_else(Utc::now), seen.version);
         item.link.path.clone_from(path);
-        item.link.content = content_of(Path::new(&whole));
+        // A workflow that gets only names is no reason to open a file.
+        if opens {
+            item.link.content = content_of(Path::new(&whole));
+        }
         news.add(workflow, watcher, &event, item);
     }
     now.claim(&ready);
@@ -343,7 +345,7 @@ async fn new_mails(
     let mailbox = watcher.mailbox.clone().unwrap_or_default();
     let words = watcher.words.as_deref();
     // Files are read only for a workflow that uses them.
-    let files = crate::scheduler::workflow_consumes_input(workflow, "mailFiles");
+    let files = seen.plan.takes(workflow).attached;
     let mails = if mailbox.is_outlook() {
         if let Some(left) = crate::outlook::busy(&mailbox.account) {
             return Err(format!(
@@ -355,7 +357,7 @@ async fn new_mails(
         imap_mails(&mailbox, words, files, state).await?
     };
     let mut news = News {
-        more: mails.len() == AT_ONCE,
+        more: waits(state.as_ref()),
         ..News::default()
     };
     for new in mails {
@@ -386,6 +388,15 @@ async fn new_mails(
         news.add(workflow, watcher, &event, item);
     }
     Ok(news)
+}
+
+/// Whether mails are known that no look took yet, in the state of a mailbox of
+/// either kind.
+fn waits(state: Option<&Value>) -> bool {
+    state.is_some_and(|state| {
+        let list = state["waiting"].as_array();
+        state["behind"] == true || list.is_some_and(|list| !list.is_empty())
+    })
 }
 
 async fn imap_mails(
@@ -449,9 +460,11 @@ async fn deeds(db: &SqliteDb, whole: &Whole, memory: &mut Memory) -> Result<Deed
         };
     }
     if let Some(folder) = &plan.compare.folder {
+        let known = whole.items.iter().any(|one| !one.link.content.is_empty());
         found.files = results(
             folder,
             &spans(db, &whole.seen.workflow_id)?,
+            known || whole.seen.takes.is_some_and(|takes| takes.contents),
             &mut memory.files,
         )?;
     }
@@ -517,10 +530,11 @@ async fn imap_sent(
 }
 
 /// New and changed files in the folder with the results, once nothing writes
-/// them any more.
+/// them any more. `known`: new things may be known again by their content.
 fn results(
     folder: &str,
     spans: &[crate::watch::WorkSpan],
+    known: bool,
     state: &mut Option<FolderState>,
 ) -> Result<Vec<Made>, String> {
     let files = scan_folder(folder, None)?;
@@ -537,7 +551,11 @@ fn results(
         Made {
             path: path.clone(),
             at: file.map_or_else(Utc::now, changed_at),
-            content: content_of(&whole),
+            content: if known {
+                content_of(&whole)
+            } else {
+                String::new()
+            },
             text: text_of(&whole),
         }
     };
@@ -641,11 +659,21 @@ impl Whole {
             subject,
             text,
         } = mail;
+        let subject = crate::watch::plain_line(&subject, 120);
+        let (text, unread) = match text.len() <= MAX_TEXT {
+            true => (text, String::new()),
+            // The beginning is only shown. Alone it says nothing about the rest.
+            false => (
+                text.chars().take(MAX_TEXT / 4).collect(),
+                format!("“{subject}” is too long to compare its content."),
+            ),
+        };
         let deed = Deed {
             id: super::new_id("deed"),
             kind: DeedKind::Mail,
-            what: format!("You sent “{}”", crate::watch::plain_line(&subject, 120)),
-            text: cut(text),
+            what: format!("You sent “{subject}”"),
+            text,
+            unread,
             place: to.join(", "),
             at,
             ..Deed::default()
@@ -683,7 +711,7 @@ impl Whole {
     fn add_file(&mut self, file: Made) {
         let name = compare::name_in(&file.path).to_string();
         let (text, unread) = match file.text {
-            Ok(text) => (cut(text), String::new()),
+            Ok(text) => (text, String::new()),
             Err(why) => (String::new(), why),
         };
         // Saved once more: it is still the same work.
@@ -805,13 +833,6 @@ impl Whole {
         for deed in std::mem::take(&mut self.seen.loose) {
             self.settle_deed(deed);
         }
-    }
-}
-
-fn cut(text: String) -> String {
-    match text.len() <= MAX_TEXT {
-        true => text,
-        false => text.chars().take(MAX_TEXT / 4).collect(),
     }
 }
 
@@ -944,10 +965,13 @@ pub(crate) async fn look(db: &SqliteDb, id: &str, now: DateTime<Utc>) -> Result<
     let mut news_now = None;
     let source = seen.plan.watcher.as_ref();
     let collects = seen.stage.collects() || seen.stage == Stage::Limit;
-    if !collects {
+    // A changed workflow can get more than the person said yes to. What comes
+    // meanwhile stays where it is until they say yes again.
+    let may = collects && seen.allows(&workflow);
+    if !may {
         memory.no_news = None;
     }
-    if source.is_some_and(|watcher| collects && is_due(memory.looked, every(watcher), now)) {
+    if source.is_some_and(|watcher| may && is_due(memory.looked, every(watcher), now)) {
         memory.looked = Some(now);
         match news(db, &seen, &workflow, &mut memory.source).await {
             Ok(found) => {
@@ -964,7 +988,12 @@ pub(crate) async fn look(db: &SqliteDb, id: &str, now: DateTime<Utc>) -> Result<
         Some(_) => COMPARE_MAILS,
         None => COMPARE_FILES,
     };
-    // An item that came just now has to be known before the answer to it.
+    // An answer to a mail that is no item yet would be passed over. So the
+    // answers are looked at only after all the mails that came before them.
+    let known = match (&seen.plan.compare.sent, collects) {
+        (Some(_), true) => news_now.as_ref().is_some_and(|found| !found.more),
+        _ => true,
+    };
     let mut whole = Whole {
         items: db.alongside_items(id).map_err(plainly)?,
         seen,
@@ -976,7 +1005,7 @@ pub(crate) async fn look(db: &SqliteDb, id: &str, now: DateTime<Utc>) -> Result<
     }
     let mut deeds_now = None;
     let compares = !whole.seen.plan.compare.is_empty();
-    let tried = is_due(memory.compared, pause, now) && compares;
+    let tried = is_due(memory.compared, pause, now) && compares && known;
     if tried {
         memory.compared = Some(now);
         let mut after = memory.clone();
@@ -1008,6 +1037,9 @@ pub(crate) async fn look(db: &SqliteDb, id: &str, now: DateTime<Utc>) -> Result<
             whole.seen.looked_at = Some(now);
             for what in news.left_out {
                 whole.seen.leave_out(what);
+            }
+            if news.more && now >= whole.seen.until {
+                whole.seen.leave_out(TOO_LATE.into());
             }
             let collects = whole.seen.stage.collects() || whole.seen.stage == Stage::Limit;
             for item in news.items.into_iter().filter(|_| collects) {

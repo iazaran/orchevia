@@ -592,7 +592,9 @@ impl<'a> Look<'a> {
             Some(answer) => self.result(&opinions, &answer, None),
             None => {
                 let why = "You stopped this step, because the AIs did not agree about its answer.";
-                self.result(&opinions, &asked.stdout, Some(why))
+                self.result(&opinions, &asked.stdout, Some(why))?;
+                // Not a failure that the run has a way for: nothing goes on.
+                Ok(TaskOutcome::StoppedHere)
             }
         };
         outcome.map(Some)

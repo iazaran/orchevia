@@ -365,19 +365,9 @@ pub fn get_workflow_version(
 
 #[tauri::command]
 pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
-    let db = Arc::clone(&state.db);
-    // A suggestion that is prepared now must not keep it from being deleted.
-    let ended = state.engine.end_alongside_of(&id).await;
-    ended.map_err(plainly)?;
-    let deleted = tauri::async_runtime::spawn_blocking(move || {
-        // Its runs go with it, and what they left on disk only when Git has it.
-        db.may_delete_workflow(&id)?;
-        orchevia_core::worktree::release_deleted(&db, Leaving::Workflow(&id));
-        db.delete_workflow(&id)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| e.to_string())?;
+    // Its runs go with it, and what was compared beside the person.
+    let deleted = state.engine.delete_workflows(&[id]).await;
+    let deleted = deleted.map_err(plainly)?;
     state.connector.after_save(&state.db).await;
     Ok(deleted)
 }

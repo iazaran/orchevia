@@ -6,6 +6,7 @@
 import type { NodeKind, StoredNodeResult, StoredRun, Workflow } from './workflow';
 import { renderPromptStrict } from './agents';
 import { isQuestionRow } from './questions';
+import { isKeptBack } from './run-controls';
 
 export const MEMORY_MAX_NAME_CHARS = 80;
 export const MEMORY_MAX_SUMMARY_CHARS = 16_000;
@@ -357,7 +358,8 @@ export function buildMemoryEntry(
     const exitCode = row.exitCode ?? 0;
     if (exitCode !== 0) status += `, exit ${String(exitCode)}`;
     // Cleaned before excerpting, so a cut never leaves half a token.
-    const stdout = cleanForMemory(row.stdout);
+    // No later run works from an answer that did not count.
+    const stdout = isKeptBack(row) ? '' : cleanForMemory(row.stdout);
     const body = compactLines(stdout);
     const excerpt =
       kind === 'agent'

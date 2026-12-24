@@ -504,7 +504,11 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             status.push_str(&format!(", exit {code}"));
         }
         // Cleaned before excerpting, so a cut never leaves half a token.
-        let stdout = clean_for_memory(&row.stdout);
+        let mut stdout = clean_for_memory(&row.stdout);
+        if crate::second_opinion::is_kept_back(row) {
+            // No later run works from an answer that did not count.
+            stdout.clear();
+        }
         let body = compact_lines(&stdout);
         let excerpt = match kind {
             Some(NodeKind::Agent) => head(&body, AGENT_EXCERPT_CHARS),

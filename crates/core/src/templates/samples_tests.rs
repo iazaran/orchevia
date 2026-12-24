@@ -394,6 +394,65 @@ async fn sample(template: &str, case: &Case, github: &Path) -> Sample {
     sample
 }
 
+/// What a job of rules says about these tables.
+async fn said(template: &str, files: &[(&'static str, &'static str)]) -> String {
+    let case = Case {
+        name: "made up",
+        files: files.to_vec(),
+        inputs: match template {
+            "payments-match" => vec![("table", "Table.csv"), ("payments", "Bank.csv")],
+            _ => vec![("table", "Table.csv")],
+        },
+        ..Case::default()
+    };
+    let nowhere = tempfile::tempdir().unwrap();
+    let made = sample(template, &case, nowhere.path()).await;
+    let said = made.expected.actions.iter().map(|act| act.text.clone());
+    said.collect::<Vec<_>>().join("\n")
+}
+
+fn part<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+    let rest = text.split_once(from).unwrap().1;
+    rest.split_once(to).unwrap().0.trim()
+}
+
+#[tokio::test]
+async fn a_payment_is_sure_only_for_a_clear_invoice_in_the_same_currency() {
+    let table = "Invoice,Customer,Amount,Paid\nINV-123,Ada Lind,EUR 100,\nINV-124,Tom Becker,EUR 100,disputed\nINV-125,Lea Moreau,EUR 80,\nINV-126,Noor Haddad,EUR 60,\n";
+    let bank = "Date,Amount,Description\n2026-12-10,USD 100,INV-123\n2026-12-10,EUR 100,INV-124\n2026-12-11,EUR 80,INV-125\n2026-12-11,60,INV-126\n";
+    let text = said(
+        "payments-match",
+        &[("Table.csv", table), ("Bank.csv", bank)],
+    )
+    .await;
+    let sure = part(&text, "Sure:", "Look at these yourself:");
+    assert_eq!(sure, "- 2026-12-11, 80 EUR: INV-125, Lea Moreau", "{text}");
+    let look = part(&text, "Look at these yourself:", "No open invoice");
+    assert!(
+        look.contains("100 USD, “INV-123”. Only a part fits"),
+        "{look}"
+    );
+    assert!(
+        look.contains("“INV-124” fits, but it is not clear itself"),
+        "{look}"
+    );
+    assert!(
+        look.contains("“INV-126” fits, but it is not clear whether"),
+        "{look}"
+    );
+}
+
+#[tokio::test]
+async fn a_renamed_column_makes_no_reminder_for_a_paid_invoice() {
+    let table = "Invoice,Customer,Email,Amount,Due,Settled\nINV-1,Ada Lind,ada@example.test,75.00 EUR,2026-01-05,yes\n";
+    let text = said("payment-reminders", &[("Table.csv", table)]).await;
+    assert!(text.contains("No invoice is late."), "{text}");
+    assert!(
+        text.contains("INV-1 Ada Lind: “paid” is missing: nothing here is called “Paid”."),
+        "{text}"
+    );
+}
+
 /// Writes the examples again after a change of a template.
 #[tokio::test]
 #[ignore = "writes src/lib/template-samples.json"]

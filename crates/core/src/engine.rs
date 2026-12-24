@@ -234,6 +234,8 @@ const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 /// How often a run whose step waits for answers looks for them while other
 /// steps run (v0.5.3).
 const ANSWER_POLL: Duration = Duration::from_millis(250);
+/// How often a run looks whether it has a place (`other_ais::may_work`).
+const PLACE_POLL: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1_000 });
 /// Cap per stream kept in memory before truncation.
 pub(crate) const MAX_STREAM_CHARS: usize = 200_000;
 
@@ -311,6 +313,8 @@ enum TaskOutcome {
     UsageExhausted,
     /// Required work did not complete; stop without releasing failure edges.
     Incomplete,
+    /// The person chose to stop at this step; the same.
+    StoppedHere,
     /// An AI step asked the person questions (v0.5.3). Its visit goes on once
     /// they answer; until then it neither finishes nor runs again. Also a step
     /// whose own run waits for the person (v1.1.0).
@@ -1192,6 +1196,7 @@ impl Engine {
             event: None,
             // What it filled in is still not the person's own choice.
             started_by: source.execution.started_by.clone(),
+            waits_for_place: false,
             options: source.execution.options.clone(),
             recovered_from: Some(source.id.clone()),
             recovery_choices: choices.clone(),
@@ -2039,9 +2044,9 @@ impl Engine {
                 path,
             });
         let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
-        if let Some(by) = by {
-            crate::other_ais::admit(&self.db, workflow, run_id, by)
-                .map_err(EngineError::Validation)?;
+        if by.is_some() {
+            // What the workflow does by now can be more than what was allowed.
+            crate::other_ais::settle(&self.db)?;
         }
         self.db.create_run_with_nested(
             run_id,
@@ -2088,6 +2093,20 @@ impl Engine {
         crate::other_ais::mark::works(run, self.execute_run(workflow, run_id)).await;
     }
 
+    /// A run that another AI started goes on only while few others work.
+    async fn wait_for_a_place(&self, run_id: &str, flag: &AtomicBool) {
+        while !flag.load(Ordering::SeqCst) {
+            match crate::other_ais::may_work(&self.db, run_id) {
+                Ok(false) => tokio::time::sleep(PLACE_POLL).await,
+                Ok(true) => break,
+                Err(e) => {
+                    eprintln!("[orchevia] could not look for a place for run {run_id}: {e}");
+                    break;
+                }
+            }
+        }
+    }
+
     async fn execute_run(&self, workflow: Workflow, run_id: String) {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
@@ -2105,6 +2124,7 @@ impl Engine {
         if nested {
             self.resume_waiting_parents();
         }
+        self.wait_for_a_place(&run_id, &flag).await;
         let result = loop {
             let result = self.execute_inner(&workflow, &run_id, &flag).await;
             // Publishing a pause, removing this execution's flag, and cancellation
@@ -3158,10 +3178,15 @@ impl Engine {
                 asks_again = true;
                 continue;
             }
-            if matches!(task_outcome, TaskOutcome::Incomplete) {
+            let ends_here = match task_outcome {
+                TaskOutcome::Incomplete => Some("The AI stopped before its work was complete, so the next steps did not start. Raise the limit of its program or give the step a smaller task, then go on with the run."),
+                TaskOutcome::StoppedHere => Some(crate::second_opinion::STOPPED_HERE),
+                _ => None,
+            };
+            if let Some(why) = ends_here {
                 state.settle_gate(&node_id);
                 state.terminal.insert(node_id, NodeOutcome::Failed);
-                fail_fast = Some(FailFast::Failure("The AI stopped before its work was complete, so the next steps did not start. Raise the limit of its program or give the step a smaller task, then go on with the run.".into()));
+                fail_fast = Some(FailFast::Failure(why.into()));
                 flag.store(true, Ordering::SeqCst);
                 continue;
             }
@@ -3173,7 +3198,7 @@ impl Engine {
                 TaskOutcome::Cancelled => (NodeOutcome::Cancelled, None),
                 // Handled above (durable pause, no routing); unreachable here.
                 TaskOutcome::UsageExhausted => continue,
-                TaskOutcome::Incomplete => continue,
+                TaskOutcome::Incomplete | TaskOutcome::StoppedHere => continue,
                 TaskOutcome::Asking => continue,
                 TaskOutcome::NextItem => continue,
                 TaskOutcome::AskAgain { .. } => continue,
@@ -9105,8 +9130,18 @@ pub(crate) fn insert_row_vars(
     row: &StoredNodeResult,
     language: Option<crate::language::Language>,
 ) {
-    vars.insert(format!("node.{}", row.node_id), row.stdout.clone());
-    vars.insert(format!("node.{}.output", row.node_id), row.stdout.clone());
+    let kept_back = crate::second_opinion::is_kept_back(row);
+    if kept_back {
+        // Not that of an earlier visit either: a text that needs it fails.
+        let (own, parts) = (
+            format!("node.{}", row.node_id),
+            format!("node.{}.", row.node_id),
+        );
+        vars.retain(|name, _| *name != own && !name.starts_with(&parts));
+    } else {
+        vars.insert(format!("node.{}", row.node_id), row.stdout.clone());
+        vars.insert(format!("node.{}.output", row.node_id), row.stdout.clone());
+    }
     if let Some(code) = row.exit_code {
         vars.insert(format!("node.{}.exitCode", row.node_id), code.to_string());
     }
@@ -9117,6 +9152,9 @@ pub(crate) fn insert_row_vars(
         format!("node.{}.severity", row.node_id),
         severity_from_json(&row.structured_json).unwrap_or_default(),
     );
+    if kept_back {
+        return;
+    }
     let told = recording::values_of(&row.structured_json);
     for (name, value) in told
         .into_iter()
@@ -9244,6 +9282,7 @@ fn vars_of_rows(
         vars.insert(format!("node.{node_id}.visits"), count.to_string());
     }
     // Only of the last visit: an earlier one can have had other fields.
+    last.retain(|_, row| !crate::second_opinion::is_kept_back(row));
     for (node_id, row) in last {
         for (field, value) in crate::data::fields_of(&row.stdout) {
             vars.insert(format!("node.{node_id}.output.{field}"), value);

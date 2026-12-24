@@ -1,6 +1,7 @@
 // Setting up an assistant: its jobs, what it should know, and what it may do.
 import { useState } from 'react';
 import { profileOptionLabel } from '../lib/agents';
+import { mayAct } from '../lib/ai-services';
 import {
   jobSource,
   SOURCE_WORDS,
@@ -39,6 +40,7 @@ export function ChooseAi({
         </button>
       </Notice>
     );
+  const chosen = profiles.find((one) => one.id === value);
   return (
     <div className="field">
       <label className="field-label" htmlFor={id}>
@@ -47,7 +49,7 @@ export function ChooseAi({
       <select
         id={id}
         className="input"
-        value={profiles.some((one) => one.id === value) ? value : ''}
+        value={chosen?.id ?? ''}
         onChange={(e) => onChange(e.target.value)}
       >
         <option value="" disabled>
@@ -63,6 +65,12 @@ export function ChooseAi({
         It gets the texts that a job works with. “What may leave this computer” on the
         page of a workflow shows and limits that.
       </span>
+      {mayAct(chosen?.connection) && (
+        <Notice inline variant="warn">
+          This agent works in its own system and can send or change things there. Orchevia
+          cannot see or stop that.
+        </Notice>
+      )}
     </div>
   );
 }
@@ -138,7 +146,8 @@ export function AssistantSetUpWindow({
         jobs,
         business,
         extra,
-        profile: hasAi ? profile : '',
+        // Jobs without an AI showed no choice, so there is none to keep.
+        profile: needsAi && hasAi ? profile : '',
       })
       .then(onDone)
       .catch((err: unknown) => {

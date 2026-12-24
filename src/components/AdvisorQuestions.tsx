@@ -161,15 +161,19 @@ export function AdvisorQuestions({
   const [asked, setAsked] = useState(0);
   const [most, setMost] = useState(5);
   const place = useRef<HTMLDivElement>(null);
-  const moved = useRef(false);
+  /** How often the person did something here. */
+  const [turn, setTurn] = useState(0);
   const [question] = questions;
   const task = tasks.find(({ id }) => id === question?.task);
   const key = question ? `${question.task} ${question.what}` : '';
   useEffect(() => {
-    // The pressed button is gone with its question.
-    if (moved.current) place.current?.querySelector<HTMLElement>('h3, p')?.focus();
-    moved.current = false;
-  }, [key]);
+    // The pressed button is gone with its question. Whoever went on to another
+    // place meanwhile stays there.
+    const at = document.activeElement;
+    const here = at === null || at === document.body || place.current?.contains(at);
+    if (turn > 0 && here === true)
+      place.current?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus();
+  }, [turn]);
   if ((!question || !task) && asked === 0) return null;
   const over = !question || !task;
   const left = Math.min(questions.length, most - asked);
@@ -190,7 +194,14 @@ export function AdvisorQuestions({
             <p tabIndex={-1} role="status">
               Thank you. The result below has your answers in it.
             </p>
-            <button type="button" className="btn" onClick={() => setMost(asked + 5)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setMost(asked + 5);
+                setTurn((now) => now + 1);
+              }}
+            >
               Answer more questions
             </button>
           </>
@@ -205,9 +216,9 @@ export function AdvisorQuestions({
               task={task}
               busy={busy}
               onAnswer={(answers) => {
-                moved.current = true;
                 void onAnswer(task.id, answers).then((done) => {
                   if (done) setAsked((now) => now + 1);
+                  setTurn((now) => now + 1);
                 });
               }}
             />

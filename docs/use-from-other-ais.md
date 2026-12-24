@@ -24,7 +24,8 @@ part that matters, and you decide each time.
 - A paired browser needs **Full control** to change this.
 
 **Most starts by other AIs in a day** is 20 at first and counts all apps together. At most 2 of
-these runs work at the same time.
+these runs work at the same time. A run that waits for you gives its place to others. After your yes
+it goes on as soon as it has a place again, and says so in **Runs** while it waits.
 
 Two kinds of workflows cannot be switched on, and the page says which step or setting is the reason:
 
@@ -67,8 +68,9 @@ tool, `orchevia_run_status`, tells how a run is doing.
    **Runs**. Otherwise the command does it.
 2. It gets the result as text. A long result is shortened, and text that looks like a key is taken
    out. With **Hide personal data first**, the result has stand-ins for personal data too.
-3. After about 50 seconds the answer is that the run still works, with its number. The AI can ask
-   again later.
+3. After about 50 seconds the answer is that the run still works, with its number. The AI asks with
+   `orchevia_run_status` how it goes on, also when the run has ended meanwhile. When the run is not
+   there yet, the answer has the number of the start, and that works in the same way.
 4. When the run waits for you, the answer says so and names the place. Open Orchevia and answer in
    **Runs** or in the **Inbox**.
 
@@ -87,7 +89,8 @@ are asked. What the other AI wrote into the inputs reaches the AI steps as infor
 ## Good to know
 
 - **The same start twice.** When an app starts the same workflow with the same inputs while the first
-  run still works, it gets that run and not a second one.
+  run still works, it gets that run and not a second one. The same is true for ten minutes after the
+  end when the app never heard the result, for example because it stopped waiting.
 - **Stopping.** When you stop the call in the other app, only the waiting ends. Cancel the run in
   **Runs**. When you close the other app, the runs that the command does itself are cancelled. Runs
   of the open app go on.

@@ -206,6 +206,42 @@ describe('its jobs', () => {
   });
 });
 
+it('loses nothing when one of its jobs cannot go', async () => {
+  const { jobs } = await setUp('bookkeeping', ['payment-reminders', 'payments-match']);
+  const [one, two] = jobs.map(({ workflowId }) => workflowId);
+  const { runId } = await backend.runWorkflow(two ?? '', {
+    table: '/work/invoices.csv',
+    payments: '/work/bank.csv',
+  });
+  const host = backend as unknown as { runs: { id: string; status: string }[] };
+  const set = (status: string): void => {
+    const run = host.runs.find(({ id }) => id === runId);
+    if (run !== undefined) run.status = status;
+  };
+  await vi.waitFor(async () => {
+    expect((await backend.getRun(runId))?.finishedAt).toBeTruthy();
+  }, WAIT);
+  set('paused');
+  await expect(backend.removeAssistant('bookkeeping', false)).rejects.toThrow(
+    'has running or paused runs',
+  );
+  expect(await backend.getWorkflow(one ?? '')).not.toBeNull();
+  // It waits for the person, however many runs came after it.
+  for (let at = 0; at < 9; at++)
+    host.runs.unshift({
+      ...(await backend.getRun(runId)),
+      id: `more-${String(at)}`,
+      status: 'succeeded',
+    });
+  const [view] = (await backend.listAssistants()).list;
+  expect(view?.waiting.map(({ id }) => id)).toEqual([runId]);
+  expect(view?.runs).toHaveLength(8);
+  set('cancelled');
+  const { list } = await backend.removeAssistant('bookkeeping', false);
+  expect(list).toEqual([]);
+  expect(await backend.getWorkflow(one ?? '')).toBeNull();
+});
+
 it('reads the table that somebody chose, with its columns', async () => {
   const { workflowId, tables } = first(await setUp('bookkeeping', ['payment-reminders']));
   const [table] = tables;
@@ -252,7 +288,12 @@ it('reads the table that somebody chose, with its columns', async () => {
 });
 
 it('does a task once, with its limits, and keeps no workflow for it', async () => {
-  await setUp('front-desk', ['arrivals']);
+  // No job of it asks an AI, so nobody chose one yet.
+  expect((await setUp('front-desk', ['arrivals'])).profile).toBe('');
+  await expect(backend.giveAssistantTask('front-desk', 'Write', [])).rejects.toThrow(
+    'Choose the AI',
+  );
+  expect((await setUp('front-desk', [])).profile).toBe(writer);
   const before = await backend.listWorkflows();
   await expect(backend.giveAssistantTask('front-desk', ' ', [])).rejects.toThrow(
     'Write what it should do.',

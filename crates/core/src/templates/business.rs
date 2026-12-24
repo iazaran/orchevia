@@ -60,7 +60,7 @@ struct Need {
 }
 
 fn need(name: &'static str, column: &'static str, shape: Shape) -> Need {
-    let plain = matches!(shape, Shape::Number | Shape::Date | Shape::Time);
+    let plain = !matches!(shape, Shape::Text | Shape::Done);
     Need {
         name,
         column,
@@ -78,6 +78,14 @@ fn note(name: &'static str, column: &'static str, lead: &'static str) -> Need {
         optional: true,
         lead,
         ..need(name, column, Shape::Text)
+    }
+}
+
+/// The currency of the amounts, when it has a column of its own.
+fn currency() -> Need {
+    Need {
+        optional: true,
+        ..need("currency", "Currency", Shape::Currency)
     }
 }
 
@@ -155,6 +163,7 @@ fn picks(needs: &[Need]) -> DataOp {
         known: need.done.iter().map(|word| (*word).to_string()).collect(),
         optional: need.optional,
         lead: need.lead.into(),
+        ..Pick::default()
     };
     DataOp::Pick(Picks {
         values: needs.iter().map(value).collect(),
@@ -473,7 +482,8 @@ fn payments_match() -> Template {
                 picks(&[
                     need("invoice", "Invoice", Shape::Text),
                     note("customer", "Customer", ", "),
-                    need("amount", "Amount", Shape::Number),
+                    need("amount", "Amount", Shape::Money),
+                    currency(),
                     done("paid", "Paid", PAID),
                 ]),
                 keep("paid", DataTest::IsNot, "yes"),
@@ -488,7 +498,8 @@ fn payments_match() -> Template {
             vec![
                 picks(&[
                     need("day", "Date", Shape::Date),
-                    need("sum", "Amount", Shape::Number),
+                    need("sum", "Amount", Shape::Money),
+                    currency(),
                     note("says", "Description", ""),
                 ]),
                 // What went out has a minus.
@@ -1486,7 +1497,8 @@ fn price_quote() -> Template {
             vec![
                 picks(&[
                     need("product", "Product", Shape::Text),
-                    need("price", "Price", Shape::Number),
+                    need("price", "Price", Shape::Money),
+                    currency(),
                     note("unit", "Unit", " "),
                 ]),
                 only(&["product", "price", "unit", "problems"]),

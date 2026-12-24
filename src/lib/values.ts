@@ -259,10 +259,37 @@ const SIGNS: Readonly<Record<string, string>> = {
   '฿': 'THB',
 };
 
-function currenciesOf(text: string): string[] {
+/** Every currency that a short name, a sign or a word can mean. */
+export function currenciesOf(text: string): string[] {
   const low = text.trim().toLowerCase();
   if (Object.hasOwn(SIGNS, low)) return (SIGNS[low] ?? '').split(' ');
   return CURRENCIES.filter((name) => name.toLowerCase() === low);
+}
+
+/** The short name of a currency, or the sign that can mean these. */
+export function shownCurrency(may: readonly string[]): string {
+  const [one = ''] = may;
+  if (may.length < 2) return one;
+  const names = may.join(' ');
+  return Object.entries(SIGNS).find(([, all]) => all === names)?.[0] ?? '';
+}
+
+/** In one fixed form, such as `1250.50 EUR`. A sign that can mean several
+ * currencies stays: `7 $`. */
+export function plainMoney({ amount, currencies }: Money): string {
+  const name = shownCurrency(currencies);
+  return decimalText(amount) + (name === '' ? '' : ` ${name}`);
+}
+
+/** Reads what `plainMoney` writes, and plain numbers. Nothing else, so that
+ * `2 cup` never becomes an amount. */
+export function moneyOfPlain(text: string): Money | null {
+  const [, number = '', name = ''] = /^([^ ]*)(?: (.*))?$/s.exec(text.trim()) ?? [];
+  const currencies = currenciesOf(name);
+  const amount = plainDecimal(number);
+  return amount === null || shownCurrency(currencies) !== name
+    ? null
+    : { amount, currencies };
 }
 
 export const severalCurrencies = (sign: string, may: string[]): Unclear => ({

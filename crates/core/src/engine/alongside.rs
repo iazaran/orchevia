@@ -321,7 +321,8 @@ fn places(db: &SqliteDb, plan: &Plan, workflow: &Workflow) -> (Vec<String>, Vec<
         let path = Path::new(table);
         if !path.is_absolute() || crate::record_table::sign_of(path).is_none() {
             problems.push("Choose a table that is a .csv or .tsv file.".into());
-        } else if let Err(problem) = crate::record_table::Table::read(path, &[]) {
+        } else if let Some(problem) = crate::record_table::seen_from_outside(path) {
+            // Its content is private too, and nobody said yes yet.
             problems.push(problem);
         } else if let Some(folder) = path.parent().filter(|_| watched.is_some()) {
             if watched.is_some_and(|one| inside(&folder.to_string_lossy(), one)) {
@@ -493,7 +494,10 @@ impl Engine {
         let mut told = HashSet::new();
         problems.retain(|problem| told.insert(problem.clone()));
         let digest = digest_of(db, &workflow)?;
-        let fingerprint = crate::standing::digest(&serde_json::json!([plan, digest]));
+        let before = db.observation_of(&workflow.id)?;
+        let mark = before.as_ref().map(Observation::mark);
+        let fingerprint = crate::standing::digest(&serde_json::json!([plan, digest, mark]));
+        let before = before.map(|one| db.glance_of(&one.id)).transpose();
         let terms = Terms {
             workflow_name: workflow.name.clone(),
             plan,
@@ -504,6 +508,7 @@ impl Engine {
             held,
             problems,
             notes,
+            before: before.map_err(problem)?,
             fingerprint,
         };
         Ok((terms, workflow, acts))
@@ -598,6 +603,7 @@ impl Engine {
                 version: 1,
                 digest: digest.clone(),
                 acts: acts.clone(),
+                takes: Some(plan.takes(&workflow)),
                 stage: Stage::Running,
                 started_at: now,
                 ended_at: None,
@@ -651,6 +657,7 @@ impl Engine {
             old.plan = fresh.plan;
             old.digest = fresh.digest;
             old.acts = fresh.acts;
+            old.takes = fresh.takes;
             old.until = fresh.until;
             old.stage = Stage::Running;
             old.ended_at = None;
@@ -665,8 +672,9 @@ impl Engine {
             }
             let version = old.version;
             for item in &mut now_there.items {
-                // It is worked on with the workflow as it is now.
-                if matches!(item.state, ItemState::Waiting | ItemState::Working) {
+                // It gets its turn with the workflow as it is now. One that is
+                // being prepared belongs to the workflow of before.
+                if item.state == ItemState::Waiting {
                     item.version = version;
                 }
             }
@@ -691,29 +699,61 @@ impl Engine {
         Ok(gone)
     }
 
-    /// A workflow that is deleted takes its observation with it. A suggestion
-    /// that is prepared at this moment must not keep it from that.
-    pub async fn end_alongside_of(&self, workflow_id: &str) -> Result<(), EngineError> {
-        let Some(seen) = self.db.observation_of(workflow_id)? else {
-            return Ok(());
-        };
-        let active = self.db.list_active_runs()?;
-        let real = |run: &crate::db::StoredRun| {
-            run.workflow_id == workflow_id && run.execution.alongside.is_none()
-        };
-        if active.iter().any(real) {
-            // Such a run keeps the workflow, and so its observation too.
-            return Ok(());
+    /// Delete workflows with their runs and with what was compared beside the
+    /// person: all of them, or nothing at all when an open run needs one. A
+    /// suggestion that is prepared at this moment does not keep them.
+    pub async fn delete_workflows(&self, ids: &[String]) -> Result<bool, EngineError> {
+        // Asked for all of them before anything ends.
+        for id in ids {
+            self.db.may_delete_workflow(id)?;
         }
-        self.discard_alongside(&seen.id)?;
+        let mut seen = self.db.observations()?;
+        seen.retain(|one| ids.contains(&one.workflow_id));
+        let _work = self.end_suggestions(&seen).await?;
+        let (db, ids) = (Arc::clone(&self.db), ids.to_vec());
+        let deleted = tokio::task::spawn_blocking(move || {
+            // What their runs left on disk goes only when Git has it.
+            for id in &ids {
+                crate::worktree::release_deleted(&db, crate::budget::Leaving::Workflow(id));
+            }
+            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+            db.delete_workflows(&ids)
+        });
+        let gone = (deleted.await).map_err(|e| EngineError::Validation(e.to_string()))??;
+        // The files last: until here, nothing that was compared is lost.
+        for one in &seen {
+            look::delete_files(&self.db, &one.id);
+        }
+        Ok(gone)
+    }
+
+    /// End the suggestions of these and let no other one begin while the
+    /// answer is held.
+    async fn end_suggestions(
+        &self,
+        seen: &[Observation],
+    ) -> Result<Option<crate::lookout::Held>, EngineError> {
+        if seen.is_empty() {
+            return Ok(None);
+        }
+        let turn = crate::lookout::hold(&self.db, "alongside work");
+        tokio::pin!(turn);
+        let mut held = None;
         for _ in 0..100 {
-            if self.db.trial_runs(&seen.id)?.is_empty() {
+            let mut open = false;
+            for one in seen {
+                self.cancel_suggestions(&one.id)?;
+                open |= !self.db.trial_runs(&one.id)?.is_empty();
+            }
+            if held.is_some() || !open {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            self.cancel_suggestions(&seen.id)?;
+            tokio::select! {
+                turn = &mut turn => held = Some(turn),
+                () = tokio::time::sleep(Duration::from_millis(100)) => {}
+            }
         }
-        Ok(())
+        Ok(held)
     }
 
     fn cancel_suggestions(&self, id: &str) -> Result<(), EngineError> {
@@ -831,12 +871,13 @@ impl Engine {
     pub async fn suggest_next(&self) -> Result<bool, EngineError> {
         // One after another, so that they never crowd out the person's runs.
         let _turn = crate::lookout::hold(&self.db, "alongside work").await;
+        self.settle_suggestions()?;
         for seen in self.db.observations()? {
             if seen.stage != Stage::Running {
                 continue;
             }
             let items = self.db.alongside_items(&seen.id)?;
-            let open = |item: &&Item| matches!(item.state, ItemState::Waiting | ItemState::Working);
+            let open = |item: &&Item| item.state == ItemState::Waiting;
             let Some(item) = items.iter().find(open) else {
                 continue;
             };
@@ -868,14 +909,6 @@ impl Engine {
         workflow: &Workflow,
         item: &Item,
     ) -> Result<bool, EngineError> {
-        // The app was closed in the middle of it.
-        if let Some(run) = &item.run_id {
-            self.cancel_run(run)?;
-            if self.db.delete_run(run).is_err() {
-                // Its process still ends. Look again in a moment.
-                return Ok(false);
-            }
-        }
         let run_id = format!("run-alongside-{}", uuid::Uuid::new_v4().simple());
         let begun = self.change_item(&seen.id, &item.id, |one| {
             if one.tries >= TRIES {
@@ -934,11 +967,38 @@ impl Engine {
             }
         }
         self.execute_nested(workflow.clone(), run_id.clone()).await;
-        self.harvest(seen, item, &run_id)?;
+        self.harvest(&seen.id, &item.id, &run_id)?;
         // Nothing of it stays, except what it cost this month.
         self.cancel_run(&run_id)?;
         self.db.delete_run(&run_id)?;
         Ok(true)
+    }
+
+    /// Runs that were left when the app was closed. Nobody prepares anything at
+    /// this moment, so each of them is over: what it asked counts for the limit,
+    /// and what it found is kept and not asked again.
+    fn settle_suggestions(&self) -> Result<(), EngineError> {
+        let all = self.db.observations()?;
+        if all.is_empty() {
+            return Ok(());
+        }
+        for seen in all {
+            for item in self.db.alongside_items(&seen.id)? {
+                let Some(run) = &item.run_id else { continue };
+                let status = self.db.get_run(run)?.map(|run| run.status);
+                if matches!(status, Some(RunStatus::Running | RunStatus::Pending)) {
+                    // Its process still ends. Look again in a moment.
+                    self.cancel_run(run)?;
+                    continue;
+                }
+                self.harvest(&seen.id, &item.id, run)?;
+                if status.is_some() {
+                    self.cancel_run(run)?;
+                    self.db.delete_run(run)?;
+                }
+            }
+        }
+        self.delete_left_runs()
     }
 
     fn change_item<T>(
@@ -956,15 +1016,23 @@ impl Engine {
     }
 
     /// Keep what the run would have done, and what it cost.
-    fn harvest(&self, seen: &Observation, item: &Item, run_id: &str) -> Result<(), EngineError> {
+    fn harvest(&self, id: &str, item_id: &str, run_id: &str) -> Result<(), EngineError> {
         let Some(run) = self.db.get_run(run_id)? else {
+            self.change_item(id, item_id, |one| {
+                if one.run_id.as_deref() == Some(run_id) {
+                    one.run_id = None;
+                    one.state = ItemState::Waiting;
+                }
+            })?;
             return Ok(());
         };
+        let cut_short = SqliteDb::was_cut_short(&self.db.list_node_results(run_id)?);
         let (attempts, cost, unknown) = self.spent_on(run_id)?;
         let limit = run.execution.spend_pause.is_some() || run.execution.usage_pause.is_some();
         let result = match run.status {
             // A stop by the person, or the end of the app.
             RunStatus::Cancelled => None,
+            _ if cut_short => None,
             RunStatus::Paused if limit => Some(Err(
                 "It reached the limit that this workflow has for one run.".to_string(),
             )),
@@ -985,13 +1053,18 @@ impl Engine {
             }),
             _ => None,
         };
-        let there = self.db.change_observation(&seen.id, |whole| {
+        let there = self.db.change_observation(id, |whole| {
+            let other = |one: &Item| one.id == item_id && one.run_id.as_deref() != Some(run_id);
+            if whole.items.iter().any(other) {
+                // It is counted and kept already.
+                return Ok(false);
+            }
             whole.seen.attempts += attempts;
             whole.seen.cost_usd += cost;
             whole.seen.unknown_cost += unknown;
             let used_up = whole.seen.used_up();
-            let acts = whole.seen.acts.clone();
-            let Some(one) = whole.items.iter_mut().find(|one| one.id == item.id) else {
+            let (acts, version) = (whole.seen.acts.clone(), whole.seen.version);
+            let Some(one) = whole.items.iter_mut().find(|one| one.id == item_id) else {
                 return Ok(false);
             };
             one.run_id = None;
@@ -1012,12 +1085,15 @@ impl Engine {
                     one.settle();
                 }
             }
+            if one.state == ItemState::Waiting {
+                one.version = version;
+            }
             whole.sort_loose();
             whole.tick(now);
             Ok(true)
         })?;
         if let (Some(true), Some(kept)) = (there, kept) {
-            self.db.keep_for_example(&item.id, &kept)?;
+            self.db.keep_for_example(item_id, &kept)?;
         }
         Ok(())
     }
@@ -1044,9 +1120,10 @@ impl Engine {
         Ok((attempts, cost, unknown))
     }
 
-    /// The person turned on a real automation for it. `work`: what came during
-    /// the comparison counts as new for the automation and is worked on now.
-    /// Otherwise it counts as done.
+    /// The person made a real automation of it. This turns that on, with the
+    /// place where it begins, so that it never works from another one. `work`:
+    /// what came during the comparison counts as new for the automation and is
+    /// worked on now. Otherwise it counts as done.
     pub async fn hand_over_alongside(
         &self,
         id: &str,
@@ -1060,9 +1137,9 @@ impl Engine {
         let watcher = watcher
             .filter(|one| one.workflow_id == seen.workflow_id)
             .ok_or_else(|| refuse("This automation belongs to another workflow."))?;
+        let same = scope(Some(&watcher)) == scope(seen.plan.watcher.as_ref());
         if work {
             let began = self.db.alongside_memory(id).map_err(problem)?.began;
-            let same = scope(Some(&watcher)) == scope(seen.plan.watcher.as_ref());
             let Some(began) = began.filter(|_| same && crate::lookout::remembers(watcher.kind))
             else {
                 return Err(refuse("This automation looks at another place, so it starts with what comes from now on."));
@@ -1070,9 +1147,24 @@ impl Engine {
             crate::lookout::start_from(&self.db, &watcher.id, &began, seen.started_at)
                 .await
                 .map_err(EngineError::Validation)?;
+        } else if !watcher.enabled {
+            // The newest thing that is there came meanwhile, and it is done.
+            if same && watcher.start_with_newest && !self.db.alongside_items(id)?.is_empty() {
+                let known = Watcher {
+                    start_with_newest: false,
+                    ..watcher.clone()
+                };
+                if !self.db.record_watcher_check(&watcher, &known)? {
+                    return Err(refuse("This automation was changed meanwhile. Try again."));
+                }
+            }
+            crate::lookout::resume(&self.db, &watcher.id, false)
+                .await
+                .map_err(EngineError::Validation)?;
         }
         self.db.change_observation(id, |whole| {
             whole.stop(Utc::now());
+            whole.seen.ended_why.clear();
             whole.seen.turned_on = Some(watcher.id.clone());
             Ok(())
         })?;
@@ -1083,6 +1175,11 @@ impl Engine {
     /// Runs and files that an earlier end of the app left.
     pub fn tidy_alongside(&self) -> Result<(), EngineError> {
         look::tidy(&self.db);
+        self.delete_left_runs()
+    }
+
+    /// Runs whose item is gone.
+    fn delete_left_runs(&self) -> Result<(), EngineError> {
         let mut kept = HashSet::new();
         for seen in self.db.observations()? {
             let items = self.db.alongside_items(&seen.id)?;

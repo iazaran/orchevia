@@ -4,7 +4,7 @@
  * `alongside.rs`). What counts as the same is in `alongside-judge.ts`.
  */
 import type { Act, Change, Untested } from './examples';
-import type { Watcher } from './scheduler';
+import { sameMailbox, type Watcher } from './scheduler';
 
 /** The mark of a run that prepares a suggestion. */
 export interface AlongsideRun {
@@ -69,6 +69,9 @@ export interface AlongsideTerms {
   held: string[];
   problems: string[];
   notes: string[];
+  /** The comparison of this workflow that is there already. The yes says what
+   * becomes of exactly this one. */
+  before?: Glance;
   fingerprint: string;
 }
 
@@ -286,8 +289,8 @@ export const compared = (counts: Counts): number => counts.same + otherwise(coun
 export const needsYou = (counts: Counts): number =>
   counts.asks + counts.open + counts.unclear;
 
-/** Whether the automation can work with what came during the comparison. */
-export function countsAsNew(before: Watcher | undefined, now: Watcher): boolean {
+/** Whether the automation looks where the comparison looked. */
+export function samePlace(before: Watcher | undefined, now: Watcher): boolean {
   const place = (one: Watcher): string =>
     JSON.stringify([
       one.kind,
@@ -298,7 +301,11 @@ export function countsAsNew(before: Watcher | undefined, now: Watcher): boolean 
     ]);
   return (
     before !== undefined &&
-    ['folderChanged', 'newEntry'].includes(now.kind) &&
-    place(before) === place(now)
+    place(before) === place(now) &&
+    sameMailbox(before.mailbox, now.mailbox)
   );
 }
+
+/** Whether the automation can work with what came during the comparison. */
+export const countsAsNew = (before: Watcher | undefined, now: Watcher): boolean =>
+  ['folderChanged', 'newEntry'].includes(now.kind) && samePlace(before, now);

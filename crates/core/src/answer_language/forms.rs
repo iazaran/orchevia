@@ -1,6 +1,6 @@
 //! A date and a number as people write them in a language. Only a value that
-//! has one meaning gets another form: `2027-03-03` and `1234.50`. Everything
-//! else stays as it is, such as `03/04/2027`. The browser twin is
+//! has one meaning gets another form: `2027-03-03`, `1234.50` and `1234.50 EUR`,
+//! also a sum in more than one currency. Everything else stays as it is, such as `03/04/2027`. The browser twin is
 //! `src/lib/local-form.ts`; `src/test/local-form.json` pins both.
 
 use crate::language::Language;
@@ -97,9 +97,24 @@ const MONTHS: [(Language, [&str; 12]); 5] = [
 /// The value as people write it, or as it is.
 pub fn local(text: &str, language: Language) -> String {
     let bare = text.trim();
+    let sum = || -> Option<Vec<String>> {
+        let parts = bare.split(" + ");
+        parts.map(|part| amount(part, language)).collect()
+    };
     date(bare, language)
-        .or_else(|| number(bare, language))
+        .or_else(|| Some(sum()?.join(" + ")))
         .unwrap_or_else(|| text.to_string())
+}
+
+/// A number, alone or with its currency behind it: `EUR` or `$`.
+fn amount(text: &str, language: Language) -> Option<String> {
+    let Some((value, currency)) = text.split_once(' ') else {
+        return number(text, language);
+    };
+    let code = currency.len() == 3 && currency.bytes().all(|sign| sign.is_ascii_uppercase());
+    let sign = matches!(currency, "$" | "€" | "£" | "¥");
+    let value = (code || sign).then(|| number(value, language))??;
+    Some(format!("{value} {currency}"))
 }
 
 fn date(text: &str, language: Language) -> Option<String> {

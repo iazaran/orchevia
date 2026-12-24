@@ -7,8 +7,8 @@
 //! TypeScript twin; `src/test/data-change.json` pins both.
 
 use crate::data::{look_up, FieldPick, ReadAs, Value};
-use crate::pick::TEXT;
-use crate::values::{alike, quoted, Decimal};
+use crate::pick::{PROBLEMS, TEXT};
+use crate::values::{alike, quoted, Decimal, Money};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -41,7 +41,7 @@ pub enum Fit {
     /// The same text, whatever its capital letters and spaces.
     #[default]
     Same,
-    /// The same number: `1250.5` and `1250.50`.
+    /// The same number, `1250.5` and `1250.50`, in the same currency.
     Amount,
     /// The own value stands inside of the other one.
     Inside,
@@ -117,7 +117,8 @@ pub fn days(item: &Value, field: &str, today: &str, since: bool) -> Result<Value
     }))
 }
 
-/// One number out of two fields, exact. Nothing when one of them is none.
+/// One number out of two fields, exact. Nothing when one of them is none, and
+/// nothing for two currencies. An amount keeps its currency: `2 × 10 EUR`.
 pub fn calc(
     item: &Value,
     left: &str,
@@ -125,41 +126,68 @@ pub fn calc(
     right: &str,
     places: Option<u32>,
 ) -> Result<Value, String> {
-    let number = |path: &str| -> Result<Option<Decimal>, String> {
-        Ok(look_up(item, path)?.and_then(|value| Decimal::plain(&value.text())))
+    let number = |path: &str| -> Result<Option<Money>, String> {
+        Ok(look_up(item, path)?.and_then(|value| Money::of_plain(&value.text())))
     };
+    let nothing = || Ok(Value::Text(String::new()));
     let (Some(a), Some(b)) = (number(left)?, number(right)?) else {
-        return Ok(Value::Text(String::new()));
+        return nothing();
+    };
+    let same = match how {
+        How::Plus | How::Minus => a.currencies == b.currencies,
+        How::Times => a.currencies.is_empty() || b.currencies.is_empty(),
+    };
+    if !same {
+        return nothing();
+    }
+    let currencies = match a.currencies.is_empty() {
+        true => b.currencies,
+        false => a.currencies,
     };
     let found = match how {
-        How::Plus => a.plus(b),
-        How::Minus => a.minus(b),
-        How::Times => a.times(b),
+        How::Plus => a.amount.plus(b.amount),
+        How::Minus => a.amount.minus(b.amount),
+        How::Times => a.amount.times(b.amount),
     };
-    let found = found.ok_or("a number has too many digits.")?;
-    Ok(Value::Text(written(found, places)))
+    let amount = found.ok_or("a number has too many digits.")?;
+    Ok(Value::Text(written(Money { amount, currencies }, places)))
 }
 
 /// With this many decimals, or as many as it has.
-fn written(number: Decimal, places: Option<u32>) -> String {
-    places
-        .map_or(number, |places| number.with_places(places))
-        .to_string()
+fn written(money: Money, places: Option<u32>) -> String {
+    let amount = places.map_or(money.amount, |places| money.amount.with_places(places));
+    Money { amount, ..money }.plain()
 }
 
-/// The exact sum of a field. A value that is no number is an error.
+/// The exact sum of a field. A value that is no number is an error. Each
+/// currency has its own sum: `25.00 EUR + 30.00 USD`.
 pub fn sum(items: &[Value], field: &str, places: u32) -> Result<Value, String> {
-    let mut all = Decimal::zero();
+    let mut all: Vec<Money> = Vec::new();
     for item in items {
         let text = look_up(item, field)?.map(Value::text).unwrap_or_default();
         if text.trim().is_empty() {
             continue;
         }
         let shown: String = text.chars().take(40).collect();
-        let number = Decimal::plain(&text).ok_or(format!("'{shown}' is not a number."))?;
-        all = all.plus(number).ok_or("a number has too many digits.")?;
+        let money = Money::of_plain(&text).ok_or(format!("'{shown}' is not a number."))?;
+        match (all.iter_mut()).find(|one| one.currencies == money.currencies) {
+            Some(one) => {
+                let sum = one.amount.plus(money.amount);
+                one.amount = sum.ok_or("a number has too many digits.")?;
+            }
+            None => all.push(money),
+        }
     }
-    Ok(Value::Text(written(all, Some(places))))
+    if all.is_empty() {
+        all.push(Money {
+            amount: Decimal::zero(),
+            currencies: Vec::new(),
+        });
+    }
+    let each: Vec<String> = (all.into_iter())
+        .map(|money| written(money, Some(places)))
+        .collect();
+    Ok(Value::Text(each.join(" + ")))
 }
 
 // -- Another list ----------------------------------------------------------------
@@ -167,14 +195,14 @@ pub fn sum(items: &[Value], field: &str, places: u32) -> Result<Value, String> {
 /// A value as it is compared.
 struct Side {
     text: String,
-    number: Option<Decimal>,
+    money: Option<Money>,
 }
 
 impl Side {
     fn of(item: &Value, path: &str) -> Result<Self, String> {
         let text = look_up(item, path)?.map(Value::text).unwrap_or_default();
         Ok(Self {
-            number: Decimal::plain(&text),
+            money: Money::of_plain(&text),
             text: alike(&text),
         })
     }
@@ -199,19 +227,56 @@ fn has(text: &str, inside: &str) -> bool {
     })
 }
 
-fn fits(how: Fit, own: &Side, other: &Side) -> bool {
-    match how {
-        Fit::Same => !own.text.is_empty() && own.text == other.text,
-        Fit::Amount => own.number.is_some() && own.number == other.number,
-        Fit::Inside => has(&other.text, &own.text),
-        Fit::Has => has(&own.text, &other.text),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fits {
+    Yes,
+    No,
+    /// The same number, and nobody can tell whether it is the same currency.
+    Currency,
+}
+
+fn same_amount(own: &Side, other: &Side) -> Fits {
+    let (Some(own), Some(other)) = (&own.money, &other.money) else {
+        return Fits::No;
+    };
+    if own.amount != other.amount {
+        return Fits::No;
     }
+    let (a, b) = (&own.currencies, &other.currencies);
+    if a == b {
+        Fits::Yes
+    } else if a.is_empty() || b.is_empty() || a.iter().any(|one| b.contains(one)) {
+        Fits::Currency
+    } else {
+        Fits::No
+    }
+}
+
+fn fits(how: Fit, own: &Side, other: &Side) -> Fits {
+    let whether = |yes: bool| if yes { Fits::Yes } else { Fits::No };
+    match how {
+        Fit::Same => whether(!own.text.is_empty() && own.text == other.text),
+        Fit::Amount => same_amount(own, other),
+        Fit::Inside => whether(has(&other.text, &own.text)),
+        Fit::Has => whether(has(&own.text, &other.text)),
+    }
+}
+
+/// What a step before says is wrong with an entry, see `pick.rs`.
+fn problems_of(item: &Value) -> String {
+    let Value::Record(fields) = item else {
+        return String::new();
+    };
+    let found = fields.iter().find(|(name, _)| name == PROBLEMS);
+    found.map_or_else(String::new, |(_, value)| value.text().trim().to_string())
 }
 
 /// What a row found: the entries that fit, and those of which a part does.
 #[derive(Default)]
 struct Found {
     whole: Vec<usize>,
+    /// Some of them only when the currency is the same.
+    unsure: Vec<usize>,
     /// With the fields that fit.
     part: Vec<(usize, Vec<usize>)>,
 }
@@ -256,7 +321,25 @@ pub fn matched(rows: Vec<Value>, others: &[Value], how: &Match) -> Result<Vec<Va
     let mut done = Vec::new();
     for (row, one) in rows.into_iter().zip(&found) {
         let mut entry = None;
+        let own = problems_of(&row);
         let (says, why) = match (one.whole.as_slice(), one.part.as_slice()) {
+            _ if !own.is_empty() => ("unclear", format!("This one is not clear itself: {own}")),
+            ([at], _)
+                if others
+                    .get(*at)
+                    .is_some_and(|one| !problems_of(one).is_empty()) =>
+            {
+                let theirs = others.get(*at).map(problems_of).unwrap_or_default();
+                let name = shown(*at)?;
+                let why = format!("{name} fits, but it is not clear itself: {theirs}");
+                ("unclear", why)
+            }
+            ([at], _) if one.unsure.contains(at) => {
+                let name = shown(*at)?;
+                let why =
+                    format!("{name} fits, but it is not clear whether the currency is the same.");
+                ("unclear", why)
+            }
             ([at], _) if taken.get(at) == Some(&1) => {
                 entry = others.get(*at);
                 ("sure", String::new())
@@ -307,12 +390,18 @@ pub fn matched(rows: Vec<Value>, others: &[Value], how: &Match) -> Result<Vec<Va
 fn look(row: &[Side], others: &[Vec<Side>], how: &Match) -> Found {
     let mut found = Found::default();
     for (at, other) in others.iter().enumerate() {
-        let fit: Vec<usize> = (how.pairs.iter().zip(row.iter().zip(other)).enumerate())
-            .filter(|(_, (pair, (own, other)))| fits(pair.how, own, other))
+        let each: Vec<Fits> = (how.pairs.iter().zip(row.iter().zip(other)))
+            .map(|(pair, (own, other))| fits(pair.how, own, other))
+            .collect();
+        let fit: Vec<usize> = (each.iter().enumerate())
+            .filter(|(_, one)| **one != Fits::No)
             .map(|(pair, _)| pair)
             .collect();
         if fit.len() == how.pairs.len() {
             found.whole.push(at);
+            if each.contains(&Fits::Currency) {
+                found.unsure.push(at);
+            }
         } else if !fit.is_empty() {
             found.part.push((at, fit));
         }

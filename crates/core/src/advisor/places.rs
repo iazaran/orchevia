@@ -305,7 +305,8 @@ fn days_of(table: &Table, column: usize) -> Option<Vec<NaiveDate>> {
 
 // -- Runs of workflows -----------------------------------------------------------------
 
-/// Not by an automation, by another run, or once more after a failure.
+/// Not by an automation, by another run or another AI, or once more after a
+/// failure.
 fn by_hand(run: &StoredRun) -> bool {
     let about = &run.execution;
     !about.options.practice()
@@ -313,6 +314,7 @@ fn by_hand(run: &StoredRun) -> bool {
         && about.alongside.is_none()
         && about.nested.is_none()
         && about.recovered_from.is_none()
+        && about.started_by.is_none()
         && !run.id.starts_with("run-sched")
         && !run.inputs.contains_key("automationKind")
 }

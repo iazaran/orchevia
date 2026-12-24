@@ -411,7 +411,8 @@ export function noteReplies(
 }
 
 /** Note what an AI says about its own points now. It only closes one when it
- * says itself that the answer is right. */
+ * says itself that the answer is right, about words that stand in the answer and
+ * with a real quote: a proven disagreement ends with nothing less. */
 export function noteLooks(
   points: OpinionPoint[],
   asked: readonly number[],
@@ -425,7 +426,8 @@ export function noteLooks(
     if (found === undefined || point === undefined) return;
     const again = tested(found, answer, texts);
     const end = point.reply?.does === 'corrects' ? 'corrected' : 'withdrawn';
-    points[at] = { ...point, again, ...(again.says === 'agrees' && { end }) };
+    const closes = again.says === 'agrees' && isProven(again);
+    points[at] = { ...point, again, ...(closes && { end }) };
   });
 }
 
@@ -630,8 +632,13 @@ export function opinionQuestion(
   openPoints(opinions).forEach((point, at) => {
     const said = saidNow(point);
     question += `\n\n${String(at + 1)}. The answer says “${short(said.words, 200)}”. ${checkerName(opinions, point.by)}: ${short(said.why, 300)} The quote is from “${said.from ?? ''}”: “${short(said.quote, 200)}”.`;
+    // Whole, because "Take the correction" goes on with just these words.
+    if (said.instead !== undefined && said.instead !== '')
+      question += ` It should say “${said.instead}”.`;
     if (point.reply !== undefined)
       question += ` The first AI: ${short(point.reply.why, 300)}`;
+    if (point.again?.says === 'agrees')
+      question += ` After that ${checkerName(opinions, point.by)} agreed, but without evidence.`;
   });
   return {
     round: 1,

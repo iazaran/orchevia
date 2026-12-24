@@ -513,6 +513,7 @@
     "Customer": "customer client name klant klantnaam naam nom kunde kundenname cliente nombre customername clientname nomduclient nomclient nombredelcliente nombrecliente kundennamen",
     "Email": "email mail emailaddress mailadres emailadres courriel adressemail correo correoelectronico",
     "Amount": "amount total sum bedrag totaal montant somme betrag summe gesamt importe monto amountdue totalamount montantttc rechnungsbetrag gesamtbetrag totaalbedrag importetotal",
+    "Currency": "currency currencycode ccy cur valuta munt munteenheid devise monnaie wahrung waehrung moneda divisa",
     "Due": "due duedate dueon vervaldatum vervaldag echeance dateecheance fallig falligam falligkeit falligkeitsdatum vencimiento fechavencimiento payby paymentdue datedecheance fechadevencimiento zahlbarbis betalenvoor",
     "Paid": "paid paidon status betaald betaaldop paye payele statut bezahlt bezahltam pagado estado",
     "Date": "date day datum dag jour tag buchungstag fecha dia bookingdate boekingsdatum valuedate transactiondate transactiedatum datedoperation dateoperation fechaoperacion",

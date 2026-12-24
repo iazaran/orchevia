@@ -203,12 +203,14 @@ export function regularStarts(
   return found;
 }
 
-/** Not by an automation that is gone, by another run, or once more after a failure. */
+/** Not by an automation that is gone, by another run or another AI, or once more
+ * after a failure. */
 const byHand = (run: StoredRun): boolean =>
   !isPractice(run) &&
   !isNestedRun(run) &&
   !run.id.startsWith('run-sched') &&
   run.inputs?.['automationKind'] === undefined &&
+  run.execution?.startedBy === undefined &&
   run.execution?.recoveredFrom === undefined;
 
 const sorted = (inputs: Record<string, string> | undefined): [string, string][] =>

@@ -229,6 +229,211 @@ fn the_same_start_gives_the_run_that_is_at_work() {
 }
 
 #[test]
+fn a_start_and_its_run_are_there_together_or_not_at_all() {
+    let db = db();
+    let one = workflow("a", "Notes", json!([{"name":"topic"}]), vec![echo()]);
+    save(&db, &one);
+    switch(&db, "a", true).unwrap();
+    run(&db, &one, "r1", &allowed(&db, &one, "x", &[]));
+    // The run cannot be written, so the start has none.
+    let two = workflow("b", "Report", json!([{"name":"topic"}]), vec![echo()]);
+    save(&db, &two);
+    switch(&db, "b", true).unwrap();
+    let by = allowed(&db, &two, "y", &[]);
+    let engine = Engine::new(Arc::clone(&db), CancellationRegistry::default());
+    let twice = engine.start_for_ai(&two, "r1", &HashMap::new(), &by);
+    assert!(twice.unwrap_err().to_string().contains("UNIQUE"));
+    assert_eq!(run_of(&db, &by.start), Ok(None));
+    take_back(&db, &by.start);
+    assert!(run_of(&db, &by.start).is_err());
+
+    // One that took too long counts no more, so it makes no run either.
+    let by = allowed(&db, &two, "z", &[]);
+    let sql = "UPDATE other_ai_starts SET at = at - 121000 WHERE run_id = ''";
+    db.connection().unwrap().execute(sql, []).unwrap();
+    assert!(run_of(&db, &by.start).is_err());
+    let late = engine.start_for_ai(&two, "r2", &HashMap::new(), &by);
+    let late = late.unwrap_err().to_string();
+    assert!(late.contains("took too long"), "{late}");
+    assert!(db.get_run("r2").unwrap().is_none());
+}
+
+#[test]
+fn nobody_gets_a_second_start_while_the_first_becomes_a_run() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("orchevia.sqlite");
+    let (mine, theirs) = (
+        Arc::new(SqliteDb::open(&path).unwrap()),
+        SqliteDb::open(&path).unwrap(),
+    );
+    let one = workflow("a", "Notes", json!([{"name":"topic"}]), vec![echo()]);
+    save(&mine, &one);
+    switch(&mine, "a", true).unwrap();
+    for number in 0..25 {
+        let value = number.to_string();
+        let by = allowed(&mine, &one, &value, &[]);
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let asks = scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    let again = ask(&theirs, &one, &value, &[]);
+                    assert_eq!(again, Ok(Claim::Same(by.start.clone())));
+                }
+            });
+            run(&mine, &one, &format!("r{number}"), &by);
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            asks.join().unwrap();
+        });
+        end(&mine, &format!("r{number}"), "succeeded");
+        set_per_day(&mine, MOST_PER_DAY).unwrap();
+    }
+}
+
+#[test]
+fn a_run_that_ended_before_the_app_heard_so_is_not_done_again() {
+    let db = db();
+    let one = workflow("a", "Notes", json!([{"name":"topic"}]), vec![echo()]);
+    save(&db, &one);
+    switch(&db, "a", true).unwrap();
+    for status in [RunStatus::Succeeded, RunStatus::Failed] {
+        let id = format!("r-{}", status.as_str());
+        let by = allowed(&db, &one, "x", &[]);
+        run(&db, &one, &id, &by);
+        db.finish_run(&id, status).unwrap();
+        assert_eq!(ask(&db, &one, "x", &[]), Ok(Claim::Same(by.start.clone())));
+        // With other values it is another start.
+        take_back(&db, &allowed(&db, &one, "y", &[]).start);
+        // Once the app knows how it ended, the same start is a new one.
+        heard(&db, &id);
+        take_back(&db, &allowed(&db, &one, "x", &[]).start);
+    }
+    // And after a while in any case.
+    run(&db, &one, "r", &allowed(&db, &one, "x", &[]));
+    db.finish_run("r", RunStatus::Succeeded).unwrap();
+    let then = (Utc::now() - chrono::Duration::minutes(11)).to_rfc3339();
+    let sql = "UPDATE runs SET finished_at = ?1 WHERE id = 'r'";
+    db.connection().unwrap().execute(sql, [then]).unwrap();
+    allowed(&db, &one, "x", &[]);
+}
+
+#[test]
+fn the_number_of_a_start_is_only_for_its_app() {
+    let db = db();
+    let one = workflow("a", "Notes", json!([{"name":"topic"}]), vec![echo()]);
+    save(&db, &one);
+    switch(&db, "a", true).unwrap();
+    let by = allowed(&db, &one, "x", &[]);
+    let asks = |app: &str| may_ask(&db, &by.start, app).unwrap();
+    assert_eq!(asks("Claude Desktop"), Some(true));
+    assert_eq!(asks("Codex"), Some(false));
+    switch(&db, "a", false).unwrap();
+    assert_eq!(asks("Claude Desktop"), Some(false));
+    take_back(&db, &by.start);
+    assert_eq!(asks("Claude Desktop"), None);
+}
+
+#[tokio::test]
+async fn a_run_that_goes_on_after_a_yes_waits_for_its_place() {
+    let db = db();
+    let look = json!({"id":"look","type":"approval","label":"Look","config":{"message":"OK?"}});
+    // Each has a workflow of its own: two runs never share a folder.
+    let made = |id: &str, step: &Value| {
+        let one = workflow(id, id, json!([{"name":"topic"}]), vec![step.clone()]);
+        save(&db, &one);
+        switch(&db, id, true).unwrap();
+        one
+    };
+    let cancel = CancellationRegistry::default();
+    let engine = Engine::new(Arc::clone(&db), cancel.clone());
+    let asks = ["a1", "a2"].map(|id| made(id, &look));
+    for one in &asks {
+        let id = one.id.as_str();
+        run(&db, one, id, &allowed(&db, one, id, &[]));
+        engine.execute(one.clone(), id.into()).await;
+        assert_eq!(db.run_status(id).unwrap(), Some(RunStatus::Paused));
+    }
+    for id in ["b1", "b2"] {
+        let one = made(id, &echo());
+        run(&db, &one, id, &allowed(&db, &one, id, &[]));
+    }
+    let new = made("new", &echo());
+    let waits = |id: &str| {
+        let run = db.get_run(id).unwrap().unwrap();
+        run.status == RunStatus::Running && run.execution.waits_for_place
+    };
+    let goes_on = |one: &Workflow| {
+        let (engine, one) = (Engine::new(Arc::clone(&db), cancel.clone()), one.clone());
+        async move { engine.approve_run(&one.id.clone(), true, None, one).await }
+    };
+    let look = async {
+        for _ in 0..100 {
+            if waits("a1") && waits("a2") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(waits("a1") && waits("a2"));
+        // Whoever waits comes before a new start.
+        end(&db, "b1", "succeeded");
+        let full = ask(&db, &new, "new", &[]).unwrap_err();
+        assert!(full.contains("2 runs"), "{full}");
+        // It can be stopped while it waits.
+        end(&db, "b1", "running");
+        engine.cancel_run("a2").unwrap();
+        for _ in 0..100 {
+            if db.run_status("a2").unwrap() == Some(RunStatus::Cancelled) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(db.run_status("a2").unwrap(), Some(RunStatus::Cancelled));
+        end(&db, "b1", "succeeded");
+    };
+    let (first, second, ()) = tokio::join!(goes_on(&asks[0]), goes_on(&asks[1]), look);
+    first.unwrap();
+    second.unwrap();
+    let done = db.get_run("a1").unwrap().unwrap();
+    assert_eq!(done.status, RunStatus::Succeeded);
+    assert!(!done.execution.waits_for_place);
+}
+
+#[test]
+fn a_step_that_starts_a_run_works_in_the_place_of_its_own_run() {
+    let db = db();
+    let made = |id: &str| {
+        let one = workflow(id, id, json!([{"name":"topic"}]), vec![echo()]);
+        save(&db, &one);
+        switch(&db, id, true).unwrap();
+        one
+    };
+    let start = |id: &str| run(&db, &made(id), id, &allowed(&db, &made(id), id, &[]));
+    for id in ["r1", "r2"] {
+        start(id);
+    }
+    let one = made("other");
+    for id in ["below", "mine"] {
+        db.create_run_with_workflow(id, &one, &HashMap::new())
+            .unwrap();
+    }
+    let sql = "UPDATE runs SET parent_run_id = 'r1' WHERE id = 'below'";
+    db.connection().unwrap().execute(sql, []).unwrap();
+    for id in ["r1", "r2", "below", "mine"] {
+        assert!(may_work(&db, id).unwrap(), "{id}");
+    }
+    // It waited, others took its place, and the run below it goes on first.
+    end(&db, "r1", "paused");
+    start("r3");
+    end(&db, "r1", "running");
+    assert!(!may_work(&db, "below").unwrap());
+    let above = db.get_run("r1").unwrap().unwrap();
+    assert!(above.execution.waits_for_place);
+    assert!(may_work(&db, "mine").unwrap());
+    end(&db, "r3", "succeeded");
+    assert!(may_work(&db, "below").unwrap() && may_work(&db, "r1").unwrap());
+}
+
+#[test]
 fn an_app_hears_only_of_its_own_runs() {
     let db = db();
     let one = workflow("a", "Notes", json!([{"name":"topic"}]), vec![echo()]);

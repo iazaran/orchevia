@@ -228,7 +228,13 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
   /** The comparison that this new automation comes from. */
   const turnsOn = (id: string): string | undefined =>
     begun?.kind === 'watcher' && id === begunId ? begun.alongside : undefined;
-  const handOver = useHandOver(setMessage);
+  const reload = (): void => {
+    void Promise.all([refreshAutomations(), refreshNotifications()]);
+  };
+  const handOver = useHandOver((message) => {
+    setMessage(message);
+    reload();
+  });
   const { mailboxes } = useMailboxes();
   const place = (watcher: Watcher): { label: string; text: string } =>
     watchedPlace(
@@ -248,10 +254,6 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
     }, 5000);
     return () => clearInterval(timer);
   }, [refreshAutomations]);
-
-  const reload = (): void => {
-    void Promise.all([refreshAutomations(), refreshNotifications()]);
-  };
 
   // A problem is shown in the form, where it can be corrected.
   const saveSchedule = async (schedule: Schedule): Promise<void> => {
@@ -274,10 +276,15 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
       resumeWatcher(watcher);
       return;
     }
-    await getBackend().saveWatcher(watcher);
+    const compared = watcher.enabled
+      ? await handOver.find(turnsOn(watcher.id))
+      : undefined;
+    // On, it would work with what is new before the question is answered.
+    await getBackend().saveWatcher(
+      compared === undefined ? watcher : { ...watcher, enabled: false },
+    );
     setEditingWatcher(null);
-    const compared = turnsOn(watcher.id);
-    if (compared !== undefined && watcher.enabled) {
+    if (compared !== undefined) {
       await handOver
         .begin(compared, watcher)
         .catch((err: unknown) => setMessage(errorMessage(err), 'error'));

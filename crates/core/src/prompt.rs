@@ -162,6 +162,43 @@ pub(crate) fn is_valid_name(name: &str) -> bool {
 /// pins both.
 pub const FINAL_RESULT_SECTION: &str = "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of requested deliverables. Show each item’s outcome, labeled evidence link and next action. Mark unconfirmed submissions or approvals explicitly. Keep private working paths out of the summary. Keep that section under 200 words; the full work belongs in your files or above it.";
 
+/// What a step gets of an answer that the AIs did not agree about.
+const KEPT_BACK: &str = "(The AIs did not agree about this answer, so it is not passed on.)";
+
+/// What an AI step gets of the result of the step at `index` of its `refs`:
+/// its beginning and its end when it is longer than its part of the limit. An
+/// AI that checks the answer gets the same.
+pub(crate) fn context_excerpt(
+    row: &crate::db::StoredNodeResult,
+    index: usize,
+    refs: usize,
+    max_chars: Option<u32>,
+) -> String {
+    if crate::second_opinion::is_kept_back(row) {
+        return KEPT_BACK.into();
+    }
+    let text = if row.stderr.is_empty() {
+        row.stdout.clone()
+    } else {
+        format!("{}\n[stderr]\n{}", row.stdout, row.stderr)
+    };
+    let budget = max_chars.unwrap_or(MAX_CONTEXT_CHARS) as usize;
+    let refs = refs.max(1);
+    let limit = budget / refs + usize::from(index < budget % refs);
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return text;
+    }
+    let head = limit.div_ceil(2);
+    let mut short: String = chars[..head].iter().collect();
+    short.push_str("\n… [context truncated; see full run output] …\n");
+    short.extend(&chars[chars.len() - (limit - head)..]);
+    short
+}
+
+/// The characters of all results together, when the step does not say.
+const MAX_CONTEXT_CHARS: u32 = 12_000;
+
 /// Append explicitly selected completed outputs, leaving persisted logs intact.
 pub(crate) fn compose_agent_context(
     prompt: &str,
@@ -173,7 +210,7 @@ pub(crate) fn compose_agent_context(
     if refs.is_empty() {
         return Ok(prompt.to_string());
     }
-    let budget = max_chars.unwrap_or(12000) as usize;
+    let budget = max_chars.unwrap_or(MAX_CONTEXT_CHARS);
     if refs.len() > 16 || !(256..=64000).contains(&budget) {
         return Err("Context needs at most 16 references and a 256–64000 character budget.".into());
     }
@@ -199,24 +236,9 @@ pub(crate) fn compose_agent_context(
                 )
             })
             .ok_or_else(|| format!("The result of '{id}' is not there yet."))?;
-        let text = if row.stderr.is_empty() {
-            row.stdout.clone()
-        } else {
-            format!("{}\n[stderr]\n{}", row.stdout, row.stderr)
-        };
-        let chars: Vec<char> = text.chars().collect();
-        let limit = budget / refs.len() + usize::from(index < budget % refs.len());
         let label: String = id.chars().take(64).collect();
         out.push_str(&format!("\n\nNode {label} ({}):\n", row.status));
-        let mut short = String::new();
-        if chars.len() <= limit {
-            short.extend(chars);
-        } else {
-            let head = limit.div_ceil(2);
-            short.extend(&chars[..head]);
-            short.push_str("\n… [context truncated; see full run output] …\n");
-            short.extend(&chars[chars.len() - (limit - head)..]);
-        }
+        let mut short = context_excerpt(row, index, refs.len(), max_chars);
         if origins.is_text(id) {
             short = crate::outside::marked(&short, crate::outside::Outside::Text);
         }

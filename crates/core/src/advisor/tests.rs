@@ -358,6 +358,20 @@ async fn runs_show_what_is_started_corrected_and_left_waiting() {
 }
 
 #[tokio::test]
+async fn what_another_ai_starts_like_a_clock_is_no_habit_of_the_person() {
+    let db = database();
+    runs_of(&db);
+    let by = json!({"app": "Claude Desktop", "start": "s"}).to_string();
+    let sql = "UPDATE runs SET execution_json = json_set(execution_json, '$.startedBy', json(?1))
+        WHERE id LIKE 'r-%'";
+    let changed = db.connection().unwrap().execute(sql, [by]).unwrap();
+    assert_eq!(changed, MONDAYS.len());
+    let looked = look(&db, json!({"source": "runs"}), true).await.unwrap();
+    let tasks = &looked.state.tasks;
+    assert!(tasks.iter().all(|one| one.task.shape != Shape::Started));
+}
+
+#[tokio::test]
 async fn questions_to_an_ai_come_from_the_search_that_is_there() {
     let (db, home) = (database(), Dir::new());
     for day in ["2026-12-01", "2026-12-08", "2026-12-15"] {

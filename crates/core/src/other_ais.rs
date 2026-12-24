@@ -8,14 +8,14 @@
 //!
 //! Each start is written down before it happens, with everything that limits
 //! it checked in one transaction: the switch, how many there were today, how
-//! many are at work, and whether the same start is at work already. The engine
-//! asks again when it creates the run ([`admit`]), so no other way leads around
-//! the switch.
+//! many are at work, and whether the same start is at work already. The run is
+//! made in one transaction with its start ([`bind`]), so no other way leads
+//! around the switch, and no start is ever without the run that it has.
 
 pub mod mark;
 pub mod names;
 
-use crate::db::{DbResult, SqliteDb, StoredWorkflow};
+use crate::db::{DbError, DbResult, SqliteDb, StoredWorkflow};
 use crate::outside::Origins;
 use crate::private_mode::{self, Privacy};
 use crate::reach::{self, Group, Names, Reach, Wrong};
@@ -41,7 +41,8 @@ pub(crate) const TABLES: &str = "CREATE TABLE IF NOT EXISTS other_ai_tools (
    app TEXT NOT NULL,
    inputs TEXT NOT NULL,
    run_id TEXT NOT NULL DEFAULT '',
-   at INTEGER NOT NULL
+   at INTEGER NOT NULL,
+   heard INTEGER NOT NULL DEFAULT 0
  );
  CREATE INDEX IF NOT EXISTS other_ai_starts_run ON other_ai_starts(run_id);";
 
@@ -55,6 +56,8 @@ pub const AT_ONCE: u32 = 2;
 pub const LEVELS: usize = 3;
 /// A start that has no run after this time never gets one.
 const STARTS_WITHIN_MS: i64 = 120_000;
+/// How long the same start gives the run that ended before its app heard so.
+const UNHEARD: chrono::TimeDelta = chrono::TimeDelta::minutes(10);
 /// How long a start is remembered.
 const KEPT_MS: i64 = 90 * 24 * 3_600_000;
 /// The kind of its messages in the Inbox.
@@ -438,7 +441,8 @@ pub(crate) fn open(db: &SqliteDb) -> DbResult<Vec<Open>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Claim {
     New(StartedBy),
-    /// The same start is at work already: the id of its row.
+    /// The same start is at work already, or it ended and nobody told the app:
+    /// the id of its row.
     Same(String),
 }
 
@@ -489,9 +493,10 @@ pub(crate) fn claim(db: &SqliteDb, wish: Wish<'_>) -> Result<Claim, String> {
         .query_row(
             "SELECT s.id FROM other_ai_starts s LEFT JOIN runs r ON r.id = s.run_id
              WHERE s.workflow_id = ?1 AND s.app = ?2 AND s.inputs = ?3
-               AND (s.run_id = '' OR r.status IN ('pending', 'running', 'paused'))
+               AND (s.run_id = '' OR r.status IN ('pending', 'running', 'paused')
+                 OR (s.heard = 0 AND r.finished_at > ?4))
              ORDER BY s.at DESC LIMIT 1",
-            [id, wish.app, &inputs],
+            [id, wish.app, &inputs, &(now - UNHEARD).to_rfc3339()],
             |row| row.get(0),
         )
         .optional()
@@ -555,26 +560,104 @@ pub(crate) fn take_back(db: &SqliteDb, start: &str) {
     }
 }
 
-/// The last look before the run exists: the workflow is on, and this start is
-/// the one that was allowed, once.
-pub(crate) fn admit(
-    db: &SqliteDb,
-    workflow: &Workflow,
+/// The last look, in the transaction that makes the run: the workflow is on,
+/// and this start is the one that was allowed, once and a moment ago.
+pub(crate) fn bind(
+    conn: &Connection,
+    workflow_id: &str,
     run_id: &str,
     by: &StartedBy,
-) -> Result<(), String> {
-    settle(db).map_err(text)?;
-    let conn = db.connection().map_err(text)?;
-    let allowed = conn.execute(
-        "UPDATE other_ai_starts SET run_id = ?1 WHERE id = ?2 AND workflow_id = ?3 AND run_id = ''
-         AND EXISTS (SELECT 1 FROM other_ai_tools WHERE workflow_id = ?3)",
-        [run_id, &by.start, &workflow.id],
-    );
-    match allowed.map_err(text)? {
-        0 => Err(NOT_ON.into()),
-        _ => Ok(()),
+) -> DbResult<()> {
+    let since = Utc::now().timestamp_millis() - STARTS_WITHIN_MS;
+    let bound = conn.execute(
+        "UPDATE other_ai_starts SET run_id = ?1
+         WHERE id = ?2 AND workflow_id = ?3 AND run_id = '' AND at > ?4
+           AND EXISTS (SELECT 1 FROM other_ai_tools WHERE workflow_id = ?3)",
+        params![run_id, by.start, workflow_id, since],
+    )?;
+    if bound > 0 {
+        return Ok(());
+    }
+    let why = match is_on(conn, workflow_id)? {
+        true => TOO_LATE,
+        false => NOT_ON,
+    };
+    Err(DbError::Refused(why.into()))
+}
+
+const TOO_LATE: &str =
+    "This start took too long, so it no longer counts. The workflow can be started again.";
+
+/// Whether a run may work now. One that another AI started gives its place to
+/// others while it waits for the person, so it takes one again before it goes
+/// on. The runs that its steps started work in its place.
+pub(crate) fn may_work(db: &SqliteDb, run_id: &str) -> DbResult<bool> {
+    let mut conn = db.connection()?;
+    let first: Option<(String, String)> = conn
+        .query_row(
+            "WITH RECURSIVE above(id, parent) AS (
+               SELECT id, parent_run_id FROM runs WHERE id = ?1
+               UNION SELECT r.id, r.parent_run_id FROM runs r JOIN above a ON r.id = a.parent)
+             SELECT s.id, s.run_id FROM other_ai_starts s JOIN above a ON a.id = s.run_id LIMIT 1",
+            [run_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((start, first)) = first else {
+        return Ok(true);
+    };
+    let tx = conn.transaction()?;
+    let at_work: u32 = tx.query_row(
+        "SELECT count(*) FROM other_ai_starts s LEFT JOIN runs r ON r.id = s.run_id
+         WHERE s.id <> ?1 AND ((s.run_id = '' AND s.at > ?2)
+           OR (r.status IN ('pending', 'running')
+             AND json_extract(r.execution_json, '$.waitsForPlace') IS NULL))",
+        params![start, Utc::now().timestamp_millis() - STARTS_WITHIN_MS],
+        |row| row.get(0),
+    )?;
+    let free = at_work < AT_ONCE;
+    tx.execute(
+        match free {
+            true => {
+                "UPDATE runs SET execution_json = json_remove(execution_json, '$.waitsForPlace')
+                 WHERE id = ?1 AND json_extract(execution_json, '$.waitsForPlace') IS NOT NULL"
+            }
+            false => {
+                "UPDATE runs SET execution_json = json_set(execution_json, '$.waitsForPlace', json('true'))
+                 WHERE id = ?1 AND json_extract(execution_json, '$.waitsForPlace') IS NULL"
+            }
+        },
+        [&first],
+    )?;
+    tx.commit()?;
+    Ok(free)
+}
+
+/// The app heard how the run ended. The same start is a new one from now on.
+pub(crate) fn heard(db: &SqliteDb, run_id: &str) {
+    let sql = "UPDATE other_ai_starts SET heard = 1 WHERE run_id = ?1 AND run_id <> ''";
+    let done = db
+        .connection()
+        .and_then(|conn| Ok(conn.execute(sql, [run_id])?));
+    if let Err(e) = done {
+        eprintln!("[other AIs] {e}");
     }
 }
+
+/// Whether an app may ask about a start: it is its own, and the workflow is
+/// still on. `None`: it led to no run, so nothing was started.
+pub(crate) fn may_ask(db: &SqliteDb, start: &str, app: &str) -> DbResult<Option<bool>> {
+    let found = db.connection()?.query_row(
+        "SELECT s.app = ?2 AND EXISTS (SELECT 1 FROM other_ai_tools t WHERE t.workflow_id = s.workflow_id)
+         FROM other_ai_starts s WHERE s.id = ?1",
+        [start, app],
+        |row| row.get(0),
+    );
+    Ok(found.optional()?)
+}
+
+pub(crate) const NO_START: &str =
+    "This start did not lead to a run, so nothing was started. The workflow can be started again.";
 
 /// The run of a start. `Ok(None)` while there is none yet, and an error when
 /// there will never be one.
@@ -588,7 +671,7 @@ pub(crate) fn run_of(db: &SqliteDb, start: &str) -> Result<Option<String>, Strin
         )
         .optional()
         .map_err(text)?;
-    let run = run.ok_or("The same start did not work a moment ago. Try again.")?;
+    let run = run.ok_or(NO_START)?;
     Ok(Some(run).filter(|run| !run.is_empty()))
 }
 

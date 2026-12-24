@@ -388,11 +388,15 @@ A Data step with the change `pick` makes such an object without AI:
   `word` (`number`, `line`), `line` (`number`), `field` (`path`) or `all`. Numbers count from 1,
   and from the end below zero.
   A `path` of the form `["Invoice no."]` is one name as it stands, with its points and brackets.
-- `shape`: `text` (default), `number`, `date`, `time` or `done`. `write`: `asIs` (default), `capital`,
+- `shape`: `text` (default), `number`, `money`, `currency`, `date`, `time` or `done`. `write`: `asIs` (default), `capital`,
   `small`, `large` or `plain`. `done` gives `yes` or `no`: `known` then lists more words that mean a yes,
   a date is a yes, an empty value is a no, and everything else is a problem.
+- `money` is an amount that keeps its currency: `1250.50 EUR`. The currency comes from the text or from
+  the first value of the shape `currency` beside it. When the two name different ones, that is a problem.
 - `known` lists the only values that are right. `optional` allows a missing one. `lead` is written in
   front of a value, and only when there is one.
+- `expected` belongs to a field that somebody chose by its name: when no field has this name, that is a
+  problem, also with `optional`. An empty field is not the same as one that is gone.
 - `usual` lists the only other words that a text has. Everything else is a problem.
 - `strict` lets the step fail when there is a problem, so nothing goes on with half a text.
 - `decimals` and `dates` say how the texts write numbers and dates, as in
@@ -436,7 +440,12 @@ Three changes of a Data step work on every item, without AI:
   `inside` (the own value stands inside of the other one) or `has` (the other way round). Each item gets
   `match`: `sure` when everything fits exactly one entry, `unclear` when only a part fits or several
   entries do, else `none`. `why` says what a person has to look at. `take` copies fields of a sure entry.
+- An amount with another currency is another amount. When only one side names a currency, or an entry
+  has `problems` of its own, the match is `unclear`.
+- `calc` and `sum` keep the currency. Two currencies in one calculation give an empty field, and a sum
+  over several currencies gives one sum for each: `70 USD + 20 EUR`.
 - A value that is missing or not clear gives an empty field and never a guess.
+- Columns of a table that have the same name are called `Price (1)`, `Price (2)`.
 - `total` takes `places` too, and `text` takes `empty`: the text when the list has no items.
 - `text` takes `local`: the fields with a date or a number that the text shows as people write them, in
   the [language of the results](#the-language-of-the-results-v120), such as `["due", "amount"]`. Only

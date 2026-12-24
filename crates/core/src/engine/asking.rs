@@ -717,7 +717,8 @@ pub(super) fn worked_from(
         });
         *value = format!("[Text {}: {}]", at + 1, texts[at].name);
     }
-    for id in &config.context_refs {
+    let refs = config.context_refs.len();
+    for (index, id) in config.context_refs.iter().enumerate() {
         let row = rows.iter().rev().find(|row| {
             row.node_id == *id
                 && row.status != "checked"
@@ -726,10 +727,8 @@ pub(super) fn worked_from(
         let Some(row) = row else { continue };
         let one = Text {
             name: step(id),
-            text: match row.stderr.trim() {
-                "" => row.stdout.clone(),
-                errors => format!("{}\n{errors}", row.stdout),
-            },
+            // No more than the AI that wrote the answer got.
+            text: crate::prompt::context_excerpt(row, index, refs, config.context_max_chars),
         };
         if !one.text.trim().is_empty() && !texts.contains(&one) {
             texts.push(one);

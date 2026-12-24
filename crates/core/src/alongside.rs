@@ -99,6 +99,8 @@ const MAX_GAPS: usize = 20;
 /// The longest text that is kept of what the person did.
 pub(crate) const MAX_TEXT: usize = 100_000;
 
+const TOO_LATE: &str = "The time was over before its suggestion was prepared.";
+
 /// The mark of a run that prepares a suggestion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -186,6 +188,22 @@ pub struct Asked {
     pub here: bool,
 }
 
+/// What a workflow gets of new things, beyond their names and their words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Takes {
+    /// The files of the folder, and not only their names.
+    pub contents: bool,
+    /// The files of the mails.
+    pub attached: bool,
+}
+
+impl Takes {
+    pub(crate) fn within(self, agreed: Self) -> bool {
+        self.contents <= agreed.contents && self.attached <= agreed.attached
+    }
+}
+
 /// What the person agrees to. Reading it reads nothing of theirs.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -205,6 +223,10 @@ pub struct Terms {
     pub problems: Vec<String>,
     /// Good to know before it starts.
     pub notes: Vec<String>,
+    /// The comparison of this workflow that is there already. The yes says what
+    /// becomes of exactly this one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<Glance>,
     pub fingerprint: String,
 }
 
@@ -284,6 +306,10 @@ pub struct Observation {
     /// What the workflow can do outside.
     #[serde(default)]
     pub acts: Vec<ActKind>,
+    /// What the person said yes to give it. Without another yes a changed
+    /// workflow gets no more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) takes: Option<Takes>,
     pub stage: Stage,
     pub started_at: DateTime<Utc>,
     pub until: DateTime<Utc>,
@@ -326,6 +352,17 @@ pub struct Observation {
 }
 
 impl Observation {
+    /// What a yes is about. Every yes gives it another end.
+    pub(crate) fn mark(&self) -> serde_json::Value {
+        serde_json::json!([self.id, self.version, self.until, self.stage.is_open()])
+    }
+
+    /// Whether the last yes covers what this workflow gets of new things.
+    fn allows(&self, workflow: &crate::workflow::Workflow) -> bool {
+        let now = self.plan.takes(workflow);
+        (self.takes).map_or(self.stage == Stage::Running, |agreed| now.within(agreed))
+    }
+
     pub(crate) fn left(&self) -> u32 {
         self.plan.max_attempts.saturating_sub(self.attempts)
     }
@@ -1252,6 +1289,15 @@ impl Whole {
             self.drop_unfinished();
             self.seen.stage = Stage::Comparing;
         }
+        if self.seen.stage == Stage::Comparing {
+            // Nobody is asked after the end. One that is being prepared still
+            // comes to its own.
+            let waits = |item: &&mut Item| item.state == ItemState::Waiting;
+            for item in self.items.iter_mut().filter(waits) {
+                item.state = ItemState::Failed;
+                item.problem = TOO_LATE.into();
+            }
+        }
         if self.seen.stage == Stage::Comparing && self.is_over(now) {
             self.seen.end(Stage::Done, now);
         }
@@ -1274,6 +1320,16 @@ pub(crate) fn until(plan: &Plan, now: DateTime<Utc>) -> DateTime<Utc> {
 }
 
 impl Plan {
+    /// What this workflow gets of the new things that are watched here.
+    pub(crate) fn takes(&self, workflow: &crate::workflow::Workflow) -> Takes {
+        let is = |kind| self.watcher.as_ref().is_some_and(|one| one.kind == kind);
+        Takes {
+            contents: is(WatcherKind::FolderChanged) && !crate::lookout::names_only(workflow),
+            attached: is(WatcherKind::NewMail)
+                && crate::scheduler::workflow_consumes_input(workflow, "mailFiles"),
+        }
+    }
+
     /// Within the limits that hold for everyone. It always has an end.
     pub(crate) fn normalize(&mut self) {
         self.days = self.days.clamp(1, MAX_DAYS);

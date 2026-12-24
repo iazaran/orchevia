@@ -241,6 +241,62 @@
       "ends": ["open"]
     },
     {
+      "name": "an agreement about other words and without a quote takes nothing back",
+      "answer": "A double room costs 120 euros a night.",
+      "texts": [{ "name": "Price list", "text": "Double room: 140 euros a night." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "120 euros",
+          "why": "The price list says 140 euros.",
+          "quote": "Double room: 140 euros a night.",
+          "instead": "140 euros"
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "Price list", "inAnswer": true, "end": "open" }],
+      "reply": [
+        {
+          "point": 1,
+          "does": "defends",
+          "why": "It is the price of a night.",
+          "quote": "140 euros a night"
+        }
+      ],
+      "looksAt": [0],
+      "again": [{ "point": 1, "says": "agrees", "words": "999 euros", "quote": "" }],
+      "ends": ["open"]
+    },
+    {
+      "name": "a correction is not proven by an agreement with an invented quote",
+      "answer": "A double room costs 120 euros a night.",
+      "texts": [{ "name": "Price list", "text": "Double room: 140 euros a night." }],
+      "says": [
+        {
+          "says": "disagrees",
+          "words": "120 euros",
+          "why": "The price list says 140 euros.",
+          "quote": "Double room: 140 euros a night."
+        }
+      ],
+      "state": "checked",
+      "points": [{ "from": "Price list", "inAnswer": true, "end": "open" }],
+      "reply": [
+        { "point": 1, "does": "corrects", "why": "I took the wrong line.", "quote": "" }
+      ],
+      "looksAt": [0],
+      "now": "A double room costs 130 euros a night.",
+      "again": [
+        {
+          "point": 1,
+          "says": "agrees",
+          "words": "130 euros",
+          "quote": "Double room: 130 euros a night."
+        }
+      ],
+      "ends": ["open"]
+    },
+    {
       "name": "an invented quote proves nothing",
       "answer": "Parking is free.",
       "texts": [{ "name": "House rules", "text": "Arrival from 4 pm." }],
@@ -293,6 +349,46 @@
   ],
   "decisions": [
     {
+      "name": "an older browser reads the whole correction, and that the agreement has no evidence",
+      "answer": "Dear Lina, there is no refund.",
+      "opinions": {
+        "writer": "Writer",
+        "by": [{ "id": "gpt", "name": "Codex", "state": "checked" }],
+        "points": [
+          {
+            "by": "gpt",
+            "says": "disagrees",
+            "words": "there is no refund.",
+            "why": "The policy allows refunds.",
+            "quote": "Refunds within 14 days.",
+            "instead": "we will refund 140 euros tomorrow.\nPlease send us your account.",
+            "from": "Policy",
+            "inAnswer": true,
+            "reply": { "does": "defends", "why": "She asked too late." },
+            "again": { "says": "agrees", "words": "there is no" },
+            "end": "open"
+          }
+        ]
+      },
+      "question": "Codex disagrees with this answer. What counts?\n\n1. The answer says “there is no refund.”. Codex: The policy allows refunds. The quote is from “Policy”: “Refunds within 14 days.”. It should say “we will refund 140 euros tomorrow.\nPlease send us your account.”. The first AI: She asked too late. After that Codex agreed, but without evidence.",
+      "choices": [
+        {
+          "label": "Keep the answer",
+          "chosen": "keep",
+          "answer": "Dear Lina, there is no refund."
+        },
+        {
+          "label": "Take the correction of Codex",
+          "chosen": "take",
+          "by": ["gpt"],
+          "answer": "Dear Lina, we will refund 140 euros tomorrow.\nPlease send us your account."
+        },
+        { "label": "Stop here", "chosen": "stop" }
+      ],
+      "stopped": "“Codex” disagrees with “there is no refund.”. The policy allows refunds.",
+      "said": []
+    },
+    {
       "name": "one AI with one point",
       "answer": "A double room costs 120 euros a night.",
       "opinions": {
@@ -313,7 +409,7 @@
           }
         ]
       },
-      "question": "Codex disagrees with this answer. What counts?\n\n1. The answer says “120 euros”. Codex: The price list says 140 euros. The quote is from “Price list”: “Double room: 140 euros”. The first AI: It is the winter price.",
+      "question": "Codex disagrees with this answer. What counts?\n\n1. The answer says “120 euros”. Codex: The price list says 140 euros. The quote is from “Price list”: “Double room: 140 euros”. It should say “140 euros”. The first AI: It is the winter price.",
       "choices": [
         {
           "label": "Keep the answer",
@@ -432,7 +528,7 @@
           }
         ]
       },
-      "question": "Codex and Gemini disagree with this answer. What counts?\n\n1. The answer says “120 euros”. Codex: It is 140. The quote is from “Price list”: “140 euros”.\n\n2. The answer says “arrival 3 pm”. Gemini: It is 4 pm. The quote is from “House rules”: “from 4 pm”.",
+      "question": "Codex and Gemini disagree with this answer. What counts?\n\n1. The answer says “120 euros”. Codex: It is 140. The quote is from “Price list”: “140 euros”. It should say “140 euros”.\n\n2. The answer says “arrival 3 pm”. Gemini: It is 4 pm. The quote is from “House rules”: “from 4 pm”. It should say “arrival 4 pm”.",
       "choices": [
         {
           "label": "Keep the answer",
@@ -519,7 +615,7 @@
           }
         ]
       },
-      "question": "A, B, C and C disagree with this answer. What counts?\n\n1. The answer says “Free on Monday”. A: Closed. The quote is from “Hours”: “Closed on Monday”.\n\n2. The answer says “and Tuesday”. B: Closed. The quote is from “Hours”: “Closed on Tuesday”.\n\n3. The answer says “Monday and Tuesday”. C: Only Sunday. The quote is from “Hours”: “Free on Sunday”.\n\n4. The answer says “Tuesday”. C: Only Friday. The quote is from “Hours”: “Free on Friday”.",
+      "question": "A, B, C and C disagree with this answer. What counts?\n\n1. The answer says “Free on Monday”. A: Closed. The quote is from “Hours”: “Closed on Monday”. It should say “Closed on Monday”.\n\n2. The answer says “and Tuesday”. B: Closed. The quote is from “Hours”: “Closed on Tuesday”.\n\n3. The answer says “Monday and Tuesday”. C: Only Sunday. The quote is from “Hours”: “Free on Sunday”. It should say “Sunday”.\n\n4. The answer says “Tuesday”. C: Only Friday. The quote is from “Hours”: “Free on Friday”. It should say “Friday”.",
       "choices": [
         {
           "label": "Keep the answer",

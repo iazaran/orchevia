@@ -124,12 +124,20 @@ it('asks at most five questions, and takes “I do not know”', async () => {
         asked[count],
       );
     });
+    // Whoever hears the page hears the next question at once.
+    const next = within(region).queryByRole('heading', { level: 3 });
+    if (next !== null) await waitFor(() => expect(next).toHaveFocus());
   }
   expect(new Set(asked).size).toBe(5);
-  expect(screen.getByText(/The result below has your answers in it/)).toHaveFocus();
+  await waitFor(() =>
+    expect(screen.getByText(/The result below has your answers in it/)).toHaveFocus(),
+  );
   const answered = (await backend.getAdvice()).tasks.map(({ answers }) => answers);
   expect(answered.filter(({ minutes }) => minutes === 8)).toHaveLength(1);
   expect(answered.flatMap(({ unknown = [] }) => unknown)).toHaveLength(4);
+  await user.click(button('Answer more questions'));
+  const region = screen.getByRole('region', { name: 'Your numbers' });
+  expect(within(region).getByRole('heading', { level: 3 })).toHaveFocus();
 });
 
 it('calculates again with other numbers and other assumptions', async () => {

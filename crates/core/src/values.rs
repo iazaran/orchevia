@@ -504,8 +504,42 @@ const SIGNS: &[(&str, &str)] = &[
     ("฿", "THB"),
 ];
 
+impl Money {
+    /// In one fixed form, such as `1250.50 EUR`. A sign that can mean several
+    /// currencies stays: `7 $`.
+    pub fn plain(&self) -> String {
+        match shown_currency(&self.currencies) {
+            name if name.is_empty() => self.amount.to_string(),
+            name => format!("{} {name}", self.amount),
+        }
+    }
+
+    /// Read what [`Self::plain`] writes, and plain numbers. Nothing else, so
+    /// that `2 cup` never becomes an amount.
+    pub fn of_plain(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (number, name) = text.split_once(' ').unwrap_or((text, ""));
+        let currencies = currencies(name);
+        (shown_currency(&currencies) == name).then_some(())?;
+        Some(Self {
+            amount: Decimal::plain(number)?,
+            currencies,
+        })
+    }
+}
+
+/// The short name of a currency, or the sign that can mean these.
+pub(crate) fn shown_currency(may: &[&str]) -> String {
+    if let [one] = may {
+        return (*one).to_string();
+    }
+    let same = |names: &str| names.split(' ').eq(may.iter().copied());
+    let sign = SIGNS.iter().find(|(_, names)| same(names));
+    sign.map_or_else(String::new, |(sign, _)| (*sign).to_string())
+}
+
 /// Every currency that a short name, a sign or a word can mean.
-fn currencies(text: &str) -> Vec<&'static str> {
+pub(crate) fn currencies(text: &str) -> Vec<&'static str> {
     let low = text.trim().to_lowercase();
     if let Some((_, names)) = SIGNS.iter().find(|(sign, _)| *sign == low) {
         return names.split(' ').collect();

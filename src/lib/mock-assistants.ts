@@ -26,10 +26,10 @@ import {
   type JobTable,
   type SeenColumn,
 } from './assistants';
-import { cellSign, cellsOf, hasContent } from './data-change';
+import { cellSign, cellsOf, columnNames, hasContent } from './data-change';
 import { errorMessage } from './errors';
 import type { Example } from './examples';
-import type { Picks } from './pick';
+import { plainPath, type Picks } from './pick';
 import { shown } from './language';
 import { csvLine } from './table-file';
 import { inYourWords } from './your-words';
@@ -76,6 +76,8 @@ export interface AssistantsHost {
   workflow: (id: string) => StoredWorkflow | undefined;
   save: (workflow: Workflow) => Promise<unknown>;
   remove: (id: string) => Promise<unknown>;
+  /** Says why, when an open run still needs the workflow. */
+  mayRemove: (id: string) => void;
   template: (id: string) => WorkflowTemplate;
   instantiate: (template: WorkflowTemplate, roles: Record<string, string>) => Workflow;
   addSamples: (workflowId: string, templateId: string) => Promise<number>;
@@ -126,14 +128,6 @@ function partsOf(
   });
 }
 
-const plainColumn = (path: string): string => {
-  if (!path.startsWith('["') || !path.endsWith('"]')) return path;
-  try {
-    return String(JSON.parse(path.slice(1, -1)));
-  } catch {
-    return path;
-  }
-};
 /** A name with signs of a path needs quotes. */
 const columnPath = (name: string): string =>
   /^[^.[\]]+(\.[^.[\]]+)*$/.test(name) ? name : `[${JSON.stringify(name)}]`;
@@ -274,12 +268,13 @@ export class MockAssistants {
             run.execution?.options.rehearsal !== true &&
             run.execution?.options.dryRun !== true &&
             run.execution?.alongside === undefined,
-        )
-        .slice(0, SHOWN_RUNS);
+        );
       const name = stored?.name ?? own_runs[0]?.execution?.file?.name ?? '';
-      for (const run of own_runs) {
+      // What waits for the person is there however many runs came after it.
+      for (const run of own_runs)
         if (run.status === 'paused')
           waiting.push({ kind: 'run', id: run.id, workflowId, name, count: 1 });
+      for (const run of own_runs.slice(0, SHOWN_RUNS))
         runs.push({
           runId: run.id,
           workflowId,
@@ -287,7 +282,6 @@ export class MockAssistants {
           status: run.status,
           at: run.startedAt,
         });
-      }
       for (const [place, count] of this.host.unclear(workflowId))
         waiting.push({ kind: 'records', id: place, workflowId, name, count });
       const glance = this.host
@@ -381,7 +375,7 @@ export class MockAssistants {
         columns: picks.values.flatMap(({ name, from, optional, shape = 'text' }) => {
           if (from.place !== 'field') return [];
           const label = labels.get(name) ?? name;
-          const column = from.path === leftOut(label) ? '' : plainColumn(from.path);
+          const column = from.path === leftOut(label) ? '' : plainPath(from.path);
           return [{ name, label, column, optional: optional === true, shape }];
         }),
         decimals: picks.decimals ?? 'unknown',
@@ -433,11 +427,10 @@ export class MockAssistants {
     if (there.length === 0 && wanted.length === 0)
       throw new Error('Choose at least one job.');
     const profile = plan.profile.trim();
-    if (
-      profile !== '' ||
-      wanted.some((job) => asksAi(this.host.template(job.template).workflow))
-    )
-      this.checkProfile(profile);
+    const needsAi = wanted.some((job) =>
+      asksAi(this.host.template(job.template).workflow),
+    );
+    if (profile !== '' || needsAi) this.checkProfile(profile);
     const made = wanted.map((job) => ({
       job,
       workflow: inYourWords(this.workflowFor(kind, job, profile)),
@@ -446,7 +439,9 @@ export class MockAssistants {
     this.own.set(kind.id, {
       ...own,
       extra,
-      profile: profile === '' ? own.profile : profile,
+      // Jobs without an AI ask for none, so none is kept for a later task.
+      profile:
+        profile !== '' && (plan.jobs.length === 0 || needsAi) ? profile : own.profile,
     });
     this.business = business;
     for (const { job, workflow } of made) {
@@ -474,7 +469,8 @@ export class MockAssistants {
 
   look(path: string): SeenColumn[] {
     if (path.trim() === '') throw new Error('Choose your table first.');
-    const [names = [], ...rows] = cellsOf(TABLE, cellSign(TABLE)).filter(hasContent);
+    const [head = [], ...rows] = cellsOf(TABLE, cellSign(TABLE)).filter(hasContent);
+    const names = columnNames(head);
     const agreed = <T extends string>(all: T[], none: T): T => {
       const said = new Set(all.filter((one) => one !== none));
       return said.size === 1 ? ([...said][0] ?? none) : none;
@@ -522,7 +518,10 @@ export class MockAssistants {
         );
       taken.add(column);
       const next = column === '' ? leftOut(label) : column;
-      renamed.set(plainColumn(pick.from.path), next);
+      // A later export without this column says so.
+      if (column === '') delete pick.expected;
+      else pick.expected = true;
+      renamed.set(plainPath(pick.from.path), next);
       pick.from.path = columnPath(next);
     }
     delete part.picks.decimals;
@@ -603,6 +602,10 @@ export class MockAssistants {
 
   async remove(id: string, keepWorkflows: boolean): Promise<Assistants> {
     this.kind(id);
+    // Asked for all of them first, so that nothing is half gone.
+    if (!keepWorkflows)
+      for (const { workflowId, job } of this.jobsOf(id))
+        if (job !== TASK_JOB) this.host.mayRemove(workflowId);
     for (const { workflowId, job } of this.jobsOf(id)) {
       const stored = this.host.workflow(workflowId);
       if (!keepWorkflows) {

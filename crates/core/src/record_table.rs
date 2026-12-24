@@ -71,6 +71,19 @@ pub(crate) fn name_of(path: &Path) -> String {
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
+fn unfit(name: &str, meta: &std::fs::Metadata) -> Option<String> {
+    if !meta.is_file() {
+        return Some(format!("“{name}” is not a file."));
+    }
+    (meta.len() > MAX_TABLE)
+        .then(|| format!("“{name}” is larger than 32 MB. Move older rows to another table first."))
+}
+
+/// What is wrong with the file as far as that can be seen without opening it.
+pub(crate) fn seen_from_outside(path: &Path) -> Option<String> {
+    unfit(&name_of(path), &std::fs::metadata(path).ok()?)
+}
+
 /// The content of the file. `None`: there is no file.
 pub(crate) fn bytes_of(path: &Path) -> Result<Option<Vec<u8>>, String> {
     let name = name_of(path);
@@ -83,14 +96,8 @@ pub(crate) fn bytes_of(path: &Path) -> Result<Option<Vec<u8>>, String> {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(cannot(error)),
     };
-    let meta = file.metadata().map_err(cannot)?;
-    if !meta.is_file() {
-        return Err(format!("“{name}” is not a file."));
-    }
-    if meta.len() > MAX_TABLE {
-        return Err(format!(
-            "“{name}” is larger than 32 MB. Move older rows to another table first."
-        ));
+    if let Some(problem) = unfit(&name, &file.metadata().map_err(cannot)?) {
+        return Err(problem);
     }
     let mut bytes = Vec::new();
     file.take(MAX_TABLE)

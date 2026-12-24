@@ -953,3 +953,114 @@ async fn an_ai_that_is_gone_or_cannot_be_held_to_reading_stops_the_start() {
         ["second-opinion-missing", "second-opinion-not-suitable"]
     );
 }
+
+/// Add this step, and the way to it.
+fn with_step(workflow: &mut Workflow, mut node: Value, way: Value) {
+    node["position"] = json!({"x": 0, "y": 0});
+    workflow.nodes.push(serde_json::from_value(node).unwrap());
+    workflow.edges.push(serde_json::from_value(way).unwrap());
+}
+
+/// The way for a failure of the AI step.
+fn failure() -> Value {
+    json!({"id": "e-sorry", "source": "think", "target": "sorry", "label": "failure"})
+}
+
+/// A message to the person on the way for a failure of the AI step.
+fn on_failure(mut workflow: Workflow, message: &str) -> Workflow {
+    let tell = json!({"subject": "Sorry", "message": message, "sendTo": "inbox"});
+    with_step(&mut workflow, step("sorry", "message", tell), failure());
+    workflow
+}
+
+/// The last row of the message on the way for a failure.
+fn sorry(db: &SqliteDb, run: &str) -> Option<StoredNodeResult> {
+    let rows = db.list_node_results(run).unwrap();
+    (rows.into_iter().rev()).find(|row| row.node_id == "sorry" && row.status != "skipped")
+}
+
+#[tokio::test]
+async fn stop_here_goes_no_way_at_all() {
+    let bench = Bench::new();
+    let (workflow, _writer, _second) = stubborn(&bench, None, json!({}));
+    let workflow = on_failure(workflow, "We say: {{node.think.output}}");
+    assert_eq!(go(&bench, &workflow, "r1").await, RunStatus::Paused);
+    let row = asked(&bench.db, "r1");
+    let engine = bench.engine();
+    let stop = chosen("Stop here");
+    engine.answer_questions("r1", row.id, &stop).await.unwrap();
+    assert_eq!(status(&bench.db, "r1"), RunStatus::Failed);
+    assert!(sorry(&bench.db, "r1").is_none());
+    assert_eq!(told(&bench.db, "r1"), None);
+    // The person can still look at the answer.
+    assert_eq!(result(&bench.db, "r1").0.stdout, WRONG);
+}
+
+#[tokio::test]
+async fn the_way_for_a_failure_does_not_get_the_answer_either() {
+    let bench = Bench::new();
+    let (workflow, _writer, _second) = stubborn(&bench, Some("fail"), json!({}));
+    let uses = on_failure(workflow.clone(), "We say: {{node.think.output}}");
+    assert_eq!(go(&bench, &uses, "r1").await, RunStatus::Failed);
+    let row = sorry(&bench.db, "r1").unwrap();
+    assert_eq!((row.status.as_str(), row.stdout.as_str()), ("failed", ""));
+    assert!(row.error.unwrap().contains("node.think.output"));
+
+    // It still says that the step failed.
+    let bench = Bench::new();
+    let (workflow, _writer, _second) = stubborn(&bench, Some("fail"), json!({}));
+    let tells = on_failure(workflow, "It is {{node.think.status}}.");
+    assert_eq!(go(&bench, &tells, "r1").await, RunStatus::Succeeded);
+    assert_eq!(sorry(&bench.db, "r1").unwrap().stdout, "It is failed.");
+}
+
+#[tokio::test]
+async fn an_ai_on_the_way_for_a_failure_hears_only_that_nobody_agreed() {
+    let bench = Bench::new();
+    let (mut workflow, _writer, _second) = stubborn(&bench, Some("fail"), json!({}));
+    let helper = Ai::new(&bench.db, "helper", &["I will call them."]);
+    let help =
+        json!({"agentProfileId": "helper", "prompt": "Say sorry.", "contextRefs": ["think"]});
+    with_step(&mut workflow, step("sorry", "agent", help), failure());
+    assert_eq!(go(&bench, &workflow, "r1").await, RunStatus::Succeeded);
+    let asked = helper.asked().remove(0);
+    assert!(asked.contains("did not agree about this answer"), "{asked}");
+    assert!(!asked.contains("120 euros"), "{asked}");
+}
+
+#[tokio::test]
+async fn who_checks_gets_no_more_than_who_wrote() {
+    let bench = Bench::new();
+    let writer = Ai::new(&bench.db, "writer", &[RIGHT]);
+    let second = Ai::new(&bench.db, "second", &[&fine()]);
+    let mut workflow = answers(&bench.db, by(&["second"]), json!({}));
+    // A long result, with a private note in its middle.
+    let long = format!(
+        "{PRICES} {} SECRET {} End.",
+        "a".repeat(900),
+        "b".repeat(900)
+    );
+    let list = step(
+        "list",
+        "command",
+        json!({"executable": "echo", "args": [long]}),
+    );
+    let think = workflow.nodes.iter_mut().find(|node| node.id == "think");
+    let config = &mut think.unwrap().config;
+    config.prompt = Some("Answer {{input.mail}}.".into());
+    config.context_refs = vec!["list".into()];
+    config.context_max_chars = Some(256);
+    for edge in &mut workflow.edges {
+        if edge.target == "think" {
+            edge.target = "list".into();
+        }
+    }
+    let way = json!({"id": "e-list", "source": "list", "target": "think"});
+    with_step(&mut workflow, list, way);
+    assert_eq!(go(&bench, &workflow, "r1").await, RunStatus::Succeeded);
+    for asked in [writer.asked().remove(0), second.asked().remove(0)] {
+        assert!(asked.contains("Double room: 140 euros a night."), "{asked}");
+        assert!(asked.contains("b End."), "{asked}");
+        assert!(!asked.contains("SECRET"), "{asked}");
+    }
+}

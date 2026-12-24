@@ -427,6 +427,18 @@ pub fn opinions_in(about: &serde_json::Value) -> Option<Opinions> {
     serde_json::from_value(about[KEY].clone()).ok()
 }
 
+/// Whether no other step may use the answer in this row: the AIs did not agree
+/// about it, and it was not to go on. The row keeps it for the person.
+pub(crate) fn is_kept_back(row: &crate::db::StoredNodeResult) -> bool {
+    row.status == "failed" && row.structured_json.contains(KEY) && {
+        let about = serde_json::from_str(&row.structured_json).unwrap_or_default();
+        is_result(&about)
+    }
+}
+
+/// Why the run ended, when the person chose [`STOP`].
+pub(crate) const STOPPED_HERE: &str = "You chose to stop here, so the next steps did not start.";
+
 /// The parts that a row can have.
 pub(crate) const ANSWER: &str = "answer";
 pub(crate) const OPINION: &str = "opinion";
@@ -648,7 +660,8 @@ pub fn replied(
 }
 
 /// Note what an AI says about its own points now. It only closes one when it
-/// says itself that the answer is right.
+/// says itself that the answer is right, about words that stand in the answer
+/// and with a real quote: a proven disagreement ends with nothing less.
 pub fn looked_again(
     points: &mut [Point],
     asked: &[usize],
@@ -662,7 +675,7 @@ pub fn looked_again(
         };
         let said = tested(raw.clone(), answer, texts);
         let point = &mut points[*at];
-        if said.says == Says::Agrees {
+        if said.says == Says::Agrees && said.is_proven() {
             let corrected = point.reply.as_ref().map(|reply| reply.does) == Some(Does::Corrects);
             point.end = Some(match corrected {
                 true => End::Corrected,
@@ -924,6 +937,9 @@ since then. Look at these points again, and only at these, with the answer as it
 - \"agrees\": the answer is right now, or the other AI has shown that it was right.
 - \"disagrees\": a text or the task still shows that it is wrong.
 - \"unclear\": nothing here shows who is right.
+
+When the words that were wrong are gone, take the words that stand in their place or next to it. \
+Without words of the answer as it is now and without a quote, \"agrees\" does not count.
 ";
 
 const FIELDS: &str = "
@@ -1239,8 +1255,16 @@ pub fn question(opinions: &Opinions, choices: &[Choice]) -> QuestionRound {
             said.from.as_deref().unwrap_or_default(),
             short(&said.quote, 200),
         ));
+        // Whole, because "Take the correction" goes on with just these words.
+        if !said.instead.is_empty() {
+            text.push_str(&format!(" It should say “{}”.", said.instead));
+        }
         if let Some(reply) = &point.reply {
             text.push_str(&format!(" The first AI: {}", short(&reply.why, 300)));
+        }
+        if (point.again.as_ref()).is_some_and(|again| again.says == Says::Agrees) {
+            let name = opinions.name(&point.by);
+            text.push_str(&format!(" After that {name} agreed, but without evidence."));
         }
     }
     let about = |choice: &Choice| match choice.chosen {

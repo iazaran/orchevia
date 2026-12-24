@@ -811,7 +811,7 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
   return next;
 }
 
-function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
+export function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
   return (
     a?.host === b?.host &&
     a?.user === b?.user &&

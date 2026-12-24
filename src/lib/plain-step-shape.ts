@@ -139,6 +139,7 @@ function pickShape(picks: Fields): void {
     choice(pick, 'write', WRITINGS);
     texts(pick, 'known');
     flag(pick, 'optional');
+    flag(pick, 'expected');
     if (pick.lead !== undefined) text(pick, 'lead');
   }
   choice(picks, 'decimals', ['unknown', 'comma', 'point']);

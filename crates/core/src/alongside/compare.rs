@@ -225,7 +225,7 @@ fn both(item: &Item, did: &Did, seen: &Observation, now: DateTime<Utc>) -> Judge
         match deed.kind {
             DeedKind::Row => rows(act, &deed, &mut changes),
             DeedKind::File => file(act, &deed, &mut changes, &mut unclear),
-            _ => mail(act, &deed, &mut changes),
+            _ => mail(act, &deed, &mut changes, &mut unclear),
         }
     }
     if elsewhere {
@@ -407,7 +407,7 @@ fn addresses_in(text: &str) -> Vec<&str> {
         .collect()
 }
 
-fn mail(act: &Suggested, deed: &Deed, changes: &mut Vec<Change>) {
+fn mail(act: &Suggested, deed: &Deed, changes: &mut Vec<Change>, unclear: &mut Vec<String>) {
     let theirs = own_words(&deed.text);
     let (mut suggested, mut to) = (act.text.clone(), act.place.clone());
     if act.kind == ActKind::App {
@@ -420,7 +420,9 @@ fn mail(act: &Suggested, deed: &Deed, changes: &mut Vec<Change>) {
         let others = values.iter().flat_map(|value| addresses_in(value));
         to = others.collect::<Vec<_>>().join(", ");
     }
-    if !same_words(&theirs, &suggested) {
+    if !deed.unread.is_empty() {
+        unclear.push(deed.unread.clone());
+    } else if !same_words(&theirs, &suggested) {
         changes.extend(text_changes(Part::Action, "", &theirs, &suggested));
     }
     // Where it is known, a mail to somebody else is another act.
@@ -717,9 +719,10 @@ pub(crate) fn expected(item: &Item) -> crate::examples::Outcome {
             continue;
         };
         let theirs = match deed.kind {
+            _ if !deed.unread.is_empty() => act.text.clone(),
             DeedKind::Mail => own_words(&deed.text),
             DeedKind::Row => their_rows(act, &deed),
-            DeedKind::File if !deed.unread.is_empty() || act.adds => act.text.clone(),
+            DeedKind::File if act.adds => act.text.clone(),
             DeedKind::File | DeedKind::Told => deed.text.clone(),
         };
         // A run ends with the words that it sent.
@@ -747,6 +750,8 @@ pub(crate) fn expected(item: &Item) -> crate::examples::Outcome {
         step: String::new(),
         node_id: String::new(),
         text: match deed.kind {
+            // The part of a long text that is kept is not what they wrote.
+            _ if !deed.unread.is_empty() => String::new(),
             DeedKind::Mail => own_words(&deed.text),
             _ => deed.text,
         },

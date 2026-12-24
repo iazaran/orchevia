@@ -19,6 +19,7 @@ import type { System } from './system';
 import { uniqueName } from './unique-name';
 import { validateToolRules } from './permissions';
 import { isQuestionRow } from './questions';
+import { isKeptBack } from './run-controls';
 import {
   aiService,
   connectionProblems,
@@ -794,6 +795,26 @@ export function claudeInputFormatArg(profile: AgentProfile): string | null {
   );
 }
 
+/** What an AI step gets of the result of the step at `index` of its `refs`: its
+ * beginning and its end when it is longer than its part of the limit. An AI that
+ * checks the answer gets the same. */
+export function contextExcerpt(
+  row: StoredNodeResult,
+  index: number,
+  refs: number,
+  maxChars = 12000,
+): string {
+  if (isKeptBack(row))
+    return '(The AIs did not agree about this answer, so it is not passed on.)';
+  const chars = Array.from(
+    row.stderr ? `${row.stdout}\n[stderr]\n${row.stderr}` : row.stdout,
+  );
+  const limit = Math.floor(maxChars / refs) + (index < maxChars % refs ? 1 : 0);
+  if (chars.length <= limit) return chars.join('');
+  const head = Math.ceil(limit / 2);
+  return `${chars.slice(0, head).join('')}\n… [context truncated; see full run output] …\n${chars.slice(chars.length - (limit - head)).join('')}`;
+}
+
 /** Native prompt.rs mirror; handoffs never modify the stored node results. */
 export function composeAgentContext(
   prompt: string,
@@ -818,17 +839,8 @@ export function composeAgentContext(
       .find((r) => r.nodeId === id && r.status !== 'checked' && !isQuestionRow(r.status));
     if (!row || !['succeeded', 'failed', 'cancelled', 'skipped'].includes(row.status))
       throw new Error(`The result of '${id}' is not there yet.`);
-    const chars = Array.from(
-      row.stderr ? `${row.stdout}\n[stderr]\n${row.stderr}` : row.stdout,
-    );
-    const limit =
-      Math.floor(budget / refs.length) + (index < budget % refs.length ? 1 : 0);
     out += `\n\nNode ${Array.from(id).slice(0, 64).join('')} (${row.status}):\n`;
-    const head = Math.ceil(limit / 2);
-    out +=
-      chars.length <= limit
-        ? chars.join('')
-        : `${chars.slice(0, head).join('')}\n… [context truncated; see full run output] …\n${chars.slice(chars.length - (limit - head)).join('')}`;
+    out += contextExcerpt(row, index, refs.length, budget);
   }
   return out;
 }

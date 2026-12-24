@@ -164,8 +164,14 @@ async fn an_assistant_needs_an_ai_only_for_jobs_that_ask_one() {
         jobs: vec!["low-stock".into()],
         ..SetUp::default()
     };
+    writer(&bench);
+    // Whoever was never asked for an AI has chosen none for a later task.
+    plan.profile = "writer".into();
     let seen = set_up(&engine, &plan).await.unwrap();
     assert!(!seen.jobs[0].asks_ai);
+    assert_eq!(seen.profile, "");
+    assert!(task(&bench.db, "deliveries", "Write to them", &[]).is_err());
+    plan.profile = String::new();
     plan.jobs.push("delay-message".into());
     let refused = set_up(&engine, &plan).await.unwrap_err();
     assert_eq!(refused, "Choose the AI that does these jobs.");
@@ -344,6 +350,108 @@ async fn removing_keeps_the_workflows_or_takes_them_away() {
 }
 
 #[tokio::test]
+async fn an_assistant_that_cannot_go_loses_nothing() {
+    let bench = Bench::new();
+    let engine = bench.engine();
+    let seen = set(
+        &bench,
+        "bookkeeping",
+        &["payment-reminders", "payments-match"],
+    )
+    .await;
+    let ids: Vec<String> = (seen.jobs.iter())
+        .map(|job| job.workflow_id.clone())
+        .collect();
+    let folder = tempfile::tempdir().unwrap();
+    let table = folder.path().join("table.csv");
+    std::fs::write(&table, "Invoice\n").unwrap();
+    let table = table.to_string_lossy().into_owned();
+    // The first job has a comparison beside the person, the second a run that
+    // is not over.
+    let plan: crate::alongside::Plan = serde_json::from_value(json!({
+        "workflowId": ids[0], "days": 7, "waitHours": 24, "maxAttempts": 5,
+        "paste": "words", "inputs": {"table": table},
+    }))
+    .unwrap();
+    let terms = engine.alongside_terms(plan).unwrap();
+    assert!(terms.problems.is_empty(), "{:?}", terms.problems);
+    let began = engine.start_alongside(terms.plan, &terms.fingerprint, true);
+    let glance = began.await.unwrap();
+    let second = bench.db.get_workflow(&ids[1]).unwrap().unwrap().definition;
+    let inputs = ["table", "payments"].map(|name| (name.to_string(), table.clone()));
+    engine
+        .start_run(&second, "open", &HashMap::from(inputs))
+        .unwrap();
+    bench.db.finish_run("open", RunStatus::Paused).unwrap();
+
+    let refused = remove(&engine, "bookkeeping", false).await.unwrap_err();
+    assert!(refused.contains("running or paused runs"), "{refused}");
+    let kept = bench.db.list_alongside().unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].observation.id, glance.observation.id);
+    assert_eq!(list(&bench.db).unwrap().list[0].jobs.len(), 2);
+
+    bench.db.finish_run("open", RunStatus::Cancelled).unwrap();
+    remove(&engine, "bookkeeping", false).await.unwrap();
+    assert!(bench.db.list_alongside().unwrap().is_empty());
+    assert!(bench.db.list_workflows().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn what_waits_for_the_person_stays_however_many_runs_follow() {
+    let bench = Bench::new();
+    let seen = set(&bench, "deliveries", &["low-stock"]).await;
+    let id = seen.jobs[0].workflow_id.clone();
+    let workflow = bench.db.get_workflow(&id).unwrap().unwrap().definition;
+    let folder = tempfile::tempdir().unwrap();
+    let table = folder.path().join("stock.csv");
+    std::fs::write(&table, "Product\n").unwrap();
+    let inputs = HashMap::from([("table".into(), table.to_string_lossy().into_owned())]);
+    let start = |run: &str, rehearsal: bool| {
+        let options = crate::run_controls::RunOptions {
+            rehearsal,
+            ..Default::default()
+        };
+        let started = (bench.engine()).start_run_with_options(&workflow, run, &inputs, &options);
+        started.unwrap();
+        bench.db.finish_run(run, RunStatus::Succeeded).unwrap();
+    };
+    start("asks", false);
+    for (name, rehearsal) in [("practice", true), ("real", false)] {
+        // Two open runs never share a folder, so it waits from here on.
+        bench.db.finish_run("asks", RunStatus::Succeeded).unwrap();
+        for number in 0..9 {
+            start(&format!("{name}-{number}"), rehearsal);
+        }
+        bench.db.finish_run("asks", RunStatus::Paused).unwrap();
+        let seen = &list(&bench.db).unwrap().list[0];
+        let waiting: Vec<&str> = seen.waiting.iter().map(|one| one.id.as_str()).collect();
+        assert_eq!(waiting, ["asks"], "after {name}");
+        assert_eq!(seen.jobs[0].state, JobState::NeedsYou);
+        assert!(seen
+            .runs
+            .iter()
+            .all(|run| !run.run_id.starts_with("practice")));
+    }
+    assert_eq!(list(&bench.db).unwrap().list[0].runs.len(), SHOWN_RUNS);
+}
+
+#[tokio::test]
+async fn two_columns_with_one_name_are_told_apart() {
+    let folder = tempfile::tempdir().unwrap();
+    let table = folder.path().join("prices.csv");
+    std::fs::write(&table, "Product,Price,Price\nTea,10,90\n").unwrap();
+    let look = look_at_table(&table.to_string_lossy()).unwrap();
+    let shown: Vec<(&str, &str)> = (look.iter())
+        .map(|one| (one.name.as_str(), one.first[0].as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Product", "Tea"), ("Price (1)", "10"), ("Price (2)", "90")]
+    );
+}
+
+#[tokio::test]
 async fn the_columns_of_the_person_are_chosen_once() {
     let bench = Bench::new();
     let seen = set(&bench, "bookkeeping", &["payment-reminders"]).await;
@@ -393,6 +501,15 @@ async fn the_columns_of_the_person_are_chosen_once() {
     assert_eq!(columns[0], ("Invoice", "Rechnung Nr."));
     assert_eq!(columns[2], ("Email", ""));
     assert_eq!(columns[3], ("Amount", "Betrag [EUR]"));
+    // What the person chose has to be there in every later export.
+    let stored = bench.db.get_workflow(&workflow_id).unwrap().unwrap();
+    let part = &parts(&stored.definition)[0];
+    let expected: Vec<&str> = (picks(&stored.definition.nodes[part.pick]).unwrap().values)
+        .iter()
+        .filter(|pick| pick.expected)
+        .map(|pick| pick.name.as_str())
+        .collect();
+    assert_eq!(expected, ["invoice", "customer", "amount", "due", "paid"]);
 
     // The job reads the table of the person now.
     let engine = bench.engine();
@@ -540,6 +657,10 @@ async fn a_task_is_done_once_with_the_knowledge_and_the_limits() {
     remove(&bench.engine(), "front-desk", true).await.unwrap();
     assert_eq!(bench.db.list_workflows().unwrap().len(), 1);
     set(&bench, "front-desk", &["arrivals"]).await;
+    // No job of it asks an AI, so the person chooses one for the first task.
+    let refused = task(&bench.db, "front-desk", "Again", &[]).unwrap_err();
+    assert_eq!(refused, "Choose the AI that does these jobs.");
+    set(&bench, "front-desk", &[]).await;
     let (workflow, inputs) = task(&bench.db, "front-desk", "Again", &[]).unwrap();
     bench.engine().start_run(&workflow, "u", &inputs).unwrap();
     bench.db.finish_run("u", RunStatus::Succeeded).unwrap();

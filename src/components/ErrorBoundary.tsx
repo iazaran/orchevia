@@ -23,7 +23,8 @@ export class ViewErrorBoundary extends Component<
     if (error === null) return children;
     return (
       <div className={onClose ? 'window-problem' : 'view'}>
-        <Notice variant="error">
+        {/* In its place: the app that shows messages may be what is gone. */}
+        <Notice variant="error" inline>
           <strong>
             {onClose
               ? 'This window could not be shown.'

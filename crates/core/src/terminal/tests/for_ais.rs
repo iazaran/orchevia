@@ -562,6 +562,71 @@ async fn only_the_waiting_ends_when_a_call_is_cancelled() {
 }
 
 #[tokio::test]
+async fn a_start_that_takes_long_has_a_number_to_ask_with() {
+    let home = Home::new();
+    home.save("w", "Slow", json!([]), &[("s", shell("echo ready"))]);
+    home.on("w");
+    let mut slow = desk(&home, Duration::from_secs(1), &[]);
+    slow.prepare = |_| std::thread::sleep(Duration::from_secs(4));
+    let mut client = Client::older(slow).await;
+    let (text, failed) = client.call("slow", json!({})).await;
+    assert!(!failed && text.contains("still starting"), "{text}");
+    assert!(home.db().list_runs(10).unwrap().is_empty());
+    let at = text.find("start-").expect("the number of the start");
+    let start: String = (text[at..].chars())
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    // It answers in the same way before the run is there and after its end.
+    let mut text = String::new();
+    for _ in 0..20 {
+        text = client.call(for_status(), json!({"run":start})).await.0;
+        if text.contains("has finished") {
+            break;
+        }
+    }
+    assert!(text.contains("ready"), "{text}");
+    let (again, _) = client.call(for_status(), json!({"run":start})).await;
+    assert_eq!(again, text);
+    let (none, failed) = client.call(for_status(), json!({"run":"start-0"})).await;
+    assert!(failed && none.contains("nothing was started"), "{none}");
+    client.close().await;
+    assert_eq!(home.db().list_runs(10).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_app_that_stopped_waiting_gets_the_run_that_ended_meanwhile() {
+    let home = Home::new();
+    let wait = shell("echo > began; while [ ! -e go ]; do sleep 0.05; done; echo sent");
+    home.save("w", "Long", json!([]), &[("s", wait)]);
+    home.on("w");
+    let mut client = Client::older(desk(&home, LONG, &[])).await;
+    let id = client.post("tools/call", json!({"name":"long"}));
+    home.wait_for("began").await;
+    client.raw(
+        &json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id}})
+            .to_string(),
+    );
+    client.ask("ping", json!({})).await;
+    std::fs::write(home.dir.path().join("go"), "").unwrap();
+    let run = home.db().list_runs(1).unwrap()[0].id.clone();
+    for _ in 0..200 {
+        if home.db().run_status(&run).unwrap() == Some(RunStatus::Succeeded) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (text, _) = client.call("long", json!({})).await;
+    assert!(text.contains("Nothing was started a second time"), "{text}");
+    assert_eq!(run_in(&text), run);
+    assert!(text.contains("sent"), "{text}");
+    // Now it knows, so the same start is a new one.
+    let (text, _) = client.call("long", json!({})).await;
+    assert_ne!(run_in(&text), run);
+    client.close().await;
+    assert_eq!(home.db().list_runs(10).unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn runs_here_end_when_the_app_closes() {
     for signal in [false, true] {
         let home = Home::new();

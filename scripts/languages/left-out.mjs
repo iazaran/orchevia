@@ -122,6 +122,8 @@ const TO_A_PROGRAM = {
   'crates/core/src/db.rs': [
     'finished_runs',
     'list_run_rows',
+    'open_runs',
+    'real_runs',
     'claim_items',
     'migrate',
     'NOT_READY',

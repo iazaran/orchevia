@@ -6,10 +6,26 @@
       "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"a\"},{\"id\":3,\"t\":\"b\"}]",
       "change": {
         "changes": [
-          { "op": "new", "field": "id" },
-          { "op": "unique", "field": "t" },
-          { "op": "first", "count": 1 },
-          { "op": "fields", "fields": [{ "from": "t" }] }
+          {
+            "op": "new",
+            "field": "id"
+          },
+          {
+            "op": "unique",
+            "field": "t"
+          },
+          {
+            "op": "first",
+            "count": 1
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "t"
+              }
+            ]
+          }
         ]
       },
       "output": "[\n  {\n    \"t\": \"a\"\n  }\n]",
@@ -20,8 +36,14 @@
       "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"b\"}]",
       "change": {
         "changes": [
-          { "op": "new", "field": "id" },
-          { "op": "take", "path": "[1].t" }
+          {
+            "op": "new",
+            "field": "id"
+          },
+          {
+            "op": "take",
+            "path": "[1].t"
+          }
         ]
       },
       "output": "b",
@@ -32,12 +54,33 @@
       "input": "[{\"id\":1,\"t\":\"a\"},{\"id\":2,\"t\":\"a\"},{\"id\":3,\"t\":\"b\"},{\"id\":4,\"t\":\"c\"},{\"id\":5,\"t\":\"d\"}]",
       "change": {
         "changes": [
-          { "op": "new", "field": "id" },
-          { "op": "keep", "field": "t", "test": "isNot", "value": "d" },
-          { "op": "unique", "field": "t" },
-          { "op": "sort", "field": "id", "descending": true },
-          { "op": "first", "count": 2 },
-          { "op": "text", "template": "{{item.id}}" }
+          {
+            "op": "new",
+            "field": "id"
+          },
+          {
+            "op": "keep",
+            "field": "t",
+            "test": "isNot",
+            "value": "d"
+          },
+          {
+            "op": "unique",
+            "field": "t"
+          },
+          {
+            "op": "sort",
+            "field": "id",
+            "descending": true
+          },
+          {
+            "op": "first",
+            "count": 2
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}"
+          }
         ]
       },
       "output": "4\n3",
@@ -49,7 +92,10 @@
       "change": {
         "read": "csv",
         "changes": [
-          { "op": "text", "template": "{{item.First Name}}: {{ item.Name;Region;Code }}" }
+          {
+            "op": "text",
+            "template": "{{item.First Name}}: {{ item.Name;Region;Code }}"
+          }
         ]
       },
       "output": "Ada: x\nBo: y"
@@ -58,7 +104,13 @@
       "name": "counts for each value of a field called count",
       "input": "[{\"count\":1},{\"count\":1},{\"count\":2}]",
       "change": {
-        "changes": [{ "op": "total", "what": "count", "by": "count" }],
+        "changes": [
+          {
+            "op": "total",
+            "what": "count",
+            "by": "count"
+          }
+        ],
         "write": "csv"
       },
       "output": "count,total\n1,2\n2,1"
@@ -66,7 +118,14 @@
     {
       "name": "numbers the items of a text",
       "input": "Tea\nCake",
-      "change": { "changes": [{ "op": "text", "template": "{{itemIndex}}. {{item}}" }] },
+      "change": {
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{itemIndex}}. {{item}}"
+          }
+        ]
+      },
       "output": "1. Tea\n2. Cake"
     },
     {
@@ -74,14 +133,21 @@
       "input": "{\"total\":3,\"items\":[{\"title\":\"B\",\"price\":12.5},{\"title\":\"A\",\"price\":\"9\"},{\"title\":\"C\",\"price\":30}]}",
       "change": {
         "changes": [
-          { "op": "take", "path": "items" },
+          {
+            "op": "take",
+            "path": "items"
+          },
           {
             "op": "keep",
             "field": "price",
             "test": "greater",
             "value": "{{input.limit}}"
           },
-          { "op": "sort", "field": "price", "descending": true }
+          {
+            "op": "sort",
+            "field": "price",
+            "descending": true
+          }
         ]
       },
       "output": "[\n  {\n    \"title\": \"C\",\n    \"price\": 30\n  },\n  {\n    \"title\": \"B\",\n    \"price\": 12.5\n  }\n]",
@@ -90,7 +156,14 @@
     {
       "name": "keeps the order of the fields, also of names that look like numbers",
       "input": "[{\"zeta\":1,\"10\":2,\"2\":3,\"alpha\":1.0}]",
-      "change": { "changes": [{ "op": "first", "count": 5 }] },
+      "change": {
+        "changes": [
+          {
+            "op": "first",
+            "count": 5
+          }
+        ]
+      },
       "output": "[\n  {\n    \"zeta\": 1,\n    \"10\": 2,\n    \"2\": 3,\n    \"alpha\": 1\n  }\n]",
       "rustOnly": true
     },
@@ -101,7 +174,15 @@
         "changes": [
           {
             "op": "fields",
-            "fields": [{ "from": "user.name", "to": "Name" }, { "from": "n" }]
+            "fields": [
+              {
+                "from": "user.name",
+                "to": "Name"
+              },
+              {
+                "from": "n"
+              }
+            ]
           }
         ],
         "write": "table"
@@ -111,26 +192,49 @@
     {
       "name": "reads a table with semicolons and quotes, and writes one with commas",
       "input": "name;note\n\"Smith; Ann\";\"says \"\"hi\"\"\"\nBob;1,5\n",
-      "change": { "read": "csv", "changes": [], "write": "csv" },
+      "change": {
+        "read": "csv",
+        "changes": [],
+        "write": "csv"
+      },
       "output": "name,note\nSmith; Ann,\"says \"\"hi\"\"\"\nBob,\"1,5\"",
       "items": [2, 2]
     },
     {
       "name": "reads plain text as one item for each line",
       "input": "  apple \n\npear\napple\n",
-      "change": { "changes": [{ "op": "unique" }], "write": "lines" },
+      "change": {
+        "changes": [
+          {
+            "op": "unique"
+          }
+        ],
+        "write": "lines"
+      },
       "output": "apple\npear"
     },
     {
       "name": "gives plain lines back as plain lines, and texts out of JSON as JSON",
       "input": "pear\n10 apples\n",
-      "change": { "changes": [{ "op": "sort" }] },
+      "change": {
+        "changes": [
+          {
+            "op": "sort"
+          }
+        ]
+      },
       "output": "10 apples\npear"
     },
     {
       "name": "keeps a list of texts from JSON as JSON",
       "input": "[\"b\",\"a\"]",
-      "change": { "changes": [{ "op": "sort" }] },
+      "change": {
+        "changes": [
+          {
+            "op": "sort"
+          }
+        ]
+      },
       "output": "[\n  \"a\",\n  \"b\"\n]"
     },
     {
@@ -138,8 +242,14 @@
       "input": "Here it is:\n```json\n[{\"a\":2},{\"a\":1}]\n```\nDone.",
       "change": {
         "changes": [
-          { "op": "sort", "field": "a" },
-          { "op": "text", "template": "{{item.a}} of {{input.limit}}" }
+          {
+            "op": "sort",
+            "field": "a"
+          },
+          {
+            "op": "text",
+            "template": "{{item.a}} of {{input.limit}}"
+          }
         ]
       },
       "output": "1 of 10\n2 of 10"
@@ -147,19 +257,40 @@
     {
       "name": "says so when JSON was cut off, instead of reading it as lines",
       "input": "[{\"a\":1},{\"a\":",
-      "change": { "changes": [{ "op": "first", "count": 1 }] },
+      "change": {
+        "changes": [
+          {
+            "op": "first",
+            "count": 1
+          }
+        ]
+      },
       "error": "The data is not complete JSON. It may have been cut off: ask the step before for fewer items."
     },
     {
       "name": "names the list when someone forgot to take it",
       "input": "{\"page\":1,\"results\":[1,2]}",
-      "change": { "changes": [{ "op": "first", "count": 1 }] },
+      "change": {
+        "changes": [
+          {
+            "op": "first",
+            "count": 1
+          }
+        ]
+      },
       "error": "Change 1: this needs a list, but the data is one record. Its list is in 'results': add 'Take a part' with 'results' before."
     },
     {
       "name": "names what is there when a part is missing",
       "input": "{\"page\":1,\"results\":[1,2]}",
-      "change": { "changes": [{ "op": "take", "path": "items" }] },
+      "change": {
+        "changes": [
+          {
+            "op": "take",
+            "path": "items"
+          }
+        ]
+      },
       "error": "Change 1: there is no 'items'. The data has: page, results."
     },
     {
@@ -167,8 +298,14 @@
       "input": "[{\"id\":1},{\"id\":2},{\"id\":3},{\"id\":3}]",
       "change": {
         "changes": [
-          { "op": "new", "field": "id" },
-          { "op": "total", "what": "count" }
+          {
+            "op": "new",
+            "field": "id"
+          },
+          {
+            "op": "total",
+            "what": "count"
+          }
         ]
       },
       "seen": ["2"],
@@ -179,7 +316,14 @@
       "name": "totals for each group, in the order of the groups",
       "input": "[{\"shop\":\"B\",\"eur\":0.1},{\"shop\":\"A\",\"eur\":\"2\"},{\"shop\":\"B\",\"eur\":0.2},{\"shop\":\"A\",\"eur\":\"\"}]",
       "change": {
-        "changes": [{ "op": "total", "what": "sum", "field": "eur", "by": "shop" }],
+        "changes": [
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "eur",
+            "by": "shop"
+          }
+        ],
         "write": "csv"
       },
       "output": "shop,sum\nB,0.3\nA,2"
@@ -187,13 +331,29 @@
     {
       "name": "averages, and refuses a word",
       "input": "[{\"n\":1},{\"n\":\"two\"}]",
-      "change": { "changes": [{ "op": "total", "what": "average", "field": "n" }] },
+      "change": {
+        "changes": [
+          {
+            "op": "total",
+            "what": "average",
+            "field": "n"
+          }
+        ]
+      },
       "error": "Change 1: 'two' is not a number."
     },
     {
       "name": "has no smallest value in an empty list",
       "input": "[]",
-      "change": { "changes": [{ "op": "total", "what": "smallest", "field": "n" }] },
+      "change": {
+        "changes": [
+          {
+            "op": "total",
+            "what": "smallest",
+            "field": "n"
+          }
+        ]
+      },
       "output": ""
     },
     {
@@ -201,7 +361,12 @@
       "input": "[{\"d\":\"2026-12-24\"},{\"d\":\"2026-01-02\"},{\"x\":1},{\"d\":\"\"}]",
       "change": {
         "changes": [
-          { "op": "keep", "field": "d", "test": "greater", "value": "2026-06-01" }
+          {
+            "op": "keep",
+            "field": "d",
+            "test": "greater",
+            "value": "2026-06-01"
+          }
         ]
       },
       "output": "[\n  {\n    \"d\": \"2026-12-24\"\n  }\n]"
@@ -211,8 +376,17 @@
       "input": "[{\"id\":\"007\"},{\"id\":\"7\"},{\"id\":7},{\"id\":\"7.0\"}]",
       "change": {
         "changes": [
-          { "op": "keep", "field": "id", "test": "is", "value": "7", "exact": true },
-          { "op": "total", "what": "count" }
+          {
+            "op": "keep",
+            "field": "id",
+            "test": "is",
+            "value": "7",
+            "exact": true
+          },
+          {
+            "op": "total",
+            "what": "count"
+          }
         ]
       },
       "output": "2"
@@ -222,8 +396,17 @@
       "input": "[{\"id\":\"007\"},{\"id\":\"7\"},{\"id\":\"8\"}]",
       "change": {
         "changes": [
-          { "op": "keep", "field": "id", "test": "isNot", "value": "7", "exact": true },
-          { "op": "total", "what": "count" }
+          {
+            "op": "keep",
+            "field": "id",
+            "test": "isNot",
+            "value": "7",
+            "exact": true
+          },
+          {
+            "op": "total",
+            "what": "count"
+          }
         ]
       },
       "output": "2"
@@ -233,8 +416,16 @@
       "input": "[{\"tags\":[\"bug\",\"ui\"]},{\"tags\":[\"debug\"]}]",
       "change": {
         "changes": [
-          { "op": "keep", "field": "tags", "test": "contains", "value": "bug" },
-          { "op": "total", "what": "count" }
+          {
+            "op": "keep",
+            "field": "tags",
+            "test": "contains",
+            "value": "bug"
+          },
+          {
+            "op": "total",
+            "what": "count"
+          }
         ]
       },
       "output": "1"
@@ -244,8 +435,15 @@
       "input": "[{\"n\":\"\"},{\"n\":\"b\"},{\"n\":\"C\"},{\"n\":\"a\"}]",
       "change": {
         "changes": [
-          { "op": "sort", "field": "n", "descending": true },
-          { "op": "text", "template": "[{{item.n}}]" }
+          {
+            "op": "sort",
+            "field": "n",
+            "descending": true
+          },
+          {
+            "op": "text",
+            "template": "[{{item.n}}]"
+          }
         ]
       },
       "output": "[C]\n[b]\n[a]\n[]"
@@ -255,8 +453,14 @@
       "input": "[{\"unit.price\":4,\"unit\":{\"price\":5}}]",
       "change": {
         "changes": [
-          { "op": "take", "path": "[0].unit" },
-          { "op": "take", "path": "price" }
+          {
+            "op": "take",
+            "path": "[0].unit"
+          },
+          {
+            "op": "take",
+            "path": "price"
+          }
         ]
       },
       "output": "5"
@@ -279,8 +483,14 @@
       "input": "{\"items\":null}",
       "change": {
         "changes": [
-          { "op": "take", "path": "items" },
-          { "op": "total", "what": "count" }
+          {
+            "op": "take",
+            "path": "items"
+          },
+          {
+            "op": "total",
+            "what": "count"
+          }
         ]
       },
       "output": "0"
@@ -293,7 +503,10 @@
           {
             "op": "check",
             "sources": [
-              { "name": "Booking", "text": "Confirmed, Noor, 11 May, check-in 15:00" }
+              {
+                "name": "Booking",
+                "text": "Confirmed, Noor, 11 May, check-in 15:00"
+              }
             ]
           }
         ]
@@ -308,7 +521,10 @@
           {
             "op": "check",
             "sources": [
-              { "name": "Booking", "text": "Confirmed, Noor, 11 May, check-in 15:00" }
+              {
+                "name": "Booking",
+                "text": "Confirmed, Noor, 11 May, check-in 15:00"
+              }
             ]
           }
         ]
@@ -320,12 +536,18 @@
       "input": "{\"reply\":\"Welcome, Noor. Check-in starts at 15:00.\",\"note\":\"20 % off\"}",
       "change": {
         "changes": [
-          { "op": "take", "path": "reply" },
+          {
+            "op": "take",
+            "path": "reply"
+          },
           {
             "op": "check",
             "about": "Noor",
             "sources": [
-              { "name": "Booking", "text": "Confirmed, Noor, 11 May, check-in 15:00" }
+              {
+                "name": "Booking",
+                "text": "Confirmed, Noor, 11 May, check-in 15:00"
+              }
             ]
           }
         ]
@@ -360,7 +582,12 @@
           {
             "op": "check",
             "about": "Noor",
-            "sources": [{ "name": "Mails", "from": "mail" }]
+            "sources": [
+              {
+                "name": "Mails",
+                "from": "mail"
+              }
+            ]
           }
         ]
       },
@@ -371,7 +598,15 @@
       "input": "Dear Noor, you get 20 % off.",
       "change": {
         "changes": [
-          { "op": "check", "sources": [{ "name": "Mail", "text": "{{input.mailText}}" }] }
+          {
+            "op": "check",
+            "sources": [
+              {
+                "name": "Mail",
+                "text": "{{input.mailText}}"
+              }
+            ]
+          }
         ]
       },
       "output": "FAIL"
@@ -381,9 +616,22 @@
       "input": "[{\"id\":\"a\",\"total\":99},{\"id\":\"b\",\"total\":\"100\"},{\"id\":\"c\",\"total\":101},{\"id\":\"d\",\"total\":\"much\"},{\"id\":\"e\"}]",
       "change": {
         "changes": [
-          { "op": "keep", "field": "total", "test": "atLeast", "value": "100" },
-          { "op": "keep", "field": "total", "test": "atMost", "value": "100" },
-          { "op": "text", "template": "{{item.id}}" }
+          {
+            "op": "keep",
+            "field": "total",
+            "test": "atLeast",
+            "value": "100"
+          },
+          {
+            "op": "keep",
+            "field": "total",
+            "test": "atMost",
+            "value": "100"
+          },
+          {
+            "op": "text",
+            "template": "{{item.id}}"
+          }
         ]
       },
       "output": "b"
@@ -398,11 +646,26 @@
             "op": "pick",
             "strict": true,
             "values": [
-              { "name": "name", "from": { "place": "after", "text": "Name:" } },
-              { "name": "day", "from": { "place": "after", "text": "Day:" } }
+              {
+                "name": "name",
+                "from": {
+                  "place": "after",
+                  "text": "Name:"
+                }
+              },
+              {
+                "name": "day",
+                "from": {
+                  "place": "after",
+                  "text": "Day:"
+                }
+              }
             ]
           },
-          { "op": "text", "template": "{{item.name}} on {{item.day}}" }
+          {
+            "op": "text",
+            "template": "{{item.name}} on {{item.day}}"
+          }
         ]
       },
       "error": "Change 1: “day” is missing."
@@ -417,11 +680,26 @@
             "op": "pick",
             "strict": true,
             "values": [
-              { "name": "name", "from": { "place": "after", "text": "Name:" } },
-              { "name": "day", "from": { "place": "after", "text": "Day:" } }
+              {
+                "name": "name",
+                "from": {
+                  "place": "after",
+                  "text": "Name:"
+                }
+              },
+              {
+                "name": "day",
+                "from": {
+                  "place": "after",
+                  "text": "Day:"
+                }
+              }
             ]
           },
-          { "op": "text", "template": "{{item.name}} on {{item.day}}" }
+          {
+            "op": "text",
+            "template": "{{item.name}} on {{item.day}}"
+          }
         ]
       },
       "output": "Ada on 4 May"
@@ -431,7 +709,13 @@
       "input": "due\n2026-12-20\n2026-12-14\n2026-12-01\n1/2/2026\n\"\"",
       "change": {
         "read": "csv",
-        "changes": [{ "op": "days", "field": "due", "to": "left" }],
+        "changes": [
+          {
+            "op": "days",
+            "field": "due",
+            "to": "left"
+          }
+        ],
         "write": "lines"
       },
       "output": "{\"due\":\"2026-12-20\",\"left\":6}\n{\"due\":\"2026-12-14\",\"left\":0}\n{\"due\":\"2026-12-01\",\"left\":-13}\n{\"due\":\"1/2/2026\",\"left\":\"\"}"
@@ -442,8 +726,20 @@
       "change": {
         "read": "csv",
         "changes": [
-          { "op": "days", "field": "due", "to": "late", "since": true },
-          { "op": "fields", "fields": [{ "from": "late" }] }
+          {
+            "op": "days",
+            "field": "due",
+            "to": "late",
+            "since": true
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "late"
+              }
+            ]
+          }
         ],
         "write": "csv"
       },
@@ -463,7 +759,14 @@
             "right": "price",
             "places": 2
           },
-          { "op": "fields", "fields": [{ "from": "sum" }] }
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "sum"
+              }
+            ]
+          }
         ],
         "write": "csv"
       },
@@ -482,8 +785,16 @@
             "how": "minus",
             "right": "stock"
           },
-          { "op": "keep", "field": "missing", "test": "greater", "value": "0" },
-          { "op": "text", "template": "{{item.item}}: {{item.missing}}" }
+          {
+            "op": "keep",
+            "field": "missing",
+            "test": "greater",
+            "value": "0"
+          },
+          {
+            "op": "text",
+            "template": "{{item.item}}: {{item.missing}}"
+          }
         ]
       },
       "output": "Soap: 7"
@@ -493,7 +804,14 @@
       "input": "a\n0.10\n0.20\n\"\"\n1200",
       "change": {
         "read": "csv",
-        "changes": [{ "op": "total", "what": "sum", "field": "a", "places": 2 }]
+        "changes": [
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "a",
+            "places": 2
+          }
+        ]
       },
       "output": "1200.30"
     },
@@ -503,7 +821,13 @@
       "change": {
         "read": "csv",
         "changes": [
-          { "op": "total", "what": "sum", "field": "a", "by": "who", "places": 2 }
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "a",
+            "by": "who",
+            "places": 2
+          }
         ],
         "write": "csv"
       },
@@ -514,7 +838,14 @@
       "input": "a\n\"1.200,00\"",
       "change": {
         "read": "csv",
-        "changes": [{ "op": "total", "what": "sum", "field": "a", "places": 2 }]
+        "changes": [
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "a",
+            "places": 2
+          }
+        ]
       },
       "error": "Change 1: '1.200,00' is not a number."
     },
@@ -524,7 +855,12 @@
       "change": {
         "read": "csv",
         "changes": [
-          { "op": "keep", "field": "a", "test": "is", "value": "2" },
+          {
+            "op": "keep",
+            "field": "a",
+            "test": "is",
+            "value": "2"
+          },
           {
             "op": "text",
             "template": "{{item.a}}",
@@ -545,18 +881,39 @@
             "with": "{{input.payments}}",
             "read": "csv",
             "pairs": [
-              { "own": "amount", "other": "sum", "how": "amount" },
-              { "own": "invoice", "other": "text", "how": "inside" }
+              {
+                "own": "amount",
+                "other": "sum",
+                "how": "amount"
+              },
+              {
+                "own": "invoice",
+                "other": "text",
+                "how": "inside"
+              }
             ],
-            "take": [{ "from": "day", "to": "paid" }]
+            "take": [
+              {
+                "from": "day",
+                "to": "paid"
+              }
+            ]
           },
           {
             "op": "fields",
             "fields": [
-              { "from": "invoice" },
-              { "from": "paid" },
-              { "from": "match" },
-              { "from": "why" }
+              {
+                "from": "invoice"
+              },
+              {
+                "from": "paid"
+              },
+              {
+                "from": "match"
+              },
+              {
+                "from": "why"
+              }
             ]
           }
         ],
@@ -575,14 +932,36 @@
             "with": "no,amount\nINV-204,1250.50\nINV-210,80\nINV-211,80\n7,3",
             "read": "csv",
             "pairs": [
-              { "own": "text", "other": "no", "how": "has" },
-              { "own": "sum", "other": "amount", "how": "amount" }
+              {
+                "own": "text",
+                "other": "no",
+                "how": "has"
+              },
+              {
+                "own": "sum",
+                "other": "amount",
+                "how": "amount"
+              }
             ],
-            "take": [{ "from": "no" }]
+            "take": [
+              {
+                "from": "no"
+              }
+            ]
           },
           {
             "op": "fields",
-            "fields": [{ "from": "no" }, { "from": "match" }, { "from": "why" }]
+            "fields": [
+              {
+                "from": "no"
+              },
+              {
+                "from": "match"
+              },
+              {
+                "from": "why"
+              }
+            ]
           }
         ],
         "write": "csv"
@@ -598,12 +977,31 @@
           {
             "op": "match",
             "with": "[{\"name\":\"Mug\",\"price\":4},{\"name\":\"Plate\",\"price\":6.5}]",
-            "pairs": [{ "own": "n", "other": "name" }],
-            "take": [{ "from": "price" }]
+            "pairs": [
+              {
+                "own": "n",
+                "other": "name"
+              }
+            ],
+            "take": [
+              {
+                "from": "price"
+              }
+            ]
           },
           {
             "op": "fields",
-            "fields": [{ "from": "price" }, { "from": "match" }, { "from": "why" }]
+            "fields": [
+              {
+                "from": "price"
+              },
+              {
+                "from": "match"
+              },
+              {
+                "from": "why"
+              }
+            ]
           }
         ],
         "write": "csv"
@@ -620,9 +1018,21 @@
             "op": "match",
             "with": "n,i\nx,1\nx,2\nx,3\nx,4\nx,5",
             "read": "csv",
-            "pairs": [{ "own": "n", "other": "n" }]
+            "pairs": [
+              {
+                "own": "n",
+                "other": "n"
+              }
+            ]
           },
-          { "op": "fields", "fields": [{ "from": "why" }] }
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "why"
+              }
+            ]
+          }
         ],
         "write": "csv"
       },
@@ -638,17 +1048,35 @@
             "op": "pick",
             "dates": "dayFirst",
             "values": [
-              { "name": "invoice", "from": { "place": "field", "path": "Invoice" } },
-              { "name": "customer", "from": { "place": "field", "path": "Customer" } },
+              {
+                "name": "invoice",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "customer",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                }
+              },
               {
                 "name": "amount",
-                "from": { "place": "field", "path": "Amount" },
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                },
                 "shape": "number",
                 "write": "plain"
               },
               {
                 "name": "due",
-                "from": { "place": "field", "path": "Due" },
+                "from": {
+                  "place": "field",
+                  "path": "Due"
+                },
                 "shape": "date",
                 "write": "plain"
               }
@@ -671,16 +1099,34 @@
           {
             "op": "pick",
             "values": [
-              { "name": "customer", "from": { "place": "field", "path": "Customer" } },
-              { "name": "amount", "from": { "place": "field", "path": "Amount" } },
+              {
+                "name": "customer",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                }
+              },
+              {
+                "name": "amount",
+                "from": {
+                  "place": "field",
+                  "path": "Amount"
+                }
+              },
               {
                 "name": "own",
-                "from": { "place": "field", "path": "naam" },
+                "from": {
+                  "place": "field",
+                  "path": "naam"
+                },
                 "optional": true
               }
             ]
           },
-          { "op": "text", "template": "{{item.amount}}{{item.own}}: {{item.problems}}" }
+          {
+            "op": "text",
+            "template": "{{item.amount}}{{item.own}}: {{item.problems}}"
+          }
         ]
       },
       "output": "6: “customer” is there more than once: “Living room” and “Ada”."
@@ -696,13 +1142,25 @@
             "values": [
               {
                 "name": "done",
-                "from": { "place": "all" },
+                "from": {
+                  "place": "all"
+                },
                 "shape": "done",
                 "known": ["bezahlt"]
               }
             ]
           },
-          { "op": "fields", "fields": [{ "from": "done" }, { "from": "problems" }] }
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "done"
+              },
+              {
+                "from": "problems"
+              }
+            ]
+          }
         ],
         "write": "csv"
       },
@@ -719,7 +1177,10 @@
             "values": [
               {
                 "name": "paid",
-                "from": { "place": "field", "path": "paid" },
+                "from": {
+                  "place": "field",
+                  "path": "paid"
+                },
                 "shape": "done"
               }
             ]
@@ -738,16 +1199,28 @@
           {
             "op": "pick",
             "values": [
-              { "name": "guest", "from": { "place": "field", "path": "guest" } },
+              {
+                "name": "guest",
+                "from": {
+                  "place": "field",
+                  "path": "guest"
+                }
+              },
               {
                 "name": "room",
-                "from": { "place": "field", "path": "room" },
+                "from": {
+                  "place": "field",
+                  "path": "room"
+                },
                 "optional": true,
                 "lead": ", room "
               }
             ]
           },
-          { "op": "text", "template": "{{item.guest}}{{item.room}}" }
+          {
+            "op": "text",
+            "template": "{{item.guest}}{{item.room}}"
+          }
         ]
       },
       "output": "Ada, room 4\nBo"
@@ -762,8 +1235,13 @@
           {
             "op": "fields",
             "fields": [
-              { "from": "[\"Invoice no.\"]", "to": "number" },
-              { "from": "Total" }
+              {
+                "from": "[\"Invoice no.\"]",
+                "to": "number"
+              },
+              {
+                "from": "Total"
+              }
             ]
           }
         ]
@@ -824,7 +1302,14 @@
       "change": {
         "read": "csv",
         "write": "csv",
-        "changes": [{ "op": "keep", "field": "name", "test": "is", "value": "Licence" }]
+        "changes": [
+          {
+            "op": "keep",
+            "field": "name",
+            "test": "is",
+            "value": "Licence"
+          }
+        ]
       },
       "output": "name,end,price,no\nLicence,2027-03-01,1234.5,2026.05"
     },
@@ -835,25 +1320,393 @@
       "change": {
         "read": "csv",
         "changes": [
-          { "op": "total", "what": "sum", "field": "sum", "places": 2 },
-          { "op": "text", "template": "{{item}} EUR", "local": ["item"] }
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "sum",
+            "places": 2
+          },
+          {
+            "op": "text",
+            "template": "{{item}} EUR",
+            "local": ["item"]
+          }
         ]
       },
       "output": "1.234,50 EUR"
+    },
+    {
+      "name": "an amount keeps its currency",
+      "input": "a\n\"1.250,50 €\"\nEUR 100\nUS$ 7\n$ 7\n12\nabc",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "decimals": "comma",
+            "values": [
+              {
+                "name": "a",
+                "from": {
+                  "place": "field",
+                  "path": "a"
+                },
+                "shape": "money",
+                "write": "plain"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "a,problems\n1250.50 EUR,\n100 EUR,\n7 USD,\n7 $,\n12,\n,“a” is not clear: “abc”."
+    },
+    {
+      "name": "a column names the currency of the amounts beside it",
+      "input": "sum,currency\n100,EUR\n100,€\n$ 100,USD\n100 USD,EUR\n100,\n100,gold",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "sum",
+                "from": {
+                  "place": "field",
+                  "path": "sum"
+                },
+                "shape": "money",
+                "write": "plain"
+              },
+              {
+                "name": "currency",
+                "from": {
+                  "place": "field",
+                  "path": "currency"
+                },
+                "shape": "currency",
+                "write": "plain",
+                "optional": true
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "sum,currency,problems\n100 EUR,EUR,\n100 EUR,EUR,\n100 USD,USD,\n100 USD,EUR,“sum” and “currency” name two currencies: “100 USD” and “EUR”.\n100,,\n100,,“currency” is not clear: “gold”."
+    },
+    {
+      "name": "the same number in another currency is another amount",
+      "input": "sum,says\n70 USD,INV-123\n100 EUR,INV-124\n100,INV-125\n100 $,INV-126\n100 $,INV-127\n100,INV-128",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "invoice,amount\nINV-123,70 EUR\nINV-124,100.00 EUR\nINV-125,100 EUR\nINV-126,100 USD\nINV-127,100 $\nINV-128,100",
+            "read": "csv",
+            "pairs": [
+              {
+                "own": "sum",
+                "other": "amount",
+                "how": "amount"
+              },
+              {
+                "own": "says",
+                "other": "invoice",
+                "how": "has"
+              }
+            ],
+            "take": [
+              {
+                "from": "invoice"
+              }
+            ]
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "invoice"
+              },
+              {
+                "from": "match"
+              },
+              {
+                "from": "why"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "invoice,match,why\n,unclear,Only a part fits: “INV-123” (says).\nINV-124,sure,\n,unclear,\"“INV-125” fits, but it is not clear whether the currency is the same.\"\n,unclear,\"“INV-126” fits, but it is not clear whether the currency is the same.\"\nINV-127,sure,\nINV-128,sure,"
+    },
+    {
+      "name": "an entry that is not clear itself makes no sure pair, on either side",
+      "input": "sum,says,problems\n100,INV-123,\n80,INV-124,“sum” is not clear: “80?”.\n60,INV-125,",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "invoice,amount,problems\nINV-123,100,“paid” is not clear: “disputed”.\nINV-124,80,\nINV-125,60,",
+            "read": "csv",
+            "pairs": [
+              {
+                "own": "sum",
+                "other": "amount",
+                "how": "amount"
+              },
+              {
+                "own": "says",
+                "other": "invoice",
+                "how": "has"
+              }
+            ],
+            "take": [
+              {
+                "from": "invoice"
+              }
+            ]
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "invoice"
+              },
+              {
+                "from": "match"
+              },
+              {
+                "from": "why"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "invoice,match,why\n,unclear,\"“INV-123” fits, but it is not clear itself: “paid” is not clear: “disputed”.\"\n,unclear,This one is not clear itself: “sum” is not clear: “80?”.\nINV-125,sure,"
+    },
+    {
+      "name": "amounts in two currencies are never one sum",
+      "input": "price,n\n10 EUR,2\n5 EUR,1\n10 USD,3\n4,1",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "calc",
+            "to": "sum",
+            "left": "n",
+            "how": "times",
+            "right": "price",
+            "places": 2
+          },
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "sum",
+            "places": 2
+          }
+        ]
+      },
+      "output": "25.00 EUR + 30.00 USD + 4.00"
+    },
+    {
+      "name": "a price with its currency times a number, and no sum of two currencies",
+      "input": "a,b\n10 EUR,2.5\n10 EUR,1 EUR\n10 EUR,1 USD",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "calc",
+            "to": "times",
+            "left": "a",
+            "how": "times",
+            "right": "b"
+          },
+          {
+            "op": "calc",
+            "to": "plus",
+            "left": "a",
+            "how": "plus",
+            "right": "b"
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "times"
+              },
+              {
+                "from": "plus"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "times,plus\n25.0 EUR,\n,11 EUR\n,"
+    },
+    {
+      "name": "a column that is gone is not an empty cell",
+      "input": "no,Settled\n1,yes",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "no",
+                "from": {
+                  "place": "field",
+                  "path": "no"
+                }
+              },
+              {
+                "name": "paid",
+                "from": {
+                  "place": "field",
+                  "path": "Paid"
+                },
+                "shape": "done"
+              },
+              {
+                "name": "sent",
+                "from": {
+                  "place": "field",
+                  "path": "Sent"
+                },
+                "shape": "done",
+                "optional": true
+              },
+              {
+                "name": "note",
+                "from": {
+                  "place": "field",
+                  "path": "Note"
+                },
+                "optional": true
+              },
+              {
+                "name": "until",
+                "from": {
+                  "place": "field",
+                  "path": "Until"
+                },
+                "optional": true,
+                "expected": true
+              },
+              {
+                "name": "due",
+                "from": {
+                  "place": "field",
+                  "path": "Due"
+                },
+                "shape": "date"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "no,Settled,paid,sent,note,until,due,problems\n1,yes,,no,,,,“paid” is missing: nothing here is called “Paid”. “until” is missing: nothing here is called “Until”. “due” is missing: nothing here is called “Due”."
+    },
+    {
+      "name": "two columns with one name are two columns",
+      "input": "Product,Price,Price,Price (2),\nTea,10,90,7,x",
+      "change": {
+        "read": "csv",
+        "changes": [],
+        "write": "csv"
+      },
+      "output": "Product,Price (1),Price (3),Price (2),column5\nTea,10,90,7,x"
+    },
+    {
+      "name": "a column with its name in another language is there, also when it is empty",
+      "input": "Factuurnummer,Klant\nINV-1,Ada\nINV-2,",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "number",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "who",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                },
+                "optional": true,
+                "expected": true
+              },
+              {
+                "name": "due",
+                "from": {
+                  "place": "field",
+                  "path": "Due"
+                },
+                "optional": true,
+                "expected": true
+              }
+            ]
+          },
+          {
+            "op": "fields",
+            "fields": [
+              {
+                "from": "number"
+              },
+              {
+                "from": "who"
+              },
+              {
+                "from": "problems"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "number,who,problems\nINV-1,Ada,“due” is missing: nothing here is called “Due”.\nINV-2,,“due” is missing: nothing here is called “Due”."
     }
   ],
   "problems": [
     [
-      { "source": "x", "changes": [] },
+      {
+        "source": "x",
+        "changes": []
+      },
       ["Add at least one change, or choose how to write the result."]
     ],
     [
       {
         "source": "x",
         "changes": [
-          { "op": "take", "path": " " },
-          { "op": "keep", "field": "a..b", "test": "is", "value": "" },
-          { "op": "keep", "test": "empty" }
+          {
+            "op": "take",
+            "path": " "
+          },
+          {
+            "op": "keep",
+            "field": "a..b",
+            "test": "is",
+            "value": ""
+          },
+          {
+            "op": "keep",
+            "test": "empty"
+          }
         ]
       },
       [
@@ -866,11 +1719,25 @@
       {
         "source": "x",
         "changes": [
-          { "op": "fields", "fields": [] },
-          { "op": "first", "count": 0 },
-          { "op": "text", "template": "" },
-          { "op": "new" },
-          { "op": "new", "field": "a[x]" }
+          {
+            "op": "fields",
+            "fields": []
+          },
+          {
+            "op": "first",
+            "count": 0
+          },
+          {
+            "op": "text",
+            "template": ""
+          },
+          {
+            "op": "new"
+          },
+          {
+            "op": "new",
+            "field": "a[x]"
+          }
         ]
       },
       [
@@ -882,7 +1749,15 @@
       ]
     ],
     [
-      { "source": "x", "changes": [{ "op": "check", "sources": [] }] },
+      {
+        "source": "x",
+        "changes": [
+          {
+            "op": "check",
+            "sources": []
+          }
+        ]
+      },
       ["Change 1: add at least one source to compare with."]
     ],
     [
@@ -893,16 +1768,42 @@
           {
             "op": "check",
             "sources": [
-              { "name": "", "text": "a" },
-              { "name": "A", "text": " " },
-              { "name": "A", "from": "file" },
-              { "name": "B", "from": "folder" },
-              { "name": "C", "from": "folder", "text": "/notes" },
-              { "name": "D", "from": "mail" }
+              {
+                "name": "",
+                "text": "a"
+              },
+              {
+                "name": "A",
+                "text": " "
+              },
+              {
+                "name": "A",
+                "from": "file"
+              },
+              {
+                "name": "B",
+                "from": "folder"
+              },
+              {
+                "name": "C",
+                "from": "folder",
+                "text": "/notes"
+              },
+              {
+                "name": "D",
+                "from": "mail"
+              }
             ],
             "rules": [
-              { "says": " ", "never": "discount" },
-              { "says": "No slang", "never": "words", "words": [" "] },
+              {
+                "says": " ",
+                "never": "discount"
+              },
+              {
+                "says": "No slang",
+                "never": "words",
+                "words": [" "]
+              },
               {
                 "says": "No discounts",
                 "never": "discount",
@@ -911,7 +1812,10 @@
               }
             ]
           },
-          { "op": "first", "count": 1 }
+          {
+            "op": "first",
+            "count": 1
+          }
         ]
       },
       [
@@ -933,8 +1837,19 @@
       {
         "source": "x",
         "changes": [
-          { "op": "first", "count": 1 },
-          { "op": "check", "sources": [{ "name": "A", "text": "a" }] }
+          {
+            "op": "first",
+            "count": 1
+          },
+          {
+            "op": "check",
+            "sources": [
+              {
+                "name": "A",
+                "text": "a"
+              }
+            ]
+          }
         ]
       },
       ["Change 2: only 'Take a part' can stand before it."]
@@ -943,7 +1858,11 @@
       {
         "source": "x",
         "changes": [
-          { "op": "days", "field": "", "to": " " },
+          {
+            "op": "days",
+            "field": "",
+            "to": " "
+          },
           {
             "op": "calc",
             "to": "a.b",
@@ -952,9 +1871,32 @@
             "right": "x",
             "places": 7
           },
-          { "op": "match", "with": " ", "pairs": [], "take": [{ "from": "" }] },
-          { "op": "match", "with": "x", "pairs": [{ "own": "a", "other": "" }] },
-          { "op": "total", "what": "sum", "field": "a", "places": 9 }
+          {
+            "op": "match",
+            "with": " ",
+            "pairs": [],
+            "take": [
+              {
+                "from": ""
+              }
+            ]
+          },
+          {
+            "op": "match",
+            "with": "x",
+            "pairs": [
+              {
+                "own": "a",
+                "other": ""
+              }
+            ]
+          },
+          {
+            "op": "total",
+            "what": "sum",
+            "field": "a",
+            "places": 9
+          }
         ]
       },
       [
@@ -973,7 +1915,13 @@
     [
       {
         "source": "x",
-        "changes": [{ "op": "text", "template": "{{item.a}}", "local": ["a", "b..c"] }]
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{item.a}}",
+            "local": ["a", "b..c"]
+          }
+        ]
       },
       [
         "Change 1: 'b..c' is not a path. Write field names with dots, such as 'data.items[0].name'."

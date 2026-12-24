@@ -111,6 +111,55 @@ it('asks for a job, and for an AI only when a job needs one', async () => {
   expect(screen.getByLabelText('About your business')).toBeInTheDocument();
 });
 
+it('keeps no AI that nobody chose, and shows who gets the first task', async () => {
+  const user = userEvent.setup();
+  render(<AssistantsView />);
+  const card = within(await cardOf('Bookkeeping'));
+  await user.click(card.getByRole('button', { name: 'Set it up' }));
+  await user.click(screen.getByRole('checkbox', { name: /Invoices from mails/ }));
+  // Only a job without an AI is left, so there is nothing to choose.
+  expect(screen.getByRole('checkbox', { name: /Reminders for unpaid/ })).toBeChecked();
+  expect(screen.queryByLabelText('AI that writes the drafts')).toBeNull();
+  await user.click(button('Next'));
+  await user.click(button('Next'));
+  const window = screen.getByRole('dialog');
+  await user.click(within(window).getByRole('button', { name: 'Set it up' }));
+  await screen.findByText('Not started');
+  expect((await backend.listAssistants()).list[0]?.profile).toBe('');
+
+  await user.click(screen.getByRole('button', { name: 'Give it a task' }));
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Writer/);
+  expect(screen.getByText(/and nothing is sent/)).toBeInTheDocument();
+});
+
+it('says that an agent of another system can act there', async () => {
+  const user = userEvent.setup();
+  await setUp();
+  await act(async () => {
+    const [writer] = await backend.listAgentProfiles();
+    if (writer === undefined) throw new Error('writer');
+    await backend.saveAgentProfile({
+      ...writer,
+      adapter: 'direct',
+      extraArgs: [],
+      executable: undefined,
+      speed: undefined,
+      connection: {
+        service: 'n8n-agent',
+        address: 'https://n8n.example.com/webhook/x/chat',
+      },
+    });
+    await useAppStore.getState().refreshAll();
+  });
+  render(<AssistantsView />);
+  await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+  // The AI of the jobs is named too, so nobody has to remember it.
+  expect(screen.getByLabelText('AI that writes the drafts')).toHaveDisplayValue(/Writer/);
+  expect(screen.getByText(/can send or change things there/)).toBeInTheDocument();
+  expect(screen.queryByText(/nothing is sent/)).toBeNull();
+  await expectNoAxeViolations(screen.getByRole('dialog'));
+});
+
 describe('the page of one', () => {
   it('offers the way from trying to repeating', async () => {
     const user = userEvent.setup();

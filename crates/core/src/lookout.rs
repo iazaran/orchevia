@@ -1001,8 +1001,9 @@ pub async fn missed(db: &Arc<SqliteDb>, id: &str) -> Result<Missed, String> {
     })
 }
 
-/// Let a watcher begin with what was there at an earlier moment, so that
-/// everything since counts as new.
+/// Turn on a watcher that begins with what was there at an earlier moment, so
+/// that everything since counts as new. One that looked there itself since then
+/// may have worked on some of it, and must not do that again.
 pub(crate) async fn start_from(
     db: &Arc<SqliteDb>,
     id: &str,
@@ -1011,10 +1012,20 @@ pub(crate) async fn start_from(
 ) -> Result<(), String> {
     let _watcher = hold(db, id).await;
     let before = paused_watcher(db, id)?;
+    if before.enabled || before.last_checked_at.is_some_and(|last| last > at) {
+        return Err(
+            "This automation looked there already, so it starts with what comes from now on."
+                .into(),
+        );
+    }
+    let mut next = before.clone();
+    next.enabled = true;
+    crate::scheduler::validate_watcher_workflow(db, &next)?;
+    next.prepare_save(Some(&before));
+    next.start_with_newest = false;
     let scheduler = Scheduler::new(Arc::clone(db));
     scheduler.save_watch_state(&before, state)?;
     scheduler.save_looked_at(&before, at)?;
-    let mut next = before.clone();
     next.last_checked_at = Some(at);
     let saved = db.record_watcher_check(&before, &next);
     if !saved.map_err(|e| e.to_string())? {

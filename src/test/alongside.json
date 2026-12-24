@@ -594,6 +594,114 @@
       }
     },
     {
+      "name": "a mail that is too long, with the same beginning",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "ben@example.org",
+              "unread": "“Re: Hello” is too long to compare its content."
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "unclear",
+        "why": "“Re: Hello” is too long to compare its content."
+      },
+      "expected": {
+        "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a mail that is too long, and nothing was suggested",
+      "item": {
+        "suggestion": {
+          "acts": [],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "ben@example.org",
+              "unread": "“Re: Hello” is too long to compare its content."
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "omission",
+        "changes": [
+          {
+            "part": "action",
+            "name": "You sent “Re: Hello”",
+            "then": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "",
+            "step": "",
+            "what": "You sent “Re: Hello”",
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
       "name": "a mail that an app would send",
       "item": {
         "suggestion": {

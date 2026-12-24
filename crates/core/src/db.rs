@@ -299,6 +299,9 @@ fn forget_lost_items(tx: &Connection, which: &str, values: impl rusqlite::Params
 
 /// More than any list a step reads; the oldest are forgotten first.
 pub const MAX_SEEN_ITEMS: usize = 20_000;
+/// What stands at a run that its process left in the middle.
+const APP_ENDED: &str = "Orchevia closed while this run was in progress.";
+const COMMAND_ENDED: &str = "The terminal command that did this run stopped before it finished.";
 
 /// An item can be long and private, so only its hash is kept.
 pub fn seen_key(item: &str) -> String {
@@ -585,6 +588,8 @@ impl SqliteDb {
             // The process that executes the run (v1.1.0), see `ownership`.
             ("runs", "owner", "TEXT"),
             ("runs", "cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+            // Whether the app was told how its run ended.
+            ("other_ai_starts", "heard", "INTEGER NOT NULL DEFAULT 0"),
             // Set for a file that is run without importing it (v1.1.0). Its
             // runs need the row, but it is not one of the person's workflows.
             ("workflows", "file_path", "TEXT"),
@@ -1285,48 +1290,89 @@ impl SqliteDb {
         Ok(out)
     }
 
-    /// Whether no open run needs this workflow; says why when one does.
+    /// Whether no open run needs this workflow; says why when one does. A run
+    /// that only prepares a suggestion does not count: it ends first.
     pub fn may_delete_workflow(&self, id: &str) -> DbResult<()> {
-        Self::may_delete_workflow_in(&*self.connection()?, id)
+        Self::may_delete_workflow_in(&*self.connection()?, id, true)
     }
 
-    fn may_delete_workflow_in(conn: &Connection, id: &str) -> DbResult<()> {
+    fn may_delete_workflow_in(
+        conn: &Connection,
+        id: &str,
+        without_suggestions: bool,
+    ) -> DbResult<()> {
+        let open = Self::open_runs(without_suggestions);
         let active: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND status IN ('running', 'paused'))",
+            &format!("SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND {open})"),
             params![id],
             |row| row.get(0),
         )?;
         if active {
-            return Err(DbError::Io(format!(
+            return Err(DbError::Refused(format!(
                 "Workflow '{id}' has running or paused runs; cancel them before deleting."
             )));
         }
         let needed: Option<String> = conn
             .query_row(
-                "SELECT COALESCE(json_extract(runs.workflow_definition, '$.name'), runs.workflow_id)
-                 FROM runs, json_each(runs.nested_definitions) AS entry
-                 WHERE runs.status IN ('running', 'paused') AND entry.key = ?1 LIMIT 1",
+                &format!(
+                    "SELECT COALESCE(json_extract(runs.workflow_definition, '$.name'), runs.workflow_id)
+                     FROM runs, json_each(runs.nested_definitions) AS entry
+                     WHERE {open} AND entry.key = ?1 LIMIT 1"
+                ),
                 params![id],
                 |row| row.get(0),
             )
             .optional()?;
         if let Some(name) = needed {
-            return Err(DbError::Io(format!(
+            return Err(DbError::Refused(format!(
                 "A run of '{name}' still needs this workflow. Let it finish or cancel it before deleting."
             )));
         }
         Ok(())
     }
 
+    fn open_runs(without_suggestions: bool) -> &'static str {
+        match without_suggestions {
+            true => {
+                "runs.status IN ('running', 'paused')
+                 AND json_extract(runs.execution_json, '$.alongside') IS NULL"
+            }
+            false => "runs.status IN ('running', 'paused')",
+        }
+    }
+
     pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
-        crate::lookout::keep_memory(self, |watcher| watcher.workflow_id == id);
-        let mut conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        self.delete_workflows(&[id])
+    }
+
+    /// Delete all of these with what belongs to them, or none when an open run
+    /// still needs one. `true`: at least one was there.
+    pub fn delete_workflows(&self, ids: &[&str]) -> DbResult<bool> {
+        let compared: Vec<String> = (self.observations()?.into_iter())
+            .map(|seen| seen.workflow_id)
+            .filter(|id| ids.contains(&id.as_str()))
+            .collect();
+        crate::lookout::keep_memory(self, |watcher| ids.contains(&watcher.workflow_id.as_str()));
+        let mut conn = self.connection()?;
         let tx = conn.transaction()?;
-        Self::may_delete_workflow_in(&tx, id)?;
-        crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Workflow(id), Utc::now())?;
+        for id in ids {
+            Self::may_delete_workflow_in(&tx, id, false)?;
+        }
+        let mut gone = false;
+        for id in ids {
+            gone |= Self::delete_workflow_in(&tx, id)?;
+        }
+        tx.commit()?;
+        if !compared.is_empty() {
+            // Nothing that was compared stays readable in the file. When someone
+            // else reads now, the next checkpoint does it.
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+        Ok(gone)
+    }
+
+    fn delete_workflow_in(tx: &Connection, id: &str) -> DbResult<bool> {
+        crate::budget::remember_deleted(tx, &crate::budget::Leaving::Workflow(id), Utc::now())?;
         let changed = tx.execute("DELETE FROM workflows WHERE id = ?1", params![id])?;
         if changed > 0 {
             // Its schedules and watchers can only fail from now on (v0.5.0),
@@ -1347,7 +1393,6 @@ impl SqliteDb {
                 )?;
             }
         }
-        tx.commit()?;
         Ok(changed > 0)
     }
 
@@ -1589,11 +1634,12 @@ impl SqliteDb {
         let inputs_json = serde_json::to_string(inputs)?;
         let execution_json = serde_json::to_string(execution)?;
         let definition = serde_json::to_string(self.as_kept(workflow)?.as_ref())?;
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        conn.execute(
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        if let Some(by) = execution.started_by.as_ref().filter(|_| origin.is_none()) {
+            crate::other_ais::bind(&tx, workflow_id, id, by)?;
+        }
+        tx.execute(
             "INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json, nested_definitions, parent_run_id, parent_result_id, item_index, owner, trial_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
                 id,
@@ -1613,6 +1659,7 @@ impl SqliteDb {
                     .or(execution.alongside.as_ref().map(|one| &one.observation_id))
             ],
         )?;
+        tx.commit()?;
         Ok(StoredRun {
             execution: execution.clone(),
             id: id.to_string(),
@@ -2149,6 +2196,29 @@ impl SqliteDb {
 
     pub fn list_workflow_runs(&self, workflow_id: &str, limit: i64) -> DbResult<Vec<StoredRun>> {
         self.list_run_rows(limit, "trial_id IS NULL", Some(workflow_id))
+    }
+
+    /// The last runs of a workflow that did its real work, newest first:
+    /// without rehearsals, trials and suggestions.
+    pub(crate) fn list_real_runs(
+        &self,
+        workflow_id: &str,
+        limit: usize,
+    ) -> DbResult<Vec<StoredRun>> {
+        self.list_run_rows(limit as i64, Self::real_runs(), Some(workflow_id))
+    }
+
+    /// Every such run that waits for a person, also when many came after it.
+    pub(crate) fn list_waiting_runs(&self, workflow_id: &str) -> DbResult<Vec<StoredRun>> {
+        let mut runs = self.list_run_rows(i64::MAX, "status = 'paused'", Some(workflow_id))?;
+        runs.retain(|run| !run.execution.options.practice() && run.execution.alongside.is_none());
+        Ok(runs)
+    }
+
+    fn real_runs() -> &'static str {
+        "trial_id IS NULL AND json_extract(execution_json, '$.alongside') IS NULL
+         AND COALESCE(json_extract(execution_json, '$.options.dryRun'), 0) = 0
+         AND COALESCE(json_extract(execution_json, '$.options.rehearsal'), 0) = 0"
     }
 
     /// Runs that ended this way at `since` or later, with the time, those that
@@ -3159,12 +3229,12 @@ impl SqliteDb {
         let (step, run) = if owner.is_some_and(|owner| owner.starts_with("command-")) {
             (
                 "The terminal command stopped while this step was in progress.",
-                "The terminal command that did this run stopped before it finished.",
+                COMMAND_ENDED,
             )
         } else {
             (
                 "Orchevia closed while this step was in progress.",
-                "Orchevia closed while this run was in progress.",
+                APP_ENDED,
             )
         };
         Self::fail_results_in(&tx, run_id, step, &now)?;
@@ -3180,6 +3250,13 @@ impl SqliteDb {
         )?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Whether a run has these results because its process ended before it did.
+    pub(crate) fn was_cut_short(rows: &[StoredNodeResult]) -> bool {
+        rows.iter().any(|row| {
+            row.node_id == "run" && matches!(row.error.as_deref(), Some(APP_ENDED | COMMAND_ENDED))
+        })
     }
 
     /// Runs whose steps this process executes: they stop when it ends. A run and

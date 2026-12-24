@@ -354,6 +354,65 @@ describe('other AIs check an answer in the browser copy', () => {
     }
   });
 
+  /** A message on the way for a failure, with these words. */
+  async function onFailure(
+    setting: SecondOpinion,
+    message: string,
+  ): Promise<{
+    workflow: Workflow;
+    reported: (runId: string) => Promise<StoredNodeResult | undefined>;
+  }> {
+    const workflow = answers(setting);
+    workflow.nodes.push({
+      id: 'sorry',
+      type: 'message',
+      position: { x: 0, y: 0 },
+      config: { subject: 'Sorry', message, sendTo: 'inbox' },
+    });
+    workflow.edges.push({
+      id: 'e-sorry',
+      source: 'write',
+      target: 'sorry',
+      label: 'failure',
+    });
+    await open(stubborn());
+    return {
+      workflow,
+      reported: async (runId) =>
+        (await backend.getRunResults(runId)).find(
+          (row) => row.nodeId === 'sorry' && row.status !== 'skipped',
+        ),
+    };
+  }
+
+  it('goes no way at all after "Stop here"', async () => {
+    const { workflow, reported } = await onFailure(
+      { by: ['second'] },
+      'We say: {{node.write.output}}',
+    );
+    const runId = await go(workflow);
+    const [waits] = pendingQuestions(await backend.getRunResults(runId));
+    await backend.answerQuestions(runId, waits?.resultId ?? 0, [
+      { id: OPINION_QUESTION, choices: ['Stop here'] },
+    ]);
+    await vi.runAllTimersAsync();
+    expect(await status(runId)).toBe('failed');
+    expect(await reported(runId)).toBeUndefined();
+    expect((await result(runId))[0].stdout).toBe(WRONG);
+  });
+
+  it('gives the way for a failure no answer about which the AIs did not agree', async () => {
+    const setting = { by: ['second'], whenOpen: 'fail' as const };
+    const uses = await onFailure(setting, 'We say: {{node.write.output}}');
+    const failed = await go(uses.workflow);
+    const row = await uses.reported(failed);
+    expect(row?.status).toBe('failed');
+    expect(row?.error).toContain('node.write.output');
+    const tells = await onFailure(setting, 'It is {{node.write.status}}.');
+    const told = await go(tells.workflow);
+    expect((await tells.reported(told))?.stdout).toContain('It is failed.');
+  });
+
   it('lets the step fail when the person chose that before', async () => {
     await open(stubborn());
     const runId = await go(answers({ by: ['second'], whenOpen: 'fail' }));

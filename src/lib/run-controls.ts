@@ -108,6 +108,8 @@ export interface RunExecution {
   childPause?: ChildPause;
   /** Another AI started it (v1.2.0). */
   startedBy?: StartedByAi;
+  /** It goes on when one of the other runs that AIs started has ended. */
+  waitsForPlace?: boolean;
   /**
    * The file this run was started from, when its workflow is not saved in
    * Orchevia, or a task that is done once (`isOnce` in `do-once.ts`).
@@ -869,6 +871,25 @@ function branchOf(row: StoredNodeResult): boolean | null {
  * `skipped` lists the steps this replay skipped that have no skip row yet, in
  * the order the engine would record them.
  */
+/** Why the run ended, when the person chose to stop at an answer about which the
+ * AIs did not agree. Mirrors `STOPPED_HERE` in `second_opinion.rs`. */
+const STOPPED_HERE = 'You chose to stop here, so the next steps did not start.';
+
+/** Whether no other step may use the answer in this row: the AIs did not agree
+ * about it, and it was not to go on. The row keeps it for the person. Mirrors
+ * `is_kept_back` in `second_opinion.rs`. */
+export function isKeptBack(row: StoredNodeResult): boolean {
+  if (row.status !== 'failed') return false;
+  const about = resultMetadata(row).secondOpinion;
+  return isRecord(about) && about.part === 'result';
+}
+
+function stoppedHere(row: StoredNodeResult): boolean {
+  const about = resultMetadata(row).secondOpinion;
+  const decided = isRecord(about) ? about.decided : undefined;
+  return row.status === 'failed' && isRecord(decided) && decided.chosen === 'stop';
+}
+
 export function replayGraph(
   workflow: Workflow,
   rows: StoredNodeResult[],
@@ -1294,6 +1315,10 @@ export function replayGraph(
     settleGate(row.nodeId);
     if (outcome === 'cancelled') {
       error ??= 'Run cancelled.';
+      continue;
+    }
+    if (stoppedHere(row)) {
+      error ??= STOPPED_HERE;
       continue;
     }
     // Like the engine, keep replaying after a failure; the first one ends the run.

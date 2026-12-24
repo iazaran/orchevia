@@ -195,10 +195,14 @@ export interface TurnedOn {
   watcher: Watcher;
 }
 
-/** After an automation was saved that began as a comparison: end that, and
- * ask about what came meanwhile where the automation could work with it. */
+/** After an automation was saved that began as a comparison: ask about what came
+ * meanwhile where the automation could work with it, then turn it on and end the
+ * comparison. It is off until then, so that it works with nothing before the
+ * answer. */
 export function useHandOver(onDone: (message: string) => void): {
-  begin: (observationId: string, watcher: Watcher) => Promise<void>;
+  /** The comparison, while it is still there. */
+  find: (observationId: string | undefined) => Promise<Glance | undefined>;
+  begin: (glance: Glance, watcher: Watcher) => Promise<void>;
   question: React.JSX.Element | null;
 } {
   const refresh = useAppStore((s) => s.refreshObservations);
@@ -224,10 +228,12 @@ export function useHandOver(onDone: (message: string) => void): {
       .finally(() => setBusy(false));
   };
   return {
-    begin: async (observationId, watcher) => {
+    find: async (observationId) => {
+      if (observationId === undefined) return undefined;
       const all = await getBackend().listAlongside();
-      const glance = all.find(({ observation }) => observation.id === observationId);
-      if (glance === undefined) return;
+      return all.find(({ observation }) => observation.id === observationId);
+    },
+    begin: async (glance, watcher) => {
       const turned = { glance, watcher };
       const { items, earlier } = glance.counts;
       if (items + earlier > 0 && countsAsNew(glance.observation.plan.watcher, watcher))
@@ -239,7 +245,15 @@ export function useHandOver(onDone: (message: string) => void): {
         label="What came during the comparison"
         maxWidth={520}
         className="alongside-window"
-        onClose={() => choose(false)}
+        onClose={() => {
+          if (error === null) choose(false);
+          else {
+            // It cannot be turned on now, and nobody has to stay here for that.
+            setAsked(null);
+            setError(null);
+            onDone(`Saved watcher '${asked.watcher.name}'. It is off.`);
+          }
+        }}
         closeDisabled={busy}
       >
         <h2 className="modal-title">Is what came meanwhile done?</h2>

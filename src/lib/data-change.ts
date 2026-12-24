@@ -337,9 +337,29 @@ export function cellsOf(text: string, split: string): string[][] {
 export const hasContent = (row: readonly string[]): boolean =>
   row.some((cell) => cell.trim() !== '');
 
+/**
+ * The names of the columns in the first line. Two columns with one name get
+ * numbers, `Price (1)` and `Price (2)`: nobody can tell which of them `Price`
+ * would be. Mirrors Rust `data::table_of`.
+ */
+export function columnNames(first: readonly string[]): string[] {
+  const names = first.map((name, i) => name.trim() || `column${String(i + 1)}`);
+  const times = new Map<string, number>();
+  for (const name of names) times.set(name, (times.get(name) ?? 0) + 1);
+  const taken = new Set(names);
+  return names.map((name) => {
+    if (times.get(name) === 1) return name;
+    let number = 1;
+    while (taken.has(`${name} (${String(number)})`)) number++;
+    const own = `${name} (${String(number)})`;
+    taken.add(own);
+    return own;
+  });
+}
+
 function readCsv(text: string): Value {
   const [first = [], ...rest] = cellsOf(text, cellSign(text)).filter(hasContent);
-  const names = first.map((name, i) => name.trim() || `column${String(i + 1)}`);
+  const names = columnNames(first);
   return rest.map((row) => {
     const item = new Row();
     names.forEach((name, i) => item.fields.set(name, row[i] ?? ''));
@@ -692,10 +712,10 @@ function pickedFrom(
     for (const [name, value] of item.fields) row.fields.set(name, value);
   else if (inList) row.fields.set(ITEM_TEXT, item);
   // The column `Klant` for `Customer`. Two that differ are not clear.
-  const inOtherWords = (record: Row, wanted: string): string[] =>
-    [...record.fields].flatMap(([name, value]) =>
-      isSameColumn(wanted, name) ? [textOf(value)] : [],
-    );
+  const inOtherWords = (record: Row, wanted: string): string[] | undefined => {
+    const found = [...record.fields].filter(([name]) => isSameColumn(wanted, name));
+    return found.length === 0 ? undefined : found.map(([, value]) => textOf(value));
+  };
   const { values, problems } = pickValues(
     textOf(item),
     picks,
@@ -725,6 +745,10 @@ function withFields(item: Value, more: [name: string, value: Value][]): Row {
 const fieldText = (item: Value, path: string): string =>
   textOf(lookUp(item, path) ?? null);
 
+/** What a step before says is wrong with an entry, see `pick.ts`. */
+const problemsOf = (item: Value): string =>
+  item instanceof Row ? textOf(item.fields.get(PROBLEMS) ?? null).trim() : '';
+
 /** Every item of a list, or the one record, with a change. */
 const each = (value: Value, change: (item: Value) => Value): Value =>
   value instanceof Row ? change(value) : list(value).map(change);
@@ -742,6 +766,7 @@ function withEntries(
     items.map((item) => op.pairs.map(({ own }) => fieldText(item, own))),
     others.map((item) => op.pairs.map(({ other: path }) => fieldText(item, path))),
     op.pairs,
+    { own: items.map(problemsOf), others: others.map(problemsOf) },
   );
   return items.map((item, at) => {
     const one = found[at];

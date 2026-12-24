@@ -109,13 +109,13 @@ fn payments() -> Vec<Case> {
     vec![
         both(
             "One sure pair, one without a number, one that nobody knows",
-            "Invoice,Customer,Amount,Paid\nINV-204,Ada Lind,1250.50,\nINV-205,Blue Harbor,480.00,yes\nINV-206,Tom Becker,86.40,\nINV-207,Pine Studio,320.00,\nINV-208,Lea Moreau,99.00,\n",
-            "Date,Amount,Description\n2026-12-10,1250.50,Invoice INV-204 thank you\n2026-12-11,86.40,T Becker\n2026-12-11,15.00,Refund parking\n2026-12-12,-60.00,Office rent\n",
+            "Invoice,Customer,Amount,Currency,Paid\nINV-204,Ada Lind,1250.50,EUR,\nINV-205,Blue Harbor,480.00,EUR,yes\nINV-206,Tom Becker,86.40,EUR,\nINV-207,Pine Studio,320.00,EUR,\nINV-208,Lea Moreau,99.00,EUR,\n",
+            "Date,Amount,Currency,Description\n2026-12-10,1250.50,EUR,Invoice INV-204 thank you\n2026-12-11,86.40,EUR,T Becker\n2026-12-11,15.00,EUR,Refund parking\n2026-12-12,-60.00,EUR,Office rent\n",
         ),
         both(
             "The same invoice paid twice, and an amount that is not clear",
-            "Invoice,Customer,Amount,Paid\nINV-300,Olive Press,45.00,\nINV-301,Noor Haddad,to be agreed,\n",
-            "Date,Amount,Description\n2026-12-08,45.00,INV-300\n2026-12-09,45.00,INV-300 again\n",
+            "Invoice,Customer,Amount,Currency,Paid\nINV-300,Olive Press,45.00,EUR,\nINV-301,Noor Haddad,to be agreed,EUR,\n",
+            "Date,Amount,Currency,Description\n2026-12-08,45.00,EUR,INV-300\n2026-12-09,45.00,EUR,INV-300 again\n",
         ),
     ]
 }
@@ -219,7 +219,7 @@ fn requests() -> Vec<Case> {
 }
 
 fn quotes() -> Vec<Case> {
-    const PRICES: &str = "Product,Price,Unit\nOak shelf,89.90,pieces\nPine shelf,49.50,pieces\nShelf oil,12.00,bottles\nDelivery,35.00,\n";
+    const PRICES: &str = "Product,Price,Currency,Unit\nOak shelf,89.90,EUR,pieces\nPine shelf,49.50,EUR,pieces\nShelf oil,12.00,EUR,bottles\nDelivery,35.00,EUR,\n";
     let read = "Somebody asks for an offer";
     let quote = |name, subject, text, answer| Case {
         files: vec![("Prices.csv", PRICES)],

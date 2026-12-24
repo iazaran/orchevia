@@ -772,10 +772,8 @@ async fn it_goes_on_after_a_restart_in_the_middle() {
         desk.db()
             .create_run_with_nested(run, &workflow, &inputs, &half, &Default::default())
             .unwrap();
-        let conn = desk.db().connection().unwrap();
-        conn.execute("UPDATE runs SET status = 'failed' WHERE id = ?1", [run])
-            .unwrap();
     }
+    desk.db().close_runs_without_process(|_| false).unwrap();
     desk.db()
         .change_observation(&id, |whole| {
             whole.items[0].state = ItemState::Working;
@@ -926,14 +924,44 @@ async fn discarding_really_deletes_and_no_backup_has_it() {
 
 #[tokio::test]
 async fn deleting_the_workflow_ends_and_deletes_it() {
-    let desk = Desk::new();
+    let desk = Desk::on_disk();
     desk.letters();
     let id = desk.start(desk.folder_plan(json!({}))).await;
     desk.put("in/a.txt", "a");
     desk.look(&id, 1).await;
     desk.work().await;
-    desk.bench.engine().end_alongside_of("w").await.unwrap();
-    assert!(desk.db().delete_workflow("w").unwrap());
+    let engine = desk.bench.engine();
+    // A real run that waits for the person keeps the workflow, and so it keeps
+    // everything that was compared.
+    let workflow = desk.db().get_workflow("w").unwrap().unwrap().definition;
+    engine
+        .start_run(&workflow, "real", &HashMap::new())
+        .unwrap();
+    let kept = desk.path(&format!("alongside/{id}/item"));
+    std::fs::create_dir_all(&kept).unwrap();
+    let refused = engine.delete_workflows(&["w".into()]).await.unwrap_err();
+    assert!(refused.to_string().starts_with("Workflow 'w' has"));
+    assert_eq!(desk.at(&id, 0).items.len(), 1);
+    assert!(kept.exists());
+    desk.db().finish_run("real", RunStatus::Failed).unwrap();
+    // What is prepared at this moment does not.
+    desk.put("in/b.txt", "b");
+    desk.look(&id, 40).await;
+    desk.teach("sleep 20");
+    let (gone, _) = tokio::join!(
+        async {
+            for _ in 0..200 {
+                if !desk.db().trial_runs(&id).unwrap().is_empty() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            engine.delete_workflows(&["w".into()]).await
+        },
+        engine.suggest_next()
+    );
+    assert!(gone.unwrap());
+    assert!(!kept.exists());
     let conn = desk.db().connection().unwrap();
     let left = "SELECT (SELECT count(*) FROM alongside) + (SELECT count(*) FROM alongside_items)";
     assert_eq!(
@@ -1110,7 +1138,6 @@ async fn turning_it_on_asks_what_counts_as_done() {
         // The normal form saves the automation.
         let mut watcher = desk.folder_plan(json!({})).watcher.unwrap();
         watcher.id = "real".into();
-        watcher.enabled = true;
         desk.db().upsert_watcher(&watcher).unwrap();
         let engine = desk.bench.engine();
         let glance = engine.hand_over_alongside(&id, "real", work).await.unwrap();
@@ -1118,6 +1145,7 @@ async fn turning_it_on_asks_what_counts_as_done() {
         assert_eq!(glance.observation.turned_on.as_deref(), Some("real"));
         let scheduler = crate::scheduler::Scheduler::new(Arc::clone(desk.db()));
         let watcher = desk.db().get_watcher("real").unwrap().unwrap();
+        assert!(watcher.enabled);
         let state: Option<crate::watch::FolderState> = scheduler.watch_state(&watcher).unwrap();
         // With the state of the start, the file is new for it.
         assert_eq!(
@@ -1128,6 +1156,58 @@ async fn turning_it_on_asks_what_counts_as_done() {
         assert!(watcher.approved_risks.is_empty());
         let standing = desk.db().get_setting(crate::standing::SETTING);
         assert!(standing.unwrap().is_none());
+    }
+}
+
+#[tokio::test]
+async fn an_automation_that_worked_already_does_not_go_back() {
+    let desk = Desk::new();
+    desk.letters();
+    let id = desk.start(desk.folder_plan(json!({}))).await;
+    desk.put("in/a.txt", "a");
+    desk.look(&id, 1).await;
+    let mut watcher = desk.folder_plan(json!({})).watcher.unwrap();
+    watcher.id = "real".into();
+    let engine = desk.bench.engine();
+    // It is on, or it was, and could have worked on the file.
+    for (enabled, looked) in [(true, None), (false, Some(Utc::now()))] {
+        watcher.enabled = enabled;
+        watcher.last_checked_at = looked;
+        desk.db().upsert_watcher(&watcher).unwrap();
+        let again = engine.hand_over_alongside(&id, "real", true).await;
+        assert!(said(again).contains("looked there already"), "{enabled}");
+        let stored = desk.db().get_watcher("real").unwrap().unwrap();
+        assert_eq!(stored, watcher, "nothing of it changed");
+        assert!(desk.at(&id, 0).glance.observation.stage.is_open());
+    }
+}
+
+#[tokio::test]
+async fn what_came_meanwhile_is_not_begun_with_once_it_is_done() {
+    for items in [true, false] {
+        let desk = Desk::new();
+        answer_flow(&desk);
+        let (server, mailbox) = crate::mailbox::tests::Server::start(desk.db(), "beside-newest");
+        let came = Utc::now().format("%d-%b-%Y %H:%M:%S +0000").to_string();
+        *server.date.lock().unwrap() = came;
+        let watcher = json!({"id": "alongside", "name": "Mails", "workflowId": "w", "kind": "newMail",
+            "repoDir": "", "checkIntervalSecs": 60, "inputs": {}, "mailbox": mailbox});
+        let id = desk.start(plan(watcher.clone(), json!({}))).await;
+        if items {
+            server.add(1, &mail("one@x", "One", "", "Hello"));
+            desk.look(&id, 10).await;
+        }
+        let mut watcher: Watcher = serde_json::from_value(watcher).unwrap();
+        watcher.id = "real".into();
+        watcher.start_with_newest = true;
+        desk.db().upsert_watcher(&watcher).unwrap();
+        let engine = desk.bench.engine();
+        engine
+            .hand_over_alongside(&id, "real", false)
+            .await
+            .unwrap();
+        let stored = desk.db().get_watcher("real").unwrap().unwrap();
+        assert_eq!((stored.enabled, stored.start_with_newest), (true, !items));
     }
 }
 
@@ -1381,6 +1461,346 @@ async fn outlook_is_only_read_and_a_thread_finds_its_mail() {
         "{methods:?}"
     );
     desk.assert_untouched();
+}
+
+// -- What the yes covers -----------------------------------------------------------------
+
+#[tokio::test]
+async fn an_old_form_does_not_delete_a_comparison_that_began_meanwhile() {
+    let desk = Desk::new();
+    desk.letters();
+    let engine = desk.bench.engine();
+    let form = engine.alongside_terms(desk.folder_plan(json!({}))).unwrap();
+    // Somebody begins it on another device.
+    let id = desk.start(desk.folder_plan(json!({}))).await;
+    desk.put("in/a.txt", "a");
+    desk.look(&id, 1).await;
+    for keep in [false, true] {
+        let old = engine.start_alongside(form.plan.clone(), &form.fingerprint, keep);
+        assert!(said(old.await).contains("changed meanwhile"), "{keep}");
+    }
+    let view = desk.at(&id, 0);
+    assert_eq!((view.items.len(), view.glance.observation.version), (1, 1));
+    // It was stopped, and that is another state to say yes to.
+    let form = engine.alongside_terms(form.plan).unwrap();
+    engine.stop_alongside(&id).unwrap();
+    let old = engine.start_alongside(form.plan, &form.fingerprint, false);
+    assert!(said(old.await).contains("changed meanwhile"));
+    // Another one was begun in its place.
+    let form = engine.alongside_terms(desk.folder_plan(json!({}))).unwrap();
+    let other = desk.start(desk.folder_plan(json!({}))).await;
+    let old = engine.start_alongside(form.plan, &form.fingerprint, false);
+    assert!(said(old.await).contains("changed meanwhile"));
+    assert!(desk.db().get_alongside(&other).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn no_table_is_opened_before_the_yes() {
+    let desk = Desk::new();
+    desk.letters();
+    let engine = desk.bench.engine();
+    let plan = desk.folder_plan(json!({"table": desk.text("out/salaries.csv")}));
+    let missing = engine.alongside_terms(plan.clone()).unwrap().problems;
+    // Only its content says that it is no table.
+    desk.put("out/salaries.csv", "Name;Salary\n\0\0");
+    let terms = engine.alongside_terms(plan).unwrap();
+    assert_eq!((missing, &terms.problems), (vec![], &vec![]));
+    let begun = engine.start_alongside(terms.plan, &terms.fingerprint, false);
+    assert!(said(begun.await).contains("is not stored as a CSV file"));
+    assert!(desk.db().observations().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_comparison_by_name_opens_no_file() {
+    for (input, opens) in [("fileNames", false), ("filePath", true)] {
+        let desk = Desk::new();
+        let prompt = format!("{{{{input.{input}}}}}");
+        desk.save(vec![think(&prompt)], &[input]);
+        let id = desk.start(desk.folder_plan(json!({}))).await;
+        desk.put("in/private.txt", "Nobody said yes to read this");
+        desk.look(&id, 1).await;
+        let items = desk.db().alongside_items(&id).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(!items[0].link.content.is_empty(), opens, "{input}");
+    }
+}
+
+#[tokio::test]
+async fn a_changed_workflow_reads_no_more_than_the_yes_allowed() {
+    let desk = Desk::new();
+    desk.letters();
+    let id = desk.start(desk.folder_plan(json!({}))).await;
+    desk.save(vec![think("{{input.filePath}}")], &["filePath"]);
+    desk.put("in/private.txt", "Nobody said yes to read this");
+    let engine = desk.bench.engine();
+    engine.look_alongside().await.unwrap();
+    desk.look(&id, 1).await;
+    let view = desk.at(&id, 0);
+    assert_eq!(view.glance.observation.stage, Stage::Changed);
+    assert_eq!(view.items.len(), 0);
+    // It is not lost: a new yes covers it.
+    let terms = engine.alongside_terms(desk.folder_plan(json!({}))).unwrap();
+    let on = engine.start_alongside(terms.plan, &terms.fingerprint, true);
+    on.await.unwrap();
+    desk.look(&id, 20).await;
+    let items = desk.db().alongside_items(&id).unwrap();
+    assert_eq!(items.len(), 1);
+    assert!(items[0].inputs["filePath"].ends_with("in/private.txt"));
+}
+
+#[tokio::test]
+async fn files_of_mails_wait_for_a_yes_of_their_own() {
+    let desk = Desk::new();
+    answer_flow(&desk);
+    let (server, mailbox) = crate::mailbox::tests::Server::start(desk.db(), "beside-files");
+    let watcher = json!({"id": "alongside", "name": "Mails", "workflowId": "w", "kind": "newMail",
+        "repoDir": "", "checkIntervalSecs": 60, "inputs": {}, "mailbox": mailbox});
+    let plan = plan(watcher, json!({"sent": {"folder": "Sent"}}));
+    let id = desk.start(plan.clone()).await;
+    let mut other = desk.db().get_workflow("w").unwrap().unwrap().definition;
+    other.nodes[1].config.prompt = Some("{{input.mailSubject}} {{input.mailFiles}}".into());
+    other
+        .inputs
+        .push(serde_json::from_value(json!({"name": "mailFiles"})).unwrap());
+    desk.db().upsert_workflow(&other).unwrap();
+    let came = Utc::now().format("%d-%b-%Y %H:%M:%S +0000").to_string();
+    *server.date.lock().unwrap() = came;
+    let file = "Content-Type: multipart/mixed; boundary=\"b\"\n";
+    let body = "--b\nContent-Type: text/plain\n\nSee it\n--b\nContent-Type: text/plain\nContent-Disposition: attachment; filename=\"secret.txt\"\n\nA secret\n--b--\n";
+    server.add(1, &mail("one@x", "One", file, body));
+    server.send(
+        1,
+        &mail("s1@x", "Re: One", "In-Reply-To: <one@x>\n", "Dear One"),
+    );
+    let engine = desk.bench.engine();
+    engine.look_alongside().await.unwrap();
+    server.asked.lock().unwrap().clear();
+    desk.look(&id, 10).await;
+    assert_eq!(server.asked.lock().unwrap().as_slice(), [""; 0]);
+    assert!(desk.at(&id, 0).items.is_empty());
+    assert!(!look::folder_of(desk.db(), &id).is_some_and(|folder| folder.exists()));
+
+    let terms = engine.alongside_terms(plan).unwrap();
+    assert!(terms.reads[0].contains("with their attached files"));
+    let on = engine.start_alongside(terms.plan, &terms.fingerprint, true);
+    on.await.unwrap();
+    desk.look(&id, 30).await;
+    let view = desk.at(&id, 0);
+    assert_eq!(view.items.len(), 1);
+    // The answer from the time in between was not passed over.
+    assert!(view.items[0].item.did.is_some(), "{:?}", view.items[0]);
+}
+
+// -- After a crash -----------------------------------------------------------------------
+
+impl Desk {
+    /// The run of a suggestion, as it is just after its start.
+    fn begun(&self, id: &str, workflow: &Workflow) -> String {
+        let item = self.db().alongside_items(id).unwrap().remove(0);
+        let inputs: HashMap<String, String> = item.inputs.clone().into_iter().collect();
+        let execution = RunExecution {
+            options: RunOptions {
+                rehearsal: true,
+                ..RunOptions::default()
+            },
+            alongside: Some(AlongsideRun {
+                observation_id: id.into(),
+                item_id: item.id,
+            }),
+            ..RunExecution::default()
+        };
+        self.db()
+            .create_run_with_nested("half", workflow, &inputs, &execution, &Default::default())
+            .unwrap();
+        let begun = self.db().change_observation(id, |whole| {
+            whole.items[0].state = ItemState::Working;
+            whole.items[0].run_id = Some("half".into());
+            whole.items[0].tries = 1;
+            Ok(())
+        });
+        begun.unwrap();
+        "half".into()
+    }
+}
+
+#[tokio::test]
+async fn a_suggestion_that_was_done_before_a_crash_is_not_paid_twice() {
+    let desk = Desk::new();
+    let workflow = desk.letters();
+    let mut plan = desk.folder_plan(json!({}));
+    plan.max_attempts = 1;
+    let id = desk.start(plan).await;
+    desk.put("in/a.txt", "a");
+    desk.look(&id, 1).await;
+    let run = desk.begun(&id, &workflow);
+    // It comes to its end, and the app closes before anything is noted.
+    desk.bench.engine().execute(workflow, run).await;
+    assert_eq!(desk.calls(), 1);
+    desk.bench.engine().tidy_alongside().unwrap();
+    desk.work().await;
+    let view = desk.at(&id, 0);
+    let seen = &view.glance.observation;
+    assert_eq!((desk.calls(), seen.attempts), (1, 1));
+    assert!((seen.cost_usd - 0.5).abs() < 1e-9);
+    assert_eq!(view.items[0].item.state, ItemState::Ready);
+    let suggestion = view.items[0].item.suggestion.as_ref().unwrap();
+    assert!(suggestion.acts[0].text.starts_with("Dear"));
+    desk.assert_untouched();
+}
+
+#[tokio::test]
+async fn a_question_that_a_crash_cut_short_counts_for_the_limit() {
+    for (most, calls) in [(1, 0), (2, 1)] {
+        let desk = Desk::new();
+        let workflow = desk.letters();
+        let mut plan = desk.folder_plan(json!({}));
+        plan.max_attempts = most;
+        let id = desk.start(plan).await;
+        desk.put("in/a.txt", "a");
+        desk.look(&id, 1).await;
+        let run = desk.begun(&id, &workflow);
+        desk.db().start_node_result(&run, "think", 1).unwrap();
+        desk.db().close_runs_without_process(|_| false).unwrap();
+        desk.work().await;
+        // The AI was asked once already, and nobody knows what came of it.
+        let view = desk.at(&id, 0);
+        let seen = &view.glance.observation;
+        assert_eq!((desk.calls(), seen.attempts), (calls, most));
+        assert_eq!((seen.stage, seen.unknown_cost), (Stage::Limit, 1));
+        let state = match calls {
+            0 => ItemState::Waiting,
+            _ => ItemState::Ready,
+        };
+        assert_eq!(view.items[0].item.state, state);
+        desk.assert_untouched();
+    }
+}
+
+#[tokio::test]
+async fn an_old_suggestion_stays_with_the_workflow_that_made_it() {
+    let desk = Desk::new();
+    let workflow = desk.letters();
+    let id = desk.start(desk.folder_plan(json!({}))).await;
+    desk.put("in/a.txt", "a");
+    desk.look(&id, 1).await;
+    let run = desk.begun(&id, &workflow);
+    desk.bench.engine().execute(workflow.clone(), run).await;
+    let mut other = workflow;
+    other.nodes[1].config.prompt = Some("Now {{input.fileNames}}".into());
+    desk.db().upsert_workflow(&other).unwrap();
+    let engine = desk.bench.engine();
+    engine.look_alongside().await.unwrap();
+    let terms = engine.alongside_terms(desk.folder_plan(json!({}))).unwrap();
+    let on = engine.start_alongside(terms.plan, &terms.fingerprint, true);
+    on.await.unwrap();
+    desk.work().await;
+    let view = desk.at(&id, 0);
+    assert_eq!(view.items[0].item.state, ItemState::Ready);
+    assert_eq!(
+        (view.glance.counts.earlier, view.glance.counts.items),
+        (1, 0)
+    );
+}
+
+// -- Nothing is left open, and nothing is passed over ------------------------------------------
+
+#[tokio::test]
+async fn nothing_waits_for_ever_when_the_time_is_over() {
+    let desk = Desk::new();
+    let workflow = desk.letters();
+    let id = desk.start(desk.folder_plan(json!({}))).await;
+    for name in ["a", "b"] {
+        desk.put(&format!("in/{name}.txt"), name);
+    }
+    desk.look(&id, 1).await;
+    // One was being prepared when the app was closed, and one waited.
+    desk.begun(&id, &workflow);
+    desk.db().close_runs_without_process(|_| false).unwrap();
+    let over = desk.db().change_observation(&id, |whole| {
+        whole.seen.until = Utc::now() - Duration::hours(1);
+        Ok(())
+    });
+    over.unwrap();
+    let engine = desk.bench.engine();
+    engine.look_alongside().await.unwrap();
+    desk.work().await;
+    engine.look_alongside().await.unwrap();
+    let view = desk.at(&id, 0);
+    assert_eq!(desk.calls(), 0, "nobody is asked after the end");
+    assert_eq!(view.glance.observation.stage, Stage::Done);
+    for one in &view.items {
+        assert_eq!(one.judged.verdict, Verdict::Unclear);
+        assert!(one.judged.why.contains("The time was over"), "{one:?}");
+    }
+    assert_eq!(view.items.len(), 2);
+}
+
+#[tokio::test]
+async fn an_answer_waits_until_its_mail_is_known() {
+    let desk = Desk::new();
+    answer_flow(&desk);
+    let (server, mailbox) = crate::mailbox::tests::Server::start(desk.db(), "beside-many");
+    let came = Utc::now().format("%d-%b-%Y %H:%M:%S +0000").to_string();
+    *server.date.lock().unwrap() = came;
+    // It looks once an hour, and could look at the sent mails more often.
+    let watcher = json!({"id": "alongside", "name": "Mails", "workflowId": "w", "kind": "newMail",
+        "repoDir": "", "checkIntervalSecs": 3600, "inputs": {}, "mailbox": mailbox});
+    let id = desk
+        .start(plan(watcher, json!({"sent": {"folder": "Sent"}})))
+        .await;
+    let come = |uid: u32| {
+        let name = format!("m{uid}@x");
+        server.add(uid, &mail(&name, &format!("Mail {uid}"), "", "Hello"));
+    };
+    let answer = |uid: u32| {
+        let to = format!("In-Reply-To: <m{uid}@x>\n");
+        server.send(uid, &mail(&format!("s{uid}@x"), "Re: it", &to, "Dear you"));
+    };
+    let look = async |minutes: i64| {
+        let now = Utc::now() + Duration::minutes(minutes);
+        look::look(desk.db(), &id, now).await.unwrap();
+        desk.at(&id, 0).items
+    };
+    let is_answered = |items: &[ItemView], name: &str| {
+        let one = items.iter().find(|one| one.item.name == name);
+        one.is_some_and(|one| one.item.did.is_some())
+    };
+    // A mail comes and is answered between two looks at the Inbox.
+    come(1);
+    answer(1);
+    assert_eq!(look(10).await.len(), 0);
+    assert!(is_answered(&look(61).await, "Mail 1"));
+    // More mails than one look takes, and the last one is answered.
+    (2..=22).for_each(come);
+    answer(22);
+    assert_eq!(look(130).await.len(), 21);
+    let items = look(140).await;
+    assert_eq!(items.len(), 22);
+    assert!(is_answered(&items, "Mail 22"));
+}
+
+#[tokio::test]
+async fn a_long_file_is_compared_to_its_end() {
+    let desk = Desk::new();
+    let long = "word ".repeat(5_000);
+    let place = format!("{}/{{{{input.fileNames}}}}.txt", desk.text("real"));
+    let file = json!({"file": {"action": "save", "path": place, "text": long}});
+    desk.save(vec![step("save", "file", file)], &["fileNames"]);
+    let id = desk
+        .start(desk.folder_plan(json!({"folder": desk.text("out")})))
+        .await;
+    for name in ["a", "b", "c"] {
+        desk.put(&format!("in/{name}"), name);
+    }
+    desk.look(&id, 1).await;
+    desk.work().await;
+    desk.put("out/a.txt", &long);
+    desk.put("out/b.txt", &format!("{long}{}", "more ".repeat(16_000)));
+    desk.put("out/c.txt", &format!("{long}{}", "more ".repeat(50_000)));
+    desk.look(&id, 20).await;
+    let verdicts: Vec<Verdict> = verdicts(&desk.at(&id, 0)).iter().map(|one| one.1).collect();
+    let wanted = [Verdict::Same, Verdict::Different, Verdict::Unclear];
+    assert_eq!(verdicts, wanted);
 }
 
 // -- The same rules in the app ---------------------------------------------------------

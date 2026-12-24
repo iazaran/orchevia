@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as backendModule from '../lib/backend';
@@ -226,6 +226,18 @@ it('says in Runs which AI started a run, as a plain text', async () => {
   render(<RunsView />);
   const label = await screen.findByText('Started by');
   expect(label.nextElementSibling).toHaveTextContent('<b>Claude Desktop</b>');
+  expect(screen.queryByText('Waits')).toBeNull();
+  // After a yes it can wait for the others, and then it does not look stuck.
+  const waits: typeof run = {
+    ...run,
+    status: 'running',
+    execution: { ...run.execution, waitsForPlace: true },
+  };
+  vi.spyOn(backend, 'listRuns').mockResolvedValue([waits]);
+  act(() => useAppStore.setState({ runs: [waits] }));
+  expect((await screen.findByText('Waits')).nextElementSibling).toHaveTextContent(
+    'Until another run that an AI started has ended.',
+  );
 });
 
 it('leads from the Inbox to the settings', async () => {

@@ -1619,12 +1619,12 @@
       "answers": [
         {
           "step": "table",
-          "text": "Invoice,Customer,Amount,Paid\nINV-204,Ada Lind,1250.50,\nINV-205,Blue Harbor,480.00,yes\nINV-206,Tom Becker,86.40,\nINV-207,Pine Studio,320.00,\nINV-208,Lea Moreau,99.00,\n",
+          "text": "Invoice,Customer,Amount,Currency,Paid\nINV-204,Ada Lind,1250.50,EUR,\nINV-205,Blue Harbor,480.00,EUR,yes\nINV-206,Tom Becker,86.40,EUR,\nINV-207,Pine Studio,320.00,EUR,\nINV-208,Lea Moreau,99.00,EUR,\n",
           "exitCode": 0
         },
         {
           "step": "bank",
-          "text": "Date,Amount,Description\n2026-12-10,1250.50,Invoice INV-204 thank you\n2026-12-11,86.40,T Becker\n2026-12-11,15.00,Refund parking\n2026-12-12,-60.00,Office rent\n",
+          "text": "Date,Amount,Currency,Description\n2026-12-10,1250.50,EUR,Invoice INV-204 thank you\n2026-12-11,86.40,EUR,T Becker\n2026-12-11,15.00,EUR,Refund parking\n2026-12-12,-60.00,EUR,Office rent\n",
           "exitCode": 0
         },
         {
@@ -1662,12 +1662,12 @@
       "answers": [
         {
           "step": "table",
-          "text": "Invoice,Customer,Amount,Paid\nINV-300,Olive Press,45.00,\nINV-301,Noor Haddad,to be agreed,\n",
+          "text": "Invoice,Customer,Amount,Currency,Paid\nINV-300,Olive Press,45.00,EUR,\nINV-301,Noor Haddad,to be agreed,EUR,\n",
           "exitCode": 0
         },
         {
           "step": "bank",
-          "text": "Date,Amount,Description\n2026-12-08,45.00,INV-300\n2026-12-09,45.00,INV-300 again\n",
+          "text": "Date,Amount,Currency,Description\n2026-12-08,45.00,EUR,INV-300\n2026-12-09,45.00,EUR,INV-300 again\n",
           "exitCode": 0
         },
         {
@@ -1710,7 +1710,7 @@
       "answers": [
         {
           "step": "table",
-          "text": "Product,Price,Unit\nOak shelf,89.90,pieces\nPine shelf,49.50,pieces\nShelf oil,12.00,bottles\nDelivery,35.00,\n",
+          "text": "Product,Price,Currency,Unit\nOak shelf,89.90,EUR,pieces\nPine shelf,49.50,EUR,pieces\nShelf oil,12.00,EUR,bottles\nDelivery,35.00,EUR,\n",
           "exitCode": 0
         },
         {
@@ -1720,13 +1720,13 @@
         }
       ],
       "expected": {
-        "text": "To: Lea Moreau <lea@example.test>\n\n- 3 pieces Oak shelf: 269.70 (89.90 each)\n- 2 bottles Shelf oil: 24.00 (12.00 each)\n- 1 Delivery: 35.00 (35.00 each)\n\nSum: 328.70\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\nNothing.\n\nNot in the sum, because the quantity or the price is not clear:\nNothing.\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it.",
+        "text": "To: Lea Moreau <lea@example.test>\n\n- 3 pieces Oak shelf: 269.70 EUR (89.90 EUR each)\n- 2 bottles Shelf oil: 24.00 EUR (12.00 EUR each)\n- 1 Delivery: 35.00 EUR (35.00 EUR each)\n\nSum: 328.70 EUR\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\nNothing.\n\nNot in the sum, because the quantity or the price is not clear:\nNothing.\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it.",
         "actions": [
           {
             "nodeId": "tell",
             "step": "Show me the offer",
             "what": "Send “Draft offer: Shelves for our shop” to your Inbox",
-            "text": "To: Lea Moreau <lea@example.test>\n\n- 3 pieces Oak shelf: 269.70 (89.90 each)\n- 2 bottles Shelf oil: 24.00 (12.00 each)\n- 1 Delivery: 35.00 (35.00 each)\n\nSum: 328.70\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\nNothing.\n\nNot in the sum, because the quantity or the price is not clear:\nNothing.\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it."
+            "text": "To: Lea Moreau <lea@example.test>\n\n- 3 pieces Oak shelf: 269.70 EUR (89.90 EUR each)\n- 2 bottles Shelf oil: 24.00 EUR (12.00 EUR each)\n- 1 Delivery: 35.00 EUR (35.00 EUR each)\n\nSum: 328.70 EUR\n\nKind regards, Ben from Oak & Pine\n\n---\n\nNot in the sum, because no single product of your list fits:\nNothing.\n\nNot in the sum, because the quantity or the price is not clear:\nNothing.\n\nThe prices stand in your list as they are here. Look at VAT, discounts and delivery yourself, then send it."
           }
         ]
       }
@@ -1745,7 +1745,7 @@
       "answers": [
         {
           "step": "table",
-          "text": "Product,Price,Unit\nOak shelf,89.90,pieces\nPine shelf,49.50,pieces\nShelf oil,12.00,bottles\nDelivery,35.00,\n",
+          "text": "Product,Price,Currency,Unit\nOak shelf,89.90,EUR,pieces\nPine shelf,49.50,EUR,pieces\nShelf oil,12.00,EUR,bottles\nDelivery,35.00,EUR,\n",
           "exitCode": 0
         },
         {

@@ -174,7 +174,7 @@ function both(item: AlongsideItem, did: Did, seen: Observation, now: number): Ju
       else waits = true;
     } else if (deed.kind === 'row') changes.push(...rows(act, deed));
     else if (deed.kind === 'file') changes.push(...file(act, deed, unclear));
-    else changes.push(...mail(act, deed));
+    else changes.push(...mail(act, deed, unclear));
   }
   // A program or a web request can be the way in which it does this.
   if (elsewhere) unclear.push(...left.map(({ what }) => what));
@@ -304,7 +304,7 @@ const addressesIn = (text: string): string[] =>
     .map((one) => one.replace(/^\.+|\.+$/g, ''))
     .filter((one) => /^[^@]+@./.test(one));
 
-function mail(act: Suggested, deed: Deed): Change[] {
+function mail(act: Suggested, deed: Deed, unclear: string[]): Change[] {
   const theirs = ownWords(deed.text);
   let [suggested, to] = [act.text, act.place ?? ''];
   if (act.kind === 'app') {
@@ -318,9 +318,12 @@ function mail(act: Suggested, deed: Deed): Change[] {
     suggested = values.splice(at ?? 0, 1)[0] ?? '';
     to = values.flatMap(addressesIn).join(', ');
   }
-  const changes = sameWords(theirs, suggested)
-    ? []
-    : textChanges('action', '', theirs, suggested);
+  const unread = deed.unread ?? '';
+  if (unread !== '') unclear.push(unread);
+  const changes =
+    unread !== '' || sameWords(theirs, suggested)
+      ? []
+      : textChanges('action', '', theirs, suggested);
   // Where it is known, a mail to somebody else is another act.
   const wanted = addressesIn(to).map((one) => one.toLowerCase());
   const reached = addressesIn(deed.place ?? '').map((one) => one.toLowerCase());
@@ -524,15 +527,15 @@ export function expected(item: AlongsideItem): Outcome {
     const at = left.findIndex((deed) => fits(act.kind, deed.kind));
     const deed = at < 0 ? undefined : left.splice(at, 1)[0];
     if (deed === undefined) continue;
-    const kept = (deed.unread ?? '') !== '' || act.adds === true;
-    const theirs =
-      deed.kind === 'mail'
+    const kept =
+      (deed.unread ?? '') !== '' || (deed.kind === 'file' && act.adds === true);
+    const theirs = kept
+      ? act.text
+      : deed.kind === 'mail'
         ? ownWords(deed.text)
         : deed.kind === 'row'
           ? theirRows(act, deed)
-          : deed.kind === 'file' && kept
-            ? act.text
-            : deed.text;
+          : deed.text;
     // A run ends with the words that it sent.
     if (act.kind === 'result' || sameWords(end, act.text)) end = theirs;
     for (const one of news) if (sameWords(one.text, act.text)) one.text = theirs;
@@ -549,7 +552,13 @@ export function expected(item: AlongsideItem): Outcome {
       nodeId: '',
       step: '',
       what: deed.what,
-      text: deed.kind === 'mail' ? ownWords(deed.text) : deed.text,
+      // The part of a long text that is kept is not what they wrote.
+      text:
+        (deed.unread ?? '') !== ''
+          ? ''
+          : deed.kind === 'mail'
+            ? ownWords(deed.text)
+            : deed.text,
     });
   return { text: end, actions };
 }

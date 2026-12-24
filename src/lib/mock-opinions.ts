@@ -3,7 +3,12 @@
  * `engine/opinion.rs`). The flow and every rule are the real ones; only the AIs
  * are pretend ones, which `pretend` speaks for.
  */
-import { referencedVariables, renderPromptLenient, type AgentProfile } from './agents';
+import {
+  contextExcerpt,
+  referencedVariables,
+  renderPromptLenient,
+  type AgentProfile,
+} from './agents';
 import { stoppedByCheck } from './checks';
 import { actsByItself } from './exact-steps';
 import type { MockJudge } from './mock-checks';
@@ -288,7 +293,8 @@ export function workedFrom(
     if (!texts.some(same(one))) texts.push(one);
     values[name] = `[Text ${String(texts.findIndex(same(one)) + 1)}: ${one.name}]`;
   }
-  for (const id of node.config.contextRefs ?? []) {
+  const refs = node.config.contextRefs ?? [];
+  for (const [index, id] of refs.entries()) {
     const row = rows
       .filter(
         (one) =>
@@ -296,8 +302,8 @@ export function workedFrom(
       )
       .at(-1);
     if (row === undefined) continue;
-    const text =
-      row.stderr.trim() === '' ? row.stdout : `${row.stdout}\n${row.stderr.trim()}`;
+    // No more than the AI that wrote the answer got.
+    const text = contextExcerpt(row, index, refs.length, node.config.contextMaxChars);
     const one = { name: step(id), text };
     if (text.trim() !== '' && !texts.some(same(one))) texts.push(one);
   }

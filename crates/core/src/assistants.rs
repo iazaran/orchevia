@@ -21,7 +21,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::checks::{Check, Test};
-use crate::data::DataOp;
+use crate::data::{plain_path, DataOp};
 use crate::db::{DbResult, RunStatus, SqliteDb};
 use crate::engine::Engine;
 use crate::fact_check::{is_text, FactSource, SourceFrom};
@@ -536,21 +536,23 @@ fn view(db: &SqliteDb, kind: &Kind) -> DbResult<AssistantView> {
         let stored = db.get_workflow(workflow_id)?;
         let mut name = stored.as_ref().map(|one| one.name.clone());
         let before = seen.waiting.len();
-        for run in db.list_workflow_runs(workflow_id, SHOWN_RUNS as i64)? {
-            if run.execution.options.practice() || run.execution.alongside.is_some() {
-                continue;
-            }
-            let once = || run.execution.file.as_ref().map(|file| file.name.clone());
-            let name = name.get_or_insert_with(|| once().unwrap_or_default());
-            if run.status == RunStatus::Paused {
-                seen.waiting.push(Waiting {
-                    kind: WaitingFor::Run,
-                    id: run.id.clone(),
-                    workflow_id: workflow_id.clone(),
-                    name: name.clone(),
-                    count: 1,
-                });
-            }
+        let called = |run: &crate::db::StoredRun| {
+            let file = run.execution.file.as_ref();
+            file.map_or_else(String::new, |file| file.name.clone())
+        };
+        // What waits for the person is there however many runs came after it.
+        for run in db.list_waiting_runs(workflow_id)? {
+            let name = name.get_or_insert_with(|| called(&run));
+            seen.waiting.push(Waiting {
+                kind: WaitingFor::Run,
+                id: run.id,
+                workflow_id: workflow_id.clone(),
+                name: name.clone(),
+                count: 1,
+            });
+        }
+        for run in db.list_real_runs(workflow_id, SHOWN_RUNS)? {
+            let name = name.get_or_insert_with(|| called(&run));
             seen.runs.push(RunLine {
                 run_id: run.id,
                 workflow_id: workflow_id.clone(),
@@ -736,7 +738,7 @@ fn tables(
                 name: pick.name.clone(),
                 column: match *path == left_out(&label) {
                     true => String::new(),
-                    false => plain_column(path),
+                    false => plain_path(path),
                 },
                 label,
                 optional: pick.optional,
@@ -858,15 +860,6 @@ fn column_path(name: &str) -> String {
     }
 }
 
-fn plain_column(path: &str) -> String {
-    let quoted = path
-        .strip_prefix('[')
-        .and_then(|rest| rest.strip_suffix(']'));
-    quoted
-        .and_then(|name| serde_json::from_str(name).ok())
-        .unwrap_or_else(|| path.to_string())
-}
-
 /// Keep which table a job reads and which columns it takes. The made-up
 /// examples get the same names of columns, so they still show what it does.
 pub fn choose_table(db: &SqliteDb, chosen: &Chosen) -> Result<(), String> {
@@ -915,7 +908,10 @@ pub fn choose_table(db: &SqliteDb, chosen: &Chosen) -> Result<(), String> {
         } else {
             column.to_string()
         };
-        renamed.insert(plain_column(path), next.clone());
+        // A later export without this column says so, and no value of it is
+        // taken for an empty one.
+        pick.expected = !column.is_empty();
+        renamed.insert(plain_path(path), next.clone());
         *path = column_path(&next);
     }
     picks.decimals = chosen.decimals;
@@ -1055,8 +1051,9 @@ pub async fn set_up(engine: &Engine, plan: &SetUp) -> Result<AssistantView, Stri
         return Err("Choose at least one job.".into());
     }
     let profile = plan.profile.trim();
-    let needs_ai = |job: &&&Job| template(&job.template).is_some_and(|one| asks_ai(&one.workflow));
-    if !profile.is_empty() || wanted.iter().any(|job| needs_ai(&job)) {
+    let asks = |job: &&Job| template(&job.template).is_some_and(|one| asks_ai(&one.workflow));
+    let needs_ai = wanted.iter().any(asks);
+    if !profile.is_empty() || needs_ai {
         check_profile(db, profile)?;
     }
     // All of them are made before the first one is saved.
@@ -1070,7 +1067,8 @@ pub async fn set_up(engine: &Engine, plan: &SetUp) -> Result<AssistantView, Stri
         .collect::<Result<Vec<_>, String>>()?;
     let mut own = db.own(&kind.id).map_err(say)?.unwrap_or_default();
     own.extra = extra;
-    if !profile.is_empty() {
+    // Jobs without an AI ask for none, so none is kept for a later task.
+    if !profile.is_empty() && (plan.jobs.is_empty() || needs_ai) {
         own.profile = profile.to_string();
     }
     db.save_business(&business).map_err(say)?;
@@ -1218,18 +1216,11 @@ pub async fn remove(engine: &Engine, id: &str, keep_workflows: bool) -> Result<(
             db.upsert_workflow(&workflow).map_err(say)?;
         }
     } else {
-        // The results of tasks stay in Runs.
-        let links: Vec<_> = links.iter().filter(|(job, _)| job != TASK).collect();
-        // Asked for all of them first, so that nothing is half gone.
-        for (_, workflow_id) in &links {
-            let ended = engine.end_alongside_of(workflow_id).await;
-            ended.map_err(|e| e.to_string())?;
-            db.may_delete_workflow(workflow_id).map_err(say)?;
-        }
-        for (_, workflow_id) in &links {
-            crate::worktree::release_deleted(db, crate::budget::Leaving::Workflow(workflow_id));
-            db.delete_workflow(workflow_id).map_err(say)?;
-        }
+        // The results of tasks stay in Runs. All jobs go or none.
+        let jobs = links.into_iter().filter(|(job, _)| job != TASK);
+        let ids: Vec<String> = jobs.map(|(_, workflow_id)| workflow_id).collect();
+        let gone = engine.delete_workflows(&ids).await;
+        gone.map_err(crate::engine::plainly)?;
     }
     let conn = db.connection().map_err(say)?;
     let gone = |e: rusqlite::Error| e.to_string();

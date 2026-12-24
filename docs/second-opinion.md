@@ -18,13 +18,16 @@ provider that is ready on this computer.
    agrees, why, and quote the place in the texts. Only spaces, line ends and the form of quotation
    marks may differ. A quote that is nowhere in the texts counts as **Without evidence**.
 4. **The first AI hears a disagreement that has evidence.** It corrects its answer or defends it with
-   a quote. The AI that disagreed looks again, only at its open points. This happens once, or twice if
-   you choose that under **More**.
+   a quote. The AI that disagreed looks again, only at its open points. When it agrees now, it has to
+   show that with a quote too. Without one the point stays open. This happens once, or twice if you
+   choose that under **More**.
 5. **You decide what is left.** The run waits, and **Inbox** shows both sides with their quotes, also
-   on your phone. Keep the answer, take the correction, write the answer yourself, or stop.
+   on your phone. Keep the answer, take the correction, write the answer yourself, or stop. **Stop
+   here** ends the run: no other step starts, also not one that waits for a failure.
 
 Under **When they still do not agree** you can also choose **Go on and note it** or **Let the step
-fail**.
+fail**. When the step fails, its answer stays on the run page, but no later step gets it, also not one
+that comes after a failure.
 
 ## An example from a hotel
 
@@ -70,6 +73,8 @@ open files or pages, the other AI is told that there may be more than it sees.
 
 ## Good to know
 
+- **Another AI gets no more than the first one.** When the step worked from a shortened text, the other AI
+  gets the same shortened text.
 - **It costs more AI attempts.** The step says how many at most. With one other AI and one round it is up
   to three more. They count toward your limits and your spending, each with its own AI.
 - **A step that sends or changes something by itself is never done again** because of a disagreement. The

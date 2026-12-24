@@ -55,6 +55,10 @@ pub struct Pick {
     /// It may be missing.
     #[serde(skip_serializing_if = "is_default")]
     pub optional: bool,
+    /// The person chose this field in their own table. When it is not there
+    /// any more, that is a problem, also when the value may be missing.
+    #[serde(skip_serializing_if = "is_default")]
+    pub expected: bool,
     /// Words in front of the value, only when there is one: `, room `.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub lead: String,
@@ -114,6 +118,10 @@ pub enum Shape {
     #[default]
     Text,
     Number,
+    /// An amount with its currency, when it names one: `1250.50 EUR`.
+    Money,
+    /// The currency of the amounts beside it.
+    Currency,
     /// With or without a year.
     Date,
     Time,
@@ -385,6 +393,52 @@ fn between(text: &str, after: &str, before: &str) -> Option<String> {
     })
 }
 
+/// The field that has to be there and is not. An empty one is there.
+fn gone<'a>(item: &Value, pick: &'a Pick) -> Result<Option<&'a str>, String> {
+    let Place::Field { path } = &pick.from else {
+        return Ok(None);
+    };
+    let gone = (pick.expected || !pick.optional)
+        && look_up(item, path)?.is_none()
+        && also_called(item, path).next().is_none();
+    Ok(gone.then_some(path.as_str()))
+}
+
+/// The amounts of an item get the currency that a field beside them names.
+fn name_currency(picked: &mut [(&Pick, String)], problems: &mut Vec<String>) {
+    let named =
+        |(pick, value): &&(&Pick, String)| pick.shape == Shape::Currency && !value.is_empty();
+    let mut all = picked.iter().filter(named);
+    let (Some((beside, name)), None) = (all.next(), all.next()) else {
+        return;
+    };
+    let (beside, name) = (values::quoted(&beside.name), name.clone());
+    let may = values::currencies(&name);
+    for (pick, value) in picked.iter_mut() {
+        if pick.shape != Shape::Money || pick.write != Writing::Plain {
+            continue;
+        }
+        let Some(mut money) = values::Money::of_plain(value) else {
+            continue;
+        };
+        if money.currencies.is_empty() {
+            money.currencies.clone_from(&may);
+        } else {
+            money.currencies.retain(|one| may.contains(one));
+        }
+        if money.currencies.is_empty() && !may.is_empty() {
+            problems.push(format!(
+                "{} and {beside} name two currencies: {} and {}.",
+                values::quoted(&pick.name),
+                values::quoted(value),
+                values::quoted(&name)
+            ));
+        } else {
+            *value = money.plain();
+        }
+    }
+}
+
 /// Everything that can be the value.
 fn find(item: &Value, place: &Place) -> Result<Vec<String>, String> {
     let text = item.text();
@@ -413,14 +467,21 @@ fn find(item: &Value, place: &Place) -> Result<Vec<String>, String> {
 
 /// The column `Klant` for `Customer`. Two that differ are not clear.
 fn in_other_words(item: &Value, wanted: &str) -> Vec<String> {
-    let Value::Record(fields) = item else {
-        return Vec::new();
-    };
-    (fields.iter())
-        .filter(|(name, _)| crate::column_names::is_same(wanted, name))
-        .map(|(_, value)| value.text().trim().to_string())
+    also_called(item, wanted)
+        .map(|value| value.text().trim().to_string())
         .filter(|text| !text.is_empty())
         .collect()
+}
+
+/// The fields with another name for the same.
+fn also_called<'a>(item: &'a Value, wanted: &'a str) -> impl Iterator<Item = &'a Value> {
+    let fields = match item {
+        Value::Record(fields) => fields.as_slice(),
+        _ => &[],
+    };
+    (fields.iter())
+        .filter(move |(name, _)| crate::column_names::is_same(wanted, name))
+        .map(|(_, value)| value)
 }
 
 // -- Shapes ----------------------------------------------------------------------
@@ -434,6 +495,15 @@ fn plain(shape: Shape, text: &str, style: Style) -> Result<Option<String>, Strin
             Ok(Some(money)) => Ok(Some(money.amount.to_string())),
             Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
             _ => Err(String::new()),
+        },
+        Shape::Money => match values::amount(text, style) {
+            Ok(Some(money)) => Ok(Some(money.plain())),
+            Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
+            _ => Err(String::new()),
+        },
+        Shape::Currency => match values::currencies(text).as_slice() {
+            [] => Err(String::new()),
+            may => Ok(Some(values::shown_currency(may))),
         },
         Shape::Date => match values::date(text, style) {
             Ok(Some(day)) => Ok(Some(day.to_string())),
@@ -542,7 +612,18 @@ pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
     };
     let mut problems = Vec::new();
     let mut known: HashSet<String> = HashSet::new();
+    let mut picked: Vec<(&Pick, String)> = Vec::new();
     for pick in &picks.values {
+        if let Some(path) = gone(item, pick)? {
+            // A column that has another name now says nothing about its values.
+            problems.push(format!(
+                "{} is missing: nothing here is called {}.",
+                values::quoted(&pick.name),
+                values::quoted(&crate::data::plain_path(path))
+            ));
+            picked.push((pick, String::new()));
+            continue;
+        }
         let found = find(item, &pick.from)?;
         for text in &found {
             known.extend(words_of(text).iter().map(|word| values::alike(word)));
@@ -551,6 +632,10 @@ pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
             problems.push(problem);
             String::new()
         });
+        picked.push((pick, value));
+    }
+    name_currency(&mut picked, &mut problems);
+    for (pick, value) in picked {
         let value = match value.as_str() {
             "" => value,
             _ => format!("{}{value}", pick.lead),

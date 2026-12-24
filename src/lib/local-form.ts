@@ -1,8 +1,8 @@
 /**
  * A date and a number as people write them in a language: the browser twin of
  * `crates/core/src/answer_language/forms.rs`. Only a value that has one meaning
- * gets another form: `2027-03-03` and `1234.50`. Everything else stays as it
- * is. `src/test/local-form.json` pins both.
+ * gets another form: `2027-03-03`, `1234.50` and `1234.50 EUR`, also a sum in
+ * more than one currency. Everything else stays as it is. `src/test/local-form.json` pins both.
  */
 import type { Language } from './language';
 
@@ -49,8 +49,18 @@ function localNumber(text: string, language: Language): string | null {
   return `${minus}${grouped}${part === undefined ? '' : `${point}${part}`}`;
 }
 
+/** A number, alone or with its currency behind it: `EUR` or `$`. */
+function localAmount(text: string, language: Language): string | null {
+  const [, value = text, currency] = /^(\S+) ([A-Z]{3}|[$€£¥])$/.exec(text) ?? [];
+  const number = localNumber(value, language);
+  return number === null || currency === undefined ? number : `${number} ${currency}`;
+}
+
 /** The value as people write it, or as it is. */
 export function localForm(text: string, language: Language): string {
   const bare = text.trim();
-  return localDate(bare, language) ?? localNumber(bare, language) ?? text;
+  const day = localDate(bare, language);
+  if (day !== null) return day;
+  const parts = bare.split(' + ').map((part) => localAmount(part, language));
+  return parts.includes(null) ? text : parts.join(' + ');
 }

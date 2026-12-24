@@ -126,6 +126,9 @@ pub struct RunExecution {
     /// keeps it: its inputs are still from there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<crate::other_ais::StartedBy>,
+    /// It goes on when one of the other runs that AIs started has ended.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits_for_place: bool,
     /// Paused because a run this one started waits for the person. It goes on
     /// by itself after that; approving or answering here cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]

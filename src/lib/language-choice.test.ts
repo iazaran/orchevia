@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as backendModule from './backend';
+import * as languageModule from './language';
 import { currentLanguage, setLanguage, shown } from './language';
 import { chooseLanguage, syncLanguage } from './language-choice';
 
@@ -70,6 +71,85 @@ describe('the language of the app', () => {
     answer('es');
     await reading;
     expect(currentLanguage().choice).toBe('nl');
+  });
+
+  /** Loads a list only when the test says so. */
+  const slowly = (language: 'fr' | 'system'): (() => void) => {
+    let go = (): void => undefined;
+    const waits = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    vi.spyOn(languageModule, 'setLanguage').mockImplementationOnce(async (choice) => {
+      expect(choice).toBe(language);
+      await waits;
+    });
+    return () => {
+      go();
+    };
+  };
+
+  it('keeps the last of two quick choices, also when the first one is slower', async () => {
+    const backend = backendModule.getBackend();
+    const saving = vi.spyOn(backend, 'setSetting');
+    const loaded = slowly('fr');
+    const first = chooseLanguage('fr');
+    await chooseLanguage('de');
+    loaded();
+    await first;
+    expect(currentLanguage().choice).toBe('de');
+    expect(saving.mock.calls).toEqual([['ui.language', 'de']]);
+  });
+
+  it('saves the last choice last, also when the computer is slow', async () => {
+    const backend = backendModule.getBackend();
+    const save = backend.setSetting.bind(backend);
+    let go = (): void => undefined;
+    const waits = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    const saving = vi
+      .spyOn(backend, 'setSetting')
+      .mockImplementationOnce(async (...it) => {
+        await waits;
+        await save(...it);
+      });
+    const first = chooseLanguage('fr');
+    await vi.waitFor(() => {
+      expect(saving).toHaveBeenCalled();
+    });
+    const second = chooseLanguage('de');
+    await setLanguage('de');
+    go();
+    await Promise.all([first, second]);
+    expect(await backend.getSetting('ui.language')).toBe('de');
+  });
+
+  it('does not save the choice of before over one that is made at the start', async () => {
+    const backend = backendModule.getBackend();
+    await setLanguage('nl');
+    // This computer speaks another language than when that was saved.
+    await backend.setSetting('ui.language', 'system:fr');
+    const loaded = slowly('system');
+    const reading = syncLanguage();
+    await vi.waitFor(() => {
+      expect(languageModule.setLanguage).toHaveBeenCalled();
+    });
+    await chooseLanguage('de');
+    const saving = vi.spyOn(backend, 'setSetting');
+    loaded();
+    await reading;
+    expect(saving).not.toHaveBeenCalled();
+    expect(await backend.getSetting('ui.language')).toBe('de');
+  });
+
+  it('does not go back to the saved choice while a new one is loading', async () => {
+    const backend = backendModule.getBackend();
+    await backend.setSetting('ui.language', 'es');
+    const reading = syncLanguage();
+    const choosing = chooseLanguage('fr');
+    await Promise.all([reading, choosing]);
+    expect(currentLanguage().choice).toBe('fr');
+    expect(await backend.getSetting('ui.language')).toBe('fr');
   });
 
   it('is its own in a paired browser, which never changes the one of the computer', async () => {

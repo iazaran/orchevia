@@ -19,12 +19,15 @@ and so does the last page of [Teach by example](./teach-by-example.md).
    say what you did with one click.
 3. Press **See what you agree to**. You read which places it reads, which AI gets the text and where
    that AI runs, how many questions it may ask, which steps it holds back, and when it ends.
-4. **Yes, work alongside me** begins it. Nothing is read before that.
+4. **Yes, work alongside me** begins it. Nothing is read before that, and no table is opened. The yes
+   counts for exactly what you read. When something changed meanwhile, also on another device, you
+   read it again first.
 
 It begins with what comes from then on, and it always has an end: a week, or up to a month. You can
 also set how many questions it may ask an AI in all, and the highest cost in USD. When one of them
 is used up, it asks no AI any more and says so. The cost is what the AI reports. Some report none,
 and the comparison says how often. One suggestion that is being prepared at that moment is finished.
+Items that still wait for a suggestion when the time is over get none, and the comparison says so.
 
 A workflow that already starts by itself cannot work alongside you. Pause its schedule or watcher
 first. When you switch one on later, the comparison ends.
@@ -34,9 +37,13 @@ first. When you switch one on later, the comparison ends.
 - Only the places that you read in the consent. Never your screen, your keyboard, your clipboard or
   other apps.
 - In a mailbox, mails stay unread and where they are. Of your sent mails it first looks only at whom
-  each new one answers. It reads the text when that mail answers one of the items.
+  each new one answers. It reads the text when that mail answers one of the items. A text of more
+  than 100 KB is not compared.
+- A workflow that only gets the names of new files opens none of them, and neither does the
+  comparison.
 - Of a results folder it reads new and changed files, up to 200 KB of plain text each. For other
-  files it knows the name, and says that the content cannot be compared.
+  files it knows the name, and says that the content cannot be compared. When the workflow opens the
+  new files itself, it also sees whether a result is the very same file.
 - Texts from others go to an AI only as marked texts, as in every
   [workflow](./scheduling.md#texts-from-strangers).
 
@@ -89,16 +96,18 @@ You get one line in the Inbox when it is over. You can also choose one line a da
   work, and the comparison itself. Examples that you kept stay.
 - **Turn it on** first says what the comparison showed, such as "In 3 of 20 cases it would have done
   something else". Then the normal form of a watcher opens, with its own questions. For a folder or
-  a site it asks whether the items of the week are done. If you say nothing else, they are, and it
-  works with what comes from now on.
+  a site it asks whether the items of the week are done. The watcher is off until you answer. If you
+  say nothing else, they are done, and it works with what comes from now on.
 
 ## When something changes
 
 - **You change the workflow**, or what its AI or apps may do. New items wait, and you are asked
   whether the comparison goes on. Suggestions of the workflow before the change stay in the list,
-  are marked, and count in none of the numbers.
+  are marked, and count in none of the numbers. When the changed workflow would open files of which
+  it only got the names, or the attached files of mails, nothing new is read before you say yes.
 - **The computer sleeps or Orchevia is closed.** It goes on afterwards, and the comparison names the
-  time in which nobody looked. Files, mails and entries that came meanwhile are still found.
+  time in which nobody looked. Files, mails and entries that came meanwhile are still found. A
+  suggestion that was ready is kept, and every question that was asked counts for your limit.
 - **A mailbox, site or folder cannot be reached.** The line says it, and it tries again by itself.
 - **You delete the workflow.** The comparison ends and is deleted with it.
 

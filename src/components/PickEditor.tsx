@@ -37,6 +37,8 @@ const PLACES: { value: Place['place']; label: string; first: Place }[] = [
 const SHAPES: { value: Shape; label: string }[] = [
   { value: 'text', label: 'Any text' },
   { value: 'number', label: 'A number or an amount' },
+  { value: 'money', label: 'An amount with its currency' },
+  { value: 'currency', label: 'The currency of the amounts beside it' },
   { value: 'date', label: 'A date' },
   { value: 'time', label: 'A time' },
   { value: 'done', label: 'Whether it is done' },
@@ -49,6 +51,8 @@ const WRITINGS: { value: Writing; label: string }[] = [
 ];
 const PLAIN = {
   number: 'As a plain number, such as 1250.50',
+  money: 'As a plain amount, such as 1250.50 EUR',
+  currency: 'As its short name, such as EUR',
   date: 'As a plain date, such as 2026-12-31',
   time: 'As a plain time, such as 09:30',
 };
@@ -329,7 +333,7 @@ export function PickEditor({
                 </select>
               )}
             </div>
-            {shape !== 'done' && (
+            {(shape !== 'done' || pick.from.place === 'field') && (
               <label className="check-row">
                 <input
                   type="checkbox"

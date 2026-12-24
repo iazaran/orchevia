@@ -629,7 +629,38 @@ pub(crate) fn table_of(text: &str) -> (Vec<String>, Vec<Vec<String>>) {
             name => name.to_string(),
         })
         .collect();
-    (names, rows.collect())
+    (apart(names), rows.collect())
+}
+
+/// Two columns with one name get numbers: `Price (1)` and `Price (2)`. Nobody
+/// can tell which of them `Price` would be.
+fn apart(names: Vec<String>) -> Vec<String> {
+    let mut times: HashMap<String, usize> = HashMap::new();
+    for name in &names {
+        *times.entry(name.clone()).or_default() += 1;
+    }
+    let mut taken: HashSet<String> = times.keys().cloned().collect();
+    let twice = |name: &String| times.get(name).is_some_and(|times| *times > 1);
+    let mut own = |name: &String| {
+        let free = (1..).map(|number| format!("{name} ({number})"));
+        let mut free = free.skip_while(|name| taken.contains(name));
+        let name = free.next().unwrap_or_else(|| name.clone());
+        taken.insert(name.clone());
+        name
+    };
+    (names.iter())
+        .map(|name| if twice(name) { own(name) } else { name.clone() })
+        .collect()
+}
+
+/// The name that a path in quotes stands for: `["Invoice no."]`.
+pub(crate) fn plain_path(path: &str) -> String {
+    let quoted = path
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'));
+    quoted
+        .and_then(|name| serde_json::from_str(name).ok())
+        .unwrap_or_else(|| path.to_string())
 }
 
 fn read_csv(text: &str) -> Value {
@@ -638,15 +669,9 @@ fn read_csv(text: &str) -> Value {
         (rows.into_iter())
             .map(|row| {
                 let mut cells = row.into_iter();
-                let mut fields: Vec<(String, Value)> = Vec::new();
-                for name in &names {
-                    let cell = Value::Text(cells.next().unwrap_or_default());
-                    match fields.iter_mut().find(|(key, _)| key == name) {
-                        Some(field) => field.1 = cell,
-                        None => fields.push((name.clone(), cell)),
-                    }
-                }
-                Value::Record(fields)
+                let mut cell = || Value::Text(cells.next().unwrap_or_default());
+                let fields = names.iter().map(|name| (name.clone(), cell()));
+                Value::Record(fields.collect())
             })
             .collect(),
     )
