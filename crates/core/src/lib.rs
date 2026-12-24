@@ -59,6 +59,7 @@ pub mod scheduler;
 pub mod services;
 pub mod setup_check;
 pub mod shared_reports;
+pub mod standing;
 pub mod templates;
 pub mod terminal;
 pub mod ticket;
@@ -99,3 +100,5 @@ mod questions_engine_tests;
 mod rehearsal_tests;
 #[cfg(test)]
 mod run_control_tests;
+#[cfg(test)]
+mod standing_tests;

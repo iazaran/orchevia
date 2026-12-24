@@ -23,6 +23,8 @@ import { CloseButton } from './CloseButton';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
+import { TouchDetails } from './TouchLabel';
+import { withRoles } from '../lib/touch';
 import { errorMessage } from '../lib/errors';
 import {
   inputPathKind,
@@ -1081,6 +1083,9 @@ export function TemplatesView(): React.JSX.Element {
                   style={{ marginBottom: 12 }}
                 />
               )}
+              <TouchDetails
+                workflow={withRoles(useTarget.template.workflow, useRoleMap)}
+              />
               {creationError && (
                 <div ref={errorBox} tabIndex={-1}>
                   <Notice inline variant="error">

@@ -7,6 +7,7 @@ import { doneAgain, goOn } from '../lib/go-on';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
+import { TouchDetails, TouchDialog } from './TouchLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
@@ -276,7 +277,7 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
 
 /** Whether the access of this window includes an entry of the workflow menu. */
 function allowedAction({ id }: MenuItem): boolean {
-  if (mayEdit() || id === 'history') return true;
+  if (mayEdit() || id === 'history' || id === 'touch') return true;
   return mayRun() && (id === 'dry' || id === 'run-options');
 }
 
@@ -368,6 +369,7 @@ export function WorkflowsView(): React.JSX.Element {
       : null,
   );
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [touchOpen, setTouchOpen] = useState(false);
   // Dismissing the declared-tools notice hides it for that workflow this session.
   const [grantNoticeHiddenFor, setGrantNoticeHiddenFor] = useState<string | null>(null);
   // Previously entered input values, kept per workflow so reopening the
@@ -2152,6 +2154,14 @@ export function WorkflowsView(): React.JSX.Element {
                 onSelect: () => openStartForm('live'),
               },
               {
+                id: 'touch',
+                label: 'What it can touch',
+                icon: 'shield',
+                title: 'What it sends, changes and reads, by name',
+                disabled: active === null,
+                onSelect: () => setTouchOpen(true),
+              },
+              {
                 id: 'history',
                 label: 'History',
                 icon: 'history',
@@ -2258,6 +2268,9 @@ export function WorkflowsView(): React.JSX.Element {
             if (compact) showPanel('details');
           }}
         />
+      )}
+      {touchOpen && active !== null && (
+        <TouchDialog workflow={active.definition} onClose={() => setTouchOpen(false)} />
       )}
       {limitsOpen && active !== null && (
         <UsageLimitsDialog
@@ -2807,17 +2820,7 @@ export function WorkflowsView(): React.JSX.Element {
                     </ul>
                   </Notice>
                 )}
-                {preview.riskLabels.length > 0 && (
-                  <Notice inline variant="warn">
-                    <details className="preview-details">
-                      <summary>
-                        Review risks and executable steps ({preview.riskLabels.length})
-                      </summary>
-                      <p>{preview.riskLabels.join(' · ')}</p>
-                      <p>{preview.riskyNodes.join(' · ')}</p>
-                    </details>
-                  </Notice>
-                )}
+                <TouchDetails workflow={preview.workflow} />
                 {refinementChanges !== null && (
                   <section
                     className="preview-section"

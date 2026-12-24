@@ -2513,6 +2513,35 @@ impl Engine {
                         )?;
                         continue 'schedule;
                     }
+                    // Asked again after a correction: that is for the person.
+                    let standing = if dry || superseded.contains(approval) {
+                        None
+                    } else {
+                        crate::standing::pass(&self.db, workflow, run_id, approval)?
+                    };
+                    if let Some(standing) = standing {
+                        let metadata = serde_json::json!({ "standing": standing }).to_string();
+                        self.db.record_node_result(NewNodeResult {
+                            structured_json: &metadata,
+                            ..NewNodeResult::simple(run_id, approval, "approved", Some(0), None)
+                        })?;
+                        state.visits.insert(approval.clone(), approval_visit);
+                        state
+                            .terminal
+                            .insert(approval.clone(), NodeOutcome::Succeeded);
+                        self.apply_completion(
+                            &graph,
+                            &mut state,
+                            run_id,
+                            &Completion {
+                                node_id: approval,
+                                outcome: NodeOutcome::Succeeded,
+                                branch: None,
+                                record: true,
+                            },
+                        )?;
+                        continue 'schedule;
+                    }
                     self.record_simple(run_id, approval, "paused", None, Some(&message))?;
                     return Ok(RunOutcome::Paused);
                 }

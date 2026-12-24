@@ -343,6 +343,16 @@ import { mockWebAnswer } from './mock-web';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
+import {
+  ASKED,
+  doesTheSame,
+  STANDING_SETTING,
+  standingOf,
+  TIMES,
+  type ApprovalHabit,
+  type Standing,
+  type StandingEnd,
+} from './standing';
 import { setupProblem, waitText } from './plain-steps';
 import {
   NO_CHANGES,
@@ -572,6 +582,14 @@ export interface Backend {
     note?: string,
     expectedApprovalId?: number,
   ): Promise<void>;
+  /** What the person did before with the approval that a run waits for. */
+  approvalHabit(runId: string): Promise<ApprovalHabit | null>;
+  /** After a yes: let this approval go on by itself the next times. */
+  letApprovalPass(runId: string, nodeId: string): Promise<Standing>;
+  /** Ask for this approval again from the next run on. */
+  askAgain(workflowId: string, nodeId: string): Promise<void>;
+  /** The approvals of a workflow that go on by themselves for now. */
+  standingApprovals(workflowId: string): Promise<Standing[]>;
   getRun(runId: string): Promise<StoredRun | null>;
   getRunWorkflow(runId: string): Promise<Workflow | null>;
   listRuns(limit?: number): Promise<StoredRun[]>;
@@ -1077,6 +1095,22 @@ class TauriBackend implements Backend {
   }
   waysOn(runId: string): Promise<WaysOn> {
     return this.invoke('ways_on', { runId });
+  }
+
+  approvalHabit(runId: string): Promise<ApprovalHabit | null> {
+    return this.invoke('approval_habit', { runId });
+  }
+
+  letApprovalPass(runId: string, nodeId: string): Promise<Standing> {
+    return this.invoke('let_approval_pass', { runId, nodeId });
+  }
+
+  askAgain(workflowId: string, nodeId: string): Promise<void> {
+    return this.invoke('ask_again', { workflowId, nodeId });
+  }
+
+  standingApprovals(workflowId: string): Promise<Standing[]> {
+    return this.invoke('standing_approvals', { workflowId });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
     return this.invoke('preview_recovery', { runId });
@@ -1692,6 +1726,14 @@ interface MockRecovery {
   /** The steps that succeeded last, whatever became of their files. */
   worked: Set<string>;
   below: Workflow[] | undefined;
+}
+
+/** An approval that goes on by itself, with what the person agreed to. */
+interface MockStanding extends Standing {
+  workflowId: string;
+  content: Workflow[];
+  risks: RiskCategory[];
+  ended?: StandingEnd;
 }
 
 /** Use another version of the workflow (`Recovery::change_to`). */
@@ -3323,6 +3365,16 @@ class MockBackend implements Backend {
             this.pushResult(runId, nodeId, fixture.status, fixture.stdout ?? '');
             continue;
           }
+        }
+        const standing =
+          superseded || execution?.options.dryRun === true
+            ? null
+            : this.standingPass(run, nodeId);
+        if (standing !== null) {
+          const row = this.pushResult(runId, nodeId, 'approved', '');
+          row.structuredJson = JSON.stringify({ standing });
+          this.persist();
+          continue;
         }
         run.status = 'paused';
         // Like the core: the approval's message is the paused row's error.
@@ -5241,6 +5293,148 @@ class MockBackend implements Backend {
     if (workflow === undefined) throw new Error('Workflow no longer exists.');
     void this.simulate(workflow, runId);
     this.resumeWaitingParents();
+  }
+
+  /** The approvals that go on by themselves, and those that did. */
+  private standing(): MockStanding[] {
+    return JSON.parse(this.settings.get(STANDING_SETTING) ?? '[]') as MockStanding[];
+  }
+
+  private setStanding(list: MockStanding[]): void {
+    this.settings.set(STANDING_SETTING, JSON.stringify(list));
+    this.persist();
+  }
+
+  /** A run's workflow with those below, as they were when it began. */
+  private contentOf(runId: string): Workflow[] {
+    const own = this.runWorkflows.get(runId);
+    const run = this.runs.find((r) => r.id === runId);
+    if (own === undefined || run === undefined) return [];
+    return [own, ...(this.nestedDefinitions.get(this.firstRun(run).id) ?? [])];
+  }
+
+  /** What the person decided about an approval, newest first. */
+  private decisionsOf(
+    workflowId: string,
+    nodeId: string,
+  ): { runId: string; plainYes: boolean }[] {
+    return this.runs
+      .filter((run) => run.workflowId === workflowId && !isPractice(run))
+      .flatMap((run) => this.results.get(run.id) ?? [])
+      .filter(
+        (row) =>
+          row.nodeId === nodeId &&
+          ['approved', 'rejected'].includes(row.status) &&
+          resultMetadata(row).reusedFrom === undefined &&
+          standingOf(row) === null,
+      )
+      .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))
+      .map((row) => ({
+        runId: row.runId,
+        plainYes: row.status === 'approved' && row.stdout.trim() === '',
+      }));
+  }
+
+  private approvedInARow(runId: string, workflowId: string, nodeId: string): number {
+    const now = this.contentOf(runId);
+    const decisions = this.decisionsOf(workflowId, nodeId).slice(0, 20);
+    const other = decisions.findIndex(
+      (one) => !one.plainYes || !doesTheSame(this.contentOf(one.runId), now),
+    );
+    return other === -1 ? decisions.length : other;
+  }
+
+  async approvalHabit(runId: string): Promise<ApprovalHabit | null> {
+    const run = this.runs.find((r) => r.id === runId);
+    const row = this.results.get(runId)?.at(-1);
+    if (run === undefined || row?.status !== 'paused' || isPractice(run)) return null;
+    const inARow = this.approvedInARow(runId, run.workflowId, row.nodeId);
+    const ended = this.standing().find(
+      (one) => one.workflowId === run.workflowId && one.nodeId === row.nodeId,
+    )?.ended;
+    return {
+      nodeId: row.nodeId,
+      inARow,
+      offered: inARow + 1 >= ASKED,
+      times: TIMES,
+      ...(ended !== undefined && { ended }),
+    };
+  }
+
+  async letApprovalPass(runId: string, nodeId: string): Promise<Standing> {
+    const run = this.runs.find((r) => r.id === runId);
+    if (
+      run === undefined ||
+      this.decisionsOf(run.workflowId, nodeId)[0]?.runId !== runId ||
+      this.approvedInARow(runId, run.workflowId, nodeId) < ASKED
+    )
+      throw new Error('Approve it a few times in a row first.');
+    const { workflowId } = run;
+    const content = this.contentOf(runId);
+    const standing = { nodeId, left: TIMES, since: new Date().toISOString() };
+    this.setStanding([
+      ...this.standing().filter(
+        (one) =>
+          this.workflows.has(one.workflowId) &&
+          (one.workflowId !== workflowId || one.nodeId !== nodeId),
+      ),
+      { ...standing, workflowId, content, risks: this.risksOf(content) },
+    ]);
+    return standing;
+  }
+
+  private risksOf([own, ...below]: Workflow[]): RiskCategory[] {
+    return own === undefined ? [] : workflowRisks(own, this.effectiveProfiles(), below);
+  }
+
+  /** Whether a run may go on without asking, which uses one of the times. */
+  private standingPass(run: StoredRun, nodeId: string): Standing | null {
+    const list = this.standing();
+    const one = list.find(
+      (entry) =>
+        entry.workflowId === run.workflowId &&
+        entry.nodeId === nodeId &&
+        entry.ended === undefined,
+    );
+    if (one === undefined) return null;
+    const content = this.contentOf(run.id);
+    const last = this.runs
+      .filter((r) => r.workflowId === run.workflowId)
+      .find((r) =>
+        this.results.get(r.id)?.some((row) => standingOf(row)?.since === one.since),
+      );
+    if (!doesTheSame(content, one.content)) one.ended = 'changed';
+    else if (this.risksOf(content).some((risk) => !one.risks.includes(risk)))
+      one.ended = 'more';
+    else if (
+      last !== undefined &&
+      (last.status === 'failed' ||
+        last.status === 'cancelled' ||
+        this.undoneSteps(last).length > 0)
+    )
+      one.ended = 'wrong';
+    if (one.ended === undefined) {
+      one.left -= 1;
+      if (one.left === 0) one.ended = 'used';
+      this.setStanding(list);
+      return { nodeId, left: one.left, since: one.since };
+    }
+    this.setStanding(list);
+    return null;
+  }
+
+  async askAgain(workflowId: string, nodeId: string): Promise<void> {
+    this.setStanding(
+      this.standing().filter(
+        (one) => one.workflowId !== workflowId || one.nodeId !== nodeId,
+      ),
+    );
+  }
+
+  async standingApprovals(workflowId: string): Promise<Standing[]> {
+    return this.standing()
+      .filter((one) => one.workflowId === workflowId && one.ended === undefined)
+      .map(({ nodeId, left, since }) => ({ nodeId, left, since }));
   }
 
   async getRun(runId: string): Promise<StoredRun | null> {

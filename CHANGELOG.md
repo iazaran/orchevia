@@ -74,6 +74,13 @@ All notable changes are recorded here, following
   change. Finished steps are not done again, also after you changed the workflow. When one has to be,
   you read its name before you press the button.
 
+- **What it can touch** ([guide](./docs/execution.md#what-a-workflow-can-touch)). Before a run, an
+  automation or a new template you read, by name, which services get something from you, which folders
+  can change, which AI reads along and which keys are used, and what waits for your yes first.
+- **Approvals that learn** ([guide](./docs/execution.md#approvals-that-learn)). You read what follows
+  your yes. After three in a row, the same approval can answer itself the next 10 times. It asks again
+  after that, and at once when the workflow changes or a run goes wrong.
+
 ### Changed
 
 - n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these

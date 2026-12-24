@@ -98,6 +98,8 @@ import {
   roundOf,
 } from '../lib/questions';
 import { AskedQuestions, QuestionsPanel } from './StepQuestions';
+import { AfterYes, ApprovalOffer, StandingNote } from './ApprovalOffer';
+import { standingOf } from '../lib/standing';
 import type { StoredNodeResult, StoredRun } from '../lib/workflow';
 
 /** The UTC day a timestamp falls on, or '' when it does not parse. */
@@ -1227,6 +1229,8 @@ export function RunsView(): React.JSX.Element {
     loadFeedback(activeRunId);
   }, [activeRunId, selectedResults, loadFeedback]);
 
+  // The approval whose next ones go on by themselves, by its row.
+  const [goOnFor, setGoOnFor] = useState<number | null>(null);
   const approve = (runId: string, approved: boolean): void => {
     if (pendingApproval === undefined) return;
     void actOnRun(runId, 'decision', async () => {
@@ -1237,6 +1241,15 @@ export function RunsView(): React.JSX.Element {
         pendingApproval.id,
       );
       setNoteDraft((draft) => (draft.runId === runId ? { runId, text: '' } : draft));
+      if (approved && goOnFor === pendingApproval.id && note === '')
+        await getBackend()
+          .letApprovalPass(runId, pendingApproval.nodeId)
+          .catch((err: unknown) =>
+            setMessage(
+              `Approved. The next run asks again, as this could not be saved: ${errorMessage(err)}`,
+              'warn',
+            ),
+          );
     });
   };
 
@@ -1777,6 +1790,18 @@ export function RunsView(): React.JSX.Element {
                 {/* The question belongs next to its answer, not only in the step below. */}
                 {approvalWaits && !!pendingApproval?.error && (
                   <p className="approval-question">{pendingApproval.error}</p>
+                )}
+                {approvalWaits && pendingApproval !== undefined && (
+                  <>
+                    <AfterYes workflow={runWorkflow} nodeId={pendingApproval.nodeId} />
+                    <ApprovalOffer
+                      key={`offer-${activeRun.id}-${String(pendingApproval.id)}`}
+                      runId={activeRun.id}
+                      noted={note !== ''}
+                      checked={goOnFor === pendingApproval.id}
+                      onChange={(on) => setGoOnFor(on ? pendingApproval.id : null)}
+                    />
+                  </>
                 )}
                 <div id="run-actions" tabIndex={-1} className="run-actions">
                   {mayRun() &&
@@ -2455,6 +2480,12 @@ export function RunsView(): React.JSX.Element {
                           </div>
                         )}
                         <div className="run-step-body">
+                          {standingOf(r) !== null && (
+                            <StandingNote
+                              workflowId={activeRun.workflowId}
+                              nodeId={r.nodeId}
+                            />
+                          )}
                           {!r.nodeId.startsWith('__') && practised === null && (
                             <StepSummaryView
                               // The list below says which workflow it runs.

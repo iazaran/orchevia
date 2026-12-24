@@ -62,6 +62,7 @@ import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
 const WATCHERS_HINT =
   'A watcher looks out for something and starts a workflow when it happens: a new mail, a new entry on a site, a file in a folder, a failed workflow, or news on GitHub.';
 import { Segmented } from './Segmented';
+import { TouchDetails } from './TouchLabel';
 
 function emptySchedule(workflowId: string): Schedule {
   return {
@@ -1123,6 +1124,7 @@ function ScheduleEditor({
           </label>
         </div>
       </div>
+      {workflow !== undefined && <TouchDetails workflow={workflow} open />}
       {nested.notice}
       <div className="field">
         <button className="btn btn-ghost" onClick={showPreview}>

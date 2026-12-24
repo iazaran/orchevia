@@ -41,6 +41,7 @@ import { FormError, useSubmitValidation } from './FormValidation';
 import { Icon } from './Icon';
 import { KeyPicker } from './KeyPicker';
 import { Notice } from './Notice';
+import { TouchDetails } from './TouchLabel';
 
 type Change = (patch: Partial<Watcher>) => void;
 
@@ -787,6 +788,7 @@ export function WatcherEditor({
             On: the workflow starts by itself
           </label>
         </div>
+        {workflow !== undefined && <TouchDetails workflow={workflow} open />}
         {nested.notice}
         <WatcherHint form={form} workflow={workflow} />
         {workflow !== undefined && (

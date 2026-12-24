@@ -733,6 +733,44 @@ pub async fn approve_run(
     Ok(())
 }
 
+/// What the person did before with the approval that a run waits for.
+#[tauri::command]
+pub fn approval_habit(
+    state: State<AppState>,
+    run_id: String,
+) -> Result<Option<orchevia_core::standing::Habit>, String> {
+    orchevia_core::standing::habit(&state.db, &run_id).map_err(|e| e.to_string())
+}
+
+/// After a yes: let this approval go on by itself the next times.
+#[tauri::command]
+pub fn let_approval_pass(
+    state: State<AppState>,
+    run_id: String,
+    node_id: String,
+) -> Result<orchevia_core::standing::Standing, String> {
+    orchevia_core::standing::let_pass(&state.db, &run_id, &node_id)
+}
+
+/// Ask for this approval again from the next run on.
+#[tauri::command]
+pub fn ask_again(
+    state: State<AppState>,
+    workflow_id: String,
+    node_id: String,
+) -> Result<(), String> {
+    orchevia_core::standing::ask_again(&state.db, &workflow_id, &node_id).map_err(|e| e.to_string())
+}
+
+/// The approvals of a workflow that go on by themselves for now.
+#[tauri::command]
+pub fn standing_approvals(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Vec<orchevia_core::standing::Standing>, String> {
+    orchevia_core::standing::standing(&state.db, &workflow_id).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn list_known_folders(
     state: State<AppState>,

@@ -157,6 +157,18 @@ pub(super) async fn dispatch(
             )
             .await?,
         ),
+        "approval_habit" => encode(commands::approval_habit(state, arg!("runId"))?),
+        "let_approval_pass" => encode(commands::let_approval_pass(
+            state,
+            arg!("runId"),
+            arg!("nodeId"),
+        )?),
+        "ask_again" => encode(commands::ask_again(
+            state,
+            arg!("workflowId"),
+            arg!("nodeId"),
+        )?),
+        "standing_approvals" => encode(commands::standing_approvals(state, arg!("workflowId"))?),
         "list_known_folders" => encode(commands::list_known_folders(state, arg!("limit"))?),
         "git_branches" => encode(commands::git_branches(arg!("workingDir"))?),
         "git_current_branch" => encode(commands::git_current_branch(arg!("workingDir"))?),

@@ -14,7 +14,8 @@ overrides. Trigger fields such as a watched PR number come from the event.
 You can save an incomplete automation while it is disabled. Enabling, **Run
 now** and dispatch check the current required fields and choices. If a choice or
 file path has become invalid, edit the automation before retrying. Removed
-fields are ignored. Open **Risks** under a schedule to inspect its permissions.
+fields are ignored. Open **Risks** under a schedule to inspect its permissions. The form shows
+[what the workflow can touch](./execution.md#what-a-workflow-can-touch), by name.
 Inputs are saved locally with the automation and run. Keep secrets out of them.
 
 ## Motif change reports

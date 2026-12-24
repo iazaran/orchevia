@@ -225,6 +225,7 @@ it('shows a run-and-approve browser how to run a workflow, but not how to change
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual([
     'Run options…',
+    'What it can touch',
     'History',
   ]);
 });

@@ -312,6 +312,43 @@ that exits without reading it does not delay the node. Children receive the sear
 - `retrying` rows are intermediate: a restart during a retry delay re-runs the
   node from attempt 1 (prior attempts stay visible in history).
 
+### Approvals that learn
+
+A waiting approval says what follows a yes: **After your yes: sends data to api.example.com**.
+
+The third time in a row that you say yes, without a note, the approval offers **With my yes, go on by
+itself the next 10 times**. If you tick it, the following runs record the approval as **Went on by
+itself, as you agreed** and do not stop. There is no "always": after 10 times you look once, and one
+yes with the tick renews it.
+
+It asks again earlier when
+
+- the workflow, or one that it runs, changed. New names and positions do not count.
+- a step may do more than before, for example after you gave an agent more rights.
+- the last run that went on by itself failed, was cancelled, or you undid its files.
+- you press **Ask me again**, in the run or on the approval step.
+
+It never answers an approval that is asked again after a correction, and never in a rehearsal or dry
+run. A backup does not restore it. A paired browser needs **Full access** to turn it on.
+
+## What a workflow can touch
+
+**What it can touch** lists, by name:
+
+- **Leaves this computer**: services, websites and channels that get something, also as a part of
+  a web address.
+- **Changes on this computer**: folders and programs.
+- **Only reads**: websites, files and GitHub.
+- **AI that reads along**: which AI gets the texts, and whether it runs on this computer.
+- **Keys it signs in with.**
+
+**only after your yes** marks what no way through the workflow reaches without an approval. Workflows
+that it runs are included. You find the label under **More workflow actions**, before a run, in every
+schedule and watcher, before you use a template and before you import a workflow.
+
+The label is read from the settings of the steps, and in doubt it says more, not less. It is no
+sandbox: a program or an AI with full access can do whatever you can do on this computer.
+
 ## Validation before execution
 
 Errors block `start_run`; warnings don't. Beyond the schema rules, the engine

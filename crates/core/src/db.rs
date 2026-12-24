@@ -3741,6 +3741,90 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Read a setting and write what `change` makes of it, with nobody in
+    /// between.
+    pub(crate) fn change_setting<R>(
+        &self,
+        key: &str,
+        change: impl FnOnce(Option<&str>) -> (String, R),
+    ) -> DbResult<R> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let tx = conn.transaction()?;
+        let before: Option<String> = tx
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let (after, result) = change(before.as_deref());
+        tx.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, after],
+        )?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    /// What a person decided about one approval of a workflow, newest first.
+    /// Decisions that were carried over, went on by themselves or were only
+    /// practice are none.
+    pub(crate) fn approval_decisions(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        limit: usize,
+    ) -> DbResult<Vec<crate::standing::Decision>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let mut stmt = conn.prepare(
+            "SELECT n.run_id, n.status, n.stdout FROM node_results n
+             JOIN runs r ON r.id = n.run_id
+             WHERE r.workflow_id = ?1 AND n.node_id = ?2 AND n.status IN ('approved', 'rejected')
+               AND json_extract(n.structured_json, '$.reusedFrom') IS NULL
+               AND json_extract(n.structured_json, '$.standing') IS NULL
+               AND COALESCE(json_extract(r.execution_json, '$.options.dryRun'), 0) = 0
+               AND COALESCE(json_extract(r.execution_json, '$.options.rehearsal'), 0) = 0
+             ORDER BY n.id DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![workflow_id, node_id, limit as i64], |row| {
+            Ok(crate::standing::Decision {
+                run_id: row.get(0)?,
+                approved: row.get::<_, String>(1)? == "approved",
+                note: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The last run that this approval let go on by itself since then, and how
+    /// it is.
+    pub(crate) fn last_that_passed(
+        &self,
+        workflow_id: &str,
+        node_id: &str,
+        since: &str,
+    ) -> DbResult<Option<(String, String)>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        Ok(conn
+            .query_row(
+                "SELECT r.id, r.status FROM node_results n JOIN runs r ON r.id = n.run_id
+                 WHERE r.workflow_id = ?1 AND n.node_id = ?2 AND n.status = 'approved'
+                   AND json_extract(n.structured_json, '$.standing.since') = ?3
+                 ORDER BY n.id DESC LIMIT 1",
+                params![workflow_id, node_id, since],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
     /// Tests: a run that started and ended earlier than now.
     #[cfg(test)]
     pub(crate) fn move_run_back(&self, id: &str, by: chrono::Duration) {

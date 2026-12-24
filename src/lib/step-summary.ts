@@ -3,6 +3,7 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
+import { standingOf } from './standing';
 import { dataChangeText, waitText, webRequestText } from './plain-steps';
 import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
@@ -666,9 +667,15 @@ export function summarizeStep(
     });
   }
   if (row.status === 'approved' || row.status === 'rejected') {
+    const standing = standingOf(row);
     facts.push({
       kind: 'outcome',
-      text: row.status === 'approved' ? 'Approved' : 'Rejected',
+      text:
+        standing !== null
+          ? 'Went on by itself, as you agreed'
+          : row.status === 'approved'
+            ? 'Approved'
+            : 'Rejected',
       tone: row.status === 'approved' ? 'ok' : 'bad',
     });
   }

@@ -164,3 +164,25 @@ not know. Their AI does: they ask it the same thing every Monday.
 - Workflows that a person starts by hand like a clock get the same offer on Home, from the runs that
   Orchevia has anyway.
 - The export was built from the published formats and checked with made-up files.
+
+## Approvals that learn
+
+People approve the same thing every day until they stop reading. Then the approval protects nobody.
+Other tools offer "always allow", which has no end.
+
+- `standing.rs` offers it after 3 yeses in a row, for 10 runs. The 11th asks: a spot check by design.
+- The permission is bound to the content of the workflow and of those below it, and to the set of
+  risks. Whatever makes the old yes wrong ends it, and the card says which of the four reasons it was.
+- A run that failed after it went on by itself ends the permission before the next one.
+- It is a setting (`approvals.standing`), not a part of the workflow. No export can carry a yes.
+
+## What it can touch
+
+Permission lists of other tools speak of scopes. This label speaks of names: "Sends data to
+api.shop.com, only after your yes".
+
+- `touch.ts` reads it from the steps, with the workflows below. No AI is asked and nothing is stored.
+- **Only after your yes** comes from the graph: it is there when no way reaches the step without an
+  approval. A step that nothing reaches does not get the mark.
+- In doubt it says more. It shows the address of a service and never the name that a file gives it,
+  and a page that is read with texts of the run in its address counts as sending.

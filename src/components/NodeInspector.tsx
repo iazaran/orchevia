@@ -60,6 +60,7 @@ import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { examplePath } from '../lib/system';
 import { useSystem } from './useSystem';
+import { StandingNote } from './ApprovalOffer';
 
 /** Kinds of step that can publish (the rest only route or wait). */
 const WORKING_KINDS = new Set([
@@ -2528,6 +2529,7 @@ export function NodeInspector(): React.JSX.Element | null {
             Show what the decision is about with variables, such as{' '}
             <code>{'{{input.name}}'}</code> or <code>{'{{node.id.output}}'}</code>.
           </span>
+          <StandingNote key={node.id} workflowId={workflow.id} nodeId={node.id} />
         </div>
       )}
     </aside>

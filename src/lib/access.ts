@@ -77,6 +77,8 @@ const ACTIONS = new Map(
     continue_feedback_run: 'Continued a run with feedback',
     cancel_run: 'Cancelled a run',
     approve_run: 'Answered an approval',
+    let_approval_pass: 'Let an approval go on by itself',
+    ask_again: 'Let an approval ask again',
     answer_step_questions: 'Answered a step’s questions',
     submit_step_feedback: 'Sent feedback on a step',
     fire_schedule_now: 'Started a schedule now',

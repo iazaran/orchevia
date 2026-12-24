@@ -35,6 +35,7 @@ import { Icon, type IconName } from './Icon';
 import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
 import { WorkflowInputFields } from './WorkflowInputFields';
+import { TouchDetails } from './TouchLabel';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
 
 /** What the memory field means for this run, in one sentence. */
@@ -541,6 +542,7 @@ export function StartRunDialog({
           </ul>
         </Notice>
       )}
+      {!dryRun && !rehearsing && <TouchDetails workflow={workflow} />}
       {error && (
         <Notice inline variant="error" onDismiss={() => setError(null)}>
           {error}

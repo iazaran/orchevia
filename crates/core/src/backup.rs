@@ -260,8 +260,9 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     drop(original);
     drop_tables(&conn, &NEVER_RESTORED).map_err(failed)?;
     conn.execute(
-        "DELETE FROM settings WHERE key IN (?1, ?2)",
-        [BACKUP_VERSION, BACKUP_CREATED],
+        // Schedules come back switched off, and approvals ask again.
+        "DELETE FROM settings WHERE key IN (?1, ?2, ?3)",
+        [BACKUP_VERSION, BACKUP_CREATED, crate::standing::SETTING],
     )
     .map_err(|e| failed(e.to_string()))?;
     let runs = conn
