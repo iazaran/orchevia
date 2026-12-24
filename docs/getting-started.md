@@ -245,8 +245,12 @@ confirm that a draft, review or other external action was submitted.
 
 ## Find the work you repeat
 
-Not sure what to automate? Choose **Look for it** on Home, or type `repeat` in the search (Ctrl/⌘ +
-K). Orchevia compares what you asked your AI in the last four months and lists what you asked at least
+Not sure what to automate? Choose **Find out** on Home. It looks at a folder, a mailbox, a table or a
+process that you describe, and says what could be prepared for you and what it could save. See
+[What could Orchevia do for you?](advisor.md)
+
+To look only at what you ask an AI, choose **Look only at my questions to an AI** on Home, or type
+`repeat` in the search (Ctrl/⌘ + K). Orchevia compares what you asked your AI in the last four months and lists what you asked at least
 three times, on two days or more: "Asked 6 times, every Monday around 9:00".
 
 1. Press **Automate it** on a line.

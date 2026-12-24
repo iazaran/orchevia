@@ -438,6 +438,11 @@ got, and none sees the words behind the stand-ins.
 - **Work you repeat.** [Looking for it](./getting-started.md#find-the-work-you-repeat) reads the
   histories of Claude Code, Codex and Gemini CLI, or an export that you pick, on this computer. No AI
   reads them, nothing is kept or sent, and the web version cannot ask for it.
+- **What Orchevia could do for you.** The [advisor](./advisor.md) opens a place only after you choose it,
+  once, and only to read: names and dates in a folder, sender, subject and day in a mailbox, counts in a
+  table. Mail stays unread. It keeps counts, your answers and the part of a name that stays the same, on
+  this computer and in no backup, and **Forget all of it** deletes them. Its look and its calculation use
+  no AI. A paired browser needs full control to start a look.
 - **Risk categories.** Every workflow is summarized as read-only, local write,
   repository mutation, remote write, and/or external tool use (computed from
   node kinds and ops — inspect it in Automations before enabling anything).
