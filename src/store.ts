@@ -212,7 +212,9 @@ interface AppState {
   setFirstResultOpen: (open: boolean) => void;
   /** Whether the setup wizard is open (first screen, Home, Settings, Search). */
   wizardOpen: boolean;
-  setWizardOpen: (open: boolean) => void;
+  /** The step of setup that opens first. */
+  wizardFrom: number;
+  setWizardOpen: (open: boolean, from?: number) => void;
   /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
   /** The dialog that looks for work the person repeats. */
   repeatsOpen: boolean;
@@ -504,8 +506,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ firstResultOpen: firstResultOpen && mayEdit() });
   },
   wizardOpen: false,
-  setWizardOpen: (wizardOpen) => {
-    set({ wizardOpen: wizardOpen && mayEdit() });
+  wizardFrom: 0,
+  setWizardOpen: (wizardOpen, wizardFrom = 0) => {
+    set({ wizardOpen: wizardOpen && mayEdit(), wizardFrom });
   },
   repeatsOpen: false,
   setRepeatsOpen: (repeatsOpen) => {

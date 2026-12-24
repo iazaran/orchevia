@@ -52,7 +52,12 @@ it('starts a new person with a sample instead of the setup questions', async () 
   const backend = __setMockBackendForTests();
   const user = userEvent.setup();
   render(<App />);
-  await user.click(await screen.findByRole('button', { name: 'Check this computer' }));
+  await user.click(await screen.findByRole('button', { name: 'Founder, CEO or boss' }));
+  await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Look at a folder or this computer' }),
+  );
+  await user.click(screen.getByRole('button', { name: 'Check this computer' }));
   await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
   await user.click(screen.getByRole('button', { name: 'Close' }));
   // Home follows, without the news of a version that is the person's first.

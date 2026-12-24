@@ -50,10 +50,13 @@ export function LookoutOffer({
   text,
   disabled = false,
   onOpen,
+  children,
 }: {
   text: string;
   disabled?: boolean;
   onOpen: (target: LookoutTarget) => void;
+  /** Other things that need no AI. */
+  children?: React.ReactNode;
 }): React.JSX.Element {
   return (
     <section aria-label="New files and headlines" className="lookout-offer">
@@ -71,6 +74,7 @@ export function LookoutOffer({
           {title}
         </button>
       ))}
+      {children}
     </section>
   );
 }

@@ -12,12 +12,22 @@ import {
   type SampleId,
 } from '../lib/first-result';
 import { completeOnboarding } from '../lib/onboarding';
+import {
+  parsePersonalProfile,
+  PERSONAL_SETTING,
+  type PersonalProfile,
+} from '../lib/personal';
 import { isFullPath } from '../lib/paths';
 import { reportResult, runProgress } from '../lib/run-report';
-import type { StoredNodeResult, StoredRun, StoredWorkflow } from '../lib/workflow';
+import type {
+  StoredNodeResult,
+  StoredRun,
+  StoredWorkflow,
+  Workflow,
+} from '../lib/workflow';
 import { useAppStore } from '../store';
 import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
-import { LookoutOffer } from './LookoutCards';
+import { FirstTask, WhatYouDo } from './FirstTask';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -29,20 +39,27 @@ const RUN_LABELS: Record<SampleId, string> = {
   'computer-check': 'Check this computer',
 };
 
-interface StartedSample {
+interface Started {
   runId: string;
-  workflow: StoredWorkflow;
+  definition: Workflow;
+  /** The workflow that stays. A task leaves none, unless the person keeps it. */
+  workflowId: string | null;
   adapter: ReaderAdapter | null;
 }
 
+type Page = 'work' | 'task' | 'sample';
+
 /**
- * The first screen: one button runs a ready sample that only reads, then its
- * result shows here. The sample is an ordinary workflow and the setup
- * questions stay available from here, Home and Settings.
+ * The first screen: what the person does, then a real task from that work with
+ * its result right here. Samples that look at a folder or at this computer, and
+ * the setup questions, stay available from here, Home and Settings.
  */
 export function FirstResult(): React.JSX.Element {
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
-  const [started, setStarted] = useState<StartedSample | null>(null);
+  const [started, setStarted] = useState<Started | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
+  const [personal, setPersonal] = useState<PersonalProfile | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [folder, setFolder] = useState('');
   const [choice, setChoice] = useState<ReaderAdapter | 'none' | null>(null);
   // Running a sample again changes its workflow instead of adding another one.
@@ -50,12 +67,40 @@ export function FirstResult(): React.JSX.Element {
   // The button that starts or repeats a sample is gone afterwards: keep focus
   // in the dialog, on its title.
   const title = useRef<HTMLHeadingElement>(null);
-  const shown = useRef(started);
+  const shown = useRef<Started | Page | null>(null);
   useEffect(() => {
-    if (shown.current === started) return;
-    shown.current = started;
-    title.current?.focus();
-  }, [started]);
+    const now = started ?? page;
+    if (shown.current === now) return;
+    // Not on the first page: the window itself takes the focus there.
+    if (shown.current !== null) title.current?.focus();
+    shown.current = now;
+  }, [started, page]);
+  useEffect(() => {
+    let alive = true;
+    getBackend()
+      .getSetting(PERSONAL_SETTING)
+      .then(parsePersonalProfile)
+      .catch(() => null)
+      .then((saved) => {
+        if (!alive) return;
+        setPersonal(saved);
+        setPage((saved?.roles.length ?? 0) > 0 ? 'task' : 'work');
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const skip = (then?: () => void): void => {
+    void completeOnboarding('later')
+      .then(() => {
+        setOpen(false);
+        then?.();
+      })
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+      });
+  };
   return (
     <Modal
       label="First result"
@@ -69,7 +114,41 @@ export function FirstResult(): React.JSX.Element {
             },
           })}
     >
-      {started === null ? (
+      {error !== null && <Notice variant="error">{error}</Notice>}
+      {started !== null ? (
+        <SampleRun
+          titleRef={title}
+          started={started}
+          onAgain={(withoutAi) => {
+            if (withoutAi) {
+              setChoice('none');
+              setPage('sample');
+            }
+            setStarted(null);
+          }}
+        />
+      ) : page === 'work' ? (
+        <WhatYouDo
+          titleRef={title}
+          profile={personal}
+          onNext={(now) => {
+            setPersonal(now);
+            setPage('task');
+          }}
+          onSkip={skip}
+        />
+      ) : page === 'task' ? (
+        <FirstTask
+          titleRef={title}
+          profile={personal}
+          choice={choice === 'none' ? null : choice}
+          onChoice={setChoice}
+          onStarted={(task) => setStarted({ ...task, workflowId: null })}
+          onBack={() => setPage('work')}
+          onFolder={() => setPage('sample')}
+          onSkip={skip}
+        />
+      ) : page === 'sample' ? (
         <ChooseSample
           titleRef={title}
           folder={folder}
@@ -78,17 +157,9 @@ export function FirstResult(): React.JSX.Element {
           onChoice={setChoice}
           made={made}
           onStarted={setStarted}
+          onBack={() => setPage('task')}
         />
-      ) : (
-        <SampleRun
-          titleRef={title}
-          started={started}
-          onAgain={(withoutAi) => {
-            if (withoutAi) setChoice('none');
-            setStarted(null);
-          }}
-        />
-      )}
+      ) : null}
     </Modal>
   );
 }
@@ -103,6 +174,7 @@ function ChooseSample({
   onChoice,
   made,
   onStarted,
+  onBack,
 }: {
   titleRef: TitleRef;
   folder: string;
@@ -110,7 +182,8 @@ function ChooseSample({
   choice: ReaderAdapter | 'none' | null;
   onChoice: (choice: ReaderAdapter | 'none') => void;
   made: Map<SampleId, StoredWorkflow>;
-  onStarted: (started: StartedSample) => void;
+  onStarted: (started: Started) => void;
+  onBack: () => void;
 }): React.JSX.Element {
   const tools = useAppStore((s) => s.tools);
   const toolsChecked = useAppStore((s) => s.toolsChecked);
@@ -118,7 +191,6 @@ function ChooseSample({
   const templates = useAppStore((s) => s.builtinTemplates);
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
-  const setLookout = useAppStore((s) => s.setLookout);
   const [starting, setStarting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -193,7 +265,12 @@ function ChooseSample({
           {},
           workflow.updatedAt,
         );
-        onStarted({ runId, workflow, adapter: reader?.adapter ?? null });
+        onStarted({
+          runId,
+          definition: workflow.definition,
+          workflowId: workflow.id,
+          adapter: reader?.adapter ?? null,
+        });
         // The first start is over once something runs. If saving that fails,
         // the next start only offers this screen again.
         await Promise.allSettled([
@@ -206,16 +283,6 @@ function ChooseSample({
         setStarting(false);
       }
     })();
-  };
-  const skip = (then?: () => void): void => {
-    void completeOnboarding('later')
-      .then(() => {
-        setOpen(false);
-        then?.();
-      })
-      .catch((err: unknown) => {
-        setError(errorMessage(err));
-      });
   };
 
   const waiting =
@@ -237,7 +304,7 @@ function ChooseSample({
     <>
       <div className="wizard-heading">
         <h2 className="wizard-title" ref={titleRef} tabIndex={-1}>
-          See a first result
+          Look at a folder or this computer
         </h2>
       </div>
       <div className="modal-body">
@@ -371,15 +438,6 @@ function ChooseSample({
             </dl>
           </section>
         )}
-        <LookoutOffer
-          text="Or start without a workflow and without AI:"
-          disabled={starting}
-          onOpen={(target) => {
-            skip(() => {
-              setLookout(target);
-            });
-          }}
-        />
         {error !== null && (
           <Notice
             variant="error"
@@ -436,11 +494,9 @@ function ChooseSample({
           type="button"
           className="btn btn-ghost first-result-skip"
           disabled={starting}
-          onClick={() => {
-            skip();
-          }}
+          onClick={onBack}
         >
-          Skip
+          Back
         </button>
       </div>
     </>
@@ -455,10 +511,10 @@ function SampleRun({
   onAgain,
 }: {
   titleRef: TitleRef;
-  started: StartedSample;
+  started: Started;
   onAgain: (withoutAi: boolean) => void;
 }): React.JSX.Element {
-  const { runId, workflow, adapter } = started;
+  const { runId, definition, workflowId, adapter } = started;
   const system = useSystem();
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
   const setView = useAppStore((s) => s.setView);
@@ -523,8 +579,8 @@ function SampleRun({
         setError(errorMessage(err));
       });
   };
-  const change = (): void => {
-    useAppStore.getState().selectWorkflow(workflow.id);
+  const change = (id: string): void => {
+    useAppStore.getState().selectWorkflow(id);
     setView('workflows');
     close();
   };
@@ -534,20 +590,19 @@ function SampleRun({
     close();
   };
 
-  const progress = runProgress(workflow.definition, results);
-  const report =
-    status === 'succeeded' ? reportResult(workflow.definition, results) : undefined;
+  const progress = runProgress(definition, results);
+  const report = status === 'succeeded' ? reportResult(definition, results) : undefined;
   const failedRow = [...results].reverse().find((r) => r.status === 'failed');
   const heading =
     status === 'succeeded'
       ? 'Your first result'
       : status === 'cancelled'
-        ? 'You stopped the sample'
+        ? 'You stopped it'
         : status === 'failed'
-          ? 'The sample did not finish'
+          ? 'It did not finish'
           : status === 'paused'
-            ? 'The sample is waiting for you'
-            : 'Running the sample';
+            ? 'It is waiting for you'
+            : 'Working on it';
   const done = progress.total - progress.toGo - progress.running.length;
 
   return (
@@ -564,13 +619,13 @@ function SampleRun({
         {!finished && status !== 'paused' && (
           <div className="first-result-progress">
             <p>
-              <strong>{progress.running[0] ?? workflow.name}</strong>{' '}
+              <strong>{progress.running[0] ?? definition.name}</strong>{' '}
               <span className="field-hint">{formatSpan(now - startedAt)}</span>
             </p>
             <div
               className="home-progress"
               role="progressbar"
-              aria-label="Sample progress"
+              aria-label="Progress"
               aria-valuemin={0}
               aria-valuemax={progress.total}
               aria-valuenow={done}
@@ -612,8 +667,11 @@ function SampleRun({
         )}
         {finished && (
           <p className="field-hint first-result-later">
-            Setup questions about your work, permissions, notifications and apps wait on
-            Home and in Settings.
+            {workflowId === null &&
+              status === 'succeeded' &&
+              'Open it in Runs to keep it as a workflow or to let it repeat. '}
+            The setup questions about permissions, notifications and apps wait on Home and
+            in Settings.
           </p>
         )}
         {error !== null && (
@@ -630,9 +688,27 @@ function SampleRun({
       <div className="modal-footer wizard-nav">
         {status === 'succeeded' ? (
           <>
-            <button type="button" className="btn btn-primary" onClick={change}>
-              Change this workflow
-            </button>
+            {workflowId === null ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  onAgain(false);
+                }}
+              >
+                Try another one
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  change(workflowId);
+                }}
+              >
+                Change this workflow
+              </button>
+            )}
             <button type="button" className="btn" onClick={describe}>
               Describe your own work
             </button>

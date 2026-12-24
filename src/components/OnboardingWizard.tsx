@@ -81,6 +81,8 @@ const STEPS = [
 ] as const;
 
 type StepName = (typeof STEPS)[number];
+/** Where the choice of an AI is, for who only wants that. */
+export const AI_STEP = STEPS.indexOf('Your AI');
 
 /** Each step's question, the heading people read first. */
 const STEP_TITLES: Record<StepName, string> = {
@@ -1704,7 +1706,7 @@ export function OnboardingWizard({
   const workflows = useAppStore((s) => s.workflows);
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
   const githubState = useAppStore((s) => s.githubState);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(() => useAppStore.getState().wizardFrom);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [profile, setProfile] = useState<PersonalProfile>(EMPTY_PROFILE);
   const [tasksTouched, setTasksTouched] = useState(false);

@@ -23,6 +23,16 @@ const tool = (id: string, signedIn: boolean): ToolStatus => ({
 
 type Mock = ReturnType<typeof __setMockBackendForTests>;
 
+/** Goes on to the samples that look at a folder or at this computer. */
+async function openSamples(): Promise<void> {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Something else' }));
+  await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Look at a folder or this computer' }),
+  );
+}
+
 function setup(state: Partial<typeof pristine> = {}): Mock {
   const backend = __setMockBackendForTests();
   useAppStore.setState({
@@ -54,6 +64,7 @@ it('runs nothing and saves nothing before the click', async () => {
   const backend = setup({ tools: [tool('claude', true)] });
   const before = await names(backend);
   render(<FirstResult />);
+  await openSamples();
   expect(plan()).toHaveTextContent('Explain a Project');
   expect(plan()).toHaveTextContent('Claude Code, one AI step');
   expect(plan()).toHaveTextContent('your own plan');
@@ -72,6 +83,7 @@ it('runs nothing and saves nothing before the click', async () => {
 it('explains a folder with the signed-in tool and shows the result here', async () => {
   const backend = setup({ tools: [tool('claude', false), tool('codex', true)] });
   render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   // The signed-in tool is chosen; the other one says what is known about it.
   expect(screen.getByRole('radio', { name: 'Codex (signed in)' })).toBeChecked();
@@ -80,9 +92,7 @@ it('explains a folder with the signed-in tool and shows the result here', async 
   ).not.toBeChecked();
   await user.type(screen.getByLabelText('Folder to explain'), '/home/me/shop');
   await user.click(screen.getByRole('button', { name: 'Explain this project' }));
-  expect(
-    await screen.findByRole('heading', { name: 'Running the sample' }),
-  ).toHaveFocus();
+  expect(await screen.findByRole('heading', { name: 'Working on it' })).toHaveFocus();
   expect(
     await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 4000 }),
   ).toBeInTheDocument();
@@ -104,7 +114,7 @@ it('explains a folder with the signed-in tool and shows the result here', async 
   // The first start is over; every other setup choice stays unset.
   expect(await backend.getSetting('onboarding.completed')).toBe('later');
   expect(await backend.getSetting(WHATS_NEW_SETTING)).toBe(WHATS_NEW.version);
-  for (const key of [PERSONAL_SETTING, PERMISSION_DEFAULT_SETTING, 'notifications.os'])
+  for (const key of [PERMISSION_DEFAULT_SETTING, 'notifications.os'])
     expect(await backend.getSetting(key)).toBeNull();
 
   await user.click(screen.getByRole('button', { name: 'Change this workflow' }));
@@ -121,6 +131,7 @@ it('asks for the folder with the click that runs the sample', async () => {
   const backend = setup({ tools: [tool('claude', true)] });
   const run = vi.spyOn(backend, 'runWorkflow');
   render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   // Closing the picker runs nothing.
   pickFolder.mockResolvedValueOnce(null);
@@ -142,6 +153,7 @@ it('reports what changed in a Git project without AI', async () => {
   const backend = setup();
   const branch = vi.spyOn(backend, 'gitCurrentBranch').mockResolvedValue('main');
   render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   expect(screen.queryByRole('radio')).toBeNull();
   expect(plan()).toHaveTextContent('Check This Computer');
@@ -166,6 +178,7 @@ it('reports what changed in a Git project without AI', async () => {
 it('checks this computer when there is no AI tool and no Git project', async () => {
   const backend = setup();
   render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('Git project (optional)'), '/home/me/notes');
   expect(await screen.findByText(/No Git history was found/)).toBeInTheDocument();
@@ -180,6 +193,7 @@ it('checks this computer when there is no AI tool and no Git project', async () 
 it('waits for detection before it says what runs, unless AI is ruled out', async () => {
   setup({ toolsChecked: false, tools: [] });
   const { rerender } = render(<FirstResult />);
+  await openSamples();
   expect(screen.getByText('Looking for your AI tools…')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'What will run' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Run a sample' })).toBeDisabled();
@@ -203,29 +217,24 @@ it('says why a sample failed and tries again without a second copy', async () =>
     return started;
   });
   render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('Folder to explain'), '/home/me/shop');
   await user.click(screen.getByRole('button', { name: 'Explain this project' }));
-  await screen.findByRole(
-    'heading',
-    { name: 'The sample did not finish' },
-    { timeout: 4000 },
-  );
+  await screen.findByRole('heading', { name: 'It did not finish' }, { timeout: 4000 });
   const dialog = screen.getByRole('dialog', { name: 'First result' });
   expect(dialog).toHaveTextContent('If you are not signed in: Open claude');
   await user.click(screen.getByRole('button', { name: 'Choose again' }));
-  expect(screen.getByRole('heading', { name: 'See a first result' })).toHaveFocus();
+  expect(
+    screen.getByRole('heading', { name: 'Look at a folder or this computer' }),
+  ).toHaveFocus();
   expect(screen.getByLabelText('Folder to explain')).toHaveValue('/home/me/shop');
   await user.click(screen.getByRole('button', { name: 'Explain this project' }));
   await waitFor(async () => expect(await backend.listRuns()).toHaveLength(2));
   expect(
     (await names(backend)).filter((name) => name === 'Explain a Project'),
   ).toHaveLength(1);
-  await screen.findByRole(
-    'heading',
-    { name: 'The sample did not finish' },
-    { timeout: 4000 },
-  );
+  await screen.findByRole('heading', { name: 'It did not finish' }, { timeout: 4000 });
   await user.click(screen.getByRole('button', { name: 'Use a sample without AI' }));
   expect(screen.getByRole('radio', { name: 'No AI' })).toBeChecked();
 }, 15_000);
@@ -233,14 +242,11 @@ it('says why a sample failed and tries again without a second copy', async () =>
 it('stops a run on request', async () => {
   const backend = setup();
   render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Check this computer' }));
   await user.click(await screen.findByRole('button', { name: 'Stop' }));
-  await screen.findByRole(
-    'heading',
-    { name: 'You stopped the sample' },
-    { timeout: 4000 },
-  );
+  await screen.findByRole('heading', { name: 'You stopped it' }, { timeout: 4000 });
   expect((await backend.listRuns())[0]?.status).toBe('cancelled');
 });
 
@@ -248,6 +254,7 @@ it('stays open with the reason when the sample cannot start', async () => {
   const backend = setup();
   vi.spyOn(backend, 'runWorkflow').mockRejectedValue(new Error('Runs are off.'));
   render(<FirstResult />);
+  await openSamples();
   await userEvent.click(screen.getByRole('button', { name: 'Check this computer' }));
   expect(await screen.findByText('Runs are off.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Check this computer' })).toBeEnabled();
@@ -258,6 +265,7 @@ it('stays open with the reason when the sample cannot start', async () => {
 it('leads to the setup questions, or closes for good', async () => {
   const backend = setup();
   const { unmount } = render(<FirstResult />);
+  await openSamples();
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Answer setup questions' }));
   expect(useAppStore.getState().wizardOpen).toBe(true);
@@ -268,9 +276,62 @@ it('leads to the setup questions, or closes for good', async () => {
   useAppStore.setState({ firstResultOpen: true, wizardOpen: false });
   render(<FirstResult />);
   const dialog = screen.getByRole('dialog', { name: 'First result' });
-  await user.click(within(dialog).getByRole('button', { name: 'Skip' }));
+  // The answer from before is known, so the tasks open at once.
+  await user.click(await within(dialog).findByRole('button', { name: 'Skip' }));
   await waitFor(() => expect(useAppStore.getState().firstResultOpen).toBe(false));
   expect(await backend.getSetting('onboarding.completed')).toBe('later');
-  expect(await backend.getSetting(PERSONAL_SETTING)).toBeNull();
   expect(await backend.listRuns()).toEqual([]);
+});
+
+it('asks for the work first and does a real task from it', async () => {
+  const backend = setup({ tools: [tool('claude', true)] });
+  render(<FirstResult />);
+  const user = userEvent.setup();
+  const next = await screen.findByRole('button', { name: 'Show me what it can do' });
+  expect(next).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Salon, shop or restaurant' }));
+  expect(await backend.getSetting(PERSONAL_SETTING)).toBeNull();
+  await user.click(next);
+  expect(
+    await screen.findByRole('heading', { name: 'Try it with a real task' }),
+  ).toHaveFocus();
+  expect(JSON.parse((await backend.getSetting(PERSONAL_SETTING)) ?? '')).toMatchObject({
+    roles: ['localBusiness'],
+  });
+  const text = screen.getByRole('textbox', { name: 'What the AI should do' });
+  expect(text).toHaveTextContent('The soup was wonderful');
+  await user.click(screen.getByRole('radio', { name: 'Answer a customer' }));
+  expect(text).toHaveTextContent('Do you have the blue vase in large');
+  expect(await backend.listRuns()).toEqual([]);
+
+  await user.click(screen.getByRole('button', { name: 'Do it now' }));
+  await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 8000 });
+  expect(screen.getByText(/to keep it as a workflow or to let it repeat/)).toBeVisible();
+  // It leaves no workflow, and its helper can only read.
+  expect(await names(backend)).not.toContain('Answer a customer');
+  const [helper] = await backend.listAgentProfiles();
+  expect(helper?.extraArgs).toContain('--strict-mcp-config');
+  expect(await backend.getSetting('onboarding.completed')).toBe('later');
+  await user.click(screen.getByRole('button', { name: 'Try another one' }));
+  expect(screen.getByRole('radio', { name: 'Answer a review' })).toBeInTheDocument();
+}, 15_000);
+
+it('offers a way to an AI, and what works without one', async () => {
+  setup();
+  render(<FirstResult />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Sales' }));
+  await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+  expect(
+    await screen.findByRole('button', { name: 'Watch it catch a mistake' }),
+  ).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Do it now' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Connect an AI' }));
+  await waitFor(() =>
+    expect(useAppStore.getState()).toMatchObject({
+      firstResultOpen: false,
+      wizardOpen: true,
+      wizardFrom: 2,
+    }),
+  );
 });

@@ -1,0 +1,363 @@
+import { useEffect, useState } from 'react';
+import { getBackend } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import { readerProfile, readerTools, type ReaderAdapter } from '../lib/first-result';
+import { completeOnboarding } from '../lib/onboarding';
+import {
+  EMPTY_PROFILE,
+  MAX_ROLES,
+  PERSONAL_SETTING,
+  serializePersonalProfile,
+  WORK_ROLES,
+  type PersonalProfile,
+} from '../lib/personal';
+import { nameOf, taskWorkflow } from '../lib/repeated-work';
+import { firstTasks } from '../lib/role-examples';
+import { setUiMode } from '../lib/ui-mode';
+import type { Workflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { Icon } from './Icon';
+import { LookoutOffer } from './LookoutCards';
+import { Notice } from './Notice';
+import { AI_STEP } from './OnboardingWizard';
+import { Segmented } from './Segmented';
+
+type TitleRef = React.RefObject<HTMLHeadingElement | null>;
+
+export interface StartedTask {
+  runId: string;
+  definition: Workflow;
+  adapter: ReaderAdapter;
+}
+
+/** The first question: everything after it fits the answer. */
+export function WhatYouDo({
+  titleRef,
+  profile,
+  onNext,
+  onSkip,
+}: {
+  titleRef: TitleRef;
+  profile: PersonalProfile | null;
+  onNext: (profile: PersonalProfile) => void;
+  onSkip: () => void;
+}): React.JSX.Element {
+  const [roles, setRoles] = useState<readonly string[]>(profile?.roles ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const next = (): void => {
+    setBusy(true);
+    const now = { ...(profile ?? EMPTY_PROFILE), roles: [...roles] };
+    getBackend()
+      .setSetting(PERSONAL_SETTING, serializePersonalProfile(now))
+      .then(() => {
+        // Who builds software starts with everything in view.
+        if (roles.some((id) => id === 'developer' || id === 'techLead'))
+          setUiMode('advanced');
+        onNext(now);
+      })
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+        setBusy(false);
+      });
+  };
+  return (
+    <>
+      <div className="wizard-heading">
+        <h2 className="wizard-title" ref={titleRef} tabIndex={-1}>
+          Welcome. What do you do?
+        </h2>
+      </div>
+      <div className="modal-body">
+        <p className="wizard-lead">
+          Orchevia then shows you what fits your work. Choose up to {MAX_ROLES}. You can
+          change it later, and the answer stays on this computer.
+        </p>
+        <div className="first-work" role="group" aria-label="Kinds of work">
+          {WORK_ROLES.map((role) => {
+            const on = roles.includes(role.id);
+            return (
+              <button
+                key={role.id}
+                type="button"
+                className="first-work-choice"
+                aria-pressed={on}
+                disabled={!on && roles.length >= MAX_ROLES}
+                onClick={() => {
+                  setRoles(
+                    on ? roles.filter((id) => id !== role.id) : [...roles, role.id],
+                  );
+                }}
+              >
+                <Icon name={role.icon} size={20} />
+                <span>{role.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {error !== null && <Notice variant="error">{error}</Notice>}
+      </div>
+      <div className="modal-footer wizard-nav">
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={roles.length === 0 || busy}
+          onClick={next}
+        >
+          Show me what it can do
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost first-result-skip"
+          disabled={busy}
+          onClick={onSkip}
+        >
+          Skip
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** A real task from this person's work, with a text that is made up. */
+export function FirstTask({
+  titleRef,
+  profile,
+  choice,
+  onChoice,
+  onStarted,
+  onBack,
+  onFolder,
+  onSkip,
+}: {
+  titleRef: TitleRef;
+  profile: PersonalProfile | null;
+  choice: ReaderAdapter | null;
+  onChoice: (choice: ReaderAdapter) => void;
+  onStarted: (started: StartedTask) => void;
+  onBack: () => void;
+  /** The samples that look at a folder or at this computer. */
+  onFolder: () => void;
+  onSkip: (then?: () => void) => void;
+}): React.JSX.Element {
+  const tools = useAppStore((s) => s.tools);
+  const toolsChecked = useAppStore((s) => s.toolsChecked);
+  const refreshTools = useAppStore((s) => s.refreshTools);
+  const setLookout = useAppStore((s) => s.setLookout);
+  const setDemo = useAppStore((s) => s.setDemo);
+  const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const tasks = firstTasks(profile);
+  const [at, setAt] = useState(0);
+  const [text, setText] = useState(tasks[0]?.task ?? '');
+  const [starting, setStarting] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const readers = readerTools(tools);
+  const reader =
+    readers.find((one) => one.adapter === choice) ?? readers.find((one) => one.signedIn);
+
+  // Somebody who signs in meanwhile comes back to a page that knows it.
+  useEffect(() => {
+    if (reader !== undefined) return;
+    const look = (): void => {
+      if (!document.hidden) void refreshTools().catch(() => undefined);
+    };
+    window.addEventListener('focus', look);
+    return () => {
+      window.removeEventListener('focus', look);
+    };
+  }, [reader, refreshTools]);
+
+  const start = (): void => {
+    if (reader === undefined) return;
+    setStarting(true);
+    setError(null);
+    void (async () => {
+      try {
+        const backend = getBackend();
+        const store = useAppStore.getState();
+        const { profile: helper, isNew } = readerProfile(
+          reader.adapter,
+          store.profiles,
+          tools,
+        );
+        const profileId = isNew ? (await backend.saveAgentProfile(helper)).id : helper.id;
+        if (isNew) await store.refreshProfiles();
+        const definition = taskWorkflow({
+          name: nameOf(text),
+          prompt: text.trim().replace(/\{\{/g, '\\{{'),
+          inputs: [],
+          profileId,
+        });
+        const { runId } = await backend.doOnce(definition);
+        onStarted({ runId, definition, adapter: reader.adapter });
+        await Promise.allSettled([completeOnboarding('later'), store.refreshRuns()]);
+      } catch (err) {
+        setError(errorMessage(err));
+        setStarting(false);
+      }
+    })();
+  };
+
+  return (
+    <>
+      <div className="wizard-heading">
+        <h2 className="wizard-title" ref={titleRef} tabIndex={-1}>
+          Try it with a real task
+        </h2>
+      </div>
+      <div className="modal-body">
+        <p className="wizard-lead">
+          The texts are made up. Change them, or put in your own. The result comes right
+          here, and nothing is sent to anybody else.
+        </p>
+        <Segmented
+          label="Task"
+          className="first-task-choice"
+          value={String(at)}
+          options={tasks.map(({ label }, index) => ({ value: String(index), label }))}
+          onChange={(next) => {
+            setAt(Number(next));
+            setText(tasks[Number(next)]?.task ?? '');
+          }}
+        />
+        <textarea
+          className="textarea prose first-task-text"
+          aria-label="What the AI should do"
+          rows={9}
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+          }}
+        />
+        {reader !== undefined ? (
+          <div className="first-task-by">
+            {readers.length > 1 && (
+              <label>
+                Done by{' '}
+                <select
+                  className="select"
+                  value={reader.adapter}
+                  onChange={(event) => {
+                    onChoice(event.target.value as ReaderAdapter);
+                  }}
+                >
+                  {readers.map((one) => (
+                    <option key={one.adapter} value={one.adapter}>
+                      {one.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <p className="field-hint">
+              {reader.name} does it with your own plan
+              {reader.signedIn ? '' : ', if you are signed in there'}. It gets this text
+              and cannot change anything on your computer.
+            </p>
+          </div>
+        ) : (
+          <div className="first-task-none">
+            <p role="status">
+              {!toolsChecked || checking
+                ? 'Looking for your AI…'
+                : 'A task needs an AI, and Orchevia found none here that is signed in. You can use the plan that you have for Claude or ChatGPT, a key, or a free model on your computer.'}
+            </p>
+            {toolsChecked && (
+              <div className="step-row">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    onSkip(() => {
+                      setWizardOpen(true, AI_STEP);
+                    });
+                  }}
+                >
+                  Connect an AI
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={checking}
+                  onClick={() => {
+                    setChecking(true);
+                    void refreshTools()
+                      .catch((err: unknown) => {
+                        setError(errorMessage(err));
+                      })
+                      .finally(() => {
+                        setChecking(false);
+                      });
+                  }}
+                >
+                  Look again
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        <LookoutOffer
+          text="These work without an AI:"
+          disabled={starting}
+          onOpen={(target) => {
+            onSkip(() => {
+              setLookout(target);
+            });
+          }}
+        >
+          <button
+            type="button"
+            className="btn"
+            disabled={starting}
+            onClick={() => {
+              onSkip(() => {
+                setDemo('reply');
+              });
+            }}
+          >
+            Watch it catch a mistake
+          </button>
+          <button type="button" className="btn" disabled={starting} onClick={onFolder}>
+            Look at a folder or this computer
+          </button>
+        </LookoutOffer>
+        {error !== null && (
+          <Notice
+            variant="error"
+            onDismiss={() => {
+              setError(null);
+            }}
+          >
+            {error}
+          </Notice>
+        )}
+      </div>
+      <div className="modal-footer wizard-nav">
+        {reader !== undefined && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={starting || text.trim() === ''}
+            onClick={start}
+          >
+            {starting ? 'Starting…' : 'Do it now'}
+          </button>
+        )}
+        <button type="button" className="btn" disabled={starting} onClick={onBack}>
+          Back
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost first-result-skip"
+          disabled={starting}
+          onClick={() => {
+            onSkip();
+          }}
+        >
+          Skip
+        </button>
+      </div>
+    </>
+  );
+}
