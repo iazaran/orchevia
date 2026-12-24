@@ -54,7 +54,7 @@ export const isCode = (text, where) =>
   /^\p{Ll}+$/u.test(text) && (CODES.test(where) || where === text);
 
 const NAMES =
-  /^(?:(?:own|user|file|folder|repo|branch|node|step|workflow|template|channel|model|server|profile|agent|key|project|host|company|service|run|entry)_?[nN]ames?|names?|title_?[oO]f|name_?[oO]f|step_?[lL]abel|label_?[oO]f|paths?|\w*[pP]ath|folder|dir|\w*Dir|\w*_dir|file|url|\w*Url|\w*_url|email|query|branch|subject|goal)$/;
+  /^(?:(?:own|user|file|folder|repo|branch|node|step|workflow|template|channel|model|server|profile|agent|key|project|host|company|service|run|entry)_?[nN]ames?|names?|title_?[oO]f|name_?[oO]f|step_?[lL]abel|label_?[oO]f|paths?|\w*[pP]ath|folder|dir|\w*Dir|\w*_dir|file|url|\w*Url|\w*_url|email|query|branch|subject|goal|item)$/;
 /**
  * Whether the code that fills a number of a message gives a name: of a person,
  * a workflow, a step, a file. By the last word of it, in TypeScript and Rust.

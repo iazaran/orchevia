@@ -317,6 +317,12 @@
  "Sign in again for {0}": [
   0
  ],
+ "Started by a step of another run, item {0} of {1}: {2}": [
+  2
+ ],
+ "Started by “{0}”, item {1} of {2}: {3}": [
+  3
+ ],
  "Text for {0}": [
   0
  ],
