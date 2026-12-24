@@ -104,7 +104,7 @@ describe('starting when something happens', () => {
       expect(screen.queryByRole('dialog', { name: 'Add a password' })).toBeNull(),
     );
     await user.click(dialog().getByRole('button', { name: 'Try it now' }));
-    expect(await dialog().findByText(/Signed in/)).toBeInTheDocument();
+    expect(await dialog().findByText(/does not sign in/)).toBeInTheDocument();
     expect(await save()).toMatchObject({
       kind: 'newMail',
       mailbox: { host: 'imap.gmail.com', user: 'ana@gmail.com', key: 'mail' },
@@ -213,8 +213,58 @@ describe('starting when something happens', () => {
     await user.click(dialog().getByRole('button', { name: 'Change' }));
     await user.click(dialog().getByRole('button', { name: /Checks fail/ }));
     await user.type(dialog().getByLabelText('Branch (optional)'), 'main');
-    expect(await save()).toMatchObject({ kind: 'checksFailed', branch: 'main' });
+    // A folder with files is not a repository.
+    const folder = dialog().getByLabelText('Folder of the repository');
+    expect(folder).toHaveValue('');
+    await user.type(folder, '/repo');
+    expect(await save()).toMatchObject({
+      kind: 'checksFailed',
+      branch: 'main',
+      repoDir: '/repo',
+    });
     expect(await screen.findByText('main')).toBeInTheDocument();
+  });
+
+  it('never saves the files of mails where a repository was', async () => {
+    const stored = await addWorkflow('Triage', '{{input.mailText}}');
+    const watcher = await backend.saveWatcher({
+      id: 'issues',
+      name: 'Issues',
+      workflowId: stored.id,
+      enabled: false,
+      repoDir: '/repo',
+      kind: 'newIssue',
+      checkIntervalSecs: 900,
+    });
+    await open([stored], [watcher]);
+    await user.click(dialog().getByRole('button', { name: 'Change' }));
+    await user.click(dialog().getByRole('button', { name: /A mail arrives/ }));
+    expect(dialog().getByLabelText('Save attached files in (optional)')).toHaveValue('');
+    // A server of one's own can have user names without an address.
+    await user.type(dialog().getByLabelText('Your email address'), 'alice');
+    await user.click(dialog().getByRole('button', { name: 'Use another server' }));
+    expect(dialog().getByLabelText('Server for incoming mail')).toBeInTheDocument();
+  });
+
+  it('offers to start with the newest one only before the first check', async () => {
+    const stored = await addWorkflow('Digest', '{{input.entryTitle}}');
+    const watcher = await backend.saveWatcher({
+      id: 'blog',
+      name: 'Blog',
+      workflowId: stored.id,
+      enabled: true,
+      repoDir: '',
+      kind: 'newEntry',
+      address: 'https://blog.example.com',
+      checkIntervalSecs: 900,
+      lastCheckedAt: '2026-10-05T13:21:24Z',
+    });
+    await open([stored], [{ ...watcher, lastCheckedAt: '2026-10-05T13:21:24Z' }]);
+    const offer = /Also start once now/;
+    expect(dialog().queryByLabelText(offer)).toBeNull();
+    // Another site is looked at for the first time.
+    await user.type(dialog().getByLabelText('Address of the site or channel'), '/new');
+    expect(dialog().getByLabelText(offer)).toBeInTheDocument();
   });
 
   it('shows a problem of saving in the form', async () => {

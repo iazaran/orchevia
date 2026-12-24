@@ -281,6 +281,14 @@ can read the configuration, including any embedded secrets.
   template would act on; the others are refused and shown in the Inbox. File
   paths are marked as untrusted data in AI prompts and in run memory. Issue
   titles are never passed as inputs.
+- **Texts from outside.** What the sender of a mail or the author of a page wrote is followed
+  through the whole run, also after other steps changed it and into the workflows below. AI
+  prompts and run memory get it marked as untrusted data, commands get one plain line, and no
+  shell, interpreter or remote shell takes it as code. Answers of web steps count as such a text
+  in every workflow. The marks lower the risk that an AI follows a hidden instruction, but no
+  mark can rule it out: give an agent that reads such texts only the access it needs.
+- **Attached files.** Programs, scripts, installers, shortcuts, disk images and documents with
+  macros are never saved. Names are made safe for every system, and no file replaces another one.
 - **Notifications, not silent action.** Approvals, failures, P0/P1 findings,
   and feedback events land in the Notification Center; system popups are an
   additional explicit opt-in (off by default).

@@ -136,11 +136,12 @@ fn is_valid_name(name: &str) -> bool {
 pub const FINAL_RESULT_SECTION: &str = "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of requested deliverables. Show each item’s outcome, labeled evidence link and next action. Mark unconfirmed submissions or approvals explicitly. Keep private working paths out of the summary. Keep that section under 200 words; the full work belongs in your files or above it.";
 
 /// Append explicitly selected completed outputs, leaving persisted logs intact.
-pub fn compose_agent_context(
+pub(crate) fn compose_agent_context(
     prompt: &str,
     refs: &[String],
     max_chars: Option<u32>,
     rows: &[crate::db::StoredNodeResult],
+    origins: &crate::outside::Origins,
 ) -> Result<String, String> {
     if refs.is_empty() {
         return Ok(prompt.to_string());
@@ -180,14 +181,19 @@ pub fn compose_agent_context(
         let limit = budget / refs.len() + usize::from(index < budget % refs.len());
         let label: String = id.chars().take(64).collect();
         out.push_str(&format!("\n\nNode {label} ({}):\n", row.status));
+        let mut short = String::new();
         if chars.len() <= limit {
-            out.extend(chars);
+            short.extend(chars);
         } else {
             let head = limit.div_ceil(2);
-            out.extend(&chars[..head]);
-            out.push_str("\n… [context truncated; see full run output] …\n");
-            out.extend(&chars[chars.len() - (limit - head)..]);
+            short.extend(&chars[..head]);
+            short.push_str("\n… [context truncated; see full run output] …\n");
+            short.extend(&chars[chars.len() - (limit - head)..]);
         }
+        if origins.is_text(id) {
+            short = crate::outside::marked(&short, crate::outside::Outside::Text);
+        }
+        out.push_str(&short);
     }
     Ok(out)
 }
@@ -214,13 +220,22 @@ mod tests {
             duration_ms: 0,
             structured_json: "{}".into(),
         }];
-        let text = compose_agent_context("Work", &["n".into()], Some(256), &rows).unwrap();
+        let text =
+            compose_agent_context("Work", &["n".into()], Some(256), &rows, &Default::default())
+                .unwrap();
         assert!(text.contains("START"));
         assert!(text.ends_with("END"));
         assert!(text.contains("context truncated"));
         assert!(text.chars().count() < 420);
         assert_eq!(rows[0].stdout, output);
-        assert!(compose_agent_context("Work", &["missing".into()], None, &rows).is_err());
+        assert!(compose_agent_context(
+            "Work",
+            &["missing".into()],
+            None,
+            &rows,
+            &Default::default()
+        )
+        .is_err());
     }
 
     fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {

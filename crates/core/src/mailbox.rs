@@ -22,11 +22,155 @@ const MAX_MAIL: usize = 36 * 1024 * 1024;
 const MAX_FILES: usize = 20;
 const READ_STEP: usize = 16 * 1024;
 
-/// Files that start a program when somebody opens them.
+/// How long the goodbye may take. Nobody waits for it.
+const GOODBYE: std::time::Duration = std::time::Duration::from_secs(3);
+/// How long saving the files of one mail may take. A network drive that went
+/// away can take for ever.
+const SAVING: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Endings of programs, scripts, installers, shortcuts, disk images, settings
+/// and documents with macros: opening one can start something. Most mail
+/// services refuse the same ones.
 const PROGRAMS: &[&str] = &[
-    "app", "apk", "bat", "chm", "cmd", "com", "command", "cpl", "deb", "desktop", "dll", "dmg",
-    "exe", "hta", "iso", "jar", "js", "jse", "lnk", "msi", "msix", "pif", "pkg", "ps1", "reg",
-    "rpm", "scr", "sh", "url", "vb", "vbe", "vbs", "wsf", "wsh",
+    "accda",
+    "accde",
+    "accdr",
+    "action",
+    "ade",
+    "adp",
+    "apk",
+    "app",
+    "appimage",
+    "application",
+    "applescript",
+    "appref-ms",
+    "appx",
+    "appxbundle",
+    "asp",
+    "aspx",
+    "bash",
+    "bat",
+    "bin",
+    "cab",
+    "chm",
+    "class",
+    "cmd",
+    "com",
+    "command",
+    "cpl",
+    "csh",
+    "deb",
+    "desktop",
+    "diagcab",
+    "dll",
+    "dmg",
+    "docm",
+    "dotm",
+    "dylib",
+    "elf",
+    "ex",
+    "ex_",
+    "exe",
+    "fish",
+    "flatpakref",
+    "gadget",
+    "hlp",
+    "hta",
+    "img",
+    "inf",
+    "ins",
+    "iso",
+    "isp",
+    "jar",
+    "jnlp",
+    "js",
+    "jse",
+    "ksh",
+    "lib",
+    "library-ms",
+    "lnk",
+    "lua",
+    "mde",
+    "mjs",
+    "msc",
+    "msh",
+    "msi",
+    "msix",
+    "msixbundle",
+    "msp",
+    "mst",
+    "msu",
+    "nsh",
+    "osd",
+    "phar",
+    "php",
+    "pif",
+    "pkg",
+    "pl",
+    "potm",
+    "ppam",
+    "ppsm",
+    "pptm",
+    "prg",
+    "ps1",
+    "ps1xml",
+    "ps2",
+    "psc1",
+    "psd1",
+    "psm1",
+    "py",
+    "pyc",
+    "pyo",
+    "pyw",
+    "pyz",
+    "pyzw",
+    "rb",
+    "reg",
+    "rgs",
+    "rpm",
+    "run",
+    "scf",
+    "scpt",
+    "scptd",
+    "scr",
+    "sct",
+    "search-ms",
+    "service",
+    "settingcontent-ms",
+    "sh",
+    "shb",
+    "shs",
+    "sldm",
+    "snap",
+    "so",
+    "sys",
+    "terminal",
+    "theme",
+    "themepack",
+    "tool",
+    "udl",
+    "url",
+    "vb",
+    "vbe",
+    "vbs",
+    "vhd",
+    "vhdx",
+    "vsto",
+    "vxd",
+    "webloc",
+    "website",
+    "workflow",
+    "ws",
+    "wsc",
+    "wsf",
+    "wsh",
+    "xbap",
+    "xlam",
+    "xll",
+    "xlsm",
+    "xltm",
+    "xnk",
+    "zsh",
 ];
 
 /// Where the mails are. The password is a saved key.
@@ -100,6 +244,8 @@ pub struct Place {
     pub validity: u32,
     /// The number that the next mail gets.
     pub next: u32,
+    /// How many mails there are.
+    pub count: u32,
 }
 
 /// What a list shows of a mail.
@@ -130,6 +276,8 @@ pub struct Session<S> {
     stream: S,
     held: Vec<u8>,
     tag: u32,
+    /// What no message of the server may repeat.
+    secrets: Vec<String>,
 }
 
 /// One line of an answer. A text in it that has its own length follows as is.
@@ -161,10 +309,7 @@ pub async fn open(mailbox: &Mailbox) -> Result<(Open, Place)> {
         ));
     }
     let mut session = Session::new(dial(host).await?);
-    let place = session
-        .begin(mailbox, &key.value)
-        .await
-        .map_err(|error| crate::keys::hide(&error, &crate::keys::forms(&key.value)))?;
+    let place = session.begin(mailbox, &key.value).await?;
     Ok((session, place))
 }
 
@@ -203,13 +348,34 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             stream,
             held: Vec::new(),
             tag: 0,
+            secrets: Vec::new(),
         }
     }
 
     pub async fn begin(&mut self, mailbox: &Mailbox, password: &str) -> Result<Place> {
+        self.secrets = vec![password.to_string()];
         let greeting = self.line(&mut 0, MAX_ANSWER).await?;
-        if !greeting.text.to_ascii_uppercase().starts_with("* OK") {
+        let greeting = greeting.text.to_ascii_uppercase();
+        if !greeting.starts_with("* OK") {
             return Err(format!("{} takes no connections now.", mailbox.host));
+        }
+        let closed = |text: &str| {
+            text.split([' ', '[', ']'])
+                .any(|word| word.eq_ignore_ascii_case("LOGINDISABLED"))
+        };
+        let told = greeting.contains("[CAPABILITY ");
+        if closed(&greeting)
+            || (!told
+                && self
+                    .ask(&[Part::Raw("CAPABILITY")], MAX_ANSWER)
+                    .await?
+                    .iter()
+                    .any(|line| closed(&line.text)))
+        {
+            return Err(format!(
+                "{} lets no program sign in with a password. Forward these mails to a mailbox that does, such as Gmail or iCloud, and choose that one here.",
+                mailbox.host
+            ));
         }
         self.ask(&[Part::Raw("LOGIN "), Part::Text(&mailbox.user), Part::Raw(" "), Part::Text(password)], MAX_ANSWER)
             .await
@@ -235,33 +401,58 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
                 .find_map(|line| after(&line.text, name)?.parse::<u32>().ok())
         };
         let validity = number("UIDVALIDITY ").unwrap_or(0);
-        let next = match number("UIDNEXT ") {
+        let count = lines
+            .iter()
+            .find_map(|line| {
+                let (count, word) = line.text.strip_prefix("* ")?.split_once(' ')?;
+                let exists = word.trim().eq_ignore_ascii_case("EXISTS");
+                exists.then(|| count.parse::<u32>().ok())?
+            })
+            .unwrap_or(0);
+        let mut place = Place {
+            validity,
+            next: 1,
+            count,
+        };
+        place.next = match number("UIDNEXT ") {
             Some(next) => next,
             // Old servers do not say it.
             None => self
-                .numbers(1)
+                .newest(place, 1)
                 .await?
                 .last()
                 .map_or(1, |last| last.saturating_add(1)),
         };
-        Ok(Place { validity, next })
+        Ok(place)
+    }
+
+    /// The numbers of the last `wanted` mails, rising. The numbers have gaps
+    /// where mails were deleted, so these are counted from the end.
+    pub async fn newest(&mut self, place: Place, wanted: u32) -> Result<Vec<u32>> {
+        if place.count == 0 {
+            return Ok(Vec::new());
+        }
+        let first = place.count.saturating_sub(wanted.saturating_sub(1)).max(1);
+        self.search(&format!("{first}:*")).await
     }
 
     /// The numbers of the mails from `first` on, rising.
     pub async fn numbers(&mut self, first: u32) -> Result<Vec<u32>> {
+        let mut found = self.search(&format!("UID {first}:*")).await?;
+        // `9:*` also names the last mail when it is older than 9.
+        found.retain(|number| *number >= first);
+        Ok(found)
+    }
+
+    async fn search(&mut self, what: &str) -> Result<Vec<u32>> {
         let lines = self
-            .ask(
-                &[Part::Raw(&format!("UID SEARCH UID {first}:*"))],
-                MAX_ANSWER,
-            )
+            .ask(&[Part::Raw(&format!("UID SEARCH {what}"))], MAX_ANSWER)
             .await?;
         let mut found: Vec<u32> = lines
             .iter()
             .filter_map(|line| after(&line.text, "* SEARCH"))
             .flat_map(str::split_whitespace)
             .filter_map(|number| number.parse().ok())
-            // `9:*` also names the last mail when it is older than 9.
-            .filter(|number| *number >= first)
             .collect();
         found.sort_unstable();
         found.dedup();
@@ -288,11 +479,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             .filter_map(|line| {
                 let uid = after(&line.text, "UID ")?.parse().ok()?;
                 let mail = read(line.long.first()?);
+                // Many of them are kept while they wait for their run.
+                let short = |text: String| text.chars().take(300).collect();
                 Some(Head {
                     uid,
-                    from: mail.from,
-                    address: mail.address,
-                    subject: mail.subject,
+                    from: short(mail.from),
+                    address: short(mail.address),
+                    subject: short(mail.subject),
                     at: received(&line.text),
                 })
             })
@@ -349,7 +542,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     }
 
     pub async fn end(mut self) {
-        let _ = self.ask(&[Part::Raw("LOGOUT")], MAX_ANSWER).await;
+        let goodbye = self.ask(&[Part::Raw("LOGOUT")], MAX_ANSWER);
+        let _ = tokio::time::timeout(GOODBYE, goodbye).await;
     }
 
     /// Send a command and read up to its answer. An error is what the server
@@ -373,7 +567,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
                             break;
                         }
                         if let Some(answer) = line.text.strip_prefix(&format!("{tag} ")) {
-                            return Err(plain(answer));
+                            return Err(self.said(answer));
                         }
                     }
                 }
@@ -388,10 +582,33 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
                 let fine = answer
                     .get(..2)
                     .is_some_and(|word| word.eq_ignore_ascii_case("ok"));
-                return if fine { Ok(lines) } else { Err(plain(answer)) };
+                return if fine {
+                    Ok(lines)
+                } else {
+                    Err(self.said(answer))
+                };
             }
             lines.push(line);
         }
+    }
+
+    /// `NO [AUTHENTICATIONFAILED] Invalid credentials` as a person reads it.
+    /// A password in it goes first: a cut could leave half of it.
+    fn said(&self, answer: &str) -> String {
+        let answer = crate::keys::hide(answer, &self.secrets);
+        let text = answer
+            .split_once(' ')
+            .map_or(answer.as_str(), |(_, rest)| rest)
+            .trim();
+        let text = match text.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+            Some((_, rest)) if !rest.trim().is_empty() => rest.trim(),
+            _ => text,
+        };
+        let shown: String = text.chars().filter(|c| !c.is_control()).collect();
+        crate::keys::hide(&shown, &self.secrets)
+            .chars()
+            .take(300)
+            .collect()
     }
 
     async fn write(&mut self, text: &str) -> Result<()> {
@@ -456,19 +673,6 @@ enum Part<'a> {
 
 fn lost(error: std::io::Error) -> String {
     format!("The connection to the mail server was lost: {error}")
-}
-
-/// `NO [AUTHENTICATIONFAILED] Invalid credentials` as a person reads it.
-fn plain(answer: &str) -> String {
-    let text = answer
-        .split_once(' ')
-        .map_or(answer, |(_, rest)| rest)
-        .trim();
-    let text = match text.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
-        Some((_, rest)) if !rest.trim().is_empty() => rest.trim(),
-        _ => text,
-    };
-    text.chars().filter(|c| !c.is_control()).take(300).collect()
 }
 
 /// `INTERNALDATE "17-Jul-2026 02:44:25 -0700"` as every other time here.
@@ -592,23 +796,119 @@ pub fn file_name(name: &str) -> String {
         .map(|c| if matches!(c, ':' | '%' | '/') { '_' } else { c })
         .collect();
     let clean = clean.trim_matches(['.', ' ', '–']).to_string();
-    let stem = clean.split('.').next().unwrap_or_default().to_uppercase();
-    let numbered = |name: &str| {
-        stem.strip_prefix(name)
-            .is_some_and(|rest| rest.len() == 1 && rest.as_bytes()[0].is_ascii_digit())
-    };
-    if matches!(stem.as_str(), "" | "CON" | "PRN" | "AUX" | "NUL")
-        || numbered("COM")
-        || numbered("LPT")
-    {
+    if clean.is_empty() || crate::paths::unusable_on_windows(&clean) {
         format!("file {clean}").trim().to_string()
     } else {
         clean
     }
 }
 
+/// What became of the files of a mail.
+#[derive(Debug, Default)]
+pub struct Saved {
+    pub paths: Vec<PathBuf>,
+    /// Names of files that this folder does not take, with the reason.
+    pub left_out: Vec<String>,
+}
+
+impl Saved {
+    pub fn remove(&self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Save the files of a mail without holding up anything else. An error is
+/// one of the folder, so the mail waits for it. A single file that cannot be
+/// saved is left out.
+pub async fn save_all(folder: &Path, files: Vec<(String, Vec<u8>)>) -> Result<Saved> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    if files.is_empty() {
+        return Ok(Saved::default());
+    }
+    let given_up = Arc::new(AtomicBool::new(false));
+    let (own, stop) = (folder.to_path_buf(), Arc::clone(&given_up));
+    let work = tokio::task::spawn_blocking(move || {
+        let mut saved = Saved::default();
+        if !own.is_dir() {
+            return Err(format!("Folder not found: {}", own.display()));
+        }
+        for (name, bytes) in &files {
+            let done = save(&own, name, bytes);
+            if let Ok(path) = &done {
+                saved.paths.push(path.clone());
+            }
+            // Nobody knows about these files any more.
+            if stop.load(Ordering::SeqCst) {
+                saved.remove();
+                return Err(String::new());
+            }
+            match done {
+                Ok(_) => {}
+                Err(Unsaved::Folder(problem)) => {
+                    saved.remove();
+                    return Err(problem);
+                }
+                Err(Unsaved::File(problem)) => saved.left_out.push(problem),
+            }
+        }
+        Ok(saved)
+    });
+    match tokio::time::timeout(SAVING, work).await {
+        Ok(done) => done.map_err(|_| "The files of a mail could not be saved.".to_string())?,
+        Err(_) => {
+            given_up.store(true, Ordering::SeqCst);
+            Err(format!(
+                "The folder {} does not answer. Check the drive that it is on.",
+                folder.display()
+            ))
+        }
+    }
+}
+
+/// Why a file was not saved.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Unsaved {
+    /// No file can be saved there now.
+    Folder(String),
+    /// Only this one cannot.
+    File(String),
+}
+
+impl Unsaved {
+    fn new(folder: &Path, name: &str, error: &std::io::Error) -> Self {
+        use std::io::ErrorKind;
+        let folder = match error.kind() {
+            ErrorKind::StorageFull
+            | ErrorKind::QuotaExceeded
+            | ErrorKind::ReadOnlyFilesystem
+            | ErrorKind::TimedOut => true,
+            // A virus scanner also refuses a single file this way.
+            ErrorKind::NotFound | ErrorKind::PermissionDenied => !takes_files(folder),
+            _ => false,
+        };
+        if folder {
+            Self::Folder(format!("The file '{name}' cannot be saved: {error}"))
+        } else {
+            Self::File(format!("{name} ({error})"))
+        }
+    }
+}
+
+/// Whether an empty file can be made there, and taken away again.
+fn takes_files(folder: &Path) -> bool {
+    let path = folder.join(format!(".orchevia-{}", uuid::Uuid::new_v4().simple()));
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .is_ok();
+    made && std::fs::remove_file(&path).is_ok()
+}
+
 /// Save a file under its name, or the next free one. It never replaces a file.
-pub fn save(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+pub fn save(folder: &Path, name: &str, bytes: &[u8]) -> std::result::Result<PathBuf, Unsaved> {
     use std::io::Write;
     let (stem, ending) = match name.rsplit_once('.') {
         Some((stem, ending)) if !stem.is_empty() => (stem, format!(".{ending}")),
@@ -631,15 +931,17 @@ pub fn save(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
                     Err(error) => {
                         drop(file);
                         let _ = std::fs::remove_file(&path);
-                        Err(format!("The file '{name}' cannot be saved: {error}"))
+                        Err(Unsaved::new(folder, name, &error))
                     }
                 };
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(format!("The file '{name}' cannot be saved: {error}")),
+            Err(error) => return Err(Unsaved::new(folder, name, &error)),
         }
     }
-    Err(format!("There are too many files named '{name}'."))
+    Err(Unsaved::File(format!(
+        "{name} (there are too many files with this name)"
+    )))
 }
 
 #[cfg(test)]

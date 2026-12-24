@@ -11,6 +11,7 @@ import {
   isWebKind,
   minWatcherInterval,
   normalizeWatcher,
+  prepareWatcherSave,
   recordsFirst,
   validateWatcher,
   workflowConsumesInput,
@@ -174,9 +175,9 @@ function MailFields({ form, set }: { form: Watcher; set: Change }): React.JSX.El
             change(ownHost ? { user } : { user, host: host ?? '' });
           }}
           hint={
-            !showHost && service !== undefined ? (
+            !showHost ? (
               <>
-                {service.name} ({service.host}).{' '}
+                {service !== undefined && `${service.name} (${service.host}). `}
                 <button
                   type="button"
                   className="btn btn-ghost btn-inline"
@@ -264,8 +265,8 @@ function MailFields({ form, set }: { form: Watcher; set: Change }): React.JSX.El
         onChange={(repoDir) => set({ repoDir })}
       />
       <p className="field-hint">
-        Orchevia only reads. Mails stay unread, and nothing is moved or deleted. Programs
-        and other files that could do harm are not saved.
+        Orchevia only reads. Mails stay unread, and nothing is moved or deleted. Programs,
+        scripts and documents with macros are not saved.
       </p>
     </>
   );
@@ -584,9 +585,13 @@ export function WatcherEditor({
         ? form.checkIntervalSecs
         : KINDS[kind].every;
     const untouched = Object.values(KINDS).some(({ name }) => name === form.name);
+    // The folder of a repository is no place for the files of mails.
+    const place = (of: WatcherKind): string =>
+      isGithubKind(of) ? 'repository' : of === 'folderChanged' ? 'watched' : of;
     set({
       kind,
       checkIntervalSecs,
+      ...(place(kind) === place(form.kind) ? {} : { repoDir: '' }),
       name: untouched || form.name === '' ? KINDS[kind].name : form.name,
     });
   };
@@ -668,6 +673,9 @@ export function WatcherEditor({
   const { title: kindTitle, icon } = KINDS[form.kind];
   const web = isWebKind(form.kind);
   const mail = form.kind === 'newMail';
+  // Only the first check can start with the newest one.
+  const firstCheck =
+    isNew || prepareWatcherSave(ready, initial).lastCheckedAt === undefined;
   return (
     <>
       <h3 className="modal-title" ref={title} tabIndex={-1}>
@@ -760,7 +768,7 @@ export function WatcherEditor({
           />
         )}
         <div className="watch-checks">
-          {(web || mail) && (
+          {(web || mail) && firstCheck && (
             <label className="check-row">
               <input
                 type="checkbox"

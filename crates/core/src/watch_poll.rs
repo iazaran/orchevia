@@ -53,6 +53,20 @@ pub(crate) fn summary(watcher: &Watcher, runs: &[String], waiting: usize, reason
     ))
 }
 
+/// The watcher is another one since it began to look.
+pub(crate) const CHANGED: &str =
+    "This automation was changed while it looked. It looks again at the next check.";
+
+/// An event on its way into a run.
+#[derive(Debug, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Dispatch {
+    at: DateTime<Utc>,
+    /// The state in which the event still waits.
+    before: serde_json::Value,
+    event: HashMap<String, String>,
+}
+
 impl Scheduler {
     // -- State --------------------------------------------------------------
 
@@ -82,9 +96,12 @@ impl Scheduler {
 
     /// Start over: the next check only records what is there.
     pub(crate) fn forget_watch_state(&self, watcher: &Watcher) -> Result<(), String> {
-        self.db
-            .delete_settings(&watcher_setting_key(watcher, "state"))
-            .map_err(|e| e.to_string())
+        for name in ["state", "dispatch"] {
+            self.db
+                .delete_settings(&watcher_setting_key(watcher, name))
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// When a check last looked at everything. `last_checked_at` also moves
@@ -154,9 +171,10 @@ impl Scheduler {
     }
 
     /// Start one run for an event. `claimed` (the state in which the event is
-    /// handled) is saved first: a crash right after the start then loses
-    /// nothing but the note, and never starts the event again. A refused start
-    /// puts `before` back, so the event is tried again at the next check.
+    /// handled) is saved first, with a note of what is on its way. A refused
+    /// start puts `before` back, so the event is tried again at the next
+    /// check. After a crash in between, [`Self::recover_dispatch`] looks
+    /// whether the run began: the event is neither lost nor started twice.
     pub(crate) fn start_claimed<T: Serialize>(
         &self,
         starter: &Arc<dyn RunStarter>,
@@ -166,17 +184,63 @@ impl Scheduler {
         event: HashMap<String, String>,
         budget: &mut usize,
     ) -> Result<String, String> {
+        // Reading a large mail takes a while.
+        if !self.watcher_current(watcher)? {
+            return Err(CHANGED.into());
+        }
+        let odd = event.iter().any(|(name, value)| {
+            crate::outside::is_outside_input(name) && !crate::watch::safe_event_value(name, value)
+        });
+        if odd {
+            // It never could start, and would hold up all that come after it.
+            self.save_watch_state(watcher, claimed)?;
+            return Err(
+                "One of the things it found has characters that no workflow takes. It was skipped."
+                    .into(),
+            );
+        }
+        let key = watcher_setting_key(watcher, "dispatch");
+        let dispatch = Dispatch {
+            at: Utc::now(),
+            before: serde_json::to_value(before).map_err(|e| e.to_string())?,
+            event: event.clone(),
+        };
+        let raw = serde_json::to_string(&dispatch).map_err(|e| e.to_string())?;
+        self.db.set_setting(&key, &raw).map_err(|e| e.to_string())?;
         self.save_watch_state(watcher, claimed)?;
-        match self.start_watcher(starter, watcher, event) {
-            Ok(run) => {
-                *budget = budget.saturating_sub(1);
-                Ok(run)
-            }
-            Err(error) => {
-                self.save_watch_state(watcher, before)?;
-                Err(error)
+        let started = self.start_watcher(starter, watcher, event);
+        if started.is_err() {
+            self.save_watch_state(watcher, before)?;
+        }
+        self.db.delete_settings(&key).map_err(|e| e.to_string())?;
+        *budget = budget.saturating_sub(usize::from(started.is_ok()));
+        started
+    }
+
+    /// The app ended while it started a run: find out whether the run began.
+    pub(crate) fn recover_dispatch(&self, watcher: &Watcher) -> Result<(), String> {
+        let key = watcher_setting_key(watcher, "dispatch");
+        let Some(raw) = self.db.get_setting(&key).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        if let Ok(dispatch) = serde_json::from_str::<Dispatch>(&raw) {
+            let runs = self
+                .db
+                .list_workflow_runs(&watcher.workflow_id, 100)
+                .map_err(|e| e.to_string())?;
+            let slack = chrono::Duration::seconds(5);
+            let began = runs.iter().any(|run| {
+                run.started_at >= dispatch.at - slack
+                    && dispatch
+                        .event
+                        .iter()
+                        .all(|(name, value)| run.inputs.get(name) == Some(value))
+            });
+            if !began {
+                self.save_watch_state(watcher, &dispatch.before)?;
             }
         }
+        self.db.delete_settings(&key).map_err(|e| e.to_string())
     }
 
     // -- Failed checks ------------------------------------------------------

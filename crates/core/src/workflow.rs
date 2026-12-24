@@ -834,6 +834,42 @@ pub(crate) fn shell_script_holds(
     found.then_some(SHELL_RUN_DATA_MESSAGE)
 }
 
+/// The texts of a step in which `{{…}}` is filled in.
+pub(crate) fn templates_of(node: &Node) -> Vec<String> {
+    fn texts(value: serde_json::Value, into: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) => into.push(text),
+            serde_json::Value::Array(values) => values.into_iter().for_each(|v| texts(v, into)),
+            serde_json::Value::Object(values) => values.into_values().for_each(|v| texts(v, into)),
+            _ => {}
+        }
+    }
+    let config = &node.config;
+    let value = match node.kind {
+        NodeKind::Command => serde_json::to_value(&config.args),
+        NodeKind::Agent => serde_json::to_value(&config.prompt),
+        NodeKind::Approval => serde_json::to_value(&config.message),
+        NodeKind::Message => serde_json::to_value((&config.message, &config.subject)),
+        NodeKind::Http => serde_json::to_value(&config.http),
+        NodeKind::Data => serde_json::to_value(&config.data),
+        NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
+        NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
+        NodeKind::Workflow => serde_json::to_value((&config.workflow_inputs, &config.for_each)),
+        NodeKind::Git if !matches!(config.git_op, Some(GitOp::Stage { .. })) => {
+            serde_json::to_value(&config.git_op)
+        }
+        NodeKind::GitHub if !matches!(config.github_op, Some(GitHubOp::ListPrs { .. })) => {
+            serde_json::to_value(&config.github_op)
+        }
+        _ => return Vec::new(),
+    };
+    let mut found = Vec::new();
+    if let Ok(value) = value {
+        texts(value, &mut found);
+    }
+    found
+}
+
 /// The arguments that PowerShell reads as a command: all after `-Command`,
 /// which may be shortened to `-c`, or the one after `-EncodedCommand`. Without an option in front, a text is a
 /// command for the PowerShell of Windows (`own`) and a file for version 6 and

@@ -130,6 +130,7 @@ pub(super) async fn web_request(
             })
         },
         flag,
+        !task.origins.choose_host(&request.url),
     )
     .await;
     let (answer, problem) = match result {

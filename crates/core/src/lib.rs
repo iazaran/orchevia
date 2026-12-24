@@ -35,6 +35,7 @@ mod motif;
 pub mod nested;
 pub mod notify;
 pub mod outputs;
+pub mod outside;
 pub mod ownership;
 pub mod paths;
 pub mod permissions;

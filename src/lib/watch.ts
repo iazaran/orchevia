@@ -1,4 +1,5 @@
 import { cleanHost } from './keys';
+import { OUTSIDE_INPUTS } from './outside';
 
 /**
  * Rules for the newer watcher kinds (mirror of `orchevia-core` `watch.rs`).
@@ -25,46 +26,66 @@ export function safeValue(value: string): boolean {
   );
 }
 
-/** What the watchers put into runs and somebody else wrote. Mirrors
- * `OUTSIDE_INPUTS`: names of files, addresses of pages, and words. */
-export const OUTSIDE_INPUTS: Readonly<Record<string, 'file' | 'link' | 'text'>> = {
-  filePath: 'file',
-  filePaths: 'file',
-  mailFiles: 'file',
-  entryUrl: 'link',
-  pageUrl: 'link',
-  entryTitle: 'text',
-  entryText: 'text',
-  entries: 'text',
-  pageChanges: 'text',
-  mailFrom: 'text',
-  mailSubject: 'text',
-  mailText: 'text',
-  endedResult: 'text',
-};
-
 /** The longest text of an event, in characters. */
 export const MAX_OUTSIDE_TEXT = 20_000;
 
 /** A text of somebody else as an input: what cannot be seen or would be read
  * as a variable is taken out. Mirrors `outside_text`. */
 export function outsideText(text: string): string {
-  const clean = Array.from(
-    text.replaceAll('\r\n', '\n').replaceAll('{{', '{ {').replaceAll('}}', '} }'),
-    (c) => (c !== '\n' && INVISIBLE.test(c) ? ' ' : c),
-  );
-  return clean.slice(0, MAX_OUTSIDE_TEXT).join('').trim();
+  let clean = '';
+  let before = ' ';
+  let count = 0;
+  for (const c of text.replaceAll('\r\n', '\n')) {
+    // Between each pair, also in `}}}` at the end of a JSON text.
+    const brace = (c === '{' || c === '}') && c === before;
+    count += brace ? 2 : 1;
+    if (count > MAX_OUTSIDE_TEXT) break;
+    clean += (brace ? ' ' : '') + (c !== '\n' && INVISIBLE.test(c) ? ' ' : c);
+    before = c;
+  }
+  return clean.trim();
+}
+
+/** The address of a page that somebody else wrote, as it may go into a run.
+ * Mirrors `safe_link`. */
+export function safeLink(link: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(link.trim());
+  } catch {
+    return null;
+  }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username !== '' ||
+    url.password !== '' ||
+    url.hostname === ''
+  )
+    return null;
+  const counts = /^(?:utm_.*|fbclid|gclid|mc_cid|mc_eid)$/;
+  const kept = url.search
+    .slice(1)
+    .split('&')
+    .filter((part) => !counts.test(part.split('=')[0] ?? ''));
+  // Set as a text: `searchParams` would write other characters differently.
+  url.search = kept.join('&');
+  const safe = Array.from(url.href, (c) =>
+    /^[!-~]$/.test(c) && !'$`\\"\';|<>*{}'.includes(c)
+      ? c
+      : Array.from(
+          new TextEncoder().encode(c),
+          (byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`,
+        ).join(''),
+  ).join('');
+  return safe.length <= 2000 ? safe : null;
 }
 
 /** One detail of an event before it goes into a run. Mirrors
  * `safe_event_value`: a list of files is JSON, so its parts are checked. */
 export function safeEventValue(name: string, value: string): boolean {
   const kind = OUTSIDE_INPUTS[name];
-  if (kind === 'link')
-    return (
-      value === '' || /^https?:\/\/(?![/@])(?:(?![$`\\"';|<>*{}])[!-~])+$/.test(value)
-    );
-  if (kind === 'text')
+  if (kind === 'link') return value === '' || safeLink(value) === value;
+  if (kind === 'text' || kind === 'told')
     return Array.from(value).length <= MAX_OUTSIDE_TEXT && outsideText(value) === value;
   if (kind === undefined || name === 'filePath') return safeValue(value);
   let paths: unknown;

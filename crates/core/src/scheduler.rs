@@ -677,13 +677,19 @@ impl Scheduler {
             // last_checked_at also advances on failures for backoff. Preserve
             // the successful feedback watermark separately in the existing
             // watcher-scoped settings before a poll can overwrite that field.
-            let before = watcher.clone();
+            let mut before = watcher.clone();
             let feedback_since_key = watcher_setting_key(&watcher, "feedbackSince");
             if watcher.kind.records_first() {
                 // Just created, resumed or pointed elsewhere: what is there
-                // now is known, it is not news.
+                // now is known, it is not news. That is noted before the first
+                // look: whatever happens during it, nothing starts over again.
                 if watcher.last_checked_at.is_none() {
                     let _ = self.forget_watch_state(&watcher);
+                    watcher.last_checked_at = Some(now);
+                    if !matches!(self.db.record_watcher_check(&before, &watcher), Ok(true)) {
+                        continue;
+                    }
+                    before = watcher.clone();
                 }
             } else {
                 self.remember_shas(&watcher, &HashMap::new());
@@ -724,7 +730,7 @@ impl Scheduler {
                             watcher.last_head_sha = Some(sha.clone());
                         }
                     }
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                     if !detail.starts_with("quiet") {
                         notes.push(detail);
                     }
@@ -742,7 +748,7 @@ impl Scheduler {
                         "an update is installing"
                     };
                     watcher.last_result = Some(format!("waiting: {reason}"));
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                 }
                 Err(e) if e.contains(crate::engine::WORKSPACE_BUSY) => {
                     // The workflow's folder is busy: check again next time,
@@ -750,14 +756,14 @@ impl Scheduler {
                     watcher.last_checked_at = Some(now);
                     watcher.last_result =
                         Some("waiting: a run is still open in its workspace folder".into());
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                 }
                 Err(e) => {
                     // Back off: push next check out instead of hammering.
                     watcher.last_checked_at = Some(now);
                     watcher.last_result = Some(format!("error: {e}"));
                     let changed = before.last_result != watcher.last_result;
-                    let _ = self.db.record_watcher_check(&before, &watcher);
+                    self.record_watcher(&before, &watcher);
                     notes.push(format!("watcher '{}' error: {e}", watcher.name));
                     // Failures must be visible: the Inbox shows this with
                     // details, once per new error rather than every poll.
@@ -775,6 +781,28 @@ impl Scheduler {
         notes
     }
 
+    /// Note what a check did. The person can give the watcher another name or
+    /// interval meanwhile: that stays, and the note still arrives.
+    fn record_watcher(&self, before: &Watcher, after: &Watcher) {
+        if !matches!(self.db.record_watcher_check(before, after), Ok(false)) {
+            return;
+        }
+        if let Ok(Some(current)) = self.db.get_watcher(&after.id) {
+            if !current.same_scope(after) || current.last_checked_at != before.last_checked_at {
+                return;
+            }
+            let noted = Watcher {
+                last_checked_at: after.last_checked_at,
+                last_result: after.last_result.clone(),
+                last_head_sha: after.last_head_sha.clone(),
+                more: after.more,
+                start_with_newest: after.start_with_newest,
+                ..current.clone()
+            };
+            let _ = self.db.record_watcher_check(&current, &noted);
+        }
+    }
+
     async fn poll_watcher(
         &self,
         starter: &Arc<dyn RunStarter>,
@@ -787,6 +815,9 @@ impl Scheduler {
         }
         // Invalid input or repository edits should surface before contacting GitHub.
         validate_watcher_workflow(&self.db, watcher)?;
+        if watcher.kind.records_first() {
+            self.recover_dispatch(watcher)?;
+        }
         match watcher.kind {
             WatcherKind::FolderChanged => {
                 return self.poll_folder(starter, watcher, now, budget);
@@ -1223,9 +1254,10 @@ pub fn validate_watcher_definition(
             .map_err(|e| e.to_string())?;
         crate::trust::may_run_nested(&below, &effective, &watcher.approved_risks)?;
     }
-    let outside = crate::watch::outside_of(watcher.kind);
+    let origins = crate::outside::Origins::of_watcher(workflow, watcher.kind);
     for node in &workflow.nodes {
-        crate::watch::outside_in_script(node, &outside)
+        origins
+            .check_script(node)
             .map_err(|problem| format!("Step '{}': {problem}", node.id))?;
     }
     // Only a repository says where the steps must work.
@@ -1411,20 +1443,7 @@ pub fn workflow_consumes_pr_number(workflow: &crate::workflow::Workflow) -> bool
 
 /// Whether a step reads `{{input.<input>}}`.
 pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, input: &str) -> bool {
-    use crate::workflow::{GitHubOp, GitOp, NodeKind};
-    fn consumes(value: &serde_json::Value, wanted: &str) -> bool {
-        match value {
-            serde_json::Value::String(template) => {
-                crate::prompt::render_prompt(template, &HashMap::new())
-                    .1
-                    .iter()
-                    .any(|name| name == wanted)
-            }
-            serde_json::Value::Array(values) => values.iter().any(|v| consumes(v, wanted)),
-            serde_json::Value::Object(values) => values.values().any(|v| consumes(v, wanted)),
-            _ => false,
-        }
-    }
+    use crate::workflow::{GitHubOp, NodeKind};
     let wanted = format!("input.{input}");
     let reachable = workflow
         .nodes
@@ -1452,32 +1471,14 @@ pub(crate) fn workflow_consumes_input(workflow: &crate::workflow::Workflow, inpu
             {
                 return true;
             }
-            let value = match node.kind {
-                NodeKind::Condition => {
-                    return config.condition.as_ref().is_some_and(|condition| {
-                        condition.clauses.iter().any(|clause| clause.left == wanted)
-                    })
-                }
-                NodeKind::Command => serde_json::to_value(&config.args),
-                NodeKind::Agent => serde_json::to_value(&config.prompt),
-                NodeKind::Approval => serde_json::to_value(&config.message),
-                NodeKind::Message => serde_json::to_value((&config.message, &config.subject)),
-                NodeKind::Http => serde_json::to_value(&config.http),
-                NodeKind::Data => serde_json::to_value(&config.data),
-                NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
-                NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
-                NodeKind::Workflow => {
-                    serde_json::to_value((&config.workflow_inputs, &config.for_each))
-                }
-                NodeKind::Git if !matches!(config.git_op, Some(GitOp::Stage { .. })) => {
-                    serde_json::to_value(&config.git_op)
-                }
-                NodeKind::GitHub if !matches!(config.github_op, Some(GitHubOp::ListPrs { .. })) => {
-                    serde_json::to_value(&config.github_op)
-                }
-                _ => return false,
-            };
-            value.is_ok_and(|value| consumes(&value, &wanted))
+            if node.kind == NodeKind::Condition {
+                return config.condition.as_ref().is_some_and(|condition| {
+                    condition.clauses.iter().any(|clause| clause.left == wanted)
+                });
+            }
+            crate::workflow::templates_of(node)
+                .iter()
+                .any(|template| crate::prompt::referenced_variables(template).contains(&wanted))
         })
 }
 

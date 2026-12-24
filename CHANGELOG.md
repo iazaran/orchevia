@@ -42,8 +42,9 @@ All notable changes are recorded here, following
   such as `invoice, order` to stay quiet until something matters.
 - Mail works with Gmail, iCloud, Yahoo, GMX and every other provider that offers IMAP. Orchevia
   finds the server from your address, only reads, and marks nothing as read.
-- What strangers wrote (mails, pages, titles) reaches an AI only as marked data, and a command
-  only as one plain line of text.
+- What strangers wrote (mails, pages, titles, answers of web services) reaches an AI only as
+  marked data, and a command only as one plain line of text, also after other steps changed it.
+  Scripts and programs that would read it as code are refused.
 - AI drafts can use these steps, so simple jobs cost less.
 
 **Trust it before you let it work alone**

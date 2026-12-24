@@ -100,7 +100,7 @@ pub async fn delete_key(state: State<'_, AppState>, name: String) -> Result<()> 
 pub async fn try_web_request(request: WebRequest, vars: HashMap<String, String>) -> Result<Answer> {
     let limit = Duration::from_secs(30);
     let flag = Arc::new(AtomicBool::new(false));
-    web_request::send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag)
+    web_request::send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, true)
         .await
         .map_err(|failed| failed.message)
 }

@@ -11,6 +11,8 @@ pub(super) fn port_of(host: &str) -> Option<u16> {
     servers.as_ref()?.get(host).copied()
 }
 
+pub(crate) type Hook = (&'static str, Box<dyn FnOnce() + Send>);
+
 /// A small mail server. What is in `mails` can change while it runs.
 #[derive(Clone, Default)]
 pub(crate) struct Server {
@@ -18,6 +20,14 @@ pub(crate) struct Server {
     pub validity: Arc<std::sync::atomic::AtomicU32>,
     /// Everything that was asked, without passwords.
     pub asked: Arc<Mutex<Vec<String>>>,
+    /// What the server can do, as it says when it is asked.
+    pub can: Arc<Mutex<String>>,
+    /// Commands that get no answer.
+    pub silent: Arc<Mutex<String>>,
+    /// When the mails came, as the server writes it.
+    pub date: Arc<Mutex<String>>,
+    /// Done once, when a command starts like this.
+    pub when: Arc<Mutex<Option<Hook>>>,
 }
 
 impl Server {
@@ -37,6 +47,7 @@ impl Server {
         server
             .validity
             .store(7, std::sync::atomic::Ordering::SeqCst);
+        *server.date.lock().unwrap() = "17-Jul-2026 02:44:25 -0700".into();
         let own = server.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
@@ -81,6 +92,20 @@ impl Server {
             let (tag, command) = line.split_once(' ')?;
             let shown = command.replace("app-password", "…");
             self.asked.lock().unwrap().push(shown);
+            let hook = {
+                let mut when = self.when.lock().unwrap();
+                let now = when
+                    .as_ref()
+                    .is_some_and(|(start, _)| command.contains(start));
+                now.then(|| when.take()).flatten()
+            };
+            if let Some((_, hook)) = hook {
+                hook();
+            }
+            let silent = self.silent.lock().unwrap().clone();
+            if !silent.is_empty() && command.starts_with(&silent) {
+                continue;
+            }
             let answer = self.answer(tag, command);
             out.write_all(answer.as_bytes()).ok()?;
         }
@@ -94,6 +119,10 @@ impl Server {
             } else {
                 format!("{tag} NO [AUTHENTICATIONFAILED] Invalid credentials\r\n")
             };
+        }
+        if command == "CAPABILITY" {
+            let can = self.can.lock().unwrap();
+            return format!("* CAPABILITY IMAP4rev1 {can}\r\n{tag} OK done\r\n");
         }
         if command.starts_with("EXAMINE ") {
             let next = mails.last().map_or(1, |mail| mail.0 + 1);
@@ -113,6 +142,10 @@ impl Server {
             }
             let found: Vec<String> = found.iter().map(u32::to_string).collect();
             out = format!("* SEARCH {}\r\n", found.join(" "));
+        } else if let Some(rest) = command.strip_prefix("UID SEARCH ") {
+            let first: usize = rest.trim_end_matches(":*").parse().unwrap();
+            let found: Vec<String> = mails[first - 1..].iter().map(|m| m.0.to_string()).collect();
+            out = format!("* SEARCH {}\r\n", found.join(" "));
         } else if let Some(rest) = command.strip_prefix("UID FETCH ") {
             let (list, what) = rest.split_once(' ').unwrap();
             for (at, (uid, mail)) in mails.iter().enumerate() {
@@ -120,7 +153,7 @@ impl Server {
                     continue;
                 }
                 let at = at + 1;
-                let date = "INTERNALDATE \"17-Jul-2026 02:44:25 -0700\"";
+                let date = format!("INTERNALDATE \"{}\"", self.date.lock().unwrap());
                 out.push_str(&if what.contains("RFC822.SIZE") {
                     format!("* {at} FETCH (UID {uid} RFC822.SIZE {})\r\n", mail.len())
                 } else if what.contains("HEADER.FIELDS") {
@@ -195,10 +228,14 @@ async fn a_new_mail_is_read_without_a_trace() {
         place,
         Place {
             validity: 7,
-            next: 10
+            next: 10,
+            count: 2
         }
     );
     assert_eq!(session.numbers(4).await.unwrap(), [9]);
+    // The numbers between 3 and 9 are gone.
+    assert_eq!(session.newest(place, 1).await.unwrap(), [9]);
+    assert_eq!(session.newest(place, 20).await.unwrap(), [3, 9]);
     // `10:*` means the last mail for a server, not for a person.
     assert_eq!(session.numbers(10).await.unwrap(), Vec::<u32>::new());
     let heads = session.heads(&[3, 9]).await.unwrap();
@@ -303,6 +340,8 @@ fn a_sent_name_is_safe_as_a_file() {
         ("$(x) `y`.txt", "＄(x) ’y’.txt"),
         ("-rf.txt", "rf.txt"),
         ("con.txt", "file con.txt"),
+        ("COM¹.pdf", "file COM¹.pdf"),
+        ("LPT².txt", "file LPT².txt"),
         ("a:b%.txt", "a_b_.txt"),
         ("..", "file"),
         ("", "file"),
@@ -322,5 +361,68 @@ fn a_file_never_replaces_another_one() {
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, ["a.b.pdf", "a.b (2).pdf", "a.b (3).pdf"]);
-    assert!(save(&dir.path().join("gone"), "a", b"x").is_err());
+    assert!(matches!(
+        save(&dir.path().join("gone"), "a", b"x"),
+        Err(Unsaved::Folder(_))
+    ));
+}
+
+#[tokio::test]
+async fn one_file_that_cannot_be_saved_does_not_hold_up_the_mail() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = vec![
+        ("a.pdf".to_string(), b"1".to_vec()),
+        // Too long for every file system.
+        (format!("{}.pdf", "x".repeat(300)), b"2".to_vec()),
+        ("b.pdf".to_string(), b"3".to_vec()),
+    ];
+    let saved = save_all(dir.path(), files.clone()).await.unwrap();
+    assert_eq!(
+        saved.paths,
+        [dir.path().join("a.pdf"), dir.path().join("b.pdf")]
+    );
+    assert_eq!(saved.left_out.len(), 1, "{:?}", saved.left_out);
+    saved.remove();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    let error = save_all(&dir.path().join("gone"), files).await.unwrap_err();
+    assert!(error.contains("Folder not found"), "{error}");
+}
+
+#[test]
+fn files_that_can_start_something_are_known_by_their_ending() {
+    for ending in [
+        "exe", "ps1", "vbs", "jar", "docm", "xlsm", "iso", "lnk", "py",
+    ] {
+        assert!(PROGRAMS.contains(&ending), "{ending}");
+    }
+    for ending in ["pdf", "docx", "xlsx", "csv", "png", "zip", "txt", "ics"] {
+        assert!(!PROGRAMS.contains(&ending), "{ending}");
+    }
+}
+
+#[tokio::test]
+async fn a_server_that_takes_no_passwords_never_gets_one() {
+    let (server, mailbox) = Server::start(&database(), "closed");
+    *server.can.lock().unwrap() = "LOGINDISABLED AUTH=XOAUTH2".into();
+    let error = open(&mailbox).await.err().unwrap();
+    assert!(error.contains("lets no program sign in"), "{error}");
+    assert!(!server.asked.lock().unwrap().join(" ").contains("LOGIN "));
+}
+
+#[tokio::test]
+async fn a_server_that_never_says_goodbye_holds_nothing_up() {
+    let (server, mailbox) = Server::start(&database(), "rude");
+    *server.silent.lock().unwrap() = "LOGOUT".into();
+    let (session, _) = open(&mailbox).await.unwrap();
+    let began = std::time::Instant::now();
+    session.end().await;
+    assert!(began.elapsed() < GOODBYE * 3);
+}
+
+#[test]
+fn a_password_in_an_answer_is_hidden_before_it_is_cut() {
+    let mut session = Session::new(tokio::io::empty());
+    session.secrets = vec!["app-password".into()];
+    let said = session.said(&format!("NO [X] {}app-password", "a".repeat(292)));
+    assert!(!said.contains("app"), "{said}");
 }

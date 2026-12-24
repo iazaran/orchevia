@@ -448,18 +448,19 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
         .filter(|(_, value)| !value.trim().is_empty())
         .collect();
     inputs.sort_by(|a, b| a.0.cmp(b.0));
+    let origins =
+        crate::outside::Origins::of_run(workflow, &run.inputs, run.execution.nested.as_ref());
     if !inputs.is_empty() {
-        let outside = crate::watch::outside_inputs(&run.inputs, run.execution.nested.as_ref());
         let list = inputs
             .iter()
             .map(|(key, value)| {
                 if sensitive_input(key) {
                     format!("{key} = [redacted]")
-                } else if let Some(kind) = outside.get(key.as_str()) {
+                } else if let Some(kind) = origins.get(&format!("input.{key}")) {
                     // Somebody else wrote it, and later prompts read these
                     // notes.
                     let text = head(&one_line(&clean_for_memory(value)), 200).to_string();
-                    format!("{key} = {}", crate::watch::marked(&text, *kind))
+                    format!("{key} = {}", crate::outside::marked(&text, kind))
                 } else {
                     format!("{key} = {}", head(&one_line(&clean_for_memory(value)), 200))
                 }
@@ -510,6 +511,11 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
             Some(NodeKind::Approval) => head(&one_line(&stdout), 200),
             Some(NodeKind::Condition) => String::new(),
             _ => tail(&body, COMMAND_EXCERPT_CHARS),
+        };
+        let excerpt = if origins.is_text(id) && !excerpt.is_empty() {
+            crate::outside::marked(&excerpt, crate::outside::Outside::Text)
+        } else {
+            excerpt.to_string()
         };
         let error = row
             .error

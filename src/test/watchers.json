@@ -331,7 +331,9 @@
       "Costs $5 & \"more\"\n\nDone   { {input.key} }"
     ],
     ["Caf\u00e9\n\u65e5\u672c", "Caf\u00e9\n\u65e5\u672c"],
-    ["", ""]
+    ["", ""],
+    ["{\"a\":{\"b\":{}}}}", "{\"a\":{\"b\":{} } } }"],
+    ["{{{x}}}", "{ { {x} } }"]
   ],
   "links": [
     ["https://a.example/x?id=1&b=2#top", true],
@@ -339,7 +341,11 @@
     ["https://a.example/$x", false],
     ["https://a.example/a b", false],
     ["javascript:alert(1)", false],
-    ["https://a.example/\u00e9", false]
+    ["https://a.example/\u00e9", false],
+    ["https://user:pass@a.example/", false],
+    ["https://a.example", false],
+    ["https://a.example/?utm_source=x", false],
+    ["https://a.example/%C3%A9?q=(1)", true]
   ],
   "words": [
     ["Your INVOICE is here", "invoice, receipt", true],

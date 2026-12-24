@@ -6017,6 +6017,11 @@ class MockBackend implements Backend {
         throw new Error(
           `The key '${mailbox?.key ?? ''}' is not saved on this computer. Add it in Settings under Keys.`,
         );
+      const host = mailbox?.host ?? '';
+      if (!keyMayGoTo(key.hosts, host))
+        throw new Error(
+          `The key '${key.name}' may not go to ${host}. Add this address to the key in Settings under Keys.`,
+        );
     } else if (isWebKind(kind)) {
       const problem = watchedAddressProblem(watcher.address ?? '');
       if (problem !== null) throw new Error(problem);
@@ -6034,8 +6039,8 @@ class MockBackend implements Backend {
       text:
         kind === 'newMail'
           ? words === undefined
-            ? 'Signed in.'
-            : `Signed in. ${String(items.length)} of the newest ${String(all.length)} mails fit your words.`
+            ? 'The preview does not sign in. These are samples.'
+            : `The preview does not sign in. ${String(items.length)} of ${String(all.length)} sample mails fit your words.`
           : `Found ${String(all.length)} ${all.length === 1 ? one : many}${
               words === undefined ? '' : `, ${String(items.length)} with your words`
             }.`,

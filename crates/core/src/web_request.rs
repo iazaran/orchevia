@@ -645,12 +645,73 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// Follows a redirect, but never to plain `http`, and never with a key to
-/// another host or port. `moved` tells that the first address was reached.
+/// Only the person sends a request into their own network. A site of others,
+/// its feed or a redirect cannot lead there.
+struct Guard {
+    /// The host that the person entered; `None` when a text of others chose it.
+    typed: Option<String>,
+    /// The person's host is in their own network itself.
+    own: AtomicBool,
+    stopped: AtomicBool,
+}
+
+impl Guard {
+    fn new(url: &reqwest::Url, typed: bool) -> Arc<Self> {
+        let host = url.host_str().unwrap_or_default().to_string();
+        Arc::new(Self {
+            own: AtomicBool::new(typed && names_own_network(&host)),
+            typed: typed.then_some(host),
+            stopped: AtomicBool::new(false),
+        })
+    }
+
+    fn allows(&self, url: &reqwest::Url) -> bool {
+        let host = url.host_str().unwrap_or_default();
+        let fine = self.typed.as_deref() == Some(host)
+            || self.own.load(Ordering::SeqCst)
+            || !names_own_network(host);
+        if !fine {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
+        fine
+    }
+
+    fn problem(host: &str) -> String {
+        format!("{host} led into your own network, so nothing was read there. Enter that address yourself if you trust it.")
+    }
+}
+
+/// Finds the addresses of a host for [`Guard`]: a public name can also mean a
+/// computer in the own network.
+struct Finder(Arc<Guard>);
+
+impl reqwest::dns::Resolve for Finder {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let guard = Arc::clone(&self.0);
+        Box::pin(async move {
+            let found: Vec<std::net::SocketAddr> =
+                tokio::net::lookup_host((name.as_str(), 0)).await?.collect();
+            if found.iter().any(|at| nearby(at.ip())) {
+                if guard.typed.as_deref() == Some(name.as_str()) {
+                    guard.own.store(true, Ordering::SeqCst);
+                } else if !guard.own.load(Ordering::SeqCst) {
+                    guard.stopped.store(true, Ordering::SeqCst);
+                    return Err("This address is in the own network.".into());
+                }
+            }
+            Ok(Box::new(found.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Follows a redirect, but never to plain `http`, never into the own network
+/// of the person, and never with a key to another host or port. `moved` tells
+/// that the first address was reached.
 fn redirects(
     url: &reqwest::Url,
     signed: bool,
     moved: Arc<AtomicBool>,
+    guard: Arc<Guard>,
 ) -> reqwest::redirect::Policy {
     let (origin, scheme) = (url.origin(), url.scheme().to_string());
     reqwest::redirect::Policy::custom(move |attempt| {
@@ -658,7 +719,7 @@ fn redirects(
         let next = attempt.url();
         let weaker = scheme == "https" && next.scheme() != "https";
         let elsewhere = signed && next.origin() != origin;
-        if weaker || elsewhere {
+        if weaker || elsewhere || !guard.allows(next) {
             attempt.error("The service sent the request on to another address.")
         } else if attempt.previous().len() > MAX_REDIRECTS {
             attempt.error("The service sent the request on too many times.")
@@ -703,13 +764,27 @@ fn explain(error: &reqwest::Error, host: &str) -> String {
     format!("The connection to {host} broke off.")
 }
 
-async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer, Failed> {
+async fn once(
+    ready: &Ready,
+    guard: &Arc<Guard>,
+    method: Method,
+    timeout: Duration,
+) -> Result<Answer, Failed> {
     let host = ready.url.host_str().unwrap_or_default().to_string();
+    if !guard.allows(&ready.url) {
+        return Err(Guard::problem(&host).into());
+    }
     let moved = Arc::new(AtomicBool::new(false));
     let client = reqwest::Client::builder()
         .timeout(timeout)
         .connect_timeout(Duration::from_secs(20).min(timeout))
-        .redirect(redirects(&ready.url, ready.signed, Arc::clone(&moved)))
+        .redirect(redirects(
+            &ready.url,
+            ready.signed,
+            Arc::clone(&moved),
+            Arc::clone(guard),
+        ))
+        .dns_resolver(Arc::new(Finder(Arc::clone(guard))))
         // The address of a request can hold a key.
         .referer(false)
         .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")))
@@ -728,11 +803,16 @@ async fn once(ready: &Ready, method: Method, timeout: Duration) -> Result<Answer
     if let Some(body) = &ready.body {
         call = call.body(body.clone());
     }
-    let mut response = call.send().await.map_err(|error| Failed {
-        // After a redirect the first service already has the request.
-        again: (error.is_connect() && !moved.load(Ordering::SeqCst))
-            || (method.repeatable() && !error.is_redirect()),
-        ..Failed::from(explain(&error, &host))
+    let mut response = call.send().await.map_err(|error| {
+        if guard.stopped.load(Ordering::SeqCst) {
+            return Failed::from(Guard::problem(&host));
+        }
+        Failed {
+            // After a redirect the first service already has the request.
+            again: (error.is_connect() && !moved.load(Ordering::SeqCst))
+                || (method.repeatable() && !error.is_redirect()),
+            ..Failed::from(explain(&error, &host))
+        }
     })?;
     let status = response.status();
     let header = |name| {
@@ -853,6 +933,7 @@ pub(crate) async fn unless_cancelled<T>(
 }
 
 /// Send a request, with up to `tries` tries when another one can help.
+/// `typed` says that the person entered the host, not a text of others.
 pub async fn send(
     request: &WebRequest,
     vars: &HashMap<String, String>,
@@ -860,6 +941,7 @@ pub async fn send(
     tries: u32,
     wait: impl Fn(u32) -> Duration,
     flag: &Arc<AtomicBool>,
+    typed: bool,
 ) -> Result<Answer, Failed> {
     let cancelled = || Failed {
         cancelled: true,
@@ -875,10 +957,11 @@ pub async fn send(
             .map_err(|_| crate::keys::NO_ANSWER.to_string())?
             .map_err(|_| "The request could not be prepared.".to_string())??
     };
+    let guard = Guard::new(&ready.url, typed);
     let mut attempt = 1;
     let mut feed_found = false;
     loop {
-        let result = unless_cancelled(flag, once(&ready, request.method, timeout))
+        let result = unless_cancelled(flag, once(&ready, &guard, request.method, timeout))
             .await
             .ok_or_else(cancelled)?;
         let mut failed = match result {

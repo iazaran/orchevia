@@ -106,7 +106,16 @@ async fn go(request: &WebRequest, tries: u32) -> Result<Answer, Failed> {
     let vars = HashMap::from([("input.q".to_string(), "a b&c".to_string())]);
     let flag = Arc::new(AtomicBool::new(false));
     let limit = Duration::from_secs(10);
-    send(request, &vars, limit, tries, |_| Duration::ZERO, &flag).await
+    send(
+        request,
+        &vars,
+        limit,
+        tries,
+        |_| Duration::ZERO,
+        &flag,
+        true,
+    )
+    .await
 }
 
 fn key(name: &str, value: &str, host: &str) {
@@ -349,7 +358,7 @@ async fn a_cancelled_run_stops_waiting_for_an_answer() {
     let started = std::time::Instant::now();
     let limit = Duration::from_secs(30);
     let vars = HashMap::new();
-    let failed = send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag).await;
+    let failed = send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, true).await;
     assert!(failed.unwrap_err().cancelled);
     assert!(started.elapsed() < Duration::from_secs(5));
 }

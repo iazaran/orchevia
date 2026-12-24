@@ -80,7 +80,7 @@ pub struct Origin {
     /// Inputs that hold a text somebody else wrote, such as a mail that
     /// started the run above (v1.2.0).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub outside: BTreeMap<String, crate::watch::Outside>,
+    pub outside: BTreeMap<String, crate::outside::Outside>,
 }
 
 /// Why a run waits: a run it started waits for the person.
@@ -1261,6 +1261,7 @@ pub(crate) struct Step<'a> {
     pub node: &'a Node,
     pub execution: &'a RunExecution,
     pub vars: HashMap<String, String>,
+    pub origins: &'a crate::outside::Origins,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1493,12 +1494,8 @@ async fn start_item(
         vars.insert("itemIndex".into(), (index + 1).to_string());
     }
     let mut inputs = HashMap::new();
-    let Some(parent) = db.get_run(step.run_id)? else {
-        return Err(EngineError::UnknownRun(step.run_id.to_string()));
-    };
-    let above = crate::watch::outside_inputs(&parent.inputs, parent.execution.nested.as_ref());
     let listed = step.node.config.for_each.as_deref();
-    let listed = listed.and_then(|list| crate::watch::passed_on(list, &above, None));
+    let listed = listed.and_then(|list| step.origins.passed_on(list, None));
     let mut outside = BTreeMap::new();
     for (name, template) in step.node.config.workflow_inputs.iter().flatten() {
         if template.trim().is_empty() {
@@ -1511,7 +1508,7 @@ async fn start_item(
                 missing.join(", ")
             )));
         }
-        if let Some(kind) = crate::watch::passed_on(template, &above, listed) {
+        if let Some(kind) = step.origins.passed_on(template, listed) {
             outside.insert(name.clone(), kind);
         }
         inputs.insert(name.clone(), value);
@@ -1580,6 +1577,9 @@ async fn start_item(
             HashMap::new()
         },
         ..RunOptions::default()
+    };
+    let Some(parent) = db.get_run(step.run_id)? else {
+        return Err(EngineError::UnknownRun(step.run_id.to_string()));
     };
     let limits = child_limits(db, &parent, &target)?;
     let mut waited = 0;

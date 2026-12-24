@@ -44,9 +44,8 @@ pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutco
     let would = vars.and_then(|mut vars| {
         if task.node.kind == NodeKind::Command {
             // As the command itself would get them.
-            let outside = task.outside();
-            crate::watch::outside_in_script(&task.node, &outside)?;
-            crate::watch::tame_outside(&mut vars, &outside);
+            task.origins.check_script(&task.node)?;
+            task.origins.tame(&mut vars);
         }
         would(db, task, &vars)
     });

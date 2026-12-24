@@ -1887,6 +1887,34 @@ impl SqliteDb {
         self.list_run_rows(limit, "1", Some(workflow_id))
     }
 
+    /// Runs that ended this way at `since` or later, with the time, those that
+    /// ended first at the front. Without the runs that steps started.
+    pub(crate) fn list_ended_runs(
+        &self,
+        status: RunStatus,
+        since: DateTime<Utc>,
+        limit: usize,
+    ) -> DbResult<Vec<(String, DateTime<Utc>)>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        // The times are all written the same way, so their text sorts too.
+        let mut stmt = conn.prepare(
+            "SELECT id, finished_at FROM runs WHERE parent_run_id IS NULL AND status = ?1 AND finished_at >= ?2 ORDER BY finished_at, id LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(
+            params![status.as_str(), since.to_rfc3339(), limit as i64],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let mut found = Vec::new();
+        for row in rows {
+            let (id, at) = row?;
+            found.push((id, at.parse().unwrap_or(since)));
+        }
+        Ok(found)
+    }
+
     fn list_run_rows(
         &self,
         limit: i64,

@@ -1,15 +1,21 @@
 import { projectScope } from './memory';
-import { hasFullAccess, referencedVariables, usesBrowser } from './agents';
+import { hasFullAccess, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
 import {
   commandPublishes,
   isPublicationStep,
   resolveRunInputs,
-  shellScriptHolds,
   validateMotif,
   type Workflow,
 } from './workflow';
 import { errorMessage } from './errors';
+import {
+  originsOf,
+  outsideInputsOf,
+  scriptProblem,
+  templatesOf,
+  variablesIn,
+} from './outside';
 import { isFullPath } from './paths';
 import {
   checkCron,
@@ -25,7 +31,6 @@ import {
   labelProblem,
   mailboxProblems,
   normalizeMailbox,
-  OUTSIDE_INPUTS,
   patternProblem,
   safeEventValue,
   safeValue,
@@ -814,14 +819,6 @@ function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
   );
 }
 
-function readsVariable(value: unknown, name: string): boolean {
-  if (typeof value === 'string') return referencedVariables(value).includes(name);
-  if (Array.isArray(value)) return value.some((item) => readsVariable(item, name));
-  if (typeof value === 'object' && value !== null)
-    return Object.values(value).some((item) => readsVariable(item, name));
-  return false;
-}
-
 export function workflowConsumesPrNumber(workflow: Workflow): boolean {
   return workflowConsumesInput(workflow, 'prNumber');
 }
@@ -852,42 +849,11 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
       ['prDetails', 'prFiles', 'prChecks', 'postComment'].includes(op.op)
     )
       return true;
-    switch (node.type) {
-      case 'condition':
-        return (
-          config.condition?.clauses.some((clause) => clause.left === variable) === true
-        );
-      case 'command':
-        return readsVariable(config.args, variable);
-      case 'agent':
-        return readsVariable(config.prompt, variable);
-      case 'approval':
-        return readsVariable(config.message, variable);
-      case 'mcp':
-        return readsVariable(config.mcpArgs, variable);
-      case 'ticket':
-        return readsVariable(config.ticketKey, variable);
-      case 'message':
-        return (
-          readsVariable(config.message, variable) ||
-          readsVariable(config.subject, variable)
-        );
-      case 'http':
-        return readsVariable(config.http, variable);
-      case 'data':
-        return readsVariable(config.data, variable);
-      case 'workflow':
-        return (
-          readsVariable(config.workflowInputs, variable) ||
-          readsVariable(config.forEach, variable)
-        );
-      case 'git':
-        return config.gitOp?.op !== 'stage' && readsVariable(config.gitOp, variable);
-      case 'github':
-        return op?.op !== 'listPrs' && readsVariable(op, variable);
-      default:
-        return false;
-    }
+    if (node.type === 'condition')
+      return (
+        config.condition?.clauses.some((clause) => clause.left === variable) === true
+      );
+    return variablesIn(templatesOf(node)).includes(variable);
   });
 }
 
@@ -898,20 +864,11 @@ export function validateWatcherScope(
   profiles: AgentProfile[],
   below: readonly Workflow[] = [],
 ): string[] {
-  // A shell reads a script as a whole, so a text of others in it could run.
-  const outside = Object.keys(automationTriggerInputs(workflow, watcher)).filter(
-    (name) => (OUTSIDE_INPUTS[name] ?? 'file') !== 'file',
-  );
-  for (const node of workflow.nodes)
-    for (const name of outside) {
-      const wanted = `input.${name}`;
-      if (
-        shellScriptHolds(node, (script) => referencedVariables(script).includes(wanted))
-      )
-        return [
-          `Step '${node.id}': The script of this step holds {{${wanted}}}, which somebody else wrote and which could run as a command there. Put it after the script as an argument of its own, and use "$1" in the script.`,
-        ];
-    }
+  const origins = originsOf(workflow, outsideInputsOf(watcher.kind));
+  for (const node of workflow.nodes) {
+    const problem = scriptProblem(node, origins);
+    if (problem !== null) return [`Step '${node.id}': ${problem}`];
+  }
   // Only a repository says where the steps must work.
   if (!isGithubKind(watcher.kind)) return [];
   const expected = projectScope(watcher.repoDir);

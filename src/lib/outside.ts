@@ -1,0 +1,229 @@
+import { referencedVariables } from './agents';
+import type { WatcherKind } from './scheduler';
+import {
+  programName,
+  shellScriptHolds,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
+
+/**
+ * Texts that somebody else wrote, on their way through a run (mirror of
+ * `orchevia-core` `outside.rs`). `src/test/outside.json` holds cases that both
+ * test suites read.
+ */
+
+/** `told` is what an AI step wrote after it read such a text. */
+export type Outside = 'file' | 'link' | 'told' | 'text';
+
+/** What the watchers put into runs and somebody else wrote. Mirrors
+ * `OUTSIDE_INPUTS`: names of files, addresses of pages, and words. */
+export const OUTSIDE_INPUTS: Readonly<Record<string, Outside>> = {
+  filePath: 'file',
+  filePaths: 'file',
+  mailFiles: 'file',
+  entryUrl: 'link',
+  pageUrl: 'link',
+  entryTitle: 'text',
+  entryText: 'text',
+  entries: 'text',
+  pageChanges: 'text',
+  mailFrom: 'text',
+  mailSubject: 'text',
+  mailText: 'text',
+  endedResult: 'text',
+};
+
+/** What a watcher of this kind puts into a run and somebody else wrote.
+ * Mirrors `supplied`: the older kinds only give numbers and branch names. */
+export function outsideInputsOf(kind: WatcherKind): string[] {
+  const start: Partial<Record<WatcherKind, string>> = {
+    folderChanged: 'filePath',
+    newEntry: 'entr',
+    pageChanged: 'page',
+    newMail: 'mail',
+    workflowFailed: 'ended',
+    workflowFinished: 'ended',
+  };
+  const wanted = start[kind];
+  return wanted === undefined
+    ? []
+    : Object.keys(OUTSIDE_INPUTS).filter((name) => name.startsWith(wanted));
+}
+
+/** The settings of a step in which `{{…}}` is filled in. Mirrors
+ * `templates_of`. */
+export function templatesOf(node: WorkflowNode): unknown {
+  const { config } = node;
+  switch (node.type) {
+    case 'command':
+      return config.args;
+    case 'agent':
+      return config.prompt;
+    case 'approval':
+      return config.message;
+    case 'mcp':
+      return config.mcpArgs;
+    case 'ticket':
+      return config.ticketKey;
+    case 'message':
+      return [config.message, config.subject];
+    case 'http':
+      return config.http;
+    case 'data':
+      return config.data;
+    case 'workflow':
+      return [config.workflowInputs, config.forEach];
+    case 'git':
+      return config.gitOp?.op === 'stage' ? undefined : config.gitOp;
+    case 'github':
+      return config.githubOp?.op === 'listPrs' ? undefined : config.githubOp;
+    default:
+      return undefined;
+  }
+}
+
+/** The variables in all texts of a value. */
+export function variablesIn(value: unknown): string[] {
+  if (typeof value === 'string') return referencedVariables(value);
+  if (typeof value === 'object' && value !== null)
+    return Object.values(value).flatMap(variablesIn);
+  return [];
+}
+
+/** Which values of a run hold a text of somebody else, by the name that a
+ * template uses. */
+export type Origins = ReadonlyMap<string, Outside>;
+
+const STRENGTH: readonly Outside[] = ['file', 'link', 'told', 'text'];
+
+/** What the result of a step is made of. Mirrors `Origins::result_of`. */
+function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
+  if (node.type === 'http') return 'text';
+  const read = variablesIn(templatesOf(node))
+    // Files that the person puts into a folder are theirs.
+    .filter((name) => name !== 'input.filePath' && name !== 'input.filePaths')
+    .flatMap((name) => origins.get(name) ?? []);
+  if (node.type === 'agent') {
+    const handed = node.config.contextRefs?.some((id) => origins.has(`node.${id}`));
+    return read.length > 0 || handed === true ? 'told' : undefined;
+  }
+  if (!['data', 'command', 'mcp', 'workflow'].includes(node.type) || read.length === 0)
+    return undefined;
+  // Only what an AI wrote stays its own.
+  return read.includes('text') || !read.includes('told') ? 'text' : 'told';
+}
+
+/** Follow the texts from step to step. Mirrors `Origins::new`. */
+export function originsOf(workflow: Workflow, inputs: readonly string[]): Origins {
+  const found = new Map<string, Outside>();
+  for (const name of inputs) {
+    const kind = OUTSIDE_INPUTS[name];
+    if (kind !== undefined) found.set(`input.${name}`, kind);
+  }
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const node of workflow.nodes) {
+      const kind = resultOf(node, found);
+      if (kind === undefined) continue;
+      for (const name of [`node.${node.id}`, `node.${node.id}.output`]) {
+        const known = found.get(name);
+        if (known !== undefined && STRENGTH.indexOf(known) >= STRENGTH.indexOf(kind))
+          continue;
+        found.set(name, kind);
+        changed = true;
+      }
+    }
+  }
+  return found;
+}
+
+type Takes = 'first' | 'all' | { letters: string; words: readonly string[] };
+
+const after = (letters: string, ...words: string[]): Takes => ({ letters, words });
+
+const TAKES_CODE: ReadonlyArray<readonly [string, Takes]> = [
+  ['sh bash zsh dash ksh fish ash su', after('c', '--command')],
+  ['python pythonw pypy py ipython', after('c')],
+  ['node nodejs bun tsx ts-node', after('ep', '--eval', '--print')],
+  ['deno', after('', 'eval')],
+  [
+    'ruby lua luajit osascript groovy scala swift r rscript elixir ghc',
+    after('e', '--eval'),
+  ],
+  ['perl julia', after('eE', '--eval', '--print')],
+  ['php', after('rBRE', '--run')],
+  ['psql', after('c', '--command')],
+  ['mysql mariadb', after('e', '--execute')],
+  ['awk gawk mawk nawk sed gsed', 'first'],
+  ['powershell pwsh cmd ssh eval', 'all'],
+];
+
+/** How a program takes code as an argument. Mirrors `takes_code`. */
+function takesCode(program: string): Takes | undefined {
+  // `python3.12`, `node-20`.
+  const name = programName(program).replace(/[\d.-]+$/, '');
+  return TAKES_CODE.find(([names]) => names.split(' ').includes(name))?.[1];
+}
+
+/** The arguments that a program reads as code, also when another one starts
+ * it: `env`, `sudo`, `timeout 5`, `uv run`. Mirrors `code_of`. */
+export function codeOf(program: string, args: readonly string[]): string[] {
+  const found: string[] = [];
+  for (const [at, name] of [program, ...args].entries()) {
+    const rest = args.slice(at);
+    const takes = takesCode(name);
+    if (takes === undefined) continue;
+    if (takes === 'all') {
+      // The person's own command is checked by its rules for scripts.
+      if (at > 0 || ['ssh', 'eval'].includes(programName(name))) found.push(...rest);
+      continue;
+    }
+    if (takes === 'first') {
+      let wanted = true;
+      let code = false;
+      let other = false;
+      for (const arg of rest) {
+        const isOption = arg.startsWith('-') && arg.length > 1;
+        if (code || arg.startsWith('--expression=') || (!isOption && wanted && !other)) {
+          found.push(arg);
+          wanted = false;
+        }
+        const short = isOption && !arg.startsWith('--');
+        // `sed -ne`, and what follows `awk -F` or `sed -f`.
+        code = arg === '--expression' || (short && arg.endsWith('e'));
+        other = ['-F', '-v', '-l', '-f', '--file'].includes(arg);
+        wanted = wanted && !['-f', '--file'].includes(arg);
+      }
+      continue;
+    }
+    let option = false;
+    for (const [i, arg] of rest.entries()) {
+      const short = arg.startsWith('-') && !arg.startsWith('--') ? arg.slice(1) : '';
+      if (
+        takes.words.includes(arg.split('=')[0] ?? '') ||
+        Array.from(short).some((letter) => takes.letters.includes(letter))
+      )
+        found.push(arg, ...rest.slice(i + 1, i + 2));
+      // What follows a script file belongs to the script.
+      else if (!arg.startsWith('-') && !option) break;
+      option = arg.startsWith('-');
+    }
+  }
+  return found;
+}
+
+/** Why a text of others could run as a command in this step. Mirrors
+ * `Origins::check_script`. */
+export function scriptProblem(node: WorkflowNode, origins: Origins): string | null {
+  if (node.type !== 'command') return null;
+  const program = node.config.executable ?? '';
+  const code = [program, ...codeOf(program, node.config.args ?? [])];
+  for (const name of [...origins.keys()].sort()) {
+    if (origins.get(name) === 'file') continue;
+    const holds = (text: string): boolean => referencedVariables(text).includes(name);
+    if (code.some(holds) || shellScriptHolds(node, holds) !== null)
+      return `The script of this step holds {{${name}}}, a text from somebody else that could run as a command there. Put it after the script as an argument of its own, and read it there, such as "$1" in a shell script.`;
+  }
+  return null;
+}

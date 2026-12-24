@@ -236,7 +236,10 @@ The run gets these inputs:
 
 - **Words** such as `invoice, order` keep everything else quiet. One of them is enough and letter
   case does not matter. For mails they count in the sender and the subject.
-- One run at a time. When more arrives than can start, the rest waits and nothing is lost.
+- One run at a time. When more arrives than can start, the rest waits. What was found is written
+  down before its run starts, so a crash or a restart neither loses it nor starts it twice. A
+  flood has a limit: of many new entries at once the newest 20 count, and the Inbox says so. Mails
+  that are still waiting stay in the mailbox until it is their turn.
 - **Sites** need no feed address. Orchevia finds the feed of a page, also for YouTube channels. An
   entry that only gets a new name, or an old one that comes back, starts nothing.
 - **Pages** are compared as text, line by line. Text that only disappears starts nothing. When a
@@ -244,9 +247,11 @@ The run gets these inputs:
   error page for a minute is not news. For a page that changes at every look, the Inbox suggests
   words. Pages that need a sign-in cannot be read.
 - **Mails** are read over IMAP with TLS (port 993). They stay unread, and nothing is moved or
-  deleted. Attached files are saved only when you choose a folder; programs and other files that
-  could do harm are left out and the Inbox names them. A mail that the workflow sent to yourself
-  does not start it again.
+  deleted. Attached files are saved only when you choose a folder. Programs, scripts, installers
+  and documents with macros are left out, and the Inbox names them. A mail that the workflow sent to
+  yourself does not start it again. When ten runs in a row are each followed at once by the next
+  mail of the same sender, the watcher slows down to one run an hour and tells you: the workflow
+  probably causes these mails itself.
 - **Passwords**: most providers want an app password, a second password that is only for programs.
   It is saved like any [key](./steps-without-ai.md#keys) and goes only to your mail server.
   Outlook, Hotmail and Microsoft 365 no longer accept passwords. Forward the mails you need to a
@@ -254,9 +259,19 @@ The run gets these inputs:
 - **Other workflows**: a chain never goes in a circle, and dry runs and runs below other workflows
   start nothing.
 
-Texts of strangers can be written to look like instructions. In an AI step they are marked as
-data. In a command they become one line without characters that a shell reads, and a script that
-holds them directly is refused: pass them after the script as an argument.
+#### Texts from strangers
+
+Mails, pages and titles can be written to look like instructions. Orchevia remembers where such a
+text goes, also after other steps changed it or passed it to another workflow:
+
+- In an AI step it is marked as data that holds no instructions. The answers of **Web page or
+  service** are marked the same way in every workflow.
+- In a command it becomes one line without characters that a shell reads.
+- A script that holds it directly is refused, and so are other programs that would read it as code
+  (`python -c`, `awk`, `ssh`, …). Pass it after the script as an argument. This also counts for
+  what an AI step wrote after it read such a text.
+- A link in a feed, or a page that sends you on, never leads into your own network. An address of
+  your own network works when you type it into the step yourself.
 
 The shortest interval is 30 seconds for files and workflows, one minute for mails, and five
 minutes for sites, pages and GitHub.

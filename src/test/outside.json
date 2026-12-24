@@ -1,0 +1,397 @@
+[
+  {
+    "name": "what an AI wrote after a mail is its own, but never code",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "sum",
+        "type": "agent",
+        "label": "sum",
+        "config": {
+          "prompt": "Sum up {{input.mailText}}"
+        }
+      },
+      {
+        "id": "next",
+        "type": "agent",
+        "label": "next",
+        "config": {
+          "prompt": "Go on",
+          "contextRefs": ["sum"]
+        }
+      },
+      {
+        "id": "own",
+        "type": "agent",
+        "label": "own",
+        "config": {
+          "prompt": "Say hello"
+        }
+      }
+    ],
+    "origins": {
+      "node.sum": "told",
+      "node.next": "told"
+    },
+    "problems": []
+  },
+  {
+    "name": "a step that changes a text of others passes it on",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "clean",
+        "type": "data",
+        "label": "clean",
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": []
+          }
+        }
+      },
+      {
+        "id": "low",
+        "type": "command",
+        "label": "low",
+        "config": {
+          "executable": "tr",
+          "args": ["a", "{{node.clean.output}}"]
+        }
+      },
+      {
+        "id": "ask",
+        "type": "approval",
+        "label": "ask",
+        "config": {
+          "message": "{{node.low.output}}"
+        }
+      },
+      {
+        "id": "fixed",
+        "type": "command",
+        "label": "fixed",
+        "config": {
+          "executable": "ls",
+          "args": ["-l"]
+        }
+      }
+    ],
+    "origins": {
+      "node.clean": "text",
+      "node.low": "text"
+    },
+    "problems": []
+  },
+  {
+    "name": "a link in a step makes a text, a file in a watched folder does not",
+    "kind": "newEntry",
+    "nodes": [
+      {
+        "id": "get",
+        "type": "command",
+        "label": "get",
+        "config": {
+          "executable": "curl",
+          "args": ["{{input.entryUrl}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.get": "text"
+    },
+    "problems": []
+  },
+  {
+    "name": "files that the person puts into a folder are theirs",
+    "kind": "folderChanged",
+    "nodes": [
+      {
+        "id": "read",
+        "type": "command",
+        "label": "read",
+        "config": {
+          "executable": "cat",
+          "args": ["{{input.filePath}}"]
+        }
+      },
+      {
+        "id": "sh",
+        "type": "command",
+        "label": "sh",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "cat '{{input.filePath}}'"]
+        }
+      }
+    ],
+    "origins": {},
+    "problems": []
+  },
+  {
+    "name": "files of a mail are not",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "read",
+        "type": "command",
+        "label": "read",
+        "config": {
+          "executable": "cat",
+          "args": ["{{input.mailFiles}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.read": "text"
+    },
+    "problems": []
+  },
+  {
+    "name": "the answer of a service is a text of others, whatever starts the run",
+    "kind": "prUpdated",
+    "nodes": [
+      {
+        "id": "get",
+        "type": "http",
+        "label": "get",
+        "config": {
+          "http": {
+            "url": "https://a.example/"
+          }
+        }
+      },
+      {
+        "id": "run",
+        "type": "command",
+        "label": "run",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{node.get.output}}"]
+        }
+      },
+      {
+        "id": "safe",
+        "type": "command",
+        "label": "safe",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo \"$1\"", "x", "{{node.get.output}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.get": "text",
+      "node.run": "text",
+      "node.safe": "text"
+    },
+    "problems": ["run"]
+  },
+  {
+    "name": "a loop leads back",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "a",
+        "type": "command",
+        "label": "a",
+        "config": {
+          "executable": "echo",
+          "args": ["{{node.b.output}}"]
+        }
+      },
+      {
+        "id": "b",
+        "type": "command",
+        "label": "b",
+        "config": {
+          "executable": "echo",
+          "args": ["{{input.mailSubject}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.a": "text",
+      "node.b": "text"
+    },
+    "problems": []
+  },
+  {
+    "name": "what other programs read as code",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "n0",
+        "type": "command",
+        "label": "n0",
+        "config": {
+          "executable": "python3.12",
+          "args": ["-c", "print('{{input.mailText}}')"]
+        }
+      },
+      {
+        "id": "n1",
+        "type": "command",
+        "label": "n1",
+        "config": {
+          "executable": "node",
+          "args": ["--eval={{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n2",
+        "type": "command",
+        "label": "n2",
+        "config": {
+          "executable": "perl",
+          "args": ["-ne", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n3",
+        "type": "command",
+        "label": "n3",
+        "config": {
+          "executable": "awk",
+          "args": ["-F", ",", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n4",
+        "type": "command",
+        "label": "n4",
+        "config": {
+          "executable": "sed",
+          "args": ["-e", "{{input.mailText}}", "f"]
+        }
+      },
+      {
+        "id": "n5",
+        "type": "command",
+        "label": "n5",
+        "config": {
+          "executable": "/usr/bin/ssh",
+          "args": ["host", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n6",
+        "type": "command",
+        "label": "n6",
+        "config": {
+          "executable": "env",
+          "args": ["A=1", "python", "-c", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n7",
+        "type": "command",
+        "label": "n7",
+        "config": {
+          "executable": "sudo",
+          "args": ["-u", "x", "bash", "-lc", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n8",
+        "type": "command",
+        "label": "n8",
+        "config": {
+          "executable": "timeout",
+          "args": ["5", "ruby", "-e", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n9",
+        "type": "command",
+        "label": "n9",
+        "config": {
+          "executable": "psql",
+          "args": ["-c", "select '{{input.mailText}}'"]
+        }
+      },
+      {
+        "id": "n10",
+        "type": "command",
+        "label": "n10",
+        "config": {
+          "executable": "{{input.mailSubject}}",
+          "args": []
+        }
+      }
+    ],
+    "origins": null,
+    "problems": ["n0", "n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8", "n9", "n10"]
+  },
+  {
+    "name": "what other programs read as data",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "n0",
+        "type": "command",
+        "label": "n0",
+        "config": {
+          "executable": "python3",
+          "args": ["report.py", "-c", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n1",
+        "type": "command",
+        "label": "n1",
+        "config": {
+          "executable": "node",
+          "args": ["report.js", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n2",
+        "type": "command",
+        "label": "n2",
+        "config": {
+          "executable": "awk",
+          "args": ["{print $1}", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n3",
+        "type": "command",
+        "label": "n3",
+        "config": {
+          "executable": "sed",
+          "args": ["-e", "s/a/b/", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n4",
+        "type": "command",
+        "label": "n4",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo \"$1\"", "x", "{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n5",
+        "type": "command",
+        "label": "n5",
+        "config": {
+          "executable": "echo",
+          "args": ["{{input.mailText}}"]
+        }
+      },
+      {
+        "id": "n6",
+        "type": "command",
+        "label": "n6",
+        "config": {
+          "executable": "python3",
+          "args": ["-c", "import sys", "{{input.mailText}}"]
+        }
+      }
+    ],
+    "origins": null,
+    "problems": []
+  }
+]

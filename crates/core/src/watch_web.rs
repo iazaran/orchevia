@@ -38,6 +38,17 @@ const MAIL_PATIENCE: Duration = Duration::from_secs(60);
 const RESTLESS: u32 = 5;
 /// A run that was started by a run that was started by …
 const MAX_CHAIN: usize = 20;
+/// What may wait for a free place. More stays where it is, or is said to be
+/// left out.
+const MAX_QUEUE: usize = 100;
+/// Parts of a page's new text that may wait, each for its own run.
+const MAX_PARTS: usize = 5;
+/// Mails whose sender and subject are read together, and how often in one check.
+const MAIL_PAGE: usize = 50;
+const MAIL_PAGES: usize = 10;
+/// After so many runs that each led to the next mail, the watcher slows down.
+const MAX_IN_A_ROW: usize = 10;
+const RUNS_PAGE: usize = 200;
 
 // -- What is remembered ----------------------------------------------------------
 
@@ -64,7 +75,8 @@ struct Found {
 struct PageState {
     /// Marks of the lines at the last look.
     lines: Vec<String>,
-    waiting: String,
+    /// New text, in parts that each fit into one run.
+    waiting: Vec<String>,
     read_at: Option<DateTime<Utc>>,
     /// The last look found another page altogether, such as an error page.
     odd: bool,
@@ -75,15 +87,28 @@ struct PageState {
 #[serde(rename_all = "camelCase", default)]
 struct MailState {
     validity: u32,
+    /// The last mail that was looked at. The ones after it are new.
     last: u32,
     waiting: Vec<Head>,
     read_at: Option<DateTime<Utc>>,
+    /// More mails came than one check reads. They stay on the server.
+    behind: bool,
+    /// The sender of the last run's mail, and how many of the runs before it
+    /// each led to the next mail.
+    sender: String,
+    in_a_row: usize,
+    started_at: Option<DateTime<Utc>>,
+    held: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct RunState {
-    handled: Vec<String>,
+    /// Everything that ended before this was looked at.
+    since: Option<DateTime<Utc>>,
+    /// Runs since then that were looked at, with the time they ended.
+    handled: Vec<(String, DateTime<Utc>)>,
+    waiting: Vec<String>,
 }
 
 fn mark(text: &str) -> String {
@@ -147,9 +172,17 @@ async fn read_web(address: &str, keep: Keep) -> Result<crate::web_request::Answe
     };
     let flag = Arc::new(AtomicBool::new(false));
     let none = HashMap::new();
-    crate::web_request::send(&request, &none, PATIENCE, 1, |_| Duration::ZERO, &flag)
-        .await
-        .map_err(|failed| failed.message)
+    crate::web_request::send(
+        &request,
+        &none,
+        PATIENCE,
+        1,
+        |_| Duration::ZERO,
+        &flag,
+        true,
+    )
+    .await
+    .map_err(|failed| failed.message)
 }
 
 /// The entries of a site, the newest first.
@@ -202,10 +235,11 @@ impl Scheduler {
             .watch_state::<serde_json::Value>(watcher)
             .ok()
             .flatten()
-            .is_some_and(|state| match &state["waiting"] {
-                serde_json::Value::Array(list) => !list.is_empty(),
-                serde_json::Value::String(text) => !text.is_empty(),
-                _ => false,
+            .is_some_and(|state| {
+                state["behind"] == true
+                    || state["waiting"]
+                        .as_array()
+                        .is_some_and(|list| !list.is_empty())
             })
     }
 
@@ -218,15 +252,11 @@ impl Scheduler {
             })
     }
 
-    fn skipped(&self, watcher: &Watcher, number: usize, one: &str, many: &str) {
+    fn skipped(&self, watcher: &Watcher, what: &str) {
         self.notify(
             "watcher-error",
             "Watcher skipped some",
-            &format!(
-                "Watcher '{}': {} at once. Only the newest {MAX_FOUND} start a run.",
-                watcher.name,
-                count(number, one, many)
-            ),
+            &format!("Watcher '{}': {what}", watcher.name),
             None,
         );
     }
@@ -250,14 +280,15 @@ impl Scheduler {
                 url.host_str()
                     .is_some_and(crate::web_request::names_own_network)
             });
-            let known: HashSet<&String> = state.known.iter().collect();
+            // A list can also name the same entry twice.
+            let mut known: HashSet<String> = state.known.iter().cloned().collect();
             // A site that gave its entries new names did not write them again.
             let before = state.read_at.map(|at| at - chrono::Duration::days(2));
             let old = |entry: &Entry| matches!((time_of(entry), before), (Some(at), Some(before)) if at < before);
             let words = watcher.words.as_deref();
             let mut fresh: Vec<Found> = entries
                 .iter()
-                .filter(|entry| !known.contains(&entry_mark(entry)) && !old(entry))
+                .filter(|entry| known.insert(entry_mark(entry)) && !old(entry))
                 .filter(|entry| mentions(&format!("{}\n{}", entry.title, entry.summary), words))
                 .map(|entry| found(entry, here))
                 .collect();
@@ -266,14 +297,23 @@ impl Scheduler {
             }
             remember(&mut state.known, entries.iter().map(entry_mark), MAX_KNOWN);
             state.read_at = Some(now);
-            if fresh.len() > MAX_FOUND {
-                self.skipped(watcher, fresh.len(), "new entry", "new entries");
-                fresh.truncate(MAX_FOUND);
+            let room = MAX_FOUND.min(MAX_QUEUE.saturating_sub(state.waiting.len()));
+            if fresh.len() > room {
+                let waiting = match state.waiting.len() {
+                    0 => String::new(),
+                    number => format!(" while {number} still wait"),
+                };
+                self.skipped(
+                    watcher,
+                    &format!(
+                        "{} at once{waiting}. Only the newest {room} start a run.",
+                        count(fresh.len(), "new entry", "new entries"),
+                    ),
+                );
+                fresh.truncate(room);
             }
             // The oldest starts first.
             state.waiting.extend(fresh.into_iter().rev());
-            let over = state.waiting.len().saturating_sub(MAX_FOUND * 5);
-            state.waiting.drain(..over);
             self.save_watch_state(watcher, &state)?;
             if first && state.waiting.is_empty() {
                 return quiet(format!(
@@ -291,10 +331,11 @@ impl Scheduler {
         let workflow = self.definition(watcher)?;
         let mut claimed = state.clone();
         let (event, what) = if workflow_consumes_input(&workflow, "entries") {
-            let all = std::mem::take(&mut claimed.waiting);
+            let (list, taken) = listed(&claimed.waiting)?;
+            claimed.waiting.drain(..taken);
             (
-                HashMap::from([("entries".to_string(), listed(&all)?)]),
-                count(all.len(), "entry", "entries"),
+                HashMap::from([("entries".to_string(), list)]),
+                count(taken, "entry", "entries"),
             )
         } else {
             let next = claimed.waiting.remove(0);
@@ -364,7 +405,14 @@ impl Scheduler {
                 .collect();
             let news = !fresh.is_empty() && (!first || watcher.start_with_newest);
             if news {
-                state.waiting = outside_text(&format!("{}\n{}", state.waiting, fresh.join("\n")));
+                let whole = add_lines(
+                    &mut state.waiting,
+                    &fresh,
+                    if first { 1 } else { MAX_PARTS },
+                );
+                if !whole && !first {
+                    self.skipped(watcher, "the page has more new text than its runs can take. A part of it was left out.");
+                }
             }
             state.changes = if news && !first { state.changes + 1 } else { 0 };
             let all = marks.len();
@@ -393,10 +441,10 @@ impl Scheduler {
             return quiet("no new text");
         }
         if !self.may_start(watcher, None, budget)? {
-            return summary(watcher, &[], 1, "");
+            return summary(watcher, &[], state.waiting.len(), "");
         }
         let mut claimed = state.clone();
-        let changes = std::mem::take(&mut claimed.waiting);
+        let changes = claimed.waiting.remove(0);
         let event = HashMap::from([
             (
                 "pageUrl".to_string(),
@@ -408,7 +456,7 @@ impl Scheduler {
         summary(
             watcher,
             &[format!("the page changed → {run}")],
-            0,
+            claimed.waiting.len(),
             "page changed",
         )
     }
@@ -423,54 +471,18 @@ impl Scheduler {
         budget: &mut usize,
     ) -> Outcome {
         let mailbox = watcher.mailbox.clone().unwrap_or_default();
+        let began = std::time::Instant::now();
         let stored = self.watch_state::<MailState>(watcher)?;
         let first = stored.is_none();
         let mut state = stored.unwrap_or_default();
         let mut open = None;
-        if first || Self::look_now(watcher, state.read_at, now) {
-            let since = state.read_at.map(|at| at - chrono::Duration::minutes(1));
-            let (mut session, place) = in_time(&mailbox.host, mailbox::open(&mailbox)).await?;
-            let last = place.next.saturating_sub(1);
-            let started_over = first || state.validity != place.validity;
-            let from = match (started_over, first && watcher.start_with_newest) {
-                (_, true) => last.max(1),
-                (true, false) => place.next,
-                (false, false) => state.last.saturating_add(1),
-            };
-            let mut heads = in_time(&mailbox.host, async {
-                if from > last {
-                    return Ok(Vec::new());
-                }
-                let mut numbers = session.numbers(from).await?;
-                let over = numbers.len().saturating_sub(MAX_FOUND * 5);
-                numbers.drain(..over);
-                session.heads(&numbers).await
-            })
-            .await?;
-            let highest = heads.iter().map(|head| head.uid).max().unwrap_or(0);
-            // A mail that the workflow itself sent must not start the next run.
-            let spans = self.work_spans(watcher, since, None)?;
-            heads.retain(|head| {
-                let own = head.address.eq_ignore_ascii_case(&mailbox.user)
-                    && opened_during(&head.at, &spans);
-                !own && mentions(
-                    &format!("{}\n{}", head.from, head.subject),
-                    watcher.words.as_deref(),
-                )
-            });
-            if heads.len() > MAX_FOUND {
-                self.skipped(watcher, heads.len(), "new mail", "new mails");
-                heads.drain(..heads.len() - MAX_FOUND);
-            }
-            if started_over {
-                state.waiting.clear();
-            }
-            state.validity = place.validity;
-            state.last = last
-                .max(highest)
-                .max(if started_over { 0 } else { state.last });
+        // With a full queue the others stay on the server, where none is lost.
+        let room = state.waiting.len() < MAX_QUEUE;
+        if first || (room && (state.behind || Self::look_now(watcher, state.read_at, now))) {
+            let session = self
+                .read_heads(watcher, &mailbox, &mut state, first)
+                .await?;
             state.read_at = Some(now);
-            state.waiting.extend(heads);
             self.save_watch_state(watcher, &state)?;
             if first && state.waiting.is_empty() {
                 session.end().await;
@@ -480,7 +492,30 @@ impl Scheduler {
         }
         let mut done = Vec::new();
         while !state.waiting.is_empty() {
-            if !self.may_start(watcher, None, budget)? {
+            // The other automations wait too.
+            if began.elapsed() > MAIL_PATIENCE || !self.may_start(watcher, None, budget)? {
+                break;
+            }
+            let in_a_row = self.led_to(watcher, &state)?;
+            if in_a_row >= MAX_IN_A_ROW
+                && state
+                    .started_at
+                    .is_some_and(|at| now - at < chrono::Duration::hours(1))
+            {
+                if !state.held {
+                    state.held = true;
+                    self.save_watch_state(watcher, &state)?;
+                    self.notify(
+                        "watcher-error",
+                        "Mails may go around in a circle",
+                        &format!(
+                            "Watcher '{}': {in_a_row} times in a row, a run was followed at once by the next mail from {}. If the workflow itself causes these mails, let it send them elsewhere, or add words that only the right mails have. Until then it starts one run an hour.",
+                            watcher.name,
+                            shown_name(&state.sender)
+                        ),
+                        None,
+                    );
+                }
                 break;
             }
             let mut session = match open.take() {
@@ -491,6 +526,7 @@ impl Scheduler {
                         // The numbers of the mails mean something else now.
                         state.waiting.clear();
                         self.save_watch_state(watcher, &state)?;
+                        session.end().await;
                         return quiet("the mail server numbered its mails again");
                     }
                     session
@@ -507,19 +543,19 @@ impl Scheduler {
                 self.save_watch_state(watcher, &state)?;
                 continue;
             };
-            let mut saved = Vec::new();
+            // A large mail takes a while. Its files belong into the folder
+            // that the person wants now.
+            if !self.watcher_current(watcher)? {
+                return Err(crate::watch_poll::CHANGED.into());
+            }
+            let mut saved = mailbox::Saved::default();
             if !folder.is_empty() {
-                for (name, bytes) in &mail.files {
-                    match mailbox::save(Path::new(folder), name, bytes) {
-                        Ok(path) => saved.push(path),
-                        Err(problem) => {
-                            remove(&saved);
-                            return Err(problem);
-                        }
-                    }
-                }
+                let files = std::mem::take(&mut mail.files);
+                saved = mailbox::save_all(Path::new(folder), files).await?;
+                mail.left_out.append(&mut saved.left_out);
             }
             let paths: Vec<String> = saved
+                .paths
                 .iter()
                 .map(|path| path.to_string_lossy().replace('\\', "/"))
                 .collect();
@@ -541,8 +577,12 @@ impl Scheduler {
                     serde_json::to_string(&paths).map_err(|e| e.to_string())?,
                 ),
             ]);
+            claimed.held &= in_a_row >= MAX_IN_A_ROW;
+            claimed.in_a_row = in_a_row;
+            claimed.sender = head.address;
+            claimed.started_at = Some(now);
             let started = self.start_claimed(starter, watcher, &state, &claimed, event, budget);
-            let run = started.inspect_err(|_| remove(&saved))?;
+            let run = started.inspect_err(|_| saved.remove())?;
             state = claimed;
             done.push(format!(
                 "{} → {run}",
@@ -564,12 +604,106 @@ impl Scheduler {
             }
         }
         if let Some(session) = open {
-            let _ = tokio::time::timeout(Duration::from_secs(3), session.end()).await;
+            session.end().await;
         }
         if done.is_empty() && state.waiting.is_empty() {
             return quiet("no new mails");
         }
+        if state.held && done.is_empty() {
+            return quiet(format!(
+                "each run was followed by the next mail, so it starts one run an hour ({} waiting)",
+                state.waiting.len()
+            ));
+        }
         summary(watcher, &done, state.waiting.len(), "new mail")
+    }
+
+    /// Add the new mails to the ones that wait, some at a time: what is not
+    /// read yet stays on the server for the next check.
+    async fn read_heads(
+        &self,
+        watcher: &Watcher,
+        mailbox: &Mailbox,
+        state: &mut MailState,
+        first: bool,
+    ) -> Result<mailbox::Open, String> {
+        let since = state.read_at.map(|at| at - chrono::Duration::minutes(1));
+        // A mail that the workflow itself sent must not start the next run.
+        let spans = self.work_spans(watcher, since, None)?;
+        let wanted = |head: &Head| {
+            let own =
+                head.address.eq_ignore_ascii_case(&mailbox.user) && opened_during(&head.at, &spans);
+            !own && mentions(
+                &format!("{}\n{}", head.from, head.subject),
+                watcher.words.as_deref(),
+            )
+        };
+        let host = &mailbox.host;
+        let (mut session, place) = in_time(host, mailbox::open(mailbox)).await?;
+        if first || state.validity != place.validity {
+            state.waiting.clear();
+            state.validity = place.validity;
+            state.last = place.next.saturating_sub(1);
+            state.behind = false;
+            if first && watcher.start_with_newest {
+                let newest = in_time(host, async {
+                    let numbers = session.newest(place, MAIL_PAGE as u32).await?;
+                    session.heads(&numbers).await
+                });
+                let mut newest = newest.await?;
+                state.last = newest
+                    .last()
+                    .map_or(state.last, |head| head.uid.max(state.last));
+                newest.retain(wanted);
+                state.waiting.extend(newest.pop());
+            }
+            return Ok(session);
+        }
+        let from = state.last.saturating_add(1);
+        let numbers = match place.next > from {
+            true => in_time(host, session.numbers(from)).await?,
+            false => Vec::new(),
+        };
+        state.behind = false;
+        for (at, page) in numbers.chunks(MAIL_PAGE).enumerate() {
+            if at == MAIL_PAGES || state.waiting.len() >= MAX_QUEUE {
+                state.behind = true;
+                return Ok(session);
+            }
+            let mut heads = in_time(host, session.heads(page)).await?;
+            heads.retain(wanted);
+            state.waiting.extend(heads);
+            state.last = page.last().copied().unwrap_or(state.last);
+        }
+        state.last = state.last.max(place.next.saturating_sub(1));
+        Ok(session)
+    }
+
+    /// How many runs in a row were each followed at once by the next mail of
+    /// the same sender, with the mail that is next now.
+    fn led_to(&self, watcher: &Watcher, state: &MailState) -> Result<usize, String> {
+        let Some(head) = state.waiting.first() else {
+            return Ok(0);
+        };
+        if head.address.is_empty() || head.address != state.sender {
+            return Ok(0);
+        }
+        let runs = self
+            .db
+            .list_workflow_runs(&watcher.workflow_id, 1)
+            .map_err(|e| e.to_string())?;
+        // Services take a moment to deliver a mail.
+        let spans: Vec<_> = runs
+            .iter()
+            .map(|run| {
+                let end = run.finished_at.map(|at| at + chrono::Duration::minutes(10));
+                (run.started_at, end)
+            })
+            .collect();
+        Ok(match opened_during(&head.at, &spans) {
+            true => state.in_a_row + 1,
+            false => 0,
+        })
     }
 
     // -- Other workflows -----------------------------------------------------------------
@@ -585,13 +719,24 @@ impl Scheduler {
         } else {
             RunStatus::Succeeded
         };
-        let mut runs = self.db.list_runs(500).map_err(|e| e.to_string())?;
-        // By the time they ended: a long run can end after a later one.
-        runs.sort_by_key(|run| run.finished_at);
-        let ended = |run: &&StoredRun| run.status == wanted && !run.execution.options.practice();
-        let Some(mut state) = self.watch_state::<RunState>(watcher)? else {
+        let ended = |since: DateTime<Utc>| {
+            self.db
+                .list_ended_runs(wanted, since, RUNS_PAGE)
+                .map_err(|e| e.to_string())
+        };
+        // Two runs that end together can be written down in the other order,
+        // and a clock can be set back a little.
+        let slack = chrono::Duration::minutes(10);
+        let stored = self.watch_state::<RunState>(watcher)?;
+        let Some((mut state, mut since)) = stored.and_then(|state| {
+            let since = state.since?;
+            Some((state, since))
+        }) else {
+            let since = Utc::now() - slack;
             let state = RunState {
-                handled: runs.iter().filter(ended).map(|r| r.id.clone()).collect(),
+                since: Some(since),
+                handled: ended(since)?,
+                waiting: Vec::new(),
             };
             self.save_watch_state(watcher, &state)?;
             return quiet(if watcher.kind == WatcherKind::WorkflowFailed {
@@ -600,52 +745,83 @@ impl Scheduler {
                 "first check done. The next finished run starts one"
             });
         };
-        let known: HashSet<String> = state.handled.iter().cloned().collect();
-        let mut ready = Vec::new();
-        for run in runs.iter().filter(ended) {
-            if known.contains(&run.id) || run.workflow_id == watcher.workflow_id {
-                continue;
+        // By the time they ended, so a long run is seen too. A full queue
+        // leaves the others for later: they stay in the list of runs.
+        while state.waiting.len() < MAX_QUEUE {
+            let page = ended(since)?;
+            let known: HashSet<&String> = state.handled.iter().map(|(id, _)| id).collect();
+            let new: Vec<(String, DateTime<Utc>)> = page
+                .iter()
+                .filter(|(id, _)| !known.contains(id))
+                .cloned()
+                .collect();
+            for (id, _) in &new {
+                let run = self.db.get_run(id).map_err(|e| e.to_string())?;
+                let Some(run) = run.filter(|run| !run.execution.options.practice()) else {
+                    continue;
+                };
+                let other = watcher
+                    .after_workflow
+                    .as_ref()
+                    .is_some_and(|id| *id != run.workflow_id);
+                if !other
+                    && run.workflow_id != watcher.workflow_id
+                    && !self.goes_in_circles(&run, &watcher.workflow_id)?
+                {
+                    state.waiting.push(run.id);
+                }
             }
-            let other = watcher
-                .after_workflow
-                .as_ref()
-                .is_some_and(|id| *id != run.workflow_id);
-            if other || self.goes_in_circles(run, &watcher.workflow_id)? {
-                continue;
+            let last = page.last().map(|(_, at)| *at);
+            state.handled.extend(new);
+            if page.len() < RUNS_PAGE {
+                since = since.max(Utc::now() - slack);
+                break;
             }
-            ready.push(run);
+            // More than a page can only end at one moment when a clock stands
+            // still.
+            match last.filter(|at| *at > since) {
+                Some(at) => since = at,
+                None => break,
+            }
         }
-        // Only runs that are still listed matter.
-        state
-            .handled
-            .retain(|id| runs.iter().any(|run| run.id == *id));
-        if ready.is_empty() {
+        state.since = Some(since);
+        state.handled.retain(|(_, at)| *at >= since);
+        self.save_watch_state(watcher, &state)?;
+        if state.waiting.is_empty() {
             return quiet("nothing new");
         }
         let mut started = Vec::new();
-        let mut waiting = 0;
-        for run in ready {
-            if !self.may_start(watcher, None, budget)? {
-                waiting += 1;
+        while let Some(id) = state.waiting.first().cloned() {
+            let mut claimed = state.clone();
+            claimed.waiting.remove(0);
+            let Some(run) = self.db.get_run(&id).map_err(|e| e.to_string())? else {
+                // Deleted while it waited.
+                state = claimed;
+                self.save_watch_state(watcher, &state)?;
                 continue;
+            };
+            if !self.may_start(watcher, None, budget)? {
+                break;
             }
-            let (name, result) = self.ending(run)?;
+            let (name, result) = self.ending(&run)?;
             let event = HashMap::from([
                 ("endedWorkflow".to_string(), name.clone()),
-                ("endedRunId".to_string(), run.id.clone()),
+                ("endedRunId".to_string(), id),
                 ("endedResult".to_string(), result),
             ]);
-            let before = state.clone();
-            state.handled.push(run.id.clone());
-            let new = self.start_claimed(starter, watcher, &before, &state, event, budget)?;
+            let new = self.start_claimed(starter, watcher, &state, &claimed, event, budget)?;
+            state = claimed;
             started.push(format!("{} → {new}", shown_name(&name)));
+        }
+        if started.is_empty() && state.waiting.is_empty() {
+            return quiet("nothing new");
         }
         let reason = if watcher.kind == WatcherKind::WorkflowFailed {
             "a workflow failed"
         } else {
             "a workflow was done"
         };
-        summary(watcher, &started, waiting, reason)
+        summary(watcher, &started, state.waiting.len(), reason)
     }
 
     /// Whether the workflow is one of those that led to this run: A starts B,
@@ -690,18 +866,40 @@ impl Scheduler {
     }
 }
 
-fn remove(files: &[std::path::PathBuf]) {
-    for file in files {
-        let _ = std::fs::remove_file(file);
+/// Put new lines into parts of the size that one run takes. `false` when some
+/// had to be left out.
+fn add_lines(parts: &mut Vec<String>, lines: &[&str], most: usize) -> bool {
+    for line in lines {
+        let line = outside_text(line);
+        let size = line.chars().count();
+        if size == 0 {
+            continue;
+        }
+        let fits = parts
+            .last()
+            .is_some_and(|part| part.chars().count() + 1 + size <= crate::watch::MAX_OUTSIDE_TEXT);
+        if fits {
+            if let Some(part) = parts.last_mut() {
+                part.push('\n');
+                part.push_str(&line);
+            }
+        } else if parts.len() < most {
+            parts.push(line);
+        } else {
+            return false;
+        }
     }
+    true
 }
 
-/// A list for the step "Work on a list", as long as an input may be.
-fn listed(all: &[Found]) -> Result<String, String> {
-    let mut limit = 2_000;
+/// As many of the first ones as an input can hold, as a list for the step
+/// "Work on a list", and how many these are.
+fn listed(all: &[Found]) -> Result<(String, usize), String> {
+    let (mut limit, mut taken) = (2_000, all.len());
     loop {
         let short: Vec<serde_json::Value> = all
             .iter()
+            .take(taken)
             .map(|entry| {
                 serde_json::json!({
                     "title": entry.title.chars().take(300).collect::<String>(),
@@ -712,10 +910,17 @@ fn listed(all: &[Found]) -> Result<String, String> {
             })
             .collect();
         let text = serde_json::to_string(&short).map_err(|e| e.to_string())?;
-        if limit == 0 || text.chars().count() <= crate::watch::MAX_OUTSIDE_TEXT {
-            return Ok(outside_text(&text));
+        // Letters of a brace that a text ends with stay apart in JSON.
+        if outside_text(&text) == text {
+            return Ok((text, taken));
         }
-        limit /= 2;
+        if limit > 0 {
+            limit /= 2;
+        } else if taken > 1 {
+            taken -= 1;
+        } else {
+            return Err("An entry is too long for a run.".into());
+        }
     }
 }
 
@@ -775,10 +980,7 @@ pub async fn look(watcher: &Watcher) -> Result<Look, String> {
             let mailbox: Mailbox = watcher.mailbox.clone().unwrap_or_default();
             in_time(&mailbox.host, async {
                 let (mut session, place) = mailbox::open(&mailbox).await?;
-                let from = place.next.saturating_sub(50).max(1);
-                let mut numbers = session.numbers(from).await?;
-                let over = numbers.len().saturating_sub(20);
-                numbers.drain(..over);
+                let numbers = session.newest(place, 20).await?;
                 let mut heads = session.heads(&numbers).await?;
                 session.end().await;
                 let all = heads.len();
