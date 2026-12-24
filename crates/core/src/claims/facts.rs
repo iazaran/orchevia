@@ -779,7 +779,17 @@ impl Reading {
                 || matches!(
                     text.word(before),
                     Some(
-                        "is" | "are" | "of" | "est" | "de" | "van" | "ist" | "von" | "sind" | "be"
+                        "is" | "are"
+                            | "of"
+                            | "est"
+                            | "de"
+                            | "van"
+                            | "ist"
+                            | "von"
+                            | "sind"
+                            | "be"
+                            | "es"
+                            | "son"
                     )
                 );
             if !step {
@@ -1029,19 +1039,23 @@ impl Reading {
                 facts[index].about.push(hit.name);
             }
         }
-        // A fact without a subject shares the one of its neighbour.
-        let known: Vec<(usize, Vec<&'static str>)> = facts
+        // A fact without a subject shares the one of its neighbour. In "EUR 90,
+        // breakfast included" the price is not the one of the breakfast.
+        let given = |fact: &Fact| matches!(fact.base, Base::Free | Base::Included);
+        let known: Vec<(usize, bool, Vec<&'static str>)> = facts
             .iter()
             .filter(|fact| takes(fact) && !fact.about.is_empty())
-            .map(|fact| (fact.from, fact.about.clone()))
+            .map(|fact| (fact.from, given(fact), fact.about.clone()))
             .collect();
         for fact in facts.iter_mut().filter(|fact| takes(fact)) {
             if fact.about.is_empty() {
-                let near = known.iter().min_by_key(|(from, _)| {
+                let priced = fact.base == Base::Price;
+                let others = known.iter().filter(|(_, given, _)| !(priced && *given));
+                let near = others.min_by_key(|(from, _, _)| {
                     let before = *from < fact.from;
                     (!before, from.abs_diff(fact.from))
                 });
-                if let Some((_, about)) = near {
+                if let Some((_, _, about)) = near {
                     fact.about = about.clone();
                 }
             }
@@ -1057,7 +1071,7 @@ impl Reading {
         let before = tax.from.checked_sub(1).and_then(|at| self.text.word(at));
         matches!(
             before,
-            Some("with" | "ttc" | "incl" | "inkl" | "met" | "mit" | "avec")
+            Some("with" | "ttc" | "incl" | "inkl" | "met" | "mit" | "avec" | "con")
         )
     }
 

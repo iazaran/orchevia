@@ -65,7 +65,7 @@ export interface Picks extends ValueStyle {
 
 /** Words with a point behind them that end no sentence. */
 const SHORT = new Set(
-  'dr mr mrs ms mme mlle prof st ste nr str tel inc ltd jr sr ca bd av dhr mevr hr fr approx'.split(
+  'dr mr mrs ms mme mlle prof st ste nr str tel inc ltd jr sr ca bd av dhr mevr hr fr approx sra srta dra avda'.split(
     ' ',
   ),
 );

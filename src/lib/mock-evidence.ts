@@ -509,7 +509,7 @@ const RULES: [FoundKind, RegExp][] = [
   ['folder', /(?:~|\/(?:home|Users|tmp|var|work))(?:\/[^/\s"'`]+)*(?=\/[^/\s"'`]*)/g],
   ['phone', /\+\d[\d ()./-]{6,20}\d/g],
   ['amount', /[€$£] ?\d[\d.,]*\d|\b\d+(?:[.,]\d+)? ?(?:EUR|USD|GBP)\b/g],
-  ['person', /\b(?:Dear|Hi|Hello|Beste|Bonjour) (\p{Lu}[\p{L}’'-]+)/gu],
+  ['person', /\b(?:Dear|Hi|Hello|Beste|Bonjour|Hola|Liebe[r]?) (\p{Lu}[\p{L}’'-]+)/gu],
 ];
 
 export function simulatedPrivateText(

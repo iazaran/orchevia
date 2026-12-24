@@ -1,6 +1,6 @@
 //! Reads a text into tokens and finds the values in it: dates, times, prices,
 //! percentages, periods and quantities, written the way people write them in
-//! English, French, Dutch and German.
+//! English, French, Dutch, German and Spanish.
 
 use super::words::{unseen, Hit, Phrases, Words};
 
@@ -601,7 +601,7 @@ impl Text {
 
     /// How this text writes days and months with numbers.
     fn order(&self) -> Option<bool> {
-        if matches!(self.language, Some("fr" | "nl" | "de")) {
+        if matches!(self.language, Some("fr" | "nl" | "de" | "es")) {
             return Some(true);
         }
         let (mut day, mut month) = (false, false);
@@ -930,6 +930,19 @@ impl Text {
         Some((word == "p", if closed { at + 3 } else { at + 2 }))
     }
 
+    /// "in the afternoon" or "de la tarde" for this hour, and the last token of it.
+    fn part_of_day(&self, at: usize, hour: i64) -> Option<(bool, usize)> {
+        if let Some(early) = self.signs.at(at, "early") {
+            return Some((false, early.to));
+        }
+        if let Some(late) = self.signs.at(at, "late") {
+            return Some((true, late.to));
+        }
+        // Two at night is after midnight, and ten is before it.
+        let night = self.signs.at(at, "night")?;
+        Some((hour >= 6, night.to))
+    }
+
     fn hour_word(&self, at: usize) -> Option<usize> {
         if self.word(at)? == "h" {
             return Some(at);
@@ -1009,6 +1022,19 @@ impl Text {
             }
             clear = true;
         }
+        // Twelve is noon for one and midnight for another, so it stays open.
+        let part = if half && hour != 12 {
+            self.part_of_day(to + 1, hour)
+        } else {
+            None
+        };
+        if let Some((late, last)) = part {
+            let led = |name: &str| self.signs.before(at, name).is_some();
+            if clear || led("at") || led("to") {
+                let hour = hour + if late { 12 } else { 0 };
+                return Some(self.worth_of_time(hour * 60 + minute, false, zone, at, last));
+            }
+        }
         clear.then(|| self.worth_of_time(hour * 60 + minute, half, zone, at, to))
     }
 
@@ -1056,7 +1082,8 @@ impl Text {
         if hour > 24 {
             return None;
         }
-        let late = time.value.minutes >= 12 * 60 && self.half_day(time.to).is_some();
+        let said = self.digits(next).and_then(small).unwrap_or(24);
+        let late = time.value.minutes >= 12 * 60 && (said < 12 || self.half_day(time.to).is_some());
         let twelve = time.value.minutes / 60 % 12;
         let hour = if late && hour < 12 && hour < if twelve == 0 { 12 } else { twelve } {
             hour + 12

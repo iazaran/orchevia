@@ -673,7 +673,7 @@ const MONTHS: [&str; 12] = [
     "june jun juni juin junio giugno giu",
     "july jul juli juillet juil julio luglio lug",
     "august aug août aout augustus agosto ago",
-    "september sep sept septembre septiembre settembre set",
+    "september sep sept septembre septiembre setiembre settembre set",
     "october oct oktober okt octobre octubre ottobre ott",
     "november nov novembre noviembre",
     "december dec dezember dez décembre decembre déc diciembre dic dicembre",
@@ -695,7 +695,7 @@ const MONTH_NAMES: [&str; 12] = [
 ];
 
 /// Words that a written date can have around its parts.
-const FILLERS: &str = "le den der of the de del am on monday tuesday wednesday thursday friday saturday sunday montag dienstag mittwoch donnerstag freitag samstag sonntag lundi mardi mercredi jeudi vendredi samedi dimanche maandag dinsdag woensdag donderdag vrijdag zaterdag zondag";
+const FILLERS: &str = "le den der of the de del am on monday tuesday wednesday thursday friday saturday sunday montag dienstag mittwoch donnerstag freitag samstag sonntag lundi mardi mercredi jeudi vendredi samedi dimanche maandag dinsdag woensdag donderdag vrijdag zaterdag zondag el lunes martes miércoles miercoles jueves viernes sábado sabado domingo";
 
 /// Whether a word in small letters is a month in one of the languages above.
 pub(crate) fn is_month(word: &str) -> bool {

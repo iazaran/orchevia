@@ -361,7 +361,8 @@ function compareStatements(ours: Fact, theirs: Fact): Match | null {
   const about = (fact: Fact, name: string): boolean => fact.about.includes(name);
   if (a === b) return compare(ours, theirs);
   if (given && (b === 'free' || b === 'included')) return unsure('included');
-  if (given && b === 'price' && same) {
+  // A price that names no subject is the one of the whole.
+  if (given && b === 'price' && same && theirs.about.length > 0) {
     return theirs.value.text === '0' ? unsure('included') : 'differs';
   }
   const values = (base: Base): boolean => base === 'percent' || base === 'price';

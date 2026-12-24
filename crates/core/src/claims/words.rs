@@ -1,5 +1,5 @@
-//! The words that the check of facts knows, in English, French, Dutch and
-//! German. They are in one file that the browser twin reads too.
+//! The words that the check of facts knows, in English, French, Dutch, German
+//! and Spanish. They are in one file that the browser twin reads too.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;

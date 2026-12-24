@@ -640,7 +640,20 @@ export class Reading {
       this.headerHas(clause, text.signs, 'price') ||
       PRICED.some((name) => this.headerHas(clause, text.topics, name));
     if (inHeader) return true;
-    const steps = ['is', 'are', 'of', 'est', 'de', 'van', 'ist', 'von', 'sind', 'be'];
+    const steps = [
+      'is',
+      'are',
+      'of',
+      'est',
+      'de',
+      'van',
+      'ist',
+      'von',
+      'sind',
+      'be',
+      'es',
+      'son',
+    ];
     let at = worth.from;
     while (at > clause.from) {
       const step =
@@ -863,15 +876,21 @@ export class Reading {
       }
       nearest?.about.push(hit.name);
     }
-    // A fact without a subject shares the one of its neighbour.
+    // A fact without a subject shares the one of its neighbour. In "EUR 90,
+    // breakfast included" the price is not the one of the breakfast.
     const known = facts
       .filter((fact) => takes(fact) && fact.about.length > 0)
-      .map((fact) => ({ from: fact.from, about: [...fact.about] }));
+      .map((fact) => ({
+        from: fact.from,
+        about: [...fact.about],
+        given: fact.base === 'free' || fact.base === 'included',
+      }));
     for (const fact of facts) {
       if (!takes(fact) || fact.about.length > 0) continue;
       let near: { from: number; about: string[] } | null = null;
       let least = Infinity;
       for (const other of known) {
+        if (fact.base === 'price' && other.given) continue;
         const far = Math.abs(other.from - fact.from) + (other.from < fact.from ? 0 : 1e9);
         if (far < least) [near, least] = [other, far];
       }
@@ -884,7 +903,7 @@ export class Reading {
 
   private withTax(tax: Hit): boolean {
     const before = this.text.word(tax.from - 1) ?? '';
-    return ['with', 'ttc', 'incl', 'inkl', 'met', 'mit', 'avec'].includes(before);
+    return ['with', 'ttc', 'incl', 'inkl', 'met', 'mit', 'avec', 'con'].includes(before);
   }
 
   private named(from: number, to: number): string[] {

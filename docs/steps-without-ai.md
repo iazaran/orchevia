@@ -154,7 +154,7 @@ finds the places.
 An AI writes a reply to a guest: "You can arrive at 10:00, and you get 20 % off." This step finds
 the prices, percentages, discounts, dates, times, periods, quantities, availability and promises in
 such a text, and looks for the same facts in your sources. It works on this computer and asks no AI.
-It reads English, French, Dutch and German, with their ways to write dates and amounts.
+It reads English, French, Dutch, German and Spanish, with their ways to write dates and amounts.
 
 Choose **Add a step** and **Check the facts in a text**, then:
 

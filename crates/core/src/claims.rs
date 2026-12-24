@@ -537,7 +537,8 @@ fn compare_statements(ours: &Fact, theirs: &Fact) -> Option<Match> {
     Some(match (ours.base, theirs.base) {
         (a, b) if a == b => compare(ours, theirs),
         (Base::Free, Base::Included) | (Base::Included, Base::Free) => Match::Unsure("included"),
-        (Base::Free | Base::Included, Base::Price) if same_subject => {
+        // A price that names no subject is the one of the whole.
+        (Base::Free | Base::Included, Base::Price) if same_subject && !theirs.about.is_empty() => {
             if theirs.value.text == "0" {
                 Match::Unsure("included")
             } else {

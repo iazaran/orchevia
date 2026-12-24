@@ -150,9 +150,41 @@ fn is_name(text: &str) -> bool {
         "damen",
         "herren",
         "kunde",
+        "todos",
+        "todas",
+        "equipo",
+        "cliente",
         "person",
         "run",
         "workflow",
+        // A title. The name behind it is found on its own.
+        "mr",
+        "mrs",
+        "ms",
+        "miss",
+        "mx",
+        "dr",
+        "dra",
+        "prof",
+        "herr",
+        "herrn",
+        "frau",
+        "monsieur",
+        "madame",
+        "mme",
+        "mlle",
+        "mevrouw",
+        "meneer",
+        "dhr",
+        "mevr",
+        "mw",
+        "señor",
+        "señora",
+        "sr",
+        "sra",
+        "srta",
+        "don",
+        "doña",
     ];
     text.split_whitespace()
         .next()
@@ -303,25 +335,25 @@ fn rules() -> &'static [Rule] {
             person(
                 1,
                 format!(
-                    r"\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Herrn?|Frau|Monsieur|Madame|Mme|Mlle|Mevrouw|Meneer|Dhr|Mevr|Mw)\.?[ \t]+({NAME})"
+                    r"\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Herrn?|Frau|Monsieur|Madame|Mme|Mlle|Mevrouw|Meneer|Dhr|Mevr|Mw|Señora?|Sra?|Srta|Dra|Don|Doña)\.?[ \t]+({NAME})"
                 ),
             ),
             person(
                 1,
                 format!(
-                    r"(?m)(?:^|[\s“\x22>])(?:Dear|Hi|Hello|Hey|Beste|Geachte|Hallo|Hoi|Dag|Liebe[r]?|Cher|Chère|Bonjour|Salut|Good morning|Good evening|Goedemorgen|Guten Tag)[ \t]+({NAME})[ \t]*(?:[,!:.]|$)"
+                    r"(?m)(?:^|[\s“\x22>])(?:Dear|Hi|Hello|Hey|Beste|Geachte|Hallo|Hoi|Dag|Liebe[r]?|Cher|Chère|Bonjour|Salut|Good morning|Good evening|Goedemorgen|Guten Tag|Hola|Estimad[oa]|Querid[oa]|Buenos días|Buenas tardes)[ \t]+({NAME})[ \t]*(?:[,!:.]|$)"
                 ),
             ),
             person(
                 1,
                 format!(
-                    r"(?i:regards|best wishes|sincerely|thanks|thank you|groeten|groet|vriendelijke groeten|cordialement|grüßen|grüße|gruß|bien à vous),?[ \t]*\r?\n+[ \t>*-]*({NAME})[ \t*]*(?:\r?\n|$)"
+                    r"(?i:regards|best wishes|sincerely|thanks|thank you|groeten|groet|vriendelijke groeten|cordialement|grüßen|grüße|gruß|bien à vous|saludos|un saludo|saludo cordial|saludos cordiales|atentamente|gracias),?[ \t]*\r?\n+[ \t>*-]*({NAME})[ \t*]*(?:\r?\n|$)"
                 ),
             ),
             person(
                 1,
                 format!(
-                    r"(?m)(?:^|[\s(|*])(?i:name|guest|customer|client|contact|author|from|to|sender|signed|naam|gast|klant|nom|auteur|kunde|absender|invité)\*{{0,2}}[ \t]*:\*{{0,2}}[ \t]*({NAME})[ \t]*(?:[,;.|)<(]|$)"
+                    r"(?m)(?:^|[\s(|*])(?i:name|guest|customer|client|contact|author|from|to|sender|signed|naam|gast|klant|nom|auteur|kunde|absender|invité|nombre|huésped|cliente|remitente)\*{{0,2}}[ \t]*:\*{{0,2}}[ \t]*({NAME})[ \t]*(?:[,;.|)<(]|$)"
                 ),
             ),
         ]
@@ -554,6 +586,14 @@ mod tests {
             (
                 "Dear Noor,\nyour room is free.\n\nKind regards,\nLena Peeters",
                 vec![(Person, "Noor"), (Person, "Lena Peeters")],
+            ),
+            (
+                "Dear Mrs. Haddad, dear Dr Maes, thank you.",
+                vec![(Person, "Haddad"), (Person, "Maes")],
+            ),
+            (
+                "Estimada Sra. Ibáñez:\nsu mesa está libre.\n\nUn saludo,\nLucía Peña",
+                vec![(Person, "Ibáñez"), (Person, "Lucía Peña")],
             ),
             (
                 "Noor Haddad <noor@example.com> wrote. Noor asked again.",

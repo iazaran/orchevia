@@ -1,7 +1,7 @@
 /**
  * Reads a text into tokens and finds the values in it: dates, times, prices,
  * percentages, periods and quantities, written the way people write them in
- * English, French, Dutch and German. The twin of `claims/words.rs` and
+ * English, French, Dutch, German and Spanish. The twin of `claims/words.rs` and
  * `claims/read.rs` in the core.
  */
 import list from './claims-words.json';
@@ -709,7 +709,7 @@ export class Text {
 
   /** How this text writes days and months with numbers. */
   private order(): boolean | null {
-    if (['fr', 'nl', 'de'].includes(this.language ?? '')) return true;
+    if (['fr', 'nl', 'de', 'es'].includes(this.language ?? '')) return true;
     const found = new Set<boolean>();
     this.tokens.forEach((_, at) => {
       const first = small(this.digits(at));
@@ -965,6 +965,17 @@ export class Text {
     return [word === 'p', closed ? at + 3 : at + 2];
   }
 
+  /** "in the afternoon" or "de la tarde" for this hour, and the last token of it. */
+  private partOfDay(at: number, hour: number): [boolean, number] | null {
+    const early = this.signs.at(at, 'early');
+    if (early) return [false, early.to];
+    const late = this.signs.at(at, 'late');
+    if (late) return [true, late.to];
+    // Two at night is after midnight, and ten is before it.
+    const night = this.signs.at(at, 'night');
+    return night ? [hour >= 6, night.to] : null;
+  }
+
   private hourWord(at: number): number | null {
     const word = this.word(at);
     if (word === null) return null;
@@ -1030,6 +1041,13 @@ export class Text {
       }
       clear = true;
     }
+    // Twelve is noon for one and midnight for another, so it stays open.
+    const part = half && hour !== 12 ? this.partOfDay(to + 1, hour) : null;
+    const led = ['at', 'to'].some((name) => this.signs.before(at, name) !== undefined);
+    if (part && (clear || led)) {
+      const exact = hour + (part[0] ? 12 : 0);
+      return this.worthOfTime(exact * 60 + minute, false, zone, at, part[1]);
+    }
     return clear ? this.worthOfTime(hour * 60 + minute, half, zone, at, to) : null;
   }
 
@@ -1067,7 +1085,9 @@ export class Text {
     const next = this.joined(at + 1, paired);
     const time = next === null ? null : this.time(next);
     if (!time || number > 24) return null;
-    const late = time.value.minutes >= 12 * 60 && this.halfDay(time.to) !== null;
+    const said = small(this.digits(next ?? at)) ?? 24;
+    const late =
+      time.value.minutes >= 12 * 60 && (said < 12 || this.halfDay(time.to) !== null);
     const twelve = Math.floor(time.value.minutes / 60) % 12 || 12;
     const hour = late && number < 12 && number < twelve ? number + 12 : number;
     return this.worthOfTime(hour * 60, time.value.half, false, at, at);

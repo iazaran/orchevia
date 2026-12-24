@@ -485,9 +485,14 @@ function reasonsFor(
     /^[\p{L}\p{M}][\p{L}\p{M}\s'’-]{0,30}$/u.test(text);
   const used = (rule: Rule): Pick | undefined =>
     picks.find((pick) => JSON.stringify(pick.from) === JSON.stringify(rule.from));
+  const labels = picks.flatMap(({ from }) =>
+    from.place === 'after' ? [alike(from.text)] : [],
+  );
   const seen = new Set<string>();
   for (const rule of rules) {
     const own = unique(rule.found.map(alike));
+    // "Name:" stands in front of a value. It is no kind of text.
+    if (own.length === 1 && labels.includes(own[0] ?? '')) continue;
     const theirs = silent.map((text) => findOne(text, rule.from));
     const apart = theirs.every((one) => word(one) && !own.includes(alike(one)));
     if (!apart || !rule.found.every(word)) continue;

@@ -148,9 +148,10 @@ fn is_one(number: &i32) -> bool {
 // -- Signs -----------------------------------------------------------------------
 
 /// Words with a point behind them that end no sentence.
-const SHORT: [&str; 24] = [
+const SHORT: [&str; 28] = [
     "dr", "mr", "mrs", "ms", "mme", "mlle", "prof", "st", "ste", "nr", "str", "tel", "inc", "ltd",
-    "jr", "sr", "ca", "bd", "av", "dhr", "mevr", "hr", "fr", "approx",
+    "jr", "sr", "ca", "bd", "av", "dhr", "mevr", "hr", "fr", "approx", "sra", "srta", "dra",
+    "avda",
 ];
 
 fn small(sign: char) -> String {

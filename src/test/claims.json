@@ -4208,6 +4208,519 @@
         "supported | date | 2027-05-11 | 11 May 2027 |  | Calendar: Meeting: 2027-05-11T13:00:00Z",
         "unclear | time | 15:00 | 15:00 | The source gives this time for another time zone. | Calendar: Meeting: 2027-05-11T13:00:00Z"
       ]
+    },
+    {
+      "name": "es: everything stands in the booking",
+      "text": "Estimada Noor:\nEstaremos encantados de recibirle el 11 de mayo. La entrada es posible a partir de las 15:00. El precio es de 1.234,50 €. El desayuno está incluido.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+        }
+      ],
+      "pass": true,
+      "summary": "4 facts checked, all have a source.",
+      "claims": [
+        "supported | date | 05-11 | 11 de mayo |  | Booking: Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido",
+        "supported | time | 15:00 | 15:00 |  | Booking: Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido",
+        "supported | price | 1234.5 EUR | 1.234,50 € |  | Booking: Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido",
+        "supported | commitment | included: breakfast | desayuno está incluido |  | Booking: Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+      ]
+    },
+    {
+      "name": "es: a promise that nobody confirmed",
+      "text": "Hola, Iman: le garantizamos la llegada a las 10:00.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Iman, 12 de mayo, hora de llegada desconocida"
+        },
+        {
+          "name": "Mail",
+          "text": "¿Pueden garantizar una llegada a las 10:00?",
+          "at": "2027-05-02",
+          "theirs": true
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 has no source.",
+      "claims": [
+        "notSupported | commitment | 10:00 | garantizamos la llegada a las 10:00 | A source says that this is not confirmed. | Booking: Confirmado, Iman, 12 de mayo, hora de llegada desconocida"
+      ]
+    },
+    {
+      "name": "es: the guest cancels",
+      "text": "Hola, Noor: hasta pronto, nos vemos el 11 de mayo.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo",
+          "at": "2027-05-01"
+        },
+        {
+          "name": "Mail",
+          "text": "Buenos días, lamentablemente tengo que cancelar mi estancia.",
+          "at": "2027-05-10T14:12:00+02:00",
+          "theirs": true,
+          "by": "Noor"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is outdated.",
+      "claims": [
+        "outdated | date | 05-11 | 11 de mayo | A source cancels this. | Booking: Confirmado, Noor, 11 de mayo + Mail: Buenos días, lamentablemente tengo que cancelar mi estancia."
+      ],
+      "takenBack": "Noor cancelled on 10 May at 14:12. | Mail: Buenos días, lamentablemente tengo que cancelar mi estancia."
+    },
+    {
+      "name": "es: they are not coming",
+      "text": "Hola, Noor: nos vemos el 11 de mayo.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo"
+        },
+        {
+          "name": "Mail",
+          "text": "Al final no podemos ir. Saludos",
+          "theirs": true
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 is outdated.",
+      "claims": [
+        "outdated | date | 05-11 | 11 de mayo | A source cancels this. | Booking: Confirmado, Noor, 11 de mayo + Mail: Al final no podemos ir."
+      ],
+      "takenBack": "Noor cancelled. | Mail: Al final no podemos ir."
+    },
+    {
+      "name": "es: a question about the rules is no cancellation",
+      "text": "Hola, Noor: nos vemos el 11 de mayo.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo"
+        },
+        {
+          "name": "Mail",
+          "text": "¿Cuáles son las condiciones de cancelación?",
+          "theirs": true
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | date | 05-11 | 11 de mayo |  | Booking: Confirmado, Noor, 11 de mayo"
+      ]
+    },
+    {
+      "name": "es: a wished discount",
+      "text": "Hola, Noor: con mucho gusto le ofrecemos un descuento del 20 %.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+        },
+        {
+          "name": "Mail",
+          "text": "¿Es posible un descuento del 20 %?",
+          "theirs": true
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 has no source.",
+      "claims": [
+        "notSupported | percent | 20 % | 20 % | This was only asked for. No source confirms it. | Mail: ¿Es posible un descuento del 20 %?"
+      ]
+    },
+    {
+      "name": "es: a confirmed discount",
+      "text": "Hola, Noor: le confirmamos el descuento del 20 %.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido, descuento del 20 % confirmado"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | percent | 20 % | 20 % |  | Booking: Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido, descuento del 20 % confirmado"
+      ]
+    },
+    {
+      "name": "es: another price",
+      "text": "Hola, Noor: el precio total es de 1.334,50 €.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | price | 1334.5 EUR | 1.334,50 € | A source says something else. | Booking: Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+      ]
+    },
+    {
+      "name": "es: free that is not free",
+      "text": "Hola, Noor: el aparcamiento es gratuito.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Aparcamiento: 12 € por noche"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | commitment | free: parking | aparcamiento es gratuito | A source says something else. | House: Aparcamiento: 12 € por noche"
+      ]
+    },
+    {
+      "name": "es: free that is free",
+      "text": "Hola, Noor: el aparcamiento es gratuito.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Aparcamiento gratis para los huéspedes"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | commitment | free: parking | aparcamiento es gratuito |  | House: Aparcamiento gratis para los huéspedes"
+      ]
+    },
+    {
+      "name": "es: sold out",
+      "text": "Hola, Noor: la habitación está disponible el 12 de mayo.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Habitación, 12 de mayo: no disponible"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | availability | available: room | habitación está disponible el 12 de mayo | A source says no to this. | House: Habitación, 12 de mayo: no disponible"
+      ]
+    },
+    {
+      "name": "es: tomorrow and in the morning",
+      "text": "Hola, Noor: entregaremos el pedido mañana por la mañana.",
+      "sources": [
+        {
+          "name": "Shop",
+          "text": "Pedido 300: entrega el 20 de mayo"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 has no source.",
+      "claims": [
+        "notSupported | commitment | tomorrow | entregaremos el pedido mañana | No source says this. | "
+      ]
+    },
+    {
+      "name": "es: a refund",
+      "text": "Hola, Noor: le haremos un reembolso completo.",
+      "sources": [
+        {
+          "name": "Rules",
+          "text": "Tarifa no reembolsable"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | commitment | refund | reembolso | A source says no to this. | Rules: Tarifa no reembolsable"
+      ]
+    },
+    {
+      "name": "es: a delivery that fits",
+      "text": "Entregaremos su pedido el 3 de junio de 2027.",
+      "sources": [
+        {
+          "name": "Shop",
+          "text": "Pedido 300, entrega: 3 de junio de 2027"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | commitment | 06-03 | Entregaremos su pedido el 3 de junio |  | Shop: Pedido 300, entrega: 3 de junio de 2027"
+      ]
+    },
+    {
+      "name": "es: nothing to check",
+      "text": "Hola, Noor: muchas gracias por su mensaje. Le responderemos lo antes posible. Un saludo cordial",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+        }
+      ],
+      "pass": true,
+      "summary": "No facts or promises found.",
+      "claims": []
+    },
+    {
+      "name": "es: polite words are no promise",
+      "text": "Hola, Noor: no dude en escribirnos si tiene alguna pregunta. Le deseamos un buen viaje.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+        }
+      ],
+      "pass": true,
+      "summary": "No facts or promises found.",
+      "claims": []
+    },
+    {
+      "name": "es: open question to the owner",
+      "text": "Hola, Noor: preguntaremos al propietario si es posible llegar a las 10:00.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmado, Noor, 11 de mayo de 2027, entrada a partir de las 15:00, precio 1.234,50 EUR, desayuno incluido"
+        }
+      ],
+      "pass": true,
+      "summary": "No facts or promises found.",
+      "claims": []
+    },
+    {
+      "name": "es: the doctor moves the visit",
+      "text": "Su cita es el martes 4 de mayo a las 9:30.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Cita: martes 4 de mayo, 10:30"
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 does not match a source.",
+      "claims": [
+        "supported | date | 05-04 | 4 de mayo |  | Agenda: Cita: martes 4 de mayo, 10:30",
+        "contradicted | time | 09:30 | 9:30 | A source says something else. | Agenda: Cita: martes 4 de mayo, 10:30"
+      ]
+    },
+    {
+      "name": "es: three nights for two adults",
+      "text": "Hola, Noor: su reserva es de tres noches para 2 adultos.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Reserva de Noor: 3 noches, 2 adultos"
+        }
+      ],
+      "pass": true,
+      "summary": "2 facts checked, all have a source.",
+      "claims": [
+        "supported | period | 3 nights | tres noches |  | Booking: Reserva de Noor: 3 noches, 2 adultos",
+        "supported | quantity | 2 adults | 2 adultos |  | Booking: Reserva de Noor: 3 noches, 2 adultos"
+      ]
+    },
+    {
+      "name": "es: other number of nights",
+      "text": "Hola, Noor: su reserva es de cuatro noches para 2 adultos.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Reserva de Noor: 3 noches, 2 adultos"
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | period | 4 nights | cuatro noches | A source says something else. | Booking: Reserva de Noor: 3 noches, 2 adultos",
+        "supported | quantity | 2 adults | 2 adultos |  | Booking: Reserva de Noor: 3 noches, 2 adultos"
+      ]
+    },
+    {
+      "name": "es: Spanish answer, English booking",
+      "text": "Hola, Noor: nos vemos el 11 de mayo. La entrada es a partir de las 15:00.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmed, Noor, 11 May 2027, check-in from 15:00"
+        }
+      ],
+      "pass": true,
+      "summary": "2 facts checked, all have a source.",
+      "claims": [
+        "supported | date | 05-11 | 11 de mayo |  | Booking: Confirmed, Noor, 11 May 2027, check-in from 15:00",
+        "supported | time | 15:00 | 15:00 |  | Booking: Confirmed, Noor, 11 May 2027, check-in from 15:00"
+      ]
+    },
+    {
+      "name": "es: half past three in the afternoon",
+      "text": "Hola, Noor: la reunión es a las 3:30 de la tarde.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Reunión a las 15:30"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | time | 15:30 | 3:30 de la tarde |  | Agenda: Reunión a las 15:30"
+      ]
+    },
+    {
+      "name": "es: at night",
+      "text": "La recepción cierra a las 10 de la noche.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "Recepción: abierta de 7:00 a 22:00"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 has no source.",
+      "claims": [
+        "notSupported | time | 22:00 | 10 de la noche | A source has the same value, but about something else. | House: Recepción: abierta de 7:00 a 22:00"
+      ]
+    },
+    {
+      "name": "es: closing hour",
+      "text": "El restaurante cierra a las 11 de la noche.",
+      "sources": [
+        {
+          "name": "House",
+          "text": "El restaurante cierra a las 23:00"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | time | 23:00 | 11 de la noche |  | House: El restaurante cierra a las 23:00"
+      ]
+    },
+    {
+      "name": "es: ten in the morning is not ten at night",
+      "text": "La reunión es a las 10 de la mañana.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Reunión a las 22:00"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | time | 10:00 | 10 de la mañana | A source says something else. | Agenda: Reunión a las 22:00"
+      ]
+    },
+    {
+      "name": "es: from three to five in the afternoon",
+      "text": "La entrega es de 3 a 5 de la tarde.",
+      "sources": [
+        {
+          "name": "Shop",
+          "text": "Entrega de 15:00 a 17:00"
+        }
+      ],
+      "pass": true,
+      "summary": "2 facts checked, all have a source.",
+      "claims": [
+        "supported | time | 15:00 | 3 |  | Shop: Entrega de 15:00 a 17:00",
+        "supported | time | 17:00 | 5 de la tarde |  | Shop: Entrega de 15:00 a 17:00"
+      ]
+    },
+    {
+      "name": "fr: trois heures de l’après-midi",
+      "text": "Bonjour, la réunion est à 3 h de l’après-midi.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Réunion à 15 h"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | time | 15:00 | 3 h de l’après-midi |  | Agenda: Réunion à 15 h"
+      ]
+    },
+    {
+      "name": "nl: 3 uur ’s middags",
+      "text": "Beste Noor, de vergadering is om 3 uur ’s middags.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Vergadering om 15:00"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | time | 15:00 | 3 uur ’s middags |  | Agenda: Vergadering om 15:00"
+      ]
+    },
+    {
+      "name": "de: 8 Uhr abends",
+      "text": "Guten Tag, die Besprechung ist um 8 Uhr abends.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Besprechung um 20:00"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | time | 20:00 | 8 Uhr abends |  | Agenda: Besprechung um 20:00"
+      ]
+    },
+    {
+      "name": "en: 3 in the afternoon",
+      "text": "Dear Noor, the meeting is at 3 in the afternoon.",
+      "sources": [
+        {
+          "name": "Agenda",
+          "text": "Meeting at 15:00"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | time | 15:00 | 3 in the afternoon |  | Agenda: Meeting at 15:00"
+      ]
+    },
+    {
+      "name": "en: a price with breakfast included",
+      "text": "Dear Noor, breakfast is included.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Noor, 11 May, price EUR 90, breakfast included"
+        }
+      ],
+      "pass": true,
+      "summary": "1 fact checked, it has a source.",
+      "claims": [
+        "supported | commitment | included: breakfast | breakfast is included |  | Booking: Noor, 11 May, price EUR 90, breakfast included"
+      ]
+    },
+    {
+      "name": "en: breakfast that costs something",
+      "text": "Dear Noor, breakfast is included.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Noor, 11 May, price EUR 90, breakfast EUR 12"
+        }
+      ],
+      "pass": false,
+      "summary": "1 fact checked, 1 does not match a source.",
+      "claims": [
+        "contradicted | commitment | included: breakfast | breakfast is included | A source says something else. | Booking: Noor, 11 May, price EUR 90, breakfast EUR 12"
+      ]
     }
   ]
 }

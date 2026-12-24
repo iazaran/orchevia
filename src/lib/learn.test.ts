@@ -200,6 +200,26 @@ describe('other kinds of work', () => {
     expect(tryOut(found, 'Was kostet das?').then).toBe('nothing');
   });
 
+  it('learns from Spanish texts too', () => {
+    const found = learned([
+      {
+        input: 'Nombre: Sra. Ibáñez\nCita: 8 de mayo de 2027\nHora: 14:00',
+        output: 'Estimada Sra. Ibáñez:\n\nSu cita es el 8 de mayo de 2027 a las 14:00.',
+      },
+      {
+        input: 'Nombre: Srta. Peña\nCita: 12 de junio de 2027\nHora: 9:30',
+        output: 'Estimada Srta. Peña:\n\nSu cita es el 12 de junio de 2027 a las 9:30.',
+      },
+      { input: '¿Cuánto cuesta una limpieza?', output: null },
+    ]);
+    const next = 'Nombre: Dra. Núñez\nCita: 3 de julio de 2027\nHora: 11:00';
+    expect(tryOut(found, next)).toEqual({
+      then: 'text',
+      text: 'Estimada Dra. Núñez:\n\nSu cita es el 3 de julio de 2027 a las 11:00.',
+    });
+    expect(tryOut(found, '¿Abren los sábados?').then).toBe('nothing');
+  });
+
   it('reads the fields of data, and texts from right to left', () => {
     const data = learned([
       { input: '{"title":"New door","by":{"name":"Ada"}}', output: 'Ada: New door' },
