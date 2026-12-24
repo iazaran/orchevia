@@ -69,6 +69,9 @@ export type WorkflowIntent =
   /** Ask an AI what to change so that a failed run works. */
   | { kind: 'repair'; workflowId: string; runId: string }
   | { kind: 'run' }
+  /** Open the start form for a rehearsal, or the examples and their test. */
+  | { kind: 'rehearse' }
+  | { kind: 'examples' }
   | { kind: 'new' };
 
 export type AutomationIntent =

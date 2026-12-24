@@ -113,6 +113,11 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **A pause does not swallow anything.** When you resume a paused watcher, Orchevia shows what came in
   the meantime, and you choose whether it still counts.
 
+- **Check before running** ([guide](./docs/execution.md#check-before-running-v120)). Orchevia looks at the folders, programs,
+  AIs, keys, apps and values that a workflow needs before it starts, says what to fix and opens the
+  right place. The check only reads, sends nothing and costs nothing. Before a schedule or a watcher
+  starts by itself, a problem comes to the Inbox once, and says so when it is solved.
+
 - **Keep records in a table, each one once** ([guide](./docs/steps-without-ai.md)). Invoices, orders,
   bookings or applicants go into a CSV table. A forwarded copy adds no second row, and a revised
   invoice never replaces the first by itself. Amounts and dates are read in German, French, English

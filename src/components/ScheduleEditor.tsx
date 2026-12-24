@@ -33,6 +33,7 @@ import {
 import { FormError, useSubmitValidation } from './FormValidation';
 import { Segmented } from './Segmented';
 import { TimeZoneField } from './TimeZoneField';
+import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
 
 const CONSENT = 'It may do this without asking me each time';
@@ -185,6 +186,18 @@ export function ScheduleEditor({
             />
           )}
         </div>
+        {workflow !== undefined && (
+          <StartCheck
+            workflow={workflow}
+            by={{
+              kind: 'schedule',
+              schedule: withApproval(withOverrides(form, workflow), nested.risks),
+            }}
+            inForm
+            unsaved={JSON.stringify(form) !== JSON.stringify(initial)}
+            onLeave={onCancel}
+          />
+        )}
         {workflow !== undefined && <TouchDetails workflow={workflow} open />}
         {nested.notice}
         <div className="watch-checks">

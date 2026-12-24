@@ -1680,164 +1680,7 @@ impl Engine {
                 HashMap::new()
             };
             let done = |node: &Node| !only_shown.contains_key(&node.id);
-            // Availability checks that need the DB: every Agent node must
-            // reference an existing profile whose CLI is installed.
-            for node in workflow
-                .nodes
-                .iter()
-                .filter(|n| n.kind == NodeKind::Agent && done(n))
-            {
-                if node
-                    .config
-                    .agent_role
-                    .as_deref()
-                    .map(|r| !r.trim().is_empty())
-                    .unwrap_or(false)
-                {
-                    issues.push(crate::workflow::ValidationIssue {
-                        code: "agent-role-unresolved".to_string(),
-                        message: "Choose the AI that does this step.".to_string(),
-                        severity: ValidationSeverity::Error,
-                        node_id: Some(node.id.clone()),
-                        edge_id: None,
-                    });
-                    continue;
-                }
-                let profile_id = node.config.agent_profile_id.as_deref().unwrap_or("");
-                match self.db.get_effective_agent_profile(profile_id) {
-                    Ok(Some(profile)) => {
-                        if motif {
-                            crate::motif::restricted(profile.clone())
-                                .map_err(EngineError::Validation)?;
-                        }
-                        if node.config.session_group.is_some() {
-                            if let Err(message) = validate_session_profile(&profile) {
-                                issues.push(crate::workflow::ValidationIssue {
-                                    code: "agent-session-profile-invalid".into(),
-                                    message,
-                                    severity: ValidationSeverity::Error,
-                                    node_id: Some(node.id.clone()),
-                                    edge_id: None,
-                                });
-                            }
-                        }
-                        let exe = profile.effective_executable();
-                        if !is_executable_available(&exe) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "agent-cli-unavailable".to_string(),
-                                message: format!(
-                                    "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
-                                    profile.name, exe
-                                ),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        } else if let Some(message) = crate::tools::wrong_program(&exe) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "agent-cli-unavailable".to_string(),
-                                message: format!("The AI '{}': {message}", profile.name),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        } else if let Some(message) = crate::direct::missing(&self.db, &profile) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "agent-service-unavailable".to_string(),
-                                message,
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        }
-                    }
-                    Ok(None) => issues.push(crate::workflow::ValidationIssue {
-                        code: "agent-profile-missing".to_string(),
-                        message: format!(
-                            "The AI of this step ('{profile_id}') is not there any more. Choose another one."
-                        ),
-                        severity: ValidationSeverity::Error,
-                        node_id: Some(node.id.clone()),
-                        edge_id: None,
-                    }),
-                    Err(e) => {
-                        return Err(EngineError::Db(e.to_string()));
-                    }
-                }
-            }
-            // Integration availability: git/gh binaries and MCP servers.
-            let needs_git = workflow
-                .nodes
-                .iter()
-                .any(|n| n.kind == NodeKind::Git && done(n));
-            let needs_gh = workflow
-                .nodes
-                .iter()
-                .any(|n| n.kind == NodeKind::GitHub && done(n));
-            if needs_git && !is_executable_available("git") {
-                issues.push(crate::workflow::ValidationIssue {
-                    code: "git-cli-unavailable".to_string(),
-                    message: format!(
-                        "Git steps need 'git', which was not found on PATH.{PATH_HINT}"
-                    ),
-                    severity: ValidationSeverity::Error,
-                    node_id: None,
-                    edge_id: None,
-                });
-            }
-            if needs_gh && !crate::github::cli_available() {
-                issues.push(crate::workflow::ValidationIssue {
-                    code: "gh-cli-unavailable".to_string(),
-                    message: format!(
-                        "GitHub steps need 'gh', which was not found on PATH.{PATH_HINT}"
-                    ),
-                    severity: ValidationSeverity::Error,
-                    node_id: None,
-                    edge_id: None,
-                });
-            }
-            issues.extend(steps::setup_issues(&self.db, workflow, done));
-            for node in workflow
-                .nodes
-                .iter()
-                .filter(|n| matches!(n.kind, NodeKind::Mcp | NodeKind::Ticket) && done(n))
-            {
-                let server_id = node.config.mcp_server_id.as_deref().unwrap_or("");
-                match self.db.get_mcp_server(server_id) {
-                    Ok(Some(server)) => {
-                        if !server.enabled {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "mcp-server-disabled".to_string(),
-                                message: format!("MCP server '{}' is disabled.", server.name),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        } else if !crate::mcp::server_command_available(&server) {
-                            issues.push(crate::workflow::ValidationIssue {
-                                code: "mcp-server-unavailable".to_string(),
-                                message: format!(
-                                    "MCP server '{}' needs '{}', which was not found.",
-                                    server.name, server.command
-                                ),
-                                severity: ValidationSeverity::Error,
-                                node_id: Some(node.id.clone()),
-                                edge_id: None,
-                            });
-                        }
-                    }
-                    Ok(None) => issues.push(crate::workflow::ValidationIssue {
-                        code: "mcp-server-missing".to_string(),
-                        message: format!("The app of this step ('{server_id}') is not there any more. Choose another one."),
-                        severity: ValidationSeverity::Error,
-                        node_id: Some(node.id.clone()),
-                        edge_id: None,
-                    }),
-                    Err(e) => {
-                        return Err(EngineError::Db(e.to_string()));
-                    }
-                }
-            }
+            issues.extend(missing_for_steps(&self.db, workflow, motif, done)?);
         }
         if issues
             .iter()
@@ -5613,6 +5456,173 @@ fn agent_failure(db: &SqliteDb, task: &TaskInput, node_id: &str, error: &str) ->
         ..NewNodeResult::simple(&task.run_id, node_id, "failed", None, Some(error))
     });
     TaskOutcome::Failed
+}
+
+/// What the steps of a workflow need on this computer and do not find: their
+/// AI, their program, their app, their key and the place of their message.
+/// `check_start` refuses a start for it, and `preflight` says it before.
+pub(crate) fn missing_for_steps(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    motif: bool,
+    done: impl Fn(&Node) -> bool,
+) -> Result<Vec<crate::workflow::ValidationIssue>, EngineError> {
+    let mut issues = Vec::new();
+    // Availability checks that need the DB: every Agent node must
+    // reference an existing profile whose CLI is installed.
+    for node in workflow
+        .nodes
+        .iter()
+        .filter(|n| n.kind == NodeKind::Agent && done(n))
+    {
+        if node
+            .config
+            .agent_role
+            .as_deref()
+            .map(|r| !r.trim().is_empty())
+            .unwrap_or(false)
+        {
+            issues.push(crate::workflow::ValidationIssue {
+                code: "agent-role-unresolved".to_string(),
+                message: "Choose the AI that does this step.".to_string(),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            });
+            continue;
+        }
+        let profile_id = node.config.agent_profile_id.as_deref().unwrap_or("");
+        match db.get_effective_agent_profile(profile_id) {
+            Ok(Some(profile)) => {
+                if motif {
+                    crate::motif::restricted(profile.clone())
+                        .map_err(EngineError::Validation)?;
+                }
+                if node.config.session_group.is_some() {
+                    if let Err(message) = validate_session_profile(&profile) {
+                        issues.push(crate::workflow::ValidationIssue {
+                            code: "agent-session-profile-invalid".into(),
+                            message,
+                            severity: ValidationSeverity::Error,
+                            node_id: Some(node.id.clone()),
+                            edge_id: None,
+                        });
+                    }
+                }
+                let exe = profile.effective_executable();
+                if !is_executable_available(&exe) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "agent-cli-unavailable".to_string(),
+                        message: format!(
+                            "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
+                            profile.name, exe
+                        ),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                } else if let Some(message) = crate::tools::wrong_program(&exe) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "agent-cli-unavailable".to_string(),
+                        message: format!("The AI '{}': {message}", profile.name),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                } else if let Some(message) = crate::direct::missing(db, &profile) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "agent-service-unavailable".to_string(),
+                        message,
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                }
+            }
+            Ok(None) => issues.push(crate::workflow::ValidationIssue {
+                code: "agent-profile-missing".to_string(),
+                message: format!(
+                    "The AI of this step ('{profile_id}') is not there any more. Choose another one."
+                ),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            }),
+            Err(e) => {
+                return Err(EngineError::Db(e.to_string()));
+            }
+        }
+    }
+    // Integration availability: git/gh binaries and MCP servers.
+    let needs_git = workflow
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::Git && done(n));
+    let needs_gh = workflow
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::GitHub && done(n));
+    if needs_git && !is_executable_available("git") {
+        issues.push(crate::workflow::ValidationIssue {
+            code: "git-cli-unavailable".to_string(),
+            message: format!("Git steps need 'git', which was not found on PATH.{PATH_HINT}"),
+            severity: ValidationSeverity::Error,
+            node_id: None,
+            edge_id: None,
+        });
+    }
+    if needs_gh && !crate::github::cli_available() {
+        issues.push(crate::workflow::ValidationIssue {
+            code: "gh-cli-unavailable".to_string(),
+            message: format!("GitHub steps need 'gh', which was not found on PATH.{PATH_HINT}"),
+            severity: ValidationSeverity::Error,
+            node_id: None,
+            edge_id: None,
+        });
+    }
+    issues.extend(steps::setup_issues(db, workflow, &done));
+    for node in workflow
+        .nodes
+        .iter()
+        .filter(|n| matches!(n.kind, NodeKind::Mcp | NodeKind::Ticket) && done(n))
+    {
+        let server_id = node.config.mcp_server_id.as_deref().unwrap_or("");
+        match db.get_mcp_server(server_id) {
+            Ok(Some(server)) => {
+                if !server.enabled {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "mcp-server-disabled".to_string(),
+                        message: format!("MCP server '{}' is disabled.", server.name),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                } else if !crate::mcp::server_command_available(&server) {
+                    issues.push(crate::workflow::ValidationIssue {
+                        code: "mcp-server-unavailable".to_string(),
+                        message: format!(
+                            "MCP server '{}' needs '{}', which was not found.",
+                            server.name, server.command
+                        ),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
+                }
+            }
+            Ok(None) => issues.push(crate::workflow::ValidationIssue {
+                code: "mcp-server-missing".to_string(),
+                message: format!("The app of this step ('{server_id}') is not there any more. Choose another one."),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            }),
+            Err(e) => {
+                return Err(EngineError::Db(e.to_string()));
+            }
+        }
+    }
+    Ok(issues)
 }
 
 /// Resolve the repository root for integration nodes: explicit node

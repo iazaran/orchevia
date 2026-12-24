@@ -35,6 +35,7 @@ import { Icon, type IconName } from './Icon';
 import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
 import { WorkflowInputFields } from './WorkflowInputFields';
+import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
 import { memoryNameKey, resolveRunMemoryName, type Memory } from '../lib/run-memory';
 
@@ -538,6 +539,15 @@ export function StartRunDialog({
             })}
           </ul>
         </Notice>
+      )}
+      {!dryRun && !rehearsing && (
+        <StartCheck
+          workflow={workflow}
+          by={{ kind: 'person', inputs: cleanPathInputs(workflow, inputs, picked) }}
+          inForm
+          onLeave={onClose}
+          {...(onShowNode && { onShowNode })}
+        />
       )}
       {!dryRun && !rehearsing && <TouchDetails workflow={workflow} />}
       {error && (

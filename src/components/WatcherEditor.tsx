@@ -55,6 +55,7 @@ import {
   type MailWay,
 } from './Mailboxes';
 import { Notice } from './Notice';
+import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
 
 type Change = (patch: Partial<Watcher>) => void;
@@ -979,6 +980,15 @@ export function WatcherEditor({
             On: the workflow starts by itself
           </label>
         </div>
+        {workflow !== undefined && (
+          <StartCheck
+            workflow={workflow}
+            by={{ kind: 'watcher', watcher: withOverrides(checked, workflow) }}
+            inForm
+            unsaved={JSON.stringify(form) !== JSON.stringify(initial)}
+            onLeave={onCancel}
+          />
+        )}
         {workflow !== undefined && <TouchDetails workflow={workflow} open />}
         {nested.notice}
         <WatcherHint form={form} workflow={workflow} />

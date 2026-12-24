@@ -765,6 +765,24 @@ fn key_part(value: &Value) -> String {
     }
 }
 
+impl RecordWork {
+    /// Why this table cannot take the records, before anything is written.
+    pub(crate) fn misfit(&self, path: &Path) -> Option<String> {
+        let names = self.names();
+        let table = Table::read(path, &names);
+        let columns = table.and_then(|table| {
+            table.columns_of(&names, &crate::record_table::name_of(path))?;
+            Ok(())
+        });
+        let problem = columns.err()?;
+        Some(
+            problem
+                .trim_end_matches(" Nothing was written.")
+                .to_string(),
+        )
+    }
+}
+
 impl<'a> Sheet<'a> {
     pub fn open(path: &Path, work: &'a RecordWork) -> Result<Self, String> {
         let names = work.names();

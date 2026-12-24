@@ -30,7 +30,7 @@ fn github_project(name: &str) -> bool {
     matches!((parts.next(),parts.next(),parts.next()),(Some(a),Some(b),None) if valid(a)&&valid(b))
 }
 
-fn allowance(values: &HashMap<String, String>) -> Result<u32, String> {
+pub(crate) fn allowance(values: &HashMap<String, String>) -> Result<u32, String> {
     values.get("motifLimit").map_or(Ok(0), |s| {
         s.trim()
             .parse::<u32>()

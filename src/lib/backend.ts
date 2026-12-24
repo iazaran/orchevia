@@ -388,6 +388,14 @@ import type {
   RecordsWaiting,
 } from './record-review';
 import { noticeText, type Typed } from './records';
+import { mockPreflight } from './mock-preflight';
+import {
+  TOLD_SETTING,
+  type Finding,
+  type PreflightReport,
+  type Starter,
+  type StartWarning,
+} from './preflight';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import {
   ASKED,
@@ -843,6 +851,20 @@ export interface Backend {
   /** `tell`: also what came in the pause. Otherwise it starts from now. */
   resumeWatcher(id: string, tell: boolean): Promise<Watcher>;
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]>;
+  /**
+   * What the workflow needs and does not find. Reads only. `programs` also
+   * asks the programs that Orchevia knows for their version.
+   */
+  preflight(workflow: Workflow, by: Starter, programs: boolean): Promise<PreflightReport>;
+  /** The same for what is saved, which a browser that may only look can ask. */
+  preflightSaved(
+    workflowId: string,
+    automation?: { schedule: string } | { watcher: string },
+  ): Promise<PreflightReport>;
+  /** After a click: whether the services in `seen` answer. */
+  preflightConnect(workflow: Workflow, by: Starter, seen: string[]): Promise<Finding[]>;
+  /** The problems of schedules and watchers that are in the Inbox. */
+  startWarnings(): Promise<StartWarning[]>;
   getRunFindings(runId: string): Promise<GroupedFinding[]>;
   listNotifications(limit?: number, unreadOnly?: boolean): Promise<Notification[]>;
   markNotificationRead(id: number): Promise<void>;
@@ -1681,6 +1703,29 @@ class TauriBackend implements Backend {
   }
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]> {
     return this.invoke('workflow_risks', { workflow });
+  }
+  preflight(
+    workflow: Workflow,
+    by: Starter,
+    programs: boolean,
+  ): Promise<PreflightReport> {
+    return this.invoke('preflight', { workflow, by, programs });
+  }
+  preflightSaved(
+    workflowId: string,
+    automation?: { schedule: string } | { watcher: string },
+  ): Promise<PreflightReport> {
+    return this.invoke('preflight_saved', {
+      workflowId,
+      scheduleId: automation && 'schedule' in automation ? automation.schedule : null,
+      watcherId: automation && 'watcher' in automation ? automation.watcher : null,
+    });
+  }
+  preflightConnect(workflow: Workflow, by: Starter, seen: string[]): Promise<Finding[]> {
+    return this.invoke('preflight_connect', { workflow, by, seen });
+  }
+  startWarnings(): Promise<StartWarning[]> {
+    return this.invoke('start_warnings', {});
   }
   getRunFindings(runId: string): Promise<GroupedFinding[]> {
     return this.invoke('get_run_findings', { runId });
@@ -7706,6 +7751,80 @@ class MockBackend implements Backend {
       this.effectiveProfiles(),
       this.workflowsBelow(workflow),
     );
+  }
+
+  /** The browser copy has no programs to ask. */
+  async preflight(
+    workflow: Workflow,
+    by: Starter,
+    _programs = false,
+  ): Promise<PreflightReport> {
+    void _programs;
+    return this.lookAhead(workflow, by);
+  }
+
+  private async lookAhead(workflow: Workflow, by: Starter): Promise<PreflightReport> {
+    const profiles = this.effectiveProfiles();
+    const { budget, spentUsd } = await this.budgetStatus();
+    const passing = this.standing().filter((one) => one.ended === undefined);
+    return mockPreflight(workflow, by, {
+      lookup: this.savedWorkflow,
+      profiles,
+      keys: this.keys(),
+      server: (id) => this.mcpServers.get(id),
+      missing: (node) =>
+        setupProblem(
+          node,
+          this.keys(),
+          [],
+          this.outlook.accounts(),
+          this.websites.list(),
+        ) ?? this.missingForAgent(node),
+      held: budget?.holdAutomations === true && spentUsd >= budget.monthlyUsd,
+      passes: (workflowId, nodeId) =>
+        passing.some((one) => one.workflowId === workflowId && one.nodeId === nodeId),
+    });
+  }
+
+  async preflightSaved(
+    workflowId: string,
+    automation?: { schedule: string } | { watcher: string },
+  ): Promise<PreflightReport> {
+    const workflow = this.workflows.get(workflowId)?.definition;
+    if (workflow === undefined) throw new Error('This workflow is not there any more.');
+    const gone = 'This automation is not there any more.';
+    if (automation === undefined)
+      return this.lookAhead(workflow, { kind: 'person', inputs: {} });
+    if ('schedule' in automation) {
+      const schedule = this.schedules.get(automation.schedule);
+      if (schedule === undefined) throw new Error(gone);
+      return this.lookAhead(workflow, { kind: 'schedule', schedule });
+    }
+    const watcher = this.watchers.get(automation.watcher);
+    if (watcher === undefined) throw new Error(gone);
+    return this.lookAhead(workflow, { kind: 'watcher', watcher });
+  }
+
+  /** The preview contacts nobody, and says so. */
+  async preflightConnect(
+    workflow: Workflow,
+    by: Starter,
+    seen: string[],
+  ): Promise<Finding[]> {
+    const { contacts } = await this.lookAhead(workflow, by);
+    return contacts
+      .filter((name) => seen.includes(name))
+      .map((name) => ({
+        code: 'site-unreachable',
+        kind: 'website',
+        severity: 'fine',
+        problem: `The preview does not ask ${name}.`,
+        place: 'step',
+      }));
+  }
+
+  async startWarnings(): Promise<StartWarning[]> {
+    return JSON.parse(this.settings.get(TOLD_SETTING) ?? '[]') as StartWarning[];
   }
 
   async getRunFindings(runId: string): Promise<GroupedFinding[]> {

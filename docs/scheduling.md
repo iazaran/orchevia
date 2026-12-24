@@ -144,6 +144,27 @@ schedule or watcher stops with a message until you review it and save again. A r
 already going checks this before each workflow it starts, so a change while it waits for
 an approval counts too.
 
+### Problems before a planned start
+
+Nobody looks when a workflow starts at three in the morning. So Orchevia
+[checks what it needs](./execution.md#check-before-running-v120) before:
+
+- in the form of a schedule or watcher, before you switch it on
+- once after Orchevia opens, for everything that is on
+- in the hour before each planned start, and about every hour for a watcher
+
+When something would stop a start, the Inbox gets one item. It names the schedule or watcher,
+the next start and the first thing to fix. **See why** opens the whole list. The same
+problem is not told again. Another problem replaces the item, and when all is well again, the
+item says **Solved** and counts as read. A used up AI budget has an item of its own.
+
+This check reads settings and files on your computer only. It starts no program, opens no
+connection and sends no alert to other services or devices. So it cannot see that a website is
+down or that an AI is signed out. The check runs while Orchevia runs and the computer is awake.
+
+An approval, or an AI that may ask you something, makes a run wait for you, also at night. The
+form says so before you switch it on.
+
 ## Background mode
 
 Automations → **Background mode** switch. Off (default): closing the window

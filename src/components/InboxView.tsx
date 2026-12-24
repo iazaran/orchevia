@@ -2,12 +2,14 @@ import { useRef, useState } from 'react';
 import { LinkedText } from './LinkedText';
 import { Notice } from './Notice';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
+import { StartWarningButton } from './Preflight';
 import { UnsureActions, WaitingRuns } from './WaitingRuns';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import { heldBy } from '../lib/nested';
 import { getBackend, mayRun } from '../lib/backend';
 import { formatRelative, formatTime } from '../lib/time';
+import { START_CHECK } from '../lib/preflight';
 import { useAppStore } from '../store';
 
 export function InboxView(): React.JSX.Element {
@@ -189,6 +191,7 @@ export function InboxView(): React.JSX.Element {
                   </div>
                 </span>
                 <span className="inbox-actions">
+                  {n.kind === START_CHECK && <StartWarningButton notification={n} />}
                   {hasRun && (
                     <button
                       className="btn"
@@ -242,6 +245,7 @@ function notificationWords(kind: string): string {
       return 'Your devices';
     case 'update':
       return 'Orchevia';
+    case START_CHECK:
     case 'schedule-blocked':
     case 'schedule-failed':
     case 'watcher-error':

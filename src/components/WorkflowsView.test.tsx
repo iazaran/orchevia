@@ -2235,3 +2235,43 @@ it('follows a run on the canvas and stops looking once it ended', async () => {
     useAppStore.setState({ overlayRunId: null, overlayWorkflow: null, runs: [] });
   }
 });
+
+it.each(['before', 'after'])(
+  'opens a rehearsal and the examples when they are asked for %s the page is open',
+  async (when) => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Try me');
+    workflow.nodes.splice(1, 0, {
+      id: 'get',
+      type: 'http',
+      position: { x: 0, y: 0 },
+      config: { http: { method: 'get', url: 'https://example.com' } },
+    });
+    await backend.saveWorkflow(workflow);
+    const stored = await backend.getWorkflow(workflow.id);
+    if (stored === null) throw new Error('Not saved');
+    useAppStore.setState({
+      workflows: [stored],
+      activeWorkflowId: workflow.id,
+      selectedNodeId: null,
+      overlayRunId: null,
+      overlayWorkflow: null,
+      pendingIntent: null,
+    });
+    const ask = (kind: 'rehearse' | 'examples'): (() => void) => {
+      if (when === 'before') useAppStore.setState({ pendingIntent: { kind } });
+      const { unmount } = render(<WorkflowsView />);
+      if (when === 'after') act(() => useAppStore.getState().setPendingIntent({ kind }));
+      return unmount;
+    };
+    const unmount = ask('rehearse');
+    expect(await screen.findByRole('dialog', { name: /^Rehearse/ })).toBeVisible();
+    expect(useAppStore.getState().pendingIntent).toBeNull();
+    unmount();
+    ask('examples');
+    expect(
+      await screen.findByRole('complementary', { name: 'Examples and tests' }),
+    ).toBeVisible();
+    expect(useAppStore.getState().pendingIntent).toBeNull();
+  },
+);

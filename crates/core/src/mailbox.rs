@@ -341,6 +341,11 @@ pub async fn open(mailbox: &Mailbox) -> Result<(Open, Place)> {
     Ok((session, place))
 }
 
+/// Whether a mail server answers. Nobody signs in, and nothing is asked.
+pub(crate) async fn answers(host: &str) -> Result<()> {
+    dial(host).await.map(drop)
+}
+
 async fn dial(host: &str) -> Result<Box<dyn Stream>> {
     #[cfg(test)]
     if let Some(port) = tests::port_of(host) {

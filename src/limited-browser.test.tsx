@@ -235,9 +235,22 @@ it('shows a run-and-approve browser how to run a workflow, but not how to change
   await user.click(screen.getByRole('button', { name: 'More workflow actions' }));
   expect(screen.getAllByRole('menuitem').map((item) => item.textContent.trim())).toEqual([
     'Run options…',
+    'Check before running',
     'What it can touch',
     'History',
   ]);
+  // It shows what the computer finds in the saved workflow, without ways to change it.
+  await user.click(screen.getByRole('menuitem', { name: 'Check before running' }));
+  const list = await screen.findByRole('dialog', { name: 'Check before running' });
+  expect(
+    await within(list).findByText(/^(Ready|\d+ things? to fix first)/),
+  ).toBeVisible();
+  expect(
+    within(list)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['✕', 'Check again', 'Close']);
+  expect(refused).toEqual([]);
 });
 
 it('lets a person close the note about access, except in Settings', async () => {

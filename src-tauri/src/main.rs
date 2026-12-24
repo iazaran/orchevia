@@ -9,6 +9,7 @@ mod connection;
 mod keys;
 mod lookout;
 mod outlook;
+mod preflight;
 mod push;
 mod services;
 mod start_problem;
@@ -292,6 +293,10 @@ fn open_app() {
                 .await;
                 // Runs that a command in a terminal asks for need the same PATH.
                 tauri::async_runtime::spawn(terminal::serve(commands_app));
+                // Looks at what starts by itself before it does.
+                tauri::async_runtime::spawn(orchevia_core::preflight::watch::keep_watch(
+                    Arc::clone(&scheduler_db),
+                ));
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
                 let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Duration)> =
                     None;
@@ -567,6 +572,10 @@ fn open_app() {
             lookout::missed_by_watcher,
             lookout::resume_watcher,
             commands::workflow_risks,
+            preflight::preflight,
+            preflight::preflight_saved,
+            preflight::preflight_connect,
+            preflight::start_warnings,
             commands::get_run_findings,
             commands::list_notifications,
             commands::mark_notification_read,

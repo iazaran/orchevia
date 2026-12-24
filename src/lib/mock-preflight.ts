@@ -1,0 +1,332 @@
+/**
+ * The check before a run in the browser copy (twin of `preflight.rs`). A
+ * browser sees no folders and no programs, so it says nothing about them.
+ */
+import type { AgentProfile } from './agents';
+import { errorMessage } from './errors';
+import { keyMayGoTo, type KeyInfo } from './keys';
+import type { McpServerConfig } from './integrations';
+import { checkNested, nestedBelow, type WorkflowLookup } from './nested';
+import type { Finding, FixPlace, PreflightReport, Starter } from './preflight';
+import {
+  automationTriggerInputs,
+  nestedTrustError,
+  resolveAutomationInputs,
+  scheduleTrustError,
+} from './scheduler';
+import {
+  classifyEdgeLabel,
+  resolveRunInputs,
+  validateWorkflowLocal,
+  type ValidationIssue,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
+
+export interface PreflightHost {
+  lookup: WorkflowLookup;
+  profiles: AgentProfile[];
+  keys: KeyInfo[];
+  server: (id: string) => McpServerConfig | undefined;
+  /** What this computer lacks for a step, with what to do after it. */
+  missing: (node: WorkflowNode) => string | null;
+  /** The monthly budget is used up and holds what starts by itself. */
+  held: boolean;
+  /** Approvals that go on by themselves for now. */
+  passes: (workflowId: string, nodeId: string) => boolean;
+}
+
+/** Most messages say what is wrong and then what to do. */
+function inTwo(message: string, otherwise: string): { problem: string; fix: string } {
+  const text = message.trim().replace(/\.$/, '');
+  const at = text.lastIndexOf('. ');
+  return at < 0
+    ? { problem: `${text}.`, fix: otherwise }
+    : { problem: `${text.slice(0, at)}.`, fix: `${text.slice(at + 2)}.` };
+}
+
+const goesOn = (workflow: Workflow, node: WorkflowNode): boolean =>
+  workflow.edges.some(
+    (edge) => edge.source === node.id && classifyEdgeLabel(edge.label) === 'failure',
+  );
+
+/** Host and port of an address, when no step decides where it goes. */
+function hostOf(address: string): URL | null {
+  const [scheme = '', rest = ''] = address.trim().split('://');
+  const host = rest.split(/[/?#]/)[0] ?? '';
+  if (host === '' || host.includes('{{') || host.includes('@')) return null;
+  try {
+    return new URL(`${scheme}://${host}/`);
+  } catch {
+    return null;
+  }
+}
+
+function setupPlace(node: WorkflowNode): [string, Finding['kind'], FixPlace] {
+  if (node.type === 'agent') return ['ai-service-not-ready', 'ai', 'agents'];
+  if (node.type === 'http')
+    return node.config.website === undefined
+      ? ['key-missing', 'key', 'keys']
+      : ['website-missing', 'website', 'websites'];
+  return node.config.draft === undefined
+    ? ['message-service-missing', 'message', 'step']
+    : ['mailbox-missing', 'mailbox', 'mailboxes'];
+}
+
+export function mockPreflight(
+  workflow: Workflow,
+  by: Starter,
+  host: PreflightHost,
+): PreflightReport {
+  const findings: Finding[] = [];
+  const contacts: string[] = [];
+  const add = (finding: Finding): void => {
+    if (
+      !findings.some(
+        (one) => one.problem === finding.problem && one.nodeId === finding.nodeId,
+      )
+    )
+      findings.push(finding);
+  };
+  const below = [...nestedBelow(workflow, host.lookup).values()];
+
+  const issues = (list: ValidationIssue[], within: Workflow): void => {
+    for (const issue of list.filter((one) => one.severity === 'error')) {
+      const node = within.nodes.find((one) => one.id === issue.nodeId);
+      add({
+        code: node === undefined ? 'workflow-incomplete' : 'step-incomplete',
+        kind: 'step',
+        severity: 'stops',
+        ...inTwo(
+          issue.message,
+          node === undefined
+            ? 'Open the workflow and complete it.'
+            : 'Open the step and complete it.',
+        ),
+        place: node === undefined ? 'workflow' : 'step',
+        ...at(within, node),
+      });
+    }
+  };
+  const at = (within: Workflow, node?: WorkflowNode): Partial<Finding> => ({
+    ...(node !== undefined && {
+      nodeId: node.id,
+      step: node.label?.trim() || node.id,
+    }),
+    ...(within.id !== workflow.id && { workflowId: within.id, workflow: within.name }),
+  });
+
+  startProblems(workflow, by, below, host).forEach(add);
+  issues(checkNested(workflow, host.lookup), workflow);
+  for (const each of [workflow, ...below]) {
+    issues(validateWorkflowLocal(each), each);
+    for (const node of each.nodes) {
+      const here = at(each, node);
+      const wrong = goesOn(each, node) ? 'mayStop' : 'stops';
+      const missing = host.missing(node);
+      if (missing !== null) {
+        const [code, kind, place] = setupPlace(node);
+        const fix = 'Open the AI in Settings → AI agents.';
+        add({ code, kind, severity: 'stops', ...inTwo(missing, fix), place, ...here });
+        continue;
+      }
+      if (node.type === 'approval' && by.kind !== 'person') {
+        if (!host.passes(each.id, node.id))
+          add({
+            code: 'waits-for-approval',
+            kind: 'waits',
+            severity: 'fine',
+            problem: 'The run waits here until you say yes or no, also at night.',
+            fix: 'Answer in the Inbox or on your phone, or take the step out if you do not need it.',
+            place: 'step',
+            ...here,
+          });
+      }
+      if (node.type === 'agent') agent(node, here);
+      if (node.type === 'mcp' || node.type === 'ticket') app(node, here);
+      if (node.type === 'http' && node.config.http !== undefined) {
+        const url = hostOf(node.config.http.url);
+        if (url === null) continue;
+        const name = node.config.http.auth?.key.trim();
+        const key = host.keys.find((one) => one.name === name);
+        if (key !== undefined && !keyMayGoTo(key.hosts, url.hostname)) {
+          add({
+            code: 'key-not-allowed',
+            kind: 'key',
+            severity: wrong,
+            problem: `The key '${key.name}' may not go to ${url.hostname}.`,
+            fix: 'Add this address to the key in Settings under Keys if you trust it.',
+            place: 'keys',
+            ...here,
+          });
+          continue;
+        }
+        if (!contacts.includes(url.hostname)) contacts.push(url.hostname);
+      }
+    }
+  }
+
+  function agent(node: WorkflowNode, here: Partial<Finding>): void {
+    if (node.config.askQuestions === true && by.kind !== 'person')
+      add({
+        code: 'waits-for-answers',
+        kind: 'waits',
+        severity: 'fine',
+        problem:
+          'This AI may ask you something, and the run waits until you answer, also at night.',
+        fix: 'Answer in the Inbox or on your phone, or turn its questions off in the step.',
+        place: 'step',
+        ...here,
+      });
+    const id = node.config.agentProfileId ?? '';
+    const profile = host.profiles.find((one) => one.id === id);
+    // Without a choice, the check of the workflow says so.
+    if (profile === undefined) {
+      if (id !== '')
+        add({
+          code: 'ai-missing',
+          kind: 'ai',
+          severity: 'stops',
+          problem: 'The AI of this step is not there any more.',
+          fix: 'Choose another AI in the step.',
+          place: 'step',
+          ...here,
+        });
+      return;
+    }
+    if (profile.connection !== undefined) return;
+    add({
+      code: 'ai-sign-in-unknown',
+      kind: 'ai',
+      severity: 'fine',
+      problem: `Orchevia cannot see whether the AI “${profile.name}” is signed in.`,
+      fix: 'To be sure, check it in Settings → AI agents. That gives it one small task, on your plan.',
+      place: 'agents',
+      profileId: profile.id,
+      ...here,
+    });
+  }
+
+  function app(node: WorkflowNode, here: Partial<Finding>): void {
+    const id = node.config.mcpServerId ?? '';
+    if (id === '') return;
+    const server = host.server(id);
+    if (server?.enabled === true) {
+      const problem = `The app “${server.name}” is set up.`;
+      const code = 'app-tool-unknown';
+      add({ code, kind: 'app', severity: 'fine', problem, place: 'step', ...here });
+      return;
+    }
+    add({
+      code: server === undefined ? 'app-missing' : 'app-off',
+      kind: 'app',
+      severity: 'stops',
+      problem:
+        server === undefined
+          ? 'The app of this step is not there any more.'
+          : `The app “${server.name}” is turned off.`,
+      fix:
+        server === undefined
+          ? 'Choose another app in the step.'
+          : 'Turn it on in Settings → Apps (MCP).',
+      place: server === undefined ? 'step' : 'apps',
+      ...here,
+    });
+  }
+
+  const rank = (one: Finding): number =>
+    one.severity === 'stops' ? 0 : one.severity === 'mayStop' ? 1 : one.fix ? 2 : 3;
+  return { findings: findings.sort((a, b) => rank(a) - rank(b)), contacts };
+}
+
+/** What is wrong with the start itself: its fields, what was allowed, limits. */
+function startProblems(
+  workflow: Workflow,
+  by: Starter,
+  below: Workflow[],
+  host: PreflightHost,
+): Finding[] {
+  const found: Finding[] = [];
+  const place = by.kind === 'person' ? 'startForm' : 'automation';
+  const automation =
+    by.kind === 'schedule' ? by.schedule : by.kind === 'watcher' ? by.watcher : null;
+  const later = automation === null ? {} : automationTriggerInputs(workflow, automation);
+  const given = automation?.inputs ?? (by.kind === 'person' ? by.inputs : {});
+  for (const input of workflow.inputs ?? []) {
+    if (Object.hasOwn(later, input.name)) continue;
+    const label = input.label?.trim() || input.name;
+    const own = Object.hasOwn(given, input.name)
+      ? { [input.name]: given[input.name] ?? '' }
+      : {};
+    const empty = (own[input.name] ?? input.default ?? '').trim() === '';
+    // The form marks its empty fields itself.
+    if (empty && (input.required !== true || by.kind === 'person')) continue;
+    if (empty) {
+      found.push({
+        code: 'input-required',
+        kind: 'input',
+        severity: 'stops',
+        problem: `“${label}” has no value, and nobody is there to fill it in when it starts by itself.`,
+        fix: `Open the ${by.kind} and give “${label}” a value that fits.`,
+        place,
+      });
+      continue;
+    }
+    try {
+      resolveRunInputs([input], own);
+    } catch (error: unknown) {
+      found.push({
+        code: 'input-invalid',
+        kind: 'input',
+        severity: 'stops',
+        problem: errorMessage(error).replace(
+          `Workflow input '${input.name}'`,
+          `“${label}”`,
+        ),
+        fix:
+          by.kind === 'person'
+            ? `Give “${label}” another value in the start form.`
+            : `Open the ${by.kind} and give “${label}” a value that fits.`,
+        place,
+      });
+    }
+  }
+  if (automation === null) return found;
+  const start = {
+    code: 'start-not-allowed',
+    kind: 'start',
+    severity: 'stops',
+    place,
+  } as const;
+  if (
+    by.kind === 'schedule' &&
+    scheduleTrustError(workflow, host.profiles, by.schedule.trusted, below) !== null
+  )
+    found.push({
+      ...start,
+      problem: 'This schedule may not do yet what its workflow does.',
+      fix: 'Open the schedule, look at what the workflow can touch, and allow it there.',
+    });
+  const added = nestedTrustError(below, host.profiles, automation.approvedRisks ?? []);
+  if (added !== null)
+    found.push({ ...start, ...inTwo(added, 'Open it, review it and save it again.') });
+  if (found.length === 0) {
+    try {
+      resolveAutomationInputs(workflow, automation);
+    } catch (error: unknown) {
+      const fix = `Open the ${by.kind} and save it again.`;
+      found.push({ ...start, ...inTwo(errorMessage(error), fix) });
+    }
+  }
+  if (host.held)
+    found.push({
+      code: 'budget-used',
+      kind: 'limit',
+      severity: 'stops',
+      problem:
+        'The AI budget of this month is used up, so nothing with an AI starts by itself.',
+      fix: 'Raise the budget in Settings → Usage & costs, or wait for the next month.',
+      place: 'usage',
+    });
+  return found;
+}

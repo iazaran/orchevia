@@ -105,6 +105,7 @@ const ACTIONS = new Map(
     generate_workflow: 'Asked AI for a workflow',
     mcp_list_tools: 'Read the tools of an app',
     mcp_check_server: 'Checked an app',
+    preflight_connect: 'Checked the connections of a workflow',
     verify_agent_speed: 'Checked an agent',
     check_agent_setup: 'Checked an agent',
     detect_agent_abilities: 'Checked an agent',

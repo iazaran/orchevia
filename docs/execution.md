@@ -433,6 +433,55 @@ install directories), condition/prompt variable references resolve, true+false b
 present, label placement, cycle guards and bounds, retry/timeout bounds, input
 name validity and uniqueness. See `workflow-schema.md` for the code list.
 
+## Check before running (v1.2.0)
+
+A folder that was moved, a program that was removed or a key that is gone shows up
+before a run, not in the middle of it. The start form says **Ready** or, for example,
+**2 things to fix first**. **See what to do** opens the list. You also find it under
+**More workflow actions** as **Check before running**, and in every
+[schedule and watcher](./scheduling.md#problems-before-a-planned-start).
+
+The check looks at what the steps of this workflow need, and at the workflows that they
+run:
+
+- folders and files: they are there, Orchevia may read them, or write where the step
+  writes, the disk has room, and a Git step has a Git project
+- programs and AIs: the program is found, and Git, the GitHub CLI and the AI programs that
+  Orchevia knows can say their version. When a step names the tools that it needs, the AI
+  may use them
+- keys: saved, and allowed for the host of the step
+- apps: saved, turned on, their program is there, and the app had the tool when Orchevia
+  last looked
+- mailboxes, message services and websites that you showed: connected, on and still saved
+- the values of the start form, the monthly AI budget, and in an automation also what you
+  allowed
+
+**Fix this first** would stop the run. **This may stop it** depends on something the check
+cannot know, such as a file that an earlier step still makes, or a step with a way on for
+its failure. You can start anyway. **Good to know** is no problem, for example a path that
+is only known in the run. The button beside an entry opens the place where you can change
+it. The list never blocks more than before: what cannot start is decided when you press
+Start.
+
+The check only reads. It changes nothing, gives no permission, sends no message, not even a
+test, and asks no AI. So it cannot always tell whether an AI is signed in. It then says so
+and uses the result of the last check in **Settings → AI agents**, if there is one.
+Windows does not say beforehand whether a folder can be written to, so there the check only
+names a file that is read-only.
+
+**Check the connections** is the one part that uses the network, and only when you press
+it. The names of the hosts stand above the button. A site or an AI service online gets one
+request for the head of its start page, without a key, a path or a word of the workflow. An
+AI program on your computer is asked for the list of its models. A mail server gets a
+connection, and nobody signs in. The GitHub CLI asks github.com whether you are signed in.
+
+**Try it safely** offers a [rehearsal](#rehearse-a-workflow), which asks the real AI, and
+the [test on past work](#test-a-change-on-past-work) when the workflow has examples.
+
+A [paired browser](./connected-workspace.md) shows what your computer finds. With **View
+only** or **Run and approve**, it shows the list for the saved workflow, and it has no
+buttons to change something or to check the connections.
+
 ## Inbox and run graphs
 
 Inbox shows unread notifications by default. Mark read removes an item from

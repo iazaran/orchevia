@@ -8,6 +8,8 @@
     "get_workflow_version",
     "validate_workflow_cmd",
     "workflow_risks",
+    "preflight_saved",
+    "start_warnings",
     "list_runs",
     "list_active_runs",
     "search_runs",

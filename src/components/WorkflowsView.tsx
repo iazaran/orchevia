@@ -7,6 +7,7 @@ import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../li
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
+import { PreflightDialog } from './Preflight';
 import { TouchDetails, TouchDialog } from './TouchLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -281,7 +282,7 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
 
 /** Whether the access of this window includes an entry of the workflow menu. */
 function allowedAction({ id }: MenuItem): boolean {
-  if (mayEdit() || id === 'history' || id === 'touch') return true;
+  if (mayEdit() || id === 'history' || id === 'touch' || id === 'preflight') return true;
   return mayRun() && (id === 'dry' || id === 'run-options');
 }
 
@@ -367,13 +368,14 @@ export function WorkflowsView(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
-  const [startMode, setStartMode] = useState<StartMode | null>(() =>
-    useAppStore.getState().pendingIntent?.kind === 'run' && active !== null
-      ? 'live'
-      : null,
-  );
+  const [startMode, setStartMode] = useState<StartMode | null>(() => {
+    const kind = useAppStore.getState().pendingIntent?.kind;
+    if (active === null) return null;
+    return kind === 'run' ? 'live' : kind === 'rehearse' ? 'rehearse' : null;
+  });
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [touchOpen, setTouchOpen] = useState(false);
+  const [preflightOpen, setPreflightOpen] = useState(false);
   // Dismissing the declared-tools notice hides it for that workflow this session.
   const [grantNoticeHiddenFor, setGrantNoticeHiddenFor] = useState<string | null>(null);
   // Previously entered input values, kept per workflow so reopening the
@@ -385,6 +387,11 @@ export function WorkflowsView(): React.JSX.Element {
   const inputValues = inputState.workflowId === active?.id ? inputState.values : {};
   // Home and the command palette ask for one thing when they open this view.
   const [intent] = useState(() => useAppStore.getState().pendingIntent);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [examplesOpen, setExamplesOpen] = useState(intent?.kind === 'examples');
+  const [panel, setPanel] = useState<WorkflowPanel>(
+    intent?.kind === 'examples' ? 'details' : 'graph',
+  );
   /** The workflow to repair, when this view opens for that. */
   const [toRepair] = useState(() =>
     intent?.kind === 'repair'
@@ -969,6 +976,13 @@ export function WorkflowsView(): React.JSX.Element {
       createWorkflow();
     } else if (next.kind === 'run') {
       openStartForm('live');
+    } else if (next.kind === 'rehearse') {
+      openStartForm('rehearse');
+    } else if (next.kind === 'examples') {
+      selectNode(null);
+      setHistoryOpen(false);
+      setExamplesOpen(true);
+      setPanel('details');
     } else if (next.kind === 'repair') {
       repairAfter(next.workflowId, next.runId);
     } else {
@@ -1744,15 +1758,12 @@ export function WorkflowsView(): React.JSX.Element {
   const [compact, setCompact] = useState(media?.matches ?? false);
   const [picking, setPicking] = useState(false);
   const workflowKey = overlayRunId ?? active?.id;
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [examplesOpen, setExamplesOpen] = useState(false);
   const { warning, dismiss: settleWarning } = useQuietTest(active);
   /** An earlier version on the canvas, and the current one it was opened over. */
   const [version, setVersion] = useState<{
     content: WorkflowVersionContent;
     base: StoredWorkflow;
   } | null>(null);
-  const [panel, setPanel] = useState<WorkflowPanel>('graph');
   const [panelKey, setPanelKey] = useState(workflowKey);
   if (panelKey !== workflowKey) {
     setPanelKey(workflowKey);
@@ -2185,6 +2196,14 @@ export function WorkflowsView(): React.JSX.Element {
                 onSelect: () => openStartForm('live'),
               },
               {
+                id: 'preflight',
+                label: 'Check before running',
+                icon: 'checkCircle',
+                title: 'Look for what would stop it, without starting it',
+                disabled: active === null,
+                onSelect: () => setPreflightOpen(true),
+              },
+              {
                 id: 'touch',
                 label: 'What it can touch',
                 icon: 'shield',
@@ -2303,6 +2322,17 @@ export function WorkflowsView(): React.JSX.Element {
           onStart={startFromDialog}
           onShowNode={(nodeId) => {
             setStartMode(null);
+            selectNode(nodeId);
+            if (compact) showPanel('details');
+          }}
+        />
+      )}
+      {preflightOpen && active !== null && (
+        <PreflightDialog
+          workflow={active.definition}
+          by={{ kind: 'person', inputs: inputValues }}
+          onClose={() => setPreflightOpen(false)}
+          onShowNode={(nodeId) => {
             selectNode(nodeId);
             if (compact) showPanel('details');
           }}

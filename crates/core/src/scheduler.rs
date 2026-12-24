@@ -1512,13 +1512,8 @@ pub(crate) fn event_of(id: &str, workflow: &Workflow, watcher: &Watcher) -> Star
     }
 }
 
-/// At enable time only known values (including a pinned PR) are checked.
-/// At dispatch require the full event matching the current workflow's scope.
-fn watcher_inputs(
-    workflow: &Workflow,
-    watcher: &Watcher,
-    event: Option<&HashMap<String, String>>,
-) -> Result<HashMap<String, String>, String> {
+/// The values that a watcher gives by itself, whatever it finds.
+pub(crate) fn watcher_trigger(watcher: &Watcher) -> Result<HashMap<String, String>, String> {
     let mut trigger = HashMap::from([
         ("automationKind".into(), "watcher".into()),
         ("automationId".into(), watcher.id.clone()),
@@ -1544,6 +1539,17 @@ fn watcher_inputs(
     if let Some(account) = watcher.outlook_account() {
         trigger.insert("mailAccount".into(), account.into());
     }
+    Ok(trigger)
+}
+
+/// At enable time only known values (including a pinned PR) are checked.
+/// At dispatch require the full event matching the current workflow's scope.
+fn watcher_inputs(
+    workflow: &Workflow,
+    watcher: &Watcher,
+    event: Option<&HashMap<String, String>>,
+) -> Result<HashMap<String, String>, String> {
+    let mut trigger = watcher_trigger(watcher)?;
     let dynamic = brought_by_event(workflow, watcher);
     if let Some(event) = event {
         for &key in dynamic {

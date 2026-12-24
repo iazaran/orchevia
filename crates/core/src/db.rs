@@ -3907,6 +3907,46 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Say something else in an item that is there already, such as that its
+    /// problem is gone. `read` marks it as seen; otherwise that stays as it is.
+    /// The number of a deleted item can come back, so the kind must fit too.
+    pub(crate) fn rewrite_notification(
+        &self,
+        (id, kind): (i64, &str),
+        title: &str,
+        body: &str,
+        read: bool,
+    ) -> DbResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        conn.execute(
+            "UPDATE notifications SET title = ?2, body = ?3, read = max(read, ?4)
+             WHERE id = ?1 AND kind = ?5",
+            params![
+                id,
+                truncate_text(title, 200),
+                truncate_text(body, 2000),
+                read,
+                kind
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn delete_notification(&self, id: i64, kind: &str) -> DbResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        conn.execute(
+            "DELETE FROM notifications WHERE id = ?1 AND kind = ?2",
+            params![id, kind],
+        )?;
+        Ok(())
+    }
+
     pub fn mark_all_notifications_read(&self) -> DbResult<()> {
         let conn = self
             .conn

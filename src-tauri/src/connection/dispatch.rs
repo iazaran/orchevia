@@ -3,6 +3,7 @@
 //! with the registered desktop commands.
 use crate::commands::{self, AppState};
 use crate::lookout;
+use crate::preflight;
 use orchevia_core::browser_inputs::{hidden, visible, PLACES};
 use orchevia_core::connected::Result;
 use orchevia_core::workflow_history::{Change, VersionReason};
@@ -317,6 +318,22 @@ pub(super) async fn dispatch(
         "missed_by_watcher" => encode(lookout::missed_by_watcher(state, arg!("id")).await?),
         "resume_watcher" => encode(lookout::resume_watcher(state, arg!("id"), arg!("tell")).await?),
         "workflow_risks" => encode(commands::workflow_risks(state, arg!("workflow"))?),
+        "preflight" => encode(
+            preflight::preflight(state, arg!("workflow"), arg!("by"), arg!("programs")).await?,
+        ),
+        "preflight_saved" => encode(
+            preflight::preflight_saved(
+                state,
+                arg!("workflowId"),
+                arg!("scheduleId"),
+                arg!("watcherId"),
+            )
+            .await?,
+        ),
+        "preflight_connect" => encode(
+            preflight::preflight_connect(state, arg!("workflow"), arg!("by"), arg!("seen")).await?,
+        ),
+        "start_warnings" => encode(preflight::start_warnings(state)?),
         "get_run_findings" => encode(commands::get_run_findings(state, arg!("runId"))?),
         "list_notifications" => encode(commands::list_notifications(
             state,

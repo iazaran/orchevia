@@ -48,6 +48,7 @@ pub mod outside;
 pub mod ownership;
 pub mod paths;
 pub mod permissions;
+pub mod preflight;
 mod private_file;
 pub mod process;
 pub mod project_detect;

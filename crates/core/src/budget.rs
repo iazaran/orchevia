@@ -23,7 +23,7 @@ const DELETED: &str = "usage.budgetDeleted";
 /// Two runs can end at the same moment: one of them tells.
 static TELLING: Mutex<()> = Mutex::new(());
 const MAX_USD: f64 = 100_000.0;
-const WARN_PERCENT: u32 = 80;
+pub(crate) const WARN_PERCENT: u32 = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
