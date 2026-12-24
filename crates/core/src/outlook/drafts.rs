@@ -8,7 +8,7 @@ use super::*;
 /// Longer ones are no mail that a person reads before they send it.
 pub(crate) const MAX_TEXT: usize = 50_000;
 const DRAFT: &str =
-    "id,conversationId,isDraft,createdDateTime,subject,body,webLink,toRecipients,ccRecipients";
+    "id,conversationId,isDraft,createdDateTime,from,subject,body,webLink,toRecipients,ccRecipients";
 /// Mails of one thread that [`find_reply_draft`] goes through.
 const PAGE: usize = 50;
 const MAX_PAGES: usize = 10;
@@ -89,7 +89,8 @@ pub struct DraftNow {
 pub enum Found {
     /// It was written. It can be sent already.
     Here(Draft),
-    /// It was not written, and it will not appear later.
+    /// It was not written, and it will not appear later. The mailbox has
+    /// nothing newer of its own in this thread.
     Nowhere,
     /// Nobody can tell yet, for this reason.
     CannotSay(String),
@@ -186,6 +187,8 @@ pub(crate) async fn find_reply_draft(
     let mut pages = 0;
     // How far the clock of this computer is behind Microsoft's.
     let mut behind = chrono::Duration::zero();
+    // Something newer that the person's mailbox wrote here, with other words.
+    let mut similar = false;
     while let Some(path) = next.take() {
         pages += 1;
         if pages > MAX_PAGES {
@@ -201,16 +204,33 @@ pub(crate) async fn find_reply_draft(
         }
         // Times of Microsoft have whole seconds.
         let since = not_before + behind - chrono::Duration::seconds(3);
-        let found = page["value"].as_array().into_iter().flatten().find(|mail| {
-            let made = mail["createdDateTime"].as_str();
-            made.and_then(|at| at.parse::<DateTime<Utc>>().ok())
-                .is_some_and(|at| at >= since)
-                && same_words(&words(mail), text)
-        });
-        if let Some(found) = found.and_then(|mail| draft(account, mail)) {
-            return Ok(Found::Here(found));
+        let newer = page["value"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|mail| {
+                let made = mail["createdDateTime"].as_str();
+                made.and_then(|at| at.parse::<DateTime<Utc>>().ok())
+                    .is_some_and(|at| at >= since)
+            });
+        for mail in newer {
+            if same_words(&words(mail), text) {
+                if let Some(found) = draft(account, mail) {
+                    return Ok(Found::Here(found));
+                }
+            }
+            similar |= mail["isDraft"] == true
+                || mail["from"]["emailAddress"]["address"]
+                    .as_str()
+                    .is_some_and(|from| from.eq_ignore_ascii_case(&mailbox.account.address));
         }
         next = page["@odata.nextLink"].as_str().map(str::to_string);
+    }
+    // The person can have changed or sent it, or Outlook added something to it.
+    if similar {
+        return Ok(Found::CannotSay(
+            "This conversation has a newer draft or answer of yours with other words. Open it in Outlook and see whether it is this one.".into(),
+        ));
     }
     if Utc::now() - not_before < STILL_COMING {
         return Ok(Found::CannotSay(

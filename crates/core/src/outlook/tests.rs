@@ -1254,6 +1254,25 @@ async fn a_lost_answer_is_unknown_and_the_draft_is_found_once() {
         assert!(matches!(find(TEXT, later).await, Found::CannotSay(_)));
         there.world().mails.retain(|mail| mail["isDraft"] != true);
     }
+    // Changed, sent or quoted meanwhile: nobody may take it for not written.
+    let written = create_reply_draft(&db, &account, &id, TEXT, false, &GO).await;
+    let written = written.unwrap().id;
+    for (is_draft, content) in [
+        (true, format!("{TEXT}\r\n\r\nFrom: Ben\r\nAbout Question")),
+        (false, "Something else".to_string()),
+    ] {
+        there.change_mail(&written, |mail| {
+            mail["isDraft"] = is_draft.into();
+            mail["body"]["content"] = content.into();
+        });
+        assert!(matches!(find(TEXT, long_ago).await, Found::CannotSay(_)));
+    }
+    // What somebody else wrote there meanwhile is no draft of ours.
+    there.change_mail(&written, |mail| {
+        mail["from"]["emailAddress"]["address"] = "ben@example.org".into();
+    });
+    assert_eq!(find(TEXT, long_ago).await, Found::Nowhere);
+    there.world().mails.retain(|mail| mail["id"] != written);
     // Lost before it was written: only later it is sure.
     there.trick("POST /v1.0/me", Trick::Answer(500, "", json!({})));
     let lost = create_reply_draft(&db, &account, &id, TEXT, false, &GO).await;

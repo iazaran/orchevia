@@ -110,7 +110,9 @@ account:
 4. Let a workflow answer one of them with **Prepare a reply draft in Outlook**. The draft must be in
    the same conversation, with the right person and the right letters (try `ä`, an emoji and
    `<b>`). **Look whether Outlook quotes the first mail below the text**: the documentation of
-   Microsoft does not say so.
+   Microsoft does not say so. If it does, two things are more careful than they need to be: **Is it
+   still there?** says that the draft was changed, and after a lost answer the step asks the person to
+   look instead of finding the draft itself. `same_words` in `outlook/drafts.rs` is the place for it.
 5. Press **Is it still there?**, change the draft in Outlook, and press it again. Send it, and press
    it once more.
 6. Remove the access at Microsoft (the page opens after **Disconnect**). Orchevia must ask you to
