@@ -216,6 +216,10 @@ function choosesText(node) {
 const OPENS = /[“‘„«"'`]\s?$/;
 const CLOSES = /^\s?[”’“»"'`]/;
 
+/** Signs at the ends are no part of a message: `✓ Saved` is `Saved`. The app does the same. */
+export const BEFORE = /^(?:[\s·•→←↑↓✓✗×▸▾]|\+ )*/;
+export const AFTER = /[\s·•→←↑↓✓✗×▸▾]*$/;
+
 /**
  * The message of one form, with what belongs in its numbers. Two parts that
  * touch are one number. `quoted` says that a part stands in quotes, where the
@@ -251,8 +255,8 @@ export function message(parts) {
       args.push({ ...part, quoted });
     }
   });
-  const start = /^\s*/.exec(text)[0];
-  const end = text.length > start.length ? /\s*$/.exec(text)[0] : '';
+  const start = BEFORE.exec(text)[0];
+  const end = text.length > start.length ? AFTER.exec(text)[0] : '';
   return {
     text: text.slice(start.length, text.length - end.length),
     start,

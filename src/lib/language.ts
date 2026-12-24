@@ -138,15 +138,16 @@ type Tag = (inside: ReactNode) => ReactNode;
 const NUMBERS = /\{(\d+)\}/g;
 const PARTS = /\{(\d+)\}|<(\d+)\/>|<(\d+)>|<\/(\d+)>/g;
 
-/** The translation, with the spaces around it as they are. */
-function translated(message: string): string {
-  if (words === null) return message;
-  const found = words.get(message);
-  if (found !== undefined) return found;
-  const bare = message.trim();
-  const inner = bare === message ? undefined : words.get(bare);
-  return inner === undefined ? message : message.replace(bare, () => inner);
+/** Spaces and signs around a text are no part of the message: `✓ Saved`. */
+const EDGES = /^((?:[\s·•→←↑↓✓✗×▸▾]|\+ )*)([^]*?)([\s·•→←↑↓✓✗×▸▾]*)$/;
+function within(text: string, find: (bare: string) => string | null): string {
+  const [, before = '', bare = '', after = ''] = EDGES.exec(text) ?? [];
+  const found = bare === '' ? null : find(bare);
+  return found === null ? text : before + found + after;
 }
+
+const translated = (message: string): string =>
+  words?.get(message) ?? within(message, (bare) => words?.get(bare) ?? null);
 
 const asText = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -295,7 +296,11 @@ function look(text: string, depth: number): string | null {
     const pieces = inPieces(text, depth, best === null);
     if (pieces !== null) return pieces;
   }
-  if (best === null) return null;
+  // The end of a list of messages has a full stop of its own.
+  if (best === null) {
+    const inner = depth > 0 && text.endsWith('.') ? look(text.slice(0, -1), depth) : null;
+    return inner === null ? null : `${inner}.`;
+  }
   const { parts: fixed, text: target } = best as Pattern;
   return target.replace(NUMBERS, (_, number: string) => {
     const at = Number(number);
@@ -343,9 +348,7 @@ function inPieces(text: string, depth: number, partly: boolean): string | null {
 function shownText(text: string): string {
   const before = known.get(text);
   if (before !== undefined) return before;
-  const bare = text.trim();
-  const found = bare === '' ? null : look(bare, 0);
-  const out = found === null ? text : text.replace(bare, () => found);
+  const out = within(text, (bare) => look(bare, 0));
   if (known.size >= 4000) known.clear();
   known.set(text, out);
   return out;

@@ -19,6 +19,7 @@ import {
   question,
   textForm,
 } from './shape.mjs';
+import { technical } from './words.mjs';
 
 const K = ts.SyntaxKind;
 
@@ -45,7 +46,7 @@ const BETWEEN = new Set(
   'button img input label meter output progress select svg'.split(' '),
 );
 /** What stands here is code or a value, never words of the app. */
-const TECHNICAL = new Set(['code', 'pre', 'kbd', 'samp', 'textarea', 'style', 'script']);
+const TECHNICAL = new Set(['code', 'pre', 'kbd', 'samp', 'style', 'script']);
 
 /**
  * Names of properties that hold what a person, a file or another program gave.
@@ -243,9 +244,12 @@ export function compile(code, file, { runtime, found = () => {}, asked = () => {
         one.initializer && ts.isStringLiteral(one.initializer) && one.initializer.text;
       if (name === 'dir' && value === 'auto') next.given = true;
       if (name === 'translate' && value === 'no') next.off = true;
-      if (name === 'translate' && value === 'yes') next.given = next.off = false;
+      if (name === 'translate' && value === 'yes')
+        return { ...next, given: false, off: false };
     }
-    if (TECHNICAL.has(next.where)) next.given = true;
+    if (TECHNICAL.has(next.where)) next.off = true;
+    // What stands in `bdi` came from a person or from another program.
+    if (next.where === 'textarea' || next.where === 'bdi') next.given = true;
     return next;
   }
 
@@ -311,11 +315,12 @@ export function compile(code, file, { runtime, found = () => {}, asked = () => {
       const parts = (start + text + end).split(/\{(\d+)\}/);
       return `\`${parts.map((part, at) => (at % 2 ? `\${${args[Number(part)].code}}` : part.replace(/[`\\$]/g, '\\$&'))).join('')}\``;
     }
-    found(text, {
-      where: here.where,
-      parts: args.map((one) => one.from),
-      tags: tags.map((one) => one.name),
-    });
+    if (!technical(text))
+      found(text, {
+        where: here.where,
+        parts: args.map((one) => one.from),
+        tags: tags.map((one) => one.name),
+      });
     used.add('t');
     const list = [quote(start + text + end)];
     if (args.length > 0 || tags.length > 0)
@@ -351,8 +356,11 @@ export function compile(code, file, { runtime, found = () => {}, asked = () => {
     for (const arg of made.args) {
       const inside = arg.here ?? here;
       const isTag = ts.isJsxElement(arg.node) || ts.isJsxSelfClosingElement(arg.node);
+      const own = isTag && arg.node.getText(source).replace(/\s+/g, ' ');
       arg.from = isTag
-        ? `<${nameOf(arg.node)}>`
+        ? TECHNICAL.has(nameOf(arg.node)) && own.length < 60
+          ? own
+          : `<${nameOf(arg.node)}>`
         : arg.node.getText(source).replace(/\s+/g, ' ');
       arg.code = oneLine(
         arg.element || arg.number
