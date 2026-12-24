@@ -245,3 +245,185 @@ async fn what_would_fail_fails_and_both_kinds_of_tests_exclude_each_other() {
     };
     assert!(both.validate(&workflow).is_err());
 }
+
+#[tokio::test]
+async fn values_that_turn_reading_into_something_else_are_noticed() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let mut workflow = bench.workflow(
+        "w",
+        vec![
+            json!({"id": "words", "type": "command",
+                "config": {"executable": "echo", "args": [format!("--output={folder}/made")]}}),
+            json!({"id": "diff", "type": "command",
+                "config": {"executable": "git", "args": ["log", "{{node.words}}"]}}),
+            json!({"id": "look", "type": "http",
+                "config": {"http": {"method": "get", "url": "https://nowhere.invalid/{{input.what}}"}}}),
+        ],
+    );
+    workflow.inputs = serde_json::from_value(json!([{"name": "what", "default": "sendMessage"}]))
+        .expect("inputs");
+    bench.db.upsert_workflow(&workflow).expect("saved");
+    let run = bench.rehearse(&workflow).await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    assert_eq!(bench.would("diff")["reason"], "changes");
+    assert_eq!(bench.would("look")["reason"], "sends");
+    assert!(!bench.dir.path().join("made").exists());
+}
+
+#[tokio::test]
+async fn a_condition_nobody_can_answer_takes_the_way_that_leads_on() {
+    let bench = Bench::new();
+    let mut workflow = bench.workflow(
+        "w",
+        vec![
+            json!({"id": "post", "type": "http", "config": {"http": {
+                "method": "post", "url": "https://nowhere.invalid/posts"}}}),
+            json!({"id": "fine", "type": "condition", "config": {"condition": {
+                "logic": "and", "clauses": [{"left": "node.post.output", "op": "equals", "right": "ok"}]}}}),
+            json!({"id": "say", "type": "command", "config": {"executable": "echo", "args": ["done"]}}),
+        ],
+    );
+    for node in &mut workflow.nodes {
+        node.config.max_visits = Some(3);
+    }
+    for edge in &mut workflow.edges {
+        if edge.source == "fine" {
+            edge.label = Some("true".into());
+        }
+    }
+    let again: crate::workflow::Edge = serde_json::from_value(
+        json!({"id": "again", "source": "fine", "target": "post", "label": "false"}),
+    )
+    .expect("edge");
+    workflow.edges.push(again);
+    bench.db.upsert_workflow(&workflow).expect("saved");
+    let run = bench.rehearse(&workflow).await;
+    let rows = bench.db.list_node_results("r").expect("rows");
+    assert_eq!(run.status, RunStatus::Succeeded, "{rows:#?}");
+    assert_eq!(bench.row("r", "fine").stdout, "true");
+    assert_eq!(bench.would("fine")["reason"], "depends");
+    assert_eq!(bench.row("r", "say").stdout.trim(), "done");
+}
+
+#[tokio::test]
+async fn what_a_workflow_below_does_not_know_is_unknown_above_too() {
+    let bench = Bench::new();
+    let write = json!({"id": "write", "type": "command",
+        "config": {"executable": "touch", "args": ["made"]}});
+    bench.workflow("child", vec![write]);
+    let call = json!({"id": "call", "type": "workflow", "config": {"workflowId": "child"}});
+    let use_it = json!({"id": "use", "type": "command",
+        "config": {"executable": "echo", "args": ["{{node.call}}"]}});
+    let top = bench.workflow("top", vec![call, use_it]);
+    let run = bench.rehearse(&top).await;
+    assert_eq!(run.status, RunStatus::Succeeded);
+    let row = bench.row("r", "call");
+    assert!(crate::rehearsal::has_no_answer(&row), "{row:?}");
+    let progress = crate::nested::progress_of(&row).expect("progress");
+    assert_eq!(progress.results[0].held_back, 1);
+    assert_eq!(bench.would("use")["reason"], "depends");
+}
+
+#[tokio::test]
+async fn a_step_that_is_only_shown_needs_nothing_and_leaves_nothing() {
+    let bench = Bench::new();
+    bench.ai("claude");
+    bench.ai("gemini");
+    let root = bench.dir.path().join("work");
+    bench
+        .db
+        .set_setting(
+            crate::workspace::WORKSPACE_ROOT_SETTING,
+            &root.to_string_lossy(),
+        )
+        .expect("root");
+    let ask = |id: &str| {
+        json!({"id": id, "type": "agent",
+        "config": {"agentProfileId": id, "prompt": "Hi"}})
+    };
+    let script = json!({"id": "script", "type": "command", "config": {"scriptFile": "/gone/x.sh"}});
+    let mut workflow = bench.workflow("w", vec![ask("claude"), script, ask("gemini")]);
+    workflow.defaults = None;
+    // The one attempt goes to the AI that is really asked.
+    workflow.limits = serde_json::from_value(json!({"maxAgentAttempts": 1})).expect("limits");
+    bench.db.upsert_workflow(&workflow).expect("saved");
+    let run = bench.rehearse(&workflow).await;
+    let rows = bench.db.list_node_results("r").expect("rows");
+    assert_eq!(run.status, RunStatus::Succeeded, "{rows:#?}");
+    assert_eq!(bench.would("gemini")["reason"], "program");
+    let folder = run.execution.workspace.expect("folder");
+    assert!(!std::path::Path::new(&folder).exists());
+}
+
+#[tokio::test]
+async fn it_tells_nobody_and_a_stopped_one_is_not_remembered() {
+    let bench = Bench::new();
+    let profile = bench.ai("claude");
+    let question = json!({"type": "result", "is_error": false, "result":
+        "```orchevia-questions\n{\"questions\":[{\"id\":\"a\",\"header\":\"A\",\"question\":\"Which?\"}]}\n```"});
+    std::fs::write(
+        profile.executable.expect("cli"),
+        format!("#!/bin/sh\ncat > /dev/null\ncat <<'END'\n{question}\nEND\n"),
+    )
+    .expect("cli");
+    let ask = json!({"id": "ask", "type": "agent",
+        "config": {"agentProfileId": "claude", "prompt": "Hi", "askQuestions": true}});
+    let mut workflow = bench.workflow("w", vec![ask]);
+    workflow.defaults.as_mut().expect("defaults").memory = Some("Diary".into());
+    bench.db.upsert_workflow(&workflow).expect("saved");
+    let diary = bench.db.ensure_memory("Diary").expect("memory");
+    let run = bench.rehearse(&workflow).await;
+    assert_eq!(run.status, RunStatus::Paused, "{:?}", bench.row("r", "ask"));
+    assert!(run.execution.memory.is_some());
+    assert!(bench
+        .db
+        .list_notifications(10, false)
+        .expect("inbox")
+        .is_empty());
+    bench
+        .db
+        .finish_run("r", RunStatus::Failed)
+        .expect("stopped");
+    crate::run_memory::record_interrupted_run(&bench.db, "r").expect("looked at");
+    assert!(bench
+        .db
+        .list_memory_entries(&diary.id)
+        .expect("entries")
+        .is_empty());
+}
+
+#[tokio::test]
+async fn feedback_is_checked_by_an_ai_that_only_reads() {
+    let bench = Bench::new();
+    bench.ai("claude");
+    let ask = json!({"id": "ask", "type": "agent",
+        "config": {"agentProfileId": "claude", "prompt": "Hi"}});
+    let workflow = bench.workflow("w", vec![ask]);
+    let options = RunOptions {
+        rehearsal: true,
+        ..RunOptions::default()
+    };
+    let engine = Engine::new(Arc::clone(&bench.db), CancellationRegistry::default());
+    engine
+        .start_run_with_options(&workflow, "r", &HashMap::new(), &options)
+        .expect("start");
+    for (step, text) in [("start", ""), ("ask", "An idea")] {
+        bench
+            .db
+            .record_node_result(crate::db::NewNodeResult {
+                stdout: text,
+                ..crate::db::NewNodeResult::simple("r", step, "succeeded", Some(0), None)
+            })
+            .expect("row");
+    }
+    engine
+        .submit_feedback("r", "ask", None, "Shorter, please.")
+        .expect("feedback");
+    engine.execute(workflow, "r".into()).await;
+    let args = bench.file("claude.args");
+    assert!(args.contains("--safe-mode"), "{args}");
+    assert!(!args.contains("bypassPermissions"), "{args}");
+    let prompt = bench.file("claude.prompt");
+    assert!(prompt.contains("This is a rehearsal"), "{prompt}");
+}

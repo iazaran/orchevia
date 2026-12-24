@@ -1,4 +1,11 @@
-import { SHOWN_WHY, rehearsed, type PlannedStep, type Rehearsed } from '../lib/rehearsal';
+import {
+  SHOWN_WHY,
+  heldBelow,
+  rehearsed,
+  type PlannedStep,
+  type Rehearsed,
+} from '../lib/rehearsal';
+import { nestedProgress } from '../lib/nested';
 import { stepLabel } from '../lib/run-report';
 import type { StoredNodeResult, Workflow } from '../lib/workflow';
 
@@ -64,17 +71,27 @@ export function RehearsalSummary({
   results,
   finished,
   starting,
-  onRunForReal,
+  changed = false,
+  onStart,
 }: {
   workflow: Workflow | null;
   results: readonly StoredNodeResult[];
   finished: boolean;
   starting: boolean;
-  onRunForReal?: () => void;
+  /** The workflow is not the one that was rehearsed any more. */
+  changed?: boolean;
+  onStart?: (forReal: boolean) => void;
 }): React.JSX.Element | null {
   const held = results.flatMap((row) => {
     const about = rehearsed(row);
-    return about === null ? [] : [{ row, about }];
+    const count = heldBelow(row);
+    const name = nestedProgress(row)?.workflowName ?? '';
+    if (about === null && count === 0) return [];
+    const { what, text } = about ?? {
+      what: `${String(count)} ${count === 1 ? 'step' : 'steps'} of “${name}” only shown. Open its run to see what.`,
+      text: '',
+    };
+    return [{ row, what, text }];
   });
   if (!finished) return null;
   return (
@@ -86,21 +103,21 @@ export function RehearsalSummary({
         </p>
       ) : (
         <ol>
-          {held.map(({ row, about }) => {
+          {held.map(({ row, what, text }) => {
             const step = workflow?.nodes.find((node) => node.id === row.nodeId);
             const line = (
               <>
-                <strong>{stepLabel(row.nodeId, step?.label)}</strong> {about.what}
+                <strong>{stepLabel(row.nodeId, step?.label)}</strong> {what}
               </>
             );
             return (
               <li key={row.id}>
-                {about.text === '' ? (
+                {text === '' ? (
                   line
                 ) : (
                   <details>
                     <summary>{line}</summary>
-                    <pre className="rehearsed-text">{about.text}</pre>
+                    <pre className="rehearsed-text">{text}</pre>
                   </details>
                 )}
               </li>
@@ -108,13 +125,19 @@ export function RehearsalSummary({
           })}
         </ol>
       )}
-      {onRunForReal !== undefined && (
+      {onStart !== undefined && (
         <p>
-          <button className="btn btn-primary" disabled={starting} onClick={onRunForReal}>
-            {starting ? 'Starting…' : 'Run it for real'}
+          <button
+            className="btn btn-primary"
+            disabled={starting}
+            onClick={() => onStart(!changed)}
+          >
+            {starting ? 'Starting…' : changed ? 'Rehearse it again' : 'Run it for real'}
           </button>{' '}
           <span className="field-hint">
-            With the same answers. The AI is asked again, so its words can differ.
+            {changed
+              ? 'The workflow changed after this rehearsal, so it could do something else now.'
+              : 'With the same answers. The AI is asked again, so its words can differ.'}
           </span>
         </p>
       )}

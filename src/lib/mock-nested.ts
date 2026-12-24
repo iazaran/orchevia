@@ -10,7 +10,7 @@ import {
   type NestedItemResult,
   type NestedProgress,
 } from './nested';
-import { finalStepIds, reportResult } from './run-report';
+import { finalStepIds, lastWords } from './run-report';
 import { trimLikeRust } from './trim';
 import type { StoredNodeResult, Workflow } from './workflow';
 
@@ -50,29 +50,33 @@ export function failureText(rows: readonly StoredNodeResult[]): string {
 }
 
 /** The text a finished run gives to the step that started it. */
-export function resultText(
+export function resultRow(
   workflow: Workflow,
   rows: readonly StoredNodeResult[],
-): string {
-  const succeeded = rows.filter((row) => row.status === 'succeeded');
-  return trimLikeRust(reportResult(workflow, succeeded)?.stdout ?? '');
+): StoredNodeResult | undefined {
+  return lastWords(
+    workflow,
+    rows.filter((row) => row.status === 'succeeded'),
+  );
 }
 
 /**
  * The result that a strict PASS or FAIL condition reads: what the last step
- * before an End printed, also when that is nothing (`strict_result`).
+ * before an End printed, also when that is nothing (`strict_row`).
  */
-export function strictResult(
+export function strictRow(
   workflow: Workflow,
   rows: readonly StoredNodeResult[],
-): string {
+): StoredNodeResult | undefined {
   const finals = finalStepIds(workflow);
-  if (finals.size === 0) return resultText(workflow, rows);
-  const last = rows
+  if (finals.size === 0) return resultRow(workflow, rows);
+  return rows
     .filter((row) => row.status === 'succeeded' && finals.has(row.nodeId))
     .at(-1);
-  return trimLikeRust(last?.stdout ?? '');
 }
+
+export const textOf = (row: StoredNodeResult | undefined): string =>
+  trimLikeRust(row?.stdout ?? '');
 
 /** Same text as in `nested.rs`. */
 export const LIMITED_ABOVE =

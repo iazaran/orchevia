@@ -1591,6 +1591,8 @@ pub fn compile_assistance_proposal(
         .iter()
         .map(|r| r.label().to_string())
         .collect();
+    // A draft may change what a step does, and only the person knows what reads.
+    crate::rehearsal::keep_marks(&mut preview.workflow, Some(base));
     preview.repairs.push("Preserved existing workflow identity, inputs, machine bindings and unsupported configuration. Existing steps cannot be silently removed.".into());
     Ok(preview)
 }

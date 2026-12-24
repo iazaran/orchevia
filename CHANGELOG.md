@@ -51,7 +51,8 @@ All notable changes are recorded here, following
 
 - **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
   and asks the real AI, but sends and changes nothing. You see every message, request and command
-  it would have done, with the exact text, and **Run it for real** does it.
+  it would have done, with the exact text, and **Run it for real** does it. Commands are checked
+  with every option and value filled in, and Claude Code and Codex get no apps, plug-ins or hooks.
 
 ### Changed
 

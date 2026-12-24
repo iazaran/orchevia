@@ -2,15 +2,28 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import cases from '../test/rehearsal.json';
 import { createDefaultProfile, type AdapterKind } from './agents';
 import { __setMockBackendForTests, type Backend } from './backend';
-import { rehearsalPlan, rehearsed, shownReason } from './rehearsal';
+import {
+  addressActs,
+  changedSince,
+  commandOnlyReads,
+  heldBack,
+  keepMark,
+  rehearsalPlan,
+  rehearsed,
+  shownReason,
+  shownSteps,
+  wayOn,
+} from './rehearsal';
 import { validateRunOptions } from './run-controls';
 import { REHEARSAL_NOTE, runReport } from './run-report';
 import { importTemplateDocument } from './templates';
+import { decodeDocument } from './workflow-document';
 import {
   createEmptyWorkflow,
   type NodeConfig,
   type NodeKind,
   type StoredNodeResult,
+  type StoredWorkflow,
   type Workflow,
 } from './workflow';
 
@@ -39,7 +52,10 @@ describe('what a rehearsal only shows', () => {
   it.each(cases.steps.map((step) => [JSON.stringify(step), step] as const))(
     'matches the engine for %s',
     (_name, step) => {
-      const { adapter } = step as { adapter?: AdapterKind };
+      const { adapter, executable } = step as {
+        adapter?: AdapterKind;
+        executable?: string;
+      };
       expect(
         shownReason(
           {
@@ -48,7 +64,9 @@ describe('what a rehearsal only shows', () => {
             position: { x: 0, y: 0 },
             config: step.config as unknown as NodeConfig,
           },
-          adapter === undefined ? undefined : { adapter },
+          adapter === undefined
+            ? undefined
+            : { adapter, ...(executable !== undefined && { executable }) },
         ),
       ).toBe(step.shown);
     },
@@ -70,6 +88,76 @@ describe('what a rehearsal only shows', () => {
       ['Tell them: tell', 'sends', undefined],
     ]);
   });
+});
+
+/** A workflow of the shared cases. */
+const drawn = (shape: { nodes: unknown; edges: unknown }): Workflow => ({
+  ...createEmptyWorkflow('W'),
+  nodes: shape.nodes as Workflow['nodes'],
+  edges: shape.edges as Workflow['edges'],
+});
+
+describe('the same rules as in the engine', () => {
+  it.each(cases.commands)('for the command %s %j', (executable, args, reads) => {
+    expect(commandOnlyReads(executable as string, args as string[])).toBe(reads);
+  });
+
+  it.each(cases.addresses)('for the address %s', (address, acts) => {
+    expect(addressActs(address as string)).toBe(acts);
+  });
+
+  it.each(cases.plans)('for what follows from a step that is only shown', (plan) => {
+    expect(Object.fromEntries(shownSteps(drawn(plan), []))).toEqual(plan.shown);
+  });
+
+  it.each(cases.ways)('for the way at a condition nobody can answer', (shape) => {
+    expect(wayOn(drawn(shape), 'c')).toBe(shape.way);
+  });
+});
+
+describe('the mark “This step only reads”', () => {
+  const marked = { executable: 'x', args: ['a'], onlyReads: true };
+
+  it('goes when the step does something else, and stays when it does not', () => {
+    expect(keepMark(marked, { ...marked, timeoutSecs: 5 })).toHaveProperty('onlyReads');
+    expect(keepMark(marked, { ...marked, args: ['a'] })).toHaveProperty('onlyReads');
+    expect(keepMark(marked, { ...marked, args: ['b'] })).toEqual({
+      executable: 'x',
+      args: ['b'],
+    });
+    // Ticking it is no change of the step.
+    const { onlyReads: _was, ...plain } = marked;
+    expect(keepMark(plain, marked)).toBe(marked);
+  });
+
+  it('stays in a file only for a step that is still the same', () => {
+    const known = chain('W', [['a', 'command', marked]]);
+    const mark = (workflow: Workflow): unknown =>
+      workflow.nodes.find((n) => n.id === 'a')?.config.onlyReads;
+    const file = JSON.stringify(known);
+    expect(mark(decodeDocument(file, [], {}, known))).toBe(true);
+    expect(mark(decodeDocument(file, [], {}))).toBeUndefined();
+    const other = file.replace('"executable":"x"', '"executable":"rm"');
+    expect(mark(decodeDocument(other, [], {}, known))).toBeUndefined();
+  });
+});
+
+it('a rehearsal of an older version of a workflow is noticed', () => {
+  const below = chain('Below', [['tell', 'message', { message: 'Hi' }]]);
+  const top = chain('Top', [['run', 'workflow', { workflowId: below.id }]]);
+  const saved = (definition: Workflow, updatedAt: string): StoredWorkflow => ({
+    id: definition.id,
+    name: definition.name,
+    definition,
+    createdAt: '2026-12-01T00:00:00Z',
+    updatedAt,
+  });
+  const run = { workflowId: top.id, startedAt: '2026-12-02T00:00:00Z' };
+  const old = '2026-12-01T00:00:00Z';
+  const later = '2026-12-02T00:00:01Z';
+  expect(changedSince(run, [saved(top, old), saved(below, old)])).toBe(false);
+  expect(changedSince(run, [saved(top, later), saved(below, old)])).toBe(true);
+  expect(changedSince(run, [saved(top, old), saved(below, later)])).toBe(true);
 });
 
 describe('a rehearsal in the preview', () => {
@@ -130,6 +218,38 @@ describe('a rehearsal in the preview', () => {
     expect(report?.row).toBeUndefined();
     expect(report?.parts[0]?.text).toContain('| `post` | only shown |');
     expect(report?.parts[0]?.text).toContain(REHEARSAL_NOTE);
+  });
+
+  it('notices values that turn reading into something else', async () => {
+    const workflow = chain('Look', [
+      ['log', 'command', { executable: 'git', args: ['log', '{{input.option}}'] }],
+      ['look', 'http', { http: { url: 'https://a.example/{{input.what}}' } }],
+    ]);
+    workflow.inputs = [
+      { name: 'option', default: '--output=x' },
+      { name: 'what', default: 'sendMessage' },
+    ];
+    const rows = await rehearse(workflow);
+    const reason = (id: string): unknown =>
+      rows.flatMap((row) => (row.nodeId === id ? [rehearsed(row)?.reason] : []))[0];
+    expect(reason('log')).toBe('changes');
+    expect(reason('look')).toBe('sends');
+  });
+
+  it('knows what the workflows below did not do', async () => {
+    const below = chain('Below', [
+      ['post', 'http', { http: { method: 'post', url: 'https://a.example/items' } }],
+    ]);
+    await backend.saveWorkflow(below);
+    const rows = await rehearse(
+      chain('Top', [
+        ['call', 'workflow', { workflowId: below.id }],
+        ['use', 'command', { executable: 'echo', args: ['{{node.call}}'] }],
+      ]),
+    );
+    expect(heldBack(rows)).toBe(2);
+    const use = rows.find((row) => row.nodeId === 'use');
+    expect(use && rehearsed(use)?.reason).toBe('depends');
   });
 
   it('is not mixed with a dry run', () => {

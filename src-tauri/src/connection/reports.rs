@@ -1,7 +1,12 @@
 //! Report access is a separate local choice. The relay gets no plaintext or key.
 use super::{connected, Result, SqliteDb, Value};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
-use orchevia_core::run_report::{report, shared_text};
+use orchevia_core::{
+    db::StoredNodeResult,
+    run_controls::RunOptions,
+    run_report::{report, shared_text},
+    workflow::Workflow,
+};
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
@@ -45,6 +50,15 @@ fn seal(key: &str, device: &str, id: &str, text: &str) -> Result<String> {
     Ok(B64.encode([&iv[..], &bytes].concat()))
 }
 
+/// The report as it leaves this computer. Nothing leaves it because of a
+/// rehearsal.
+fn shared(workflow: &Workflow, rows: &[StoredNodeResult], options: &RunOptions) -> Option<String> {
+    if options.rehearsal {
+        return None;
+    }
+    report(workflow, rows).map(|text| shared_text(text, options.note()))
+}
+
 #[derive(Default)]
 pub(super) struct Reports {
     pub key: Option<Arc<String>>,
@@ -80,9 +94,9 @@ impl Reports {
                 };
                 let rows = db.list_node_results(&local).map_err(|_| FAILED)?;
                 let run = db.get_run(&local).map_err(|_| FAILED)?;
-                let note = run.and_then(|run| run.execution.options.note());
-                let body = report(&w, &rows)
-                    .map(|text| seal(key, &state.device_id, &id, &shared_text(text, note)))
+                let options = run.map(|run| run.execution.options).unwrap_or_default();
+                let body = shared(&w, &rows, &options)
+                    .map(|text| seal(key, &state.device_id, &id, &text))
                     .transpose()?;
                 self.cache.insert(id.clone(), (finished, body));
             }
@@ -103,6 +117,33 @@ impl Reports {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rehearsal_stays_on_this_computer() {
+        let workflow: Workflow = serde_json::from_value(serde_json::json!({
+            "schemaVersion": orchevia_core::CURRENT_SCHEMA_VERSION, "id": "w", "name": "W",
+            "nodes": [
+                {"id": "say", "type": "command", "position": {"x": 0, "y": 0},
+                    "config": {"executable": "echo"}},
+                {"id": "end", "type": "end", "position": {"x": 0, "y": 0}}],
+            "edges": [{"id": "e", "source": "say", "target": "end"}],
+        }))
+        .unwrap();
+        let rows: Vec<StoredNodeResult> = serde_json::from_value(serde_json::json!([
+            {"id": 1, "runId": "r", "nodeId": "say", "status": "succeeded", "stdout": "All good",
+                "stderr": "", "structuredJson": "{}", "startedAt": "2026-12-24T00:00:00Z"}]))
+        .unwrap();
+        let real = RunOptions::default();
+        assert!(shared(&workflow, &rows, &real)
+            .unwrap()
+            .contains("All good"));
+        let rehearsal = RunOptions {
+            rehearsal: true,
+            ..real
+        };
+        assert_eq!(shared(&workflow, &rows, &rehearsal), None);
+    }
+
     #[test]
     fn reports_are_bound_to_the_computer_and_run() {
         let key = generate().unwrap();

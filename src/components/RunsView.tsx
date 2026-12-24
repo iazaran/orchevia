@@ -15,7 +15,7 @@ import {
   type SpendPause,
   type UsagePause,
 } from '../lib/run-controls';
-import { rehearsed } from '../lib/rehearsal';
+import { changedSince, rehearsed } from '../lib/rehearsal';
 import { RehearsalSummary, RehearsedStep } from './Rehearsal';
 import './Rehearsal.css';
 import { playbookField, successfulCommand } from '../lib/memory';
@@ -1238,15 +1238,20 @@ export function RunsView(): React.JSX.Element {
 
   const rehearsal = activeRun?.execution?.options.rehearsal === true;
   const [startingForReal, setStartingForReal] = useState(false);
-  /** The same workflow with the same answers and limits, now for real. */
-  const runForReal = (run: StoredRun): void => {
+  /**
+   * The same workflow with the same answers and limits, now for real, or
+   * rehearsed once more. Only what is on screen may start.
+   */
+  const startAgain = (run: StoredRun, forReal: boolean): void => {
     setStartingForReal(true);
     void (async () => {
-      const { rehearsal: _was, ...options } = run.execution?.options ?? {};
+      const { rehearsal, ...options } = run.execution?.options ?? {};
+      const saved = workflows.find((w) => w.id === run.workflowId);
       const started = await getBackend().runWorkflow(
         run.workflowId,
         run.inputs ?? {},
-        options,
+        forReal ? options : { ...options, ...(rehearsal && { rehearsal }) },
+        saved?.updatedAt,
       );
       await refreshRuns();
       await selectRun(started.runId);
@@ -1927,7 +1932,10 @@ export function RunsView(): React.JSX.Element {
                     {...(mayRun() &&
                     !isNestedRun(activeRun) &&
                     workflows.some((w) => w.id === activeRun.workflowId)
-                      ? { onRunForReal: () => runForReal(activeRun) }
+                      ? {
+                          changed: changedSince(activeRun, workflows),
+                          onStart: (forReal) => startAgain(activeRun, forReal),
+                        }
                       : {})}
                   />
                 )}

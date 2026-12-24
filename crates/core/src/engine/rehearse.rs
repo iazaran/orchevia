@@ -2,7 +2,7 @@
 //! in `rehearsal.rs`.
 
 use super::*;
-use crate::rehearsal::Reason;
+use crate::rehearsal::{Filled, Reason};
 
 /// The longest text of a step that was only shown.
 const MAX_SHOWN_CHARS: usize = 8_000;
@@ -13,35 +13,100 @@ struct Would {
     text: String,
 }
 
-/// Why this step is only shown in this run. `None`: do it.
-pub(super) fn reason(db: &SqliteDb, task: &TaskInput) -> Option<Reason> {
-    let options = &task.execution.options;
-    if !options.rehearsal {
-        return None;
-    }
-    let profile = (task.node.kind == NodeKind::Agent)
-        .then_some(task.node.config.agent_profile_id.as_deref())
+fn reason_now(db: &SqliteDb, node: &Node, unknown: &HashSet<String>) -> Option<Reason> {
+    let profile = (node.kind == NodeKind::Agent)
+        .then_some(node.config.agent_profile_id.as_deref())
         .flatten()
         .and_then(|id| db.get_effective_agent_profile(id).ok().flatten());
-    let reason = crate::rehearsal::shown(&task.node, profile.as_ref());
-    reason.or_else(|| {
-        let unknown = crate::rehearsal::unknown_answers(&db.list_node_results(&task.run_id).ok()?);
-        crate::rehearsal::depends(&task.node, &unknown).then_some(Reason::Depends)
-    })
+    crate::rehearsal::shown(node, profile.as_ref())
+        .or_else(|| crate::rehearsal::depends(node, unknown).then_some(Reason::Depends))
 }
 
-/// Record what the step would have done. It counts as done, so the steps after
-/// it go on.
-pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutcome {
-    let vars = build_vars(
+/// The steps among `ready` that are only shown.
+pub(super) fn only_shown(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    rows: &[StoredNodeResult],
+    ready: &[String],
+) -> HashSet<String> {
+    let unknown = crate::rehearsal::unknown_answers(workflow, rows);
+    let steps = workflow
+        .nodes
+        .iter()
+        .filter(|node| ready.contains(&node.id) && reason_now(db, node, &unknown).is_some());
+    steps.map(|node| node.id.clone()).collect()
+}
+
+/// Why this step is only shown in this run. `None`: do it.
+pub(super) fn reason(db: &SqliteDb, task: &TaskInput) -> Option<Reason> {
+    if !task.execution.options.rehearsal {
+        return None;
+    }
+    let unknown = db
+        .get_run_workflow(&task.run_id)
+        .ok()
+        .flatten()
+        .zip(db.list_node_results(&task.run_id).ok())
+        .map(|(workflow, rows)| crate::rehearsal::unknown_answers(&workflow, &rows))
+        .unwrap_or_default();
+    if let found @ Some(_) = reason_now(db, &task.node, &unknown) {
+        return found;
+    }
+    // With its values filled in, a step can turn out to do more than read.
+    let mut vars = vars_of(db, task).ok()?;
+    let config = &task.node.config;
+    let (filled, reason) = match task.node.kind {
+        NodeKind::Command => {
+            task.origins.tame(&mut vars);
+            let (program, args) = command_invocation(task, &vars, false).ok()?;
+            (Filled::Command(program, args), Reason::Changes)
+        }
+        NodeKind::Http => {
+            let (address, _) = crate::web_request::preview(config.http.as_ref()?, &vars).ok()?;
+            (Filled::Address(address), Reason::Sends)
+        }
+        _ => return None,
+    };
+    (!crate::rehearsal::still_reads(&task.node, &filled)).then_some(reason)
+}
+
+fn vars_of(db: &SqliteDb, task: &TaskInput) -> Result<HashMap<String, String>, String> {
+    build_vars(
         db,
         &task.workflow_id,
         &task.workflow_name,
         &task.run_id,
         &task.inputs,
     )
-    .map_err(|error| error.to_string());
-    let would = vars.and_then(|mut vars| {
+    .map_err(|error| error.to_string())
+}
+
+/// A rehearsal leaves no folder behind that it made and did not use.
+pub(super) fn tidy(db: &SqliteDb, run_id: &str) {
+    let Some(run) = db.get_run(run_id).ok().flatten() else {
+        return;
+    };
+    let others = || {
+        db.list_active_runs().is_ok_and(|runs| {
+            runs.iter()
+                .any(|other| other.workflow_id == run.workflow_id)
+        })
+    };
+    if let (true, Some(folder)) = (run.execution.options.rehearsal, &run.execution.workspace) {
+        if !others() {
+            // Only an empty folder can be removed like this.
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
+}
+
+/// Record what the step would have done. It counts as done, so the steps after
+/// it go on.
+pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutcome {
+    if task.node.kind == NodeKind::Condition {
+        return decide(db, task);
+    }
+    let would = vars_of(db, task).and_then(|mut vars| {
         if task.node.kind == NodeKind::Command {
             // As the command itself would get them.
             task.origins.check_script(&task.node)?;
@@ -58,6 +123,32 @@ pub(super) fn show(db: &SqliteDb, task: &TaskInput, reason: Reason) -> TaskOutco
             let _ = db.record_node_result(row);
             TaskOutcome::Failed
         }
+    }
+}
+
+/// A condition that only a real run can answer. The rehearsal goes on all the
+/// same, on the way that leads to the end.
+fn decide(db: &SqliteDb, task: &TaskInput) -> TaskOutcome {
+    let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
+    let way = workflow.is_none_or(|workflow| crate::rehearsal::way(&workflow, &task.node.id));
+    let about = serde_json::json!({
+        "branch": way.to_string(),
+        "rehearsed": {
+            "reason": Reason::Depends,
+            "what": format!("Choose a way. Only a real run knows which, so this rehearsal took “{way}”"),
+            "text": "",
+            "unknown": false,
+        },
+    });
+    let recorded = db.record_node_result(NewNodeResult {
+        stdout: &way.to_string(),
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple(&task.run_id, &task.node.id, "succeeded", Some(0), None)
+    });
+    if recorded.is_ok() {
+        TaskOutcome::ConditionBranch(way)
+    } else {
+        TaskOutcome::Failed
     }
 }
 
@@ -117,9 +208,6 @@ fn shorten(text: &str, most: usize) -> String {
 
 fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Result<Would, String> {
     let config = &task.node.config;
-    let render = |text: Option<&String>| {
-        crate::prompt::render_prompt_strict(text.map_or("", String::as_str), vars)
-    };
     let app = || {
         let id = config.mcp_server_id.as_deref().unwrap_or("");
         db.get_mcp_server(id)
@@ -133,17 +221,7 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
             text: String::new(),
         },
         NodeKind::Message => {
-            let title = render(config.subject.as_ref())?;
-            let text = render(config.message.as_ref())?;
-            if text.trim().is_empty() {
-                return Err("The message is empty, so it would not be sent.".into());
-            }
-            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-            let title = if title.is_empty() {
-                task.workflow_name.clone()
-            } else {
-                title
-            };
+            let (title, text) = steps::composed(task, vars)?;
             let place = match config.send_to.as_deref().unwrap_or("").trim() {
                 "" => "your Inbox and every service that is on".to_string(),
                 "inbox" => "your Inbox".to_string(),
@@ -152,7 +230,7 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
             };
             Would {
                 what: format!("Send “{title}” to {place}"),
-                text: text.trim().to_string(),
+                text,
             }
         }
         NodeKind::Http => {
@@ -164,7 +242,7 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
             }
         }
         NodeKind::Command => {
-            let (program, args) = command_invocation(task, vars, true)?;
+            let (program, args) = command_invocation(task, vars, false)?;
             Would {
                 what: "Run a command".into(),
                 text: command_preview(&program, &args),
@@ -186,19 +264,17 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
                 text: values.join("\n"),
             }
         }
-        NodeKind::Git => git(&render_git_op(
-            config.git_op.as_ref().ok_or("Git node has no operation.")?,
-            vars,
-        )?),
+        NodeKind::Git => {
+            let op = config.git_op.as_ref().ok_or("Git node has no operation.")?;
+            git(&apply_git_branch_default(render_git_op(op, vars)?, task))
+        }
         NodeKind::GitHub => {
             let op = config
                 .github_op
                 .as_ref()
                 .ok_or("GitHub node has no operation.")?;
-            github(&render_github_op(
-                &resolve_pr_number(op, &task.inputs)?,
-                vars,
-            )?)
+            let op = render_github_op(&resolve_pr_number(op, &task.inputs)?, vars)?;
+            github(&apply_github_branch_default(op, task))
         }
         NodeKind::Agent => Would {
             what: "Ask the AI".into(),

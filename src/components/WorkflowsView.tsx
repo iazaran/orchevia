@@ -3,6 +3,7 @@ import {
   GenerationProgress,
   GenerationTimings,
 } from './GenerationProgress';
+import { canRehearse } from '../lib/rehearsal';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -2031,7 +2032,7 @@ export function WorkflowsView(): React.JSX.Element {
           )}
           {mayRun() && (
             <div className="btn-group" role="group" aria-label="Run">
-              {!compact && (
+              {!compact && (active === null || canRehearse(active.definition)) && (
                 <button
                   className="btn"
                   disabled={active === null || starting}

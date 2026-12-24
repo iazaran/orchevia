@@ -1635,6 +1635,12 @@ fn compact_claimed(
         .ok_or_else(|| "That memory no longer exists.".to_string())
 }
 
+/// The memory that a run adds to. A rehearsal only reads one.
+fn continued(run: &crate::db::StoredRun) -> Option<RunMemory> {
+    let memory = run.execution.memory.clone();
+    memory.filter(|_| !run.execution.options.practice())
+}
+
 /// A run about to finish as `status`: its entry is added first, so a run
 /// that starts once this one shows as finished already reads it. Returns the
 /// memory to compact, if it outgrew its budget and has a summarizer.
@@ -1646,7 +1652,7 @@ pub fn record_ending_run(
     let Some(run) = db.get_run(run_id).map_err(db_error)? else {
         return Ok(None);
     };
-    let Some(snapshot) = run.execution.memory.clone() else {
+    let Some(snapshot) = continued(&run) else {
         return Ok(None);
     };
     if db.get_memory(&snapshot.id)?.is_none() {
@@ -1672,7 +1678,7 @@ pub fn record_interrupted_run(db: &SqliteDb, run_id: &str) -> Result<(), String>
     let Some(run) = db.get_run(run_id).map_err(db_error)? else {
         return Ok(());
     };
-    let Some(snapshot) = run.execution.memory.clone() else {
+    let Some(snapshot) = continued(&run) else {
         return Ok(());
     };
     {
@@ -1692,7 +1698,7 @@ pub fn record_finished_run(db: &SqliteDb, run_id: &str) -> Result<Option<String>
     let Some(run) = db.get_run(run_id).map_err(db_error)? else {
         return Ok(None);
     };
-    let Some(snapshot) = run.execution.memory.clone() else {
+    let Some(snapshot) = continued(&run) else {
         return Ok(None);
     };
     if db.get_memory(&snapshot.id)?.is_none() {

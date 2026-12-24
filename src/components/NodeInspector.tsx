@@ -36,7 +36,7 @@ import {
   type Workflow,
   type WorkflowInput,
 } from '../lib/workflow';
-import { mayOnlyRead } from '../lib/rehearsal';
+import { keepMark, mayOnlyRead } from '../lib/rehearsal';
 import { profileGrants } from '../lib/permissions';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
@@ -1616,7 +1616,7 @@ export function NodeInspector(): React.JSX.Element | null {
       ...workflow,
       nodes: workflow.nodes.map((n) => {
         if (n.id !== node.id) return n;
-        const updated = { ...n, config };
+        const updated = { ...n, config: keepMark(node.config, config) };
         if (label === undefined) {
           delete updated.label;
         } else {
@@ -2472,7 +2472,7 @@ export function NodeInspector(): React.JSX.Element | null {
             />
             <span>
               <strong>This step only reads</strong> — it changes and sends nothing, so a
-              rehearsal really does it.
+              rehearsal really does it. Tick it again after you change what the step does.
             </span>
           </label>
         </div>

@@ -476,8 +476,9 @@ New commands remain thin Backend → Tauri → core calls: `previewRecovery`,
 ## Publishing steps (v0.2.0)
 
 `config.onlyReads` (optional boolean, schema stays 6) is the person's word that a Command, Web
-page or MCP step changes nothing, so a rehearsal really does it. It is removed when a workflow is
-imported as a template.
+page, Ticket or MCP step changes nothing, so a rehearsal really does it. A file cannot say so about
+itself: an import, a template, a project file, Advanced JSON and an AI draft keep it only for a step
+that is still exactly the same as in the saved workflow.
 
 `config.publishes` (optional boolean, schema stays 6) says a step publishes outside
 the machine: a push, a pull request, a comment, a release. GitHub `createPr` and

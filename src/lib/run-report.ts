@@ -5,8 +5,9 @@ import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
 /** A step that a rehearsal only showed, and whose answer nobody knows. */
 const hasNoAnswer = (row: StoredNodeResult): boolean => {
-  const shown = resultMetadata(row).rehearsed;
-  return isRecord(shown) && shown.unknown === true;
+  const about = resultMetadata(row);
+  const shown = about.rehearsed;
+  return (isRecord(shown) && shown.unknown === true) || about.unknownAnswer === true;
 };
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
@@ -43,6 +44,19 @@ export function finalStepIds(workflow: Workflow | null): Set<string> {
 export function reportResult(
   workflow: Workflow | null,
   results: StoredNodeResult[],
+  printed?: (row: StoredNodeResult, type: string) => boolean,
+): StoredNodeResult | undefined {
+  return lastWords(
+    workflow,
+    results.filter((row) => !hasNoAnswer(row)),
+    printed,
+  );
+}
+
+/** The same row, also when a rehearsal does not know its answer. */
+export function lastWords(
+  workflow: Workflow | null,
+  results: StoredNodeResult[],
   printed: (row: StoredNodeResult, type: string) => boolean = (row) =>
     row.stdout.trim() !== '',
 ): StoredNodeResult | undefined {
@@ -54,7 +68,6 @@ export function reportResult(
         printed(row, nodes.get(row.nodeId)?.type ?? '') &&
         row.status !== 'skipped' &&
         !isBookkeeping(row) &&
-        !hasNoAnswer(row) &&
         row.status !== 'asking' &&
         row.status !== 'answered' &&
         !ROUTING.has(nodes.get(row.nodeId)?.type ?? ''),

@@ -56,6 +56,10 @@ export interface NestedItemResult {
   error?: string;
   /** Kept from the run this one recovers; nothing ran again. */
   reused?: boolean;
+  /** Its answer is that of a step which a rehearsal only showed. */
+  unknown?: boolean;
+  /** How many steps of its run a rehearsal only showed. */
+  heldBack?: number;
 }
 
 /** Where a step is, kept as `nested` in its result's metadata. */

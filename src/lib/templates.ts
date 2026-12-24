@@ -38,9 +38,6 @@ export function importTemplateDocument(
   );
   // Foreign runtime IDs cannot be exported portably; a declared role is a safe fallback.
   for (const node of workflow.nodes) {
-    // Only the person says which steps a rehearsal really does, never the file
-    // of somebody else.
-    delete node.config.onlyReads;
     if (node.type !== 'agent' || !node.config.agentProfileId) continue;
     if (profiles.some((p) => p.id === node.config.agentProfileId)) continue;
     if (node.config.agentRole?.trim()) delete node.config.agentProfileId;

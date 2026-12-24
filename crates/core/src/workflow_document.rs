@@ -408,6 +408,19 @@ pub fn import_document(
     role_map: &HashMap<String, String>,
     workflow_id: &str,
 ) -> Result<Workflow, String> {
+    let mut workflow = read_document(json, base, node_ids, profiles, role_map, workflow_id)?;
+    crate::rehearsal::keep_marks(&mut workflow, base);
+    Ok(workflow)
+}
+
+fn read_document(
+    json: &str,
+    base: Option<&Workflow>,
+    node_ids: &HashMap<String, String>,
+    profiles: &[AgentProfile],
+    role_map: &HashMap<String, String>,
+    workflow_id: &str,
+) -> Result<Workflow, String> {
     let value: Value =
         serde_json::from_str(json).map_err(|e| format!("Invalid workflow JSON: {e}"))?;
     if value.get("schemaVersion").is_some() {

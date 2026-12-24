@@ -250,6 +250,10 @@ can read the configuration, including any embedded secrets.
 
 ## Automation trust (Milestone 5)
 
+- **Rehearsal.** A [rehearsal](./execution.md#rehearse-a-workflow) keeps to reading by a short list
+  of commands with their options, by reading tools only for Claude Code, and by the read-only
+  sandbox of Codex. Everything else is shown, not done. It is a way to look first, not a sandbox:
+  a step that you marked **This step only reads** runs as it is.
 - **Risk categories.** Every workflow is summarized as read-only, local write,
   repository mutation, remote write, and/or external tool use (computed from
   node kinds and ops — inspect it in Automations before enabling anything).

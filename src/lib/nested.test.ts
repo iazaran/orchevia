@@ -11,7 +11,7 @@ import {
   nestedProgress,
   workflowsUsing,
 } from './nested';
-import { resultText, strictResult } from './mock-nested';
+import { resultRow, strictRow, textOf } from './mock-nested';
 import { summarizeStep } from './step-summary';
 import type { Schedule } from './scheduler';
 import type {
@@ -497,9 +497,9 @@ describe('a step that runs a workflow, in the browser preview', () => {
       startedAt: '',
     });
     const rows = [row('review', 'PASS'), row('last', '')];
-    expect(resultText(workflow, rows)).toBe('PASS');
-    expect(strictResult(workflow, rows)).toBe('');
-    expect(strictResult(workflow, [row('last', ' PASS\n')])).toBe('PASS');
+    expect(textOf(resultRow(workflow, rows))).toBe('PASS');
+    expect(textOf(strictRow(workflow, rows))).toBe('');
+    expect(textOf(strictRow(workflow, [row('last', ' PASS\n')]))).toBe('PASS');
   });
 
   it('a waiting run whose first run was interrupted can go on after a recovery', async () => {

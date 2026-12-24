@@ -1,12 +1,18 @@
 import type { AgentProfile } from './agents';
 import { referencedVariables } from './agents';
-import { nestedBelow } from './nested';
+import { nestedBelow, nestedProgress } from './nested';
+import rules from './rehearsal-rules.json';
 import { isRecord, resultMetadata } from './run-controls';
 import { stepLabel } from './run-report';
 import {
+  classifyEdgeLabel,
+  findLoopEdges,
   isMotif,
   programName,
+  type NodeConfig,
   type StoredNodeResult,
+  type StoredRun,
+  type StoredWorkflow,
   type Workflow,
   type WorkflowNode,
 } from './workflow';
@@ -32,37 +38,96 @@ export const SHOWN_WHY: Record<ShownReason, string> = {
 
 const includes = (list: string, word: string): boolean => list.split(' ').includes(word);
 
-/** Commands that only read, whatever their arguments are. */
-function commandOnlyReads(executable: string, args: readonly string[]): boolean {
-  const words = args.map((arg) => arg.trim());
-  const [first = '', second = ''] = words;
-  if (
-    /[/\\]/.test(executable) ||
-    words.some((word) => word.startsWith('--output') || word === '--web' || word === '-w')
-  )
-    return false;
-  const program = programName(executable);
-  if (includes('ls cat head tail wc pwd whoami uname df du echo', program)) return true;
-  if (program === 'git')
-    return includes('status diff log show rev-parse ls-files blame shortlog', first);
-  if (program !== 'gh') return false;
-  const reads: Record<string, string> = {
-    pr: 'view diff list checks status',
-    issue: 'view list status',
-    run: 'view list',
-    repo: 'view list',
-    release: 'view list',
-  };
-  return Object.hasOwn(reads, first) && includes(reads[first] ?? '', second);
+const { plain, programs, acts: ACTS, things, verbs, tools } = rules;
+
+/** Options that only change what is shown (`Program::allows`). */
+function allows(options: string, option: string): boolean {
+  const name = option.split('=')[0] ?? option;
+  if (includes(options, name)) return true;
+  // `-5`, `-n5`, `-U3`, or several in one: `-sb`.
+  const [, letters = '', number = ''] = /^-([A-Za-z]*)(\d*)$/.exec(name) ?? [];
+  return (
+    letters + number !== '' &&
+    (number === '' || letters.length <= 1) &&
+    letters.split('').every((letter) => includes(options, `-${letter}`))
+  );
 }
 
+/** Whether a command only reads (`only_reads`). */
+export function commandOnlyReads(executable: string, args: readonly string[]): boolean {
+  if (/[/\\]/.test(executable)) return false;
+  const program = programName(executable);
+  if (includes(plain, program)) return true;
+  const known = Object.entries(programs).find(([name]) => name === program)?.[1];
+  const words = args.map((arg) => arg.trim());
+  if (known === undefined || words.length < known.words) return false;
+  if (!known.commands.includes(words.slice(0, known.words).join(' '))) return false;
+  let names = false;
+  return words.slice(known.words).every((word) => {
+    if (word.includes('%G')) return false;
+    names ||= word === '--';
+    return names || word === '-' || !word.startsWith('-') || allows(known.options, word);
+  });
+}
+
+/** The first word of `sendMessage`, `send-message` or `Send`. */
+const firstWord = (name: string): string =>
+  (/^\p{L}+/u.exec(name)?.[0] ?? '')
+    .replace(/(?<=\p{Ll})\p{Lu}[\s\S]*$/u, '')
+    .toLowerCase();
+
+/** Whether an address names an action: `/sendMessage`, `?action=delete`. */
+export function addressActs(address: string): boolean {
+  const text = address.replace(/\{\{[\s\S]*?(?:\}\}|$)/g, '').split('#')[0] ?? '';
+  const [before = '', ...after] = text.split('?');
+  const [host = '', ...path] = before.replace(/^[\s\S]*?:\/\//, '').split('/');
+  if (['hook', 'hooks', 'webhook', 'webhooks'].includes(firstWord(host))) return true;
+  const does = (part: string, thing: boolean): boolean =>
+    part.split(/[.:,]/).some((name) => {
+      const word = firstWord(name);
+      return (
+        includes(ACTS, word) &&
+        !(thing && name.length === word.length && includes(things, word))
+      );
+    });
+  const parts = path.filter((part) => part !== '');
+  return (
+    parts.some((part, index) => does(part, index < parts.length - 1)) ||
+    after
+      .join('?')
+      .split('&')
+      .some((pair) => {
+        const [name = '', ...value] = pair.split('=');
+        return includes(verbs, name.toLowerCase()) && does(value.join('='), false);
+      })
+  );
+}
+
+/** Whether the name of a tool says that it only reads: `jira_get_issue`. */
+function readingTool(name: string): boolean {
+  const words: string[] = [];
+  for (let rest = name.trim(); rest !== '';) {
+    const word = firstWord(rest);
+    words.push(word);
+    rest = rest.slice(Math.max(1, word.length));
+  }
+  return (
+    words.some((word) => includes(tools, word)) &&
+    !words.some((word) => includes(ACTS, word))
+  );
+}
+
+type Program = Pick<AgentProfile, 'adapter' | 'executable'>;
+
 /** Whether Orchevia can hold this AI to reading. */
-export const canOnlyRead = (profile: Pick<AgentProfile, 'adapter'>): boolean =>
-  ['direct', 'claude', 'codex'].includes(profile.adapter);
+export const canOnlyRead = (profile: Program): boolean =>
+  profile.adapter === 'direct' ||
+  ((profile.adapter === 'claude' || profile.adapter === 'codex') &&
+    programName(profile.executable?.trim() || profile.adapter) === profile.adapter);
 
 /** Whether it is up to the person to say that this step only reads. */
 export const mayOnlyRead = (node: WorkflowNode): boolean => {
-  if (!['command', 'http', 'mcp'].includes(node.type)) return false;
+  if (!['command', 'http', 'mcp', 'ticket'].includes(node.type)) return false;
   const { onlyReads, ...config } = node.config;
   return onlyReads === true || shownReason({ ...node, config }, undefined) !== null;
 };
@@ -70,7 +135,7 @@ export const mayOnlyRead = (node: WorkflowNode): boolean => {
 /** Why a rehearsal only shows this step, or null: it really does it. */
 export function shownReason(
   node: WorkflowNode,
-  profile: Pick<AgentProfile, 'adapter'> | undefined,
+  profile: Program | undefined,
 ): ShownReason | null {
   const { config } = node;
   const marked = config.onlyReads === true;
@@ -83,7 +148,9 @@ export function shownReason(
       return 'sends';
     case 'http':
       return marked ||
-        (config.publishes !== true && (config.http?.method ?? 'get') === 'get')
+        (config.publishes !== true &&
+          (config.http?.method ?? 'get') === 'get' &&
+          !addressActs(config.http?.url ?? ''))
         ? null
         : 'sends';
     case 'command':
@@ -95,6 +162,10 @@ export function shownReason(
         : 'changes';
     case 'mcp':
       return marked ? null : 'app';
+    case 'ticket': {
+      const tool = (config.mcpTool ?? '').trim();
+      return marked || tool === '' || readingTool(tool) ? null : 'app';
+    }
     case 'git':
       return includes(
         'branchCreate checkout stage commit worktreeAdd worktreeRemove',
@@ -116,6 +187,37 @@ export function shownReason(
   }
 }
 
+/** Stands for the values of a ticket that nobody read. */
+const TICKET = 'ticket.';
+
+const readsTicket = (node: WorkflowNode): boolean =>
+  node.type === 'ticket' || node.config.githubOp?.op === 'issueDetails';
+
+/** Why each step is only shown, as far as this is known before the run (`plan`). */
+export function shownSteps(
+  workflow: Workflow,
+  profiles: readonly AgentProfile[],
+): Map<string, ShownReason> {
+  const why = new Map<string, ShownReason>();
+  const unknown = new Set<string>();
+  for (let known = -1; known < why.size;) {
+    known = why.size;
+    for (const node of workflow.nodes) {
+      if (why.has(node.id)) continue;
+      const profile = profiles.find((p) => p.id === node.config.agentProfileId);
+      const reason =
+        shownReason(node, profile) ??
+        (dependsOnUnknown(node, unknown) ? 'depends' : null);
+      if (reason === null) continue;
+      why.set(node.id, reason);
+      if (['message', 'wait', 'approval', 'condition'].includes(node.type)) continue;
+      unknown.add(node.id);
+      if (readsTicket(node)) unknown.add(TICKET);
+    }
+  }
+  return why;
+}
+
 export interface PlannedStep {
   key: string;
   label: string;
@@ -131,26 +233,102 @@ export function rehearsalPlan(
   find: (id: string) => Workflow | undefined,
   profiles: readonly AgentProfile[],
 ): PlannedStep[] {
-  return [workflow, ...nestedBelow(workflow, find).values()].flatMap((w) =>
-    w.nodes
-      .filter((node) => !['start', 'end', 'condition', 'workflow'].includes(node.type))
+  return [workflow, ...nestedBelow(workflow, find).values()].flatMap((w) => {
+    const why = shownSteps(w, profiles);
+    return w.nodes
+      .filter(
+        (node) =>
+          !['start', 'end', 'condition', 'workflow'].includes(node.type) ||
+          (node.type === 'workflow' && why.has(node.id)),
+      )
       .map((node) => {
-        const profile = profiles.find((p) => p.id === node.config.agentProfileId);
-        const shown = shownReason(node, profile);
+        const shown = why.get(node.id);
         const label = stepLabel(node.id, node.label);
         return {
           key: `${w.id}/${node.id}`,
           label: w === workflow ? label : `${w.name}: ${label}`,
-          ...(shown === null
+          ...(shown === undefined
             ? node.config.onlyReads === true && { marked: true }
             : { shown }),
         };
-      }),
-  );
+      });
+  });
 }
+
+/** The way a rehearsal takes at a condition nobody can answer (`way`). */
+export function wayOn(workflow: Workflow, nodeId: string): boolean {
+  const back = findLoopEdges(workflow);
+  const leadsOn = (answer: 'true' | 'false'): boolean =>
+    workflow.edges.some(
+      (edge) =>
+        edge.source === nodeId &&
+        !back.has(edge.id) &&
+        classifyEdgeLabel(edge.label) === answer,
+    );
+  return leadsOn('true') || !leadsOn('false');
+}
+
+const same = (a: unknown, b: unknown): boolean => {
+  if (!isRecord(a) || !isRecord(b))
+    return Array.isArray(a) && Array.isArray(b)
+      ? a.length === b.length && a.every((item, index) => same(item, b[index]))
+      : a === b;
+  const names = [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  return names.every((name) => same(a[name], b[name]));
+};
+
+/** What decides what a step does, and so whether it only reads. */
+const DOES = [
+  'executable',
+  'args',
+  'scriptFile',
+  'workingDir',
+  'http',
+  'mcpServerId',
+  'mcpTool',
+  'mcpArgs',
+  'ticketKey',
+] as const;
+
+/** A step that does something else has to be marked as “only reads” again. */
+export function keepMark(before: NodeConfig, after: NodeConfig): NodeConfig {
+  if (after.onlyReads === undefined || before.onlyReads === undefined) return after;
+  if (DOES.every((name) => same(before[name], after[name]))) return after;
+  const { onlyReads: _was, ...config } = after;
+  return config;
+}
+
+/**
+ * Take back every “This step only reads” that the person did not give to this
+ * very step: a file or a draft cannot say so about itself (`keep_marks`).
+ */
+export const keepMarks = (workflow: Workflow, known?: Workflow): Workflow => ({
+  ...workflow,
+  nodes: workflow.nodes.map((node) => {
+    if (node.config.onlyReads === undefined) return node;
+    const old = known?.nodes.find((n) => n.id === node.id);
+    if (old?.type === node.type && same(old.config, node.config)) return node;
+    const { onlyReads: _was, ...config } = node.config;
+    return { ...node, config };
+  }),
+});
 
 /** A workflow that only collects news has nothing to rehearse. */
 export const canRehearse = (workflow: Workflow): boolean => !isMotif(workflow);
+
+/** Whether a workflow, or one that it runs, changed after a rehearsal began. */
+export function changedSince(
+  run: Pick<StoredRun, 'workflowId' | 'startedAt'>,
+  saved: readonly StoredWorkflow[],
+): boolean {
+  const find = (id: string): StoredWorkflow | undefined => saved.find((w) => w.id === id);
+  const now = find(run.workflowId);
+  if (now === undefined) return false;
+  const below = nestedBelow(now.definition, (id) => find(id)?.definition);
+  return [now, ...[...below.keys()].map(find)].some(
+    (w) => w !== undefined && Date.parse(w.updatedAt) > Date.parse(run.startedAt),
+  );
+}
 
 /** What a step would have done, as its result keeps it. */
 export interface Rehearsed {
@@ -175,12 +353,33 @@ export function rehearsed(row: StoredNodeResult): Rehearsed | null {
   };
 }
 
-/** The steps that were only shown and whose answer nobody knows. */
-export function unknownAnswers(rows: readonly StoredNodeResult[]): Set<string> {
-  const latest = new Map(rows.map((row) => [row.nodeId, row]));
-  return new Set(
-    [...latest].filter(([, row]) => rehearsed(row)?.unknown === true).map(([id]) => id),
+/** Whether nobody knows the answer of this step (`has_no_answer`). */
+export const hasNoAnswer = (row: StoredNodeResult): boolean =>
+  rehearsed(row)?.unknown === true || resultMetadata(row).unknownAnswer === true;
+
+/** How many steps of a run were only shown, also in the runs it started. */
+export const heldBack = (rows: readonly StoredNodeResult[]): number =>
+  rows.reduce((sum, row) => sum + (rehearsed(row) === null ? 0 : 1) + heldBelow(row), 0);
+
+/** The same for the runs that one step started. */
+export const heldBelow = (row: StoredNodeResult): number =>
+  (nestedProgress(row)?.results ?? []).reduce(
+    (sum, item) => sum + (item.heldBack ?? 0),
+    0,
   );
+
+/** The steps that were only shown and whose answer nobody knows. */
+export function unknownAnswers(
+  workflow: Workflow,
+  rows: readonly StoredNodeResult[],
+): Set<string> {
+  const latest = new Map(rows.map((row) => [row.nodeId, row]));
+  const unknown = new Set(
+    [...latest].filter(([, row]) => hasNoAnswer(row)).map(([id]) => id),
+  );
+  if (workflow.nodes.some((node) => readsTicket(node) && unknown.has(node.id)))
+    unknown.add(TICKET);
+  return unknown;
 }
 
 /** Whether a step uses the answer of one of `unknown`. */
@@ -188,12 +387,17 @@ export function dependsOnUnknown(
   node: WorkflowNode,
   unknown: ReadonlySet<string>,
 ): boolean {
-  if (unknown.size === 0 || node.type === 'agent' || node.type === 'condition')
-    return false;
-  return referencedVariables(JSON.stringify(node.config)).some((name) => {
+  if (unknown.size === 0 || node.type === 'agent') return false;
+  const names =
+    node.type === 'condition'
+      ? (node.config.condition?.clauses ?? []).map((clause) => clause.left.trim())
+      : referencedVariables(JSON.stringify(node.config));
+  return names.some((name) => {
+    if (name.startsWith(TICKET)) return unknown.has(TICKET);
     if (!name.startsWith('node.')) return false;
+    // A step that was only shown counts as done, so its status is known.
     const [, id = '', field = 'output'] = name.split('.');
-    return field === 'output' && unknown.has(id);
+    return ['output', 'severity'].includes(field) && unknown.has(id);
   });
 }
 

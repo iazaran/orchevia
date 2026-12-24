@@ -31,9 +31,10 @@ import {
   nestedOutcome,
   nestedTotal,
   openStep,
-  resultText,
+  resultRow,
   simulatedFixtures,
-  strictResult,
+  strictRow,
+  textOf,
 } from './mock-nested';
 import {
   validateRunOptions,
@@ -335,15 +336,20 @@ import { mockFindServices, mockOpenService, mockServiceAction } from './mock-ser
 import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
-import { mockShownStep } from './mock-rehearsal';
+import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { setupProblem, waitText } from './plain-steps';
 import {
+  addressActs,
+  commandOnlyReads,
   dependsOnUnknown,
+  hasNoAnswer,
+  heldBack,
   shownReason,
+  shownSteps,
   unknownAnswers,
   type ShownReason,
 } from './rehearsal';
-import type { WebAnswer, WebRequest } from './web-request';
+import { webRequestAddress, type WebAnswer, type WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import { bindWorktree, hasWorktree, previewWorktree, sharedWorktree } from './worktree';
@@ -2167,10 +2173,18 @@ class MockBackend implements Backend {
     ].filter((i) => i.severity === 'error');
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
     if (runOptions.dryRun !== true)
-      for (const node of [wf.definition, ...below].flatMap((w) => w.nodes)) {
-        if (runOptions.rehearsal === true && this.shownIn(node, []) !== null) continue;
-        const problem = setupProblem(node, this.keys(), []) ?? this.missingForAgent(node);
-        if (problem !== null) throw new Error(problem);
+      for (const each of [wf.definition, ...below]) {
+        // A rehearsal needs nothing for the steps it only shows.
+        const shown =
+          runOptions.rehearsal === true
+            ? shownSteps(each, [...this.profiles.values()])
+            : undefined;
+        for (const node of each.nodes) {
+          if (shown?.has(node.id) === true) continue;
+          const problem =
+            setupProblem(node, this.keys(), []) ?? this.missingForAgent(node);
+          if (problem !== null) throw new Error(problem);
+        }
       }
     const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
     const motif = isMotif(wf.definition);
@@ -2543,8 +2557,10 @@ class MockBackend implements Backend {
       if (status === 'paused') active.status = 'paused';
       else if (status === 'succeeded') {
         active.status = 'succeeded';
-        active.output = this.resultOf(childId, target);
+        this.takeResult(childId, target, active);
       } else {
+        const held = heldBack(childRows);
+        if (held > 0) active.heldBack = held;
         active.status = 'failed';
         active.error =
           status === undefined
@@ -2567,6 +2583,11 @@ class MockBackend implements Backend {
     if (outcome.error !== undefined) row.error = outcome.error;
     if (run.execution?.options.dryRun === true)
       row.structuredJson = JSON.stringify({ ...resultMetadata(row), simulated: true });
+    if (progress.results.some((item) => item.unknown === true))
+      row.structuredJson = JSON.stringify({
+        ...resultMetadata(row),
+        unknownAnswer: true,
+      });
     save();
   }
 
@@ -2601,13 +2622,15 @@ class MockBackend implements Backend {
       return failed(
         'This item succeeded before, but its run was deleted, so its result is gone. Start a new run to do it again.',
       );
-    if (earlier?.status === 'succeeded')
-      return {
+    if (earlier?.status === 'succeeded') {
+      const kept: NestedItemResult = {
         runId: earlier.id,
         status: 'succeeded',
-        output: this.resultOf(earlier.id, target),
         reused: true,
       };
+      this.takeResult(earlier.id, target, kept);
+      return kept;
+    }
     if (this.runsBelow(this.firstRun(run).id).length >= MAX_NESTED_RUNS)
       return failed(
         `This run already started ${String(MAX_NESTED_RUNS)} runs of other workflows, the most it can.`,
@@ -2687,14 +2710,22 @@ class MockBackend implements Backend {
     return above !== undefined && this.decides(above);
   }
 
-  /** What a run that succeeded gives to the step that started it. */
-  private resultOf(runId: string, target: Workflow): string {
+  /** Take what a run that succeeded gives to the step above (`take_result`). */
+  private takeResult(runId: string, target: Workflow, item: NestedItemResult): void {
+    const row = this.resultRow(runId, target);
+    item.output = textOf(row);
+    if (row !== undefined && hasNoAnswer(row)) item.unknown = true;
+    const held = heldBack(this.results.get(runId) ?? []);
+    if (held > 0) item.heldBack = held;
+  }
+
+  private resultRow(runId: string, target: Workflow): StoredNodeResult | undefined {
     const workflow = this.runWorkflows.get(runId) ?? target;
     const rows = this.results.get(runId) ?? [];
     const origin = this.runs.find((r) => r.id === runId)?.execution?.nested;
     return origin !== undefined && this.decides(origin)
-      ? strictResult(workflow, rows)
-      : resultText(workflow, rows);
+      ? strictRow(workflow, rows)
+      : resultRow(workflow, rows);
   }
 
   /**
@@ -2928,6 +2959,11 @@ class MockBackend implements Backend {
       if (!node) continue;
 
       const execution = run.execution;
+      // A step that a rehearsal only shows starts nothing and costs nothing.
+      const why =
+        execution?.options.rehearsal === true
+          ? this.shownIn(workflow, run, node, results)
+          : null;
       // Reuse and skip choices stop applying once a feedback correction
       // reruns the step (`superseded_by_corrections` in the engine).
       const superseded = correctedSteps(results).has(nodeId);
@@ -2943,6 +2979,7 @@ class MockBackend implements Backend {
         typeof spendLimit === 'number' &&
         spend.reportedUsd >= spendLimit &&
         isEffectful(node.type) &&
+        why === null &&
         !collecting &&
         choice !== 'reuse' &&
         choice !== 'skip'
@@ -2956,6 +2993,7 @@ class MockBackend implements Backend {
       if (
         usageMax !== undefined &&
         execution?.options.dryRun !== true &&
+        why === null &&
         (node.type === 'agent' ||
           (node.type === 'workflow' && !collecting && this.nestedUsesAi(run, node))) &&
         choice !== 'reuse' &&
@@ -3017,17 +3055,21 @@ class MockBackend implements Backend {
         });
         continue;
       }
-      const shown =
-        execution?.options.rehearsal === true ? this.shownIn(node, results) : null;
-      if (shown !== null) {
+      if (why !== null) {
         const inputs = run.inputs ?? {};
         try {
           const { answer, about } = mockShownStep(
             workflow,
             node,
-            shown,
+            why,
             mockVariables(workflow, runId, results, inputs),
-            node.type === 'command' ? mockStepCommand(workflow, runId, node, inputs) : '',
+            {
+              command:
+                node.type === 'command'
+                  ? mockStepCommand(workflow, runId, node, inputs)
+                  : '',
+              app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
+            },
           );
           const status = node.type === 'approval' ? 'approved' : 'succeeded';
           const row = this.pushResult(runId, nodeId, status, answer);
@@ -3750,9 +3792,10 @@ class MockBackend implements Backend {
     const childId = `run-mock-${String(this.counter++)}`;
     // A reused publishing step stands for what the failed run already
     // published: the new run starts past its cutoff, as in the engine.
-    const reusedPublication = workflow.nodes.find(
-      (n) => isPublicationStep(n) && choices[n.id] === 'reuse',
-    );
+    // A rehearsal published nothing.
+    const reusedPublication = isPractice(source)
+      ? undefined
+      : workflow.nodes.find((n) => isPublicationStep(n) && choices[n.id] === 'reuse');
     // The recovery works where the failed run left its files, and waits for
     // another open run in that folder (mirrors the engine).
     // A run from before 0.4.0 recorded no folder and gets today's.
@@ -3760,10 +3803,7 @@ class MockBackend implements Backend {
       source.execution?.options.dryRun === true
         ? undefined
         : (source.execution?.workspace ?? this.mockWorkspaceOf(workflow) ?? undefined);
-    if (
-      workspace !== undefined ||
-      (isMotif(workflow) && !source.execution?.options.dryRun)
-    )
+    if ((workspace !== undefined || isMotif(workflow)) && !isPractice(source))
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
     const worktree = this.recoveredWorktree(source, childId, nested?.origin.parentRunId);
     const execution = {
@@ -6371,13 +6411,32 @@ class MockBackend implements Backend {
     );
   }
 
-  /** Why a rehearsal only shows this step after `rows`. */
-  private shownIn(node: WorkflowNode, rows: StoredNodeResult[]): ShownReason | null {
-    const profile = this.profiles.get(node.config.agentProfileId ?? '');
-    return (
+  /** Why a rehearsal only shows this step after `rows` (`rehearse::reason`). */
+  private shownIn(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): ShownReason | null {
+    const { config, type } = node;
+    const profile = this.profiles.get(config.agentProfileId ?? '');
+    const reason =
       shownReason(node, profile) ??
-      (dependsOnUnknown(node, unknownAnswers(rows)) ? 'depends' : null)
-    );
+      (dependsOnUnknown(node, unknownAnswers(workflow, rows)) ? 'depends' : null);
+    if (reason !== null || config.onlyReads === true) return reason;
+    // With its values filled in, a step can turn out to do more than read.
+    const vars = mockVariables(workflow, run.id, rows, run.inputs ?? {});
+    if (type === 'command') {
+      const args = (config.args ?? []).map((arg) => renderPromptLenient(arg, vars));
+      return commandOnlyReads(config.executable ?? '', args) ? null : 'changes';
+    }
+    if (type !== 'http' || config.http === undefined) return null;
+    try {
+      return addressActs(webRequestAddress(config.http, vars)) ? 'sends' : null;
+    } catch {
+      // The step itself says what its address lacks.
+      return null;
+    }
   }
 
   /** The steps without a program, as the engine runs them. */
@@ -6444,14 +6503,7 @@ class MockBackend implements Backend {
           dryRun ? `Dry run: this step waits ${time}.` : `Waited ${time}.`,
         );
       } else {
-        const render = (text: string | undefined): string => {
-          const result = renderPromptStrict(text ?? '', vars);
-          if ('error' in result) throw new Error(result.error);
-          return result.rendered.trim();
-        };
-        const body = render(node.config.message);
-        if (body === '') throw new Error('The message is empty, so it was not sent.');
-        const title = render(node.config.subject).replace(/\s+/g, ' ') || workflow.name;
+        const { title, body } = mockMessage(node.config, vars, workflow.name);
         this.notifications = [
           ...this.notifications,
           {
@@ -6943,7 +6995,8 @@ class MockBackend implements Backend {
   private recordMockRunMemory(runId: string): void {
     const run = this.runs.find((r) => r.id === runId);
     const snapshot = run?.execution?.memory;
-    if (run === undefined || snapshot === undefined) return;
+    // A rehearsal only reads a memory.
+    if (run === undefined || snapshot === undefined || isPractice(run)) return;
     if (run.status !== 'succeeded' && run.status !== 'failed') return;
     if (!this.memories.has(snapshot.id)) return;
     try {

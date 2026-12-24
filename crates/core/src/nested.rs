@@ -106,9 +106,31 @@ pub struct ItemResult {
     /// Kept from the run this one recovers; nothing ran again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reused: bool,
+    /// Its answer is that of a step which a rehearsal only showed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unknown: bool,
+    /// How many steps of its run a rehearsal only showed.
+    #[serde(default, skip_serializing_if = "none_held")]
+    pub held_back: u32,
+}
+
+fn none_held(count: &u32) -> bool {
+    *count == 0
 }
 
 impl ItemResult {
+    fn new(run_id: Option<String>, status: &str) -> Self {
+        Self {
+            run_id,
+            status: status.into(),
+            output: String::new(),
+            error: None,
+            reused: false,
+            unknown: false,
+            held_back: 0,
+        }
+    }
+
     fn active(&self) -> bool {
         matches!(self.status.as_str(), "running" | "paused")
     }
@@ -410,14 +432,17 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResu
     let mut messages = Vec::new();
     for workflow in tree.values() {
         let mut say = |problem: String| messages.push(format!("'{}': {problem}", workflow.name));
+        let only_shown = if rehearsal {
+            crate::rehearsal::plan(workflow, |id| {
+                db.get_effective_agent_profile(id).ok().flatten()
+            })
+        } else {
+            HashMap::new()
+        };
         for node in &workflow.nodes {
             let config = &node.config;
-            if rehearsal {
-                let id = config.agent_profile_id.as_deref().unwrap_or("");
-                let profile = db.get_effective_agent_profile(id)?;
-                if crate::rehearsal::shown(node, profile.as_ref()).is_some() {
-                    continue;
-                }
+            if only_shown.contains_key(&node.id) {
+                continue;
             }
             match node.kind {
                 NodeKind::Agent => {
@@ -585,6 +610,18 @@ fn routing(kind: NodeKind) -> bool {
 /// as its report. That is the last step that leads to an End, else the last AI
 /// reply, else the last output.
 pub fn result_text(workflow: &Workflow, rows: &[StoredNodeResult]) -> String {
+    text_of(result_row(workflow, rows))
+}
+
+fn text_of(row: Option<&StoredNodeResult>) -> String {
+    row.map(|row| row.stdout.trim().to_string())
+        .unwrap_or_default()
+}
+
+fn result_row<'a>(
+    workflow: &Workflow,
+    rows: &'a [StoredNodeResult],
+) -> Option<&'a StoredNodeResult> {
     let finals = final_steps(workflow);
     let kinds: HashMap<&str, NodeKind> = workflow
         .nodes
@@ -603,37 +640,45 @@ pub fn result_text(workflow: &Workflow, rows: &[StoredNodeResult]) -> String {
         .find(|(row, _)| finals.contains(row.node_id.as_str()))
         .or_else(|| printed.iter().find(|(_, kind)| *kind == NodeKind::Agent))
         .or(printed.first());
-    row.map(|(row, _)| row.stdout.trim().to_string())
-        .unwrap_or_default()
+    row.map(|(row, _)| *row)
 }
 
 /// The result that a strict PASS or FAIL condition reads: what the last step
 /// before an End printed, also when that is nothing. An earlier reply is not
 /// the answer of a run whose last step gave none.
-fn strict_result(workflow: &Workflow, rows: &[StoredNodeResult]) -> String {
+fn strict_row<'a>(
+    workflow: &Workflow,
+    rows: &'a [StoredNodeResult],
+) -> Option<&'a StoredNodeResult> {
     let finals = final_steps(workflow);
     if finals.is_empty() {
-        return result_text(workflow, rows);
+        return result_row(workflow, rows);
     }
-    let last = rows
-        .iter()
-        .rfind(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()));
-    last.map(|row| row.stdout.trim().to_string())
-        .unwrap_or_default()
+    rows.iter()
+        .rfind(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()))
 }
 
-/// What a run that succeeded gives to the step that started it.
-fn result_of(db: &SqliteDb, workflow: &Workflow, run: &StoredRun) -> DbResult<String> {
+/// Take what a run that succeeded gives to the step that started it.
+fn take_result(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    run: &StoredRun,
+    into: &mut ItemResult,
+) -> DbResult<()> {
     let rows = db.list_node_results(&run.id)?;
     let strict = match &run.execution.nested {
         Some(origin) => decides(db, origin)?,
         None => false,
     };
-    Ok(if strict {
-        strict_result(workflow, &rows)
+    let row = if strict {
+        strict_row(workflow, &rows)
     } else {
-        result_text(workflow, &rows)
-    })
+        result_row(workflow, &rows)
+    };
+    into.output = text_of(row);
+    into.unknown = row.is_some_and(crate::rehearsal::has_no_answer);
+    into.held_back = crate::rehearsal::held_back(&rows);
+    Ok(())
 }
 
 /// Why a run failed, from its last failed step.
@@ -1326,13 +1371,8 @@ pub(crate) async fn run_step(
         }
         match start_item(engine, &step, &open, index, flag).await? {
             Started::Run(run_id, target) => {
-                open.progress.results.push(ItemResult {
-                    run_id: Some(run_id.clone()),
-                    status: "running".into(),
-                    output: String::new(),
-                    error: None,
-                    reused: false,
-                });
+                let started = ItemResult::new(Some(run_id.clone()), "running");
+                open.progress.results.push(started);
                 save(db, &open)?;
                 let running = engine.execute_nested(target, run_id.clone());
                 tokio::pin!(running);
@@ -1344,11 +1384,8 @@ pub(crate) async fn run_step(
             }
             Started::Kept(result) => open.progress.results.push(result),
             Started::Failed(error) => open.progress.results.push(ItemResult {
-                run_id: None,
-                status: "failed".into(),
-                output: String::new(),
                 error: Some(error),
-                reused: false,
+                ..ItemResult::new(None, "failed")
             }),
             Started::Cancelled => return cancelled(db, &step, &open),
         }
@@ -1544,14 +1581,10 @@ async fn start_item(
     if let Some(earlier) = earlier {
         match earlier.status {
             RunStatus::Succeeded => {
-                let output = result_of(db, &target, &earlier)?;
-                return Ok(Started::Kept(ItemResult {
-                    run_id: Some(earlier.id),
-                    status: "succeeded".into(),
-                    output,
-                    error: None,
-                    reused: true,
-                }));
+                let mut kept = ItemResult::new(Some(earlier.id.clone()), "succeeded");
+                kept.reused = true;
+                take_result(db, &target, &earlier, &mut kept)?;
+                return Ok(Started::Kept(kept));
             }
             // It goes on where it stopped, in its folder. When that folder is
             // gone, or no step began, the item starts from its first step.
@@ -1743,13 +1776,7 @@ async fn follow(
     flag: &Arc<AtomicBool>,
 ) -> Result<ItemResult, EngineError> {
     let db = engine.db();
-    let mut result = ItemResult {
-        run_id: Some(run_id.to_string()),
-        status: "failed".into(),
-        output: String::new(),
-        error: None,
-        reused: false,
-    };
+    let mut result = ItemResult::new(Some(run_id.to_string()), "failed");
     loop {
         let status = db.run_status(run_id)?;
         if matches!(status, Some(RunStatus::Running | RunStatus::Paused))
@@ -1769,7 +1796,7 @@ async fn follow(
                 if let (Some(workflow), Some(run)) =
                     (db.get_run_workflow(run_id)?, db.get_run(run_id)?)
                 {
-                    result.output = result_of(db, &workflow, &run)?;
+                    take_result(db, &workflow, &run, &mut result)?;
                 }
                 return Ok(result);
             }
@@ -1778,7 +1805,9 @@ async fn follow(
                 return Ok(result);
             }
             Some(RunStatus::Failed) => {
-                let error = failure_text(&db.list_node_results(run_id)?);
+                let rows = db.list_node_results(run_id)?;
+                result.held_back = crate::rehearsal::held_back(&rows);
+                let error = failure_text(&rows);
                 result.error = Some(error.unwrap_or_else(|| "The run failed.".into()));
                 return Ok(result);
             }
@@ -1803,6 +1832,9 @@ fn close(
     let mut metadata = serde_json::json!({ "nested": open.progress });
     if step.execution.options.dry_run {
         metadata["simulated"] = serde_json::json!(true);
+    }
+    if open.progress.results.iter().any(|item| item.unknown) {
+        metadata["unknownAnswer"] = serde_json::json!(true);
     }
     db.finish_node_result(
         open.row.id,

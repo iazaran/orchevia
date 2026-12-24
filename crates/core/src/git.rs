@@ -59,11 +59,12 @@ pub(crate) fn git(dir: &str, args: &[&str], timeout_secs: u64) -> Result<String,
     let spec = CommandSpec {
         executable: "git".to_string(),
         // The folder of a run's worktree is long, and Git for Windows stops at
-        // 260 characters unless told otherwise.
+        // 260 characters unless told otherwise. Looking at a repository never
+        // writes to it, so it also keeps nobody else from working there.
         args: (if cfg!(windows) {
-            &["-c", "core.longpaths=true"][..]
+            &["--no-optional-locks", "-c", "core.longpaths=true"][..]
         } else {
-            &[]
+            &["--no-optional-locks"]
         })
         .iter()
         .chain(args)

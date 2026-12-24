@@ -145,7 +145,10 @@ export function StartRunDialog({
     (item) => item.id !== 'rehearse' || (!limited && canRehearse(workflow)),
   );
   const [picksMode, setMode] = useState(initialMode);
-  const mode = modes.find((item) => item.id === picksMode) ?? MODES[0];
+  // Never a real run for somebody who asked for a rehearsal.
+  const mode =
+    modes.find((item) => item.id === picksMode) ??
+    modes.find((item) => item.id === (picksMode === 'rehearse' ? 'dry' : 'real'));
   const dryRun = mode?.id === 'dry';
   const rehearsing = mode?.id === 'rehearse';
   const profiles = useAppStore((s) => s.profiles);

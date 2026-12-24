@@ -290,6 +290,28 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
     live.succeed(&text, &serde_json::json!({ "waitUntil": shown }))
 }
 
+/// The title and the text of a message, as they are sent.
+pub(super) fn composed(
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<(String, String), String> {
+    let config = &task.node.config;
+    let render = |template: Option<&String>| {
+        crate::prompt::render_prompt_strict(template.map_or("", String::as_str), vars)
+    };
+    let title = render(config.subject.as_ref())?;
+    let body = render(config.message.as_ref())?;
+    let title = match title.split_whitespace().collect::<Vec<_>>().join(" ") {
+        title if title.is_empty() => task.workflow_name.clone(),
+        title => title,
+    };
+    let body = shorten(body.trim(), MAX_MESSAGE_CHARS);
+    if body.is_empty() {
+        return Err("The message is empty, so there is nothing to send.".into());
+    }
+    Ok((shorten(&title, MAX_TITLE_CHARS), body))
+}
+
 pub(super) async fn message(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
@@ -300,26 +322,10 @@ pub(super) async fn message(
     }
     let live = Live::start(db, task);
     let config = &task.node.config;
-    let render = |template: Option<&String>| -> Result<String, String> {
-        let vars = live.vars()?;
-        crate::prompt::render_prompt_strict(template.map_or("", String::as_str), &vars)
+    let (title, body) = match live.vars().and_then(|vars| composed(task, &vars)) {
+        Ok(message) => message,
+        Err(problem) => return live.fail(&problem),
     };
-    let (title, body) = match (
-        render(config.subject.as_ref()),
-        render(config.message.as_ref()),
-    ) {
-        (Ok(title), Ok(body)) => (title, body),
-        (Err(problem), _) | (_, Err(problem)) => return live.fail(&problem),
-    };
-    let title = match title.split_whitespace().collect::<Vec<_>>().join(" ") {
-        title if title.is_empty() => task.workflow_name.clone(),
-        title => title,
-    };
-    let title = shorten(&title, MAX_TITLE_CHARS);
-    let body = shorten(body.trim(), MAX_MESSAGE_CHARS);
-    if body.is_empty() {
-        return live.fail("The message is empty, so it was not sent.");
-    }
     let to = config.send_to.as_deref().unwrap_or("").trim().to_string();
     let mut places = Vec::new();
     let mut missed = Vec::new();

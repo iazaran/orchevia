@@ -5,9 +5,12 @@
 
 use crate::agents::{AdapterKind, AgentProfile};
 use crate::db::StoredNodeResult;
-use crate::workflow::{program_name, GitHubOp, GitOp, Node, NodeKind};
-use serde::Serialize;
+use crate::workflow::{
+    classify_edge_label, program_name, EdgeKind, GitHubOp, GitOp, Node, NodeKind, Workflow,
+};
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 /// Why a rehearsal only shows a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -31,40 +34,215 @@ pub enum Reason {
 const READING_TOOLS: &str = "Read,Glob,Grep,WebSearch,WebFetch";
 
 /// What a rehearsal tells an AI step, last in its prompt.
-pub const NOTE: &str = "\n\n## This is a rehearsal\n\nYou can read, but you cannot change files, run commands or send anything. Do as much of the work as reading allows. Where you would change or send something, do not try: write exactly what you would change or send instead, so that a person can judge it.";
+pub const NOTE: &str = "\n\n## This is a rehearsal\n\nYou can read, but you cannot change files, run commands or send anything. Your usual skills, apps and plug-ins are off. If the folder holds instructions for AI helpers, such as CLAUDE.md or AGENTS.md, read them first. Do as much of the work as reading allows. Where you would change or send something, do not try: write exactly what you would change or send instead, so that a person can judge it.";
 
-/// Commands that only read, whatever their arguments are. Anything else counts
-/// as a change unless the person marked the step.
+/// What only reads, in the words of `src/lib/rehearsal-rules.json`.
+#[derive(Debug, Default, Deserialize)]
+struct Rules {
+    /// Programs that only read, whatever they get.
+    plain: String,
+    programs: HashMap<String, Program>,
+    git: GitCare,
+    /// Words that say that an address or a tool does something.
+    acts: String,
+    /// Those of them that also name a thing: `/post/7`.
+    things: String,
+    /// Parts of an address that carry such a word: `?action=delete`.
+    verbs: String,
+    /// Words that say that a tool only reads.
+    tools: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct Program {
+    /// How many words name a command: `git log`, `gh pr view`.
+    words: usize,
+    commands: Vec<String>,
+    /// Options that only change what is shown. Any other one could write a
+    /// file, open a window or start a program.
+    options: String,
+}
+
+/// What keeps Git from starting programs that its settings name, and from
+/// writing down what it found.
+#[derive(Debug, Default, Deserialize)]
+struct GitCare {
+    first: String,
+    after: String,
+    shows: String,
+}
+
+fn rules() -> &'static Rules {
+    static RULES: OnceLock<Rules> = OnceLock::new();
+    RULES.get_or_init(|| {
+        // Checked by a test. Without rules, everything is only shown.
+        serde_json::from_str(include_str!("../../../src/lib/rehearsal-rules.json"))
+            .unwrap_or_default()
+    })
+}
+
+fn has(list: &str, word: &str) -> bool {
+    list.split(' ').any(|known| known == word)
+}
+
+impl Program {
+    fn allows(&self, option: &str) -> bool {
+        let name = option.split('=').next().unwrap_or(option);
+        if has(&self.options, name) {
+            return true;
+        }
+        let Some(short) = name.strip_prefix('-').filter(|rest| !rest.starts_with('-')) else {
+            return false;
+        };
+        // `-5`, `-n5`, `-U3`, or several in one: `-sb`.
+        let number = short.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+        let letters = &short[..short.len() - number.len()];
+        number.chars().all(|c| c.is_ascii_digit())
+            && (number.is_empty() || letters.len() <= 1)
+            && letters
+                .chars()
+                .all(|letter| has(&self.options, &format!("-{letter}")))
+    }
+}
+
+/// Whether a command only reads. Anything else counts as a change unless the
+/// person marked the step.
 fn only_reads(executable: &str, args: &[String]) -> bool {
-    let words: Vec<&str> = args.iter().map(|arg| arg.trim()).collect();
-    let first = words.first().copied().unwrap_or("");
-    let second = words.get(1).copied().unwrap_or("");
-    // A path can lead to any program with that name. These options write what
-    // the command shows into a file, or open it somewhere else.
-    if executable.contains(['/', '\\'])
-        || words
-            .iter()
-            .any(|word| word.starts_with("--output") || *word == "--web" || *word == "-w")
-    {
+    // A path can lead to any program with that name.
+    if executable.contains(['/', '\\']) {
         return false;
     }
-    match program_name(executable).as_str() {
-        "ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "whoami" | "uname" | "df" | "du"
-        | "echo" => true,
-        "git" => matches!(
-            first,
-            "status" | "diff" | "log" | "show" | "rev-parse" | "ls-files" | "blame" | "shortlog"
-        ),
-        "gh" => matches!(
-            (first, second),
-            ("pr", "view" | "diff" | "list" | "checks" | "status")
-                | ("issue", "view" | "list" | "status")
-                | ("run", "view" | "list")
-                | ("repo", "view" | "list")
-                | ("release", "view" | "list")
-        ),
-        _ => false,
+    let rules = rules();
+    let program = program_name(executable);
+    if has(&rules.plain, &program) {
+        return true;
     }
+    let Some(known) = rules.programs.get(&program) else {
+        return false;
+    };
+    let words: Vec<&str> = args.iter().map(|arg| arg.trim()).collect();
+    if words.len() < known.words || !known.commands.contains(&words[..known.words].join(" ")) {
+        return false;
+    }
+    let mut names = false;
+    words[known.words..].iter().all(|word| {
+        // `%G` checks a signature with a program that the settings name.
+        if word.contains("%G") {
+            return false;
+        }
+        names = names || *word == "--";
+        names || *word == "-" || !word.starts_with('-') || known.allows(word)
+    })
+}
+
+/// The arguments for a command that only reads, so that Git keeps to it too.
+pub(crate) fn careful(executable: &str, args: Vec<String>) -> Vec<String> {
+    if program_name(executable) != "git" || !only_reads(executable, &args) {
+        return args;
+    }
+    let care = &rules().git;
+    let words = |list: &str| list.split(' ').map(String::from).collect::<Vec<_>>();
+    let mut all = words(&care.first);
+    let mut args = args.into_iter();
+    let command = args.next().unwrap_or_default();
+    let shows = has(&care.shows, command.trim());
+    all.push(command);
+    if shows {
+        all.extend(words(&care.after));
+    }
+    all.extend(args);
+    all
+}
+
+/// The first word of `sendMessage`, `send-message` or `Send`.
+fn first_word(name: &str) -> String {
+    let mut word = String::new();
+    let mut small = false;
+    for letter in name.chars() {
+        if !letter.is_alphabetic() || (small && letter.is_uppercase()) {
+            break;
+        }
+        small = letter.is_lowercase();
+        word.extend(letter.to_lowercase());
+    }
+    word
+}
+
+/// Whether an address names an action, like `/bot/sendMessage` or
+/// `?action=delete`. A GET request should only read, and some services do
+/// something on one all the same.
+fn acts(address: &str) -> bool {
+    let rules = rules();
+    let mut plain = String::new();
+    // What a variable will hold is looked at once it is filled in.
+    let mut rest = address;
+    while let Some((before, after)) = rest.split_once("{{") {
+        plain.push_str(before);
+        rest = after.split_once("}}").map_or("", |(_, after)| after);
+    }
+    plain.push_str(rest);
+    let plain = plain.split('#').next().unwrap_or("");
+    let (path, query) = plain.split_once('?').unwrap_or((plain, ""));
+    let path = path.split_once("://").map_or(path, |(_, rest)| rest);
+    let (host, path) = path.split_once('/').unwrap_or((path, ""));
+    if matches!(
+        first_word(host).as_str(),
+        "hook" | "hooks" | "webhook" | "webhooks"
+    ) {
+        return true;
+    }
+    let does = |part: &str, thing: bool| {
+        part.split(['.', ':', ',']).any(|name| {
+            let word = first_word(name);
+            has(&rules.acts, &word)
+                && !(thing && name.len() == word.len() && has(&rules.things, &word))
+        })
+    };
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    let last = parts.len().saturating_sub(1);
+    parts
+        .iter()
+        .enumerate()
+        .any(|(index, part)| does(part, index < last))
+        || query.split('&').any(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            has(&rules.verbs, &name.to_lowercase()) && does(value, false)
+        })
+}
+
+/// Whether the name of a tool says that it only reads: `jira_get_issue`.
+fn reading_tool(name: &str) -> bool {
+    let mut words = Vec::new();
+    let mut rest = name.trim();
+    while !rest.is_empty() {
+        let word = first_word(rest);
+        let length = rest
+            .char_indices()
+            .nth(word.chars().count().max(1))
+            .map_or(rest.len(), |(at, _)| at);
+        rest = &rest[length..];
+        words.push(word);
+    }
+    let any = |list: &str| words.iter().any(|word| has(list, word));
+    any(&rules().tools) && !any(&rules().acts)
+}
+
+/// Whether a step does what it says only in its words: a command or an address
+/// that reads can do something else once its values are filled in.
+pub(crate) fn still_reads(node: &Node, filled: &Filled) -> bool {
+    if node.config.only_reads == Some(true) {
+        return true;
+    }
+    match filled {
+        Filled::Command(program, args) => only_reads(program, args),
+        Filled::Address(address) => !acts(address),
+    }
+}
+
+/// A step with its values filled in.
+pub(crate) enum Filled {
+    Command(String, Vec<String>),
+    Address(String),
 }
 
 /// Why this step is only shown. `None`: a rehearsal really does it.
@@ -76,19 +254,21 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
         | NodeKind::End
         | NodeKind::Condition
         | NodeKind::Data
-        | NodeKind::Ticket
         // Its steps are rehearsed one by one.
         | NodeKind::Workflow => None,
         NodeKind::Approval => Some(Reason::Asks),
         NodeKind::Wait => Some(Reason::Waits),
         NodeKind::Message => Some(Reason::Sends),
+        NodeKind::Ticket => {
+            let tool = config.mcp_tool.as_deref().unwrap_or("").trim();
+            (!marked && !tool.is_empty() && !reading_tool(tool)).then_some(Reason::App)
+        }
         NodeKind::Http => {
             let reads = marked
                 || (config.publishes != Some(true)
-                    && config
-                        .http
-                        .as_ref()
-                        .is_none_or(|http| http.method == crate::web_request::Method::Get));
+                    && config.http.as_ref().is_none_or(|http| {
+                        http.method == crate::web_request::Method::Get && !acts(&http.url)
+                    }));
             (!reads).then_some(Reason::Sends)
         }
         NodeKind::Command => {
@@ -127,24 +307,28 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
     }
 }
 
-/// Whether Orchevia can hold this AI to reading.
+/// Whether Orchevia can hold this AI to reading: it knows the program, and the
+/// profile starts that program and not one of the person's own.
 pub fn can_only_read(profile: &AgentProfile) -> bool {
-    matches!(
-        profile.adapter,
-        AdapterKind::Direct | AdapterKind::Claude | AdapterKind::Codex
-    )
+    match profile.adapter {
+        AdapterKind::Direct => true,
+        AdapterKind::Claude | AdapterKind::Codex => {
+            program_name(&profile.effective_executable()) == profile.adapter.default_executable()
+        }
+        _ => false,
+    }
 }
 
-/// The profile of an AI step in a rehearsal: it reads files and web pages, and
-/// has no apps, no commands and none of its own arguments.
+/// The profile of an AI step in a rehearsal: it reads files and web pages. It
+/// has no apps, no commands and none of its own arguments, and it starts
+/// without the hooks and plug-ins of the person, which could do anything.
 pub fn reading_profile(profile: AgentProfile) -> Option<AgentProfile> {
     if !can_only_read(&profile) {
         return None;
     }
-    let (connection, skills) = (profile.connection.clone(), profile.skills.clone());
+    let connection = profile.connection.clone();
     let mut reads = crate::run_memory::summarizer_profile(profile);
-    reads.skills = skills;
-    match reads.adapter {
+    let args: &[&str] = match reads.adapter {
         AdapterKind::Direct => {
             reads.connection = connection.map(|mut connection| {
                 let web = connection.web;
@@ -152,58 +336,178 @@ pub fn reading_profile(profile: AgentProfile) -> Option<AgentProfile> {
                 connection.web = web;
                 connection
             });
+            &[]
         }
-        AdapterKind::Claude => {
-            reads.extra_args = [
-                "--tools",
-                READING_TOOLS,
-                "--allowedTools",
-                READING_TOOLS,
-                "--strict-mcp-config",
-            ]
-            .map(String::from)
-            .to_vec();
-        }
-        // Its own settings name the apps it may use.
-        AdapterKind::Codex => reads.extra_args.push("--ignore-user-config".into()),
-        _ => {}
-    }
+        AdapterKind::Claude => &[
+            "--tools",
+            READING_TOOLS,
+            "--allowedTools",
+            READING_TOOLS,
+            "--strict-mcp-config",
+            "--mcp-config",
+            r#"{"mcpServers":{}}"#,
+            "--safe-mode",
+            "--no-session-persistence",
+        ],
+        // Its own settings name the apps and hooks it may use. The rest are
+        // on without any settings.
+        _ => &[
+            "--sandbox",
+            "read-only",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--ephemeral",
+            "-c",
+            "features.apps=false",
+            "-c",
+            "features.hooks=false",
+            "-c",
+            "features.plugins=false",
+        ],
+    };
+    reads.extra_args = args.iter().map(ToString::to_string).collect();
     Some(reads)
 }
 
-/// A step that was only shown, and whose answer nobody knows.
+fn about(row: &StoredNodeResult) -> serde_json::Value {
+    serde_json::from_str(&row.structured_json).unwrap_or_default()
+}
+
+/// A step that was only shown, or whose workflow ended with such a step, and
+/// whose answer nobody knows.
 pub fn has_no_answer(row: &StoredNodeResult) -> bool {
-    serde_json::from_str::<serde_json::Value>(&row.structured_json)
-        .is_ok_and(|about| about["rehearsed"]["unknown"] == true)
+    let about = about(row);
+    about["rehearsed"]["unknown"] == true || about["unknownAnswer"] == true
+}
+
+/// How many steps of a run were only shown, also in the runs it started.
+pub(crate) fn held_back(rows: &[StoredNodeResult]) -> u32 {
+    rows.iter()
+        .map(|row| {
+            let below = crate::nested::progress_of(row).map_or(0, |progress| {
+                progress.results.iter().map(|item| item.held_back).sum()
+            });
+            below + u32::from(about(row)["rehearsed"].is_object())
+        })
+        .sum()
+}
+
+/// Stands for the values of a ticket that nobody read.
+const TICKET: &str = "ticket.";
+
+fn reads_a_ticket(node: &Node) -> bool {
+    node.kind == NodeKind::Ticket
+        || matches!(node.config.github_op, Some(GitHubOp::IssueDetails { .. }))
 }
 
 /// The steps that were only shown and whose answer nobody knows.
-pub fn unknown_answers(rows: &[StoredNodeResult]) -> HashSet<String> {
+pub fn unknown_answers(workflow: &Workflow, rows: &[StoredNodeResult]) -> HashSet<String> {
     let mut latest: HashMap<&str, &StoredNodeResult> = HashMap::new();
     for row in rows {
         latest.insert(&row.node_id, row);
     }
-    latest
+    let mut unknown: HashSet<String> = latest
         .into_iter()
         .filter(|(_, row)| has_no_answer(row))
         .map(|(id, _)| id.to_string())
-        .collect()
+        .collect();
+    let ticket = |node: &Node| reads_a_ticket(node) && unknown.contains(&node.id);
+    if workflow.nodes.iter().any(ticket) {
+        unknown.insert(TICKET.into());
+    }
+    unknown
 }
 
 /// Whether a step uses the answer of one of `unknown`. An AI step can work
-/// with a note instead, and a condition with whether the step succeeded.
+/// with a note instead.
 pub fn depends(node: &Node, unknown: &HashSet<String>) -> bool {
-    if unknown.is_empty() || matches!(node.kind, NodeKind::Agent | NodeKind::Condition) {
+    if unknown.is_empty() || node.kind == NodeKind::Agent {
         return false;
+    }
+    let uses = |name: &str| match name.strip_prefix("node.") {
+        // A step that was only shown counts as done, so its status is known.
+        Some(name) => {
+            let (id, field) = name.split_once('.').unwrap_or((name, "output"));
+            matches!(field, "output" | "severity") && unknown.contains(id)
+        }
+        None => name.starts_with(TICKET) && unknown.contains(TICKET),
+    };
+    if let (NodeKind::Condition, Some(condition)) = (node.kind, &node.config.condition) {
+        return condition
+            .clauses
+            .iter()
+            .any(|clause| uses(clause.left.trim()));
     }
     let text = serde_json::to_string(&node.config).unwrap_or_default();
     crate::prompt::referenced_variables(&text)
         .iter()
-        .filter_map(|name| name.strip_prefix("node."))
-        .any(|name| {
-            let (id, field) = name.split_once('.').unwrap_or((name, "output"));
-            field == "output" && unknown.contains(id)
+        .any(|name| uses(name))
+}
+
+/// Why each step is only shown, as far as this is known before the run: also
+/// the steps that need the answer of one.
+pub fn plan(
+    workflow: &Workflow,
+    profile: impl Fn(&str) -> Option<AgentProfile>,
+) -> HashMap<String, Reason> {
+    let mut why = HashMap::new();
+    let mut unknown = HashSet::new();
+    loop {
+        let known = why.len();
+        for node in &workflow.nodes {
+            if why.contains_key(&node.id) {
+                continue;
+            }
+            let id = node.config.agent_profile_id.as_deref().unwrap_or("");
+            let reason = shown(node, profile(id).as_ref())
+                .or_else(|| depends(node, &unknown).then_some(Reason::Depends));
+            let Some(reason) = reason else { continue };
+            why.insert(node.id.clone(), reason);
+            if !matches!(
+                node.kind,
+                NodeKind::Message | NodeKind::Wait | NodeKind::Approval | NodeKind::Condition
+            ) {
+                unknown.insert(node.id.clone());
+                if reads_a_ticket(node) {
+                    unknown.insert(TICKET.into());
+                }
+            }
+        }
+        if why.len() == known {
+            return why;
+        }
+    }
+}
+
+/// The way that a rehearsal takes at a condition nobody can answer: “true”,
+/// unless only “false” leads on and does not go back.
+pub fn way(workflow: &Workflow, node_id: &str) -> bool {
+    let back = crate::workflow::find_loop_edges(workflow);
+    let leads_on = |answer: EdgeKind| {
+        workflow.edges.iter().any(|edge| {
+            edge.source == node_id
+                && !back.contains(&edge.id)
+                && classify_edge_label(edge.label.as_deref()) == answer
         })
+    };
+    leads_on(EdgeKind::TrueBranch) || !leads_on(EdgeKind::FalseBranch)
+}
+
+/// Take back every “This step only reads” that the person did not give to this
+/// very step: a file or a draft cannot say so about itself. `known` is the
+/// workflow as the person has it.
+pub fn keep_marks(workflow: &mut Workflow, known: Option<&Workflow>) {
+    for node in &mut workflow.nodes {
+        if node.config.only_reads.is_none() {
+            continue;
+        }
+        let same = known
+            .and_then(|known| known.nodes.iter().find(|old| old.id == node.id))
+            .is_some_and(|old| old.kind == node.kind && old.config == node.config);
+        if !same {
+            node.config.only_reads = None;
+        }
+    }
 }
 
 /// What the steps after a step that was only shown read as its answer.
@@ -227,13 +531,126 @@ mod tests {
             }))
             .unwrap();
             let profile = case["adapter"].as_str().map(|adapter| {
-                serde_json::from_value(
-                    serde_json::json!({"id": "p", "name": "P", "adapter": adapter}),
-                )
+                serde_json::from_value(serde_json::json!({"id": "p", "name": "P",
+                    "adapter": adapter, "executable": case["executable"]}))
                 .unwrap()
             });
             let why = serde_json::to_value(shown(&node, profile.as_ref())).unwrap();
             assert_eq!(why, case["shown"], "{case}");
+        }
+    }
+
+    fn workflow(case: &serde_json::Value) -> Workflow {
+        serde_json::from_value(serde_json::json!({
+            "schemaVersion": crate::CURRENT_SCHEMA_VERSION, "id": "w", "name": "W",
+            "nodes": case["nodes"], "edges": case["edges"],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_app_and_the_engine_agree_on_commands_and_addresses() {
+        assert!(!rules().programs.is_empty());
+        for case in cases()["commands"].as_array().unwrap() {
+            let args: Vec<String> = serde_json::from_value(case[1].clone()).unwrap();
+            assert_eq!(
+                only_reads(case[0].as_str().unwrap(), &args),
+                case[2],
+                "{case}"
+            );
+        }
+        for case in cases()["addresses"].as_array().unwrap() {
+            assert_eq!(acts(case[0].as_str().unwrap()), case[1], "{case}");
+        }
+    }
+
+    #[test]
+    fn the_app_and_the_engine_agree_on_what_follows_from_a_step_that_was_only_shown() {
+        for case in cases()["plans"].as_array().unwrap() {
+            let why = serde_json::to_value(plan(&workflow(case), |_| None)).unwrap();
+            assert_eq!(why, case["shown"], "{case}");
+        }
+        for case in cases()["ways"].as_array().unwrap() {
+            assert_eq!(way(&workflow(case), "c"), case["way"], "{case}");
+        }
+    }
+
+    #[test]
+    fn git_starts_no_other_program_and_writes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().to_string_lossy().into_owned();
+        let git = |args: &[String]| {
+            let output = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&at)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+        };
+        let words = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
+        git(&words("init -q"));
+        std::fs::write(dir.path().join("a.txt"), "one\n").unwrap();
+        std::fs::write(dir.path().join(".gitattributes"), "*.txt diff=own\n").unwrap();
+        git(&words("add ."));
+        git(&words(
+            "-c user.name=A -c user.email=a@a.example commit -qm one",
+        ));
+        let program = dir.path().join("own.sh");
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\ntouch '{at}/started'\ncat \"$1\"\n"),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        for setting in ["diff.external", "diff.own.textconv", "core.fsmonitor"] {
+            git(&[
+                "config".into(),
+                setting.into(),
+                program.to_string_lossy().into_owned(),
+            ]);
+        }
+        std::fs::write(dir.path().join("a.txt"), "two\n").unwrap();
+        for line in [
+            "diff",
+            "log -p",
+            "show",
+            "blame a.txt",
+            "status -s",
+            "shortlog HEAD",
+            "diff --stat HEAD",
+        ] {
+            let args = careful("git", words(line));
+            assert_ne!(args, words(line));
+            git(&args);
+            assert!(!dir.path().join("started").exists(), "{line}");
+        }
+        assert_eq!(careful("echo", words("a b")), words("a b"));
+        assert_eq!(careful("git", words("push")), words("push"));
+    }
+
+    #[test]
+    fn only_the_person_says_that_a_step_reads() {
+        let step = |config: serde_json::Value| {
+            workflow(&serde_json::json!({"edges": [], "nodes": [
+                {"id": "a", "type": "command", "position": {"x": 0, "y": 0}, "config": config}]}))
+        };
+        let marked = step(serde_json::json!({"executable": "x", "onlyReads": true}));
+        let mut own = marked.clone();
+        keep_marks(&mut own, Some(&marked));
+        assert_eq!(own, marked);
+        let other = step(serde_json::json!({"executable": "rm", "onlyReads": true}));
+        let unmarked = step(serde_json::json!({"executable": "x"}));
+        for (mut file, known) in [
+            (marked.clone(), None),
+            (other, Some(&marked)),
+            (marked.clone(), Some(&unmarked)),
+        ] {
+            keep_marks(&mut file, known);
+            assert_eq!(file.nodes[0].config.only_reads, None);
         }
     }
 
@@ -256,6 +673,9 @@ mod tests {
         let line = spec.args.join(" ");
         assert!(line.contains(&format!("--tools {READING_TOOLS}")), "{line}");
         assert!(line.contains("--strict-mcp-config"), "{line}");
+        assert!(line.contains(r#"--mcp-config {"mcpServers":{}}"#), "{line}");
+        assert!(line.contains("--safe-mode"), "{line}");
+        assert!(line.contains("--no-session-persistence"), "{line}");
         for word in ["dangerously", "bypass", "all.json", "--chrome"] {
             assert!(!line.contains(word), "{line}");
         }
@@ -267,6 +687,8 @@ mod tests {
         let line = spec.args.join(" ");
         assert!(line.contains("--sandbox read-only"), "{line}");
         assert!(line.contains("--ignore-user-config"), "{line}");
+        assert!(line.contains("--ephemeral"), "{line}");
+        assert!(line.contains("features.apps=false"), "{line}");
         assert!(!line.contains("dangerously"), "{line}");
         let direct = reading_profile(profile(serde_json::json!({
             "adapter": "direct", "model": "m",
@@ -307,6 +729,10 @@ mod tests {
                 "{known}"
             );
         }
+        assert!(depends(
+            &node("command", reads("{{node.create.severity}}")),
+            &unknown
+        ));
         assert!(!depends(
             &node("agent", serde_json::json!({"prompt": "{{node.create}}"})),
             &unknown

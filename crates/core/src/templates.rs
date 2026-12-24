@@ -204,9 +204,6 @@ pub fn import_developer_template(
         "template-workflow",
     )?;
     for node in &mut workflow.nodes {
-        // Only the person says which steps a rehearsal really does, never the
-        // file of somebody else.
-        node.config.only_reads = None;
         if node.kind != NodeKind::Agent {
             continue;
         }

@@ -1,11 +1,18 @@
 import { renderPromptLenient, renderPromptStrict } from './agents';
 import { waitText } from './plain-steps';
-import { noAnswer, type Rehearsed, type ShownReason } from './rehearsal';
+import { noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
 import { stepLabel } from './run-report';
 import { webRequestAddress, webRequestJson } from './web-request';
-import type { Workflow, WorkflowNode } from './workflow';
+import type { GitHubOp, GitOp, NodeConfig, Workflow, WorkflowNode } from './workflow';
 
 type Vars = Record<string, string>;
+
+/** What the preview knows about the places that a step names. */
+interface Places {
+  /** The command with its values. */
+  command: string;
+  app?: string | undefined;
+}
 
 const strict = (text: string | undefined, vars: Vars): string => {
   const result = renderPromptStrict(text ?? '', vars);
@@ -13,13 +20,89 @@ const strict = (text: string | undefined, vars: Vars): string => {
   return result.rendered;
 };
 
+const shorten = (text: string, most: number): string => {
+  const letters = Array.from(text);
+  return letters.length <= most ? text : `${letters.slice(0, most - 1).join('')}…`;
+};
+
+/** The title and the text of a message, as they are sent (`steps::composed`). */
+export function mockMessage(
+  config: NodeConfig,
+  vars: Vars,
+  workflowName: string,
+): { title: string; body: string } {
+  const title = strict(config.subject, vars).trim().replace(/\s+/g, ' ') || workflowName;
+  const body = shorten(strict(config.message, vars).trim(), 3500);
+  if (body === '') throw new Error('The message is empty, so there is nothing to send.');
+  return { title: shorten(title, 150), body };
+}
+
+interface Would {
+  what: string;
+  text: string;
+}
+
+function git(op: GitOp, vars: Vars, branch: string): Would {
+  const say = (what: string, text = ''): Would => ({ what, text });
+  switch (op.op) {
+    case 'branchCreate':
+      return say(`Create the branch ${strict(op.name, vars).trim() || branch}`);
+    case 'checkout':
+      return say(`Switch to the branch ${strict(op.name, vars).trim() || branch}`);
+    case 'stage': {
+      const paths = (op.paths ?? []).map((path) => strict(path, vars));
+      return paths.length === 0
+        ? say('Add all changes to the next commit')
+        : say('Add files to the next commit', paths.join('\n'));
+    }
+    case 'commit':
+      return say('Create a commit', strict(op.message, vars));
+    case 'worktreeAdd':
+      return say(`Create the worktree ${strict(op.path, vars)}`);
+    case 'worktreeRemove':
+      return say(`Remove the worktree ${strict(op.path, vars)}`);
+    default:
+      return say('Read the repository');
+  }
+}
+
+function github(op: GitHubOp, vars: Vars, branch: string): Would {
+  const say = (what: string, text = ''): Would => ({ what, text });
+  const number = (given: number): string =>
+    String(given === 0 ? (vars['input.prNumber'] ?? '') : given);
+  switch (op.op) {
+    case 'createPr': {
+      const head = strict(op.head, vars).trim() || branch;
+      const [base, title] = [strict(op.base, vars), strict(op.title, vars)];
+      return say(
+        `Open a pull request from ${head} into ${base}: ${title}`,
+        strict(op.body, vars),
+      );
+    }
+    case 'postComment':
+      return say(`Comment on pull request ${number(op.number)}`, strict(op.body, vars));
+    case 'commentIssue':
+      return say(`Comment on issue ${number(op.number)}`, strict(op.body, vars));
+    case 'runWorkflow':
+      return say(
+        `Start ${strict(op.workflow, vars)} on GitHub`,
+        Object.entries(op.inputs ?? {})
+          .map(([name, value]) => `${name}: ${strict(value, vars)}`)
+          .join('\n'),
+      );
+    default:
+      return say('Read from GitHub');
+  }
+}
+
 function would(
   workflow: Workflow,
   node: WorkflowNode,
   vars: Vars,
-  command: string,
-): { what: string; text: string } {
+  places: Places,
+): Would {
   const { config } = node;
+  const branch = workflow.defaults?.branch?.trim() ?? '';
   switch (node.type) {
     case 'wait':
       return { what: `Wait ${waitText(config.waitSecs ?? 0)}`, text: '' };
@@ -29,12 +112,15 @@ function would(
         text: renderPromptLenient(config.message ?? '', vars),
       };
     case 'message': {
-      const text = strict(config.message, vars).trim();
-      if (text === '') throw new Error('The message is empty, so it would not be sent.');
-      const title =
-        strict(config.subject, vars).trim().replace(/\s+/g, ' ') || workflow.name;
-      const place = (config.sendTo ?? '') === '' ? ' and every service that is on' : '';
-      return { what: `Send “${title}” to your Inbox${place}`, text };
+      const { title, body } = mockMessage(config, vars, workflow.name);
+      // The preview has no such services, so none is set up.
+      const place =
+        (config.sendTo ?? '') === ''
+          ? 'your Inbox and every service that is on'
+          : config.sendTo === 'inbox'
+            ? 'your Inbox'
+            : 'a service that is not set up';
+      return { what: `Send “${title}” to ${place}`, text: body };
     }
     case 'http': {
       const request = config.http ?? { url: '' };
@@ -53,24 +139,36 @@ function would(
       return { what: `${method} ${webRequestAddress(request, vars)}`, text };
     }
     case 'command':
-      return { what: 'Run a command', text: command };
+      return { what: 'Run a command', text: places.command };
+    case 'ticket':
+      return {
+        what: `Read a ticket in ${places.app ?? config.mcpServerId ?? 'an app'}`,
+        text: '',
+      };
     case 'mcp':
       return {
-        what: `Use “${config.mcpTool ?? ''}” of ${config.mcpServerId ?? 'an app'}`,
+        what: `Use “${config.mcpTool ?? ''}” of ${places.app ?? config.mcpServerId ?? 'an app'}`,
         text: Object.entries(config.mcpArgs ?? {})
           .map(([name, value]) => `${name}: ${strict(value, vars)}`)
           .sort()
           .join('\n'),
       };
     case 'git':
-      return { what: 'Change the repository', text: config.gitOp?.op ?? '' };
+      return git(config.gitOp ?? { op: 'status' }, vars, branch);
     case 'github':
-      return { what: 'Write on GitHub', text: config.githubOp?.op ?? '' };
+      return github(config.githubOp ?? { op: 'prStatus' }, vars, branch);
     case 'agent':
       return { what: 'Ask the AI', text: renderPromptLenient(config.prompt ?? '', vars) };
+    case 'workflow':
+      return { what: 'Run another workflow', text: '' };
     default:
       return { what: 'Work on a list', text: '' };
   }
+}
+
+interface Shown {
+  answer: string;
+  about: { rehearsed: Rehearsed; notDispatched?: true; branch?: string };
 }
 
 /** What the preview records for a step that a rehearsal only shows. */
@@ -79,9 +177,17 @@ export function mockShownStep(
   node: WorkflowNode,
   reason: ShownReason,
   vars: Vars,
-  command: string,
-): { answer: string; about: { rehearsed: Rehearsed; notDispatched: true } } {
-  const { what, text } = would(workflow, node, vars, command);
+  places: Places,
+): Shown {
+  if (node.type === 'condition') {
+    const way = String(wayOn(workflow, node.id));
+    const what = `Choose a way. Only a real run knows which, so this rehearsal took “${way}”`;
+    return {
+      answer: way,
+      about: { branch: way, rehearsed: { reason, what, text: '', unknown: false } },
+    };
+  }
+  const { what, text } = would(workflow, node, vars, places);
   const unknown = !['message', 'wait', 'approval'].includes(node.type);
   return {
     answer: unknown

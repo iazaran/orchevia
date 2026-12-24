@@ -797,6 +797,7 @@ impl Engine {
                 publication_started: workflow
                     .nodes
                     .iter()
+                    .filter(|_| !source.execution.options.practice())
                     .find(|n| {
                         crate::workflow::publishes(n)
                             && choices.get(&n.id) == Some(&RecoveryChoice::Reuse)
@@ -1288,13 +1289,14 @@ impl Engine {
         }
         if !options.dry_run {
             // A rehearsal needs nothing for the steps it only shows.
-            let done = |node: &Node| {
-                !options.rehearsal || {
-                    let id = node.config.agent_profile_id.as_deref().unwrap_or("");
-                    let profile = self.db.get_effective_agent_profile(id).ok().flatten();
-                    crate::rehearsal::shown(node, profile.as_ref()).is_none()
-                }
+            let only_shown = if options.rehearsal {
+                crate::rehearsal::plan(workflow, |id| {
+                    self.db.get_effective_agent_profile(id).ok().flatten()
+                })
+            } else {
+                HashMap::new()
             };
+            let done = |node: &Node| !only_shown.contains_key(&node.id);
             // Availability checks that need the DB: every Agent node must
             // reference an existing profile whose CLI is installed.
             for node in workflow
@@ -1664,11 +1666,15 @@ impl Engine {
             let run = run_id.clone();
             let _ = tokio::task::spawn_blocking(move || crate::worktree::release(&db, &run)).await;
         }
+        if ended {
+            rehearse::tidy(&self.db, &run_id);
+        }
         if ended && nested {
             self.resume_waiting_parents();
         }
         drop(awake);
-        if !simulated {
+        // What a rehearsal cost counts, and the next run tells about it.
+        if !practice {
             crate::budget::check(&self.db, chrono::Utc::now());
         }
         match result {
@@ -1690,7 +1696,7 @@ impl Engine {
                     && self.db.get_run(&run_id).ok().flatten().is_some_and(|r| {
                         r.execution.child_pause.is_some() && r.execution.questions_pause.is_none()
                     });
-                if !simulated && !told {
+                if !practice && !told {
                     use crate::notify::PauseReason;
                     let reason = match outcome {
                         RunOutcome::SpendPaused(_) => PauseReason::SpendLimit,
@@ -1991,6 +1997,12 @@ impl Engine {
                 .filter(|(id, _)| !superseded.contains(*id))
                 .map(|(id, choice)| (id.clone(), *choice))
                 .collect();
+            // A step that a rehearsal only shows starts nothing and costs nothing.
+            let only_shown = if run.execution.options.rehearsal {
+                rehearse::only_shown(&self.db, workflow, &tick_rows, &ready)
+            } else {
+                HashSet::new()
+            };
             let guarded = run
                 .execution
                 .resolved_limits
@@ -2002,6 +2014,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         run_controls::effectful(n.kind)
                             && !nested.collecting.contains(id)
+                            && !only_shown.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2015,6 +2028,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         !run_controls::effectful(n.kind)
                             || nested.collecting.contains(id)
+                            || only_shown.contains(id)
                             || matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2043,6 +2057,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         (n.kind == NodeKind::Agent
                             || (nested_ai.contains(id) && !nested.collecting.contains(id)))
+                            && !only_shown.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2274,6 +2289,7 @@ impl Engine {
                     }
                     if kind == Some(NodeKind::Agent)
                         && !dry
+                        && !only_shown.contains(id)
                         && !matches!(
                             choices.get(&id_owned),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2325,7 +2341,13 @@ impl Engine {
                     }
                     let db = Arc::clone(&self.db);
                     let task_flag = Arc::clone(flag);
-                    let workspace_dir = task_workspace(&self.db, workflow, &node, &run.execution);
+                    let workspace_dir = task_workspace(
+                        &self.db,
+                        workflow,
+                        &node,
+                        &run.execution,
+                        !only_shown.contains(id),
+                    );
                     let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
                         origins: Arc::clone(&origins),
@@ -2354,6 +2376,7 @@ impl Engine {
                     // dry runs, skips and reuses never charge the budget.
                     if kind == Some(NodeKind::Agent)
                         && !dry
+                        && !only_shown.contains(id)
                         && !matches!(
                             choices.get(id),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -3289,10 +3312,13 @@ impl Engine {
                 )?;
             } else {
                 let mut groups: Vec<(String, Vec<fb::RunFeedback>)> = Vec::new();
-                // Only an AI step that ran on this run's path can be corrected.
+                // Only an AI step that ran on this run's path can be corrected,
+                // not one that a rehearsal only showed.
                 let ran = |id: &str| {
                     rows.iter().any(|r| {
-                        r.node_id == id && matches!(r.status.as_str(), "succeeded" | "failed")
+                        r.node_id == id
+                            && matches!(r.status.as_str(), "succeeded" | "failed")
+                            && !crate::rehearsal::has_no_answer(r)
                     })
                 };
                 for item in pending {
@@ -3508,7 +3534,7 @@ impl Engine {
             // A feedback check answers a question; it is not the run's result.
             final_step: false,
             corrected: false,
-            workspace_dir: task_workspace(&self.db, workflow, &node, &run.execution),
+            workspace_dir: task_workspace(&self.db, workflow, &node, &run.execution, true),
             node: node.clone(),
             workflow_id: workflow.id.clone(),
             workflow_name: workflow.name.clone(),
@@ -4052,7 +4078,19 @@ async fn run_check_attempt(
     if let Some(problem) = crate::direct::missing(db, &profile) {
         return fail(&problem);
     }
-    let spec = match build_agent_command(&profile, prompt, command_working_dir(task)) {
+    let mut prompt = prompt.to_string();
+    let profile = if task.execution.options.rehearsal {
+        prompt.push_str(crate::rehearsal::NOTE);
+        match crate::rehearsal::reading_profile(profile) {
+            Some(reads) => reads,
+            None => return fail(
+                "This AI program cannot be held to only reading, so a rehearsal does not ask it.",
+            ),
+        }
+    } else {
+        profile
+    };
+    let spec = match build_agent_command(&profile, &prompt, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => return fail(&e),
     };
@@ -4240,6 +4278,13 @@ async fn execute_node_task(
                 }
             };
             let command = command_preview(&exe, &args);
+            // A command that a rehearsal really runs keeps to reading.
+            let args =
+                if task.execution.options.rehearsal && task.node.config.only_reads != Some(true) {
+                    crate::rehearsal::careful(&exe, args)
+                } else {
+                    args
+                };
             let timeout = task
                 .node
                 .config
@@ -4927,14 +4972,15 @@ fn run_workspace(db: &SqliteDb, workflow: &Workflow) -> Option<String> {
 /// The workspace folder for a step that has no folder of its own, created
 /// before it runs: the folder recorded when the run started (a run from
 /// before 0.4.0 has none and gets today's). Dry runs execute nothing and
-/// create nothing. A folder that cannot be created is still the step's
-/// folder, so the step fails with "Working directory does not exist"
-/// instead of running somewhere else.
+/// create nothing, and so does a step that is only shown (`runs` is false). A
+/// folder that cannot be created is still the step's folder, so the step fails
+/// with "Working directory does not exist" instead of running somewhere else.
 fn task_workspace(
     db: &SqliteDb,
     workflow: &Workflow,
     node: &Node,
     execution: &RunExecution,
+    runs: bool,
 ) -> Option<String> {
     if execution.options.dry_run
         || !crate::workspace::step_uses_workspace(
@@ -4949,8 +4995,10 @@ fn task_workspace(
         Some(folder) => folder,
         None => run_workspace(db, workflow)?,
     };
-    if let Err(error) = crate::workspace::prepare(std::path::Path::new(&folder)) {
-        eprintln!("orchevia: {error}");
+    if runs {
+        if let Err(error) = crate::workspace::prepare(std::path::Path::new(&folder)) {
+            eprintln!("orchevia: {error}");
+        }
     }
     Some(folder)
 }
@@ -7370,9 +7418,10 @@ fn severity_from_json(structured_json: &str) -> Option<String> {
 }
 
 fn branch_of_row(row: &StoredNodeResult) -> Option<bool> {
-    serde_json::from_str::<HashMap<String, String>>(&row.structured_json)
-        .ok()
-        .and_then(|map| map.get("branch").cloned())
+    serde_json::from_str::<serde_json::Value>(&row.structured_json)
+        .ok()?
+        .get("branch")?
+        .as_str()
         .map(|branch| branch == "true")
 }
 
@@ -9202,7 +9251,10 @@ mod tests {
             .unwrap();
         let run = db.get_run("first").unwrap().unwrap();
         let node = wf.nodes.iter().find(|n| n.id == "agent1").unwrap();
-        assert_eq!(task_workspace(&db, &wf, node, &run.execution), recorded);
+        assert_eq!(
+            task_workspace(&db, &wf, node, &run.execution, true),
+            recorded
+        );
         db.finish_run("first", crate::db::RunStatus::Succeeded)
             .unwrap();
         engine

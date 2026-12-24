@@ -1,5 +1,6 @@
 import { plainStepShape } from './plain-step-shape';
 import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agents';
+import { keepMarks } from './rehearsal';
 import {
   CURRENT_SCHEMA_VERSION,
   newId,
@@ -478,12 +479,20 @@ export function encodeDocument(
     nodeIds: Object.fromEntries(Object.entries(aliases).map(([id, key]) => [key, id])),
   };
 }
-export function decodeDocument(
+export const decodeDocument = (
   json: string,
   profiles: AgentProfile[],
   roles: Record<string, string>,
   base?: Workflow,
   nodeIds: Record<string, string> = {},
+): Workflow => keepMarks(readDocument(json, profiles, roles, base, nodeIds), base);
+
+function readDocument(
+  json: string,
+  profiles: AgentProfile[],
+  roles: Record<string, string>,
+  base: Workflow | undefined,
+  nodeIds: Record<string, string>,
 ): Workflow {
   const value: unknown = JSON.parse(json);
   if (value === null || typeof value !== 'object')
