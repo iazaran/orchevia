@@ -214,6 +214,17 @@ pub(super) async fn dispatch(
             arg!("workflowId"),
             arg!("nodeId"),
         )?),
+        "outlook_setup" => encode(crate::outlook::outlook_setup(state)?),
+        "list_outlook_accounts" => encode(crate::outlook::list_outlook_accounts(state)?),
+        "check_outlook_account" => {
+            encode(crate::outlook::check_outlook_account(state, arg!("id")).await?)
+        }
+        "list_outlook_folders" => {
+            encode(crate::outlook::list_outlook_folders(state, arg!("id")).await?)
+        }
+        "look_at_reply_draft" => encode(
+            crate::outlook::look_at_reply_draft(state, arg!("runId"), arg!("resultId")).await?,
+        ),
         "list_mcp_servers" => encode(commands::list_mcp_servers(state)?),
         "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
         "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),
@@ -236,7 +247,7 @@ pub(super) async fn dispatch(
         )?),
         "list_watchers" => encode(commands::list_watchers(state)?),
         "save_watcher" => encode(commands::save_watcher(state, arg!("watcher"))?),
-        "try_watcher" => encode(commands::try_watcher(arg!("watcher")).await?),
+        "try_watcher" => encode(commands::try_watcher(state, arg!("watcher")).await?),
         "watcher_scope_issues" => {
             encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
         }

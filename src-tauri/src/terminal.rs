@@ -79,6 +79,7 @@ pub fn refuse(json: bool, code: i32, message: &str) -> i32 {
 fn prepare(db: &Arc<SqliteDb>) {
     // The open app does both at its start.
     crate::keys::start();
+    crate::outlook::start();
     crate::alerts::Alerts::deliver_only(Arc::clone(db));
     orchevia_core::tools::refresh_search_environment();
     orchevia_core::tools::prefer_installed_agents();

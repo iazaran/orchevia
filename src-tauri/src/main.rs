@@ -7,6 +7,7 @@ mod alerts;
 mod commands;
 mod connection;
 mod keys;
+mod outlook;
 mod push;
 mod services;
 mod terminal;
@@ -244,6 +245,7 @@ fn open_app() {
                 let _ = orchevia_core::undo::tidy(&worktree_db);
             });
             keys::start();
+            outlook::start();
             let state = AppState::new(Arc::clone(&db));
             // Manual controls and automation must address the same active runs.
             let starter: Arc<dyn orchevia_core::scheduler::RunStarter> =
@@ -543,6 +545,16 @@ fn open_app() {
             keys::try_web_request,
             keys::seen_items,
             keys::forget_items,
+            outlook::outlook_setup,
+            outlook::save_outlook_app,
+            outlook::list_outlook_accounts,
+            outlook::begin_outlook_sign_in,
+            outlook::finish_outlook_sign_in,
+            outlook::cancel_outlook_sign_in,
+            outlook::check_outlook_account,
+            outlook::disconnect_outlook_account,
+            outlook::list_outlook_folders,
+            outlook::look_at_reply_draft,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

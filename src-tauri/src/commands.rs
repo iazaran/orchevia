@@ -1568,9 +1568,10 @@ pub fn save_watcher(
 /// before it is saved. Nothing is recorded and nothing starts.
 #[tauri::command]
 pub async fn try_watcher(
+    state: State<'_, AppState>,
     watcher: orchevia_core::schedule::Watcher,
 ) -> Result<orchevia_core::watch_web::Look, String> {
-    orchevia_core::watch_web::look(&watcher).await
+    orchevia_core::watch_web::look(&state.db, &watcher).await
 }
 
 #[tauri::command]
