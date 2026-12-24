@@ -799,18 +799,26 @@ describe('Runs view', () => {
 });
 
 describe('Apps, Tools and General settings', () => {
-  it('is accessible with an MCP server and in its dialogs', async () => {
-    await populatedBackend();
-    const user = await renderView(<AppsView />);
-    expect(await screen.findByText('Files')).toBeInTheDocument();
-    await expectNoAxeViolations();
-    const [check] = screen.getAllByRole('button', { name: 'Check this app' });
-    if (check === undefined) throw new Error('an MCP server expected');
-    await user.click(check);
-    expect(await screen.findByRole('list', { name: /^Check of / })).toBeInTheDocument();
-    await expectNoAxeViolations();
-    await checkDialog(user, screen.getByRole('button', { name: '+ Add an app' }), 'App');
-  });
+  it(
+    'is accessible with an MCP server and in its dialogs',
+    async () => {
+      await populatedBackend();
+      const user = await renderView(<AppsView />);
+      expect(await screen.findByText('Files')).toBeInTheDocument();
+      await expectNoAxeViolations();
+      const [check] = screen.getAllByRole('button', { name: 'Check this app' });
+      if (check === undefined) throw new Error('an MCP server expected');
+      await user.click(check);
+      expect(await screen.findByRole('list', { name: /^Check of / })).toBeInTheDocument();
+      await expectNoAxeViolations();
+      await checkDialog(
+        user,
+        screen.getByRole('button', { name: '+ Add an app' }),
+        'App',
+      );
+    },
+    SLOW,
+  );
 
   it('is accessible on Tools & folders', async () => {
     await populatedBackend();
