@@ -23,7 +23,7 @@ use crate::run_controls::RunExecution;
 use crate::workflow::{Node, NodeKind, Workflow};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -239,8 +239,66 @@ pub(crate) fn above(
     Ok(found)
 }
 
-/// The same for a file or folder that may not be there yet.
-pub(crate) fn in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
+/// Where a file of a File step is in the run's own copy, when its name is one in
+/// the repository. A link in the repository that leads elsewhere is still a name
+/// in it, so the file never slips past the copy through it.
+pub(crate) fn file_in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
+    if worktree.path.is_empty() {
+        return None;
+    }
+    let inside = |at: &Path| {
+        let real = crate::paths::real(at).ok()?;
+        real.strip_prefix(&worktree.repo).map(PathBuf::from).ok()
+    };
+    // The way so far, and what it is called in the repository.
+    let mut at = PathBuf::new();
+    let mut named: Option<PathBuf> = None;
+    for part in path.components() {
+        if part == Component::ParentDir {
+            at = named.as_ref().map_or_else(
+                || crate::paths::real(&at).unwrap_or_else(|_| at.clone()),
+                |rel| Path::new(&worktree.repo).join(rel),
+            );
+            at.pop();
+            named = named.and_then(|mut rel| rel.pop().then_some(rel));
+            continue;
+        }
+        at.push(part);
+        named = inside(&at).or_else(|| named.map(|rel| rel.join(part)));
+    }
+    let rel = named?;
+    // The copy can be inside the project, when the workspace is.
+    let copy = Path::new(&worktree.path);
+    if worktree.path != worktree.repo && Path::new(&worktree.repo).join(&rel).starts_with(copy) {
+        return None;
+    }
+    Some(if rel.as_os_str().is_empty() {
+        copy.to_path_buf()
+    } else {
+        copy.join(rel)
+    })
+}
+
+/// The copy that this path names a place in.
+pub(crate) fn copy_with<'a>(
+    mut worktrees: impl Iterator<Item = &'a RunWorktree>,
+    path: &Path,
+) -> Option<PathBuf> {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    let found = worktrees.find(|one| !one.path.is_empty() && plain.starts_with(&one.path));
+    found.map(|one| PathBuf::from(&one.path))
+}
+
+/// The same for a folder that a step works in, which may not be there yet.
+fn in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
     if worktree.path.is_empty() {
         return None;
     }
@@ -478,7 +536,7 @@ fn files_of(workflow: &Workflow) -> impl Iterator<Item = &str> {
 fn names_file_in(workflow: &Workflow, worktree: &RunWorktree) -> bool {
     files_of(workflow).any(|path| {
         let path = PathBuf::from(crate::workspace::plain_path_input(path));
-        path.is_absolute() && in_copy(worktree, &path).is_some()
+        path.is_absolute() && file_in_copy(worktree, &path).is_some()
     })
 }
 

@@ -184,20 +184,41 @@ fn asked_now(db: &SqliteDb, run_id: &str) -> DbResult<Option<(Asked, Receivers)>
     Ok(Some((asked, receivers)))
 }
 
+/// Who may get a message of a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum MayGet {
+    /// Whoever the step names. The person said yes to every approval.
+    Named,
+    /// Only these, since an approval of this run went on by itself: the id of
+    /// each service with the name of its address.
+    These(Vec<(String, String)>),
+    /// Somebody else would get it than at that approval.
+    Changed,
+}
+
 /// Whether a message goes to those who got it when approvals of this run went
 /// on by themselves. A yes of the person counts only for its own approval: it
 /// can belong to another way of the run.
-pub(crate) fn same_receivers(db: &SqliteDb, run_id: &str, to: &str) -> DbResult<bool> {
+pub(crate) fn may_get(db: &SqliteDb, run_id: &str, to: &str) -> DbResult<MayGet> {
     let mut then: Vec<String> = (db.all_yes(run_id)?.iter())
         .filter_map(|about| serde_json::from_str::<Passed>(about).ok())
         .filter_map(|mut passed| passed.receivers.remove(to))
         .collect();
     then.dedup();
     if then.is_empty() {
-        return Ok(true);
+        return Ok(MayGet::Named);
     }
-    let now = digest(&receivers(db, to)?);
-    Ok(then.iter().all(|then| *then == now))
+    let now = receivers(db, to)?;
+    let digest = digest(&now);
+    if then.iter().any(|then| *then != digest) {
+        return Ok(MayGet::Changed);
+    }
+    let text = |one: &serde_json::Value, name: &str| one[name].as_str().unwrap_or("").to_string();
+    let all = now.as_array().into_iter().flatten();
+    Ok(MayGet::These(
+        all.map(|one| (text(one, "id"), text(one, "addressId")))
+            .collect(),
+    ))
 }
 
 /// Who gets the messages of a step: the service that it names, or all that are

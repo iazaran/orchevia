@@ -483,6 +483,21 @@ impl Alerts {
             }
         }
         channels.retain(|channel| channel.enabled);
+        // Somebody that was added or changed since the engine looked gets
+        // nothing. `send` leaves out who was removed.
+        if let Some(only) = &message.only {
+            let known = |channel: &Channel| {
+                (only.iter())
+                    .any(|(id, address)| (id, address) == (&channel.id, &channel.address_id))
+            };
+            channels.retain(known);
+            if message.to.is_some() && channels.is_empty() {
+                return Err(
+                    "Who gets this message changed at that moment, so nothing was sent. Run the workflow again."
+                        .into(),
+                );
+            }
+        }
         let event = Outgoing {
             kind: "message".into(),
             title: message.title,
@@ -1302,6 +1317,7 @@ mod tests {
         let alerts = Arc::new(alerts);
         let message = |to: Option<&str>| Message {
             to: to.map(String::from),
+            only: None,
             title: "News".into(),
             body: "Two new orders.".into(),
             run_id: "run-1".into(),
@@ -1314,6 +1330,32 @@ mod tests {
         let sent = Arc::clone(&alerts).message(message(None)).await.unwrap();
         assert_eq!((sent.to, sent.missed), (vec!["Team".to_string()], vec![]));
         assert_eq!(busy.await.unwrap().len(), 3);
+
+        // Only those that the approval was about get it, at the same address.
+        let known = |address: &str| Some(vec![(team.id.clone(), address.to_string())]);
+        for only in [Some(vec![]), known("another")] {
+            let to_all = Message {
+                only: only.clone(),
+                ..message(None)
+            };
+            let sent = Arc::clone(&alerts).message(to_all).await.unwrap();
+            assert_eq!(sent, Delivered::default());
+            let to_one = Message {
+                only,
+                ..message(Some(&team.id))
+            };
+            let error = Arc::clone(&alerts).message(to_one).await.unwrap_err();
+            assert!(error.contains("nothing was sent"), "{error}");
+        }
+        let (address, taken) = service(vec![200]).await;
+        let team = alerts.save(team.clone(), Some(url(&address))).unwrap();
+        let to_known = Message {
+            only: Some(vec![(team.id.clone(), team.address_id.clone())]),
+            ..message(None)
+        };
+        let sent = Arc::clone(&alerts).message(to_known).await.unwrap();
+        assert_eq!(sent.to, vec!["Team".to_string()]);
+        assert_eq!(taken.await.unwrap().len(), 1);
 
         // It may be there already.
         let (address, broken) = service(vec![503]).await;

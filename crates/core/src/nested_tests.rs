@@ -2844,6 +2844,12 @@ async fn an_item_that_gets_another_list_is_told() {
 /// So is the answer of a condition, which is found again too.
 #[tokio::test]
 async fn an_item_that_gets_another_answer_is_told() {
+    for answer in ["{{node.check.output}}", "{{node.check}}"] {
+        is_told_with(answer).await;
+    }
+}
+
+async fn is_told_with(answer: &str) {
     let bench = Bench::new();
     let child = vec![
         note("before", "{{input.topic}}"),
@@ -2854,7 +2860,7 @@ async fn an_item_that_gets_another_answer_is_told() {
         let ask = json!({"id": "check", "type": "condition", "config": {"condition": {
             "logic": "and",
             "clauses": [{"left": "workflow.name", "op": "equals", "right": "parent"}]}}});
-        let inputs = json!({"workflowInputs": {"topic": "{{node.check.output}}"}});
+        let inputs = json!({"workflowInputs": {"topic": answer}});
         let mut call = runs("call", "child", inputs);
         call["runWhen"] = json!("any");
         vec![ask, call]

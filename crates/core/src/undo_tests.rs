@@ -1269,3 +1269,46 @@ fn how_long_a_look_takes() {
         serde_json::to_vec(&first).unwrap().len()
     );
 }
+
+#[test]
+fn a_file_that_was_not_read_is_no_unchanged_one_where_times_tell_little() {
+    let read = |hash: Option<&str>| Entry {
+        size: 1,
+        times: [1, 1],
+        mode: 0,
+        id: 0,
+        hash: hash.map(String::from),
+        link: None,
+        fresh: false,
+    };
+    let (known, unknown) = (read(Some("a")), read(None));
+    assert!(known.untouched(&unknown) && known.untouched(&known));
+    assert!(known.is_unsure(&unknown, false) && unknown.is_unsure(&unknown, false));
+    assert!(!known.is_unsure(&known, false));
+    // Unix has a time that no program can set.
+    assert!(!unknown.is_unsure(&unknown, true));
+    let link = Entry {
+        link: Some("a".into()),
+        ..read(None)
+    };
+    assert!(!link.is_unsure(&link, false));
+}
+
+/// Whatever it takes to compare the files, the copies are kept.
+#[test]
+fn a_file_too_big_for_a_copy_takes_nothing_from_the_others() {
+    let b = Bench::new();
+    let store = Store::of(&b.db).unwrap();
+    store.make().unwrap();
+    b.write("small.txt", "small");
+    let big = b.path("a-big.bin");
+    std::fs::File::create(&big)
+        .and_then(|file| file.set_len(MAX_FILE + 1))
+        .unwrap();
+    let look = look(&b.work(), None, None, Some(&store));
+    assert!(look.whole);
+    let small = look.files[&b.path("small.txt")].hash.clone().unwrap();
+    assert!(store.copy_path(&small).is_file());
+    // Elsewhere it is read, only to compare it later.
+    assert_eq!(look.files[&big].hash.is_some(), !TIMES_TELL);
+}

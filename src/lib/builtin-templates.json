@@ -2167,8 +2167,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "limit": "{{input.period}}",
-              "channel_id": "{{input.channel}}"
+              "channel_id": "{{input.channel}}",
+              "limit": "{{input.period}}"
             }
           },
           "label": "Read the channel"
@@ -6054,7 +6054,8 @@
             "args": [],
             "message": "{{node.brief.output}}",
             "extendOnOutput": false,
-            "subject": "Your news brief"
+            "subject": "Your news brief",
+            "sendTo": "inbox"
           },
           "label": "Send it to me"
         },
@@ -6139,7 +6140,7 @@
     "id": "mail-replies",
     "version": 1,
     "name": "A Draft Reply for Every Mail",
-    "description": "Each new mail that needs an answer gets a draft in your words, ready to copy. Urgent ones ring your phone first, and newsletters stay quiet. Nothing is ever sent for you.",
+    "description": "Each new mail that needs an answer gets a draft in your words, ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
     "category": "everyday",
     "workflow": {
       "schemaVersion": 6,
@@ -6231,7 +6232,8 @@
             "args": [],
             "message": "{{input.mailFrom}} waits for an answer. A draft is on its way.",
             "extendOnOutput": false,
-            "subject": "Urgent: {{input.mailSubject}}"
+            "subject": "Urgent: {{input.mailSubject}}",
+            "sendTo": "inbox"
           },
           "label": "Tell me at once"
         },
@@ -6261,7 +6263,8 @@
             "args": [],
             "message": "To: {{input.mailFrom}}\n\n{{node.draft.output}}",
             "extendOnOutput": false,
-            "subject": "Draft for: {{input.mailSubject}}"
+            "subject": "Draft for: {{input.mailSubject}}",
+            "sendTo": "inbox"
           },
           "label": "Send me the draft"
         },
@@ -6476,7 +6479,8 @@
             "args": [],
             "message": "{{node.line.output}}",
             "extendOnOutput": false,
-            "subject": "New invoice in your table"
+            "subject": "New invoice in your table",
+            "sendTo": "inbox"
           },
           "label": "Tell me"
         },
@@ -6638,7 +6642,8 @@
             "args": [],
             "message": "{{node.judge.output}}\n\n{{input.pageUrl}}",
             "extendOnOutput": false,
-            "subject": "It is there: {{input.wish}}"
+            "subject": "It is there: {{input.wish}}",
+            "sendTo": "inbox"
           },
           "label": "Tell me"
         },
@@ -6795,7 +6800,8 @@
             "args": [],
             "message": "{{node.notes.output}}\n\n{{input.entryUrl}}",
             "extendOnOutput": false,
-            "subject": "{{input.entryTitle}}"
+            "subject": "{{input.entryTitle}}",
+            "sendTo": "inbox"
           },
           "label": "Send them to me"
         },
@@ -7420,7 +7426,8 @@
             "args": [],
             "message": "{{input.site}} could not be opened. Orchevia looks again by itself, and you hear about it once a day at most.",
             "extendOnOutput": false,
-            "subject": "Your website does not answer"
+            "subject": "Your website does not answer",
+            "sendTo": "inbox"
           },
           "label": "Tell me"
         },

@@ -11,6 +11,7 @@ fn typed(path: &Path) -> Place {
     Place {
         path: path.to_path_buf(),
         within: None,
+        copy: None,
     }
 }
 
@@ -335,6 +336,7 @@ fn a_link_is_followed_only_when_the_person_named_it() {
         let place = Place {
             path: path.to_path_buf(),
             within: Some(dir.path().to_path_buf()),
+            copy: None,
         };
         place.no_links(&work.unwrap())
     };
@@ -349,6 +351,7 @@ fn a_link_is_followed_only_when_the_person_named_it() {
     let named = Place {
         path: link.clone(),
         within: Some(dir.path().to_path_buf()),
+        copy: None,
     };
     assert!(read(&named).is_err());
     assert!(add(&named, "x", false, nobody).is_err());

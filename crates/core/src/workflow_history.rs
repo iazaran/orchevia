@@ -45,6 +45,9 @@ pub enum VersionReason {
     Remote,
     /// A run used it.
     Run,
+    /// A task that was done once is kept. There is nothing before it, so this
+    /// reason is never stored: it only refuses to replace a kept task.
+    Once,
     /// Ordinary editing. Also what an unknown reason from a newer app means.
     #[default]
     #[serde(other)]
@@ -59,6 +62,7 @@ impl VersionReason {
             Self::Json => "json",
             Self::Remote => "remote",
             Self::Run => "run",
+            Self::Once => "once",
             Self::Edit => "edit",
         }
     }

@@ -165,6 +165,8 @@ pub(crate) struct Place {
     pub path: PathBuf,
     /// The folder that the person chose, when a name after it is not theirs.
     pub within: Option<PathBuf>,
+    /// The run's own copy of the project, when the file is in it.
+    pub copy: Option<PathBuf>,
 }
 
 impl Place {
@@ -176,24 +178,49 @@ impl Place {
             Some(Self {
                 path: base_there.join(rest),
                 within: Some(base_there),
+                copy: None,
             })
         });
         inside.or_else(|| {
             Some(Self {
                 path: to(&self.path)?,
                 within: self.within.clone(),
+                copy: None,
             })
         })
+    }
+
+    /// A link never leads a file that is written out of the run's own copy of
+    /// the project.
+    fn stays_in_copy(&self, work: &FileWork, whole: bool) -> Result<(), String> {
+        let Some(copy) = self.copy.as_ref().filter(|_| work.writes()) else {
+            return Ok(());
+        };
+        let there = |at: &&Path| std::fs::symlink_metadata(at).is_ok();
+        let found = (self.path.ancestors())
+            .skip(usize::from(!whole))
+            .find(there);
+        let Some(at) = found else {
+            return Ok(());
+        };
+        if crate::paths::real(at).is_ok_and(|real| real.starts_with(copy)) {
+            return Ok(());
+        }
+        Err(format!(
+            "'{}' leads out of the run's own copy of the project through a link, so nothing was written. Choose the real folder instead.",
+            shown(at)
+        ))
     }
 
     /// Names that are not the person's can meet a link that leads out of the
     /// folder. It is never followed. A new name beside it is found for a file
     /// that is saved, so there only the folders count.
     pub fn no_links(&self, work: &FileWork) -> Result<(), String> {
+        let whole = work.action != FileAction::Save || work.replace;
+        self.stays_in_copy(work, whole)?;
         let Some(base) = &self.within else {
             return Ok(());
         };
-        let whole = work.action != FileAction::Save || work.replace;
         let last = self.path.components().count();
         let rest = self.path.strip_prefix(base).unwrap_or(&self.path);
         let first = last - rest.components().count();
@@ -319,7 +346,11 @@ pub(crate) fn place(
         let own = crate::prompt::render_prompt_strict(folder_before(&template, &names), &vars)?;
         Some(whole(&crate::paths::with_slashes(Path::new(&own)))?)
     };
-    Ok(Place { path: full, within })
+    Ok(Place {
+        path: full,
+        within,
+        copy: None,
+    })
 }
 
 /// What a File step gives back.

@@ -309,13 +309,19 @@ fn file_place(
     // that another one started also stays out of the project of that one.
     let above = crate::worktree::above(db, task.execution.nested.as_ref())
         .map_err(|error| error.to_string())?;
-    let copy = place.moved(|path| {
-        (task.execution.worktree.iter().chain(&above))
-            .find_map(|worktree| crate::worktree::in_copy(worktree, path))
-    });
-    if let Some(copy) = copy {
-        copy.no_links(&work)?;
-        if !work.writes() && !copy.path.exists() && place.path.exists() {
+    let copies = || task.execution.worktree.iter().chain(&above);
+    let copy = place
+        .moved(|path| copies().find_map(|worktree| crate::worktree::file_in_copy(worktree, path)));
+    // What is only read may come from elsewhere through a link of the project.
+    let missing = |copy: &crate::file_step::Place| {
+        !work.writes() && !copy.path.exists() && place.path.exists()
+    };
+    let elsewhere = || {
+        let real = crate::paths::real(&place.path);
+        real.is_ok_and(|real| !copies().any(|worktree| real.starts_with(&worktree.repo)))
+    };
+    if let Some(copy) = copy.filter(|copy| !(missing(copy) && elsewhere())) {
+        if missing(&copy) {
             return Err(format!(
                 "'{}' is not in the run's own copy of the project: Git does not have it, or a step before removed it. Commit it, or keep it outside the project.",
                 crate::paths::with_slashes(&place.path)
@@ -323,6 +329,9 @@ fn file_place(
         }
         place = copy;
     }
+    // A folder of the project is already the one in the copy (`worktree::bind`).
+    place.copy = crate::worktree::copy_with(copies(), &place.path);
+    place.no_links(&work)?;
     let text = match work.text.filter(|_| work.action.writes()) {
         Some(text) => crate::prompt::render_prompt_strict(&text, vars)?,
         None => String::new(),
@@ -444,13 +453,14 @@ pub(super) async fn message(
         Err(problem) => return live.fail(&problem),
     };
     let to = config.send_to.as_deref().unwrap_or("").trim().to_string();
-    match crate::standing::same_receivers(db, &task.run_id, &to) {
-        Ok(true) => {}
-        Ok(false) => return live.fail(
+    let only = match crate::standing::may_get(db, &task.run_id, &to) {
+        Ok(crate::standing::MayGet::Named) => None,
+        Ok(crate::standing::MayGet::These(these)) => Some(these),
+        Ok(crate::standing::MayGet::Changed) => return live.fail(
             "Who gets this message changed after the approval went on by itself. Nothing was sent. Run the workflow again: it asks you first.",
         ),
         Err(error) => return live.fail(&error.to_string()),
-    }
+    };
     let mut places = Vec::new();
     let mut missed = Vec::new();
     if to.is_empty() || to == "inbox" {
@@ -471,6 +481,7 @@ pub(super) async fn message(
     if to != "inbox" {
         let sent = crate::notify::deliver(crate::notify::Message {
             to: (!to.is_empty()).then(|| to.clone()),
+            only,
             title,
             body: body.clone(),
             run_id: task.run_id.clone(),

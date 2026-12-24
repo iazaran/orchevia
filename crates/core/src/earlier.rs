@@ -257,8 +257,11 @@ pub(crate) fn gets_other_values(
         .filter(|node| node.kind == NodeKind::Condition)
         .collect();
     while let Some(at) = answers.iter().position(|node| {
-        let own = format!("node.{}.", node.id);
-        names.iter().any(|name| name.starts_with(&own))
+        // `{{node.check}}` is short for `{{node.check.output}}`.
+        let own = format!("node.{}", node.id);
+        (names.iter())
+            .filter_map(|name| name.strip_prefix(&own))
+            .any(|rest| rest.is_empty() || rest.starts_with('.'))
     }) {
         let node = answers.swap_remove(at);
         let then = before.nodes.iter().find(|one| one.id == node.id);

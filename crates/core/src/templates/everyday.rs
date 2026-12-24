@@ -112,6 +112,8 @@ fn write_file(id: &str, y: f64, label: &str, action: FileAction, path: &str, tex
     )
 }
 
+/// Only for the person: these are drafts, invoices and names of guests. The
+/// form of the template asks whether it goes somewhere else.
 fn tell(id: &str, (x, y): (f64, f64), label: &str, subject: &str, message: &str) -> Node {
     node(
         id,
@@ -122,6 +124,7 @@ fn tell(id: &str, (x, y): (f64, f64), label: &str, subject: &str, message: &str)
         NodeConfig {
             subject: Some(subject.into()),
             message: Some(message.into()),
+            send_to: Some("inbox".into()),
             ..NodeConfig::default()
         },
     )
@@ -320,7 +323,7 @@ fn mail_replies() -> Template {
             "mail-replies",
             "A Draft Reply for Every Mail",
             "everyday",
-            "Each new mail that needs an answer gets a draft in your words, ready to copy. Urgent ones ring your phone first, and newsletters stay quiet. Nothing is ever sent for you.",
+            "Each new mail that needs an answer gets a draft in your words, ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
             inputs,
             nodes,
             edges(&[

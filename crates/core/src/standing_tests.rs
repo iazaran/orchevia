@@ -520,15 +520,19 @@ fn a_new_receiver_of_the_messages_asks_again() {
         .unwrap();
     };
     approved("ask", &note);
-    let same = |to: &str| crate::standing::same_receivers(&b.db, &went, to).unwrap();
-    assert!(same(""));
+    use crate::standing::MayGet;
+    let who = |to: &str| crate::standing::may_get(&b.db, &went, to).unwrap();
+    let same = |to: &str| who(to) != MayGet::Changed;
+    // Exactly these get it, whoever is added while it is on its way.
+    let these = vec![("team".to_string(), "a1".to_string())];
+    assert_eq!(who(""), MayGet::These(these));
     set(&b, team(json!(null), "Team"), phone(true));
     assert!(!same("") && same("inbox"));
     // The person said yes since then, at first to something else.
     approved("other", "{}");
     assert!(!same(""));
     approved("ask", "{}");
-    assert!(same(""));
+    assert_eq!(who(""), MayGet::Named);
     assert_eq!(b.look(&[]), None);
     let run = b.question(&[]);
     assert_eq!(b.ended(&run), Some(Ended::More));

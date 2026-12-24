@@ -95,7 +95,8 @@ export function getsOtherValues(
   const answers = now.nodes.filter((node) => node.type === 'condition');
   for (;;) {
     const at = answers.findIndex(({ id }) =>
-      names.some((name) => name.startsWith(`node.${id}.`)),
+      // `{{node.check}}` is short for `{{node.check.output}}`.
+      names.some((name) => name === `node.${id}` || name.startsWith(`node.${id}.`)),
     );
     const [node] = at === -1 ? [] : answers.splice(at, 1);
     if (node === undefined) break;

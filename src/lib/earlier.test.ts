@@ -53,10 +53,11 @@ it('sees that a condition gives another answer', () => {
   };
   const other = (topic: string, next: Workflow): boolean =>
     getsOtherValues([calls('Letters', topic), child], [next, child], 'call');
-  const answer = '{{node.check.output}}';
-  expect(other(answer, calls('Letters', answer))).toBe(false);
-  expect(other(answer, calls('Mails', answer))).toBe(true);
-  expect(other(answer, calls('Letters', answer, 'Mails'))).toBe(true);
+  for (const answer of ['{{node.check.output}}', '{{node.check}}']) {
+    expect(other(answer, calls('Letters', answer))).toBe(false);
+    expect(other(answer, calls('Mails', answer))).toBe(true);
+    expect(other(answer, calls('Letters', answer, 'Mails'))).toBe(true);
+  }
   // Nobody hands its answer on.
   expect(other('plain', calls('Mails', 'plain'))).toBe(false);
 });

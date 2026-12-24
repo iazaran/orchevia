@@ -779,6 +779,8 @@ async fn a_file_step_works_in_the_copy_also_with_a_whole_path() {
         assert_eq!(std::fs::read_to_string(&link).unwrap(), "theirs");
         std::fs::remove_file(&link).unwrap();
         bench.assert_project_untouched();
+        links_in_the_project_never_lead_a_file_out_of_the_copy(&bench).await;
+        bench.assert_project_untouched();
     }
 
     // What Git does not have is not in the copy. The step says so.
@@ -788,6 +790,54 @@ async fn a_file_step_works_in_the_copy_also_with_a_whole_path() {
     bench.run(&wf, "r2").await;
     let problem = bench.errors("r2");
     assert!(problem.contains("not in the run's own copy"), "{problem}");
+}
+
+#[cfg(unix)]
+async fn links_in_the_project_never_lead_a_file_out_of_the_copy(bench: &Bench) {
+    let elsewhere = tempfile::tempdir().unwrap();
+    std::fs::write(elsewhere.path().join("in.txt"), "read me").unwrap();
+    let project = bench.project.path();
+    let one = |action: &str, path: &str| {
+        let work = json!({"action": action, "path": path, "text": "mine"});
+        bench.workflow(&[("file", "file", json!({"file": work}))])
+    };
+    let whole = |path: &str| project.join(path).to_string_lossy().into_owned();
+
+    // Git does not have the first link, so the copy gets a folder of its own.
+    std::os::unix::fs::symlink(elsewhere.path(), project.join("reports")).unwrap();
+    bench
+        .run(&one("save", &whole("reports/new.md")), "folder")
+        .await;
+    let copy = bench.worktree("folder").path;
+    assert_eq!(
+        bench.stdout("folder", "file"),
+        format!("{copy}/reports/new.md")
+    );
+    // What is only read may come through it.
+    bench
+        .run(&one("read", &whole("reports/in.txt")), "from")
+        .await;
+    assert_eq!(bench.stdout("from", "file"), "read me");
+
+    // Git has the link too, so it is in the copy as well.
+    std::os::unix::fs::symlink("app", project.join("same")).unwrap();
+    sh(project, "git add reports same && git commit -qm links");
+    for (run, path) in [
+        ("tracked", whole("reports/new.md")),
+        ("near", "reports/new.md".to_string()),
+        ("around", "app/../reports/deep/new.md".to_string()),
+    ] {
+        bench.run(&one("save", &path), run).await;
+        let problem = bench.errors(run);
+        assert!(problem.contains("leads out"), "{run}: {problem}");
+    }
+    assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 1);
+    bench
+        .run(&one("save", &whole("same/new.md")), "inside")
+        .await;
+    let copy = bench.worktree("inside").path;
+    assert_eq!(bench.stdout("inside", "file"), format!("{copy}/app/new.md"));
+    sh(project, "git reset -q HEAD~1 && rm reports same");
 }
 
 #[tokio::test]

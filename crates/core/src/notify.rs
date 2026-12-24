@@ -305,6 +305,9 @@ pub struct Outgoing {
 pub struct Message {
     /// The id of one service; absent for every service that is on.
     pub to: Option<String>,
+    /// Nobody but these gets it: the id of a service and the name of its
+    /// address. They were looked at just before, and the list can change since.
+    pub only: Option<Vec<(String, String)>>,
     pub title: String,
     pub body: String,
     pub run_id: String,

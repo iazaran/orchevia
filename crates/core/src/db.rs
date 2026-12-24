@@ -19,7 +19,7 @@ use crate::ownership::Process;
 use crate::run_controls::{RunExecution, SpendPause};
 use crate::schedule::Schedule;
 use crate::workflow::Workflow;
-use crate::workflow_history::{self, Change};
+use crate::workflow_history::{self, Change, VersionReason};
 
 #[derive(Debug, Error)]
 pub enum DbError {
@@ -1049,6 +1049,9 @@ impl SqliteDb {
                     updated_at: updated.parse().unwrap_or(now),
                 });
             }
+        }
+        if !kept && existing.is_some() && change.reason == VersionReason::Once {
+            return Err(DbError::Io(crate::once::KEPT.into()));
         }
         if !kept {
             workflow_history::keep(tx, workflow, change, now)?;

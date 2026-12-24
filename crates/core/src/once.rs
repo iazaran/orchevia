@@ -9,6 +9,10 @@ use rusqlite::params;
 /// Where other unlisted workflows name the file that they came from.
 pub(crate) const NO_FILE: &str = "";
 
+/// Another window or device was first.
+pub(crate) const KEPT: &str =
+    "This task is kept already. Open it on the Workflows page to change it.";
+
 /// Make the workflow of a one-time task known, so that its run can start.
 pub fn register(db: &SqliteDb, workflow: &Workflow) -> Result<(), String> {
     if workflow.schema_version > CURRENT_SCHEMA_VERSION {
@@ -52,6 +56,7 @@ mod tests {
     use super::*;
     use crate::db::RunStatus;
     use crate::engine::{CancellationRegistry, Engine};
+    use crate::workflow_history::{Change, VersionReason};
     use serde_json::json;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -98,6 +103,22 @@ mod tests {
         assert!(db.list_workflow_versions("w").unwrap().is_empty());
         db.delete_run("r").unwrap();
         assert!(db.get_workflow("w").unwrap().is_some());
+        // Another device that keeps it too does not replace it.
+        let keep = |workflow: &Workflow| {
+            let change = Change {
+                reason: VersionReason::Once,
+                remote: true,
+            };
+            db.save_workflow_version(workflow, None, change)
+        };
+        keep(&workflow).expect("the same answer again");
+        let mut other = workflow.clone();
+        other.name = "Their name".into();
+        assert!(keep(&other).unwrap_err().to_string().contains("already"));
+        assert_eq!(db.get_workflow("w").unwrap().unwrap().name, workflow.name);
+        register(&db, &task("x")).unwrap();
+        keep(&task("x")).expect("the first one");
+        assert!(db.get_workflow("x").unwrap().is_some());
         // It cannot be replaced by another task, and stays when one fails to start.
         assert!(register(&db, &workflow).is_err());
         forget(&db, "w").unwrap();

@@ -35,6 +35,8 @@ const MAX_ROOM: u64 = KEEP_BYTES + MAX_COPIED;
 const MAX_FILES: usize = 20_000;
 const MAX_VISITED: usize = 50_000;
 const MAX_TIME: Duration = Duration::from_secs(20);
+/// For files that are only read to compare them, where times do not tell.
+const COMPARE_TIME: Duration = Duration::from_secs(10);
 /// Putting files back is what the person waits for, so it may take longer.
 const MAX_WORK: Duration = Duration::from_secs(600);
 /// The changes one run remembers.
@@ -110,6 +112,12 @@ impl Entry {
             _ => true,
         };
         !self.fresh && !other.fresh && self.same_times(other) && same_content
+    }
+
+    /// It looks untouched, but there was no time to read it, and the times of a
+    /// file do not tell every change here.
+    fn is_unsure(&self, other: &Self, times_tell: bool) -> bool {
+        !times_tell && self.link.is_none() && (self.hash.is_none() || other.hash.is_none())
     }
 
     /// Both have the same content.
@@ -725,6 +733,7 @@ fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&
         ..Look::default()
     };
     let (mut visited, mut copies, mut measured) = (0, 0, false);
+    let mut only_compared = Vec::new();
     let mut next = VecDeque::from([folder.to_path_buf()]);
     while let Some(dir) = next.pop_front() {
         let entries: Box<dyn Iterator<Item = std::io::Result<PathBuf>>> = match file {
@@ -782,6 +791,7 @@ fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&
             let known = known.and_then(|known| known.files.get(&name));
             if let Some(known) = known.filter(|known| TIMES_TELL && known.untouched(&now)) {
                 now.hash = known.hash.clone();
+                copies += now.hash.as_ref().map_or(0, |_| now.size);
             } else if let Some(store) = store.filter(|_| {
                 now.link.is_none() && now.size <= MAX_FILE && copies + now.size <= MAX_COPIED
             }) {
@@ -795,19 +805,31 @@ fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&
                     match store.keep(&path, &mut budget, false) {
                         Ok((kept, true)) => {
                             now = kept;
+                            copies += now.size;
                             break;
                         }
                         Ok((_, false)) => {}
                         Err(_) => break,
                     }
                 }
-            } else if !TIMES_TELL && now.link.is_none() {
-                now.hash = hash_of(&path, &mut budget).ok();
             }
-            if now.hash.is_some() {
-                copies += now.size;
+            if !TIMES_TELL && now.link.is_none() && now.hash.is_none() {
+                only_compared.push((now.size, name.clone()));
             }
             found.files.insert(name, now);
+        }
+    }
+    // The copies come first: they can bring a file back. The small ones are
+    // read first here, so that most files are known.
+    only_compared.sort();
+    let mut budget = Budget::new(COMPARE_TIME, u64::MAX);
+    for (_, name) in only_compared {
+        if budget.is_over() {
+            break;
+        }
+        let hash = hash_of(Path::new(&name), &mut budget).ok();
+        if let Some(file) = found.files.get_mut(&name) {
+            file.hash = hash;
         }
     }
     found
@@ -898,6 +920,8 @@ impl Record {
             if let Some(now) = after.files.get(path) {
                 if !was.untouched(now) {
                     self.change(path, None, Some(was), Some(now), around, &mut budget);
+                } else if was.is_unsure(now, TIMES_TELL) {
+                    self.partial = true;
                 }
                 continue;
             }
