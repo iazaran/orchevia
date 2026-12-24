@@ -1,3 +1,4 @@
+import { UNDO_SETTING } from './file-changes';
 import { claudeTool } from '../test/cli-models';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, mockTicketKey } from './backend';
@@ -2267,9 +2268,20 @@ it('takes files of a run back and brings them again', async () => {
   const [made] = (await backend.runChanges(runId)).files;
   expect(made).toMatchObject({ kind: 'new', state: 'ready' });
   const path = made?.path ?? '';
-  const back = await backend.putFilesBack(runId, [path], false);
+  const old = await backend.putFilesBack(runId, [{ path, seen: 'another' }], false);
+  expect(old.files).toMatchObject([{ path, state: 'ready' }]);
+  expect(old.problems).toHaveLength(1);
+  const seen = made?.seen ?? '';
+  const back = await backend.putFilesBack(runId, [{ path, seen }], false);
   expect(back.files).toMatchObject([{ path, state: 'undone' }]);
   expect((await backend.listRunFiles(runId)).files).toEqual([]);
-  await backend.putFilesBack(runId, [path], true);
+  expect(await backend.undoSpace()).toBeGreaterThan(0);
+  const [undone] = back.files;
+  await backend.putFilesBack(runId, [{ path, seen: undone?.seen ?? '' }], true);
   expect((await backend.listRunFiles(runId)).files).toMatchObject([{ path }]);
+  // Off deletes the copies, and on does not bring them back.
+  await backend.setSetting(UNDO_SETTING, '0');
+  await backend.setSetting(UNDO_SETTING, '1');
+  expect((await backend.runChanges(runId)).files).toEqual([]);
+  expect(await backend.undoSpace()).toBe(0);
 });

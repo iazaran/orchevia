@@ -11,10 +11,14 @@ export interface FileChange {
   kind: 'changed' | 'new' | 'deleted';
   /**
    * `later`: something else changed it too. `noCopy`: too large to copy.
-   * `undone`: the person put it back.
+   * `undone`: the person put it back. `own`: and changed it since.
    */
-  state: 'ready' | 'later' | 'noCopy' | 'undone';
+  state: 'ready' | 'later' | 'noCopy' | 'undone' | 'own';
+  /** Which version the list shows. Another one is not touched. */
+  seen: string;
 }
+
+export type ChosenFile = Pick<FileChange, 'path' | 'seen'>;
 
 export interface RunChanges {
   files: FileChange[];

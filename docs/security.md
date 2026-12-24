@@ -257,7 +257,8 @@ can read the configuration, including any embedded secrets.
 - **Undo.** Copies of files that a run may change stay on this computer for 14 days, readable only by
   the person ([undo file changes](./execution.md#undo-file-changes)). They can hold private files of
   the folder, such as `.env`. They are not in backups and never sent. A restore never follows a link
-  out of the folder.
+  out of the folder and never writes over a file: the file goes aside, is compared once more, and only
+  then its other version takes the free place. A copy that is damaged is not used.
 - **Risk categories.** Every workflow is summarized as read-only, local write,
   repository mutation, remote write, and/or external tool use (computed from
   node kinds and ops — inspect it in Automations before enabling anything).

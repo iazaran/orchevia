@@ -244,7 +244,7 @@ pub(super) async fn dispatch(
         "list_changed_files" => encode(commands::list_changed_files(state, arg!("runId")).await?),
         "run_changes" => encode(commands::run_changes(state, arg!("runId")).await?),
         "put_files_back" => encode(
-            commands::put_files_back(state, arg!("runId"), arg!("paths"), arg!("again")).await?,
+            commands::put_files_back(state, arg!("runId"), arg!("files"), arg!("again")).await?,
         ),
         "undo_space" => encode(commands::undo_space(state).await?),
         "read_run_file" if args["download"] == true => {

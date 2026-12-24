@@ -342,6 +342,7 @@ import { setupProblem, waitText } from './plain-steps';
 import {
   NO_CHANGES,
   UNDO_SETTING,
+  type ChosenFile,
   type FileChange,
   type RunChanges,
 } from './file-changes';
@@ -582,7 +583,7 @@ export interface Backend {
   /** What a run, with the ones it started, did to the files of its folders. */
   runChanges(runId: string): Promise<RunChanges>;
   /** Put files back as before the run, or (`again`) take that back. */
-  putFilesBack(runId: string, paths: string[], again: boolean): Promise<RunChanges>;
+  putFilesBack(runId: string, files: ChosenFile[], again: boolean): Promise<RunChanges>;
   /** Bytes that the copies for undoing take. */
   undoSpace(): Promise<number>;
   /** One of the run's files for preview: text, or base64 media. */
@@ -1171,8 +1172,8 @@ class TauriBackend implements Backend {
   runChanges(runId: string): Promise<RunChanges> {
     return this.invoke('run_changes', { runId });
   }
-  putFilesBack(runId: string, paths: string[], again: boolean): Promise<RunChanges> {
-    return this.invoke('put_files_back', { runId, paths, again });
+  putFilesBack(runId: string, files: ChosenFile[], again: boolean): Promise<RunChanges> {
+    return this.invoke('put_files_back', { runId, files, again });
   }
   undoSpace(): Promise<number> {
     return this.invoke('undo_space');
@@ -1746,6 +1747,8 @@ class MockBackend implements Backend {
     string,
     { source: string; choices: Record<string, RecoveryChoice>; runId: string }
   >();
+  /** Runs whose copies are gone, or that never had any. */
+  private withoutCopies = new Set<string>();
   private profiles = new Map<string, AgentProfile>();
   private mcpServers = new Map<string, McpServerConfig>();
   private schedules = new Map<string, Schedule>();
@@ -1880,6 +1883,7 @@ class MockBackend implements Backend {
           { source: string; choices: Record<string, RecoveryChoice>; runId: string },
         ][];
         counter?: number;
+        withoutCopies?: string[];
         profiles?: AgentProfile[];
         settings?: [string, string][];
         mcpServers?: McpServerConfig[];
@@ -1913,6 +1917,7 @@ class MockBackend implements Backend {
       const interrupted: string[] = [];
       for (const run of this.runs)
         if (run.status === 'running') {
+      this.withoutCopies = new Set(data.withoutCopies ?? []);
           interrupted.push(run.id);
           run.status = 'failed';
           run.finishedAt = new Date().toISOString();
@@ -1978,6 +1983,7 @@ class MockBackend implements Backend {
           recoveryRequests: [...this.recoveryRequests.entries()],
           counter: this.counter,
           preferences: [...this.preferences.values()],
+          withoutCopies: [...this.withoutCopies],
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
           workflows: [...this.workflows.values()],
@@ -5408,7 +5414,12 @@ class MockBackend implements Backend {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) throw new Error('This run is not there any more.');
     const first = this.firstRun(run);
-    if (this.settings.get(UNDO_SETTING) === '0' || isPractice(first)) return [];
+    if (
+      this.settings.get(UNDO_SETTING) === '0' ||
+      isPractice(first) ||
+      this.withoutCopies.has(first.id)
+    )
+      return [];
     return [first, ...this.runsBelow(first.id)].filter(
       (r) => !hasWorktree(r.execution?.worktree),
     );
@@ -5422,7 +5433,7 @@ class MockBackend implements Backend {
     ): FileChange[] =>
       runs
         .flatMap((run) => from.get(run.id) ?? [])
-        .map(({ path, folder, relPath }): FileChange => ({
+        .map(({ path, folder, relPath, modifiedAt }): FileChange => ({
           path,
           folder,
           relPath,
@@ -5439,7 +5450,7 @@ class MockBackend implements Backend {
 
   async putFilesBack(
     runId: string,
-    paths: string[],
+    chosen: ChosenFile[],
     again: boolean,
   ): Promise<RunChanges> {
     const runs = this.undoableRuns(runId);
@@ -5455,16 +5466,19 @@ class MockBackend implements Backend {
       from.set(
         run.id,
         files.filter((file) => !moved.includes(file)),
+          seen: state === 'undone' ? '-' : modifiedAt,
       );
       to.set(run.id, [...(to.get(run.id) ?? []), ...moved]);
     }
     this.persist();
-    return this.runChanges(runId);
+    return { ...(await this.runChanges(runId)), problems };
   }
 
   async undoSpace(): Promise<number> {
-    // The preview keeps the files themselves, not copies.
-    return 0;
+    // Every simulated file is new, so there is only a copy of those put back.
+    return [...this.undoneFiles.values()]
+      .flat()
+      .reduce((sum, file) => sum + file.size, 0);
   }
 
   private mockRunFile(runId: string, path: string): MockRunFile {
@@ -5477,6 +5491,16 @@ class MockBackend implements Backend {
     return file;
   }
 
+    const now = await this.runChanges(runId);
+    const isNow = ({ path, seen }: ChosenFile): boolean =>
+      now.files.some((file) => file.path === path && file.seen === seen);
+    const paths = chosen.filter(isNow).map((file) => file.path);
+    const problems = now.files
+      .filter((file) => chosen.some((c) => c.path === file.path && !isNow(c)))
+      .map(({ relPath }) => ({
+        relPath,
+        problem: 'It changed after this list was made. Look at it again first.',
+      }));
   async readRunFile(runId: string, path: string): Promise<RunFilePreview> {
     const file = this.mockRunFile(runId, path);
     const preview: RunFilePreview = {
@@ -6426,6 +6450,12 @@ class MockBackend implements Backend {
   async saveAlertChannel(
     _channel: AlertChannel,
     _address: AlertAddress | null,
+    if (key === UNDO_SETTING && value !== (this.settings.get(key) ?? '1')) {
+      // Off deletes the copies, and runs without copies never get any.
+      for (const run of this.runs) this.withoutCopies.add(run.id);
+      this.undoneFiles.clear();
+      this.persist();
+    }
   ): Promise<AlertChannel> {
     throw new Error('Alerts are available in the desktop app.');
   }

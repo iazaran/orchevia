@@ -1820,11 +1820,11 @@ pub async fn run_changes(
 pub async fn put_files_back(
     state: State<'_, AppState>,
     run_id: String,
-    paths: Vec<String>,
+    files: Vec<undo::ChosenFile>,
     again: bool,
 ) -> Result<undo::RunChanges, String> {
     let db = Arc::clone(&state.db);
-    tauri::async_runtime::spawn_blocking(move || undo::put_back(&db, &run_id, &paths, again))
+    tauri::async_runtime::spawn_blocking(move || undo::put_back(&db, &run_id, &files, again))
         .await
         .map_err(|e| e.to_string())?
 }

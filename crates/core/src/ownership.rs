@@ -119,9 +119,18 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 
 /// Wait until `path` can be locked. `None` after `wait`.
 pub(crate) fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+    wait_for(path, wait, true)
+}
+
+/// The same for a lock that several can have, while nobody has it alone.
+pub(crate) fn share_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+    wait_for(path, wait, false)
+}
+
+fn wait_for(path: &Path, wait: Duration, alone: bool) -> std::io::Result<Option<File>> {
     let file = open_private(path)?;
     let deadline = Instant::now() + wait;
-    while !try_lock(&file, true)? {
+    while !try_lock(&file, alone)? {
         if Instant::now() >= deadline {
             return Ok(None);
         }

@@ -50,13 +50,27 @@ export function UndoFiles({
     };
   }, [run.id, run.status]);
 
+  /** Files may have changed since this page was opened, so look again. */
+  const choose = (): void => {
+    setBusy(true);
+    setError(null);
+    getBackend()
+      .runChanges(run.id)
+      .then((next) => {
+        setChanges(next);
+        setChoosing(true);
+      })
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setBusy(false));
+  };
+
   const move = (files: readonly FileChange[], again: boolean): void => {
     setBusy(true);
     setError(null);
     getBackend()
       .putFilesBack(
         run.id,
-        files.map((file) => file.path),
+        files.map(({ path, seen }) => ({ path, seen })),
         again,
       )
       .then((next) => {
@@ -75,7 +89,10 @@ export function UndoFiles({
 
   if (changes === null || changes.files.length === 0) return null;
   const undone = changes.files.filter((file) => file.state === 'undone');
-  const left = changes.files.filter((file) => file.state !== 'undone');
+  const own = changes.files.filter((file) => file.state === 'own');
+  const left = changes.files.filter(
+    (file) => file.state !== 'undone' && file.state !== 'own',
+  );
   return (
     <section className="undo-files" aria-label="Changes to your files">
       {left.length > 0 && (
@@ -84,12 +101,7 @@ export function UndoFiles({
             <strong>Changes to your files:</strong> {changesInWords(left)}.
           </span>
           {mayEdit() && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => setChoosing(true)}
-            >
+            <button type="button" className="btn" disabled={busy} onClick={choose}>
               Undo file changes…
             </button>
           )}
@@ -113,6 +125,14 @@ export function UndoFiles({
           )}
         </p>
       )}
+      {own.length > 0 && (
+        <p>
+          You changed {countFiles(own.length)} after putting{' '}
+          {own.length === 1 ? 'it' : 'them'} back, so{' '}
+          {own.length === 1 ? 'it stays' : 'they stay'} as you left{' '}
+          {own.length === 1 ? 'it' : 'them'}.
+        </p>
+      )}
       {error !== null && (
         <Notice inline variant="error">
           {error}
@@ -131,7 +151,7 @@ export function UndoFiles({
           </ul>
         </Notice>
       )}
-      {choosing && (
+      {choosing && left.length > 0 && (
         <UndoDialog
           files={left}
           changes={changes}
@@ -225,7 +245,7 @@ function UndoDialog({
                         <span className="undo-name">{file.relPath}</span>{' '}
                         <span className="field-hint">
                           {file.state === 'noCopy'
-                            ? `${file.kind}. It was too large to copy, so it cannot come back.`
+                            ? `${file.kind}. There is no copy of it, mostly because of its size, so it cannot come back.`
                             : `${WHAT[file.kind]}.`}
                           {file.state === 'later' &&
                             ' Something else changed it too, and that would go as well.'}
@@ -241,7 +261,7 @@ function UndoDialog({
           The list has what AI steps and commands changed while they worked. Commits,
           packages and caches are not in it.
           {changes.partial &&
-            ' The folder is very large, so some files were not looked at.'}
+            ' Some files could not be looked at, for example because the folder is very large.'}
         </p>
       </div>
       <div className="modal-footer">
@@ -326,8 +346,8 @@ export function UndoSetting(): React.JSX.Element {
         <span>
           Copy files before a run changes them, so that I can put them back
           <span className="field-hint">
-            The copies stay on this computer for {String(UNDO_DAYS)} days and take 1 GB at
-            most.
+            The copies stay on this computer for {String(UNDO_DAYS)} days and take about 1
+            GB at most.
             {bytes > 0 && ` They take ${formatBytes(bytes)} now.`}
           </span>
         </span>

@@ -387,8 +387,9 @@ meantime, the button is **Rehearse it again**.
 - Reading is real: a website sees the visit, and a service may count the request. A ticket is read
   with your own app, so that app starts. GitHub's own program may keep a copy of what it read.
 - Claude Code and Codex run without your apps, plug-ins, skills and hooks, because those could do
-  more than read. They can still search the web. An AI setup that starts a program of your own
-  instead of `claude` or `codex` is only shown.
+  more than read. They can still search the web. An AI setup that names a program by its folder, or
+  another program than `claude` or `codex`, is only shown.
+- A page that leads on to an address that names an action, like `/delete`, is not followed.
 - Git commands start without outside diff programs. Filters that a repository sets up for its own
   files, such as Git LFS, still run.
 - A rehearsal is not shared with the web version by itself, and a Motif workflow has none.
@@ -409,6 +410,9 @@ moment. No Git is needed.
 - **Files that something else changed too** are in the list, but not ticked: you edited them after
   the run, or another run worked in the folder at the same time.
 - **New files are removed** when you put them back, with the folders the run made for them.
+- **Your work comes first.** The list shows each file as it is at that moment. A file that changes
+  after that stays as it is, and so does one that you edit after putting it back. What is replaced
+  is copied first, and without room for a copy it is not replaced.
 - **Not copied:** files over 20 MB, more than 500 MB or 20,000 files in one folder, your whole home
   folder, and folders that tools make again (`.git`, `node_modules`, build output and caches).
 - **Not listed:** what Git steps, apps and online services did. Commits stay. After a change of the
@@ -416,7 +420,7 @@ moment. No Git is needed.
 - A run in its [own Git worktree](#parallelism) never touched your folder, so there is nothing to undo.
 
 The copies stay on this computer, in Orchevia's own folder, readable only by you. They go after 14
-days, when you delete the run, or when they take more than 1 GB. They are not in backups. Turn them
+days, when you delete the run, or when they take more than 1 GB after a run. They are not in backups. Turn them
 off in **Settings → Tools & folders → Undo file changes**, which also deletes them.
 
 ## Dry-run workflow tests

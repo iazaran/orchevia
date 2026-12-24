@@ -2,7 +2,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
-import { NO_CHANGES, UNDO_SETTING, type FileChange } from '../lib/file-changes';
+import {
+  NO_CHANGES,
+  UNDO_SETTING,
+  type ChosenFile,
+  type FileChange,
+} from '../lib/file-changes';
 import type { StoredRun } from '../lib/workflow';
 import { ConfirmHost } from './ConfirmDialog';
 import { UndoFiles, UndoSetting } from './UndoFiles';
@@ -18,7 +23,18 @@ const file = (
   relPath: string,
   kind: FileChange['kind'],
   state: FileChange['state'],
-): FileChange => ({ path: `/work/${relPath}`, folder: '/work', relPath, kind, state });
+): FileChange => ({
+  path: `/work/${relPath}`,
+  folder: '/work',
+  relPath,
+  kind,
+  state,
+  seen: `${relPath} as it is now`,
+});
+const chosen = (relPath: string): ChosenFile => ({
+  path: `/work/${relPath}`,
+  seen: `${relPath} as it is now`,
+});
 
 let backend: Backend;
 beforeEach(() => {
@@ -33,7 +49,9 @@ it('puts the ticked files back, leaves the doubtful ones alone, and takes it bac
     file('mine.txt', 'changed', 'later'),
     file('film.mp4', 'changed', 'noCopy'),
   ];
-  vi.spyOn(backend, 'runChanges').mockResolvedValue({ ...NO_CHANGES, files });
+  const look = vi
+    .spyOn(backend, 'runChanges')
+    .mockResolvedValue({ ...NO_CHANGES, files });
   const put = vi.spyOn(backend, 'putFilesBack').mockResolvedValue({
     ...NO_CHANGES,
     files: [file('a.txt', 'changed', 'undone'), ...files.slice(1)],
@@ -44,24 +62,38 @@ it('puts the ticked files back, leaves the doubtful ones alone, and takes it bac
   render(<UndoFiles run={run} onDone={onDone} />);
   expect(await screen.findByText(/3 changed, 1 new/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Undo file changes…' }));
-  const dialog = screen.getByRole('dialog', { name: 'Undo file changes' });
+  const dialog = await screen.findByRole('dialog', { name: 'Undo file changes' });
   const box = (name: RegExp): HTMLElement =>
     within(dialog).getByRole('checkbox', { name });
+  // The list is made when it opens, not when the page did.
+  expect(look).toHaveBeenCalledTimes(2);
   expect(box(/a\.txt/)).toBeChecked();
   expect(box(/b\.txt.*will be removed/)).toBeChecked();
   expect(box(/mine\.txt.*Something else changed it too/)).not.toBeChecked();
-  expect(box(/film\.mp4.*too large/)).toBeDisabled();
+  expect(box(/film\.mp4.*no copy of it/)).toBeDisabled();
   await user.click(box(/a\.txt/));
   // Only a new file is left.
   expect(within(dialog).getByRole('button', { name: 'Remove 1 file' })).toBeEnabled();
   await user.click(box(/a\.txt/));
   await user.click(within(dialog).getByRole('button', { name: 'Put 2 files back' }));
-  expect(put).toHaveBeenCalledWith('r', ['/work/a.txt', '/work/b.txt'], false);
+  expect(put).toHaveBeenCalledWith('r', [chosen('a.txt'), chosen('b.txt')], false);
   expect(await screen.findByText('It is in use.')).toBeVisible();
   expect(screen.getByText('1 file is as before this run.')).toBeVisible();
   expect(onDone).toHaveBeenCalledOnce();
   await user.click(screen.getByRole('button', { name: 'Bring the changes back' }));
-  expect(put).toHaveBeenLastCalledWith('r', ['/work/a.txt'], true);
+  expect(put).toHaveBeenLastCalledWith('r', [chosen('a.txt')], true);
+});
+
+it('leaves alone what the person changed after putting it back', async () => {
+  vi.spyOn(backend, 'runChanges').mockResolvedValue({
+    ...NO_CHANGES,
+    files: [file('a.txt', 'changed', 'own')],
+  });
+  render(<UndoFiles run={run} onDone={vi.fn()} />);
+  expect(
+    await screen.findByText(/You changed 1 file after putting it back/),
+  ).toBeVisible();
+  expect(screen.queryByRole('button')).toBeNull();
 });
 
 it('says nothing about a run that changed no file', async () => {

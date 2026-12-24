@@ -111,6 +111,15 @@ version. Nothing starts before a person saves it and presses **Check server**.
 - **Doubt is shown, not decided.** When something else changed a file too, it is listed without a
   tick. After a crash nothing is taken for the run's own work.
 - **Undo can be undone.** What is there is copied and written down before anything is put back.
+- **Never over a file.** A swap moves the file aside, compares it with the version the person saw, and
+  puts the other one in the free place with a rename that refuses a name that is taken. After a crash
+  in between, the next look finishes the swap or takes it back.
+- **Nothing seen, nothing said.** A folder that was left out or could not be read before the step makes
+  no "new" files after it. Names that differ only in capital letters are one file, because they are one
+  on Windows and macOS.
+- **Every step has its own look**, with a lock file that ends with its process. So two steps, two
+  runs, or the app and `orchevia run` can work in one folder or in a folder of it, and the changes are
+  marked as doubtful where nobody can tell whose they are.
 - **A step never fails because of it.** Without room, rights or time, there is less to undo.
 
 ## Failed runs

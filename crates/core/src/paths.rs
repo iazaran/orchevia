@@ -45,6 +45,72 @@ pub(crate) fn open_itself(options: &mut OpenOptions, path: &Path) -> io::Result<
     }
 }
 
+/// Give a file another name in one step, and never over something that has
+/// this name already.
+pub(crate) fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
+    match move_exclusively(from, to) {
+        // This disk or system cannot do it.
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {}
+        done => return done,
+    }
+    // A second name for the same file is refused when the name is taken.
+    match std::fs::hard_link(from, to) {
+        Ok(()) => return std::fs::remove_file(from),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
+        Err(_) => {}
+    }
+    // Neither can this disk, such as a USB stick: look first.
+    match std::fs::symlink_metadata(to) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
+        Err(error) => Err(error),
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+    }
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+fn move_exclusively(from: &Path, to: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = |path: &Path| {
+        std::ffi::CString::new(path.as_os_str().as_bytes())
+            .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    };
+    let (from, to) = (name(from)?, name(to)?);
+    // SAFETY: both names end with a zero and live longer than the call, which
+    // keeps neither of them.
+    #[cfg(target_os = "linux")]
+    let done = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    // SAFETY: as above.
+    #[cfg(target_vendor = "apple")]
+    let done = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    if done == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP) => Err(io::ErrorKind::Unsupported.into()),
+        _ => Err(error),
+    }
+}
+
+#[cfg(windows)]
+fn move_exclusively(from: &Path, to: &Path) -> io::Result<()> {
+    windows::move_exclusively(from, to)
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+fn move_exclusively(_from: &Path, _to: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
 /// Where an open file really is, as the system reports it.
 #[cfg(target_os = "linux")]
 pub(crate) fn of_open_file(file: &File) -> Option<PathBuf> {
@@ -207,14 +273,14 @@ mod windows {
     use std::ffi::OsString;
     use std::fs::{File, OpenOptions};
     use std::io;
-    use std::os::windows::ffi::OsStringExt;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     use std::os::windows::io::AsRawHandle;
     use std::path::{Component, Path, PathBuf, Prefix};
     use windows_sys::Win32::Storage::FileSystem::{
-        GetFileInformationByHandle, GetFinalPathNameByHandleW, BY_HANDLE_FILE_INFORMATION,
-        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED,
-        VOLUME_NAME_DOS,
+        GetFileInformationByHandle, GetFinalPathNameByHandleW, MoveFileExW,
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_NAME_NORMALIZED, VOLUME_NAME_DOS,
     };
 
     /// `\\?\C:\a` as `C:\a`, and `\\?\UNC\server\share` as `\\server\share`.
@@ -270,6 +336,18 @@ mod windows {
         } else {
             Err(io::Error::other("The file changed while it was opened."))
         }
+    }
+
+    pub(super) fn move_exclusively(from: &Path, to: &Path) -> io::Result<()> {
+        let name =
+            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let (from, to) = (name(from), name(to));
+        // SAFETY: both names end with a zero and live longer than the call.
+        // Without the flag to replace, a name that is taken is refused.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     fn about(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
@@ -342,6 +420,19 @@ mod tests {
         for name in ["console", "com0", "com10", "nulls.txt", ".env", "a.b", "é"] {
             assert!(!unusable_on_windows(name), "{name}");
         }
+    }
+
+    #[test]
+    fn a_file_never_takes_the_name_of_another_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        std::fs::write(&a, "a").unwrap();
+        move_to_free(&a, &b).unwrap();
+        assert!(!a.exists());
+        std::fs::write(&a, "new").unwrap();
+        assert!(move_to_free(&a, &b).is_err());
+        assert_eq!(std::fs::read_to_string(&a).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "a");
     }
 
     #[test]
