@@ -832,6 +832,13 @@ function LocalWorkspace(): React.JSX.Element {
   const [follow, setFollow] = useState(true);
   const [check, setCheck] = useState(false);
   const serial = useRef(0);
+  // An answer that comes after the page closed changes nothing any more.
+  useEffect(
+    () => () => {
+      serial.current++;
+    },
+    [],
+  );
   const acting = useRef(0);
   /** `after`: it completes the action before it, whose note stays. */
   const run = useCallback(async (action: WorkspaceAction, after = false) => {

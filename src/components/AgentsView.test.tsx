@@ -36,7 +36,6 @@ describe('provider browser', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
-    await user.click(screen.getByText('More settings'));
     const effort = screen.getByLabelText('How much it thinks');
     const options = (): string[] =>
       within(effort)

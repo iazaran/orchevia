@@ -43,10 +43,12 @@ import {
   templateRoleSteps,
 } from '../lib/templates';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
+import { useSimple } from '../lib/ui-mode';
 import { DirPicker } from './DirPicker';
 import { demoOf } from '../lib/catch-demos';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
+import { OneAi } from './OneAi';
 import { Segmented } from './Segmented';
 import { SendTo } from './SendTo';
 import { toN8n } from '../lib/n8n';
@@ -176,6 +178,9 @@ export function TemplatesView(): React.JSX.Element {
   const [checkMessage, setCheckMessage] = useState<string | null>(null);
   const [appChoices, setAppChoices] = useState(new Map<number, string>());
   const [useRoleMap, setUseRoleMap] = useState<Record<string, string> | undefined>();
+  const simple = useSimple();
+  const [pickEach, setPickEach] = useState(false);
+  const eachRole = pickEach || !simple;
   const mcpServers = useAppStore((s) => s.mcpServers);
   const [importText, setImportText] = useState('');
   const [ioModal, setIoModal] = useState<
@@ -662,6 +667,7 @@ export function TemplatesView(): React.JSX.Element {
         <div className="topbar-actions">
           <button
             className="btn"
+            data-help="template-import"
             title="Paste a workflow or template, also one of n8n, to add it to your library"
             onClick={() => {
               setImportText('');
@@ -704,6 +710,7 @@ export function TemplatesView(): React.JSX.Element {
           </label>
           <input
             id="template-search"
+            data-help="template-search"
             className="input template-search"
             type="search"
             placeholder="Search templates (mail, invoice, video, code review…)"
@@ -1118,7 +1125,11 @@ export function TemplatesView(): React.JSX.Element {
                   role="group"
                   aria-label="The AIs for this template"
                 >
-                  <span className="field-label">Who does each kind of step</span>
+                  <span className="field-label">
+                    {eachRole || roleSteps.length === 1
+                      ? 'Who does each kind of step'
+                      : 'Your AI'}
+                  </span>
                   {eligible.length === 0 ? (
                     <p className="field-hint">
                       {isBriefing
@@ -1133,6 +1144,27 @@ export function TemplatesView(): React.JSX.Element {
                       </button>
                     </p>
                   ) : (
+                    !eachRole &&
+                    roleSteps.length > 1 && (
+                      <OneAi
+                        roles={roleSteps.map(({ role }) => role)}
+                        steps={roleSteps.reduce(
+                          (sum, { steps }) => sum + steps.length,
+                          0,
+                        )}
+                        profiles={eligible}
+                        chosen={useRoleMap}
+                        disabled={creating}
+                        onChoose={(chosen) => {
+                          setCreationError(null);
+                          setUseRoleMap({ ...useRoleMap, ...chosen });
+                        }}
+                        onEach={() => setPickEach(true)}
+                      />
+                    )
+                  )}
+                  {eligible.length > 0 &&
+                    (eachRole || roleSteps.length === 1) &&
                     roleSteps.map(({ role, steps }) => {
                       const selected = eligible.find((p) => p.id === useRoleMap[role]);
                       return (
@@ -1173,8 +1205,7 @@ export function TemplatesView(): React.JSX.Element {
                           )}
                         </div>
                       );
-                    })
-                  )}
+                    })}
                   <p className="field-hint">
                     {isBriefing
                       ? 'Claude Code gets only the report of the changes and can do nothing else. It may cost nothing in 24 hours until you allow it.'

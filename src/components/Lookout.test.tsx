@@ -316,7 +316,13 @@ it('starts from the first screen, which is over then', async () => {
   render(<App />);
   const offer = await screen.findByRole('dialog', { name: 'First result' });
   await userEvent.click(
-    within(offer).getByRole('button', { name: 'Show what is new in a folder' }),
+    await within(offer).findByRole('button', { name: 'Something else' }),
+  );
+  await userEvent.click(
+    within(offer).getByRole('button', { name: 'Show me what it can do' }),
+  );
+  await userEvent.click(
+    await within(offer).findByRole('button', { name: 'Show what is new in a folder' }),
   );
   expect(
     await screen.findByRole('dialog', { name: 'Show what is new in a folder' }),

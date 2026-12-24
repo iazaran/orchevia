@@ -149,10 +149,18 @@ export function InboxView(): React.JSX.Element {
               {markingAll ? 'Marking…' : 'Mark all read'}
             </button>
           )}
-          <button className="btn btn-ghost" onClick={() => openRecords(null)}>
+          <button
+            className="btn btn-ghost"
+            data-help="inbox-records"
+            onClick={() => openRecords(null)}
+          >
             Entries for your tables <span aria-hidden="true">→</span>
           </button>
-          <button className="btn btn-ghost" onClick={() => setView('sent')}>
+          <button
+            className="btn btn-ghost"
+            data-help="inbox-sent"
+            onClick={() => setView('sent')}
+          >
             Sent and changed <span aria-hidden="true">→</span>
           </button>
         </div>

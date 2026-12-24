@@ -203,12 +203,15 @@ export function AgentAccessChoice({
         : { onDismiss, dismissLabel: 'Close the question' })}
     >
       <strong>May your AIs do everything without asking?</strong>
-      <p className="field-hint" style={{ margin: '4px 0 8px' }}>
-        Claude Code and Codex cannot stop and ask you while a step runs. If you allow
-        everything, they can run any program, change any file and use any connected app,
-        in every workflow. If not, a step that needs more fails. For Claude Code you can
-        then allow what it needed. You change it in Settings → AI agents.
+      <p className="field-hint" style={{ margin: '4px 0 6px' }}>
+        They cannot stop and ask you while a step runs. If you allow everything, they can
+        run any program, change any file and use any connected app, in every workflow.
       </p>
+      <details className="field-hint" style={{ marginBottom: 8 }}>
+        <summary>What if I do not?</summary>A step that needs more then fails. For Claude
+        Code you can allow what it needed afterwards. You can change your answer in
+        Settings → AI agents.
+      </details>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>
           <input

@@ -81,7 +81,8 @@ const STEPS = [
 ] as const;
 
 type StepName = (typeof STEPS)[number];
-/** Where the choice of an AI is, for who only wants that. */
+/** The steps that open by themselves, for who only wants that. */
+export const WORK_STEP = STEPS.indexOf('Your work');
 export const AI_STEP = STEPS.indexOf('Your AI');
 
 /** Each step's question, the heading people read first. */

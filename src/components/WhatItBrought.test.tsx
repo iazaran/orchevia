@@ -39,7 +39,7 @@ const line = (label: string): HTMLElement => {
 
 beforeEach(async () => {
   localStorage.clear();
-  rememberPast();
+  rememberPast(['main', 'child', 'new']);
   __setMockBackendForTests();
   const workflows = await getBackend().listWorkflows();
   act(() => useAppStore.setState({ workflows, openRunInRuns: openRun }));

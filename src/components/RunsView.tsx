@@ -1531,6 +1531,7 @@ export function RunsView(): React.JSX.Element {
           <div
             ref={listRef}
             className="run-list"
+            data-help="runs-list"
             role="region"
             aria-label="Run history"
             tabIndex={0}

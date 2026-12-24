@@ -58,16 +58,22 @@ export function storedPast(later = 0): {
   };
 }
 
-/** Puts them into the browser copy as if they ended yesterday. */
-export function rememberPast(): void {
+/** Puts them into the browser copy as if they ended yesterday, all or some of them. */
+export function rememberPast(names = ['main', 'child', 'new', 'checked']): void {
   const later = Date.now() - Date.parse(shared.now);
   const createdAt = new Date(0).toISOString();
+  const { runs, results, runWorkflows } = storedPast(later);
+  const kept = new Set(
+    runs.filter((run) => names.includes(run.workflowId)).map((run) => run.id),
+  );
   const profile = createDefaultProfile('claude');
   localStorage.setItem(
     'orchevia.mock-backend.v1',
     JSON.stringify({
-      ...storedPast(later),
-      workflows: ['main', 'child', 'new', 'checked'].map((id) => ({
+      runs: runs.filter((run) => kept.has(run.id)),
+      results: results.filter(([id]) => kept.has(id)),
+      runWorkflows: runWorkflows.filter(([id]) => kept.has(id)),
+      workflows: names.map((id) => ({
         id,
         name: pastWorkflows[id]?.name,
         definition: pastWorkflows[id],

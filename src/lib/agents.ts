@@ -923,6 +923,27 @@ export function profilesForRole(
   ];
 }
 
+/** The helpers of one AI for these kinds of steps, each the best one it has. */
+export function helpersOf(
+  ai: string,
+  roles: readonly string[],
+  profiles: readonly AgentProfile[],
+): Record<string, string> {
+  const own = profiles.filter((profile) => profileProviderName(profile) === ai);
+  const found: Record<string, string> = {};
+  for (const role of roles) {
+    const fallbacks: readonly string[] = isWellKnownRole(role)
+      ? (ROLE_FALLBACKS[role] ?? [])
+      : [];
+    const helper =
+      [role, ...fallbacks, 'generalPurpose']
+        .map((wanted) => own.find((profile) => profile.role === wanted))
+        .find((profile) => profile !== undefined) ?? own[0];
+    if (helper !== undefined) found[role] = helper.id;
+  }
+  return found;
+}
+
 /** A role's label, or the role itself when it is not a well-known one. */
 export function roleLabel(role: string): string {
   return isWellKnownRole(role) ? ROLE_LABELS[role] : role;

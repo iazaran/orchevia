@@ -22,6 +22,7 @@ import {
   type StepChoice,
 } from '../lib/step-choices';
 import { NODE_KIND_META, type Workflow } from '../lib/workflow';
+import { useSimple } from '../lib/ui-mode';
 import { AppPicker } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
 import { Modal } from './Modal';
@@ -71,6 +72,8 @@ export function StepPicker({
   const [view, setView] = useState<'all' | 'words' | 'service' | 'apps'>('all');
   const [only, setOnly] = useState<'reads' | 'changes'>('reads');
   const [allApps, setAllApps] = useState(false);
+  const simple = useSimple();
+  const [allSteps, setAllSteps] = useState(false);
   const { connections } = useAppConnections();
   const [wish, setWish] = useState('');
   const [service, setService] = useState<StepChoice | null>(null);
@@ -96,6 +99,9 @@ export function StepPicker({
   const sourceName =
     source === null ? null : source.label?.trim() || NODE_KIND_META[source.type].label;
 
+  const developers = !simple || allSteps;
+  const titleOf = ({ id: group, title }: (typeof CHOICE_GROUPS)[number]): string =>
+    group === 'tools' && !developers ? 'Other steps' : title;
   const typed = query.trim();
   const usualSteps = findChoices(query);
   const inApps = findAppChoices(query, connections ?? []);
@@ -296,10 +302,31 @@ export function StepPicker({
         <div className="modal-body">
           {typed === '' ? (
             CHOICE_GROUPS.map((group) => (
-              <section key={group.id} aria-label={group.title} className="step-group">
-                <h4 className="field-label">{group.title}</h4>
+              <section key={group.id} aria-label={titleOf(group)} className="step-group">
+                <h4 className="field-label">{titleOf(group)}</h4>
                 <ul className="step-choices">
-                  {choices.filter((choice) => choice.group === group.id).map(tile)}
+                  {choices
+                    .filter(
+                      (choice) =>
+                        choice.group === group.id &&
+                        (choice.technical !== true || developers),
+                    )
+                    .map(tile)}
+                  {group.id === 'tools' && !developers && (
+                    <li>
+                      <button
+                        type="button"
+                        className="step-choice"
+                        onClick={() => setAllSteps(true)}
+                      >
+                        <Sign kind="command" />
+                        <span>
+                          <strong>Show the steps for developers</strong>
+                          <span>Programs, Git, GitHub, tickets and apps of your AI.</span>
+                        </span>
+                      </button>
+                    </li>
+                  )}
                 </ul>
               </section>
             ))

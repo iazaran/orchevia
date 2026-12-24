@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useSimple } from '../lib/ui-mode';
 import { Icon, type IconName } from './Icon';
 
 export interface MenuItem {
@@ -10,6 +11,8 @@ export interface MenuItem {
   disabled?: boolean;
   /** Destructive: red on hover, after a divider. */
   danger?: boolean;
+  /** Few people need it: in the simple view it waits behind “Show all”. */
+  rare?: boolean;
 }
 
 /**
@@ -35,8 +38,14 @@ export function MenuButton({
   className?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
-  const items = allowed === undefined ? all : all.filter(allowed);
+  const simple = useSimple();
   const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const offered = allowed === undefined ? all : all.filter(allowed);
+  const hides = simple && !showAll && offered.some((item) => item.rare === true);
+  const items = hides ? offered.filter((item) => item.rare !== true) : offered;
+  const plain = items.filter((item) => item.danger !== true);
+  const risky = items.filter((item) => item.danger === true);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -66,6 +75,11 @@ export function MenuButton({
     };
   }, [open]);
 
+  // Each time it opens, it is short again.
+  const toggle = (next: boolean): void => {
+    setShowAll(false);
+    setOpen(next);
+  };
   const close = (): void => {
     setOpen(false);
     button.current?.focus();
@@ -89,6 +103,29 @@ export function MenuButton({
     } else if (event.key === 'Tab') setOpen(false);
   };
 
+  const entry = (item: MenuItem, divider = false): React.JSX.Element => (
+    <button
+      key={item.id}
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className={`menu-item${item.danger === true ? ' is-danger' : ''}${
+        divider ? ' has-divider' : ''
+      }`}
+      title={item.title}
+      disabled={item.disabled}
+      onClick={() => {
+        close();
+        item.onSelect();
+      }}
+    >
+      <span className="menu-item-icon" aria-hidden="true">
+        {item.icon !== undefined && <Icon name={item.icon} size={15} />}
+      </span>
+      {item.label}
+    </button>
+  );
+
   return (
     <span className="menu-anchor">
       <button
@@ -102,12 +139,12 @@ export function MenuButton({
         aria-controls={open ? id : undefined}
         disabled={disabled}
         onClick={() => {
-          setOpen((v) => !v);
+          toggle(!open);
         }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' && !open) {
             event.preventDefault();
-            setOpen(true);
+            toggle(true);
           }
         }}
       >
@@ -122,30 +159,29 @@ export function MenuButton({
           aria-label={label}
           onKeyDown={onKeyDown}
         >
-          {items.map((item, i) => (
+          {plain.map((item) => entry(item))}
+          {hides && (
             <button
-              key={item.id}
               type="button"
               role="menuitem"
               tabIndex={-1}
-              className={`menu-item${item.danger === true ? ' is-danger' : ''}${
-                item.danger === true && i > 0 && items[i - 1]?.danger !== true
-                  ? ' has-divider'
-                  : ''
-              }`}
-              title={item.title}
-              disabled={item.disabled}
+              className="menu-item has-divider"
               onClick={() => {
-                close();
-                item.onSelect();
+                const next = plain.length;
+                setShowAll(true);
+                // The first of the new ones is where the eyes go next.
+                setTimeout(() =>
+                  enabled()[Math.min(next, enabled().length - 1)]?.focus(),
+                );
               }}
             >
               <span className="menu-item-icon" aria-hidden="true">
-                {item.icon !== undefined && <Icon name={item.icon} size={15} />}
+                <Icon name="more" size={15} />
               </span>
-              {item.label}
+              Show all
             </button>
-          ))}
+          )}
+          {risky.map((item, i) => entry(item, i === 0 && items.length > 1))}
         </div>
       )}
     </span>

@@ -453,6 +453,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
             <>
               <button
                 className="btn btn-primary"
+                data-help="automation-schedule"
                 disabled={firstWorkflow === undefined}
                 onClick={newSchedule}
               >
@@ -460,6 +461,7 @@ function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.E
               </button>
               <button
                 className="btn"
+                data-help="automation-watcher"
                 disabled={firstWorkflow === undefined}
                 onClick={newWatcher}
               >

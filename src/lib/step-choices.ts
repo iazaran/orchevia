@@ -61,6 +61,8 @@ export interface StepChoice {
   apps?: 'reads' | 'changes';
   /** Asks first what the AI should do. */
   asks?: true;
+  /** For people who work with programs and code: the simple view keeps it apart. */
+  technical?: true;
   config: (material: Material) => NodeConfig;
 }
 
@@ -525,6 +527,7 @@ export const STEP_CHOICES: StepChoice[] = [
   {
     id: 'app',
     group: 'tools',
+    technical: true,
     title: 'Use a connected app',
     help: 'One action of an app that you connected in Settings.',
     words: 'mcp tool server integration',
@@ -545,6 +548,7 @@ export const STEP_CHOICES: StepChoice[] = [
   {
     id: 'command',
     group: 'tools',
+    technical: true,
     title: 'Run a program or a script',
     help: 'A command on this computer.',
     words: 'cli terminal shell bash python node execute',
@@ -555,6 +559,7 @@ export const STEP_CHOICES: StepChoice[] = [
   {
     id: 'git',
     group: 'tools',
+    technical: true,
     title: 'Look at or change a Git folder',
     help: 'Changes, branches and commits.',
     words: 'repository repo diff commit branch worktree version',
@@ -565,6 +570,7 @@ export const STEP_CHOICES: StepChoice[] = [
   {
     id: 'github',
     group: 'tools',
+    technical: true,
     title: 'Work with GitHub',
     help: 'Pull requests, checks and issues.',
     words: 'pr ci issue comment actions',
@@ -575,6 +581,7 @@ export const STEP_CHOICES: StepChoice[] = [
   {
     id: 'ticket',
     group: 'tools',
+    technical: true,
     title: 'Load a ticket',
     help: 'From Jira or Shortcut.',
     words: 'issue story task',

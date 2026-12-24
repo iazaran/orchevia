@@ -1102,6 +1102,7 @@ export function HomeView(): React.JSX.Element {
             <>
               <form
                 className="home-goal"
+                data-help="home-task"
                 onSubmit={(event) => {
                   event.preventDefault();
                   doNow();
@@ -1139,6 +1140,7 @@ export function HomeView(): React.JSX.Element {
                   <button
                     type="button"
                     className="btn"
+                    data-help="home-draft"
                     title="An AI plans the steps, and you check them before anything runs"
                     disabled={goal.trim() === ''}
                     onClick={() => draft(goal)}

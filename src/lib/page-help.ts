@@ -1,0 +1,369 @@
+import type { View } from '../store';
+
+/** What a way does when the person presses its button. */
+export type HelpAction = 'draft' | 'teach' | 'folder' | 'work' | 'connectAi';
+
+export interface HelpWay {
+  /** What a person wants. */
+  want: string;
+  /** How it is done, in one or two sentences. */
+  how: string;
+  /** The part of the page that it is about (`data-help`). */
+  point?: string;
+  go?: { label: string; action: HelpAction };
+}
+
+export interface PageHelp {
+  title: string;
+  /** What the page is for. */
+  what: string;
+  ways: readonly HelpWay[];
+  /** Good to know, before somebody has to ask. */
+  note?: string;
+  /** The guide in `docs`. */
+  guide: string;
+}
+
+const DRAFT = { label: 'Describe it', action: 'draft' } as const;
+
+export const PAGE_HELP: Record<View, PageHelp> = {
+  home: {
+    title: 'Home',
+    what: 'Say what you want done. Below it you see what waits for you, what runs and what comes next.',
+    ways: [
+      {
+        want: 'Get something done once',
+        how: 'Write it in the box and choose Do it now. Your AI does it, and you read the result in Runs.',
+        point: 'home-task',
+      },
+      {
+        want: 'Have it done again and again',
+        how: 'Write it in the box and choose Draft a workflow. Your AI prepares the steps, and you check them before anything runs.',
+        point: 'home-draft',
+      },
+      {
+        want: 'Show how it is done',
+        how: 'Give two examples of a text and what you make of it. Orchevia finds the rule and tries it on a new text.',
+        go: { label: 'Teach by example', action: 'teach' },
+      },
+      {
+        want: 'See what fits your work',
+        how: 'Tell Orchevia what you do. Tasks, templates and ideas then come from that work.',
+        go: { label: 'Choose your work', action: 'work' },
+      },
+    ],
+    note: 'The bookmark on a workflow keeps it at the top of this page.',
+    guide: 'getting-started.md',
+  },
+  workflows: {
+    title: 'Workflows',
+    what: 'A workflow is a list of steps that Orchevia does in order, the same way every time. You can read it like a plan.',
+    ways: [
+      {
+        want: 'Make a new one',
+        how: 'Describe what should happen, and your AI drafts the steps. Or start from a template.',
+        go: DRAFT,
+      },
+      {
+        want: 'Change a step',
+        how: 'Press the step. Its settings open next to it, or below it on a phone, and are saved as you type.',
+        point: 'workflow-steps',
+      },
+      {
+        want: 'Change it with your own words',
+        how: 'Choose Refine above the steps, or in the menu with the three dots, and say what should be different. You see the change before you accept it.',
+        point: 'workflow-refine',
+      },
+      {
+        want: 'Try it without risk',
+        how: 'Rehearse reads real data and asks your AI, but holds back messages and changes. You see what it would do.',
+        point: 'workflow-rehearse',
+      },
+      {
+        want: 'Go back to an earlier version',
+        how: 'Every change is kept. Open the menu with the three dots and choose History.',
+      },
+    ],
+    note: 'Steps shows the workflow as a plan to read. Map shows the same steps with their connections.',
+    guide: 'getting-started.md',
+  },
+  templates: {
+    title: 'Templates',
+    what: 'Ready-made workflows for many kinds of work. You add one, look at its steps and change what you like.',
+    ways: [
+      {
+        want: 'Find one for your work',
+        how: 'Search with your own words, such as mail, invoice or video, or choose a kind.',
+        point: 'template-search',
+      },
+      {
+        want: 'See what it does first',
+        how: 'Open a template to read its steps. Some come with made-up examples that you can test at once.',
+      },
+      {
+        want: 'Bring one from somewhere else',
+        how: 'Import takes the file of another person, and workflows of n8n. You see what it may do before you add it.',
+        point: 'template-import',
+      },
+      { want: 'Nothing fits?', how: 'Describe it, and your AI drafts it.', go: DRAFT },
+    ],
+    note: 'Adding a template runs nothing.',
+    guide: 'getting-started.md',
+  },
+  runs: {
+    title: 'Runs',
+    what: 'Everything that your workflows did, with its results. Each run shows its steps, what came out and what it touched.',
+    ways: [
+      {
+        want: 'Read a result',
+        how: 'Press a run. The result comes first, and each step shows what it did.',
+        point: 'runs-list',
+      },
+      {
+        want: 'Go on after a problem',
+        how: 'Open the run that failed. Orchevia says what went wrong and offers what helps. Steps that worked are not done again.',
+      },
+      {
+        want: 'Correct an answer',
+        how: 'Change the text of the step and go on with your words. You can also turn the correction into a check for next time.',
+      },
+      {
+        want: 'Know what is certain',
+        how: 'What is certain in a run shows what was looked at, and what only an AI says.',
+      },
+    ],
+    note: 'Nothing is sent twice when you go on with a run. If Orchevia cannot know whether something was sent, it asks you.',
+    guide: 'execution.md',
+  },
+  inbox: {
+    title: 'Inbox',
+    what: 'Questions of your workflows, and news about them. A workflow that asks waits here until you decide.',
+    ways: [
+      {
+        want: 'Answer a question',
+        how: 'Open it, read what would be sent or changed, and approve or reject. You can also change the text first.',
+      },
+      {
+        want: 'Check entries for your tables',
+        how: 'Values that were unclear, double or unusual wait under Entries for your tables. You decide them together.',
+        point: 'inbox-records',
+      },
+      {
+        want: 'See what was really sent',
+        how: 'Sent and changed lists every message and change, with its answer from the other side.',
+        point: 'inbox-sent',
+      },
+    ],
+    note: 'A yes counts for exactly what you saw. When it changes, Orchevia asks again.',
+    guide: 'execution.md',
+  },
+  sent: {
+    title: 'Sent and changed',
+    what: 'Every message, file and change that your workflows made outside Orchevia, and whether it arrived.',
+    ways: [
+      {
+        want: 'Find something',
+        how: 'The newest is at the top. Open one to see the exact text, the receiver and the run it came from.',
+      },
+      {
+        want: 'Clear up an uncertain one',
+        how: 'When an answer got lost, look there yourself and tell Orchevia whether it arrived. It never sends again by guessing.',
+      },
+    ],
+    guide: 'execution.md',
+  },
+  records: {
+    title: 'Entries for your tables',
+    what: 'Values that a workflow wants to write in a table, but is not sure about.',
+    ways: [
+      {
+        want: 'Decide many at once',
+        how: 'They are sorted by reason: double, missing, unusual or in conflict. Take over the good ones and correct the others.',
+      },
+      {
+        want: 'See where it goes',
+        how: 'Each entry names its table and the file that it came from. Nothing is written before you say so.',
+      },
+    ],
+    guide: 'getting-started.md',
+  },
+  automations: {
+    title: 'Automations',
+    what: 'What starts by itself: at a time, or when something new comes.',
+    ways: [
+      {
+        want: 'Start at a time',
+        how: 'Make a schedule, such as every working day at eight.',
+        point: 'automation-schedule',
+      },
+      {
+        want: 'Start when something new comes',
+        how: 'Make a watcher for a folder, a mailbox, a website or a feed. It starts your workflow for each new thing.',
+        point: 'automation-watcher',
+      },
+      {
+        want: 'Look at a folder without a workflow',
+        how: 'See what is new in a folder, without an AI. Orchevia only looks.',
+        go: { label: 'Show what is new', action: 'folder' },
+      },
+    ],
+    note: 'Your computer must be on, and Orchevia open or in the tray. What was missed is offered to you afterwards.',
+    guide: 'scheduling.md',
+  },
+  settings: {
+    title: 'Settings',
+    what: 'How Orchevia looks, when it tells you something, and what it may do.',
+    ways: [
+      {
+        want: 'See less, or more',
+        how: 'Simple shows what most people need. Advanced shows everything. Your workflows work the same in both.',
+        point: 'settings-mode',
+      },
+      {
+        want: 'Work from your phone',
+        how: 'Connect your phone or another browser to see runs and to answer questions while you are away.',
+      },
+      {
+        want: 'Move to another computer',
+        how: 'Make a backup, and restore it there. Keys stay on this computer, so you add them again.',
+      },
+    ],
+    guide: 'getting-started.md',
+  },
+  agents: {
+    title: 'AI agents',
+    what: 'The AIs that do your steps. You can use the plan that you have, a key, or a model on this computer.',
+    ways: [
+      {
+        want: 'Connect one',
+        how: 'Setup looks for the AIs on this computer and helps you to sign in.',
+        go: { label: 'Connect an AI', action: 'connectAi' },
+      },
+      {
+        want: 'Use a better or a cheaper one for some steps',
+        how: 'Make a second agent with another model, and choose it in the step. Compare AIs shows which one does your work well.',
+      },
+      {
+        want: 'Decide what an AI may do',
+        how: 'Choose once for all of them, or give one agent its own permission.',
+      },
+    ],
+    guide: 'agents.md',
+  },
+  apps: {
+    title: 'Apps',
+    what: 'The programs that your workflows work with: your shop, your bookkeeping, your mailbox and more.',
+    ways: [
+      {
+        want: 'Connect an app',
+        how: 'Choose it, sign in or paste its key, and check the connection. The key stays on this computer.',
+      },
+      {
+        want: 'Read mails',
+        how: 'Add your mailbox. Orchevia reads and prepares answers, and sends none without you.',
+      },
+      {
+        want: 'Let an AI use an app',
+        how: 'Apps for your AI gives an agent tools, such as a calendar or a search. You choose which agent gets them.',
+      },
+    ],
+    guide: 'business-apps.md',
+  },
+  keys: {
+    title: 'Keys',
+    what: 'Keys of online services. They are in the safe place of your computer and never go to a browser or a shared file.',
+    ways: [
+      {
+        want: 'Add a key',
+        how: 'Name the website it belongs to. Orchevia sends it only there.',
+      },
+      {
+        want: 'Take a key away',
+        how: 'Remove it here. Workflows that need it then stop with a clear message.',
+      },
+    ],
+    guide: 'steps-without-ai.md',
+  },
+  websites: {
+    title: 'Websites',
+    what: 'Lists on websites that you showed once, such as orders or bookings. Orchevia reads them again for you.',
+    ways: [
+      {
+        want: 'Show a list',
+        how: 'Open the website, sign in yourself, and press one entry of the list. Orchevia finds the others.',
+      },
+      {
+        want: 'Repair one',
+        how: 'When a website looks different, Orchevia stops instead of guessing. Show it the list again.',
+      },
+    ],
+    guide: 'steps-without-ai.md',
+  },
+  tools: {
+    title: 'Tools & folders',
+    what: 'Programs that some workflows need, and the folder where Orchevia keeps its files.',
+    ways: [
+      {
+        want: 'Install what is missing',
+        how: 'Each tool shows whether it is there and the command that installs it. You need none of them for texts and mails.',
+      },
+      {
+        want: 'Keep files somewhere else',
+        how: 'Choose another folder for the files of your runs, such as one that is in your backup.',
+      },
+    ],
+    guide: 'getting-started.md',
+  },
+  memory: {
+    title: 'Playbooks',
+    what: 'What Orchevia should know about each of your projects, so that you do not explain it every time.',
+    ways: [
+      {
+        want: 'Teach it your rules',
+        how: 'Write down how you work, such as the tone of your texts or the names of your products. Steps of that project get it.',
+      },
+      {
+        want: 'Choose who does what',
+        how: 'Say which AI writes, checks or searches in this project.',
+      },
+    ],
+    guide: 'memory.md',
+  },
+  runMemory: {
+    title: 'Memory',
+    what: 'What a workflow remembers from one run to the next, such as the topics that it used already.',
+    ways: [
+      {
+        want: 'Read or correct it',
+        how: 'Open a workflow and change the text. The next run starts from your words.',
+      },
+      {
+        want: 'Start fresh',
+        how: 'Clear the memory of one workflow. The workflow and its runs stay.',
+      },
+    ],
+    guide: 'run-memory.md',
+  },
+  usage: {
+    title: 'Usage & costs',
+    what: 'What your workflows brought you, and what your AIs used for it.',
+    ways: [
+      {
+        want: 'See the time you got back',
+        how: 'Say how long a job takes you by hand. Orchevia counts only results that you accepted.',
+      },
+      {
+        want: 'Know the costs',
+        how: 'Enter the plans that you pay for. Orchevia shares their price among the runs, and says what it cannot know.',
+      },
+      {
+        want: 'Set a limit',
+        how: 'Choose a budget for the month. Orchevia tells you when it is nearly used up, and can hold what starts by itself.',
+      },
+    ],
+    guide: 'workflow-costs.md',
+  },
+};
+
+const GUIDES = 'https://github.com/iazaran/orchevia/blob/main/docs/';
+export const guideUrl = (guide: string): string => `${GUIDES}${guide}`;

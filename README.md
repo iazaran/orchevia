@@ -158,12 +158,12 @@ install the latest DMG, or run the `xattr` command above.
 
 ## Your first workflow
 
-1. Install and open Orchevia. The first screen offers one ready sample and says
-   what will run, with which tool and in which folder. Nothing runs before you
-   choose its button.
-   - Signed in to Claude Code or Codex: it explains a folder you choose and its
-     three next steps. The step can only read files and uses your own plan.
-   - Without AI: it shows what changed in a Git project, or checks this computer.
+1. Install and open Orchevia. The first screen asks what you do and offers real
+   tasks from that work, with a made-up text to try them on. Nothing runs before
+   you choose its button.
+   - Signed in to Claude Code or Codex: the AI gets only that text and uses your
+     own plan.
+   - Without AI: see what is new in a folder or on a website, or check this computer.
 2. Read the result there. Choose **Change this workflow** to edit the sample, or
    **Describe your own work** to draft a new one.
 3. The setup questions are optional. Open them from **Get set up** on Home or

@@ -341,7 +341,7 @@ export function PlanView({
   const isEmpty = plan.numbers.size === 0 && plan.loose.length === 0;
   return (
     <div className="plan-view" ref={list} role="group" aria-label="Workflow steps">
-      <div className="plan-page">
+      <div className="plan-page" data-help="workflow-steps">
         {start !== undefined && (
           <button
             type="button"

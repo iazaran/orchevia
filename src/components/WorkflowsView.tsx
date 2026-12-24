@@ -98,7 +98,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
 import { NodeInspector } from './NodeInspector';
-import { setWorkflowLook, useWorkflowLook } from '../lib/ui-mode';
+import { setWorkflowLook, useSimple, useWorkflowLook } from '../lib/ui-mode';
 import { WorkflowCanvas, type WorkflowPanel } from './WorkflowCanvas';
 import { Notice, useNoticeMessage } from './Notice';
 import { ToolGrantNotice } from './ToolGrantNotice';
@@ -1844,6 +1844,7 @@ export function WorkflowsView(): React.JSX.Element {
       : null,
   );
   const [compact, setCompact] = useState(media?.matches ?? false);
+  const simple = useSimple();
   const [picking, setPicking] = useState(false);
   const workflowKey = overlayRunId ?? active?.id;
   const { warning, dismiss: settleWarning } = useQuietTest(active);
@@ -2093,6 +2094,34 @@ export function WorkflowsView(): React.JSX.Element {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [editing, mac, redoWorkflow, undoWorkflow]);
+  const newActions: MenuItem[] = [
+    {
+      id: 'generate',
+      label: 'Say what you want',
+      icon: 'sparkle',
+      title: 'Your AI drafts the steps, and you check them before anything runs',
+      onSelect: generate,
+    },
+    {
+      id: 'from-template',
+      label: 'Begin with a template',
+      icon: 'templates',
+      onSelect: () => useAppStore.getState().setView('templates'),
+    },
+    {
+      id: 'teach',
+      label: 'Teach by example',
+      icon: 'wand',
+      title: 'Show two answers, and Orchevia finds the rule. It needs no AI.',
+      onSelect: () => useAppStore.getState().setTeachOpen(true),
+    },
+    {
+      id: 'new',
+      label: 'Empty, I add the steps',
+      icon: 'plus',
+      onSelect: createWorkflow,
+    },
+  ];
   const compactActions: MenuItem[] = compact
     ? [
         {
@@ -2184,11 +2213,17 @@ export function WorkflowsView(): React.JSX.Element {
             </button>
           )}
           <div className="btn-group" role="group" aria-label="Create">
-            {!compact && mayEdit() && (
-              <button className="btn" onClick={createWorkflow}>
-                + New
-              </button>
-            )}
+            {!compact &&
+              mayEdit() &&
+              (simple ? (
+                <MenuButton label="New workflow" className="btn" items={newActions}>
+                  + New
+                </MenuButton>
+              ) : (
+                <button className="btn" onClick={createWorkflow}>
+                  + New
+                </button>
+              ))}
             {active !== null && overlayRunId === null && activeSaveState?.conflict && (
               <>
                 <button
@@ -2226,7 +2261,7 @@ export function WorkflowsView(): React.JSX.Element {
                   Retry save
                 </button>
               )}
-            {!compact && mayEdit() && (
+            {!compact && !simple && mayEdit() && (
               <button
                 className="btn"
                 title="Say what you want, and your AI drafts the workflow"
@@ -2258,6 +2293,7 @@ export function WorkflowsView(): React.JSX.Element {
               </button>
               <button
                 className="btn"
+                data-help="workflow-refine"
                 disabled={active === null}
                 title="Say what should change, and your AI suggests it"
                 onClick={refine}
@@ -2271,6 +2307,7 @@ export function WorkflowsView(): React.JSX.Element {
               {!compact && (active === null || canRehearse(active.definition)) && (
                 <button
                   className="btn"
+                  data-help="workflow-rehearse"
                   disabled={active === null || starting}
                   title="Real data and real AI, but messages and changes are held back"
                   onClick={() => openStartForm('rehearse')}
@@ -2303,6 +2340,7 @@ export function WorkflowsView(): React.JSX.Element {
               ...compactActions,
               {
                 id: 'run-options',
+                rare: true,
                 label: 'Run options…',
                 disabled: active === null || starting,
                 onSelect: () => openStartForm('live'),
@@ -2341,6 +2379,7 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'what-if',
+                rare: true,
                 label: 'What if',
                 icon: 'gauge',
                 title: 'See where work waits, and what a change would do',
@@ -2393,6 +2432,7 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'samples',
+                rare: true,
                 label: 'Samples…',
                 icon: 'flask',
                 title: 'Ready-made sample workflows to explore and adapt',
@@ -2402,6 +2442,7 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'template',
+                rare: true,
                 label: 'Save as template',
                 icon: 'bookmark',
                 disabled: active === null,
@@ -2417,9 +2458,12 @@ export function WorkflowsView(): React.JSX.Element {
                 },
               },
               // Files of this computer are not for a paired browser.
-              ...(pairedBrowser() ? [] : projectActions),
+              ...(pairedBrowser()
+                ? []
+                : projectActions.map((item) => ({ ...item, rare: true }))),
               {
                 id: 'json',
+                rare: true,
                 label: 'Edit as JSON',
                 icon: 'code',
                 title: 'See and change the workflow as text, for developers',
@@ -2428,6 +2472,7 @@ export function WorkflowsView(): React.JSX.Element {
               },
               {
                 id: 'limits',
+                rare: true,
                 label: 'Usage limits',
                 icon: 'gauge',
                 title: 'How much one run may use',

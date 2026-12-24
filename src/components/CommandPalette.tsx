@@ -168,6 +168,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'action-help',
+        label: 'Help with this page',
+        group: 'Action',
+        icon: 'help' as const,
+        keywords: 'guide what how explain tutorial support question',
+        run: () => {
+          store().setHelpOpen(true);
+        },
+      },
+      {
         id: 'action-shortcuts',
         label: 'Keyboard shortcuts',
         group: 'Action',

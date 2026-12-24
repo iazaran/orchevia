@@ -2,8 +2,8 @@
 
 Orchevia connects the AI tools you already use into a visible sequence, for code
 and for everyday work: a YouTube script, a trip plan, a weekly briefing, customer
-replies. A ready sample shows you a first result; you choose when to run and where
-a human decision belongs.
+replies. The first screen starts with a real task from your work; you choose when to
+run and where a human decision belongs.
 
 ## Install the app
 
@@ -28,8 +28,17 @@ The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubunt
 
 ## See a first result
 
-The first screen offers one ready sample. **What will run** names the workflow, the
-tool, the folder and what it may do. Nothing runs before you choose the button.
+The first screen asks what you do and offers a few tasks from that work, such as an
+answer to a guest or a reminder for an open invoice. Choose one: a made-up text is
+already there, or paste your own. **Do it now** runs it once with your AI, which only
+gets that text. You read the result on the same screen. Nothing runs before you choose
+the button.
+
+No AI yet? **Connect an AI** opens the setup, and **These work without an AI** names
+what you can do at once.
+
+**Look at a folder or this computer** offers a ready sample instead. **What will run**
+names the workflow, the tool, the folder and what it may do.
 
 | What Orchevia finds                              | What the sample does                                                                                   |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
@@ -470,6 +479,22 @@ under **More** decides how much you see at once. **Simple** begins with the step
 and shows what most people need, with the rest one click away. **Advanced** opens
 every setting. Your workflows do exactly the same in both, a setting that is in
 use is always named, and search finds every page. The choice is for this device.
+
+In **Simple**, look for **Show all** in a menu, **More** in Settings, **More
+settings** in a step and **Show the steps for developers** when you add one.
+
+## Help on every page
+
+**Help** at the foot of the sidebar, on a phone under **More**, says what the open
+page is for and how to do the usual things there. **Show me** closes the help and
+marks the place on the page.
+
+## Your own Home
+
+**Home** begins with what waits for you, then **Your shortcuts**: workflows that you
+run often, on this day of the week or that you kept yourself. The bookmark on a
+workflow keeps it at the top, and a second click ends that. Orchevia counts this
+only on your computer.
 
 ## On a phone
 

@@ -42,6 +42,7 @@ import { PHONE, useMedia } from './lib/use-media';
 import { getBackend, mayEdit, pairedBrowser } from './lib/backend';
 import { AccessNote } from './components/EditOnly';
 import { ModeSwitch } from './components/ModeSwitch';
+import { PageHelp } from './components/PageHelp';
 import { PhoneNav } from './components/PhoneNav';
 import { version } from '../package.json';
 import { UpdateBanner, useAutomaticUpdateChecks } from './components/Updates';
@@ -95,6 +96,8 @@ export function App(): React.JSX.Element {
   const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
   const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
+  const helpOpen = useAppStore((s) => s.helpOpen);
+  const setHelpOpen = useAppStore((s) => s.setHelpOpen);
   useAutomaticUpdateChecks();
   useEffect(() => {
     let disposed = false;
@@ -448,6 +451,20 @@ export function App(): React.JSX.Element {
             )}
           </button>
           <button
+            className="nav-btn"
+            aria-haspopup="dialog"
+            aria-label="Help with this page"
+            title={collapsed ? 'Help with this page' : 'What this page is for'}
+            onClick={() => {
+              setHelpOpen(true);
+            }}
+          >
+            <span className="nav-icon" aria-hidden="true">
+              <Icon name="help" />
+            </span>
+            <span className="nav-btn-label">Help</span>
+          </button>
+          <button
             className={`nav-btn${isSettingsView(view) ? ' active' : ''}`}
             onClick={() => {
               setView('settings');
@@ -482,6 +499,11 @@ export function App(): React.JSX.Element {
         <UpdateBanner />
         <AccessNote keep={view === 'settings'} />
         <NoticeHost />
+        {helpOpen && (
+          <ViewErrorBoundary onClose={() => setHelpOpen(false)}>
+            <PageHelp />
+          </ViewErrorBoundary>
+        )}
         {firstResultOpen && (
           <ViewErrorBoundary onClose={() => store().setFirstResultOpen(false)}>
             <FirstResult />

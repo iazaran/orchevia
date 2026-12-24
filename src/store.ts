@@ -236,6 +236,9 @@ interface AppState {
   setTeachOpen: (open: boolean) => void;
   teachDraft: TeachDraft;
   setTeachDraft: (draft: TeachDraft) => void;
+  /** What the open page is for and how it works. */
+  helpOpen: boolean;
+  setHelpOpen: (open: boolean) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
@@ -546,6 +549,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   teachDraft: newTeachDraft(),
   setTeachDraft: (teachDraft) => {
     set({ teachDraft });
+  },
+  helpOpen: false,
+  setHelpOpen: (helpOpen) => {
+    set({ helpOpen });
   },
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => {

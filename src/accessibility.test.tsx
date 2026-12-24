@@ -383,13 +383,21 @@ describe('First screen', () => {
       firstResultOpen: true,
     });
     const user = await renderView(<FirstResult />);
+    await expectNoAxeViolations();
+    await user.click(await screen.findByRole('button', { name: 'Something else' }));
+    await user.click(screen.getByRole('button', { name: 'Show me what it can do' }));
+    await screen.findByRole('button', { name: 'Look at a folder or this computer' });
+    await expectNoAxeViolations();
+    await user.click(
+      screen.getByRole('button', { name: 'Look at a folder or this computer' }),
+    );
     // The choices form one named group, and the folder keeps its visible label.
     expect(screen.getByRole('group', { name: 'Run it with' })).toBeInTheDocument();
     expect(screen.getByLabelText('Folder to explain')).toBeInTheDocument();
     await expectNoAxeViolations();
     await user.click(screen.getByRole('radio', { name: 'No AI' }));
     await user.click(screen.getByRole('button', { name: 'Check this computer' }));
-    await screen.findByRole('progressbar', { name: 'Sample progress' });
+    await screen.findByRole('progressbar', { name: 'Progress' });
     await expectNoAxeViolations();
     await screen.findByRole('heading', { name: 'Your first result' }, { timeout: 6000 });
     expect(screen.getByRole('status')).toHaveTextContent('Your first result');

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { viewAllowed, type View } from '../store';
+import { useAppStore, viewAllowed, type View } from '../store';
 import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { ModeSwitch } from './ModeSwitch';
@@ -64,6 +64,7 @@ export function PhoneNav({
   unread: number;
 }): React.JSX.Element {
   const [more, setMore] = useState(false);
+  const setHelpOpen = useAppStore((s) => s.setHelpOpen);
   const inBar = view === 'records' ? 'inbox' : view;
   const close = (): void => setMore(false);
   const go = (next: View): void => {
@@ -145,6 +146,20 @@ export function PhoneNav({
                 </span>
               </button>
             ))}
+            <button
+              type="button"
+              className="phone-place"
+              onClick={() => {
+                close();
+                setHelpOpen(true);
+              }}
+            >
+              <Icon name="help" size={20} />
+              <span>
+                <strong>Help</strong>
+                <span>What this page is for, and how it works</span>
+              </span>
+            </button>
             {/* It opens a page itself, and the sheet closes with it. */}
             <div className="phone-workspace" onClickCapture={close}>
               <WorkspaceShortcut />
