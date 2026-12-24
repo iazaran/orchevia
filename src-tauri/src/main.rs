@@ -454,6 +454,7 @@ fn open_app() {
             commands::preview_recovery,
             commands::recover_run,
             commands::go_on_with_run,
+            commands::go_on_with_words,
             commands::ways_on,
             commands::continue_spend_run,
             commands::continue_usage_run,

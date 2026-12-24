@@ -127,6 +127,33 @@ function listPath(value: Value, above = '', depth = 0): string | null {
   return null;
 }
 
+// Older browsers cannot read an expression that looks behind a place, so these
+// look at the letter before it on their own.
+
+/** Where `value` stands in `text` as whole words, or -1. */
+function placeOf(text: string, value: string): number {
+  const found = new RegExp(
+    `(^|[^\\p{L}\\p{N}])${escaped(value)}(?![\\p{L}\\p{N}])`,
+    'u',
+  ).exec(text);
+  return found === null ? -1 : found.index + (found[1] ?? '').length;
+}
+
+/** The cells between the lines of a table. `\\|` is a sign in a cell. */
+function cellsOf(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let before = '';
+  for (const letter of line) {
+    if (letter === '|' && before !== '\\') {
+      cells.push(cell);
+      cell = '';
+    } else cell += letter;
+    before = letter;
+  }
+  return [...cells, cell];
+}
+
 /** The entries of a Markdown table, or null. */
 function markdownRows(text: string): Value[] | null {
   const lines = text
@@ -136,10 +163,7 @@ function markdownRows(text: string): Value[] | null {
   if (lines.length < 2 || !lines.every((line) => /^\|.*\|$/.test(line))) return null;
   if (!/^\|[\s:|-]+\|$/.test(lines[1] ?? '')) return null;
   const cells = (line: string): string[] =>
-    line
-      .slice(1, -1)
-      .split(/(?<!\\)\|/)
-      .map((cell) => cell.trim().replaceAll('\\|', '|'));
+    cellsOf(line.slice(1, -1)).map((cell) => cell.trim().replaceAll('\\|', '|'));
   const names = cells(lines[0] ?? '');
   return lines.slice(2).map((line) => {
     const row = new Row();
@@ -268,19 +292,11 @@ function templateOf(line: string, item: Value): string | null {
     .sort((a, b) => b.value.length - a.value.length);
   let parts: (string | { path: string })[] = [line];
   for (const { path, value } of paths) {
-    const word = new RegExp(
-      `(?<![\\p{L}\\p{N}])${escaped(value)}(?![\\p{L}\\p{N}])`,
-      'u',
-    );
     parts = parts.flatMap((part) => {
       if (typeof part !== 'string') return [part];
-      const found = word.exec(part);
-      if (found === null) return [part];
-      return [
-        part.slice(0, found.index),
-        { path },
-        part.slice(found.index + value.length),
-      ];
+      const found = placeOf(part, value);
+      if (found < 0) return [part];
+      return [part.slice(0, found), { path }, part.slice(found + value.length)];
     });
   }
   if (!parts.some((part) => typeof part !== 'string')) return null;
@@ -351,8 +367,10 @@ function lineForm(sources: readonly Source[]): { form: Form; listed: Listed[] } 
 
 function written(template: string, item: Value): string {
   return template
-    .replace(/(?<!\\)\{\{item(?:\.([^{}]+))?\}\}/g, (_, path: string | undefined) =>
-      textOf(at(item, path ?? '')).trim(),
+    .replace(
+      /(\\?)\{\{item(?:\.([^{}]+))?\}\}/g,
+      (all, sign: string, path: string | undefined) =>
+        sign === '' ? textOf(at(item, path ?? '')).trim() : all,
     )
     .replaceAll('\\{{', '{{')
     .trimEnd();
@@ -380,11 +398,7 @@ function testsFor(
 ): { op: Keep; stops: Set<number>; told: boolean }[] {
   const found: { op: Keep; stops: Set<number>; told: boolean }[] = [];
   const told = (value: string): boolean =>
-    value !== '' &&
-    new RegExp(
-      `(?<![\\p{L}\\p{N}])${escaped(value.toLowerCase())}(?![\\p{L}\\p{N}])`,
-      'u',
-    ).test(task);
+    value !== '' && placeOf(task, value.toLowerCase()) >= 0;
   const add = (path: string, test: DataTest, value?: string): void => {
     if (!wanted.every((item) => passes(at(item, path), test, value ?? ''))) return;
     const stops = new Set<number>();
@@ -554,8 +568,7 @@ function* listRules(
   // "The first three" is the reason when the task says three. Otherwise it is
   // the last thing to think of: few entries can come out for many reasons.
   const limits = !drops || most === 0 ? [false] : [false, true];
-  if (new RegExp(`(?<![\\p{L}\\p{N}])${String(most)}(?![\\p{L}\\p{N}])`, 'u').test(task))
-    limits.reverse();
+  if (placeOf(task, String(most)) >= 0) limits.reverse();
   for (const first of limits)
     for (const unique of once)
       for (const [which, sort] of sorts.entries()) {
@@ -842,10 +855,14 @@ const plainText = (text: string): string => text.replaceAll('\\{{', '{{');
 /** A text for each entry, with the names of its values. */
 const readableTemplate = (template: string): string =>
   plainText(
-    template
-      .replace(/(?<!\\)\{\{itemIndex\}\}/g, '1')
-      .replace(/(?<!\\)\{\{item\}\}/g, '[the entry]')
-      .replace(/(?<!\\)\{\{item\.([^{}]+)\}\}/g, '[$1]'),
+    template.replace(
+      /(\\?)\{\{item(Index|\.([^{}]+))?\}\}/g,
+      (all, sign: string, more: string | undefined, path: string | undefined) => {
+        if (sign !== '') return all;
+        if (more === 'Index') return '1';
+        return path === undefined ? '[the entry]' : `[${path}]`;
+      },
+    ),
   );
 
 /** Which one comes first, in the words for its kind of value. */

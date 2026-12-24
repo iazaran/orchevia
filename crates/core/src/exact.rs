@@ -70,6 +70,9 @@ pub struct Planned {
     /// Then this names the words before that.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub was: String,
+    /// The words as the step made them, so that a correction can become a check.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub before: String,
     /// The text must stay valid JSON.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub json: bool,
@@ -113,6 +116,7 @@ impl Planned {
             editable: true,
             edited: false,
             was: String::new(),
+            before: String::new(),
             json: false,
             most: None,
             revision: String::new(),
@@ -543,6 +547,9 @@ pub(crate) fn change(action: &mut Planned, edit: &Edit) -> Result<bool, String> 
         }
         action.edited = true;
         action.was = before.made();
+        if before.before.is_empty() {
+            action.before = before.words();
+        }
         return Ok(true);
     }
     Ok(false)

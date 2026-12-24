@@ -90,7 +90,8 @@
     "step-variable-unknown",
     "step-settings-misplaced",
     "step-unfinished",
-    "step-unfinished-invalid"
+    "step-unfinished-invalid",
+    "step-checks-invalid"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -4367,6 +4368,71 @@
         { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "both" },
         { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "script" },
         { "code": "step-settings-misplaced", "severity": "error", "nodeId": "ask" }
+      ]
+    },
+    {
+      "name": "checks from corrections have to say something and stand on an AI step",
+      "workflow": {
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "checks": [
+                { "says": "Be kind.", "test": { "kind": "told" } },
+                {
+                  "says": "Not cheap.",
+                  "test": { "kind": "without", "words": ["cheap"] },
+                  "off": true
+                }
+              ]
+            }
+          },
+          {
+            "id": "empty",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "checks": [{ "says": " ", "test": { "kind": "told" } }]
+            }
+          },
+          {
+            "id": "wordless",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "checks": [
+                { "says": "Not cheap.", "test": { "kind": "without", "words": [] } }
+              ]
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "Done",
+              "checks": [{ "says": "Be kind.", "test": { "kind": "told" } }]
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "empty" },
+          { "id": "e3", "source": "empty", "target": "wordless" },
+          { "id": "e4", "source": "wordless", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-checks-invalid", "severity": "error", "nodeId": "empty" },
+        { "code": "step-checks-invalid", "severity": "error", "nodeId": "wordless" },
+        { "code": "step-checks-invalid", "severity": "error", "nodeId": "tell" }
       ]
     }
   ]

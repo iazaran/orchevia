@@ -38,6 +38,7 @@ import { GIT_WORDS, GITHUB_WORDS } from '../lib/git-words';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
+import { ChecksEditor } from './ChecksEditor';
 import { ConditionEditor } from './ConditionEditor';
 import { DirPicker } from './DirPicker';
 import { DurationField } from './DurationField';
@@ -1784,6 +1785,15 @@ export function NodeInspector(): React.JSX.Element | null {
               </span>
             </div>
           )}
+          <ChecksEditor
+            key={`checks-${node.id}`}
+            workflow={workflow}
+            node={node}
+            onChange={(checks) => {
+              const { checks: _old, ...config } = node.config;
+              patch(checks.length === 0 ? config : { ...config, checks }, node.label);
+            }}
+          />
           <div className="field">
             <button
               type="button"

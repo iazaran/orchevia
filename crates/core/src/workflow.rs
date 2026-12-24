@@ -480,6 +480,10 @@ pub struct NodeConfig {
     /// run stops here with these words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unfinished: Option<String>,
+    /// What the person corrected before (v1.2.0, `checks.rs`): an AI step is
+    /// told these rules, and its answer is tested against them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<crate::checks::Check>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -1061,6 +1065,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "step-settings-misplaced",
     "step-unfinished",
     "step-unfinished-invalid",
+    "step-checks-invalid",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -1764,6 +1769,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
 
     // Node-level config checks.
     for node in &wf.nodes {
+        for problem in crate::checks::problems(node) {
+            push_error(
+                &mut issues,
+                "step-checks-invalid",
+                problem,
+                Some(node.id.clone()),
+            );
+        }
         if node.config.unfinished.is_some() && crate::unfinished::fits(node.kind) {
             // A run never gets to its other settings.
             if let Some(problem) = crate::unfinished::problem(node) {

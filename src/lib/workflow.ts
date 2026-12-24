@@ -31,6 +31,7 @@ import { websiteStepProblems, type WebsiteUse } from './web-export';
 import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
 import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
+import { checksProblems, type Check } from './checks';
 import { canBeUnfinished, unfinishedProblem } from './unfinished';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -413,6 +414,11 @@ export interface NodeConfig {
    * these words. Mirrors `unfinished`.
    */
   unfinished?: string;
+  /**
+   * What the person corrected before (v1.2.0): an AI step is told these rules,
+   * and its answer is tested against them. Mirrors `checks`.
+   */
+  checks?: Check[];
 }
 
 export interface WorkflowNode {
@@ -1238,6 +1244,7 @@ export const VALIDATION_CODES = [
   'step-settings-misplaced',
   'step-unfinished',
   'step-unfinished-invalid',
+  'step-checks-invalid',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -2068,6 +2075,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   for (const node of wf.nodes) {
     const config = node.config;
     const at = node.id;
+    for (const problem of checksProblems(node)) error('step-checks-invalid', problem, at);
     if (config.unfinished !== undefined && canBeUnfinished(node.type)) {
       // A run never gets to its other settings.
       const problem = unfinishedProblem(node);

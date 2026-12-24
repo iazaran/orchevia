@@ -83,6 +83,7 @@
     "ways_on",
     "recover_run",
     "go_on_with_run",
+    "go_on_with_words",
     "fire_schedule_now",
     "mark_notification_read",
     "mark_all_notifications_read",

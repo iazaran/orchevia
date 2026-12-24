@@ -1575,6 +1575,8 @@ pub fn compile_assistance_proposal(
                 // Only the person says that a step is finished. A command that
                 // an AI wrote into it is shown for review like any other.
                 if node.kind == old.kind {
+                    // A correction of the person outlives a new draft.
+                    node.config.checks = old.config.checks.clone();
                     node.config.unfinished = old.config.unfinished.clone();
                     if crate::unfinished::problem(node).is_some() {
                         node.config.unfinished = None;

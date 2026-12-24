@@ -322,6 +322,17 @@ pub(crate) fn is_dispatched_record(status: &str, structured_json: &str) -> bool 
         && metadata["simulated"] != true
         && metadata["notDispatched"] != true
 }
+/// How often one visit of an AI step can ask the AI: its retries, and once more
+/// when the answer breaks a check of the person.
+pub(crate) fn tries(node: &Node) -> u32 {
+    let retries = node.config.retry.as_ref().map_or(1, |r| r.max_attempts);
+    let tested = crate::checks::on(node)
+        .into_iter()
+        .any(crate::checks::is_tested);
+    let again = tested && crate::engine::kind_of(node).is_none();
+    retries.max(1) + u32::from(again)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RecoveryChoice {

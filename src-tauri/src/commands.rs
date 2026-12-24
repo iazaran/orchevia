@@ -551,6 +551,24 @@ pub async fn go_on_with_run(
     execute_recovered(&state, recovered, &new_id)
 }
 
+/// Go on after a check of the person stopped the answer of an AI, with the
+/// words that the person chose for it.
+#[tauri::command]
+pub async fn go_on_with_words(
+    state: State<'_, AppState>,
+    run_id: String,
+    node_id: String,
+    words: String,
+    request_id: String,
+) -> Result<RunStarted, String> {
+    let new_id = format!("run-{}", Uuid::new_v4().simple());
+    let recovered = state
+        .engine
+        .go_on_with(&run_id, &new_id, &node_id, &words, &request_id)
+        .map_err(|e| e.to_string())?;
+    execute_recovered(&state, recovered, &new_id)
+}
+
 /// A repeated request gives back its run, which already works.
 fn execute_recovered(
     state: &AppState,

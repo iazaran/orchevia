@@ -30,7 +30,9 @@ import {
   unknownAnswers,
   type ShownReason,
 } from './rehearsal';
+import { brokenIn, checksOn, checksSection, isTested } from './checks';
 import { factCheckOf } from './data-change';
+import { judgeOf } from './mock-checks';
 import {
   ANSWER_USED,
   beside,
@@ -100,6 +102,7 @@ const MANNERS = new Set([
   'agentProfileId',
   'agentRole',
   'askQuestions',
+  'checks',
   'exact',
   'extendOnOutput',
   'includeMemory',
@@ -127,11 +130,14 @@ const about = (row: StoredNodeResult): Record<string, unknown> => {
 /** What the AI steps of a run took, with the answers of then as they were then. */
 function workOf(workflow: Workflow, rows: StoredNodeResult[]): Work {
   const work: Work = { answers: 0, costUsd: 0, unknownCosts: 0, durationMs: 0 };
-  for (const row of rows.filter(isAnswer)) {
+  // An answer that broke a check cost as much as the one after it.
+  const isWork = (row: StoredNodeResult): boolean =>
+    isAnswer(row) || (row.status === 'retrying' && brokenIn(row).length > 0);
+  for (const row of rows.filter(isWork)) {
     const said = about(row);
     const node = workflow.nodes.find(({ id }) => id === row.nodeId);
     if (node?.type !== 'agent' || typeof said.rehearsed === 'object') continue;
-    work.answers++;
+    if (isAnswer(row)) work.answers++;
     work.durationMs +=
       typeof said.tookMs === 'number' ? said.tookMs : (row.durationMs ?? 0);
     const cost = (said.agentUsage as { reported_cost_usd?: unknown } | undefined)
@@ -232,6 +238,13 @@ const untested = (node: WorkflowNode, why: string): Answered => ({
   },
 });
 
+/** Whether an answer is part of what the person accepted then. */
+const has = (then: Outcome, answer: string): boolean =>
+  answer.trim() !== '' &&
+  [then.text, ...then.actions.map(({ text }) => text)].some((text) =>
+    text.includes(answer.trim()),
+  );
+
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -266,8 +279,16 @@ export class MockTrials {
       profile.effort ?? '',
       profile.permissionLevel ?? '',
     ];
+    // An answer can be tested against the other checks as it is.
+    const told = checksOn(node).filter((check) => !isTested(check));
     return named(
-      JSON.stringify([node.type, filled(config, vars), workflow.defaults?.repoDir, ai]),
+      JSON.stringify([
+        node.type,
+        filled(config, vars),
+        workflow.defaults?.repoDir,
+        ai,
+        ...(told.length > 0 ? [checksSection(told)] : []),
+      ]),
     );
   }
 
@@ -315,12 +336,29 @@ export class MockTrials {
         },
       };
     }
-    if (found !== undefined)
-      return {
-        status: found.result.status,
-        answer: found.result.stdout ?? '',
-        about: { ...found.result.structured, asked, stored: true, notDispatched: true },
-      };
+    if (found !== undefined) {
+      const text = found.result.stdout ?? '';
+      const judge =
+        found.result.status === 'succeeded'
+          ? judgeOf(node, this.host.vars(workflow, run, rows))
+          : null;
+      const broken = judge?.broken(text) ?? [];
+      // An answer that the person corrected then may break a check. The AI
+      // writes another one with it, which nobody has seen yet.
+      const { checks: _then, ...structured } = found.result.structured ?? {};
+      if (broken.length === 0 || (example !== undefined && has(example.expected, text)))
+        return {
+          status: found.result.status,
+          answer: text,
+          about: {
+            ...structured,
+            ...(judge !== null && { checks: judge.mark(broken) }),
+            asked,
+            stored: true,
+            notDispatched: true,
+          },
+        };
+    }
     const left = this.leftOut(workflow, node, rows, why, trial.allowed);
     if (left === null) return null;
     return untested(node, left);
@@ -785,6 +823,18 @@ export class MockTrials {
     this.host.persist();
   }
 
+  /** The checks of the person that a test broke, by their words. */
+  private brokenBy(run: StoredRun | undefined): string[] {
+    const rows = run === undefined ? [] : this.host.rows(run.id);
+    return [
+      ...new Set(
+        rows
+          .filter((row) => row.status !== 'retrying')
+          .flatMap((row) => brokenIn(row).map(({ says }) => says)),
+      ),
+    ];
+  }
+
   private async compare(trial: Trial, one: TrialCase, example: Example): Promise<void> {
     if (trial.before !== undefined && one.was === undefined) {
       const free = { ask: false, read: false };
@@ -792,7 +842,11 @@ export class MockTrials {
       one.before = old.outcome;
       one.was =
         example.fromN8n === undefined
-          ? verdictOf(old.outcome, outcomeChanges(example.expected, old.outcome))
+          ? verdictOf(
+              old.outcome,
+              outcomeChanges(example.expected, old.outcome),
+              this.brokenBy(old.run),
+            )
           : besideVerdict(
               this.besideN8n(example.fromN8n, trial.before, old.run, old.outcome),
               old.outcome,
@@ -810,7 +864,9 @@ export class MockTrials {
     one.now = outcome;
     if (example.fromN8n === undefined) {
       one.changes = outcomeChanges(example.expected, outcome);
-      one.verdict = verdictOf(outcome, one.changes, one.broken);
+      const broken = this.brokenBy(run);
+      if (broken.length > 0) one.broken = broken;
+      one.verdict = verdictOf(outcome, one.changes, broken);
     } else {
       const seen = this.besideN8n(example.fromN8n, workflow, run, outcome);
       one.n8n = seen;

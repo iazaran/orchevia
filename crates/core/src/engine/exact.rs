@@ -204,6 +204,7 @@ impl<'a> Asking<'a> {
                 Some(then) if then.made() == planned.made() => {
                     planned.was.clone_from(&then.was);
                     planned.edited = then.edited;
+                    planned.before = then.before;
                     planned.title = then.title;
                     planned.content = then.content;
                     planned.fields = then.fields;

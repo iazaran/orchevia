@@ -26,6 +26,11 @@ pub async fn browser<F: Future>(name: String, work: F) -> F::Output {
     BROWSER.scope(name, work).await
 }
 
+/// The paired browser whose request is being done. `None` is this computer.
+pub(crate) fn here() -> Option<String> {
+    BROWSER.try_with(Clone::clone).ok()
+}
+
 /// The same work on another thread still knows where it came from.
 pub fn carry<R>(work: impl FnOnce() -> R) -> impl FnOnce() -> R {
     let name = BROWSER.try_with(Clone::clone).ok();

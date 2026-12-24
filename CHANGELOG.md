@@ -153,6 +153,13 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   and changes the step only when you say so. **Usage & costs** looks through all workflows, and
   **Compare AIs** can compare the rule too.
 
+- **Correct it once, not every time** ([guide](./docs/execution.md#turn-a-correction-into-a-check-v120)).
+  Change what an AI wrote, or say no to it, and Orchevia asks: **Just this time**, or **Make this a
+  check**? It proposes a short rule, such as "Do not offer a discount that is not confirmed", and
+  shows whether results that you called right would break it. From then on every answer is tested
+  without an AI. One that breaks a check is written once more. If that does not help, the run stops
+  before anything goes out, and you change the words or allow them once.
+
 - **What is certain** ([guide](./docs/execution.md#what-is-certain-v120)). Each run shows what was really
   checked, what was skipped or failed, what people decided, what the outside confirmed and what is
   still open. What an AI only says is kept apart from what really happened. When reviewers disagree,

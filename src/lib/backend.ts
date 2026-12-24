@@ -125,6 +125,8 @@ import {
   type Answer,
   type QuestionRound,
 } from './questions';
+import { brokenIn, checksOn, checksSection } from './checks';
+import { judgeOf, problemOf, type MockJudge } from './mock-checks';
 import {
   buildMemoryEntry,
   cleanMemoryName,
@@ -648,6 +650,17 @@ export interface Backend {
     changed: boolean,
     requestId: string,
     updatedAt?: string,
+  ): Promise<{ runId: string }>;
+  /**
+   * Go on after a check of the person stopped the answer of an AI step, with
+   * `words` as its answer. It counts this one time. `goOnWithWords` in
+   * `go-on.ts` calls it.
+   */
+  goOnWithWords(
+    runId: string,
+    nodeId: string,
+    words: string,
+    requestId: string,
   ): Promise<{ runId: string }>;
   /** What each way on from a failed run does again. */
   waysOn(runId: string): Promise<WaysOn>;
@@ -1349,6 +1362,14 @@ class TauriBackend implements Backend {
       requestId,
       updatedAt: updatedAt ?? null,
     });
+  }
+  goOnWithWords(
+    runId: string,
+    nodeId: string,
+    words: string,
+    requestId: string,
+  ): Promise<{ runId: string }> {
+    return this.invoke('go_on_with_words', { runId, nodeId, words, requestId });
   }
   waysOn(runId: string): Promise<WaysOn> {
     return this.invoke('ways_on', { runId });
@@ -4066,7 +4087,19 @@ class MockBackend implements Backend {
               : attempt === attempts
                 ? 'failed'
                 : 'retrying';
-          const row = this.pushResult(runId, nodeId, status, fixture.stdout ?? '');
+          // A sample answer is tested like a real one.
+          const judge =
+            status === 'succeeded' && node.type === 'agent'
+              ? judgeOf(node, mockVariables(workflow, runId, results, run.inputs ?? {}))
+              : null;
+          const broken = judge?.broken(fixture.stdout ?? '') ?? [];
+          const row = this.pushResult(
+            runId,
+            nodeId,
+            broken.length > 0 ? 'failed' : status,
+            fixture.stdout ?? '',
+          );
+          if (broken.length > 0) row.error = problemOf(broken, false);
           row.stderr = fixture.stderr ?? '';
           row.attempt = attempt;
           row.durationMs = 0;
@@ -4078,6 +4111,7 @@ class MockBackend implements Backend {
             ...(node.type === 'command'
               ? { command: mockStepCommand(workflow, runId, node, run.inputs ?? {}) }
               : {}),
+            ...(judge === null ? {} : { checks: judge.mark(broken) }),
             ...(status === 'succeeded' ? sampleKept(node, row.stdout) : {}),
             ...this.correctionMeta(runId, nodeId),
           });
@@ -4410,6 +4444,7 @@ class MockBackend implements Backend {
           const resultStep =
             resultStepIds(workflow).has(nodeId) &&
             (origin === undefined || !this.decides(origin));
+          prompt += checksSection(checksOn(node));
           if (resultStep) prompt += FINAL_RESULT_SECTION;
           // The questions this visit asked with their answers, then whether
           // it may ask (more), as the engine writes them.
@@ -4518,19 +4553,19 @@ class MockBackend implements Backend {
             continue;
           }
           this.recordMockFiles(runId, workflow, node, live, profile.name);
-          this.completeResult(
-            live,
-            'succeeded',
-            `mock-agent$ ${profile.adapter} "${prompt}"\n${
-              correction.correction !== undefined
-                ? 'Applied the feedback'
-                : prompt.includes(MOCK_REVIEW_MARK)
-                  ? 'Nothing to report: no agent ran'
-                  : 'Hello from Orchevia'
-            } (browser mock, profile '${profile.name}').${
-              resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
-            }`,
-          );
+          const echo = `mock-agent$ ${profile.adapter} "${prompt}"\n`;
+          const said = `${
+            correction.correction !== undefined
+              ? 'Applied the feedback'
+              : prompt.includes(MOCK_REVIEW_MARK)
+                ? 'Nothing to report: no agent ran'
+                : 'Hello from Orchevia'
+          } (browser mock, profile '${profile.name}').${
+            resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
+          }`;
+          const judge = judgeOf(node, vars);
+          if (judge === null) this.completeResult(live, 'succeeded', echo + said);
+          else if (!(await this.judged(live, judge, echo, said))) return;
         } catch (error) {
           this.completeResult(live, 'failed', '');
           live.error = errorMessage(error);
@@ -4584,6 +4619,44 @@ class MockBackend implements Backend {
             this.usedBelow(runId).attempts;
       }
     }
+  }
+
+  /** Test an answer against the checks of the person. One that breaks them is
+   * written once more. False when the run was stopped in the meantime. */
+  private async judged(
+    live: StoredNodeResult,
+    judge: MockJudge,
+    echo: string,
+    reply: string,
+  ): Promise<boolean> {
+    const tell = (row: StoredNodeResult, answer: string, may: boolean): boolean => {
+      const broken = judge.broken(answer);
+      const more = may && broken.length > 0;
+      this.completeResult(
+        row,
+        broken.length === 0 ? 'succeeded' : more ? 'retrying' : 'failed',
+        echo + answer,
+      );
+      row.structuredJson = JSON.stringify({
+        ...resultMetadata(row),
+        checks: judge.mark(broken),
+      });
+      if (broken.length > 0) row.error = problemOf(broken, more);
+      return more;
+    };
+    if (!tell(live, reply, judge.mayAskAgain)) return true;
+    live.attempt = 1;
+    const { runId, nodeId } = live;
+    const next = this.startResult(runId, nodeId, 'Agent is running (browser mock).');
+    next.attempt = 2;
+    await new Promise((resolve) => {
+      this.timers.set(runId, setTimeout(resolve, 350));
+    });
+    if (this.runs.find((r) => r.id === runId)?.status !== 'running') return false;
+    const { checks: _first, ...about } = resultMetadata(live);
+    next.structuredJson = JSON.stringify(about);
+    tell(next, judge.again(reply), false);
+    return true;
   }
 
   private startResult(runId: string, nodeId: string, stdout: string): StoredNodeResult {
@@ -4712,6 +4785,51 @@ class MockBackend implements Backend {
       from.below = below;
     }
     const { plan, choices } = this.keepWhatStands(from);
+    return { runId: this.recoverNow(from, plan, choices, requestId) };
+  }
+
+  async goOnWithWords(
+    runId: string,
+    nodeId: string,
+    words: string,
+    requestId: string,
+  ): Promise<{ runId: string }> {
+    this.checkRequestId(requestId);
+    if (words.trim() === '') throw new Error('Write the words to go on with.');
+    if (Array.from(words).length > 200_000) throw new Error('This text is too long.');
+    await this.previewRecovery(runId);
+    const from = this.recoveryOf(runId);
+    const row = [...from.rows].reverse().find((one) => one.nodeId === nodeId);
+    if (row === undefined) throw new Error('This step has no answer any more.');
+    const broken = row.status === 'failed' ? brokenIn(row) : [];
+    if (broken.length === 0) throw new Error('No check of yours stopped this step.');
+    const { checks, severity: _severity, ...about } = resultMetadata(row);
+    const { broken: _broken, ...mark } = checks as Record<string, unknown>;
+    const severity = reportedSeverity(words);
+    const { error: _error, ...rest } = row;
+    const passed: StoredNodeResult = {
+      ...rest,
+      status: 'succeeded',
+      stdout: words,
+      structuredJson: JSON.stringify({
+        ...about,
+        ...(severity !== null && { severity }),
+        checks: {
+          ...mark,
+          letPass: {
+            rules: broken,
+            edited: words.trim() !== row.stdout.trim(),
+            browser: null,
+          },
+        },
+      }),
+    };
+    from.rows = from.rows.map((one) => (one === row ? passed : one));
+    const { plan, choices } = this.keepWhatStands(from);
+    if ((choices[nodeId] ?? 'reuse') !== 'reuse')
+      throw new Error(
+        'A step before this one has to run again, so its answer cannot be kept. Go on without your words.',
+      );
     return { runId: this.recoverNow(from, plan, choices, requestId) };
   }
 

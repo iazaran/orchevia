@@ -107,6 +107,7 @@ import {
 } from '../lib/questions';
 import { AskedQuestions, QuestionsPanel } from './StepQuestions';
 import { ApprovalDecision } from './ApprovalDecision';
+import { RunCorrections } from './CorrectionOffer';
 import { RunProof } from './RunProof';
 import { RunSent } from './SentActions';
 import { RunRecords } from './WaitingRecords';
@@ -1904,6 +1905,15 @@ export function RunsView(): React.JSX.Element {
                   runId={activeRun.id}
                   version={`${activeRun.status} ${String(results.at(-1)?.id ?? 0)} ${results.at(-1)?.status ?? ''}`}
                 />
+                {mayEdit() && runWorkflow !== null && (
+                  <RunCorrections
+                    key={`corrections-${activeRun.id}`}
+                    run={activeRun}
+                    workflow={runWorkflow}
+                    results={results}
+                    feedback={feedback}
+                  />
+                )}
                 {rehearsal && (
                   <RehearsalSummary
                     workflow={runWorkflow}

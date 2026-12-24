@@ -168,6 +168,8 @@ pub enum CheckKind {
     Records,
     /// Checks that ran on GitHub.
     Online,
+    /// A check that the person made from a correction.
+    Yours,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -384,6 +386,8 @@ pub enum DecisionKind {
     Looked,
     /// A step that the person left out.
     LeftOut,
+    /// The person went on with an answer that a check of theirs had stopped.
+    LetPass,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

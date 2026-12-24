@@ -59,7 +59,7 @@ export interface Check {
   key: string;
   nodeId: string;
   step: string;
-  kind: 'tests' | 'command' | 'condition' | 'facts' | 'records' | 'online';
+  kind: 'tests' | 'command' | 'condition' | 'facts' | 'records' | 'online' | 'yours';
   what: string;
   outcome: CheckOutcome;
   at?: string;
@@ -129,7 +129,8 @@ export interface Decision {
     | 'feedback'
     | 'entries'
     | 'looked'
-    | 'leftOut';
+    | 'leftOut'
+    | 'letPass';
   step: string;
   at: string;
   words?: string;
@@ -450,6 +451,7 @@ const CHECK: Record<Check['kind'], string> = {
   facts: 'Facts compared with sources',
   records: 'Entries for a table',
   online: 'Checks on GitHub',
+  yours: 'Check from a correction',
 };
 const WHY_SKIPPED: Record<NonNullable<Check['skipped']>, string> = {
   otherWay: 'It was not needed, because the run went another way.',
@@ -645,6 +647,7 @@ const DECISION: Record<Decision['kind'], { words: string; pill: string }> = {
   entries: { words: 'Decided about entries', pill: OK },
   looked: { words: 'Looked', pill: OK },
   leftOut: { words: 'Left out', pill: LOOK },
+  letPass: { words: 'Let through', pill: LOOK },
 };
 
 /** What became of feedback (`feedback.rs`), in words. */
@@ -671,6 +674,16 @@ export const deviceWords = (device: DecidedOn): string =>
 
 function decisionLine(one: Decision, index: number): ProofLine {
   const notes: ProofNote[] = [];
+  if (one.kind === 'letPass') {
+    for (const { words, why } of one.allowed ?? [])
+      notes.push({ words: `A check stopped this step: “${words}”`, quote: why });
+    notes.push({
+      words:
+        one.result === 'edited'
+          ? 'The person changed the words of the AI and went on with them.'
+          : 'The person went on with the words as they were.',
+    });
+  }
   if (one.kind === 'byItself')
     notes.push({
       words:
@@ -703,7 +716,7 @@ function decisionLine(one: Decision, index: number): ProofLine {
     });
   for (const words of one.changedWords ?? [])
     notes.push({ words: 'The person changed the words of this:', quote: words });
-  for (const { words, note } of one.allowed ?? [])
+  for (const { words, note } of one.kind === 'letPass' ? [] : (one.allowed ?? []))
     notes.push({
       words:
         note === ''

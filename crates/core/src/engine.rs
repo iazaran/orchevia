@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod checking;
 mod exact;
 mod facts;
 mod proof;
@@ -47,7 +48,8 @@ mod reply_draft;
 mod sending;
 mod steps;
 mod trial;
-pub(crate) use sending::mark_exact;
+pub(crate) use checking::broken_in;
+pub(crate) use sending::{kind_of, mark_exact};
 pub(crate) use steps::{missing_setup, wait_text};
 
 #[derive(Debug, Error)]
@@ -940,6 +942,43 @@ impl Engine {
         }
         let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
         let choices = keep_what_stands(&from, &plan);
+        self.recover(&from, new_id, &choices, &plan, request_id, None)
+    }
+
+    /// Go on after a check of the person stopped the answer of an AI: with that
+    /// answer, or with what the person made of it. It counts this one time.
+    pub fn go_on_with(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        node_id: &str,
+        words: &str,
+        request_id: &str,
+    ) -> Result<String, EngineError> {
+        let refuse = |text: &str| EngineError::Validation(text.into());
+        if words.trim().is_empty() {
+            return Err(refuse("Write the words to go on with."));
+        }
+        if words.chars().count() > MAX_STREAM_CHARS {
+            return Err(refuse("This text is too long."));
+        }
+        self.preview_recovery(source_id)?;
+        let mut from = self.recovery_of(source_id)?;
+        let row = (from.rows.iter_mut())
+            .rfind(|row| row.node_id == node_id)
+            .ok_or_else(|| refuse("This step has no answer any more."))?;
+        *row = checking::let_pass(row, words)
+            .ok_or_else(|| refuse("No check of yours stopped this step."))?;
+        let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
+        let choices = keep_what_stands(&from, &plan);
+        if choices
+            .get(node_id)
+            .is_some_and(|choice| *choice != RecoveryChoice::Reuse)
+        {
+            return Err(refuse(
+                "A step before this one has to run again, so its answer cannot be kept. Go on without your words.",
+            ));
+        }
         self.recover(&from, new_id, &choices, &plan, request_id, None)
     }
 
@@ -4537,10 +4576,17 @@ async fn execute_fixture_task(
                 metadata[key] = value;
             }
         }
+        let stopped = if success {
+            checking::of_sample(db, task, &fixture.stdout, &mut metadata)
+        } else {
+            None
+        };
         let result = db.record_node_result(NewNodeResult {
             run_id: &task.run_id,
             node_id: &task.node.id,
-            status: if success {
+            status: if stopped.is_some() {
+                "failed"
+            } else if success {
                 "succeeded"
             } else if last {
                 "failed"
@@ -4550,10 +4596,10 @@ async fn execute_fixture_task(
             exit_code: fixture.exit_code.or(Some(if success { 0 } else { 1 })),
             stdout: &fixture.stdout,
             stderr: &fixture.stderr,
-            error: if success {
-                None
-            } else {
-                Some("Fixture reports failure.")
+            error: match &stopped {
+                Some(stopped) => Some(stopped),
+                None if success => None,
+                None => Some("Fixture reports failure."),
             },
             attempt,
             duration_ms: 0,
@@ -4562,11 +4608,14 @@ async fn execute_fixture_task(
         if result.is_err() {
             return TaskOutcome::Failed;
         }
+        if last || stopped.is_some() {
+            return match success && stopped.is_none() {
+                true => TaskOutcome::Succeeded,
+                false => TaskOutcome::Failed,
+            };
+        }
         if success {
             return TaskOutcome::Succeeded;
-        }
-        if last {
-            return TaskOutcome::Failed;
         }
         let delay = retry
             .map(|r| retry_delay(r.delay_ms.min(60000), r.backoff, attempt))
@@ -4709,6 +4758,7 @@ async fn run_check_attempt(
         extra_meta: None,
         check: Some(marker.clone()),
         questions: None,
+        judge: None,
     })
     .await
 }
@@ -4962,6 +5012,7 @@ async fn execute_node_task(
                 extra_meta: None,
                 check: None,
                 questions: None,
+                judge: None,
             });
             let outcome = proof::around_command(&db, &task, &command, work).await;
             sending::program_ended(&db, &task, line, &outcome);
@@ -5267,6 +5318,7 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e.to_string());
         }
     };
+    let judge = checking::Judge::of(&task.node, vars.clone());
     task.origins.mark(&mut vars);
     let template = task.node.config.prompt.clone().unwrap_or_default();
     let (rendered, missing) = render_prompt(&template, &vars);
@@ -5305,6 +5357,7 @@ async fn execute_agent_task(
         rendered.push_str(&crate::run_memory::agent_section(memory));
     }
     rendered.push_str(&crate::outside::outside_note(&rendered));
+    rendered.push_str(&crate::checks::section(&crate::checks::on(&task.node)));
     // The workflow's last word gets a short, formatted result for the person.
     if task.final_step {
         rendered.push_str(crate::prompt::FINAL_RESULT_SECTION);
@@ -5520,6 +5573,7 @@ async fn execute_agent_task(
         extra_meta: correction.map(|(meta, _)| meta),
         check: None,
         questions: question_round,
+        judge: judge.as_ref(),
     })
     .await;
     drop(group_guard);
@@ -7725,6 +7779,8 @@ struct RetryRequest<'a> {
     /// An AI step that may ask the person questions: the round a reply with
     /// a questions block records. Such an attempt closes as `asking`.
     questions: Option<u32>,
+    /// Tests the answer of an AI step against the checks of the person.
+    judge: Option<&'a checking::Judge>,
 }
 
 /// The un-injected composed task prompt, used to build one current policy
@@ -7785,9 +7841,7 @@ fn current_agent_prompt(
                         n.config
                             .max_visits
                             .unwrap_or(1)
-                            .saturating_mul(
-                                n.config.retry.as_ref().map(|r| r.max_attempts).unwrap_or(1),
-                            )
+                            .saturating_mul(run_controls::tries(n))
                             .saturating_sub(used)
                     }
                 })
@@ -7904,6 +7958,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         extra_meta,
         check,
         questions,
+        judge,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -7932,7 +7987,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
             metadata["feedbackCheck"] = marker.clone();
         }
     };
-    let max_attempts = if agent.is_some_and(|a| a.resume_id.is_some()) {
+    let mut max_attempts = if agent.is_some_and(|a| a.resume_id.is_some()) {
         1
     } else {
         retry
@@ -7947,8 +8002,15 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
     }
     // A run paused at its usage budget between retries resumes the count
     // where it stopped instead of starting over.
-    let first_attempt = (attempts_used_this_visit(db, run_id, node_id) + 1).min(max_attempts);
-    for attempt in first_attempt..=max_attempts {
+    let used = attempts_used_this_visit(db, run_id, node_id);
+    // An answer that broke a check of the person is written once more.
+    let mut again = judge.and_then(|_| checking::left_open(db, run_id, node_id));
+    if again.is_some() {
+        max_attempts = max_attempts.max(used + 1);
+    }
+    let mut attempt = (used + 1).min(max_attempts).saturating_sub(1);
+    while attempt < max_attempts {
+        attempt += 1;
         if flag.load(Ordering::SeqCst) {
             let _ = db.record_node_result(NewNodeResult {
                 structured_json: r#"{"notDispatched":true}"#,
@@ -7965,7 +8027,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         let policy_spec = match policy
             .as_ref()
             .map(|policy| {
-                let prompt = current_agent_prompt(db, run_id, policy)?;
+                let mut prompt = current_agent_prompt(db, run_id, policy)?;
+                if let Some(again) = &again {
+                    prompt.push_str(again);
+                }
                 match agent {
                     Some(a) => build_session_command(
                         &a.profile,
@@ -8200,23 +8265,48 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     return TaskOutcome::Asking;
                 }
                 if code == Some(0) {
+                    let broken = judge.map(|judge| judge.broken(&stdout)).unwrap_or_default();
+                    if let Some(judge) = judge {
+                        judge.mark(&broken, &mut metadata);
+                    }
+                    let more = again.is_none() && judge.is_some_and(checking::Judge::may_ask_again);
+                    let error = (!broken.is_empty()).then(|| {
+                        let stopped = crate::checks::stopped(&broken);
+                        match more {
+                            true => format!("{stopped} The AI writes it once more."),
+                            false => stopped,
+                        }
+                    });
+                    let status = match &error {
+                        None => "succeeded",
+                        Some(_) if more => "retrying",
+                        Some(_) => "failed",
+                    };
                     persist_command_result(
                         db,
                         live_id,
                         NewNodeResult {
                             run_id,
                             node_id,
-                            status: closing("succeeded"),
+                            status: closing(status),
                             exit_code: code,
                             stdout: &stdout,
                             stderr: &stderr,
-                            error: None,
+                            error: error.as_deref(),
                             attempt,
                             duration_ms,
-                            structured_json: &structured,
+                            structured_json: &metadata.to_string(),
                         },
                     );
-                    return TaskOutcome::Succeeded;
+                    match status {
+                        "succeeded" => return TaskOutcome::Succeeded,
+                        "failed" => return TaskOutcome::Failed,
+                        _ => {
+                            again = Some(crate::checks::again(&broken, &stdout));
+                            max_attempts = max_attempts.max(attempt + 1);
+                            continue;
+                        }
+                    }
                 }
                 // A refusal is not retried: the same profile would be
                 // refused again. Failure routes and recovery still apply.

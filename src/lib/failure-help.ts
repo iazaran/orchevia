@@ -1,4 +1,5 @@
 import { agentSignIn, type AgentProfile } from './agents';
+import { brokenIn } from './checks';
 import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
@@ -146,6 +147,17 @@ export function failureHelp(
       title: 'This step is not finished.',
       advice:
         'Open the workflow and finish the step, or put another one in its place. Then start the workflow again.',
+      outside: false,
+    };
+  const broken = brokenIn(row);
+  if (broken.length > 0)
+    return {
+      title:
+        broken.length === 1
+          ? 'A check of yours stopped the answer of the AI.'
+          : 'Checks of yours stopped the answer of the AI.',
+      advice:
+        'Nothing after this step ran. Change the words and go on, allow them this one time, or ask the AI again.',
       outside: false,
     };
   const text = failureText(row);

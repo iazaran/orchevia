@@ -22,6 +22,7 @@ const MANNERS: &[&str] = &[
     "agentProfileId",
     "agentRole",
     "askQuestions",
+    "checks",
     "contextMaxChars",
     "contextRefs",
     "exact",
@@ -98,6 +99,13 @@ fn question(
         parts["prompt"] = serde_json::json!(whole.unwrap_or(prompt));
         parts["memory"] = serde_json::json!(memory);
         parts["last"] = serde_json::json!(task.final_step);
+        // An answer can be tested against the other checks as it is.
+        let told: Vec<_> = (crate::checks::on(node).into_iter())
+            .filter(|check| !crate::checks::is_tested(check))
+            .collect();
+        if !told.is_empty() {
+            parts["told"] = serde_json::json!(crate::checks::section(&told));
+        }
     }
     if let Some(id) = crate::nested::target(node) {
         let kept = db
@@ -125,13 +133,17 @@ const TOOK: &str = "tookMs";
 /// What the AI steps of a run took, with the answers of then as they were then.
 fn work_of(workflow: &Workflow, rows: &[StoredNodeResult]) -> Work {
     let mut work = Work::default();
-    for row in rows.iter().filter(|row| is_answer(row)) {
+    // An answer that broke a check cost as much as the one after it.
+    let is_work = |row: &&StoredNodeResult| {
+        is_answer(row) || (row.status == "retrying" && !checking::broken_in(row).is_empty())
+    };
+    for row in rows.iter().filter(is_work) {
         let ai = |node: &Node| node.id == row.node_id && node.kind == NodeKind::Agent;
         let about = about(row);
         if !workflow.nodes.iter().any(ai) || about["rehearsed"].is_object() {
             continue;
         }
-        work.answers += 1;
+        work.answers += usize::from(is_answer(row));
         work.duration_ms += about[TOOK].as_u64().unwrap_or(row.duration_ms);
         let cost = about["agentUsage"]["reported_cost_usd"].as_f64();
         match cost.filter(|cost| cost.is_finite() && *cost >= 0.0) {
@@ -212,6 +224,13 @@ pub(super) fn answer(
             return Some(answer_of_n8n(db, task, from, &rows, reason));
         }
     }
+    let judge = checking::Judge::of(node, vars);
+    let broken = |answer: &Answer| {
+        let ok = answer.result.status == "succeeded";
+        let judge = judge.as_ref().filter(|_| ok);
+        judge.map_or_else(Vec::new, |judge| judge.broken(&answer.result.stdout))
+    };
+    let expected = example.as_ref().map(|example| example.expected.clone());
     let answers = example.map(|example| example.answers).unwrap_or_default();
     let before = rows.iter().filter(|row| about(row)["asked"] == asked);
     let visit = before.count();
@@ -237,7 +256,13 @@ pub(super) fn answer(
         ));
     }
     if let Some(found) = found {
-        return Some(stored(db, task, found));
+        let broken = broken(found);
+        // An answer that the person corrected then may break a check. The AI
+        // writes another one with it, which nobody has seen yet.
+        let accepted = expected.is_some_and(|then| has(&then, &found.result.stdout));
+        if broken.is_empty() || accepted {
+            return Some(stored(db, task, found, judge.as_ref(), &broken));
+        }
     }
     let unknown = db
         .get_run_workflow(&task.run_id)
@@ -261,6 +286,27 @@ pub(super) fn answer(
         }
     };
     Some(rehearse::untested(db, task, why))
+}
+
+/// Whether an answer is part of what the person accepted then.
+fn has(then: &Outcome, answer: &str) -> bool {
+    let answer = answer.trim();
+    let texts = then.actions.iter().map(|act| &act.text);
+    !answer.is_empty() && texts.chain([&then.text]).any(|text| text.contains(answer))
+}
+
+/// The checks of the person that a test broke, by their words.
+fn broken_by(rows: &[StoredNodeResult]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for one in (rows.iter())
+        .filter(|row| row.status != "retrying")
+        .flat_map(checking::broken_in)
+    {
+        if !found.contains(&one.says) {
+            found.push(one.says);
+        }
+    }
+    found
 }
 
 /// What n8n got for a step, once: a step that comes again is another question.
@@ -398,7 +444,13 @@ const USES_UNTESTED: &str = "It uses the result of a step that this test could n
 pub(crate) const READ_AGAIN: &str = "It reads something else now.";
 
 /// The answer of then, for the same question.
-fn stored(db: &SqliteDb, task: &TaskInput, found: &Answer) -> TaskOutcome {
+fn stored(
+    db: &SqliteDb,
+    task: &TaskInput,
+    found: &Answer,
+    judge: Option<&checking::Judge>,
+    broken: &[crate::checks::Broken],
+) -> TaskOutcome {
     let result = &found.result;
     let mut about = result.structured.clone();
     if !about.is_object() {
@@ -408,6 +460,13 @@ fn stored(db: &SqliteDb, task: &TaskInput, found: &Answer) -> TaskOutcome {
     about["asked"] = serde_json::json!(found.asked);
     about["stored"] = serde_json::json!(true);
     about["notDispatched"] = serde_json::json!(true);
+    if let Some(all) = about.as_object_mut() {
+        // It was tested against the checks of then.
+        all.remove("checks");
+    }
+    if let Some(judge) = judge.filter(|_| result.status == "succeeded") {
+        judge.mark(broken, &mut about);
+    }
     let recorded = db.record_node_result(NewNodeResult {
         stdout: &result.stdout,
         stderr: &result.stderr,
@@ -814,7 +873,8 @@ impl Engine {
                     }
                     None => {
                         let changes = examples::changes(&example.expected, &outcome);
-                        examples::verdict(&outcome, &changes, &[])
+                        let rows = self.db.list_node_results(&run.id).unwrap_or_default();
+                        examples::verdict(&outcome, &changes, &broken_by(&rows))
                     }
                 });
                 case.before = Some(outcome);
@@ -869,6 +929,7 @@ impl Engine {
             case.n8n = Some(seen);
         } else {
             case.changes = examples::changes(&example.expected, &outcome);
+            case.broken = broken_by(&rows);
             case.verdict = Some(examples::verdict(&outcome, &case.changes, &case.broken));
         }
         case.then = example.expected.clone();

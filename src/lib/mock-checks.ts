@@ -1,0 +1,63 @@
+/** The checks of the person in the browser copy (twin of `engine/checking.rs`). */
+import {
+  brokenChecks,
+  checksOn,
+  givenTo,
+  markOf,
+  stoppedByCheck,
+  type BrokenCheck,
+  type Check,
+  type ChecksMark,
+} from './checks';
+import { outsideKind } from './exact-steps';
+import type { WorkflowNode } from './workflow';
+
+export interface MockJudge {
+  mark: (broken: readonly BrokenCheck[]) => ChecksMark;
+  broken: (answer: string) => BrokenCheck[];
+  /** Not when it sends or changes something by itself. */
+  mayAskAgain: boolean;
+  /** What the pretend AI writes when it is told what was wrong. */
+  again: (answer: string) => string;
+}
+
+const LETTERS = /[.*+?^${}()|[\]\\]/g;
+
+/** A pretend AI changes its words just as the checks want them. */
+function better(checks: readonly Check[], answer: string): string {
+  let text = answer;
+  for (const { test } of checks)
+    if (test.kind === 'without')
+      for (const word of test.words)
+        text = text.replace(new RegExp(word.trim().replace(LETTERS, '\\$&'), 'giu'), '');
+  for (const { test } of checks)
+    if (test.kind === 'atMost')
+      text = text.trim().split(/\s+/).slice(0, test.count).join(' ');
+  for (const { test } of checks) {
+    if (test.kind === 'with') text = [text, ...test.words].join('\n');
+    if (test.kind === 'starts') text = `${test.words[0] ?? ''} ${text}`;
+  }
+  for (const { test } of checks)
+    if (test.kind === 'ends') text = `${text}\n${test.words[0] ?? ''}`;
+  return text.trim();
+}
+
+/** What tests the answers of one step, or null without checks that are on. */
+export function judgeOf(
+  node: WorkflowNode,
+  vars: Readonly<Record<string, string>>,
+): MockJudge | null {
+  const checks = checksOn(node);
+  if (checks.length === 0) return null;
+  const given = givenTo(node, vars);
+  return {
+    mark: (broken) => markOf(checks, broken),
+    broken: (answer) => brokenChecks(checks, answer, given),
+    mayAskAgain: outsideKind(node) === null,
+    again: (answer) => better(checks, answer),
+  };
+}
+
+/** What a stopped or repeated answer says. */
+export const problemOf = (broken: readonly BrokenCheck[], more: boolean): string =>
+  `${stoppedByCheck(broken)}${more ? ' The AI writes it once more.' : ''}`;

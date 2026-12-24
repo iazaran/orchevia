@@ -32,6 +32,8 @@ export interface PlannedAction {
   editable: boolean;
   edited?: boolean;
   was?: string;
+  /** The words as the step made them, when the person changed them. */
+  before?: string;
   json?: boolean;
   /** The most characters that the text can have. */
   most?: number;
@@ -125,6 +127,12 @@ export function withDraft(action: PlannedAction, draft: ExactDraft): PlannedActi
     }),
   };
 }
+
+/** The words as one text: the content, or every value with its name. */
+export const wordsOf = ({ content, fields = [] }: PlannedAction): string =>
+  fields.length === 0
+    ? content
+    : fields.map(({ name, value }) => `${name}: ${value}`).join('\n');
 
 /** Only what differs from what was shown. */
 export function editsOf(exact: ExactApproval, draft: ExactDraft): ExactEdit[] {

@@ -32,17 +32,29 @@ const remembered = (key: string): string | undefined => {
  * Go on where a failed run stopped. `version` is the saved workflow that the
  * person saw, or null to use the workflow as the run did.
  */
-export async function goOn(runId: string, version: string | null): Promise<string> {
-  const key = JSON.stringify([runId, version]);
+export const goOn = (runId: string, version: string | null): Promise<string> =>
+  once(JSON.stringify([runId, version]), (request) =>
+    getBackend().goOnWithRun(runId, version !== null, request, version ?? undefined),
+  );
+
+/** Go on with `words` as the answer of the AI step that a check stopped. */
+export const goOnWithWords = (
+  runId: string,
+  nodeId: string,
+  words: string,
+): Promise<string> =>
+  once(JSON.stringify([runId, nodeId, words]), (request) =>
+    getBackend().goOnWithWords(runId, nodeId, words, request),
+  );
+
+async function once(
+  key: string,
+  start: (request: string) => Promise<{ runId: string }>,
+): Promise<string> {
   const request = remembered(key) ?? crypto.randomUUID();
   remember(key, request);
   try {
-    const { runId: started } = await getBackend().goOnWithRun(
-      runId,
-      version !== null,
-      request,
-      version ?? undefined,
-    );
+    const { runId: started } = await start(request);
     remember(key, null);
     return started;
   } catch (err) {
@@ -61,21 +73,21 @@ export const showStarted = (show: Promise<void>): Promise<void> =>
     );
   });
 
-const once = (steps: readonly Again[], why: [string, string]): string =>
+const oneOrMore = (steps: readonly Again[], why: [string, string]): string =>
   steps.length === 1
     ? `${namesOf(steps)} is done again, because ${why[0]}. What it already sent or published goes out once more.`
     : `${namesOf(steps)} are done again, because ${why[1]}. What they already sent or published goes out once more.`;
 
 /** What going on with a changed workflow does again. */
 export const doneAgain = (steps: readonly Again[]): string =>
-  once(steps, [
+  oneOrMore(steps, [
     'it changed or comes after a step that did',
     'they changed or come after a step that did',
   ]);
 
 /** What going on with the workflow as it was does again. */
 export const doneAgainAsBefore = (steps: readonly Again[]): string =>
-  once(steps, [
+  oneOrMore(steps, [
     'its files were put back, or a step before it makes something new',
     'files were put back, or a step before them makes something new',
   ]);

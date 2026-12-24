@@ -56,6 +56,20 @@ elif args[:2] == ["pr", "comment"]:
         if read("withhold") == "down": open(path("down"), "w").close()
         sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
     print(url)
+elif args[:2] == ["workflow", "run"]:
+    jobs = json.loads(read("jobs", "[]"))
+    jobs.append({"databaseId": 900 + len(jobs), "createdAt":
+        datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    with open(path("jobs"), "w") as out: out.write(json.dumps(jobs))
+    if os.path.exists(path("withhold")):
+        if read("withhold") == "down": open(path("down"), "w").close()
+        sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
+    print(f"https://github.com/acme/shop/actions/runs/{jobs[-1]['databaseId']}")
+elif args[:2] == ["run", "list"]:
+    print(read("jobs", "[]"))
+elif args[:2] == ["run", "view"]:
+    print(json.dumps({"status": "completed", "conclusion": "success", "jobs": [],
+        "url": "https://github.com/acme/shop/actions/runs/" + args[2]}))
 else:
     sys.stderr.write("HTTP 404: Not Found\n"); sys.exit(1)
 "#;
@@ -527,4 +541,55 @@ async fn the_evidence_of_a_review_names_the_commit_the_words_and_the_comment() {
     assert!(!down.ask_problem.is_empty());
     assert_eq!(pull(&down).now, Now::Changed);
     assert_eq!(pull(&down).asked_at, changed.asked_at);
+}
+
+#[tokio::test]
+async fn a_job_on_github_starts_once_also_when_its_answer_is_lost() {
+    let mut bench = Bench::new();
+    let post = bench.workflow.nodes.iter_mut().find(|n| n.id == "post");
+    post.unwrap().config = serde_json::from_value(serde_json::json!({
+        "githubOp": { "op": "runWorkflow", "workflow": "release.yml", "gitRef": "main",
+                      "inputs": { "track": "internal" } },
+        "timeoutSecs": 30,
+    }))
+    .unwrap();
+    bench.db.upsert_workflow(&bench.workflow).unwrap();
+    let jobs = || {
+        let text = std::fs::read_to_string(bench.file("jobs")).unwrap_or_else(|_| "[]".into());
+        let all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+        all.len()
+    };
+    // GitHub starts it, and then nobody hears from it.
+    bench.say("withhold", "down");
+    bench.start("one").await;
+    let (_, exact) = bench.asked("one");
+    assert_eq!(exact.actions[0].does, "Start release.yml on GitHub");
+    assert_eq!(exact.actions[0].fields[0].value, "internal");
+    bench.approve("one").await;
+    assert_eq!((bench.status("one"), jobs()), (RunStatus::Failed, 1));
+    let line = || {
+        let all = bench.db.list_outside_actions(&Which::default()).unwrap();
+        assert_eq!(all.len(), 1);
+        all.into_iter().next().unwrap()
+    };
+    assert_eq!(line().state, State::Uncertain);
+
+    // Later it is there again, and Orchevia finds the job that it started.
+    bench.unsay("withhold");
+    bench.unsay("down");
+    bench.go_on("one", "two").await;
+    if bench.status("two") == RunStatus::Paused {
+        bench.approve("two").await;
+    }
+    let why = bench.problem("two", "post");
+    assert_eq!(
+        (bench.status("two"), jobs()),
+        (RunStatus::Succeeded, 1),
+        "{why}"
+    );
+    let found = line();
+    assert_eq!(
+        (found.state, found.external_id.as_str()),
+        (State::Confirmed, "900")
+    );
 }

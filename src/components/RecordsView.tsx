@@ -1,6 +1,7 @@
 // The entries of a table that wait for a person, in groups (v1.2.0).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getBackend, mayRun } from '../lib/backend';
+import { getBackend, mayEdit, mayRun } from '../lib/backend';
+import { correctedEntry, type Correction } from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
 import { OUTCOME_NAMES } from '../lib/record-presets';
 import type { RecordDo, RecordEntry, RecordReview } from '../lib/record-review';
@@ -15,7 +16,9 @@ import {
 } from '../lib/record-words';
 import type { RecordOutcome, Typed } from '../lib/records';
 import { formatRelative, formatTime } from '../lib/time';
+import type { StoredRun } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { CorrectionOffer } from './CorrectionOffer';
 import { Notice } from './Notice';
 import { forgetCorrection, RecordCard, type Decide } from './RecordCard';
 import './RecordsView.css';
@@ -130,6 +133,10 @@ export function RecordsView(): React.JSX.Element {
   const [problem, setProblem] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const [said, setSaid] = useState('');
+  const [corrected, setCorrected] = useState<{
+    run: StoredRun;
+    corrections: Correction[];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
   const top = useRef<HTMLHeadingElement>(null);
@@ -200,6 +207,8 @@ export function RecordsView(): React.JSX.Element {
           return [`“${title}”: ${why}`];
         });
         setRefused(wrong);
+        if (wrong.length === 0 && values !== undefined && mayEdit())
+          entries.forEach(({ id }) => askAbout(id, values));
         if (wrong.length === 0) setSaid(words);
         else if (wrong.length < entries.length)
           setSaid(
@@ -218,6 +227,25 @@ export function RecordsView(): React.JSX.Element {
         working.current = false;
         setBusy(false);
       });
+  };
+
+  /** The same mistake of an AI can become a check. */
+  const askAbout = (id: number, values: Typed): void => {
+    const entry = review?.entries.find((one) => one.id === id);
+    if (entry === undefined) return;
+    const backend = getBackend();
+    void Promise.all([
+      backend.getRun(entry.runId),
+      backend.getRunWorkflow(entry.runId),
+      backend.getRunResults(entry.runId),
+    ])
+      .then(([run, workflow, rows]) => {
+        if (run === null || workflow === null) return;
+        const correction = correctedEntry(workflow, rows, entry, values);
+        if (correction !== null) setCorrected({ run, corrections: [correction] });
+      })
+      // The decision stands. Only the question is missing.
+      .catch(() => undefined);
   };
 
   const openRun = (runId: string): void => {
@@ -301,6 +329,13 @@ export function RecordsView(): React.JSX.Element {
             <p role="status" className="records-said" dir="auto">
               {said}
             </p>
+            {corrected !== null && (
+              <CorrectionOffer
+                key={corrected.corrections[0]?.key}
+                run={corrected.run}
+                corrections={corrected.corrections}
+              />
+            )}
             {refused.length > 0 && (
               <Notice inline variant="error" onDismiss={() => setRefused([])}>
                 <ul className="record-problems">

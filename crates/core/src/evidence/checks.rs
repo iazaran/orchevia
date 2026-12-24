@@ -272,6 +272,8 @@ fn of_row(one: &One<'_>, node: &Node, kind: CheckKind, row: &StoredNodeResult) -
                 .map(|words| short(words, MOST_WORDS))
                 .unwrap_or_default();
         }
+        // They belong to the answers of AI steps ([`yours`]).
+        CheckKind::Yours => return None,
         CheckKind::Online => {
             if about.get("ci").is_some() || about.get("checks").is_some() {
                 let (outcome, names) = online(about);
@@ -335,6 +337,32 @@ fn by_ai(one: &One<'_>, node: &Node, row: &StoredNodeResult) -> Vec<Check> {
     .collect()
 }
 
+/// The checks that the person made from corrections, as Orchevia tested them on
+/// an answer. A rule that the AI was only told is no check.
+fn yours(one: &One<'_>, node: &Node, row: &StoredNodeResult) -> Vec<Check> {
+    let about = one.about(row);
+    if row.status == "skipped" || not_real(one, row).is_some() {
+        return Vec::new();
+    }
+    let kept = (about["checks"]["kept"].as_array().into_iter().flatten())
+        .filter_map(|says| Some((says.as_str()?.to_string(), None)));
+    let broken = (crate::engine::broken_in(row).into_iter()).map(|one| (one.says, Some(one.why)));
+    (kept.chain(broken).enumerate())
+        .map(|(index, (says, why))| Check {
+            what: short(&says, MOST_WORDS),
+            at: at(row),
+            earlier: is_earlier(about),
+            outcome: if why.is_some() {
+                Outcome::Failed
+            } else {
+                Outcome::Passed
+            },
+            detail: short(&why.unwrap_or_default(), MOST_WORDS),
+            ..empty(one, node, CheckKind::Yours, format!("{}~{index}", row.id))
+        })
+        .collect()
+}
+
 pub(super) fn of(one: &One<'_>) -> Vec<Check> {
     let mut all: Vec<Check> = Vec::new();
     let latest: HashMap<&str, i64> = (one.latest().into_iter())
@@ -346,6 +374,7 @@ pub(super) fn of(one: &One<'_>) -> Vec<Check> {
         };
         if node.kind == NodeKind::Agent {
             all.extend(by_ai(one, node, row));
+            all.extend(yours(one, node, row));
             continue;
         }
         let Some(kind) = kind_of(one, node) else {
@@ -390,9 +419,14 @@ fn settle(all: &mut [Check]) {
             continue;
         };
         let same = |later: &&Check| {
+            let words = later.what == check.what;
+            let step = later.node_id == check.node_id;
             later.ran()
                 && later.kind == check.kind
-                && (later.what == check.what || (!later.by_ai && later.node_id == check.node_id))
+                && match check.kind {
+                    CheckKind::Yours => words && step,
+                    _ => words || (!later.by_ai && step),
+                }
         };
         let Some(last) = after.iter().rev().find(same) else {
             continue;

@@ -129,9 +129,38 @@ fn entries(one: &One<'_>) -> DbResult<Vec<Entry>> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The person went on with an answer that a check of theirs had stopped. The
+/// result of the earlier run says it, and this run uses it.
+fn let_pass(one: &One<'_>, row: &StoredNodeResult) -> Option<Decision> {
+    let mark = &one.about(row)["checks"]["letPass"];
+    let rules: Vec<crate::checks::Broken> = serde_json::from_value(mark["rules"].clone()).ok()?;
+    Some(Decision {
+        allowed: (rules.into_iter())
+            .map(|rule| LetThrough {
+                words: rule.says,
+                why: rule.why,
+                note: String::new(),
+            })
+            .collect(),
+        result: match mark["edited"] == true {
+            true => "edited".into(),
+            false => String::new(),
+        },
+        device: Some(crate::decided_from::Device {
+            browser: mark["browser"].as_str().map(str::to_string),
+        }),
+        ..decision(
+            DecisionKind::LetPass,
+            one.step(&row.node_id),
+            super::at(row),
+        )
+    })
+}
+
 pub(super) fn decisions(one: &One<'_>, sent: &[Action]) -> DbResult<Vec<Decision>> {
     let mut all: Vec<Decision> = Vec::new();
     for row in &one.rows {
+        all.extend(let_pass(one, row));
         // The answer of an earlier run is told there.
         if one.about(row).get("reusedFrom").is_some() {
             continue;
@@ -285,7 +314,11 @@ pub(super) fn open(
             "failed" | "cancelled" => {
                 stopped = true;
                 // A check that failed is told as a check.
-                let told = (checks.iter()).any(|check| check.key == row.id.to_string());
+                let own = format!("{}~", row.id);
+                let told = (checks.iter()).any(|check| {
+                    check.key == row.id.to_string()
+                        || (check.outcome == Outcome::Failed && check.key.starts_with(&own))
+                });
                 if !told {
                     let why = super::short(row.error.as_deref().unwrap_or_default(), 240);
                     all.push(Open {
@@ -322,6 +355,20 @@ pub(super) fn open(
         }
     }
     all.extend(of_checks(one, checks));
+    let mut rows: Vec<&&StoredNodeResult> = latest.values().collect();
+    rows.sort_by_key(|row| row.id);
+    for row in rows {
+        // Words that the person wrote are not those that broke the check.
+        let through = let_pass(one, row).filter(|one| one.result.is_empty());
+        let allowed = through.map(|one| one.allowed).unwrap_or_default();
+        all.extend(allowed.into_iter().map(|rule| Open {
+            ..Open::new(
+                OpenKind::Allowed,
+                &one.step(&row.node_id),
+                format!("{} {}", rule.words, rule.why),
+            )
+        }));
+    }
     all.extend(facts(one));
     for item in one.db.list_feedback(&one.run.id)? {
         let unsolved = [

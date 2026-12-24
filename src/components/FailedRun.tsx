@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
+import { brokenIn } from '../lib/checks';
 import { errorMessage } from '../lib/errors';
 import { failureHelp, failureReason, type Ending } from '../lib/failure-help';
 import {
@@ -7,9 +8,11 @@ import {
   doneAgain,
   doneAgainAsBefore,
   goOn as startAgain,
+  goOnWithWords,
   showStarted,
 } from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
+import { changeStep } from '../lib/save-step';
 import { canOnlyRead } from '../lib/rehearsal';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
 import type { NodeConfig, StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
@@ -18,39 +21,6 @@ import { Icon } from './Icon';
 import { NameList } from './NameList';
 import { useSystem } from './useSystem';
 import './FailedRun.css';
-
-/**
- * The saved workflow with one step changed, and its new version. Edits still
- * waiting go first. Only the version that the person sees is changed.
- */
-async function changeStep(
-  workflowId: string,
-  seen: string | undefined,
-  nodeId: string,
-  config: Partial<NodeConfig>,
-): Promise<string> {
-  const store = useAppStore.getState();
-  if ((store.workflowSaveStates[workflowId]?.status ?? 'saved') !== 'saved')
-    await store.retryWorkflowSave(workflowId);
-  const backend = getBackend();
-  const saved = await backend.getWorkflow(workflowId);
-  const node = saved?.definition.nodes.find((n) => n.id === nodeId);
-  if (saved === null || node === undefined)
-    throw new Error('This step is not in the workflow any more.');
-  if (saved.updatedAt !== seen)
-    throw new Error('The workflow changed in the meantime. Look at it, then try again.');
-  const { updatedAt } = await backend.saveWorkflow(
-    {
-      ...saved.definition,
-      nodes: saved.definition.nodes.map((n) =>
-        n.id === nodeId ? { ...n, config: { ...n.config, ...config } } : n,
-      ),
-    },
-    saved.updatedAt,
-  );
-  await store.refreshWorkflows();
-  return updatedAt;
-}
 
 /**
  * What went wrong in a failed run, and the ways on: a change that solves it, a
@@ -155,7 +125,12 @@ export function FailedRun({
     void (async () => {
       const saw =
         config !== undefined && row !== undefined
-          ? await changeStep(run.workflowId, version, row.nodeId, config)
+          ? await changeStep(
+              run.workflowId,
+              row.nodeId,
+              (old) => ({ ...old, ...config }),
+              version,
+            )
           : version;
       // Nothing is done again that the card did not name.
       const on = await getBackend().waysOn(run.id);
@@ -180,6 +155,24 @@ export function FailedRun({
       })
       .finally(() => setBusy(false));
   };
+  const id = useId();
+  const off = busy || waiting;
+  // A check of the person stopped the answer of an AI. They can go on with it.
+  const broken = row === undefined ? [] : brokenIn(row);
+  const stoppedByCheck = row?.status === 'failed' && broken.length > 0;
+  const [typed, setTyped] = useState<{ of: number; words: string } | null>(null);
+  const words =
+    typed?.of === row?.id && typed !== null ? typed.words : (row?.stdout ?? '');
+  const edited = words.trim() !== (row?.stdout ?? '').trim();
+  const goOnWith = (): void => {
+    if (busy || waiting || row === undefined) return;
+    setBusy(true);
+    setError(null);
+    void goOnWithWords(run.id, row.nodeId, words)
+      .then((started) => showStarted(onStarted(started)))
+      .catch((err: unknown) => setError(errorMessage(err)))
+      .finally(() => setBusy(false));
+  };
   const suggest = (): void => {
     const store = useAppStore.getState();
     store.selectWorkflow(run.workflowId);
@@ -190,7 +183,6 @@ export function FailedRun({
     });
     store.setView('workflows');
   };
-  const off = busy || waiting;
   // Until it is known what is done again.
   const wait = off || known === undefined;
 
@@ -222,6 +214,35 @@ export function FailedRun({
           {error}
         </p>
       )}
+      {may && stoppedByCheck && (
+        <div className="failed-run-words">
+          <label className="field-label" htmlFor={`${id}-words`}>
+            The answer of the AI. Change what is wrong.
+          </label>
+          <textarea
+            id={`${id}-words`}
+            className="textarea prose"
+            dir="auto"
+            rows={Math.min(16, Math.max(4, words.split('\n').length + 1))}
+            disabled={off}
+            value={words}
+            onChange={(event) => setTyped({ of: row.id, words: event.target.value })}
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={off || words.trim() === ''}
+            onClick={goOnWith}
+          >
+            {busy ? 'Starting…' : edited ? 'Go on with my words' : 'Allow it this time'}
+          </button>
+          <span className="field-hint">
+            {edited
+              ? 'The next steps get your words, and no AI is asked again. The check stays as it is.'
+              : 'The next steps get this answer as it is. The check stays, and the report says that you allowed it.'}
+          </span>
+        </div>
+      )}
       {may && (
         <>
           <div className="failed-run-actions">
@@ -245,7 +266,7 @@ export function FailedRun({
             )}
             {repair && (
               <button
-                className={`btn${changed || fix !== undefined ? '' : ' btn-primary'}`}
+                className={`btn${changed || fix !== undefined || stoppedByCheck ? '' : ' btn-primary'}`}
                 disabled={off}
                 onClick={suggest}
               >
@@ -253,15 +274,17 @@ export function FailedRun({
               </button>
             )}
             <button
-              className={`btn${changed || fix !== undefined || repair ? '' : ' btn-primary'}`}
+              className={`btn${changed || fix !== undefined || repair || stoppedByCheck ? '' : ' btn-primary'}`}
               disabled={wait}
               onClick={() => goOn(false)}
             >
               {changed
                 ? 'Go on without the changes'
-                : row === undefined
-                  ? 'Go on where it stopped'
-                  : 'Go on from this step'}
+                : stoppedByCheck
+                  ? 'Ask the AI again'
+                  : row === undefined
+                    ? 'Go on where it stopped'
+                    : 'Go on from this step'}
             </button>
             {help.open !== undefined && (
               <button

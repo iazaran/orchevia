@@ -587,12 +587,13 @@ pub(super) fn program_ended(
         proof: Proof::Program,
         problem: problem.into(),
     };
+    let confirmed = || End::Confirmed {
+        proof: Proof::Program,
+        id: String::new(),
+        url: String::new(),
+    };
     let end = match outcome {
-        TaskOutcome::Succeeded => End::Confirmed {
-            proof: Proof::Program,
-            id: String::new(),
-            url: String::new(),
-        },
+        TaskOutcome::Succeeded => confirmed(),
         TaskOutcome::Asking => failed("The AI asked you something first."),
         TaskOutcome::UsageExhausted => failed("The AI attempts ran out."),
         TaskOutcome::Failed => {
@@ -601,7 +602,10 @@ pub(super) fn program_ended(
             let problem = last.and_then(|row| row.error.clone()).unwrap_or_default();
             let started =
                 last.is_some_and(|row| row.started_at != row.finished_at.unwrap_or(row.started_at));
+            // A check only stopped the run. The program did its work before.
+            let done = last.is_some_and(|row| !checking::broken_in(row).is_empty());
             match last.and_then(|row| row.exit_code) {
+                Some(_) if done => confirmed(),
                 Some(_) => failed(&problem),
                 None if !started => failed(&problem),
                 None => End::lost(problem),

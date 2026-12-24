@@ -674,6 +674,46 @@ example keeps its texts also when you delete its run. In **Examples and tests** 
 the right result, add a note, turn them off and delete them. A workflow can have 100, and one example at
 most 4 MB.
 
+## Turn a correction into a check (v1.2.0)
+
+When you change the words of an AI before they go out, say no with a reason, send feedback or correct an
+entry for a table, the run page (or **Entries for your tables**) asks once what it should mean:
+
+- **Just this time** changes nothing. Orchevia does not ask about this correction again.
+- **Make this a check** shows what the correction could mean, as short rules. Choose one, change it, or
+  write your own. You see how it is tested before you save it, and nothing is saved without you.
+
+A check belongs to the AI step that wrote the words. The AI reads all checks of its step each time, and
+Orchevia tests the answer with a fixed rule, without an AI:
+
+| Test                                               | What it does                                                                                                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Only tell the AI                                   | Orchevia cannot test this by itself. Reports never call it tested.                                                                                                              |
+| These words must not be, or must be, in the answer | Whole words. Capital letters do not matter.                                                                                                                                     |
+| It must not promise something                      | Looks for a discount, a price, a refund, a date and so on. A text that you choose, such as the booking, can confirm it. A mail confirms nothing, because anybody can write one. |
+| The answer must be short                           | Counts the words.                                                                                                                                                               |
+| It must start, or end, with these words            | One of several possibilities is enough.                                                                                                                                         |
+
+So a removed discount does not become a rule against every discount: one that the booking confirms is let
+through. **Exceptions** are words that turn a check off when a text that the step gets has one of them,
+such as "VIP".
+
+**Try it on your examples** says, without an AI and without costs, which results that you called right
+would break the check. With **Also keep this run as an example** the corrected words become the right
+result, and later changes are tested with them.
+
+**When an answer breaks a check**, the AI writes it once more and reads why. This is one more AI attempt.
+A step that sends or publishes something by itself is not asked twice, because that would happen twice. When the
+answer still breaks a check, the step stops and nothing after it runs. The run page then offers:
+
+- **Go on with my words**: change the answer, and the next steps get your words. No AI is asked.
+- **Allow it this time**: the next steps get the answer as it is. The check stays, and **What is certain**
+  says that you let it through.
+- **Ask the AI again**.
+
+Open an AI step to change its checks, turn one off or remove it, or to add one without a correction. A step
+can have 20. They are saved in the workflow, so they are also in its history, its exports and its copies.
+
 ## Undo file changes
 
 After a run, its page says what it did to your files, for example "3 changed, 1 new". **Undo file
@@ -790,6 +830,8 @@ shows the original text.
   already knows that a change cannot help, such as a full disk. What the step printed can hold words
   of others, so this AI can only read files and has no web search, apps or commands: Claude Code,
   Codex or an [AI service](./agents.md#agents-without-a-program).
+- **A check of yours stopped the answer.** Change the words and go on, or allow them once. See
+  [Turn a correction into a check](#turn-a-correction-into-a-check-v120).
 - **Go on from this step** tries again. When you changed the workflow yourself since the run, choose
   **Go on with the changed workflow** or **without the changes**.
 

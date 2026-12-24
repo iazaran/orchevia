@@ -1,6 +1,6 @@
 import type { OutlookAccount } from './outlook';
 import { referencedVariables } from './agents';
-import { draftProblem, type ExactApproval, type Reviewed } from './exact';
+import { draftProblem, wordsOf, type ExactApproval, type Reviewed } from './exact';
 import type { OutsideKind } from './actions';
 import type { ExactEdit, ExactSource, PlannedAction } from './exact';
 import { outsideKind } from './exact-steps';
@@ -326,6 +326,7 @@ export function mockChange(
       ),
     }),
     edited: true,
+    before: action.before ?? wordsOf(action),
   };
   if (action.checks === undefined) return now;
   const words = outgoingText(now);

@@ -141,7 +141,7 @@ pub fn templates(check: &FactCheck) -> Vec<&str> {
 
 /// Whether a text comes from the mail that started the run. Anybody can write
 /// one. Mirrored by `isMail`.
-fn is_mail(template: &str) -> bool {
+pub(crate) fn is_mail(template: &str) -> bool {
     let names = crate::prompt::referenced_variables(template);
     names.iter().any(|name| name.starts_with("input.mail"))
 }

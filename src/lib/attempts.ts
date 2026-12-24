@@ -1,9 +1,11 @@
 import { renderPromptStrict, type AdapterKind, type AgentProfile } from './agents';
+import { checksOn, isTested } from './checks';
+import { outsideKind } from './exact-steps';
 import { listItems, type WorkflowLookup } from './nested';
 import { allowedRounds } from './questions';
 import { estimateRangeUsd } from './run-controls';
 import type { UsageSummary } from './usage';
-import type { NodeConfig, Workflow } from './workflow';
+import type { NodeConfig, Workflow, WorkflowNode } from './workflow';
 
 /** Reported costs needed before a range says anything. */
 export const MIN_COST_SAMPLES = 3;
@@ -13,13 +15,18 @@ const visitsOf = (config: NodeConfig): number =>
 
 /** The most AI attempts one step can make: each visit may retry, and each
  * round of questions is one more attempt. */
-export function stepAttempts(config: NodeConfig): number {
+export function stepAttempts(config: NodeConfig, writesAgain = false): number {
   const visits = visitsOf(config);
-  const tries = Math.max(config.retry?.maxAttempts ?? 1, 1);
+  const tries = Math.max(config.retry?.maxAttempts ?? 1, 1) + (writesAgain ? 1 : 0);
   const rounds =
     config.askQuestions === true ? allowedRounds(config.maxQuestionRounds) : 0;
   return visits * tries * (1 + rounds);
 }
+
+/** An answer that breaks a check of the person is written once more, unless the
+ * step sends or changes something by itself. */
+const writesAgain = (node: WorkflowNode): boolean =>
+  checksOn(node).some(isTested) && outsideKind(node) === null;
 
 /** AI steps of one workflow that share a model, so earlier costs of one say
  * something of all. */
@@ -71,7 +78,8 @@ export function countAttempts(
     const vars: Record<string, string> = { 'workflow.name': current.name };
     for (const [name, value] of given)
       if (value !== null && value.trim() !== '') vars[`input.${name}`] = value;
-    for (const { type, config } of current.nodes) {
+    for (const node of current.nodes) {
+      const { type, config } = node;
       if (type === 'agent') {
         const profile = profiles.find((p) => p.id === config.agentProfileId);
         const name = profile?.model?.trim() ?? '';
@@ -83,7 +91,7 @@ export function countAttempts(
           attempts: 0,
           ...(known ? { model: { adapter: profile.adapter, name } } : {}),
         };
-        group.attempts += times * stepAttempts(config);
+        group.attempts += times * stepAttempts(config, writesAgain(node));
         groups.set(key, group);
       }
       if (type !== 'workflow') continue;

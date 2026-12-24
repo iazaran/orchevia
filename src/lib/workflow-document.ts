@@ -1,3 +1,4 @@
+import { areChecks } from './checks';
 import { plainStepShape } from './plain-step-shape';
 import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agents';
 import { keepMarks } from './rehearsal';
@@ -78,6 +79,7 @@ const configKeys = [
   'sendTo',
   'draft',
   'unfinished',
+  'checks',
 ];
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -165,6 +167,8 @@ function configShape(value: unknown, raw = false): void {
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);
+  if (config.checks !== undefined && !areChecks(config.checks))
+    throw new Error('Invalid checks: expected rules with a test.');
   for (const key of [
     'retry',
     'condition',

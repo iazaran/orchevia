@@ -4,6 +4,7 @@
  * devices, and its files never change, so none of that is claimed here.
  */
 import type { OutsideAction } from './actions';
+import { checksIn } from './checks';
 import { renderCondition } from './conditions';
 import { exactIn } from './exact';
 import type {
@@ -108,6 +109,21 @@ function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
           byAi: true,
         });
       });
+      const mark = checksIn(row);
+      const tested = [
+        ...(mark?.kept ?? []).map((says) => ({ says, why: undefined })),
+        ...(mark?.broken ?? []),
+      ];
+      tested.forEach(({ says, why }, index) =>
+        all.push({
+          ...base,
+          key: `${String(row.id)}~${String(index)}`,
+          kind: 'yours',
+          what: line(says),
+          outcome: why === undefined ? 'passed' : 'failed',
+          ...(why !== undefined && { detail: line(why) }),
+        }),
+      );
       continue;
     }
     const kind = kindOf(node, workflow);
@@ -187,7 +203,8 @@ function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
         (one) =>
           one.outcome !== 'skipped' &&
           one.kind === check.kind &&
-          one.nodeId === check.nodeId,
+          one.nodeId === check.nodeId &&
+          (check.kind !== 'yours' || one.what === check.what),
       )
       .at(-1);
     if (later === undefined) return;
@@ -267,6 +284,16 @@ function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Dec
   for (const row of rows) {
     const at = row.finishedAt ?? row.startedAt;
     const step = name(row.nodeId);
+    const passed = checksIn(row)?.letPass;
+    if (passed !== undefined)
+      all.push({
+        kind: 'letPass',
+        step,
+        at,
+        allowed: passed.rules.map(({ says, why }) => ({ words: says, why, note: '' })),
+        ...(passed.edited && { result: 'edited' }),
+        device: passed.browser == null ? {} : { browser: passed.browser },
+      });
     if (row.status === 'approved' || row.status === 'rejected') {
       if (resultMetadata(row).simulated === true) continue;
       const actions = exactIn(row)?.actions ?? [];
@@ -354,7 +381,11 @@ function openOf(
       continue;
     if (row.status === 'paused' && run.status === 'paused')
       all.push({ kind: 'approval', step: name(row.nodeId) });
-    const told = checks.some((check) => check.key === String(row.id));
+    const told = checks.some(
+      (check) =>
+        check.key === String(row.id) ||
+        (check.outcome === 'failed' && check.key.startsWith(`${String(row.id)}~`)),
+    );
     if ((row.status === 'failed' || row.status === 'cancelled') && !told)
       all.push({
         kind: 'step',
@@ -372,6 +403,13 @@ function openOf(
         ...(check.what !== '' && { words: check.what }),
         ...(check.detail !== undefined && check.detail !== '' && { note: check.detail }),
       });
+  }
+  for (const row of latest.values()) {
+    // Words that the person wrote are not those that broke the check.
+    const passed = checksIn(row)?.letPass;
+    if (passed !== undefined && !passed.edited)
+      for (const { says, why } of passed.rules)
+        all.push({ kind: 'allowed', step: name(row.nodeId), words: `${says} ${why}` });
   }
   for (const item of feedback)
     if (

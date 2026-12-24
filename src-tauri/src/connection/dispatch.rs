@@ -109,6 +109,16 @@ pub(super) async fn dispatch(
             )
             .await?,
         ),
+        "go_on_with_words" => encode(
+            commands::go_on_with_words(
+                state,
+                arg!("runId"),
+                arg!("nodeId"),
+                arg!("words"),
+                arg!("requestId"),
+            )
+            .await?,
+        ),
         "recover_run" => encode(
             commands::recover_run(
                 state,

@@ -16,6 +16,7 @@ pub mod browser_activity;
 pub mod browser_inputs;
 pub mod budget;
 pub mod by_hand;
+pub mod checks;
 pub mod claims;
 pub mod conditions;
 pub mod connected;
@@ -113,6 +114,8 @@ pub use workflow::{
 
 pub mod workflow_document;
 
+#[cfg(all(test, unix))]
+mod checks_engine_tests;
 #[cfg(test)]
 mod cli_canary;
 #[cfg(all(test, unix))]

@@ -251,3 +251,26 @@ it('changes only the version of the workflow that is on screen', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent(/changed in the meantime/);
   expect(onStarted).not.toHaveBeenCalled();
 });
+
+it('lets a person go on with other words when a check stopped the AI', async () => {
+  const goOn = vi.spyOn(backend, 'goOnWithWords').mockResolvedValue({ runId: run.id });
+  show({
+    stdout: 'You get 20% off.',
+    error: 'Your check “No discounts.” stopped it.',
+    structuredJson: JSON.stringify({
+      checks: { kept: [], told: [], broken: [{ says: 'No discounts.', why: '20% off' }] },
+    }),
+  });
+  expect(screen.getByRole('heading')).toHaveTextContent(
+    'A check of yours stopped the answer of the AI.',
+  );
+  // As it is, it is allowed once.
+  expect(button('Allow it this time')).toBeEnabled();
+  await waitFor(() => expect(button('Ask the AI again')).toBeEnabled());
+  const words = screen.getByRole('textbox', { name: /The answer of the AI/ });
+  await userEvent.clear(words);
+  await userEvent.type(words, 'Thank you.');
+  await userEvent.click(button('Go on with my words'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledOnce());
+  expect(goOn).toHaveBeenCalledWith(run.id, 'fetch', 'Thank you.', expect.any(String));
+});

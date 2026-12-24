@@ -424,3 +424,88 @@ async fn an_approved_file_gets_the_words_of_the_person_and_a_changed_source_asks
     let text = std::fs::read_to_string(dir.path().join("offer.txt")).unwrap();
     assert_eq!(text.trim(), "Room 120 euros");
 }
+
+/// An app whose tool `create_note` writes each call into `calls`. With a file
+/// `silent` it takes the call and then says nothing any more.
+#[cfg(unix)]
+fn notes_app(bench: &Bench) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("notes.sh");
+    let text = r#"#!/bin/sh
+d=$(dirname "$0")
+while IFS= read -r line; do
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2024-11-05","capabilities":{}}}\n' "$n" ;;
+    *'"method":"tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"create_note","inputSchema":{"type":"object"}}]}}\n' "$n" ;;
+    *'"method":"tools/call"'*)
+      printf '%s\n' "$line" >> "$d/calls"
+      if [ -e "$d/silent" ]; then exit 1; fi
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"{\\"id\\":5,\\"url\\":\\"https://notes.test/n/5\\"}"}],"isError":%s}}\n' "$n" "$(cat "$d/error" 2>/dev/null || echo false)" ;;
+  esac
+done
+"#;
+    std::fs::write(&script, text).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let server = serde_json::from_value(json!({
+        "id": "notes", "name": "Notes", "command": script,
+    }));
+    bench.db.upsert_mcp_server(&server.unwrap()).unwrap();
+    dir
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_app_that_may_have_done_it_is_not_asked_again() {
+    let bench = Bench::new();
+    let app = notes_app(&bench);
+    let calls = || {
+        let all = std::fs::read_to_string(app.path().join("calls")).unwrap_or_default();
+        all.lines().count()
+    };
+    let note = |name: &str| {
+        let config = json!({
+            "mcpServerId": "notes", "mcpTool": "create_note", "timeoutSecs": 20,
+            "mcpArgs": {"text": "{{input.list}}"},
+        });
+        flow(name, vec![step("note", "mcp", config)])
+    };
+    // An answer: it is there, with its address.
+    let status = bench.run(&note("one"), "a1", "Milk", json!({})).await;
+    let why = bench.row("a1", "note").error;
+    assert_eq!(status, RunStatus::Succeeded, "{why:?}");
+    let line = lines(&bench).pop().unwrap();
+    assert_eq!((line.kind, line.state), (Kind::App, State::Confirmed));
+    assert_eq!(line.url, "https://notes.test/n/5");
+    assert!(line.content.contains("Milk"), "{}", line.content);
+    assert_eq!(calls(), 1);
+
+    // The app got the call, and its answer never came.
+    std::fs::write(app.path().join("silent"), "").unwrap();
+    let status = bench.run(&note("two"), "b1", "Bread", json!({})).await;
+    assert_eq!((status, calls()), (RunStatus::Failed, 2));
+    let unsure = lines(&bench);
+    let unsure = unsure.iter().find(|one| one.state == State::Uncertain);
+    let unsure = unsure.unwrap().id;
+    std::fs::remove_file(app.path().join("silent")).unwrap();
+    assert_eq!(go_on(&bench, "b1", "b2").await, RunStatus::Failed);
+    let problem = bench.row("b2", "note").error.unwrap();
+    assert!(problem.contains("Sent and changed"), "{problem}");
+    assert_eq!(calls(), 2);
+
+    // The person looked, and it was there.
+    bench.db.settle_outside_action(unsure, true).unwrap();
+    assert_eq!(go_on(&bench, "b2", "b3").await, RunStatus::Succeeded);
+    assert_eq!(calls(), 2);
+
+    // A clear no is no doubt, so it may try again.
+    std::fs::write(app.path().join("error"), "true").unwrap();
+    let status = bench.run(&note("three"), "c1", "Salt", json!({})).await;
+    assert_eq!((status, calls()), (RunStatus::Failed, 3));
+    std::fs::remove_file(app.path().join("error")).unwrap();
+    assert_eq!(go_on(&bench, "c1", "c2").await, RunStatus::Succeeded);
+    assert_eq!(calls(), 4);
+}

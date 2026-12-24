@@ -433,6 +433,21 @@ workflow without it works as before.
 
 No schema bump: older workflows never ask.
 
+## Checks from corrections (v1.2.0)
+
+- `checks` (AI steps, optional list, at most 20): rules that every answer of the step has to keep.
+  Each has `says` (the rule in words, at most 300 characters, which the AI reads) and `test`:
+  `{"kind": "told"}`, `{"kind": "without" | "with" | "starts" | "ends", "words": ["…"]}`,
+  `{"kind": "atMost", "count": 120}`, or
+  `{"kind": "promise", "never": "discount", "confirmedBy": ["{{input.booking}}"]}`. `never` is
+  `discount`, `free`, `refund`, `guarantee`, `availability`, `price`, `date` or `time`.
+- `unless` (optional list of words): the check does not count when a text that the step gets has one.
+- `off: true` keeps the check without using it.
+- Validation refuses a wrong check with `step-checks-invalid`. See
+  [Turn a correction into a check](./execution.md#turn-a-correction-into-a-check-v120).
+
+No schema bump: a workflow without checks works as before.
+
 ## Agent prompt variables
 
 Templates support `{{dotted.path}}` placeholders (no expressions, no eval):
