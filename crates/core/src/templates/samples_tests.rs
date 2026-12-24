@@ -351,6 +351,8 @@ async fn sample(template: &str, case: &Case, github: &Path) -> Sample {
 /// Writes the examples again after a change of a template.
 #[tokio::test]
 #[ignore = "writes src/lib/template-samples.json"]
+// One test at a time names the stand-in for `gh`.
+#[allow(clippy::await_holding_lock)]
 async fn write_template_samples() {
     let _alone = crate::github::GH_BIN_TEST_LOCK
         .lock()
