@@ -33,6 +33,7 @@ import { Said } from './Said';
 
 const NEXT: Record<NextKind, string> = {
   template: 'Look at the ready-made workflow',
+  assistant: 'Set up an assistant for it',
   teach: 'Teach it by example',
   generate: 'Draft a workflow for it',
   repeats: 'See the questions one by one',
@@ -60,6 +61,10 @@ export async function openNext(task: AdvisorTask, next: Next): Promise<void> {
         store.builtinTemplates.find((one) => one.id === next.template)?.name ?? '',
       );
       store.setView('templates');
+      return;
+    case 'assistant':
+      store.setAssistantOpen(next.assistant ?? null);
+      store.setView('assistants');
       return;
     case 'teach': {
       // What somebody wrote there before stays.

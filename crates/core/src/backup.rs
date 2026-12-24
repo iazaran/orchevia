@@ -696,6 +696,37 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_holds_the_assistants_and_what_they_know() {
+        let dir = tempfile::tempdir().unwrap();
+        let (path, db) = workspace(&dir.path().join("a"), "Arrivals");
+        let workflow = db.list_workflows().unwrap().remove(0).id;
+        let now = "2026-12-01T08:00:00Z";
+        let rows = format!(
+            "INSERT INTO assistants VALUES ('front-desk', '{{\"extra\":\"Dogs may stay.\"}}', '{now}', '{now}');
+             INSERT INTO assistant_jobs (assistant, job, workflow_id, created_at)
+               VALUES ('front-desk', 'arrivals', '{workflow}', '{now}');
+             INSERT INTO business_knowledge VALUES (1, '{{\"about\":\"We are Harbor House.\"}}', '{now}');"
+        );
+        db.connection().unwrap().execute_batch(&rows).unwrap();
+        schedule(&db);
+        let file = dir.path().join("My backup.orchevia-backup");
+        save(&path, &file, VERSION).unwrap();
+        let (other, open) = workspace(&dir.path().join("b"), "Theirs");
+        prepare(&other, &file, VERSION).unwrap();
+        drop(open);
+        let restored = SqliteDb::open(&candidate(&other)).unwrap();
+        let all = crate::assistants::list(&restored).unwrap();
+        assert_eq!(all.business.about, "We are Harbor House.");
+        assert_eq!(all.list[0].extra, "Dogs may stay.");
+        assert_eq!(all.list[0].jobs[0].workflow_id, workflow);
+        // Nothing repeats until the person turns it on.
+        assert_eq!(
+            all.list[0].jobs[0].state,
+            crate::assistants::JobState::Paused
+        );
+    }
+
+    #[test]
     fn a_backup_comes_back_on_another_computer() {
         let dir = tempfile::tempdir().unwrap();
         let (path, db) = workspace(&dir.path().join("a"), "Mine");

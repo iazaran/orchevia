@@ -520,6 +520,15 @@ export class MockRecords {
       }));
   }
 
+  /** The tables with entries of one workflow that wait, and how many. */
+  unclearOf(workflowId: string): [string, number][] {
+    const found = new Map<string, number>();
+    for (const one of this.rows)
+      if (one.state === 'waiting' && one.workflowId === workflowId)
+        found.set(one.place, (found.get(one.place) ?? 0) + 1);
+    return [...found].sort(([a], [b]) => (a < b ? -1 : 1));
+  }
+
   review(place: string): RecordReview {
     const here = this.rows.filter((one) => one.place === place);
     const rows = here.filter((one) => one.state === 'waiting');

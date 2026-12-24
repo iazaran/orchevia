@@ -3,6 +3,7 @@
 //! with the registered desktop commands.
 use crate::advisor;
 use crate::alongside;
+use crate::assistants;
 use crate::commands::{self, AppState};
 use crate::lookout;
 use crate::preflight;
@@ -255,6 +256,29 @@ pub(super) async fn dispatch(
         "split_process_with_ai" => {
             encode(advisor::split_process_with_ai(state, arg!("ask")).await?)
         }
+        "list_assistants" => encode(assistants::list_assistants(state)?),
+        "set_up_assistant" => encode(assistants::set_up_assistant(state, arg!("plan")).await?),
+        "save_business_knowledge" => encode(assistants::save_business_knowledge(
+            state,
+            arg!("business"),
+            arg!("id"),
+            arg!("extra"),
+        )?),
+        "look_at_table" => encode(assistants::look_at_table(arg!("path")).await?),
+        "choose_assistant_table" => {
+            encode(assistants::choose_assistant_table(state, arg!("chosen")).await?)
+        }
+        "pause_assistant" => encode(assistants::pause_assistant(
+            state,
+            arg!("id"),
+            arg!("paused"),
+        )?),
+        "remove_assistant" => {
+            encode(assistants::remove_assistant(state, arg!("id"), arg!("keepWorkflows")).await?)
+        }
+        "give_assistant_task" => encode(
+            assistants::give_assistant_task(state, arg!("id"), arg!("task"), arg!("files")).await?,
+        ),
         "alongside_terms" => encode(alongside::alongside_terms(state, arg!("plan")).await?),
         "start_alongside" => encode(
             alongside::start_alongside(state, arg!("plan"), arg!("fingerprint"), arg!("keep"))

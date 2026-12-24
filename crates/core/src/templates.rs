@@ -15,6 +15,7 @@ use crate::workflow::{
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+mod business;
 mod everyday;
 pub mod samples;
 
@@ -684,6 +685,7 @@ pub fn builtin_templates() -> Vec<Template> {
         quick_follow_up(),
     ];
     all.extend(everyday::all());
+    all.extend(business::all());
     for template in &mut all {
         crate::engine::mark_exact(&mut template.workflow, |_| true);
         let samples = samples::of(&template.id);
@@ -3511,7 +3513,24 @@ done
             let video_file = case.join("input").join("talk.mp4");
             std::fs::write(&video_file, "video").unwrap();
             let video_file = video_file.to_string_lossy().into_owned();
+            // A table with one row, in the columns that the template picks.
+            let tables = ["table", "payments", "prices"].map(|name| {
+                let path = case.join("input").join(format!("{name}.csv"));
+                std::fs::write(&path, one_row(&workflow, name)).unwrap();
+                path.to_string_lossy().into_owned()
+            });
             let inputs: HashMap<String, String> = [
+                ("customer", "Ada Lind"),
+                ("order", "Order A-204, two oak shelves"),
+                ("decision", "We want to meet you"),
+                ("review", "Lovely rooms, but breakfast was cold. Ada"),
+                ("message", "Hello, when do I hear from you? Ada"),
+                ("job", "Baker, 38 hours, in Ghent"),
+                ("application", "I have baked bread for six years. Ada"),
+                ("facts", "Baker, 38 hours, in Ghent, from March"),
+                ("table", tables[0].as_str()),
+                ("payments", tables[1].as_str()),
+                ("prices", tables[2].as_str()),
                 ("task", "Add a cart total"),
                 ("testCommand", "true"),
                 ("installCommand", "true"),
@@ -4150,12 +4169,50 @@ done
         }
     }
 
+    /// The columns that a workflow picks from the table of this input, and one
+    /// row that fits them.
+    fn one_row(workflow: &Workflow, input: &str) -> String {
+        use crate::pick::{Place, Shape};
+        let named = format!("{{{{input.{input}}}}}");
+        let file = (workflow.nodes.iter())
+            .find(|node| (node.config.file.as_ref()).is_some_and(|file| file.path == named));
+        let Some(file) = file else {
+            return String::new();
+        };
+        let source = format!("{{{{node.{}.output}}}}", file.id);
+        let picks = (workflow.nodes.iter())
+            .filter_map(|node| node.config.data.as_ref())
+            .filter(|data| data.source == source)
+            .flat_map(|data| &data.changes)
+            .find_map(|change| match change {
+                crate::data::DataOp::Pick(picks) => Some(picks),
+                _ => None,
+            })
+            .unwrap();
+        let cells = picks.values.iter().filter_map(|pick| match &pick.from {
+            Place::Field { path } => Some((
+                path.as_str(),
+                match pick.shape {
+                    Shape::Number => "12",
+                    Shape::Date => "2026-12-20",
+                    Shape::Time => "10:30",
+                    Shape::Done => "",
+                    _ => "Ada",
+                },
+            )),
+            _ => None,
+        });
+        let (names, values): (Vec<&str>, Vec<&str>) = cells.unzip();
+        format!("{}\n{}\n", names.join(","), values.join(","))
+    }
+
     #[test]
     fn file_inputs_take_any_document_and_offer_browse() {
         for template in builtin_templates() {
             for input in &template.workflow.inputs {
                 let help = input.description.as_deref().unwrap_or("");
-                let names_a_path = ["file", "video"].contains(&input.name.as_str());
+                let names_a_path =
+                    ["file", "video", "table", "payments", "prices"].contains(&input.name.as_str());
                 assert_eq!(
                     input.path_kind() == Some("file"),
                     names_a_path,
@@ -4536,7 +4593,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 51);
+        assert_eq!(builtin_templates().len(), 69);
     }
 
     #[test]

@@ -1908,6 +1908,12 @@ impl Engine {
             alongside,
         }: Start<'_>,
     ) -> Result<(), EngineError> {
+        // An example has its own values, and nothing of this business.
+        let known = match trial {
+            None => Some(crate::assistants::filled(&self.db, workflow, inputs)?),
+            Some(_) => None,
+        };
+        let inputs = known.as_ref().unwrap_or(inputs);
         // What a step of such a run starts belongs to the same observation.
         let above = match &from {
             Some((origin, _)) => self.db.get_run(&origin.parent_run_id)?,

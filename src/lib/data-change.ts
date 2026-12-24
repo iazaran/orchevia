@@ -15,6 +15,19 @@ import {
   type ReadSource,
 } from './fact-check';
 import { ITEM_TEXT, pickProblems, PROBLEMS, pickValues, type Picks } from './pick';
+import {
+  calculated,
+  daysBetween,
+  exactSum,
+  fieldNameProblem,
+  matchProblems,
+  matchRows,
+  MATCH,
+  MAX_DECIMALS,
+  WHY,
+  type How,
+  type Match,
+} from './rows';
 
 export type ReadAs = 'auto' | 'json' | 'csv' | 'lines' | 'text';
 export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
@@ -44,9 +57,23 @@ export type DataOp =
   | { op: 'first'; count: number }
   | { op: 'unique'; field?: string }
   | { op: 'new'; field?: string }
-  | { op: 'total'; what: Total; field?: string; by?: string }
+  | {
+      op: 'total';
+      what: Total;
+      field?: string;
+      by?: string;
+      /** Only for a sum: exact, and written with this many decimals. */
+      places?: number;
+    }
+  /** A new field with the days until a date, or since it. */
+  | { op: 'days'; field: string; to: string; since?: boolean }
+  /** A new field with a number out of two others. */
+  | { op: 'calc'; to: string; left: string; how: How; right: string; places?: number }
+  /** Find for each item the entry of another list that belongs to it. */
+  | ({ op: 'match' } & Match)
   | ({ op: 'pick' } & Picks)
-  | { op: 'text'; template: string }
+  /** `empty`: what to write when there is no item. */
+  | { op: 'text'; template: string; empty?: string }
   | ({ op: 'check' } & FactCheck);
 
 export interface DataChange {
@@ -185,7 +212,21 @@ export function numberOf(value: Value): number | null {
   return typeof value === 'string' ? textNumber(value) : null;
 }
 
+/** `["Invoice no."]`: one name as it is, for one that has signs of a path. */
+function wholeName(path: string): string | null {
+  const text = path.trim();
+  if (!text.startsWith('[') || !text.endsWith(']')) return null;
+  try {
+    const name: unknown = JSON.parse(text.slice(1, -1));
+    return typeof name === 'string' ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 function pathParts(path: string): string[] {
+  const whole = wholeName(path);
+  if (whole !== null) return [whole];
   const bad = (): never => {
     throw new Error(
       `'${path}' is not a path. Write field names with dots, such as 'data.items[0].name'.`,
@@ -639,6 +680,46 @@ function pickedFrom(item: Value, picks: Picks, inList: boolean): Row {
   return row;
 }
 
+/** The item with more fields. A plain text becomes the field `text`. */
+function withFields(item: Value, more: [name: string, value: Value][]): Row {
+  const row = new Row();
+  if (item instanceof Row)
+    for (const [name, value] of item.fields) row.fields.set(name, value);
+  else row.fields.set(ITEM_TEXT, item);
+  for (const [name, value] of more) row.fields.set(name.trim(), value);
+  return row;
+}
+
+const fieldText = (item: Value, path: string): string =>
+  textOf(lookUp(item, path) ?? null);
+
+/** Every item of a list, or the one record, with a change. */
+const each = (value: Value, change: (item: Value) => Value): Value =>
+  value instanceof Row ? change(value) : list(value).map(change);
+
+function withEntries(items: Value[], op: Match, vars: Record<string, string>): Value[] {
+  const others = list(read(strict(op.with, vars), op.read ?? 'auto').value);
+  if (others.length > MAX_ITEMS)
+    throw new Error(`a list can have up to ${String(MAX_ITEMS)} items.`);
+  const found = matchRows(
+    items.map((item) => op.pairs.map(({ own }) => fieldText(item, own))),
+    others.map((item) => op.pairs.map(({ other: path }) => fieldText(item, path))),
+    op.pairs,
+  );
+  return items.map((item, at) => {
+    const one = found[at];
+    const entry = one?.entry ?? null;
+    return withFields(item, [
+      ...(op.take ?? []).map(({ from, to }): [string, Value] => [
+        to?.trim() || from.trim(),
+        (entry === null ? undefined : lookUp(others[entry] ?? null, from)) ?? '',
+      ]),
+      [MATCH, one?.match ?? 'none'],
+      [WHY, one?.why ?? ''],
+    ]);
+  });
+}
+
 function apply(
   value: Value,
   op: DataOp,
@@ -686,10 +767,31 @@ function apply(
       };
       return value instanceof Row ? pick(value) : list(value).map(pick);
     }
+    case 'days':
+      return each(value, (item) => {
+        const text = fieldText(item, op.field);
+        const days = daysBetween(vars['run.date'] ?? '', text, op.since === true);
+        return withFields(item, [[op.to, days]]);
+      });
+    case 'calc':
+      return each(value, (item) => {
+        const [left, right] = [fieldText(item, op.left), fieldText(item, op.right)];
+        return withFields(item, [[op.to, calculated(left, op.how, right, op.places)]]);
+      });
+    case 'match':
+      return withEntries(list(value), op, vars);
     case 'total': {
       const items = list(value);
       const by = (op.by ?? '').trim();
-      if (by === '') return total(op.what, op.field ?? '', items);
+      const { places } = op;
+      const totalOf = (own: Value[]): Value =>
+        places !== undefined && op.what === 'sum'
+          ? exactSum(
+              own.map((item) => fieldText(item, op.field ?? '')),
+              places,
+            )
+          : total(op.what, op.field ?? '', own);
+      if (by === '') return totalOf(items);
       const groups = new Map<string, { group: Value; items: Value[] }>();
       for (const item of items) {
         const group = lookUp(item, by) ?? null;
@@ -702,11 +804,13 @@ function apply(
         row.fields.set(by, group);
         // `count` for each `count` needs two names.
         const name = op.what === by ? 'total' : op.what;
-        row.fields.set(name, total(op.what, op.field ?? '', own));
+        row.fields.set(name, totalOf(own));
         return row;
       });
     }
     case 'text': {
+      if (value === null || (Array.isArray(value) && value.length === 0))
+        return strict(op.empty ?? '', vars);
       const names = referencedVariables(op.template).filter(isItemReference);
       const own = { ...vars };
       let length = 0;
@@ -832,7 +936,32 @@ export function dataChangeProblems(change: DataChange): string[] {
       case 'new':
         paths = [op.field ?? ''];
         break;
+      case 'days': {
+        if (op.field.trim() === '') say('choose the field with the date.');
+        const problem = fieldNameProblem(op.to);
+        if (problem !== null) say(problem);
+        paths = [op.field];
+        break;
+      }
+      case 'calc': {
+        if (op.left.trim() === '' || op.right.trim() === '') say('choose both numbers.');
+        const problem = fieldNameProblem(op.to);
+        if (problem !== null) say(problem);
+        if ((op.places ?? 0) > MAX_DECIMALS)
+          say(`use at most ${String(MAX_DECIMALS)} decimals.`);
+        paths = [op.left, op.right];
+        break;
+      }
+      case 'match':
+        for (const problem of matchProblems(op)) say(problem);
+        paths = [
+          ...op.pairs.flatMap(({ own, other }) => [own, other]),
+          ...(op.take ?? []).map(({ from }) => from),
+        ];
+        break;
       case 'total':
+        if ((op.places ?? 0) > MAX_DECIMALS)
+          say(`use at most ${String(MAX_DECIMALS)} decimals.`);
         paths = op.what === 'count' ? [op.by ?? ''] : [op.field ?? '', op.by ?? ''];
         break;
       case 'text':
@@ -867,6 +996,11 @@ export function dataChangeReferences(change: DataChange): string[] {
     if (op.op === 'check')
       for (const template of factCheckTemplates(op))
         for (const name of referencedVariables(template)) names.add(name);
+    if (op.op === 'days') names.add('run.date');
+    if (op.op === 'match')
+      for (const name of referencedVariables(op.with)) names.add(name);
+    if (op.op === 'text')
+      for (const name of referencedVariables(op.empty ?? '')) names.add(name);
     const text =
       op.op === 'keep' && needsValue(op.test)
         ? (op.value ?? '')

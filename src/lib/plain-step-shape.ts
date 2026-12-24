@@ -9,6 +9,7 @@ import { NEVER, VERDICTS } from './claims';
 import { SOURCE_FROM } from './fact-check';
 import { FILE_ACTIONS } from './file-step';
 import { INVOICE_FORMS, INVOICE_RULES } from './invoice-step';
+import { SHAPES, WRITINGS } from './pick';
 import { FIELD_TYPES } from './records';
 
 type Fields = Record<string, unknown>;
@@ -114,9 +115,42 @@ function checkShape(check: Fields): void {
   texts(check, 'pass', VERDICTS);
 }
 
+const PLACES = ['after', 'part', 'between', 'word', 'line', 'field', 'all'] as const;
+const READ_AS = ['auto', 'json', 'csv', 'lines', 'text'] as const;
+
+function wholeNumber(of: Fields, name: string): void {
+  const value = of[name];
+  if (value === null) Reflect.deleteProperty(of, name);
+  else if (
+    value !== undefined &&
+    (typeof value !== 'number' || !Number.isInteger(value) || value < 0)
+  )
+    throw new Error(`Invalid ${name}: expected an unsigned integer.`);
+}
+
+function pickShape(picks: Fields): void {
+  if (picks.values === undefined) picks.values = [];
+  for (const pick of list(picks, 'values', true)) {
+    text(pick, 'name', '');
+    if (pick.from === undefined) pick.from = { place: 'after', text: '' };
+    const from = fields(pick.from, 'from');
+    choice(from, 'place', PLACES, true);
+    choice(pick, 'shape', SHAPES);
+    choice(pick, 'write', WRITINGS);
+    texts(pick, 'known');
+    flag(pick, 'optional');
+    if (pick.lead !== undefined) text(pick, 'lead');
+  }
+  choice(picks, 'decimals', ['unknown', 'comma', 'point']);
+  choice(picks, 'dates', ['unknown', 'dayFirst', 'monthFirst']);
+  if (picks.usual === null) delete picks.usual;
+  texts(picks, 'usual');
+  flag(picks, 'strict');
+}
+
 function dataShape(data: Fields): void {
   text(data, 'source', '');
-  choice(data, 'read', ['auto', 'json', 'csv', 'lines']);
+  choice(data, 'read', READ_AS);
   choice(data, 'write', ['auto', 'csv', 'table', 'lines']);
   if (data.changes === undefined) data.changes = [];
   for (const change of list(data, 'changes', true)) {
@@ -170,9 +204,37 @@ function dataShape(data: Fields): void {
         choice(change, 'what', ['count', 'sum', 'average', 'smallest', 'largest'], true);
         text(change, 'field', '');
         text(change, 'by', '');
+        wholeNumber(change, 'places');
+        break;
+      case 'days':
+        text(change, 'field');
+        text(change, 'to');
+        flag(change, 'since');
+        break;
+      case 'calc':
+        for (const name of ['to', 'left', 'right']) text(change, name);
+        choice(change, 'how', ['plus', 'minus', 'times'], true);
+        wholeNumber(change, 'places');
+        break;
+      case 'match':
+        text(change, 'with');
+        choice(change, 'read', READ_AS);
+        for (const pair of list(change, 'pairs', true)) {
+          text(pair, 'own');
+          text(pair, 'other');
+          choice(pair, 'how', ['same', 'amount', 'inside', 'has']);
+        }
+        for (const field of list(change, 'take')) {
+          text(field, 'from');
+          if (field.to !== undefined) text(field, 'to');
+        }
+        break;
+      case 'pick':
+        pickShape(change);
         break;
       case 'text':
         text(change, 'template');
+        if (change.empty !== undefined) text(change, 'empty');
         break;
       case 'check':
         checkShape(change);

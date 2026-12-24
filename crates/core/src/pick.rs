@@ -55,6 +55,9 @@ pub struct Pick {
     /// It may be missing.
     #[serde(skip_serializing_if = "is_default")]
     pub optional: bool,
+    /// Words in front of the value, only when there is one: `, room `.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub lead: String,
 }
 
 /// Where a value stands. Numbers count from 1, and from the end below zero.
@@ -114,6 +117,9 @@ pub enum Shape {
     /// With or without a year.
     Date,
     Time,
+    /// Whether something is done, as `yes` or `no`: nothing there is a no, a
+    /// date or a tick is a yes. `known` has more words that mean a yes.
+    Done,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -426,10 +432,21 @@ fn plain(shape: Shape, text: &str, style: Style) -> Result<Option<String>, Strin
             Some(Shown::Time(clock)) => Ok(Some(clock)),
             _ => Err(String::new()),
         },
+        Shape::Done => match values::done(text, style) {
+            Some(done) => Ok(Some(if done { "yes" } else { "no" }.into())),
+            None => Err(String::new()),
+        },
     }
 }
 
 fn written(pick: &Pick, text: &str, style: Style) -> Result<String, String> {
+    if pick.shape == Shape::Done {
+        let same = |word: &String| values::alike(word) == values::alike(text);
+        if pick.known.iter().any(same) {
+            return Ok("yes".into());
+        }
+        return plain(pick.shape, text, style).map(Option::unwrap_or_default);
+    }
     let form = plain(pick.shape, text, style);
     if pick.shape != Shape::Text && form.as_ref().is_err_and(String::is_empty) {
         return Err(String::new());
@@ -470,10 +487,11 @@ fn settle(pick: &Pick, found: &[String], style: Style) -> Result<String, String>
     }
     match (fits.as_slice(), odd) {
         ([], Some(problem)) => Err(problem),
+        ([], None) if pick.shape == Shape::Done => Ok("no".into()),
         ([], None) if pick.optional => Ok(String::new()),
         ([], None) => Err(format!("{name} is missing.")),
         ([(key, value)], _) => {
-            if pick.known.is_empty() {
+            if pick.known.is_empty() || pick.shape == Shape::Done {
                 return Ok(value.clone());
             }
             // As the settings write it: a condition compares every sign.
@@ -518,6 +536,10 @@ pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
             problems.push(problem);
             String::new()
         });
+        let value = match value.as_str() {
+            "" => value,
+            _ => format!("{}{value}", pick.lead),
+        };
         put(pick.name.trim(), value.chars().take(MAX_VALUE).collect());
     }
     if let (Some(usual), false) = (&picks.usual, matches!(item, Value::Record(_))) {

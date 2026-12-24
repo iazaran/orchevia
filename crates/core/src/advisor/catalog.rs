@@ -41,6 +41,9 @@ struct ListedTopic {
     person: Vec<String>,
     #[serde(default)]
     care: Option<Why>,
+    /// The ready-made assistant for this topic.
+    #[serde(default)]
+    assistant: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -74,6 +77,8 @@ pub struct Next {
     pub kind: NextKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<String>,
 }
 
 /// Words in plain letters. A `*` at an end stands for more letters there.
@@ -122,6 +127,7 @@ struct Topic {
     general: bool,
     person: Vec<String>,
     care: Option<Why>,
+    assistant: Option<String>,
 }
 
 struct Action {
@@ -176,6 +182,7 @@ impl Catalog {
                     general: topic.general,
                     person: topic.person,
                     care: topic.care,
+                    assistant: topic.assistant,
                 })
                 .collect();
             // A word can belong to two of them, such as a payslip that ends
@@ -223,6 +230,12 @@ impl Catalog {
     pub fn care(&self, topic: &str) -> Option<Why> {
         let found = self.topics.iter().find(|one| one.name == topic);
         found.and_then(|topic| topic.care)
+    }
+
+    /// The ready-made assistant that prepares it.
+    fn assistant(&self, topic: &str) -> Option<&str> {
+        let found = self.topics.iter().find(|one| one.name == topic);
+        found.and_then(|topic| topic.assistant.as_deref())
     }
 
     /// Somebody has to decide each time.
@@ -311,6 +324,22 @@ impl Catalog {
                 Next {
                     kind: NextKind::Template,
                     template: Some(template.clone()),
+                    assistant: None,
+                },
+            );
+        }
+        // An assistant prepares new work. These belong to a workflow that is there.
+        let theirs = matches!(shape, Shape::Started | Shape::Corrected | Shape::Waiting);
+        if let Some(id) = topic
+            .and_then(|topic| self.assistant(topic))
+            .filter(|_| !theirs)
+        {
+            next.insert(
+                next.len().min(1),
+                Next {
+                    kind: NextKind::Assistant,
+                    template: None,
+                    assistant: Some(id.to_string()),
                 },
             );
         }

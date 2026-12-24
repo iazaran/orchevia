@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { locale, shown } from '../lib/language';
 import { useAppStore } from '../store';
 import { WorkspaceShortcut } from './ConnectedWorkspace';
+import { AssistantsOffer } from './AssistantsOffer';
 import { Icon, type IconName } from './Icon';
 import { formatRelative, formatTime } from '../lib/time';
 import {
@@ -1369,8 +1370,9 @@ export function HomeView(): React.JSX.Element {
             {!firstResultOpen && <WhatsNew />}
             {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
             <ForYou profile={personal} onDraft={draft} />
-            {/* One thing after the other: first something that works. */}
-            {(!simple || setupLeft === 0) && <RepeatedWork />}
+            {(!simple || setupLeft === 0) && (
+              <AssistantsOffer work={personal?.roles ?? []} />
+            )}
           </>
         )}
 

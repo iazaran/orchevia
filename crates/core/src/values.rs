@@ -1014,6 +1014,62 @@ pub fn yes_no(text: &str) -> Found<bool> {
     }
 }
 
+/// Words for something that still has to happen.
+const OPEN: [&str; 32] = [
+    "open",
+    "unpaid",
+    "outstanding",
+    "pending",
+    "waiting",
+    "overdue",
+    "late",
+    "not yet",
+    "openstaand",
+    "onbetaald",
+    "wachtend",
+    "te laat",
+    "nog niet",
+    "ouvert",
+    "ouverte",
+    "impayé",
+    "impayée",
+    "en attente",
+    "en retard",
+    "pas encore",
+    "offen",
+    "unbezahlt",
+    "ausstehend",
+    "überfällig",
+    "wartend",
+    "noch nicht",
+    "abierto",
+    "abierta",
+    "pendiente",
+    "impagado",
+    "impagada",
+    "todavía no",
+];
+
+/// Whether something is done: a yes, a tick or the date on which it was. `None`:
+/// the text says something else.
+pub fn done(text: &str, style: Style) -> Option<bool> {
+    let line = plain_signs(text).to_lowercase();
+    if is_no_value(&line) || OPEN.contains(&line.as_str()) {
+        return Some(false);
+    }
+    if matches!(line.as_str(), "x" | "✓" | "✔" | "✔\u{fe0f}" | "✅" | "ok") {
+        return Some(true);
+    }
+    if let Ok(Some(answer)) = yes_no(text) {
+        return Some(answer);
+    }
+    match date(text, style) {
+        Ok(Some(_)) => Some(true),
+        Err(unclear) if !unclear.may.is_empty() => Some(true),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 #[path = "values_tests.rs"]
 mod tests;

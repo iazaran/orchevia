@@ -46,6 +46,7 @@ import { SendTo } from './SendTo';
 import { DRAFT_ACCOUNT, DRAFT_MAIL } from '../lib/outlook';
 import { KeyPicker } from './KeyPicker';
 import { PickEditor } from './PickEditor';
+import { CalcFields, DaysFields, MatchFields } from './RowEditors';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import { ServiceForm } from './ServiceForm';
@@ -820,6 +821,15 @@ const NEW_OPS: { label: string; op: DataOp }[] = [
   { label: 'Remove duplicates', op: { op: 'unique' } },
   { label: 'Keep only some fields', op: { op: 'fields', fields: [{ from: '' }] } },
   { label: 'Count or add up', op: { op: 'total', what: 'count' } },
+  { label: 'Count the days to a date', op: { op: 'days', field: '', to: 'days' } },
+  {
+    label: 'Work out a number',
+    op: { op: 'calc', to: 'amount', left: '', how: 'times', right: '' },
+  },
+  {
+    label: 'Find the matching entry of another list',
+    op: { op: 'match', with: '', pairs: [{ own: '', other: '' }] },
+  },
   { label: 'Write a text for each item', op: { op: 'text', template: '' } },
   {
     label: 'Pick values out of a text',
@@ -835,6 +845,9 @@ const OP_NAMES: Record<DataOp['op'], string> = {
   unique: 'Remove duplicates',
   fields: 'Keep only some fields',
   total: 'Count or add up',
+  days: 'Count the days to a date',
+  calc: 'Work out a number',
+  match: 'Find the matching entry of another list',
   text: 'Write a text for each item',
   take: 'Take one part of the data',
   pick: 'Pick values out of a text',
@@ -1162,10 +1175,11 @@ function ChangesEditor({
               onChange={(e) => {
                 const what =
                   TOTALS.find((t) => t.value === e.target.value)?.value ?? 'count';
-                setOp(
-                  index,
-                  what === 'count' ? withField({ ...op, what }, '') : { ...op, what },
-                );
+                const next = what === 'count' ? withField({ ...op, what }, '') : op;
+                const total = { ...next, what };
+                // Only a sum is money.
+                if (what !== 'sum') delete total.places;
+                setOp(index, total);
               }}
             >
               {TOTALS.map((t) => (
@@ -1195,6 +1209,24 @@ function ChangesEditor({
               `${key}-by`,
               'For each… (optional)',
             )}
+            {op.what === 'sum' && (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={op.places !== undefined}
+                  onChange={(e) => {
+                    const next = { ...op, places: 2 };
+                    if (e.target.checked) setOp(index, next);
+                    else {
+                      const plain: DataOp = { ...next };
+                      delete plain.places;
+                      setOp(index, plain);
+                    }
+                  }}
+                />
+                It is money, with two decimals
+              </label>
+            )}
           </div>
         );
       case 'text':
@@ -1206,6 +1238,18 @@ function ChangesEditor({
               aria-label="Text for each item"
               value={op.template}
               onChange={(e) => setOp(index, { ...op, template: e.target.value })}
+            />
+            <input
+              className="input"
+              aria-label="What to write when there is no item"
+              placeholder="When there is no item, write… (optional)"
+              dir="auto"
+              value={op.empty ?? ''}
+              onChange={(e) => {
+                const next: DataOp = { ...op, empty: e.target.value };
+                if (e.target.value === '') delete next.empty;
+                setOp(index, next);
+              }}
             />
             <span className="field-hint">
               {known.length === 0 ? (
@@ -1234,6 +1278,27 @@ function ChangesEditor({
               )}
             </span>
           </>
+        );
+      case 'days':
+        return (
+          <DaysFields op={op} known={known} onChange={(next) => setOp(index, next)} />
+        );
+      case 'calc':
+        return (
+          <CalcFields op={op} known={known} onChange={(next) => setOp(index, next)} />
+        );
+      case 'match':
+        return (
+          <MatchFields
+            op={op}
+            known={known}
+            others={dataFields(
+              { source: op.with, read: op.read ?? 'auto', changes: [] },
+              vars,
+            )}
+            lists={values}
+            onChange={(next) => setOp(index, next)}
+          />
         );
       case 'take':
         return fieldInput(

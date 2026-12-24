@@ -6,6 +6,7 @@
 //! `src/lib/data-change.ts` is the TypeScript twin behind the live preview;
 //! `src/test/data-change.json` pins both.
 
+use crate::rows::MAX_DECIMALS;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -50,7 +51,7 @@ pub enum ReadAs {
 }
 
 impl ReadAs {
-    fn is_auto(&self) -> bool {
+    pub(crate) fn is_auto(&self) -> bool {
         *self == Self::Auto
     }
 }
@@ -120,13 +121,37 @@ pub enum DataOp {
         field: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         by: String,
+        /// Only for a sum: exact, and written with this many decimals.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        places: Option<u32>,
     },
+    /// A new field with the days until a date, or since it (`rows.rs`).
+    Days {
+        field: String,
+        to: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        since: bool,
+    },
+    /// A new field with a number out of two others.
+    Calc {
+        to: String,
+        left: String,
+        how: crate::rows::How,
+        right: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        places: Option<u32>,
+    },
+    /// Find for each item the entry of another list that belongs to it.
+    Match(crate::rows::Match),
     /// Pick values out of a text, or out of the text of each item
     /// (`pick.rs`).
     Pick(crate::pick::Picks),
     /// Write each item with a text such as `- {{item.title}}`, one per line.
     Text {
         template: String,
+        /// What to write when there is no item.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        empty: String,
     },
     /// Compare the facts and promises in a text with sources. The result is
     /// `PASS` or `FAIL` (`fact_check.rs`).
@@ -348,12 +373,21 @@ fn text_number(text: &str) -> Option<f64> {
 }
 
 /// The parts of `data.items[0].name`.
+/// `["Invoice no."]`: one name as it is, for one that has signs of a path.
+fn whole_name(path: &str) -> Option<String> {
+    let name = path.trim().strip_prefix('[')?.strip_suffix(']')?;
+    serde_json::from_str(name).ok()
+}
+
 fn path_parts(path: &str) -> Result<Vec<String>, String> {
     let bad = || {
         format!(
             "'{path}' is not a path. Write field names with dots, such as 'data.items[0].name'."
         )
     };
+    if let Some(name) = whole_name(path) {
+        return Ok(vec![name]);
+    }
     let mut parts = Vec::new();
     for piece in path.trim().split('.') {
         let mut rest = piece;
@@ -574,35 +608,38 @@ fn has_content(row: &Cells) -> bool {
     row.iter().any(|cell| !cell.trim().is_empty())
 }
 
-/// The first line names the columns.
-fn read_csv(text: &str) -> Value {
+/// The names of the columns, which the first line has, and the other rows.
+pub(crate) fn table_of(text: &str) -> (Vec<String>, Vec<Vec<String>>) {
+    let text = text.trim_start_matches('\u{feff}').trim();
     let mut rows = cells_of(text, cell_sign(text))
         .into_iter()
         .filter(has_content);
-    let names: Vec<String> = rows
-        .next()
-        .unwrap_or_default()
-        .into_iter()
-        .enumerate()
+    let names = (rows.next().unwrap_or_default().into_iter().enumerate())
         .map(|(i, name)| match name.trim() {
             "" => format!("column{}", i + 1),
             name => name.to_string(),
         })
         .collect();
+    (names, rows.collect())
+}
+
+fn read_csv(text: &str) -> Value {
+    let (names, rows) = table_of(text);
     Value::List(
-        rows.map(|row| {
-            let mut cells = row.into_iter();
-            let mut fields: Vec<(String, Value)> = Vec::new();
-            for name in &names {
-                let cell = Value::Text(cells.next().unwrap_or_default());
-                match fields.iter_mut().find(|(key, _)| key == name) {
-                    Some(field) => field.1 = cell,
-                    None => fields.push((name.clone(), cell)),
+        (rows.into_iter())
+            .map(|row| {
+                let mut cells = row.into_iter();
+                let mut fields: Vec<(String, Value)> = Vec::new();
+                for name in &names {
+                    let cell = Value::Text(cells.next().unwrap_or_default());
+                    match fields.iter_mut().find(|(key, _)| key == name) {
+                        Some(field) => field.1 = cell,
+                        None => fields.push((name.clone(), cell)),
+                    }
                 }
-            }
-            Value::Record(fields)
-        })
-        .collect(),
+                Value::Record(fields)
+            })
+            .collect(),
     )
 }
 
@@ -1200,6 +1237,16 @@ fn pick(
     Ok(picked)
 }
 
+/// Every item of a list, or the one record, with a change.
+fn each(value: Value, change: impl Fn(Value) -> Result<Value, String>) -> Result<Value, String> {
+    match value {
+        Value::Record(_) => change(value),
+        other => (list(other)?.into_iter().map(change))
+            .collect::<Result<_, _>>()
+            .map(Value::List),
+    }
+}
+
 fn apply(
     value: Value,
     op: &DataOp,
@@ -1274,10 +1321,44 @@ fn apply(
             let mut take = |at: &usize| items.get_mut(*at).and_then(Option::take);
             Ok(Value::List(picked.iter().filter_map(&mut take).collect()))
         }
-        DataOp::Total { what, field, by } => {
+        DataOp::Days { field, to, since } => {
+            let today = vars.get("run.date").map_or("", String::as_str);
+            each(value, |item| {
+                let days = crate::rows::days(&item, field, today, *since)?;
+                Ok(crate::rows::with_field(item, to, days))
+            })
+        }
+        DataOp::Calc {
+            to,
+            left,
+            how,
+            right,
+            places,
+        } => each(value, |item| {
+            let number = crate::rows::calc(&item, left, *how, right, *places)?;
+            Ok(crate::rows::with_field(item, to, number))
+        }),
+        DataOp::Match(how) => {
+            let source = crate::prompt::render_prompt_strict(&how.with, vars)?;
+            let others = list(read(&source, how.read)?.0)?;
+            if others.len() > MAX_ITEMS {
+                return Err(format!("a list can have up to {MAX_ITEMS} items."));
+            }
+            crate::rows::matched(list(value)?, &others, how).map(Value::List)
+        }
+        DataOp::Total {
+            what,
+            field,
+            by,
+            places,
+        } => {
+            let total = |items: &[Value]| match places {
+                Some(places) if *what == Total::Sum => crate::rows::sum(items, field, *places),
+                _ => total(*what, field, items),
+            };
             let items = list(value)?;
             if by.trim().is_empty() {
-                return total(*what, field, &items);
+                return total(&items);
             }
             let mut groups: Vec<(Value, Vec<Value>)> = Vec::new();
             let mut places: HashMap<String, usize> = HashMap::new();
@@ -1296,16 +1377,16 @@ fn apply(
                     let name = Some(what.name()).filter(|name| *name != by.trim());
                     Ok(Value::Record(vec![
                         (by.trim().to_string(), group),
-                        (
-                            name.unwrap_or("total").to_string(),
-                            total(*what, field, &items)?,
-                        ),
+                        (name.unwrap_or("total").to_string(), total(&items)?),
                     ]))
                 })
                 .collect::<Result<_, _>>()
                 .map(Value::List)
         }
-        DataOp::Text { template } => {
+        DataOp::Text { template, empty } => {
+            if matches!(&value, Value::List(items) if items.is_empty()) || value == Value::Null {
+                return crate::prompt::render_prompt_strict(empty, vars).map(Value::Text);
+            }
             let names: Vec<String> = crate::prompt::referenced_variables(template)
                 .into_iter()
                 .filter(|name| is_item_reference(name))
@@ -1462,14 +1543,53 @@ pub fn problems(change: &DataChange) -> Vec<String> {
             DataOp::Sort { field, .. } | DataOp::Unique { field } | DataOp::New { field } => {
                 vec![field]
             }
-            DataOp::Total { what, field, by } => {
+            DataOp::Days { field, to, .. } => {
+                if field.trim().is_empty() {
+                    say("choose the field with the date.".into());
+                }
+                crate::rows::name_problem(to).into_iter().for_each(&mut say);
+                vec![field]
+            }
+            DataOp::Calc {
+                to,
+                left,
+                right,
+                places,
+                ..
+            } => {
+                if left.trim().is_empty() || right.trim().is_empty() {
+                    say("choose both numbers.".into());
+                }
+                crate::rows::name_problem(to).into_iter().for_each(&mut say);
+                if places.is_some_and(|places| places > MAX_DECIMALS) {
+                    say(format!("use at most {MAX_DECIMALS} decimals."));
+                }
+                vec![left, right]
+            }
+            DataOp::Match(how) => {
+                crate::rows::problems(how).into_iter().for_each(&mut say);
+                let pairs = how.pairs.iter();
+                let pairs = pairs.flat_map(|pair| [pair.own.as_str(), &pair.other]);
+                pairs
+                    .chain(how.take.iter().map(|field| field.from.as_str()))
+                    .collect()
+            }
+            DataOp::Total {
+                what,
+                field,
+                by,
+                places,
+            } => {
+                if places.is_some_and(|places| places > MAX_DECIMALS) {
+                    say(format!("use at most {MAX_DECIMALS} decimals."));
+                }
                 if *what == Total::Count {
                     vec![by]
                 } else {
                     vec![field, by]
                 }
             }
-            DataOp::Text { template } => {
+            DataOp::Text { template, .. } => {
                 if template.trim().is_empty() {
                     say("write the text for each item.".into());
                 }
@@ -1517,11 +1637,16 @@ pub fn referenced(change: &DataChange) -> Vec<String> {
             DataOp::Keep { value, test, .. } if test.needs_value() => {
                 names.extend(crate::prompt::referenced_variables(value));
             }
-            DataOp::Text { template } => names.extend(
-                crate::prompt::referenced_variables(template)
-                    .into_iter()
-                    .filter(|name| !is_item_reference(name)),
-            ),
+            DataOp::Text { template, empty } => {
+                names.extend(
+                    crate::prompt::referenced_variables(template)
+                        .into_iter()
+                        .filter(|name| !is_item_reference(name)),
+                );
+                names.extend(crate::prompt::referenced_variables(empty));
+            }
+            DataOp::Match(how) => names.extend(crate::prompt::referenced_variables(&how.with)),
+            DataOp::Days { .. } => names.push("run.date".into()),
             DataOp::Check(check) => names.extend(
                 crate::fact_check::templates(check)
                     .into_iter()
@@ -1572,6 +1697,12 @@ mod tests {
             let vars = HashMap::from([
                 ("node.a.output".to_string(), case.input),
                 ("input.limit".to_string(), "10".to_string()),
+                ("run.date".to_string(), "2026-12-14".to_string()),
+                (
+                    "input.payments".to_string(),
+                    "day,sum,text\n2026-12-10,1250.50,Invoice INV-204\n2026-12-11,80,Thank you"
+                        .to_string(),
+                ),
                 (
                     "input.mailText".to_string(),
                     "Booking confirmed, Noor, 20 % off".to_string(),

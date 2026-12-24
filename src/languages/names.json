@@ -92,6 +92,9 @@
  "Choose what to do in {0}. If this workflow comes from a newer Orchevia, update Orchevia first.": [
   0
  ],
+ "Choose {0}: {1}": [
+  1
+ ],
  "Compare: {0}": [
   0
  ],
@@ -144,6 +147,9 @@
   0
  ],
  "Delete {0}?": [
+  0
+ ],
+ "Documents: <1>{0}</1>": [
   0
  ],
  "Download {0}": [
@@ -203,6 +209,9 @@
  "Listing tools for {0} failed: {1}": [
   0
  ],
+ "Look: {0}": [
+  0
+ ],
  "Make the branch {0}": [
   0
  ],
@@ -237,6 +246,9 @@
   0
  ],
  "Open the page in {0}": [
+  0
+ ],
+ "Open the run of {0}, {1}": [
   0
  ],
  "Open the {0} settings": [
@@ -401,6 +413,9 @@
  "The entries have none of the fields of this table: {0}.": [
   0
  ],
+ "The folder with your documents is not there: {0}. Choose another one, or leave it empty.": [
+  0
+ ],
  "The folder {0} cannot be made: {1}": [
   0
  ],
@@ -435,6 +450,15 @@
   1
  ],
  "This AI sends its texts to {0} now. Look at it again and say yes to that first.": [
+  0
+ ],
+ "This file cannot be opened: {0}": [
+  0
+ ],
+ "This file is not there: {0}": [
+  0
+ ],
+ "This is not a file: {0}": [
   0
  ],
  "This is what became of “<1>{0}</1>”, imported on {1}. Nothing starts by itself, and no account or key came along.": [

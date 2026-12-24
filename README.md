@@ -276,7 +276,7 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 51 templates for code, content, research, media
+**Start from a template.** Search 69 templates for code, content, research, media
 and data, or for mail, news and invoices that start by themselves. Choose a helper and check the apps each step needs. If nothing
 matches, **Draft from this search** opens your words in the workflow editor.
 
@@ -466,7 +466,7 @@ More: [install, update and recover](docs/install-and-recover.md),
 
 For everyday work: [steps without AI](docs/steps-without-ai.md),
 [teach by example](docs/teach-by-example.md), [work alongside me](docs/work-alongside-me.md),
-[business apps](docs/business-apps.md), [e-invoices](docs/e-invoices.md),
+[assistants for a small business](docs/assistants.md), [business apps](docs/business-apps.md), [e-invoices](docs/e-invoices.md),
 [what if and what it brought](docs/what-if-and-benefit.md) and
 [share a workflow with examples](docs/share-a-routine.md).
 

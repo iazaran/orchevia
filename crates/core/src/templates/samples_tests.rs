@@ -13,9 +13,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::PoisonError;
 
+#[path = "business_samples.rs"]
+mod business;
+
 /// The day of the examples, so that they never depend on today.
 const DAY: &str = "2026-12-14T09:00:00Z";
 
+#[derive(Default)]
 struct Case {
     name: &'static str,
     inputs: Vec<(&'static str, &'static str)>,
@@ -23,6 +27,8 @@ struct Case {
     answers: Vec<(&'static str, &'static str)>,
     /// The change of a pull request.
     diff: &'static str,
+    /// Tables that the person chose, by their names.
+    files: Vec<(&'static str, &'static str)>,
 }
 
 const SHIPPING: &str = "diff --git a/shipping.py b/shipping.py
@@ -57,6 +63,7 @@ fn reviews() -> Vec<Case> {
                 (FAST, "I found nothing to report. The new limit is 100, as the text says."),
             ],
             diff: SHIPPING,
+            ..Case::default()
         },
         Case {
             name: "The corrected change has nothing to report",
@@ -66,6 +73,7 @@ fn reviews() -> Vec<Case> {
                 (FAST, "I found nothing to report."),
             ],
             diff: CORRECTED,
+            ..Case::default()
         },
         Case {
             name: "Only a small remark, so no comment",
@@ -75,6 +83,7 @@ fn reviews() -> Vec<Case> {
                 (FAST, "I found nothing to report."),
             ],
             diff: CORRECTED,
+            ..Case::default()
         },
     ]
 }
@@ -103,6 +112,7 @@ fn invoices() -> Vec<Case> {
             ],
             answers: vec![(find, SIX)],
             diff: "",
+            ..Case::default()
         },
         Case {
             name: "A day that can mean two days",
@@ -114,6 +124,7 @@ fn invoices() -> Vec<Case> {
             ],
             answers: vec![(find, r#"[{"date": "03/04/2026", "supplier": "Olive Press", "number": "2026-31", "amount": "86.40", "currency": "EUR", "due": "", "file": ""}]"#)],
             diff: "",
+            ..Case::default()
         },
         Case {
             name: "A mail without an invoice",
@@ -125,6 +136,7 @@ fn invoices() -> Vec<Case> {
             ],
             answers: vec![(find, "[]")],
             diff: "",
+            ..Case::default()
         },
     ]
 }
@@ -150,6 +162,7 @@ fn replies() -> Vec<Case> {
                 (write, "Dear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna"),
             ],
             diff: "",
+            ..Case::default()
         },
         Case {
             name: "A discount that nobody confirmed",
@@ -164,6 +177,7 @@ fn replies() -> Vec<Case> {
                 (write, "Dear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna"),
             ],
             diff: "",
+            ..Case::default()
         },
         Case {
             name: "A cancelled booking and a refund that nobody confirmed",
@@ -178,6 +192,22 @@ fn replies() -> Vec<Case> {
                 (write, "Dear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna"),
             ],
             diff: "",
+            ..Case::default()
+        },
+        Case {
+            name: "A price that your facts do not have",
+            inputs: vec![
+                ("mailFrom", "Ines Duarte <ines@example.test>"),
+                ("mailSubject", "A room with a view"),
+                ("mailText", "Hello, what does a room with a view of the sea cost, and do you have breakfast? Ines"),
+                ("about", HOUSE),
+            ],
+            answers: vec![
+                (sort, "REPLY"),
+                (write, "Dear Ines,\n\nA room with a view of the sea costs 95 EUR a night. Breakfast costs 9 EUR per person.\n\nKind regards,\nAna"),
+            ],
+            diff: "",
+            ..Case::default()
         },
         Case {
             name: "A newsletter that needs no answer",
@@ -189,6 +219,7 @@ fn replies() -> Vec<Case> {
             ],
             answers: vec![(sort, "NOTHING")],
             diff: "",
+            ..Case::default()
         },
     ]
 }
@@ -198,11 +229,15 @@ fn cases(template: &str) -> Vec<Case> {
         "review-pr" => reviews(),
         "mail-invoices" => invoices(),
         "mail-replies" => replies(),
-        _ => Vec::new(),
+        other => business::cases(other),
     }
 }
 
-const WITH_SAMPLES: [&str; 3] = ["review-pr", "mail-invoices", "mail-replies"];
+/// The templates with made-up examples.
+fn with_samples() -> Vec<&'static str> {
+    let first = ["review-pr", "mail-invoices", "mail-replies"];
+    first.into_iter().chain(business::WITH_SAMPLES).collect()
+}
 
 fn script(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -284,6 +319,10 @@ async fn sample(template: &str, case: &Case, github: &Path) -> Sample {
     git(&["init", "-q", "-b", "main"]);
     git(&["remote", "add", "origin", "git@github.com:acme/shop.git"]);
 
+    for (name, text) in &case.files {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+
     let mut workflow = used(&bench, template);
     let defaults = workflow.defaults.get_or_insert_with(Default::default);
     defaults.repo_dir = Some(folder.to_string_lossy().into_owned());
@@ -293,6 +332,12 @@ async fn sample(template: &str, case: &Case, github: &Path) -> Sample {
         .collect();
     let engine = bench.engine();
     engine.start_run(&workflow, "once", &inputs).unwrap();
+    bench
+        .db
+        .connection()
+        .unwrap()
+        .execute("UPDATE runs SET started_at = ?1", [DAY])
+        .unwrap();
     engine.execute(workflow.clone(), "once".into()).await;
     let status = || bench.db.get_run("once").unwrap().unwrap().status;
     if status() == RunStatus::Paused {
@@ -368,7 +413,7 @@ async fn write_template_samples() {
     let places = first.chain(std::env::split_paths(&path));
     std::env::set_var("PATH", std::env::join_paths(places).unwrap());
     let mut all: BTreeMap<&str, Vec<Sample>> = BTreeMap::new();
-    for template in WITH_SAMPLES {
+    for template in with_samples() {
         for case in cases(template) {
             let made = sample(template, &case, github.path()).await;
             all.entry(template).or_default().push(made);
@@ -400,7 +445,7 @@ async fn tested(bench: &Bench, workflow: &Workflow) -> Vec<(Example, Outcome)> {
 
 #[tokio::test]
 async fn the_examples_of_a_template_pass_on_a_computer_without_anything() {
-    for template in WITH_SAMPLES {
+    for template in with_samples() {
         let bench = Bench::new();
         // An AI that says no, so that nothing can depend on it.
         let dir = tempfile::tempdir().unwrap();
@@ -487,6 +532,9 @@ async fn a_draft_with_a_promise_that_nobody_confirmed_says_so() {
     let act = &discount.actions[0];
     assert!(act.what.contains("Check this draft first"), "{act:?}");
     assert!(act.text.contains("“20%”: has no source"), "{act:?}");
+    let price = &outcome(&all, "A price").actions[0];
+    assert!(price.what.contains("Check this draft first"), "{price:?}");
+    assert!(price.text.contains("95 EUR"), "{price:?}");
     let refund = outcome(&all, "A cancelled booking");
     assert_eq!(refund.actions.len(), 2, "{refund:#?}");
     assert!(refund.actions[0].what.contains("Urgent"), "{refund:#?}");

@@ -19,6 +19,7 @@ const kinds = commands as Record<string, string>;
 const PAGES: View[] = [
   'home',
   'advisor',
+  'assistants',
   'workflows',
   'runs',
   'automations',

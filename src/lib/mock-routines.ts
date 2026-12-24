@@ -70,6 +70,7 @@ export interface RoutineHost {
     outcome: Outcome;
     answers: StoredAnswer[];
     steps: { step: string; how: RoutineHow; why?: string }[];
+    refused: boolean;
   }>;
   persist(): void;
 }
@@ -651,16 +652,20 @@ export class MockRoutines {
       throw new Error('This workflow is not the one that the template made any more.');
     const now = (id: string): string =>
       workflow.nodes[steps.findIndex((step) => step.id === id)]?.id ?? id;
+    let added = 0;
     for (const sample of samples) {
       const example = asExample(sample, workflowId);
       for (const answer of example.answers ?? []) answer.nodeId = now(answer.nodeId);
       for (const act of example.expected.actions) act.nodeId = now(act.nodeId);
-      const { answers, outcome } = await this.host.free(workflow, example, true);
+      const { answers, outcome, refused } = await this.host.free(workflow, example, true);
+      // An assistant has limits that its template does not have.
+      if (refused) continue;
       const expected = (outcome.untested ?? []).length === 0 ? outcome : example.expected;
       this.host.keep({ ...example, id: '', answers, expected });
+      added += 1;
     }
     this.host.persist();
-    return samples.length;
+    return added;
   }
 
   private real(id: string): Example {

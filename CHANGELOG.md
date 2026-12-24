@@ -27,6 +27,19 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   name, and a text says in plain words which results it uses.
 - **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
 
+**Assistants for a small business** ([guide](./docs/assistants.md))
+
+- **Seven ready-made assistants**: front desk, bookkeeping, office, sales, customer care, deliveries
+  and stock, and recruitment. Choose one, pick its jobs and answer a few questions. It prepares the
+  work that comes back, and you send, pay and decide.
+- **Say it once.** What you write about your business counts for all your assistants from their next
+  run, and every run keeps what it used.
+- **Give it a task.** Ask an assistant for something that comes once. You get a draft in which claims
+  without a source are marked.
+- **18 new templates** with made-up examples, such as reminders for unpaid invoices, payments without
+  an invoice, who arrives tomorrow, what runs out and an offer from your price list. Seven of them
+  work without an AI.
+
 **Your AIs, wherever they are**
 
 - **Use an agent from another system** ([guide](./docs/agents-elsewhere.md)). A step can ask an agent
@@ -49,7 +62,9 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   or deletes. When the website changed or wants a new sign-in, it stops and says what is
   different instead of giving you wrong data. **Settings → Websites** has all of them.
 - **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
-  counts, removes duplicates and writes a text for each item, with a live preview.
+  counts, removes duplicates and writes a text for each item, with a live preview. It also counts
+  the days between two dates, works out sums and compares two tables. What is not clear goes to a
+  list for you, and nothing is guessed.
 - **Teach by example** ([guide](./docs/teach-by-example.md)). Show two texts with the answer that
   you would write, and one that gets no answer. Orchevia finds the rule without any AI, shows it in
   plain words, asks only what your examples leave open, and makes normal steps. When a new text

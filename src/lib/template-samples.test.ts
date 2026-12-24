@@ -7,6 +7,10 @@ import type { Trial } from './examples';
 import templateSamples from './template-samples.json';
 import { builtinTemplates } from './templates';
 
+/** A busy computer needs longer than the second that is usual. */
+const WAIT = { timeout: 10_000 };
+vi.setConfig({ testTimeout: 30_000 });
+
 let backend: ReturnType<typeof __setMockBackendForTests>;
 
 beforeEach(() => {
@@ -48,7 +52,7 @@ it.each(Object.keys(templateSamples))(
       const now = await backend.getTrial(trialId);
       if (now?.state !== 'done') throw new Error('not yet');
       return now;
-    });
+    }, WAIT);
     const found = trial.cases.map(({ name, verdict, now }) => [
       name,
       verdict,

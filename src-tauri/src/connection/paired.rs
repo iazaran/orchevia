@@ -828,6 +828,14 @@ async fn perform(
             check_inputs(app, &state.db, &stored.definition, &run.inputs)?;
         }
     }
+    if cmd == "give_assistant_task" && access.level != Some(Level::Full) {
+        let home = (app.path().home_dir()).map_err(|_| "Home folder unavailable.")?;
+        let root = orchevia_core::workspace::root(&state.db);
+        for file in args["files"].as_array().into_iter().flatten() {
+            let file = std::path::Path::new(file.as_str().ok_or(INVALID)?);
+            orchevia_core::browser_inputs::visible(&home, root.as_deref(), file)?;
+        }
+    }
     drop(session);
     if edited {
         let current = dispatch::dispatch(app, kind, args, empty_channel()).await?;

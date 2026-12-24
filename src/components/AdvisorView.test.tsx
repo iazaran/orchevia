@@ -206,6 +206,12 @@ it('opens the next step without starting anything', async () => {
 
   act(() => useAppStore.setState({ view: 'advisor' }));
   await user.click(button('More for Invoice … Mill.pdf'));
+  await user.click(screen.getByRole('menuitem', { name: 'Set up an assistant for it' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('assistants'));
+  expect(useAppStore.getState().assistantOpen).toBe('bookkeeping');
+
+  act(() => useAppStore.setState({ view: 'advisor' }));
+  await user.click(button('More for Invoice … Mill.pdf'));
   await user.click(screen.getByRole('menuitem', { name: 'Draft a workflow for it' }));
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
   const intent = useAppStore.getState().pendingIntent;

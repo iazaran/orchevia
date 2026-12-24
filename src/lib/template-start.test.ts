@@ -39,6 +39,17 @@ it('says how each everyday template starts', () => {
     'new-headlines': 'When a site has something new',
     'website-check': 'Every 15 minutes',
     'invoice-check': 'When a file arrives',
+    'payment-reminders': 'Every Monday at 8:00 AM',
+    'ends-soon': 'Every Monday at 8:00 AM',
+    arrivals: 'Every day at 5:00 PM',
+    'request-table': 'When a mail arrives',
+    'open-answers': 'Every weekday at 7:00 AM',
+    'request-sorter': 'When a mail arrives',
+    'open-questions': 'Every Monday at 8:00 AM',
+    'delivery-notes': 'When a file arrives',
+    'late-deliveries': 'Every weekday at 7:00 AM',
+    'low-stock': 'Every weekday at 7:00 AM',
+    'application-table': 'When a mail arrives',
   });
 });
 

@@ -27,6 +27,10 @@
             "template": "guest-welcome"
           },
           {
+            "kind": "assistant",
+            "assistant": "front-desk"
+          },
+          {
             "kind": "teach"
           },
           {
@@ -132,6 +136,10 @@
           {
             "kind": "template",
             "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
           },
           {
             "kind": "generate"
@@ -323,6 +331,10 @@
             "template": "spreadsheet-insights"
           },
           {
+            "kind": "assistant",
+            "assistant": "deliveries"
+          },
+          {
             "kind": "generate"
           }
         ],
@@ -418,6 +430,10 @@
           {
             "kind": "template",
             "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "office"
           },
           {
             "kind": "generate"
@@ -617,6 +633,10 @@
           {
             "kind": "template",
             "template": "mail-replies"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "recruitment"
           },
           {
             "kind": "teach"
@@ -1388,6 +1408,10 @@
             "kind": "generate"
           },
           {
+            "kind": "assistant",
+            "assistant": "deliveries"
+          },
+          {
             "kind": "teach"
           }
         ],
@@ -1563,6 +1587,10 @@
         "next": [
           {
             "kind": "generate"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "recruitment"
           },
           {
             "kind": "teach"
@@ -1866,6 +1894,10 @@
             "template": "folder-table"
           },
           {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
             "kind": "generate"
           }
         ],
@@ -1995,6 +2027,10 @@
             "template": "mail-invoices"
           },
           {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
             "kind": "generate"
           },
           {
@@ -2108,6 +2144,10 @@
             "template": "folder-table"
           },
           {
+            "kind": "assistant",
+            "assistant": "bookkeeping"
+          },
+          {
             "kind": "generate"
           }
         ],
@@ -2214,6 +2254,10 @@
           {
             "kind": "template",
             "template": "folder-table"
+          },
+          {
+            "kind": "assistant",
+            "assistant": "deliveries"
           },
           {
             "kind": "generate"

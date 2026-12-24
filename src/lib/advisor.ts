@@ -35,10 +35,18 @@ export interface Part {
 }
 
 export type NextKind =
-  'template' | 'teach' | 'generate' | 'repeats' | 'schedule' | 'whatIf' | 'alongside';
+  | 'template'
+  | 'assistant'
+  | 'teach'
+  | 'generate'
+  | 'repeats'
+  | 'schedule'
+  | 'whatIf'
+  | 'alongside';
 export interface Next {
   kind: NextKind;
   template?: string;
+  assistant?: string;
 }
 
 export interface ProcessStep {
@@ -408,6 +416,8 @@ interface ListedTopic {
   general?: boolean;
   person?: string[];
   care?: Why;
+  /** The ready-made assistant that prepares it. */
+  assistant?: string;
 }
 type Topic = Omit<ListedTopic, 'words'> & { name: string; words: Words };
 const topics: Topic[] = byName(listed.topics as Record<string, ListedTopic>)
@@ -492,12 +502,16 @@ function nextOf(task: Task): Next[] {
   const shape = shapes[task.shape];
   if (!shape) return [];
   const template = task.topic === undefined ? undefined : shape.for?.[task.topic];
-  const next = template
+  const next: Next[] = template
     ? [
-        { kind: 'template' as const, template },
+        { kind: 'template', template },
         ...shape.next.filter((one) => one.kind !== 'template'),
       ]
-    : shape.next;
+    : [...shape.next];
+  // An assistant prepares new work. These belong to a workflow that is there.
+  const theirs = ['started', 'corrected', 'waiting'].includes(task.shape);
+  const assistant = theirs ? undefined : topicNamed(task.topic)?.assistant;
+  if (assistant !== undefined) next.splice(1, 0, { kind: 'assistant', assistant });
   // They belong to a workflow that is there.
   return next.filter(
     ({ kind }) =>

@@ -136,6 +136,30 @@ forgets everything it remembers.
 
 In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one field and
 `{{itemIndex}}` its number.
+Under it you can say what to write when there is no item, such as "Nothing is late".
+
+### Dates, sums and two tables
+
+- **Count the days to a date** adds a field with the days until a date, or since it. A date in the past has a
+  minus when you count until it. Together with **Keep what matches** you get what is due in the
+  next 14 days, or late for more than 7.
+- **Work out a number** adds, subtracts or multiplies two fields, such as quantity and price. It works
+  exactly, also with cents.
+- **Count or add up** has **It is money, with two decimals** for an exact sum.
+- **Find the matching entry of another list** compares each item with a second list, such as
+  the invoice for a payment. Choose what has to fit: the same text, the same amount, or one text
+  that stands inside the other. Each item gets `match`:
+
+  | `match`   | What it means                                                     |
+  | --------- | ----------------------------------------------------------------- |
+  | `sure`    | Everything fits, with exactly one, and that one fits nothing else |
+  | `unclear` | More than one fits, or only a part of it. `why` says what         |
+  | `none`    | Nothing fits                                                      |
+
+  It never chooses between two that fit. Keep `sure` for one list and show the rest to a person.
+
+A date or number that is missing or can mean two things gives an empty field, never a guess. Take
+the values out with **Pick values** first: it says what is wrong with a row in `problems`.
 
 ## Pick values out of a text
 
@@ -147,6 +171,10 @@ For each value, say where it stands: after a word such as `Name:`, as a part bet
 between two texts, as a word or a line, or as a field of data. Say what it is, and it is checked:
 "unknown" is no time, and `1.250` can be two different amounts. **Only these are right** lists the
 values that you know, such as `Confirmed, Cancelled`.
+
+**Whether it is done** turns `paid`, `x`, `yes` or a date into yes, and an empty place into no, in
+five languages. You can add your own words that mean yes. **Words in front of it** are written only
+when the value is there, such as `, room ` before a room number.
 
 Later steps use each value by its name, for example `{{node.read.output.guest}}`. The value
 **problems** is empty when everything is there and clear. Ask for that in a condition, and send

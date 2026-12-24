@@ -936,6 +936,14 @@ export function ruleSentences(change: DataChange, sample?: PastAnswer): string[]
             ? TOTAL_WORDS.count
             : `${TOTAL_WORDS[op.what]} ${op.field === undefined ? 'of the entries' : `of ${quoted(op.field)}`}.`,
         ];
+      case 'days':
+        return [
+          `Counts the days ${op.since === true ? 'since' : 'until'} ${quoted(op.field)}.`,
+        ];
+      case 'calc':
+        return [`Works out ${quoted(op.to)}: ${op.left} ${op.how} ${op.right}.`];
+      case 'match':
+        return ['Finds the entry of another list that belongs to each one.'];
       case 'pick':
         return op.values.map(
           (one) => `Takes ${quoted(one.name)}: ${placeText(one.from)}.`,

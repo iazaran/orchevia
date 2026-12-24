@@ -13,10 +13,12 @@
   font-size: 13px;
 }
 .examples-section {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 8px;
 }
 .examples-list {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;

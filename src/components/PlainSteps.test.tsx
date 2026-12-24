@@ -187,6 +187,52 @@ it('works on a list with a preview and no technical words to type', async () => 
   expect(screen.getByText(/\| Cake \| 12 \|/)).toBeVisible();
 });
 
+it('counts days, works out a sum and compares with another list', async () => {
+  __setMockBackendForTests();
+  const user = userEvent.setup();
+  const stored = open('data', {
+    data: { source: 'item,price,quantity\nTea,"2,50",4\nCake,3,2', changes: [] },
+  });
+  const add = (label: string): Promise<void> =>
+    user.selectOptions(screen.getByLabelText('Add a change'), label);
+  await add('Work out a number');
+  await user.type(screen.getByLabelText('First number'), 'price');
+  await user.type(screen.getByLabelText('Second number'), 'quantity');
+  await user.clear(screen.getByLabelText('Name of the new field'));
+  await user.type(screen.getByLabelText('Name of the new field'), 'sum');
+  await user.selectOptions(screen.getByLabelText('How many decimals'), '2 decimals');
+  expect(stored.now.data?.changes[0]).toEqual({
+    op: 'calc',
+    left: 'price',
+    how: 'times',
+    right: 'quantity',
+    to: 'sum',
+    places: 2,
+  });
+  await add('Count the days to a date');
+  await user.type(screen.getByLabelText('Field with the date'), 'due');
+  await user.selectOptions(screen.getByLabelText('Which days to count'), 'since');
+  expect(stored.now.data?.changes[1]).toMatchObject({ op: 'days', since: true });
+  await add('Find the matching entry of another list');
+  await user.selectOptions(
+    screen.getByLabelText('The other list'),
+    '{{node.news.output}}',
+  );
+  await user.type(screen.getByLabelText('Own field 1'), 'item');
+  await user.type(screen.getByLabelText('Field 1 of the other list'), 'name');
+  await user.click(screen.getByRole('button', { name: 'Compare one more field' }));
+  await user.selectOptions(screen.getByLabelText('How field 2 has to fit'), 'amount');
+  expect(stored.now.data?.changes[2]).toEqual({
+    op: 'match',
+    with: '{{node.news.output}}',
+    pairs: [
+      { own: 'item', other: 'name' },
+      { own: '', other: '', how: 'amount' },
+    ],
+  });
+  await expectNoAxeViolations(document.body);
+});
+
 it('starts again with items it has already seen', async () => {
   const backend = __setMockBackendForTests();
   vi.spyOn(backend, 'seenItems').mockResolvedValue(12);

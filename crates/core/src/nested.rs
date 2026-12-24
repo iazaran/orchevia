@@ -1804,6 +1804,7 @@ fn earlier_run(
         // Doing it again could publish something twice.
         return Ok((result.status == "succeeded").then_some(Earlier::Deleted));
     };
+    let inputs = &crate::assistants::filled(db, target, inputs)?;
     let (values, _) =
         Engine::resolve_run_inputs(target.inputs.iter(), inputs, step.execution.options.dry_run);
     Ok((run.inputs == values).then(|| Earlier::Run(Box::new(run))))

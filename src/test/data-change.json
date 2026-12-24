@@ -1,5 +1,5 @@
 {
-  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10' and input.mailText is 'Booking confirmed, Noor, 20 % off'.",
+  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10' input.payments is a table of two payments, run.date is '2026-12-14' and input.mailText is 'Booking confirmed, Noor, 20 % off'.",
   "cases": [
     {
       "name": "a duplicate is remembered with the item that stays for it",
@@ -403,6 +403,293 @@
         ]
       },
       "output": "Ada on 4 May"
+    },
+    {
+      "name": "days until a date, and nothing for what is no clear date",
+      "input": "due\n2026-12-20\n2026-12-14\n2026-12-01\n1/2/2026\n\"\"",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "days", "field": "due", "to": "left" }],
+        "write": "lines"
+      },
+      "output": "{\"due\":\"2026-12-20\",\"left\":6}\n{\"due\":\"2026-12-14\",\"left\":0}\n{\"due\":\"2026-12-01\",\"left\":-13}\n{\"due\":\"1/2/2026\",\"left\":\"\"}"
+    },
+    {
+      "name": "days since a date over the end of a year",
+      "input": "due\n2025-12-30\n2026-02-30\n2024-02-29",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "days", "field": "due", "to": "late", "since": true },
+          { "op": "fields", "fields": [{ "from": "late" }] }
+        ],
+        "write": "csv"
+      },
+      "output": "late\n349\n\n1019"
+    },
+    {
+      "name": "works out exact numbers",
+      "input": "n,price\n3,19.99\n2.5,0.1\n4,\n1,1.005",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "calc",
+            "to": "sum",
+            "left": "n",
+            "how": "times",
+            "right": "price",
+            "places": 2
+          },
+          { "op": "fields", "fields": [{ "from": "sum" }] }
+        ],
+        "write": "csv"
+      },
+      "output": "sum\n59.97\n0.25\n\n1.01"
+    },
+    {
+      "name": "what is left under a minimum",
+      "input": "item,stock,minimum\nSoap,3,10\nTowels,12,12\nTea,2.5,0.75",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "calc",
+            "to": "missing",
+            "left": "minimum",
+            "how": "minus",
+            "right": "stock"
+          },
+          { "op": "keep", "field": "missing", "test": "greater", "value": "0" },
+          { "op": "text", "template": "{{item.item}}: {{item.missing}}" }
+        ]
+      },
+      "output": "Soap: 7"
+    },
+    {
+      "name": "an exact sum with its cents",
+      "input": "a\n0.10\n0.20\n\"\"\n1200",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "total", "what": "sum", "field": "a", "places": 2 }]
+      },
+      "output": "1200.30"
+    },
+    {
+      "name": "an exact sum for each group",
+      "input": "who,a\nAda,0.1\nBo,2\nAda,0.2",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "total", "what": "sum", "field": "a", "by": "who", "places": 2 }
+        ],
+        "write": "csv"
+      },
+      "output": "who,sum\nAda,0.30\nBo,2.00"
+    },
+    {
+      "name": "a sum of something that is no number",
+      "input": "a\n\"1.200,00\"",
+      "change": {
+        "read": "csv",
+        "changes": [{ "op": "total", "what": "sum", "field": "a", "places": 2 }]
+      },
+      "error": "Change 1: '1.200,00' is not a number."
+    },
+    {
+      "name": "a text for an empty list",
+      "input": "a\n1",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "keep", "field": "a", "test": "is", "value": "2" },
+          {
+            "op": "text",
+            "template": "{{item.a}}",
+            "empty": "Nothing under {{input.limit}}."
+          }
+        ]
+      },
+      "output": "Nothing under 10."
+    },
+    {
+      "name": "finds the entry that belongs to a row, and says why not",
+      "input": "invoice,amount\nINV-204,1250.50\nINV-20,80\nINV-210,99\nINV-300,45",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "{{input.payments}}",
+            "read": "csv",
+            "pairs": [
+              { "own": "amount", "other": "sum", "how": "amount" },
+              { "own": "invoice", "other": "text", "how": "inside" }
+            ],
+            "take": [{ "from": "day", "to": "paid" }]
+          },
+          {
+            "op": "fields",
+            "fields": [
+              { "from": "invoice" },
+              { "from": "paid" },
+              { "from": "match" },
+              { "from": "why" }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "invoice,paid,match,why\nINV-204,2026-12-10,sure,\nINV-20,,unclear,Only a part fits: “Thank you” (amount).\nINV-210,,none,Nothing fits.\nINV-300,,none,Nothing fits."
+    },
+    {
+      "name": "the other way round, with the number inside of the text",
+      "input": "text,sum\nInvoice inv-204 Ada,1250.5\nINV-2041,1250.5\nINV-210 and INV-211,80\nTip,3",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "no,amount\nINV-204,1250.50\nINV-210,80\nINV-211,80\n7,3",
+            "read": "csv",
+            "pairs": [
+              { "own": "text", "other": "no", "how": "has" },
+              { "own": "sum", "other": "amount", "how": "amount" }
+            ],
+            "take": [{ "from": "no" }]
+          },
+          {
+            "op": "fields",
+            "fields": [{ "from": "no" }, { "from": "match" }, { "from": "why" }]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "no,match,why\nINV-204,sure,\n,unclear,Only a part fits: “INV-204” (sum).\n,unclear,\"More than one fits: “INV-210”, “INV-211”.\"\n,unclear,Only a part fits: “7” (sum)."
+    },
+    {
+      "name": "two rows for one entry are both unclear",
+      "input": "n\nMug\n mug \nPlate",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "[{\"name\":\"Mug\",\"price\":4},{\"name\":\"Plate\",\"price\":6.5}]",
+            "pairs": [{ "own": "n", "other": "name" }],
+            "take": [{ "from": "price" }]
+          },
+          {
+            "op": "fields",
+            "fields": [{ "from": "price" }, { "from": "match" }, { "from": "why" }]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "price,match,why\n,unclear,Another row fits “Mug” too.\n,unclear,Another row fits “Mug” too.\n6.5,sure,"
+    },
+    {
+      "name": "more entries than it names",
+      "input": "n\nx",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "match",
+            "with": "n,i\nx,1\nx,2\nx,3\nx,4\nx,5",
+            "read": "csv",
+            "pairs": [{ "own": "n", "other": "n" }]
+          },
+          { "op": "fields", "fields": [{ "from": "why" }] }
+        ],
+        "write": "csv"
+      },
+      "output": "why\n\"More than one fits: “x”, “x”, “x” and 2 more.\""
+    },
+    {
+      "name": "whether something is done",
+      "input": "paid\n\nyes\n12/12/2026\nBezahlt\nopen\nx\nSent\nnein",
+      "change": {
+        "read": "lines",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "done",
+                "from": { "place": "all" },
+                "shape": "done",
+                "known": ["bezahlt"]
+              }
+            ]
+          },
+          { "op": "fields", "fields": [{ "from": "done" }, { "from": "problems" }] }
+        ],
+        "write": "csv"
+      },
+      "output": "done,problems\n,“done” is not clear: “paid”.\nyes,\nyes,\nyes,\nno,\nyes,\n,“done” is not clear: “Sent”.\nno,"
+    },
+    {
+      "name": "an empty cell is not done",
+      "input": "a,paid\n1,\n2,2026-12-01",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "paid",
+                "from": { "place": "field", "path": "paid" },
+                "shape": "done"
+              }
+            ]
+          }
+        ],
+        "write": "csv"
+      },
+      "output": "a,paid,problems\n1,no,\n2,yes,"
+    },
+    {
+      "name": "words in front of a value only when it is there",
+      "input": "guest,room\nAda,4\nBo,",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              { "name": "guest", "from": { "place": "field", "path": "guest" } },
+              {
+                "name": "room",
+                "from": { "place": "field", "path": "room" },
+                "optional": true,
+                "lead": ", room "
+              }
+            ]
+          },
+          { "op": "text", "template": "{{item.guest}}{{item.room}}" }
+        ]
+      },
+      "output": "Ada, room 4\nBo"
+    },
+    {
+      "name": "a column with a point at its end",
+      "input": "Invoice no.;Total\nA-1;5\nA-2;6",
+      "change": {
+        "read": "csv",
+        "write": "csv",
+        "changes": [
+          {
+            "op": "fields",
+            "fields": [
+              { "from": "[\"Invoice no.\"]", "to": "number" },
+              { "from": "Total" }
+            ]
+          }
+        ]
+      },
+      "output": "number,Total\nA-1,5\nA-2,6"
     }
   ],
   "problems": [
@@ -501,6 +788,37 @@
         ]
       },
       ["Change 2: only 'Take a part' can stand before it."]
+    ],
+    [
+      {
+        "source": "x",
+        "changes": [
+          { "op": "days", "field": "", "to": " " },
+          {
+            "op": "calc",
+            "to": "a.b",
+            "left": "",
+            "how": "plus",
+            "right": "x",
+            "places": 7
+          },
+          { "op": "match", "with": " ", "pairs": [], "take": [{ "from": "" }] },
+          { "op": "match", "with": "x", "pairs": [{ "own": "a", "other": "" }] },
+          { "op": "total", "what": "sum", "field": "a", "places": 9 }
+        ]
+      },
+      [
+        "Change 1: choose the field with the date.",
+        "Change 1: name the new field.",
+        "Change 2: choose both numbers.",
+        "Change 2: “a.b” cannot be a name. Use letters and numbers.",
+        "Change 2: use at most 6 decimals.",
+        "Change 3: choose the other list.",
+        "Change 3: say which fields have to fit.",
+        "Change 3: name each field to take.",
+        "Change 4: say which fields have to fit.",
+        "Change 5: use at most 6 decimals."
+      ]
     ]
   ]
 }

@@ -39,6 +39,7 @@ const SHAPES: { value: Shape; label: string }[] = [
   { value: 'number', label: 'A number or an amount' },
   { value: 'date', label: 'A date' },
   { value: 'time', label: 'A time' },
+  { value: 'done', label: 'Whether it is done' },
 ];
 const WRITINGS: { value: Writing; label: string }[] = [
   { value: 'asIs', label: 'As it stands there' },
@@ -298,7 +299,9 @@ export function PickEditor({
                 onChange={(e) => {
                   const next: Pick = { ...pick, shape: e.target.value as Shape };
                   if (e.target.value === 'text') delete next.shape;
-                  if (next.write === 'plain') delete next.write;
+                  if (next.write === 'plain' || next.shape === 'done') delete next.write;
+                  // The words of a text are not those of something that is done.
+                  if ((next.shape === 'done') !== (shape === 'done')) delete next.known;
                   set(index, next);
                 }}
               >
@@ -308,41 +311,65 @@ export function PickEditor({
                   </option>
                 ))}
               </select>
-              <select
-                className="input"
-                aria-label={`How to write it: ${name}`}
-                value={pick.write ?? 'asIs'}
-                onChange={(e) => {
-                  const next: Pick = { ...pick, write: e.target.value as Writing };
-                  if (e.target.value === 'asIs') delete next.write;
-                  set(index, next);
-                }}
-              >
-                {WRITINGS.map(({ value, label }) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-                {shape !== 'text' && <option value="plain">{PLAIN[shape]}</option>}
-              </select>
+              {shape !== 'done' && (
+                <select
+                  className="input"
+                  aria-label={`How to write it: ${name}`}
+                  value={pick.write ?? 'asIs'}
+                  onChange={(e) => {
+                    const next: Pick = { ...pick, write: e.target.value as Writing };
+                    if (e.target.value === 'asIs') delete next.write;
+                    set(index, next);
+                  }}
+                >
+                  {WRITINGS.map(({ value, label }) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                  {shape !== 'text' && <option value="plain">{PLAIN[shape]}</option>}
+                </select>
+              )}
             </div>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={pick.optional === true}
-                onChange={(e) => {
-                  const next: Pick = { ...pick, optional: true };
-                  if (!e.target.checked) delete next.optional;
-                  set(index, next);
-                }}
-              />
-              It may be missing
-            </label>
-            {(shape === 'text' || pick.known !== undefined) && (
+            {shape !== 'done' && (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={pick.optional === true}
+                  onChange={(e) => {
+                    const next: Pick = { ...pick, optional: true };
+                    if (!e.target.checked) delete next.optional;
+                    set(index, next);
+                  }}
+                />
+                It may be missing
+              </label>
+            )}
+            <input
+              className="input"
+              aria-label={`Words in front of it: ${name}`}
+              placeholder="Words in front of it, when it is there (optional)"
+              dir="auto"
+              value={pick.lead ?? ''}
+              onChange={(e) => {
+                const next: Pick = { ...pick, lead: e.target.value };
+                if (e.target.value === '') delete next.lead;
+                set(index, next);
+              }}
+            />
+            {(shape === 'text' || shape === 'done' || pick.known !== undefined) && (
               <Words
                 id={`${own}-known`}
-                label="Only these are right (optional)"
-                hint="With commas between them. Another value is a problem that a person looks at."
+                label={
+                  shape === 'done'
+                    ? 'Words that mean yes (optional)'
+                    : 'Only these are right (optional)'
+                }
+                hint={
+                  shape === 'done'
+                    ? 'With commas between them. A date, a tick and “yes” always mean yes. Nothing there, “no” and “open” mean no. Another word is a problem that a person looks at.'
+                    : 'With commas between them. Another value is a problem that a person looks at.'
+                }
                 words={pick.known ?? []}
                 onChange={(known) => {
                   const next: Pick = { ...pick, known };

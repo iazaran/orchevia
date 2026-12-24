@@ -1,0 +1,141 @@
+// A task for an assistant: one run of a normal workflow with what it knows.
+import { useState } from 'react';
+import {
+  jobForTask,
+  type AssistantJob,
+  type AssistantKind,
+  type AssistantView,
+  type Business,
+} from '../lib/assistants';
+import { getBackend, mayEdit } from '../lib/backend';
+import { errorMessage } from '../lib/errors';
+import { inputFiles } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { ChooseAi } from './AssistantSetUp';
+import { FilesField } from './FilesField';
+import { Modal } from './Modal';
+import { Notice } from './Notice';
+
+export function AssistantTaskWindow({
+  kind,
+  view,
+  business,
+  onJob,
+  onStarted,
+  onClose,
+}: {
+  kind: AssistantKind;
+  view: AssistantView;
+  business: Business;
+  /** The person takes the job that fits instead. */
+  onJob: (job: AssistantJob) => void;
+  onStarted: (runId: string) => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  const profiles = useAppStore((s) => s.profiles);
+  const known = profiles.some((one) => one.id === view.profile);
+  const [profile, setProfile] = useState(
+    known ? view.profile : profiles.length === 1 ? (profiles[0]?.id ?? '') : '',
+  );
+  const [task, setTask] = useState('');
+  const [files, setFiles] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fits = jobForTask(kind, task);
+  const start = async (): Promise<void> => {
+    const backend = getBackend();
+    // It had only jobs without an AI, or its AI is gone.
+    if (!known)
+      await backend.setUpAssistant({
+        id: kind.id,
+        jobs: [],
+        business,
+        extra: view.extra,
+        profile,
+      });
+    const all = inputFiles(files);
+    const { runId } = await backend.giveAssistantTask(kind.id, task, all);
+    onStarted(runId);
+  };
+  return (
+    <Modal
+      label={`A task for ${kind.name}`}
+      maxWidth={640}
+      className="assistant-window"
+      onClose={onClose}
+    >
+      <h2 className="modal-title">A task for {kind.name}</h2>
+      <div className="modal-body assistant-form">
+        <div className="field">
+          <label className="field-label" htmlFor="assistant-task">
+            What should it prepare?
+          </label>
+          <textarea
+            id="assistant-task"
+            className="textarea prose"
+            dir="auto"
+            rows={5}
+            value={task}
+            autoFocus
+            onChange={(e) => setTask(e.target.value)}
+          />
+          <span className="field-hint">
+            You get a draft. What it says without a source is marked, and nothing is sent.
+          </span>
+        </div>
+        {fits !== null && (
+          <Notice inline>
+            <p>
+              This looks like its job “{fits.name}”. That job has made-up examples and its
+              own checks.
+            </p>
+            <button type="button" className="btn" onClick={() => onJob(fits)}>
+              {view.jobs.some(({ job }) => job === fits.id)
+                ? 'Use this job'
+                : 'Add this job'}
+            </button>
+          </Notice>
+        )}
+        <div className="field">
+          <label className="field-label" htmlFor="assistant-task-files">
+            Files that it may read (optional)
+          </label>
+          <FilesField
+            id="assistant-task-files"
+            label="this task"
+            value={files}
+            onChange={setFiles}
+          />
+        </div>
+        {!known && mayEdit() && (
+          <ChooseAi id="assistant-task-ai" value={profile} onChange={setProfile} />
+        )}
+      </div>
+      <div className="modal-footer">
+        {error !== null && (
+          <Notice inline variant="error">
+            {error}
+          </Notice>
+        )}
+        <button type="button" className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={busy || task.trim() === ''}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            start().catch((err: unknown) => {
+              setError(errorMessage(err));
+              setBusy(false);
+            });
+          }}
+        >
+          {busy ? 'Starting…' : 'Do it now'}
+        </button>
+      </div>
+    </Modal>
+  );
+}

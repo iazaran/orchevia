@@ -83,6 +83,31 @@ export const PAGE_HELP: Record<View, PageHelp> = {
     note: 'The numbers are estimates. Change the ones that do not fit, and the sums follow.',
     guide: 'advisor.md',
   },
+  assistants: {
+    title: 'Assistants',
+    what: 'An assistant is a set of ready-made workflows for one kind of work, such as the front desk or bookkeeping, with what it has to know about your business.',
+    ways: [
+      {
+        want: 'Set one up',
+        how: 'Choose Set it up on a card. You pick its jobs, say what it has to know, and choose an AI for the jobs that need one.',
+        point: 'assistant-cards',
+      },
+      {
+        want: 'Try it before you trust it',
+        how: 'Open the assistant and choose Try it with made-up examples below a job. Nothing is sent.',
+      },
+      {
+        want: 'Give it something to do now',
+        how: 'Open the assistant, choose Give it a task and write it in your own words. You can add files.',
+      },
+      {
+        want: 'Let a job repeat',
+        how: 'Choose Let it repeat next to the job when its results are good. Pause all jobs stops everything at once.',
+      },
+    ],
+    note: 'An assistant prepares. It sends nothing, pays nothing and decides nothing by itself.',
+    guide: 'assistants.md',
+  },
   workflows: {
     title: 'Workflows',
     what: 'A workflow is a list of steps that Orchevia does in order, the same way every time. You can read it like a plan.',

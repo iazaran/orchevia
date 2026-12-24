@@ -168,6 +168,8 @@ pub struct Part {
 pub enum NextKind {
     /// A ready-made workflow.
     Template,
+    /// The ready-made assistant for this kind of work.
+    Assistant,
     Teach,
     Generate,
     /// The window for work that is asked again and again.

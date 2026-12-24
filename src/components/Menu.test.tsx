@@ -63,3 +63,27 @@ it('closes when the person clicks elsewhere', async () => {
   await user.click(screen.getByRole('button', { name: 'Elsewhere' }));
   expect(screen.queryByRole('menu')).toBeNull();
 });
+
+it('stays inside the page near its edges', async () => {
+  const user = userEvent.setup();
+  const box = (left: number, top: number, width: number, height: number): DOMRect =>
+    new DOMRect(left, top, width, height);
+  vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(375);
+  vi.stubGlobal('innerHeight', 700);
+  const places = vi
+    .spyOn(Element.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: Element) {
+      return this.getAttribute('role') === 'menu'
+        ? box(-120, 640, 220, 120)
+        : box(20, 600, 60, 40);
+    });
+  render(
+    <MenuButton label="More" items={[{ id: 'a', label: 'One', onSelect: vi.fn() }]} />,
+  );
+  await user.click(screen.getByRole('button', { name: 'More' }));
+  const menu = screen.getByRole('menu');
+  expect(menu).toHaveStyle({ transform: 'translateX(128px)' });
+  expect(menu).toHaveClass('opens-up');
+  places.mockRestore();
+  vi.unstubAllGlobals();
+});

@@ -973,6 +973,8 @@ export class MockTrials {
     outcome: Outcome;
     answers: StoredAnswer[];
     steps: { step: string; how: RoutineHow; why?: string }[];
+    /** A check of the workflow does not accept a saved answer. */
+    refused: boolean;
   }> {
     this.examples.push(example);
     try {
@@ -1022,8 +1024,9 @@ export class MockTrials {
           return [{ step: node.id, how }];
         },
       );
+      const refused = this.brokenBy(run).length > 0;
       this.host.remove(run.id);
-      return { outcome, answers, steps };
+      return { outcome, answers, steps, refused };
     } finally {
       this.examples = this.examples.filter((one) => one !== example);
       // The run saved everything, with this example in it.

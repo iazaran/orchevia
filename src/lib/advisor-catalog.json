@@ -1,5 +1,5 @@
 {
-  "about": "What the advisor knows about work, for crates/core/src/advisor and src/lib/advisor.ts. Words are small and have no accents, in English, French, Dutch, German and Spanish; a * at an end stands for more letters there. `care` says why a person has to look closely. `next` names steps that exist; a ready-made assistant for a topic would be one more kind beside `template`.",
+  "about": "What the advisor knows about work, for crates/core/src/advisor and src/lib/advisor.ts. Words are small and have no accents, in English, French, Dutch, German and Spanish; a * at an end stands for more letters there. `care` says why a person has to look closely. `next` names steps that exist. `assistant` is the ready-made assistant of `assistants.json` for a topic.",
   "topics": {
     "invoice": {
       "words": {
@@ -9,7 +9,8 @@
         "de": "rechnung*, *rechnung, *rechnungen",
         "es": "factura*"
       },
-      "person": ["pay"]
+      "person": ["pay"],
+      "assistant": "bookkeeping"
     },
     "receipt": {
       "words": {
@@ -18,7 +19,8 @@
         "nl": "bonnetje*, kassabon*",
         "de": "beleg, belege, quittung*, kassenbon*",
         "es": "recibo*"
-      }
+      },
+      "assistant": "bookkeeping"
     },
     "order": {
       "words": {
@@ -27,7 +29,8 @@
         "nl": "bestelling*",
         "de": "bestellung*, bestellbestatigung*, auftrag, auftrage, auftragsbestatigung*",
         "es": "pedido*"
-      }
+      },
+      "assistant": "deliveries"
     },
     "offer": {
       "words": {
@@ -37,7 +40,8 @@
         "de": "angebot*, kostenvoranschlag*",
         "es": "presupuesto*, cotizacion*"
       },
-      "person": ["decide"]
+      "person": ["decide"],
+      "assistant": "sales"
     },
     "booking": {
       "words": {
@@ -46,7 +50,8 @@
         "nl": "boeking*, reservering*",
         "de": "buchung*, reservierung*",
         "es": "reserva, reservas"
-      }
+      },
+      "assistant": "front-desk"
     },
     "delivery": {
       "words": {
@@ -55,7 +60,8 @@
         "nl": "levering*, pakbon*, verzending*",
         "de": "lieferung*, lieferschein*",
         "es": "entrega, entregas, albaran*"
-      }
+      },
+      "assistant": "deliveries"
     },
     "reminder": {
       "words": {
@@ -65,7 +71,8 @@
         "de": "mahnung*, zahlungserinnerung*",
         "es": "recordatorio*"
       },
-      "person": ["decide"]
+      "person": ["decide"],
+      "assistant": "bookkeeping"
     },
     "complaint": {
       "words": {
@@ -75,7 +82,8 @@
         "de": "beschwerde*, reklamation*, ruckerstattung*",
         "es": "queja*, reclamacion*, reembolso*"
       },
-      "person": ["decide"]
+      "person": ["decide"],
+      "assistant": "customer-care"
     },
     "question": {
       "words": {
@@ -85,7 +93,8 @@
         "de": "frage, fragen, anfrage*, *anfrage, *anfragen",
         "es": "pregunta*, consulta*, solicitud*"
       },
-      "general": true
+      "general": true,
+      "assistant": "customer-care"
     },
     "report": {
       "words": {
@@ -103,7 +112,8 @@
         "nl": "rekeningoverzicht*, rekeningafschrift*",
         "de": "kontoauszug*",
         "es": "extracto*"
-      }
+      },
+      "assistant": "bookkeeping"
     },
     "meeting": {
       "words": {
@@ -112,7 +122,8 @@
         "nl": "vergadering*, notulen",
         "de": "protokoll*, besprechung*, sitzung*",
         "es": "reuniones, acta, actas"
-      }
+      },
+      "assistant": "office"
     },
     "newsletter": {
       "words": {
@@ -151,7 +162,8 @@
         "de": "bewerbung*, lebenslauf*",
         "es": "candidatura*, curriculum*"
       },
-      "care": "people"
+      "care": "people",
+      "assistant": "recruitment"
     },
     "contract": {
       "words": {
@@ -161,7 +173,8 @@
         "de": "vertrag*, vertrage*, *vertrag",
         "es": "contrato*"
       },
-      "care": "law"
+      "care": "law",
+      "assistant": "office"
     },
     "tax": {
       "words": {
@@ -171,7 +184,8 @@
         "de": "steuer*, ust, umsatzsteuer*",
         "es": "impuesto*, iva"
       },
-      "care": "law"
+      "care": "law",
+      "assistant": "bookkeeping"
     },
     "health": {
       "words": {

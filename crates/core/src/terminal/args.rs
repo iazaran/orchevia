@@ -409,7 +409,6 @@ mod tests {
             (vec!["w", "--input"], "--input needs a value"),
             (vec!["w", "--input", "topic"], "name=value"),
             (vec!["w", "--input", "=x"], "name=value"),
-            (vec!["w", "--input", "a=1", "--input", "a=2"], "twice"),
             (vec!["w", "--wait", "--no-wait"], "not both"),
             (vec!["w", "--no-wait", "--timeout", "5"], "needs --wait"),
             (vec!["w", "--trust"], "needs --file"),

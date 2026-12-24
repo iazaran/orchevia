@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useSimple } from '../lib/ui-mode';
 import { Icon, type IconName } from './Icon';
 
@@ -14,6 +14,9 @@ export interface MenuItem {
   /** Few people need it: in the simple view it waits behind “Show all”. */
   rare?: boolean;
 }
+
+/** How far a menu stays from the edges of the page. */
+const EDGE = 8;
 
 /**
  * A button that opens a short list of actions: the place for what most
@@ -74,6 +77,25 @@ export function MenuButton({
       document.removeEventListener('mousedown', onPointer);
     };
   }, [open]);
+
+  // It opens below its button, with the ends of both at the same side. Near an
+  // edge of the page it moves over, or opens above the button.
+  useLayoutEffect(() => {
+    const menu = list.current;
+    const anchor = button.current;
+    if (!open || menu === null || anchor === null) return;
+    menu.style.transform = '';
+    menu.classList.remove('opens-up');
+    const box = menu.getBoundingClientRect();
+    const from = anchor.getBoundingClientRect();
+    const right = document.documentElement.clientWidth - EDGE;
+    const floor =
+      anchor.closest('.view')?.getBoundingClientRect().bottom ?? window.innerHeight;
+    if (box.bottom > floor && from.top - box.height > EDGE)
+      menu.classList.add('opens-up');
+    const over = box.left < EDGE ? EDGE - box.left : Math.min(0, right - box.right);
+    if (over !== 0) menu.style.transform = `translateX(${String(over)}px)`;
+  }, [open, showAll]);
 
   // Each time it opens, it is short again.
   const toggle = (next: boolean): void => {

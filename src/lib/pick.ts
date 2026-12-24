@@ -9,6 +9,7 @@ import {
   quoted,
   readAmount,
   readDate,
+  readDone,
   decimalText,
   type ValueStyle,
 } from './values';
@@ -21,8 +22,11 @@ export const ITEM_TEXT = 'text';
 const MAX_VALUE = 2_000;
 const MAX_MORE = 14;
 
-export const SHAPES = ['text', 'number', 'date', 'time'] as const;
-/** What a value has to be. A date can be without its year. */
+export const SHAPES = ['text', 'number', 'date', 'time', 'done'] as const;
+/**
+ * What a value has to be. A date can be without its year. `done` is `yes` or
+ * `no`: nothing there is a no, a date or a tick is a yes.
+ */
 export type Shape = (typeof SHAPES)[number];
 export const WRITINGS = ['asIs', 'capital', 'small', 'large', 'plain'] as const;
 export type Writing = (typeof WRITINGS)[number];
@@ -42,10 +46,13 @@ export interface Pick {
   from: Place;
   shape?: Shape;
   write?: Writing;
-  /** Everything that it can be. Another value is a problem. */
+  /** Everything that it can be. Another value is a problem. For `done`: more
+   * words that mean a yes. */
   known?: string[];
   /** It may be missing. */
   optional?: boolean;
+  /** Words in front of the value, only when there is one: `, room `. */
+  lead?: string;
 }
 
 /** With how the texts write their amounts and dates, when somebody knows it. */
@@ -289,6 +296,10 @@ export function plainForm(shape: Shape, text: string, style: ValueStyle = {}): F
       return { why: found.unclear.may.length > 0 ? found.unclear.why : '' };
     return found.value === null ? { why: '' } : { form: decimalText(found.value.amount) };
   }
+  if (shape === 'done') {
+    const done = readDone(text, style);
+    return done === null ? { why: '' } : { form: done ? 'yes' : 'no' };
+  }
   const shown = onlyValue(text);
   if (shape === 'time')
     return shown?.kind === 'time' ? { form: shown.text } : { why: '' };
@@ -310,8 +321,11 @@ function written(
   text: string,
   style: ValueStyle,
 ): { text: string } | { why: string } {
+  if (pick.shape === 'done' && pick.known?.some((word) => alike(word) === alike(text)))
+    return { text: 'yes' };
   const form = plainForm(pick.shape ?? 'text', text, style);
   if ('why' in form && form.why === '') return form;
+  if (pick.shape === 'done') return 'why' in form ? form : { text: form.form ?? '' };
   switch (pick.write ?? 'asIs') {
     case 'asIs':
       return { text };
@@ -347,13 +361,14 @@ export function settlePick(
   const [first, second] = [...fits];
   if (first === undefined) {
     if (odd !== null) return { problem: odd };
+    if (pick.shape === 'done') return { text: 'no' };
     return pick.optional === true ? { text: '' } : { problem: `${name} is missing.` };
   }
   if (second !== undefined)
     return {
       problem: `${name} is there more than once: ${quoted(first[1])} and ${quoted(second[1])}.`,
     };
-  if ((pick.known ?? []).length === 0) return { text: first[1] };
+  if ((pick.known ?? []).length === 0 || pick.shape === 'done') return { text: first[1] };
   // As the settings write it: a condition compares every sign.
   const known = pick.known?.find((one) => alike(one) === first[0]);
   return known === undefined
@@ -391,7 +406,8 @@ export function pickValues(
     for (const word of found.flatMap(wordsOf)) known.add(alike(word));
     const one = settlePick(pick, found, picks);
     if ('problem' in one) picked.problems.push(one.problem);
-    const value = 'text' in one ? one.text : '';
+    const own = 'text' in one ? one.text : '';
+    const value = own === '' ? '' : (pick.lead ?? '') + own;
     picked.values.push([
       pick.name.trim(),
       Array.from(value).slice(0, MAX_VALUE).join(''),

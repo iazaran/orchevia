@@ -496,6 +496,16 @@ import {
 } from './benefit';
 import { lookAt } from './mock-what-if';
 import type { WhatIf, WhatIfRequest } from './what-if';
+import { MockAssistants, type MockAssistantsData } from './mock-assistants';
+import type {
+  AssistantChanged,
+  AssistantSetUp,
+  AssistantView,
+  Assistants,
+  Business,
+  ChosenTable,
+  SeenColumn,
+} from './assistants';
 import {
   MockAlongside,
   ONLY_DRAFTS,
@@ -898,6 +908,29 @@ export interface Backend {
   judgeCase(trialId: string, exampleId: string, judged: Judged | null): Promise<Trial>;
   /** From now on, what came out of the test is what is right. */
   acceptCase(trialId: string, exampleId: string): Promise<Example>;
+  /** The assistants that are set up, and what they know about the business. */
+  listAssistants(): Promise<Assistants>;
+  /** Make the workflows of the chosen jobs. Nothing starts. */
+  setUpAssistant(plan: AssistantSetUp): Promise<AssistantView>;
+  /** It counts from the next run of every job. `id`: with what only this one
+   * knows. */
+  saveBusinessKnowledge(
+    business: Business,
+    id: string | null,
+    extra: string,
+  ): Promise<Assistants>;
+  /** The columns of a table on the computer. Nothing of it is kept. */
+  lookAtTable(path: string): Promise<SeenColumn[]>;
+  chooseAssistantTable(chosen: ChosenTable): Promise<Assistants>;
+  /** Turn off what starts its jobs, or turn on again what this turned off. */
+  pauseAssistant(id: string, paused: boolean): Promise<AssistantChanged>;
+  removeAssistant(id: string, keepWorkflows: boolean): Promise<Assistants>;
+  /** One run of a normal workflow, with what the assistant knows. */
+  giveAssistantTask(
+    id: string,
+    task: string,
+    files: string[],
+  ): Promise<{ runId: string }>;
   /** What a workflow would read, ask and hold back while it works alongside the
    * person. Starts nothing. */
   alongsideTerms(plan: AlongsidePlan): Promise<AlongsideTerms>;
@@ -1818,6 +1851,38 @@ class TauriBackend implements Backend {
   }
   acceptCase(trialId: string, exampleId: string): Promise<Example> {
     return this.invoke('accept_case', { trialId, exampleId });
+  }
+  listAssistants(): Promise<Assistants> {
+    return this.invoke('list_assistants');
+  }
+  setUpAssistant(plan: AssistantSetUp): Promise<AssistantView> {
+    return this.invoke('set_up_assistant', { plan });
+  }
+  saveBusinessKnowledge(
+    business: Business,
+    id: string | null,
+    extra: string,
+  ): Promise<Assistants> {
+    return this.invoke('save_business_knowledge', { business, id, extra });
+  }
+  lookAtTable(path: string): Promise<SeenColumn[]> {
+    return this.invoke('look_at_table', { path });
+  }
+  chooseAssistantTable(chosen: ChosenTable): Promise<Assistants> {
+    return this.invoke('choose_assistant_table', { chosen });
+  }
+  pauseAssistant(id: string, paused: boolean): Promise<AssistantChanged> {
+    return this.invoke('pause_assistant', { id, paused });
+  }
+  removeAssistant(id: string, keepWorkflows: boolean): Promise<Assistants> {
+    return this.invoke('remove_assistant', { id, keepWorkflows });
+  }
+  giveAssistantTask(
+    id: string,
+    task: string,
+    files: string[],
+  ): Promise<{ runId: string }> {
+    return this.invoke('give_assistant_task', { id, task, files });
   }
   alongsideTerms(plan: AlongsidePlan): Promise<AlongsideTerms> {
     return this.invoke('alongside_terms', { plan });
@@ -2998,7 +3063,9 @@ class MockBackend implements Backend {
         pilots?: MockPilotData;
         advisor?: MockAdvisorData;
         alongside?: MockAlongsideData;
+        assistants?: MockAssistantsData;
       };
+      if (data.assistants) this.assistants.restore(data.assistants);
       if (data.pilots) this.pilots.restore(data.pilots);
       if (data.advisor) this.advisor.restore(data.advisor);
       if (data.lookouts) this.lookouts.restore(data.lookouts);
@@ -3140,6 +3207,7 @@ class MockBackend implements Backend {
           ...(this.alongside.data().length === 0
             ? {}
             : { alongside: this.alongside.data() }),
+          ...(this.assistants.isEmpty() ? {} : { assistants: this.assistants.data() }),
         }),
       );
     } catch {
@@ -3473,7 +3541,7 @@ class MockBackend implements Backend {
   /** `nested` names the step of another run that starts this one. */
   private startRun(
     wf: { definition: Workflow },
-    inputs: Record<string, string> | undefined,
+    given: Record<string, string> | undefined,
     runOptions: RunOptions,
     nested?: { origin: NestedOrigin; limits: ResolvedLimits },
     file?: RunExecution['file'],
@@ -3481,6 +3549,9 @@ class MockBackend implements Backend {
     beside?: AlongsideRun,
   ): string {
     const workflowId = wf.definition.id;
+    // An example has its own values, and nothing of this business.
+    const inputs =
+      past === undefined ? this.assistants.filled(wf.definition, given ?? {}) : given;
     // What a step of such a run starts belongs to the same observation.
     const above = this.runs.find((run) => run.id === nested?.origin.parentRunId);
     const alongside = beside ?? above?.execution?.alongside;
@@ -3773,7 +3844,7 @@ class MockBackend implements Backend {
     }
     const vars = mockVariables(
       workflow,
-      run.id,
+      run,
       rows.filter((row) => row.status !== 'running'),
       run.inputs ?? {},
     );
@@ -4245,7 +4316,10 @@ class MockBackend implements Backend {
     const child = this.runs.find((r) => r.id === result.runId);
     // Doing it again could publish something twice.
     if (child === undefined) return result.status === 'succeeded' ? 'deleted' : null;
-    return sameContent(child.inputs ?? {}, resolveRunInputs(target.inputs ?? [], inputs))
+    return sameContent(
+      child.inputs ?? {},
+      resolveRunInputs(target.inputs ?? [], this.assistants.filled(target, inputs)),
+    )
       ? child
       : null;
   }
@@ -4557,7 +4631,7 @@ class MockBackend implements Backend {
           // A sample answer is tested like a real one.
           const judge =
             status === 'succeeded' && node.type === 'agent'
-              ? judgeOf(node, mockVariables(workflow, runId, results, run.inputs ?? {}))
+              ? judgeOf(node, mockVariables(workflow, run, results, run.inputs ?? {}))
               : null;
           const broken = judge?.broken(fixture.stdout ?? '') ?? [];
           const row = this.pushResult(
@@ -4643,7 +4717,7 @@ class MockBackend implements Backend {
           });
         else if (!isPractice(run))
           paused.structuredJson = JSON.stringify({ asked: this.askedNow(run) });
-        const vars = mockVariables(workflow, runId, results, run.inputs ?? {});
+        const vars = mockVariables(workflow, run, results, run.inputs ?? {});
         paused.error = approvalText(node.config.message ?? '', vars);
         this.persist();
         return;
@@ -4655,7 +4729,7 @@ class MockBackend implements Backend {
             node.config.condition === undefined ||
             evalCondition(
               node.config.condition,
-              mockVariables(workflow, runId, results, run.inputs ?? {}),
+              mockVariables(workflow, run, results, run.inputs ?? {}),
             );
         } catch (error) {
           this.pushResult(runId, nodeId, 'failed', '').error =
@@ -4772,7 +4846,7 @@ class MockBackend implements Backend {
         if (node.type === 'ticket') {
           const key = renderPromptStrict(
             node.config.ticketKey ?? '',
-            mockVariables(workflow, runId, results, run.inputs ?? {}),
+            mockVariables(workflow, run, results, run.inputs ?? {}),
           );
           if ('error' in key) {
             const row = this.pushResult(runId, nodeId, 'failed', '');
@@ -4906,7 +4980,7 @@ class MockBackend implements Backend {
           const run = this.runs.find((r) => r.id === runId);
           const vars = mockVariables(
             workflow,
-            runId,
+            run ?? runId,
             rows.filter((row) => row.id !== live.id),
             run?.inputs ?? {},
           );
@@ -6912,7 +6986,7 @@ class MockBackend implements Backend {
   private exactNow(workflow: Workflow, run: StoredRun, nodeId: string): ExactApproval {
     const vars = mockVariables(
       workflow,
-      run.id,
+      run,
       this.results.get(run.id) ?? [],
       run.inputs ?? {},
     );
@@ -9516,6 +9590,71 @@ class MockBackend implements Backend {
     },
   });
 
+  private readonly assistants = new MockAssistants({
+    workflow: (id) => this.workflows.get(id),
+    save: (workflow) => this.saveWorkflow(workflow),
+    remove: (id) => this.deleteWorkflow(id),
+    template: (id) => this.findTemplate(id, true),
+    instantiate: (template, roles) => instantiateTemplateLocal(template, roles).workflow,
+    addSamples: (workflowId, templateId) =>
+      this.routines.addSamples(workflowId, templateId),
+    examples: (id) => this.trials.examples.filter((one) => one.workflowId === id),
+    saveExample: (example) => this.trials.save(example),
+    hasProfile: (id) => this.effectiveProfiles().some((one) => one.id === id),
+    runs: (id) =>
+      this.runs
+        .filter((run) => run.workflowId === id && run.execution?.trial === undefined)
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt)),
+    schedules: () => [...this.schedules.values()],
+    watchers: () => [...this.watchers.values()],
+    saveSchedule: (schedule) => this.saveSchedule(schedule),
+    saveWatcher: (watcher) => this.saveWatcher(watcher),
+    alongside: () => this.alongside.list(),
+    stopAlongside: (id) => this.alongside.stop(id),
+    unclear: (id) => this.records.unclearOf(id),
+    start: (workflow, inputs) =>
+      this.startRun({ definition: workflow }, inputs, {}, undefined, {
+        name: workflow.name,
+        path: '',
+      }),
+    persist: () => {
+      this.persist();
+    },
+  });
+
+  async listAssistants(): Promise<Assistants> {
+    return this.assistants.list();
+  }
+  async setUpAssistant(plan: AssistantSetUp): Promise<AssistantView> {
+    return this.assistants.setUp(plan);
+  }
+  async saveBusinessKnowledge(
+    business: Business,
+    id: string | null,
+    extra: string,
+  ): Promise<Assistants> {
+    return this.assistants.saveKnowledge(business, id, extra);
+  }
+  async lookAtTable(path: string): Promise<SeenColumn[]> {
+    return this.assistants.look(path);
+  }
+  async chooseAssistantTable(chosen: ChosenTable): Promise<Assistants> {
+    return this.assistants.chooseTable(chosen);
+  }
+  async pauseAssistant(id: string, paused: boolean): Promise<AssistantChanged> {
+    return this.assistants.pause(id, paused);
+  }
+  async removeAssistant(id: string, keepWorkflows: boolean): Promise<Assistants> {
+    return this.assistants.remove(id, keepWorkflows);
+  }
+  async giveAssistantTask(
+    id: string,
+    task: string,
+    files: string[],
+  ): Promise<{ runId: string }> {
+    return this.assistants.task(id, task, files);
+  }
+
   /** Nothing of this copy reads a folder or a mailbox. */
   readonly alongside = new MockAlongside({
     workflow: (id) => this.workflows.get(id),
@@ -9953,7 +10092,7 @@ class MockBackend implements Backend {
     if (kind === null) return;
     const vars = mockVariables(
       workflow,
-      run.id,
+      run,
       this.results.get(run.id) ?? [],
       run.inputs ?? {},
     );
@@ -10200,7 +10339,7 @@ class MockBackend implements Backend {
     const practice = isPractice(run);
     const vars = mockVariables(
       workflow,
-      run.id,
+      run,
       this.results.get(run.id) ?? [],
       run.inputs ?? {},
     );

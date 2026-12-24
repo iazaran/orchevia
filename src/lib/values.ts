@@ -73,6 +73,31 @@ export function sumOf(a: Decimal, b: Decimal): Decimal {
   return { units: atPlaces(a, places) + atPlaces(b, places), places };
 }
 
+/** Rounded to the nearest whole, a half away from zero. */
+function divided(units: bigint, by: bigint): bigint {
+  const rest = units % by;
+  const up = (rest < 0n ? -rest : rest) * 2n >= by;
+  return units / by + (up ? (units < 0n ? -1n : 1n) : 0n);
+}
+
+/** With exactly this many decimals: `5` is `5.00`. */
+export function withPlaces(one: Decimal, places: number): Decimal {
+  return places >= one.places
+    ? { units: atPlaces(one, places), places }
+    : { units: divided(one.units, 10n ** BigInt(one.places - places)), places };
+}
+
+/** The product. What stands behind its tenth decimal is rounded. `null`: it has
+ * too many digits. */
+export function productOf(a: Decimal, b: Decimal): Decimal | null {
+  const units = a.units * b.units;
+  const size = (number: bigint): bigint => (number < 0n ? -number : number);
+  if (size(units) >= 2n ** 127n) return null;
+  const all = { units, places: a.places + b.places };
+  const short = all.places > MAX_PLACES ? withPlaces(all, MAX_PLACES) : all;
+  return size(short.units) < 10n ** 28n ? short : null;
+}
+
 export function decimalText({ units, places }: Decimal): string {
   const digits = String(units < 0n ? -units : units).padStart(places + 1, '0');
   const whole = digits.slice(0, digits.length - places);
@@ -553,4 +578,35 @@ export function readYesNo(text: string): Found<boolean> {
   if (/^(?:yes|y|true|1|ja|oui|si|sí|sì|waar)$/.test(line)) return { value: true };
   if (/^(?:no|n|false|0|nein|nee|non|onwaar)$/.test(line)) return { value: false };
   return unclear(`${quoted(text)} is neither yes nor no.`, ['yes', 'no']);
+}
+
+/** Words for something that still has to happen. */
+const OPEN = new Set([
+  ...[
+    'open',
+    'unpaid',
+    'outstanding',
+    'pending',
+    'waiting',
+    'overdue',
+    'late',
+    'not yet',
+  ],
+  ...['openstaand', 'onbetaald', 'wachtend', 'te laat', 'nog niet', 'ouvert', 'ouverte'],
+  ...['impayé', 'impayée', 'en attente', 'en retard', 'pas encore', 'offen', 'unbezahlt'],
+  ...['ausstehend', 'überfällig', 'wartend', 'noch nicht', 'abierto', 'abierta'],
+  ...['pendiente', 'impagado', 'impagada', 'todavía no'],
+]);
+
+/** Whether something is done: a yes, a tick or the date on which it was. `null`:
+ * the text says something else. */
+export function readDone(text: string, style: ValueStyle = {}): boolean | null {
+  const line = plainSigns(text).toLowerCase();
+  if (isNoValue(line) || OPEN.has(line)) return false;
+  if (/^(?:x|✓|✔|✔\uFE0F|✅|ok)$/u.test(line)) return true;
+  const answer = readYesNo(text);
+  if ('value' in answer && answer.value !== null) return answer.value;
+  const day = readDate(text, style);
+  const isDay = 'value' in day ? day.value !== null : day.unclear.may.length > 0;
+  return isDay ? true : null;
 }

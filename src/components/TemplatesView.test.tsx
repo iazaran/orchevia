@@ -929,10 +929,10 @@ it('brings made-up examples along and offers to test the workflow with them', as
   await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
   const id = useAppStore.getState().activeWorkflowId ?? '';
-  expect(await backend.listExamples(id)).toHaveLength(4);
+  expect(await backend.listExamples(id)).toHaveLength(5);
 
   act(() => useAppStore.setState({ view: 'home' }));
-  expect(screen.getByText(/has 4 made-up examples/)).toBeVisible();
+  expect(screen.getByText(/has 5 made-up examples/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Test it' }));
   expect(useAppStore.getState()).toMatchObject({
     view: 'workflows',

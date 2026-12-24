@@ -1,7 +1,7 @@
 import type { View } from '../store';
 
 /**
- * App-wide keys, beside Ctrl/⌘ + K for search: Ctrl/⌘ + 1–5 open the
+ * App-wide keys, beside Ctrl/⌘ + K for search: Ctrl/⌘ + 1–6 open the
  * sidebar pages, Ctrl/⌘ + , opens Settings, and ? lists them all. Kept pure
  * so the keys and the sheet that lists them cannot drift apart.
  */
@@ -11,6 +11,7 @@ export const NAV_SHORTCUT_VIEWS: View[] = [
   'templates',
   'runs',
   'automations',
+  'assistants',
 ];
 
 export type ShortcutAction = { kind: 'view'; view: View } | { kind: 'shortcuts' };
@@ -108,6 +109,7 @@ export function shortcutRows(mac: boolean): { title: string; rows: ShortcutRow[]
         { keys: [mod, '3'], label: 'Templates' },
         { keys: [mod, '4'], label: 'Runs' },
         { keys: [mod, '5'], label: 'Automations' },
+        { keys: [mod, '6'], label: 'Assistants' },
         { keys: [mod, ','], label: 'Settings' },
         { keys: ['?'], label: 'These shortcuts' },
         { keys: ['Esc'], label: 'Close a dialog' },

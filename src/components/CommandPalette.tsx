@@ -32,6 +32,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
+  { id: 'assistants', label: 'Assistants', icon: 'briefcase' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
   { id: 'sent', label: 'Sent and changed', icon: 'inbox' },
   { id: 'records', label: 'Entries for your tables', icon: 'inbox' },
@@ -50,6 +51,8 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
 const VIEW_KEYWORDS: Partial<Record<View, string>> = {
   advisor:
     'advisor automate repeat find ideas save time potential estimate mailbox folder process',
+  assistants:
+    'bookkeeping office front desk hotel sales customer care deliveries stock recruitment business',
   sent: 'messages comments files record log history outside actions twice',
   records:
     'records review invoices orders csv duplicates changed missing unclear exceptions',

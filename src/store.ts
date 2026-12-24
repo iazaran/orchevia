@@ -100,6 +100,7 @@ export type AutomationIntent =
 export type View =
   | 'home'
   | 'advisor'
+  | 'assistants'
   | 'workflows'
   | 'runs'
   | 'inbox'
@@ -322,6 +323,9 @@ interface AppState {
   selectEdge: (id: string | null) => void;
   openRunOnCanvas: (runId: string) => Promise<boolean>;
   openRunInRuns: (runId: string) => Promise<boolean>;
+  /** The assistant whose page is open. `null`: all of them. */
+  assistantOpen: string | null;
+  setAssistantOpen: (id: string | null) => void;
   /** The table whose entries are shown. `null`: the first that has some. */
   recordsPlace: string | null;
   openRecords: (place: string | null) => void;
@@ -1089,6 +1093,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     await get().openRunOnCanvas(runId);
   },
+  assistantOpen: null,
+  setAssistantOpen: (assistantOpen) => {
+    set({ assistantOpen });
+  },
   recordsPlace: null,
   openRecords: (place) => {
     set({ recordsPlace: place });
@@ -1395,6 +1403,7 @@ const NOT_INCLUDED =
 const SHOWN: readonly View[] = [
   'home',
   'advisor',
+  'assistants',
   'workflows',
   'runs',
   'automations',

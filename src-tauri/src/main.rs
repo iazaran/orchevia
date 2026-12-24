@@ -6,6 +6,7 @@
 mod advisor;
 mod alerts;
 mod alongside;
+mod assistants;
 mod business;
 mod commands;
 mod connection;
@@ -468,6 +469,14 @@ fn open_app() {
             advisor::split_process,
             advisor::read_process_document,
             advisor::split_process_with_ai,
+            assistants::list_assistants,
+            assistants::set_up_assistant,
+            assistants::save_business_knowledge,
+            assistants::look_at_table,
+            assistants::choose_assistant_table,
+            assistants::pause_assistant,
+            assistants::remove_assistant,
+            assistants::give_assistant_task,
             alongside::alongside_terms,
             alongside::start_alongside,
             alongside::list_alongside,

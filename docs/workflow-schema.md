@@ -387,9 +387,12 @@ A Data step with the change `pick` makes such an object without AI:
 - `from`: `after` (`text`), `part` (`number`, `by`, `line`), `between` (`after`, `before`),
   `word` (`number`, `line`), `line` (`number`), `field` (`path`) or `all`. Numbers count from 1,
   and from the end below zero.
-- `shape`: `text` (default), `number`, `date` or `time`. `write`: `asIs` (default), `capital`,
-  `small`, `large` or `plain`.
-- `known` lists the only values that are right. `optional` allows a missing one.
+  A `path` of the form `["Invoice no."]` is one name as it stands, with its points and brackets.
+- `shape`: `text` (default), `number`, `date`, `time` or `done`. `write`: `asIs` (default), `capital`,
+  `small`, `large` or `plain`. `done` gives `yes` or `no`: `known` then lists more words that mean a yes,
+  a date is a yes, an empty value is a no, and everything else is a problem.
+- `known` lists the only values that are right. `optional` allows a missing one. `lead` is written in
+  front of a value, and only when there is one.
 - `usual` lists the only other words that a text has. Everything else is a problem.
 - `strict` lets the step fail when there is a problem, so nothing goes on with half a text.
 - `decimals` and `dates` say how the texts write numbers and dates, as in
@@ -397,6 +400,44 @@ A Data step with the change `pick` makes such an object without AI:
 
 The result has every value and `problems`, which is empty when nothing is wrong. With another
 `read`, each item of the list gets its values, its `text` and its own `problems`.
+
+### Dates, sums and two lists (v1.2.0)
+
+Three changes of a Data step work on every item, without AI:
+
+```json
+[
+  { "op": "days", "field": "due", "to": "left" },
+  {
+    "op": "calc",
+    "left": "price",
+    "how": "times",
+    "right": "quantity",
+    "to": "sum",
+    "places": 2
+  },
+  {
+    "op": "match",
+    "with": "{{node.invoices.output}}",
+    "read": "csv",
+    "pairs": [
+      { "own": "text", "other": "number", "how": "has" },
+      { "own": "amount", "other": "amount", "how": "amount" }
+    ],
+    "take": [{ "from": "customer" }]
+  }
+]
+```
+
+- `days` counts the days from the day of the run until the date in `field`. `since: true` counts the
+  days since then. The date has to look like `2026-12-31`.
+- `calc` takes `how`: `plus`, `minus` or `times`. `places` rounds to 0 to 6 decimals.
+- `match` compares each item with the list `with`. `how` of a pair is `same` (default), `amount`,
+  `inside` (the own value stands inside of the other one) or `has` (the other way round). Each item gets
+  `match`: `sure` when everything fits exactly one entry, `unclear` when only a part fits or several
+  entries do, else `none`. `why` says what a person has to look at. `take` copies fields of a sure entry.
+- A value that is missing or not clear gives an empty field and never a guess.
+- `total` takes `places` too, and `text` takes `empty`: the text when the list has no items.
 
 ### Script files
 

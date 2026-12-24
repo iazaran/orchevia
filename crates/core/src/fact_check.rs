@@ -27,6 +27,12 @@ const KEPT: usize = 4;
 /// Files of a folder that hold a text.
 const TEXTS: &[&str] = &["txt", "md", "csv", "tsv", "json", "html", "htm", "eml"];
 
+/// Whether a check can read this file as a source.
+pub(crate) fn is_text(path: &Path) -> bool {
+    let end = path.extension().map(|end| end.to_string_lossy());
+    end.is_some_and(|end| TEXTS.contains(&end.to_ascii_lowercase().as_str()))
+}
+
 /// What a source is read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

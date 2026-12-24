@@ -35,6 +35,12 @@ const MORE: Place[] = [
     hint: 'What starts by itself',
   },
   {
+    id: 'assistants',
+    label: 'Assistants',
+    icon: 'briefcase',
+    hint: 'They prepare the work that comes back',
+  },
+  {
     id: 'sent',
     label: 'Sent and changed',
     icon: 'transfer',

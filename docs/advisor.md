@@ -99,6 +99,7 @@ It is an estimate and no promise. It is also no advice about law, tax or staff.
 **Try the first one safely** opens the next step that fits. It starts nothing by itself:
 
 - a ready-made workflow, with made-up examples to test it on
+- an [assistant](./assistants.md) for this kind of work, with its jobs and what it knows
 - [Teach by example](./teach-by-example.md)
 - [Work alongside me](./work-alongside-me.md), for a workflow that is there
 - [What if](./what-if-and-benefit.md), when a step of a workflow waits for long

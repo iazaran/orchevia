@@ -115,6 +115,14 @@
   languages and the next steps are in `src/lib/advisor-catalog.json`, which both sides use. The table
   `advisor` is in no backup. `src/lib/advisor.ts` and `src/lib/mock-advisor.ts` are the twins, and
   `src/test/advisor.json` the fixture that both must match.
+- `assistants.rs`: the [ready-made assistants](assistants.md). The kinds, their jobs and the names of
+  columns are in `src/lib/assistants.json`, which both sides read. A job is a template
+  (`templates/business.rs`) and a normal workflow. The tables `assistants`, `assistant_jobs` and
+  `business_knowledge` only link to it and keep what the person wrote. `filled` gives a run that text
+  for the inputs that are empty, so the workflow itself never carries it.
+  `src/lib/mock-assistants.ts` is the twin.
+- `rows.rs`: days between dates, sums of a row and matches between two tables for the Data step.
+  `src/lib/rows.ts` is the twin, and `src/test/data-change.json` the fixture.
 - `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
   `watch.rs` holds the state types, the bounded folder walk (same skip rules as
   `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.

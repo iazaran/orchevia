@@ -1209,6 +1209,7 @@ impl Engine {
         Ok(Gone {
             folder: project.or_else(|| run.execution.workspace.clone()),
             tested: tested(workflow, &rows, &answers),
+            refused: !broken_by(&rows).is_empty(),
             outcome: seen.outcome,
             answers,
         })
@@ -1217,7 +1218,14 @@ impl Engine {
 
 /// What later steps use of an answer, besides its text. The rest tells about
 /// the computer and the AI that gave it.
-const NEEDED: &[&str] = &["severity", "recordsKept", "ticket", "facts", "branch"];
+const NEEDED: &[&str] = &[
+    "severity",
+    "recordsKept",
+    super::invoicing::KEPT,
+    "ticket",
+    "facts",
+    "branch",
+];
 
 /// A run with an example and its saved answers, that is gone again.
 pub(crate) struct Gone {
@@ -1227,6 +1235,8 @@ pub(crate) struct Gone {
     /// The folder that its steps would work in.
     pub folder: Option<String>,
     pub tested: Vec<(String, Tested)>,
+    /// A check of the workflow does not accept a saved answer.
+    pub refused: bool,
 }
 
 /// How a test tried a step. What says less comes later.

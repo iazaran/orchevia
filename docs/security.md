@@ -420,6 +420,10 @@ got, and none sees the words behind the stand-ins.
   recovered or used as the start of a real run. The time gives no permission: a watcher asks for
   everything itself. What it kept is only on this computer, and deleting it removes it from the
   database file.
+- **Assistants.** Setting up an [assistant](./assistants.md) makes normal workflows and starts nothing. No
+  job sends, pays or decides, and none gets a permission. What a person wrote about the business is in
+  the database of this computer and in the runs that used it, and never in the workflow that somebody
+  shares. A paired browser needs full access to set one up, to change what it knows or to remove it.
 - **Standing approvals.** An approval can answer itself for 10 runs after three yeses in a row
   ([approvals that learn](./execution.md#approvals-that-learn)). The permission belongs to the exact
   content of the workflow and of those that it runs, to the values that it was started with, and to

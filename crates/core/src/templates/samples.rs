@@ -40,7 +40,8 @@ fn steps_of<'a>(
 }
 
 /// Give a workflow that a template just made the examples of that template.
-/// Returns how many there are.
+/// One whose answer a check of this workflow refuses is left out: an assistant
+/// has limits that its template does not have. Returns how many there are.
 pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Result<usize, String> {
     let db = engine.db();
     let say = |error: crate::db::DbError| error.to_string();
@@ -59,6 +60,7 @@ pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Resul
             *id = (*new).to_string();
         }
     };
+    let mut added = 0;
     for sample in samples {
         let mut sample = sample.clone();
         for answer in &mut sample.answers {
@@ -76,14 +78,19 @@ pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Resul
         // person may have chosen another place for the messages, so the result
         // is the one of this workflow.
         if let Ok(gone) = engine.go_free(&workflow, &example, true).await {
+            if gone.refused {
+                db.delete_example(&example.id).map_err(say)?;
+                continue;
+            }
             if gone.outcome.untested.is_empty() {
                 example.expected = gone.outcome;
             }
             example.answers = gone.answers;
             db.save_example(example).map_err(say)?;
         }
+        added += 1;
     }
-    Ok(samples.len())
+    Ok(added)
 }
 
 #[cfg(all(test, unix))]

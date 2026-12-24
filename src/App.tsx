@@ -24,6 +24,7 @@ import { RunsView } from './components/RunsView';
 import { TemplatesView } from './components/TemplatesView';
 import { UsageView } from './components/UsageView';
 import { WorkflowsView } from './components/WorkflowsView';
+import { AssistantsView } from './components/AssistantsView';
 import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
 import { RepeatedWorkDialog } from './components/RepeatedWork';
@@ -58,6 +59,7 @@ const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
+  { id: 'assistants', label: 'Assistants', icon: 'briefcase' },
 ];
 
 /** For what a button does later, outside of drawing. */
@@ -177,7 +179,7 @@ export function App(): React.JSX.Element {
     document.addEventListener('visibilitychange', refresh);
     return () => document.removeEventListener('visibilitychange', refresh);
   }, []);
-  // Ctrl/⌘ + 1–5 open the sidebar pages, Ctrl/⌘ + , Settings, ? the list of
+  // Ctrl/⌘ + 1–6 open the sidebar pages, Ctrl/⌘ + , Settings, ? the list of
   // keys. Like the palette, they wait while another dialog is open.
   useEffect(() => {
     const mac = /mac/i.test(navigator.platform);
@@ -575,6 +577,7 @@ export function App(): React.JSX.Element {
           {view === 'settings' && <GeneralSettings theme={theme} setTheme={setTheme} />}
           {view === 'home' && <HomeView />}
           {view === 'advisor' && <AdvisorView />}
+          {view === 'assistants' && <AssistantsView />}
           {view === 'workflows' && <WorkflowsView />}
           {view === 'agents' && <AgentsView />}
           {view === 'templates' && <TemplatesView />}

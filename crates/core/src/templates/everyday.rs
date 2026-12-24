@@ -11,7 +11,7 @@ use crate::web_request::{Keep, WebRequest};
 use crate::workflow::{ConditionClause, ConditionLogic, ConditionOp, WorkflowInput};
 
 /// The word of an AI step for "this is not worth a message".
-const NOTHING: &str = "NOTHING";
+pub(super) const NOTHING: &str = "NOTHING";
 
 pub(super) fn all() -> Vec<Template> {
     vec![
@@ -30,14 +30,14 @@ pub(super) fn all() -> Vec<Template> {
     ]
 }
 
-fn starts_with(template: Template, start: TemplateStart) -> Template {
+pub(super) fn starts_with(template: Template, start: TemplateStart) -> Template {
     Template {
         start: Some(start),
         ..template
     }
 }
 
-fn event(kind: WatcherKind) -> TemplateStart {
+pub(super) fn event(kind: WatcherKind) -> TemplateStart {
     TemplateStart::Event {
         kind,
         words: None,
@@ -47,7 +47,7 @@ fn event(kind: WatcherKind) -> TemplateStart {
 }
 
 /// An AI step that answers with a text and touches nothing.
-fn answer(id: &str, y: f64, label: &str, role: &str, prompt: &str) -> Node {
+pub(super) fn answer(id: &str, y: f64, label: &str, role: &str, prompt: &str) -> Node {
     node(
         id,
         NodeKind::Agent,
@@ -80,7 +80,7 @@ fn read_page(id: &str, y: f64, label: &str, url: &str, keep: Keep) -> Node {
     )
 }
 
-fn list(id: &str, y: f64, label: &str, source: &str, changes: Vec<DataOp>) -> Node {
+pub(super) fn list(id: &str, y: f64, label: &str, source: &str, changes: Vec<DataOp>) -> Node {
     node(
         id,
         NodeKind::Data,
@@ -98,7 +98,14 @@ fn list(id: &str, y: f64, label: &str, source: &str, changes: Vec<DataOp>) -> No
     )
 }
 
-fn write_file(id: &str, y: f64, label: &str, action: FileAction, path: &str, text: &str) -> Node {
+pub(super) fn write_file(
+    id: &str,
+    y: f64,
+    label: &str,
+    action: FileAction,
+    path: &str,
+    text: &str,
+) -> Node {
     node(
         id,
         NodeKind::File,
@@ -119,7 +126,13 @@ fn write_file(id: &str, y: f64, label: &str, action: FileAction, path: &str, tex
 
 /// Only for the person: these are drafts, invoices and names of guests. The
 /// form of the template asks whether it goes somewhere else.
-fn tell(id: &str, (x, y): (f64, f64), label: &str, subject: &str, message: &str) -> Node {
+pub(super) fn tell(
+    id: &str,
+    (x, y): (f64, f64),
+    label: &str,
+    subject: &str,
+    message: &str,
+) -> Node {
     node(
         id,
         NodeKind::Message,
@@ -135,7 +148,14 @@ fn tell(id: &str, (x, y): (f64, f64), label: &str, subject: &str, message: &str)
     )
 }
 
-fn question(id: &str, y: f64, label: &str, left: &str, op: ConditionOp, right: &str) -> Node {
+pub(super) fn question(
+    id: &str,
+    y: f64,
+    label: &str,
+    left: &str,
+    op: ConditionOp,
+    right: &str,
+) -> Node {
     node(
         id,
         NodeKind::Condition,
@@ -157,7 +177,7 @@ fn question(id: &str, y: f64, label: &str, left: &str, op: ConditionOp, right: &
 }
 
 /// What a new mail brings. Started by hand, a run asks for it.
-fn mail_inputs() -> Vec<WorkflowInput> {
+pub(super) fn mail_inputs() -> Vec<WorkflowInput> {
     vec![
         input("mailFrom", "From", None),
         input("mailSubject", "Subject", None),
@@ -168,7 +188,8 @@ fn mail_inputs() -> Vec<WorkflowInput> {
     ]
 }
 
-const MAIL: &str = "From: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}";
+pub(super) const MAIL: &str =
+    "From: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}";
 
 /// What a new entry of a site brings.
 fn entry_inputs() -> Vec<WorkflowInput> {
@@ -517,6 +538,7 @@ fn mail_invoices() -> Template {
                     template:
                         "{{item.Supplier}} {{item.Number}}: {{item.Amount}} {{item.Currency}}"
                             .into(),
+                    empty: String::new(),
                 },
             ],
         ),
