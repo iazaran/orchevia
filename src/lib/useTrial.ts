@@ -44,6 +44,53 @@ export function useTrial(): {
   return { trial, follow };
 }
 
+/** Follows several tests that belong together until all are over. */
+export function useTrials(): {
+  trials: readonly Trial[];
+  follow: (trials: readonly Trial[]) => void;
+  /** One of them has a newer state. */
+  change: (trial: Trial) => void;
+} {
+  const [trials, follow] = useState<readonly Trial[]>([]);
+  const change = useCallback(
+    (found: Trial) =>
+      follow((shown) => shown.map((one) => (one.id === found.id ? found : one))),
+    [],
+  );
+  const open = trials
+    .filter((one) => one.state === 'running')
+    .map(({ id }) => id)
+    .join('\n');
+  useEffect(() => {
+    if (open === '') return;
+    let alive = true;
+    let timer = 0;
+    const look = (): void => {
+      void Promise.all(
+        open.split('\n').map((id) =>
+          getBackend()
+            .getTrial(id)
+            // The next look may work again.
+            .catch(() => undefined)
+            .then((found) => {
+              if (!alive || found === undefined) return;
+              if (found === null) follow((shown) => shown.filter((one) => one.id !== id));
+              else change(found);
+            }),
+        ),
+      ).then(() => {
+        if (alive) timer = window.setTimeout(look, LOOK_MS);
+      });
+    };
+    timer = window.setTimeout(look, LOOK_MS);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, change]);
+  return { trials, follow, change };
+}
+
 /**
  * After each saved change, the examples are tried with their answers of then.
  * That costs nothing, sends nothing and asks no AI. Gives the test when an

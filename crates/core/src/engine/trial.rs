@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::examples::{
-    self, Act, Allowed, Answer, Case, Example, Outcome, Trial, TrialRun, TrialState, Untested,
+    self, Act, Allowed, Answer, Case, Contender, Example, Outcome, Trial, TrialRun, TrialState,
+    Untested, Work,
 };
 use crate::rehearsal::Reason;
 use crate::run_controls::FixtureResult;
@@ -116,6 +117,29 @@ fn question(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     name
+}
+
+/// How long an answer took when the AI was asked, in milliseconds.
+const TOOK: &str = "tookMs";
+
+/// What the AI steps of a run took, with the answers of then as they were then.
+fn work_of(workflow: &Workflow, rows: &[StoredNodeResult]) -> Work {
+    let mut work = Work::default();
+    for row in rows.iter().filter(|row| is_answer(row)) {
+        let ai = |node: &Node| node.id == row.node_id && node.kind == NodeKind::Agent;
+        let about = about(row);
+        if !workflow.nodes.iter().any(ai) || about["rehearsed"].is_object() {
+            continue;
+        }
+        work.answers += 1;
+        work.duration_ms += about[TOOK].as_u64().unwrap_or(row.duration_ms);
+        let cost = about["agentUsage"]["reported_cost_usd"].as_f64();
+        match cost.filter(|cost| cost.is_finite() && *cost >= 0.0) {
+            Some(cost) => work.cost_usd += cost,
+            None => work.unknown_costs += 1,
+        }
+    }
+    work
 }
 
 fn about(row: &StoredNodeResult) -> serde_json::Value {
@@ -340,6 +364,10 @@ fn look(
                 for name in ["rehearsed", "asked", "stored", "notDispatched", "exact"] {
                     all.remove(name);
                 }
+                // An answer of then keeps the time that it took then.
+                if node.kind == NodeKind::Agent && !all.contains_key(TOOK) {
+                    all.insert(TOOK.into(), serde_json::json!(row.duration_ms));
+                }
             }
             seen.answers.push(Answer {
                 node_id: node.id.clone(),
@@ -483,8 +511,13 @@ impl Engine {
         now: &Workflow,
         ids: &[String],
         allowed: Allowed,
+        contender: Option<Contender>,
     ) -> Result<Trial, EngineError> {
         let refuse = |text: String| EngineError::Validation(text);
+        let name = contender.as_ref().map(|one| one.name.trim());
+        if name.is_some_and(|name| name.is_empty() || name.chars().count() > 200) {
+            return Err(refuse("Give each AI of the comparison a name.".into()));
+        }
         let chosen: Vec<Example> = self
             .db
             .examples_of(&now.id)?
@@ -511,6 +544,7 @@ impl Engine {
             workflow: now.clone(),
             before: before.cloned(),
             allowed,
+            contender,
             state: TrialState::Running,
             cases: chosen.iter().map(Case::of).collect(),
             created_at: Utc::now(),
@@ -665,6 +699,7 @@ impl Engine {
         case.cost_usd = spend.reported_usd;
         case.unknown_costs = spend.unknown_attempts;
         case.duration_ms = start.elapsed().as_millis() as u64;
+        case.work = Some(work_of(both.now, &rows));
         case.changes = examples::changes(&example.expected, &outcome);
         case.verdict = Some(examples::verdict(&outcome, &case.changes, &case.broken));
         case.then = example.expected.clone();

@@ -97,7 +97,9 @@ impl Bench {
 
 async fn tried(bench: &Bench, before: &Workflow, now: &Workflow, allowed: Allowed) -> Trial {
     let engine = bench.engine();
-    let trial = engine.new_trial(Some(before), now, &[], allowed).unwrap();
+    let trial = engine
+        .new_trial(Some(before), now, &[], allowed, None)
+        .unwrap();
     engine.run_trial(&trial.id).await.unwrap()
 }
 
@@ -183,6 +185,81 @@ async fn it_shows_what_a_change_does_and_can_become_the_right_result() {
     assert_eq!(trial.cases[0].verdict, Some(Verdict::Same));
     assert_eq!(trial.cases[0].was, Some(Verdict::Different));
     assert_eq!(ai.calls(), 1);
+}
+
+#[tokio::test]
+async fn another_ai_does_the_same_work_and_each_keeps_what_it_took() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench);
+    let steps = vec![think("{{input.guest}}"), tell("{{node.think.output}}")];
+    let workflow = saved(&bench, steps, &["guest"]);
+    bench
+        .go(&workflow, "real", &inputs(&[("guest", "Noor")]))
+        .await;
+    bench.engine().keep_example("real").unwrap();
+    // The same program under another name with another model: a new question.
+    let mut second = bench.db.get_agent_profile("writer").unwrap().unwrap();
+    second.id = "second".into();
+    second.name = "Second".into();
+    second.model = Some("small".into());
+    bench.db.upsert_agent_profile(&second).unwrap();
+    let mut other = workflow.clone();
+    other.nodes[1].config.agent_profile_id = Some("second".into());
+
+    let as_one = |name: &str, profile: Option<&str>| Contender {
+        group: "g".into(),
+        name: name.into(),
+        steps: vec!["think".into()],
+        profile_id: profile.map(Into::into),
+    };
+    let engine = bench.engine();
+    let refused = engine.new_trial(None, &workflow, &[], ASK, Some(as_one(" ", None)));
+    assert!(refused.unwrap_err().to_string().contains("a name"));
+    let today = engine
+        .new_trial(None, &workflow, &[], ASK, Some(as_one("Writer", None)))
+        .unwrap();
+    let new = engine
+        .new_trial(
+            None,
+            &other,
+            &[],
+            ASK,
+            Some(as_one("Second", Some("second"))),
+        )
+        .unwrap();
+    let today = engine.run_trial(&today.id).await.unwrap();
+    let new = engine.run_trial(&new.id).await.unwrap();
+    assert_eq!(ai.calls(), 2);
+    // The answer of then costs nothing now, and still shows what it took.
+    let (old, now) = (&today.cases[0], &new.cases[0]);
+    assert_eq!((old.stored.len(), old.cost_usd), (1, 0.0));
+    assert_eq!((now.asked.len(), now.cost_usd), (1, 0.5));
+    for case in [old, now] {
+        let work = case.work.clone().unwrap();
+        assert_eq!(
+            (work.answers, work.cost_usd, work.unknown_costs),
+            (1, 0.5, 0)
+        );
+        assert!(work.duration_ms > 0, "{work:?}");
+    }
+    // The comparison can be shown again.
+    let kept = bench.db.list_trials("w").unwrap();
+    let names: Vec<_> = kept
+        .iter()
+        .filter_map(|trial| trial.contender.as_ref())
+        .filter(|one| one.group == "g")
+        .map(|one| one.name.as_str())
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    // A paired browser that watches the workflow sees the real run only.
+    let seen = bench.db.workspace_run_stamps(&["w"]).unwrap();
+    assert_eq!(seen.len(), 1);
+    // The saved workflow is as it was.
+    let saved = bench.db.get_workflow("w").unwrap().unwrap().definition;
+    assert_eq!(
+        saved.nodes[1].config.agent_profile_id.as_deref(),
+        Some("writer")
+    );
 }
 
 #[tokio::test]
@@ -411,7 +488,7 @@ async fn typed_examples_can_be_changed_and_a_deleted_workflow_takes_them_along()
         ..example
     };
     bench.db.save_example(off).unwrap();
-    let none = bench.engine().new_trial(None, &workflow, &[], FREE);
+    let none = bench.engine().new_trial(None, &workflow, &[], FREE, None);
     assert!(none.is_err());
 
     assert!(bench.db.delete_workflow("w").unwrap());

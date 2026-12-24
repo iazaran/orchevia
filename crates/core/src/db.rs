@@ -1950,12 +1950,12 @@ impl SqliteDb {
         let mut stmt = conn.prepare(
             "WITH watched AS (SELECT value FROM json_each(?1))
              SELECT id, workflow_id, status, started_at, finished_at
-             FROM runs WHERE workflow_id IN watched
+             FROM runs WHERE workflow_id IN watched AND trial_id IS NULL
                AND status IN ('running', 'paused', 'succeeded', 'failed', 'cancelled')
              ORDER BY status IN ('running', 'paused') DESC,
                       COALESCE(finished_at, started_at) DESC, rowid DESC
              LIMIT 32 + (SELECT COUNT(*) FROM runs WHERE workflow_id IN watched
-                         AND status IN ('running', 'paused'))",
+                         AND trial_id IS NULL AND status IN ('running', 'paused'))",
         )?;
         let mut rows = stmt.query([serde_json::to_string(workflows)?])?;
         let mut out = Vec::new();
@@ -2045,7 +2045,7 @@ impl SqliteDb {
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".into()))?;
-        let mut stmt=conn.prepare("SELECT id,status,started_at FROM runs WHERE workflow_id=?1 AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 21")?;
+        let mut stmt=conn.prepare("SELECT id,status,started_at FROM runs WHERE workflow_id=?1 AND trial_id IS NULL AND finished_at IS NOT NULL ORDER BY started_at DESC LIMIT 21")?;
         let rows = stmt.query_map([workflow], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }

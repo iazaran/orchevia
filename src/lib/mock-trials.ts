@@ -13,6 +13,7 @@ import {
   verdictOf,
   type Act,
   type Allowed,
+  type Contender,
   type Example,
   type Judged,
   type Outcome,
@@ -21,6 +22,7 @@ import {
   type TrialCase,
   type TrialRun,
   type Untested,
+  type Work,
 } from './examples';
 import {
   dependsOnUnknown,
@@ -104,6 +106,25 @@ const about = (row: StoredNodeResult): Record<string, unknown> => {
     return {};
   }
 };
+
+/** What the AI steps of a run took, with the answers of then as they were then. */
+function workOf(workflow: Workflow, rows: StoredNodeResult[]): Work {
+  const work: Work = { answers: 0, costUsd: 0, unknownCosts: 0, durationMs: 0 };
+  for (const row of rows.filter(isAnswer)) {
+    const said = about(row);
+    const node = workflow.nodes.find(({ id }) => id === row.nodeId);
+    if (node?.type !== 'agent' || typeof said.rehearsed === 'object') continue;
+    work.answers++;
+    work.durationMs +=
+      typeof said.tookMs === 'number' ? said.tookMs : (row.durationMs ?? 0);
+    const cost = (said.agentUsage as { reported_cost_usd?: unknown } | undefined)
+      ?.reported_cost_usd;
+    if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)
+      work.costUsd += cost;
+    else work.unknownCosts++;
+  }
+  return work;
+}
 
 interface Held {
   reason?: string;
@@ -327,7 +348,10 @@ export class MockTrials {
             stdout: row.stdout,
             stderr: row.stderr,
             ...(row.exitCode === undefined ? {} : { exitCode: row.exitCode }),
-            structured,
+            structured:
+              node.type === 'agent'
+                ? { tookMs: row.durationMs ?? 0, ...structured }
+                : structured,
           },
         });
       }
@@ -483,7 +507,11 @@ export class MockTrials {
     before: Workflow | null,
     ids: string[],
     allowed: Allowed,
+    contender?: Contender,
   ): Trial {
+    const letters = Array.from(contender?.name.trim() ?? '-').length;
+    if (letters === 0 || letters > 200)
+      throw new Error('Give each AI of the comparison a name.');
     const chosen = this.examples.filter(
       (one) =>
         one.workflowId === workflow.id &&
@@ -503,6 +531,7 @@ export class MockTrials {
       workflow: structuredClone(workflow),
       ...(before === null ? {} : { before: structuredClone(before) }),
       allowed,
+      ...(contender === undefined ? {} : { contender: { ...contender } }),
       state: 'running',
       cases: chosen.map((one) => ({
         exampleId: one.id,
@@ -635,6 +664,7 @@ export class MockTrials {
     const spend = reportedSpend(workflow, rows);
     one.costUsd = spend.reportedUsd;
     one.unknownCosts = spend.unknownAttempts;
+    one.work = workOf(workflow, rows);
     if (one.asked.length > 0) {
       const known = (example.answers ??= []);
       for (const answer of this.look(run).answers)

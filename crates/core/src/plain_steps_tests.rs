@@ -42,8 +42,15 @@ pub(crate) struct Bench {
 
 impl Bench {
     pub(crate) fn new() -> Self {
+        let db = SqliteDb::open_in_memory().unwrap();
+        // Tests use the same names. One must not tidy the folder of another.
+        let root = crate::workspace::home_dir().unwrap();
+        let root = root.join(uuid::Uuid::new_v4().simple().to_string());
+        let root = root.to_string_lossy();
+        db.set_setting(crate::workspace::WORKSPACE_ROOT_SETTING, &root)
+            .unwrap();
         Self {
-            db: Arc::new(SqliteDb::open_in_memory().unwrap()),
+            db: Arc::new(db),
             cancel: CancellationRegistry::default(),
         }
     }

@@ -543,6 +543,26 @@ Orchevia cannot hold to reading.
 **When an AI proposes a change** (**Refine**), **Test it on … examples** tries the draft before you take
 it.
 
+### Compare AIs on the same past work
+
+Would a smaller or a local AI do this job as well? **Examples and tests → Compare AIs** answers it with
+your own work, not with a ranking on the internet.
+
+1. Choose the AI step, or all of them, and up to three other AIs that you have connected. Each one says
+   whether your texts go to a service or stay on this computer. Tick **My texts must stay on this
+   computer** to leave the others out, also of the advice.
+2. Every AI does the same examples. The AI of today keeps its answers of then. Nothing is sent or changed.
+3. Answers that differ from what you accepted come one after the other, without the name of the AI, and
+   equal ones only once. Say **Better**, **As good** or **Worse**.
+
+Then a table shows for each AI how many results were right, how much is left to correct, the time and the
+[API value](workflow-costs.md). When an AI does not report what an answer cost, the table says so and the
+advice never calls it cheaper. Orchevia suggests a change only from three examples on, and only to an AI
+that was right at least as often as yours.
+
+**Use …** puts that AI into the step. Your workflow changes only then, and the version before stays in its
+history.
+
 Examples hold real texts, like the runs they come from. They stay on this computer and in your backups. An
 example keeps its texts also when you delete its run. In **Examples and tests** you can rename them, correct
 the right result, add a note, turn them off and delete them. A workflow can have 100, and one example at

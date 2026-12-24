@@ -74,6 +74,27 @@ export interface Change {
 export type Verdict = 'same' | 'different' | 'broken' | 'untested';
 export type Judged = 'better' | 'asGood' | 'worse';
 
+/** What the answers of the AI took when they were asked, also when a test took
+ * one of then and paid nothing. */
+export interface Work {
+  answers: number;
+  costUsd: number;
+  /** Answers whose AI did not say what they cost. */
+  unknownCosts: number;
+  durationMs: number;
+}
+
+/** One of several AIs that go through the same examples. */
+export interface Contender {
+  /** The tests of one comparison share it. */
+  group: string;
+  name: string;
+  /** The steps that it does. */
+  steps: string[];
+  /** The saved AI. Without one it is the workflow as it is. */
+  profileId?: string;
+}
+
 export interface TrialCase {
   exampleId: string;
   name: string;
@@ -94,6 +115,7 @@ export interface TrialCase {
   costUsd: number;
   unknownCosts: number;
   durationMs: number;
+  work?: Work;
   judged?: Judged;
 }
 
@@ -111,6 +133,7 @@ export interface Trial {
   workflow: Workflow;
   before?: Workflow;
   allowed: Allowed;
+  contender?: Contender;
   state: 'running' | 'done' | 'stopped';
   cases: TrialCase[];
   createdAt: string;

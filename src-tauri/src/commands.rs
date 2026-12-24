@@ -867,10 +867,11 @@ pub async fn start_trial(
     before: Option<Workflow>,
     examples: Vec<String>,
     allowed: orchevia_core::examples::Allowed,
+    contender: Option<orchevia_core::examples::Contender>,
 ) -> Result<orchevia_core::examples::Trial, String> {
     let trial = state
         .engine
-        .new_trial(before.as_ref(), &workflow, &examples, allowed)
+        .new_trial(before.as_ref(), &workflow, &examples, allowed, contender)
         .map_err(plainly)?;
     go_on_with_trial(&state, trial.id.clone());
     Ok(trial)

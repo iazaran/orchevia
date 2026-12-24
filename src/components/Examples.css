@@ -203,3 +203,115 @@
   border-radius: var(--radius-m);
   background: var(--bg-2);
 }
+
+/* Several AIs on the same past work. */
+.compare-body {
+  display: grid;
+  gap: 14px;
+}
+.compare-body p {
+  margin: 0;
+}
+.compare-choices {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.compare-choices legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+.compare-ai {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+  cursor: pointer;
+}
+.compare-ai:has(input:checked) {
+  border-color: var(--accent);
+}
+.compare-ai:has(input:disabled) {
+  color: var(--text-2);
+  cursor: default;
+}
+.compare-ai input {
+  flex: none;
+}
+.compare-body small {
+  display: block;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.compare-progress {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.compare-progress li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(60px, 160px) auto;
+  align-items: center;
+  gap: 10px;
+}
+.compare-progress progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.compare-ais {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.compare-ais :is(th, td) {
+  padding: 10px 12px 10px 0;
+  border-top: 1px solid var(--border-soft);
+  text-align: start;
+  vertical-align: top;
+}
+.compare-ais thead th {
+  border-top: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* One card for each AI on a phone. */
+@media (max-width: 640px) {
+  .compare-ais thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .compare-ais :is(tbody, tr, th, td) {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+  .compare-ais tr {
+    padding: 12px 0;
+    border-top: 1px solid var(--border-soft);
+  }
+  .compare-ais td {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 10px;
+    margin-top: 6px;
+  }
+  .compare-ais td::before {
+    grid-row: span 2;
+    color: var(--text-2);
+    content: attr(data-label);
+  }
+}

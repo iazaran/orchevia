@@ -378,7 +378,7 @@ import {
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MockTrials } from './mock-trials';
-import type { Allowed, Example, Judged, Trial, TrialRun } from './examples';
+import type { Allowed, Contender, Example, Judged, Trial, TrialRun } from './examples';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import {
   ASKED,
@@ -679,6 +679,8 @@ export interface Backend {
     before: Workflow | null,
     examples: string[],
     allowed: Allowed,
+    /** This test is one of a comparison. */
+    contender?: Contender,
   ): Promise<Trial>;
   allowTrial(trialId: string, allowed: Allowed): Promise<Trial>;
   stopTrial(trialId: string): Promise<Trial | null>;
@@ -1396,8 +1398,15 @@ class TauriBackend implements Backend {
     before: Workflow | null,
     examples: string[],
     allowed: Allowed,
+    contender?: Contender,
   ): Promise<Trial> {
-    return this.invoke('start_trial', { workflow, before, examples, allowed });
+    return this.invoke('start_trial', {
+      workflow,
+      before,
+      examples,
+      allowed,
+      contender: contender ?? null,
+    });
   }
   allowTrial(trialId: string, allowed: Allowed): Promise<Trial> {
     return this.invoke('allow_trial', { trialId, allowed });
@@ -7969,8 +7978,9 @@ class MockBackend implements Backend {
     before: Workflow | null,
     examples: string[],
     allowed: Allowed,
+    contender?: Contender,
   ): Promise<Trial> {
-    return this.trials.start(workflow, before, examples, allowed);
+    return this.trials.start(workflow, before, examples, allowed, contender);
   }
   async allowTrial(trialId: string, allowed: Allowed): Promise<Trial> {
     return this.trials.allow(trialId, allowed);

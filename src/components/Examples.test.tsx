@@ -72,6 +72,10 @@ const panel = (workflow: StoredWorkflow, warning: Trial | null = null): void => 
       workflow={workflow}
       warning={warning}
       onSettled={vi.fn()}
+      onUse={async (changed) => {
+        await getBackend().saveWorkflow(changed);
+        return true;
+      }}
       onClose={vi.fn()}
     />,
   );
@@ -114,6 +118,48 @@ describe('examples', () => {
     click('Ask the AI for it');
     expect(await screen.findByText(/Done anew: “Think”/)).toBeInTheDocument();
     expect(screen.queryByText('1 not tested')).not.toBeInTheDocument();
+  });
+
+  it('compares AIs without their names and changes the step only on a click', async () => {
+    const backend = getBackend();
+    const other = await backend.saveAgentProfile({
+      ...createDefaultProfile('codex'),
+      name: 'Second AI',
+    });
+    useAppStore.setState({ profiles: await backend.listAgentProfiles() });
+    await backend.keepExample(runId);
+    const mine = flow(profile);
+    panel(await saved(mine));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare AIs' }));
+    const box = screen.getByRole('dialog', { name: 'Compare AIs' });
+    const start = within(box).getByRole('button', { name: 'Compare on 1 example' });
+    expect(start).toBeDisabled();
+    const choice = within(box).getByRole('checkbox', { name: /^Second AI/ });
+    expect(within(box).getByText('Your texts go to Codex')).toBeInTheDocument();
+    // Nothing leaves this computer when the person does not want it.
+    const stay = within(box).getByRole('checkbox', { name: /must stay/ });
+    fireEvent.click(stay);
+    expect(choice).toBeDisabled();
+    fireEvent.click(stay);
+    fireEvent.click(choice);
+    fireEvent.click(start);
+    const judge = await within(box).findByRole('region', {
+      name: 'Decide about an answer',
+    });
+    expect(within(box).queryByText(/Second AI \(Codex/)).not.toBeInTheDocument();
+    fireEvent.click(within(judge).getByRole('button', { name: 'As good' }));
+    const table = await within(box).findByRole('table');
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(within(table).getByRole('rowheader', { name: /^Second AI/ })).toBeVisible();
+    // One example is no reason to change anything.
+    expect(within(box).getByText('No reason to change')).toBeInTheDocument();
+    const step = async (): Promise<string | undefined> =>
+      (await backend.listWorkflows()).find(({ id }) => id === 'greet')?.definition
+        .nodes[1]?.config.agentProfileId;
+    expect(await step()).toBe(profile);
+    fireEvent.click(within(box).getByRole('button', { name: /^Use Second AI/ }));
+    expect(await within(box).findByText(/from the next run on/)).toBeInTheDocument();
+    expect(await step()).toBe(other.id);
   });
 
   it('can be renamed, corrected, turned off and deleted', async () => {

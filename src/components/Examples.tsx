@@ -22,6 +22,7 @@ import type { StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AttemptEstimate } from './AttemptEstimate';
 import { CloseButton } from './CloseButton';
+import { CompareAis } from './CompareAis';
 import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
 import { Notice } from './Notice';
@@ -660,6 +661,7 @@ export function ExamplesPanel({
   workflow,
   warning,
   onSettled,
+  onUse,
   onClose,
 }: {
   workflow: StoredWorkflow;
@@ -667,9 +669,12 @@ export function ExamplesPanel({
   warning: Trial | null;
   /** The person looked at the warning. */
   onSettled: () => void;
+  /** Put a changed workflow into the editor. Says whether it is saved. */
+  onUse: (workflow: Workflow) => Promise<boolean>;
   onClose: () => void;
 }): React.JSX.Element {
   const { id, definition } = workflow;
+  const [comparing, setComparing] = useState(false);
   const [examples, setExamples] = useState<Example[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -724,6 +729,11 @@ export function ExamplesPanel({
           >
             {starting ? 'Starting…' : `Test on ${many(used, 'example')}`}
           </button>
+          {definition.nodes.some((node) => node.type === 'agent') && (
+            <button type="button" className="btn" onClick={() => setComparing(true)}>
+              Compare AIs
+            </button>
+          )}
         </div>
       )}
       {shown !== null && (
@@ -769,6 +779,14 @@ export function ExamplesPanel({
             />
           )}
         </>
+      )}
+      {comparing && (
+        <CompareAis
+          workflow={definition}
+          examples={used}
+          onUse={onUse}
+          onClose={() => setComparing(false)}
+        />
       )}
     </aside>
   );

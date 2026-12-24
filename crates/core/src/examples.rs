@@ -200,6 +200,33 @@ pub enum Judged {
     Worse,
 }
 
+/// What the answers of the AI took when they were asked, also when a trial
+/// took one of then and paid nothing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Work {
+    pub answers: usize,
+    pub cost_usd: f64,
+    /// Answers whose AI did not say what they cost.
+    pub unknown_costs: usize,
+    pub duration_ms: u64,
+}
+
+/// One of several AIs that go through the same examples.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Contender {
+    /// The trials of one comparison share it.
+    pub group: String,
+    /// What the person calls it.
+    pub name: String,
+    /// The steps that it does.
+    pub steps: Vec<String>,
+    /// The saved AI. Without one it is the workflow as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+}
+
 /// One example in a trial.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -238,6 +265,8 @@ pub struct Case {
     #[serde(default)]
     pub duration_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<Work>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judged: Option<Judged>,
 }
 
@@ -259,6 +288,7 @@ impl Case {
             cost_usd: 0.0,
             unknown_costs: 0,
             duration_ms: 0,
+            work: None,
             judged: None,
         }
     }
@@ -314,6 +344,8 @@ pub struct Trial {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<Workflow>,
     pub allowed: Allowed,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contender: Option<Contender>,
     pub state: TrialState,
     pub cases: Vec<Case>,
     pub created_at: DateTime<Utc>,

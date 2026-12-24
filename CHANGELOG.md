@@ -107,6 +107,12 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   the texts and what it could cost before you say yes. What could not be tested says so and never
   counts as passed. Works for the changes that an AI proposes too.
 
+- **Find the AI that does your work well enough**
+  ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)). Up to four AIs do the same past
+  work. You judge their answers without knowing who wrote them, then see results, time and cost side
+  by side. Orchevia suggests a cheaper or a local AI only when it was right as often as yours, and
+  changes nothing until you say so.
+
 - **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
   page lists the files that an AI or a command changed, made or deleted. Put all of them back, or
   only some, and bring the changes back if you change your mind. It works without Git. Files over

@@ -41,6 +41,8 @@ pub enum VersionReason {
     Refine,
     /// The JSON editor replaced it.
     Json,
+    /// The person chose something that did well on the examples.
+    Examples,
     /// A paired browser or an online version changed it.
     Remote,
     /// A run used it.
@@ -60,6 +62,7 @@ impl VersionReason {
             Self::Restore => "restore",
             Self::Refine => "refine",
             Self::Json => "json",
+            Self::Examples => "examples",
             Self::Remote => "remote",
             Self::Run => "run",
             Self::Once => "once",
@@ -159,7 +162,10 @@ pub(crate) fn keep(
     }
     let reason = if matches!(
         change.reason,
-        VersionReason::Restore | VersionReason::Refine | VersionReason::Json
+        VersionReason::Restore
+            | VersionReason::Refine
+            | VersionReason::Json
+            | VersionReason::Examples
     ) {
         change.reason
     } else if used_by_run(tx, &next.id, &saved_at, &content)? {
@@ -600,6 +606,7 @@ mod tests {
             (VersionReason::Restore, "restore"),
             (VersionReason::Refine, "refine"),
             (VersionReason::Json, "json"),
+            (VersionReason::Examples, "examples"),
             (VersionReason::Remote, "remote"),
             (VersionReason::Run, "run"),
             (VersionReason::Edit, "edit"),

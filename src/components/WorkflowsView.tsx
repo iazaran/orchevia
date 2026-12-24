@@ -3292,6 +3292,9 @@ export function WorkflowsView(): React.JSX.Element {
             workflow={active}
             warning={warning}
             onSettled={settleWarning}
+            onUse={async (changed) =>
+              (await saveActiveWorkflow(changed, undefined, 'examples')) !== undefined
+            }
             onClose={() => setExamplesOpen(false)}
           />
         ) : historyOpen && active !== null ? (

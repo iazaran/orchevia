@@ -182,6 +182,7 @@ pub(super) async fn dispatch(
                 arg!("before"),
                 arg!("examples"),
                 arg!("allowed"),
+                arg!("contender"),
             )
             .await?,
         ),
