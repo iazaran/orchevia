@@ -1696,7 +1696,10 @@ impl<'a> Look<'a> {
         let finding = self.finding(here, "app-connection-missing", Kind::App, Place::Step);
         self.fine(
             finding.clone(),
-            format!("The connection “{account}” to {} is on this computer.", app.name),
+            format!(
+                "The connection “{account}” to {} is on this computer.",
+                app.name
+            ),
         );
         if let Some(host) = crate::business::host_of(self.db, app, account) {
             self.site(finding, &format!("https://{host}/"));

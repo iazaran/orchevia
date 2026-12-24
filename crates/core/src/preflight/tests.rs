@@ -187,6 +187,45 @@ fn e_invoices_are_looked_for_in_files_folders_and_requests() {
 }
 
 #[test]
+fn the_connection_and_the_file_of_an_app_action_are_looked_at() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let gone = dir.path().join("report.pdf");
+    let act = |app: &str, action: &str, fields: Value| {
+        let action = json!({"app": app, "action": action, "account": "Shop", "fields": fields});
+        step("act", "http", json!({ "appAction": action }))
+    };
+    let find = flow(
+        "w",
+        vec![act("odoo", "find-customer", json!({"name": "Ann"}))],
+    );
+    let report = quiet(&bench.db, &find);
+    let missing = ("app-connection-missing", Severity::Stops);
+    assert_eq!(codes(&report), [missing]);
+    assert!(report.contacts.is_empty(), "{:?}", report.contacts);
+    let of_one = &report.findings[0];
+    assert!(of_one.problem.contains("“Shop” to Odoo"), "{of_one:?}");
+    assert_eq!((of_one.kind, of_one.place), (Kind::App, Place::Step));
+
+    let address = [("address", "shop.example.com")];
+    let company = Some(("1", "Shop"));
+    crate::business::connect(&bench.db, "odoo", "Shop", "", &address, company, "a-key");
+    let report = quiet(&bench.db, &find);
+    assert_eq!(codes(&report), []);
+    assert_eq!(report.contacts, ["shop.example.com"]);
+
+    // The file that goes to an app, also when its connection is missing.
+    let save = act("onedrive", "save-file", json!({"file": gone}));
+    let report = quiet(&bench.db, &flow("w", vec![save]));
+    let wrong = codes(&report);
+    assert!(
+        wrong.contains(&("file-missing", Severity::Stops)),
+        "{wrong:?}"
+    );
+    assert!(wrong.contains(&missing), "{wrong:?}");
+}
+
+#[test]
 fn a_step_that_is_not_finished_is_named_and_nothing_else_of_it() {
     let bench = Bench::new();
     let open = json!({"unfinished": "Choose the app again.", "file": {

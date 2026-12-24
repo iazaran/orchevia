@@ -120,6 +120,38 @@ it('finds a key that is missing or not allowed for the host, and asks nobody', a
   });
 });
 
+it('finds a business app that is not connected, and names where it leads', async () => {
+  const workflow = withStep('http', {
+    appAction: {
+      app: 'odoo',
+      action: 'find-customer',
+      account: 'Shop',
+      fields: { name: 'Ann' },
+    },
+  });
+  const by = { kind: 'person', inputs: {} } as const;
+  const before = await backend.preflight(workflow, by);
+  expect(wrong(before)).toEqual(['app-connection-missing']);
+  expect(before.contacts).toEqual([]);
+  const { companies } = await backend.saveAppConnection({
+    app: 'odoo',
+    name: 'Shop',
+    settings: { address: 'shop.example.com' },
+    key: 'a-key',
+  });
+  // The key opens several, so the person chooses one.
+  const [first] = companies;
+  if (first !== undefined) {
+    expect(wrong(await backend.preflight(workflow, by))).toEqual([
+      'app-connection-missing',
+    ]);
+    await backend.chooseAppCompany('odoo', 'Shop', first.id);
+  }
+  const after = await backend.preflight(workflow, by);
+  expect(wrong(after)).toEqual([]);
+  expect(after.contacts).toEqual(['shop.example.com']);
+});
+
 it('finds an empty field only where nobody is there to fill it in', async () => {
   const workflow = withStep('approval', { message: 'Go on?' });
   workflow.inputs = [

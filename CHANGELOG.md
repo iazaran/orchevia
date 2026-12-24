@@ -132,7 +132,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   unusual wait in the Inbox. You see the old and the new row, correct a value and see what that does
   to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
   like this now.
-
+- **Business apps** ([guide](./docs/business-apps.md)). A step can look things up and prepare
+  things in 17 apps, such as Odoo, Pennylane, Billit, Sage, Excel, Outlook Calendar, Stripe and
+  HubSpot. Choose what it should do, such as “Create a draft invoice”, connect the app once and
+  fill in a small form. No AI and no program is needed, and no action moves money.
+- **Safe changes in an app.** Orchevia notes each change under **Sent and changed** before it asks
+  the app. When the answer gets lost, it does not simply try again.
+- **Try and rehearse an app.** Try a reading action from the step itself, and rehearse a changing
+  one before the first real run. When you name an app in your request, an AI draft uses its ready
+  actions.
 - **E-invoices** ([guide](./docs/e-invoices.md)). Orchevia reads e-invoices (UBL, CII, Factur-X and
   ZUGFeRD) exactly and without AI, and says in plain words what is wrong with them. It compares one
   with your order and tells you when a supplier suddenly has a new bank account.

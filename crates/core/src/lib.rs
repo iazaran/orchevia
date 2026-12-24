@@ -118,10 +118,10 @@ pub use workflow::{
 
 pub mod workflow_document;
 
-#[cfg(all(test, unix))]
-mod checks_engine_tests;
 #[cfg(test)]
 mod business_engine_tests;
+#[cfg(all(test, unix))]
+mod checks_engine_tests;
 #[cfg(test)]
 mod cli_canary;
 #[cfg(all(test, unix))]
