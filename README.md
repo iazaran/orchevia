@@ -65,8 +65,13 @@ Every link below is the [latest release](https://github.com/iazaran/orchevia/rel
 | Mac with an Intel processor              | [Orchevia-macos-x86_64.dmg](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-macos-x86_64.dmg)           | Open it and drag Orchevia to Applications  |
 | Other Linux                              | [Orchevia-linux-x86_64.AppImage](https://github.com/iazaran/orchevia/releases/latest/download/Orchevia-linux-x86_64.AppImage) | Allow it to run as a program, then open it |
 
-The Linux files need an x86_64 (Intel or AMD) processor. They are built on Ubuntu
-24.04, and older systems may not run them.
+The Linux files need an x86_64 (Intel or AMD) processor and a system from 2024 or
+newer. From 1.2.0, each release is installed, started, updated and removed on Debian 13,
+Ubuntu 24.04 and Ubuntu 26.04 before it is published.
+
+**Need help?** [Install, update and recover](./docs/install-and-recover.md) explains the
+warnings you can see, how to go back to an older version, and what to do when Orchevia does
+not start.
 
 **Windows 11 is a preview.** Read [how to install it, what differs and what was not
 tested](./docs/windows.md) before you download it.
@@ -141,8 +146,8 @@ shasum -a 256 -c SHA256SUMS --ignore-missing
 
 Orchevia tells you when a new version is ready (a banner, an Inbox entry and the
 installer link under **Settings → General → Updates**, where you can also turn the check
-off). From v0.1.24, AppImage and macOS copies can choose **Install and restart** there:
-Orchevia downloads the signed update, checks its signature and restarts. With the
+off). AppImage and macOS copies, and Windows copies from 1.2.0, can choose **Install and
+restart** there: Orchevia downloads the signed update, checks its signature and restarts. With the
 package repository run `sudo apt update && sudo apt upgrade`; otherwise install the
 new file over the old one. Your workflows and history are kept.
 
@@ -448,7 +453,8 @@ passing test never merges anything unless you add that write step.
 | Run another workflow, once or for each list item  | Run a workflow       | Workflow, its inputs, optional list  |
 | Choose a path or pause for a decision             | Condition / Approval | Condition or approval message        |
 
-More: [the Windows preview](docs/windows.md),
+More: [install, update and recover](docs/install-and-recover.md),
+[the Windows preview](docs/windows.md),
 [running from the terminal](docs/command-line.md),
 [workflows in a project folder](docs/project-workflows.md),
 [execution semantics](docs/execution.md), [agent profiles and permissions](docs/agents.md),
@@ -476,8 +482,8 @@ Details: [security model](./docs/security.md) and [SECURITY.md](./SECURITY.md).
 - **Beta:** Linux x86_64 and macOS (Apple Silicon and Intel). Check the release notes for
   [macOS signing](./docs/macOS-signing.md). Ad-hoc builds may need **Open Anyway** on
   first launch.
-- **Preview:** Windows 11 x86_64. It is not signed and does not update itself. See its
-  [differences and limits](./docs/windows.md).
+- **Preview:** Windows 11 x86_64. The notes of a release say whether its installer is
+  [signed](./docs/windows-signing.md). See its [differences and limits](./docs/windows.md).
 - **Tools and sign-in:** install and authenticate CLIs yourself. Orchevia reads only
   `PATH` from your login shell; Jira and other MCP servers may need credentials in the
   environment the app was started from.

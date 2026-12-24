@@ -2,9 +2,13 @@
 
 ## Supported versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.1.x   | :white_check_mark: |
+Fixes come in a new release. [Update](./docs/install-and-recover.md#update) before you
+report a problem of an older version.
+
+| Version            | Supported          |
+| ------------------ | ------------------ |
+| The latest release | :white_check_mark: |
+| Older versions     | :x:                |
 
 ## Reporting a vulnerability
 

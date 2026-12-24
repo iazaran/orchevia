@@ -636,9 +636,10 @@ Orchevia also makes a copy before the first start of another version and before
 each restore. It keeps the last two of each in the `backups` folder of its app
 data. On Linux the app data is `dev.orchevia.app` under `$XDG_DATA_HOME`, which
 defaults to `~/.local/share`. On macOS it is
-`~/Library/Application Support/dev.orchevia.app`. If Orchevia cannot start, quit it,
-move `orchevia.db` and the files whose names start with `orchevia.db-` away, and
-copy a backup there as `orchevia.db`.
+`~/Library/Application Support/dev.orchevia.app`, and on Windows
+`%APPDATA%\dev.orchevia.app`. If Orchevia cannot open its data at the start, its window
+says why and offers these copies. [Install, update and recover](./install-and-recover.md)
+has every step, also without that window.
 
 To move one workflow, use **More → Import / Export**, choose **Export** and
 **Orchevia Simple JSON**.

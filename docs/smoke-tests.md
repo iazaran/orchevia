@@ -18,7 +18,9 @@ moves from manual to automated, or when an installer is added.
 | MCP and process cleanup              | CI (core); Manual   | CI (core); Manual     | CI (core, macOS inputs); Manual | Manual              |
 | Feedback during a run                | Manual              | Manual                | Manual                          | Manual              |
 | MCP server check                     | Manual              | Manual                | Manual                          | Manual              |
-| In-place updates                     | Manual (apt)        | Manual (updater)      | Manual (updater)                | Manual (updater)    |
+| Clean systems, removing, going back  | Release, Linux run  | Release (start only)  | Manual                          | Manual              |
+| Data of older versions               | CI (core); Release  | CI (core)             | CI (core)                       | CI (core)           |
+| Updates                              | Release (apt)       | Manual (updater)      | Manual (updater)                | Manual (updater)    |
 | Agent CLIs accept Orchevia's flags   | Weekly              | Weekly                | Weekly (Linux CLIs)             | Weekly (Linux CLIs) |
 | MCP setups and templates (v0.3.1)    | Manual              | Manual                | Manual                          | Manual              |
 | n8n import and export (v0.3.1)       | Manual              | Manual                | Manual                          | Manual              |
@@ -35,7 +37,10 @@ moves from manual to automated, or when an installer is added.
   before anything is published. **Verify the macOS app** checks the signature and
   launches the DMG's app; **Verify the Linux packages launch** starts the app from
   the unpacked `.deb` and the AppImage. Each must open its database in an empty home
-  folder and keep running.
+  folder and keep running. **Install the Linux packages on clean systems** installs,
+  starts, updates and removes them on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. The
+  _Linux run_ ([`linux.yml`](../.github/workflows/linux.yml)) does the same for pull
+  requests that change the packages.
 - **Windows**: [`windows.yml`](../.github/workflows/windows.yml) installs, starts, uses
   and removes the [Windows preview](./windows.md) on GitHub's computers. It is not in
   the matrix: its [manual checks](../implementation-plan/v110-windows.md) are still to do.
@@ -268,7 +273,12 @@ The name appears as a suggestion for that CLI.
   both macOS bundles.
 - A release built without the signing secret has no `latest.json`: **Install and
   restart** is not offered, and the download steps show instead.
-- `.deb`: `sudo apt update && sudo apt upgrade` from the signed apt repository.
+- Windows (from 1.2.0 to a later release, both with the update signing secret): the same as
+  for the AppImage. The release has `latest-windows.json`. Orchevia closes, a small window of
+  the installer shows its progress, and the new version opens by itself, also with background
+  mode on. Then check **Installed apps**: Orchevia is there once.
+- `.deb`: `sudo apt update && sudo apt upgrade` from the signed apt repository. The release
+  tests this with a repository of its own.
   First check that the release's Pages run passed and that
   `https://iazaran.github.io/orchevia/apt/dists/stable/main/binary-amd64/Packages`
   lists the new version: a failed Pages run leaves apt on the previous one.
@@ -287,6 +297,9 @@ cargo test -p orchevia-core --lib -- process::tests:: mcp::tests:: \
 # Linux launch check (needs Xvfb; uses an empty home folder and its own display)
 pnpm tauri build --bundles deb,appimage
 bash scripts/verify-linux-app.sh target/release/bundle
+
+# Install, remove, update and go back on clean systems (needs Docker or Podman)
+bash scripts/verify-linux-install.sh target/release/bundle latest
 
 # macOS signature and launch check
 bash scripts/verify-macos-app.sh target/aarch64-apple-darwin/release/bundle --launch

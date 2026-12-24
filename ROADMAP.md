@@ -19,7 +19,7 @@ walkthrough and the [changelog](./CHANGELOG.md) for release history.
 | Automation      | Schedules in plain words, watchers for mails, feeds, web pages, files, GitHub and other workflows, tasks that are done once and then repeat, finding repeated work, [Motif change reports](./docs/scheduling.md#motif-change-reports), optional Claude briefings, Inbox and background mode |
 | Memory          | Named memories, bounded context, run notes, optional summary compaction and editable summaries                                                                                                                                                                                              |
 | Onboarding      | A first result from a read-only sample, optional setup for your work, CLI discovery, workspace and app connections, system, light and dark themes                                                                                                                                           |
-| Delivery        | Linux and macOS installers, checksums, signed in-place updates, APT repository, optional Developer ID signing and notarization, weekly CLI canary and website demo                                                                                                                          |
+| Delivery        | Linux and macOS installers, checksums, signed in-place updates (Windows from 1.2.0), APT repository, install and update checks on clean Linux systems, optional signing for macOS (notarized) and Windows, weekly CLI canary and website demo                                               |
 
 ## Current priorities
 

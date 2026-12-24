@@ -128,6 +128,18 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   your yes. After three in a row, the same approval can answer itself the next 10 times. It asks again
   after that, and at once when the workflow changes or a run goes wrong.
 
+**Install, update and recover** ([guide](./docs/install-and-recover.md))
+
+- **A window that says why Orchevia cannot start with your data**, and the way back. It names the
+  reason, such as a damaged file or a full disk, offers the copies that Orchevia made and any backup
+  that you saved, and never deletes the file. Before, Orchevia ended without a word.
+- One page for everybody: the warnings that you can see and what they mean, how to check a download,
+  go back to an older version, restore, and remove Orchevia with or without your data.
+- **Windows preview: Install and restart.** From this version on, a copy on Windows can install the
+  next one itself, after it checked the signature of the update.
+- Releases can sign the Windows app with a certificate. The notes of each release say whether its
+  files are signed.
+
 ### Changed
 
 - n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these
@@ -163,6 +175,11 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 ### Fixed
 
 - After **Arrange** from left to right, lines still left a step at its bottom.
+- On a Mac, a step may ask to control another app, such as Finder or Mail. macOS refused without
+  asking you.
+- The `.deb` package no longer installs on systems that are too old for Orchevia, such as Debian 12
+  and Ubuntu 22.04. It installed there and did not start. `apt` now says what is missing.
+- Orchevia starts when the desktop cannot show its tray icon.
 
 ## [1.1.1] - 2026-12-23
 

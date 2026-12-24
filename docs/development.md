@@ -192,11 +192,36 @@ picture of every page for five days. A second job repeats this on Windows 11. Th
 of the required **CI result**. No Windows computer is needed to change the code: push,
 and read the run.
 
-A release builds the preview in two jobs of its own, `windows-build` and
-`windows-publish`. They add the installer and its `.sha256` file after the Linux and
-macOS files are published. When one of them fails, the run is red, but the release is
-complete without Windows. Run the failed jobs again to add it. The update manifest has
-no Windows entry, so the app only tells people about a new version.
+A release builds the preview in jobs of its own: `windows-build`, `windows-sign` (only when
+[signing](./windows-signing.md) is on), `windows-update` and `windows-publish`. They add the
+installer, its `.sha256` file and, with the update signing secret, its `.sig` and
+`latest-windows.json` after the Linux and macOS files are published. When one of them fails,
+the run is red, but the release is complete without Windows. Run the failed jobs again to add
+it. Windows has its own update manifest, so copies before 1.2.0 see no change and only tell
+people about a new version.
+
+## Linux packages (`.github/workflows/linux.yml`)
+
+`scripts/verify-linux-install.sh` installs the `.deb` in a new container of each system that
+the README promises, the way people do, and starts it as an ordinary person. It checks the
+libraries, the menu entry and its icon, removing with the data left alone, a damaged database,
+the AppImage, the install script, and an apt repository with a throwaway key: install the
+last release, add a workflow, update, go back and update again. On Debian 12, apt has to refuse
+the package. The release runs it before anything is published. This workflow runs it for pull
+requests that change the packaging, and by hand. It is not part of **CI result**.
+
+It has already found two problems: the package did not say that it needs glibc 2.38, so it
+installed on Debian 12 and never started. And one more recommended package made
+`apt upgrade` on Ubuntu 24.04 hold Orchevia back. So **do not add a dependency or a
+recommendation lightly**: people would stay on their version without a word.
+
+## Data of older versions
+
+`crates/core/src/fixtures/databases/` has databases that the code of 1.0.2 and 1.1.1 wrote from
+invented data. `upgrade_tests.rs` opens them, interrupts the first start at many points, goes
+on with a waiting approval and restores them as backups. When a release changes a table, add a
+database of the version before it: build an example with its code (`git show v<version>:…`),
+dump it as SQL, and write `{{folder}}` for the folder of the runs.
 
 ## Releases (`.github/workflows/release.yml`)
 
