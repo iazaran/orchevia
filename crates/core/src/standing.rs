@@ -104,7 +104,7 @@ pub(crate) struct Decision {
     pub asked: Option<Asked>,
 }
 
-fn plain(workflow: &Workflow) -> serde_json::Value {
+pub(crate) fn plain(workflow: &Workflow) -> serde_json::Value {
     let mut workflow = workflow.clone();
     for node in &mut workflow.nodes {
         node.position = Position::default();
@@ -275,7 +275,7 @@ const TO: &str = "to ";
 
 /// Everything beside the workflows that decides what their steps may do and as
 /// whom.
-fn rights<'a>(
+pub(crate) fn rights<'a>(
     db: &SqliteDb,
     workflows: impl Iterator<Item = &'a Workflow>,
 ) -> DbResult<BTreeMap<String, serde_json::Value>> {

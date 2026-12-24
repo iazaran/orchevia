@@ -100,6 +100,16 @@ export function InboxView(): React.JSX.Element {
     openRunInRuns(runId).catch((err: unknown) => setMessage(errorMessage(err)));
   };
 
+  /** A notification names the workflow. Two can have the same name. */
+  const openComparison = (title: string): void => {
+    const { observations, setAlongside } = useAppStore.getState();
+    const named = observations.filter(({ workflowName }) => title.endsWith(workflowName));
+    const [only] = named;
+    if (only !== undefined && named.length === 1)
+      setAlongside({ kind: 'see', id: only.observation.id });
+    else setView('automations');
+  };
+
   const unread = notifications.filter((n) => !n.read).length;
 
   const markAllRead = (): void => {
@@ -192,6 +202,11 @@ export function InboxView(): React.JSX.Element {
                 </span>
                 <span className="inbox-actions">
                   {n.kind === START_CHECK && <StartWarningButton notification={n} />}
+                  {n.kind === 'alongside' && (
+                    <button className="btn" onClick={() => openComparison(n.title)}>
+                      Compare
+                    </button>
+                  )}
                   {hasRun && (
                     <button
                       className="btn"
@@ -243,6 +258,8 @@ function notificationWords(kind: string): string {
       return 'Message';
     case 'workspace':
       return 'Your devices';
+    case 'alongside':
+      return 'Alongside you';
     case 'update':
       return 'Orchevia';
     case START_CHECK:

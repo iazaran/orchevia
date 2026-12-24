@@ -216,6 +216,42 @@ pub(super) fn preview(
     })
 }
 
+/// The rows that a step is for, for a comparison with those that a person
+/// added themselves. They may have been quicker than the step.
+pub(super) struct Wanted {
+    pub path: PathBuf,
+    pub head: String,
+    /// Those that it would add or ask about.
+    pub rows: Vec<String>,
+    /// Those that the table has already.
+    pub there: Vec<String>,
+}
+
+pub(super) fn wanted(
+    db: &SqliteDb,
+    task: &TaskInput,
+    place: &Place,
+    text: &str,
+    work: &FileWork,
+) -> Result<Wanted, String> {
+    let work = work.records.clone().unwrap_or_default();
+    let entries = crate::records::entries(&work, text)?;
+    let path = crate::file_step::table_of(place)?;
+    let looked = look(db, &Step::of(task), &path, &work, &entries)?;
+    let lines = |all: &[Fate]| -> Vec<String> {
+        let some = looked.with(|fate| all.contains(&fate));
+        some.filter(|one| one.twin.is_none())
+            .map(|one| looked.sheet.new_line(&one.values))
+            .collect()
+    };
+    Ok(Wanted {
+        head: looked.sheet.table.head(),
+        rows: lines(&[Fate::Write, Fate::Written, Fate::Wait]),
+        there: lines(&[Fate::There]),
+        path,
+    })
+}
+
 /// Write the new entries, and let a person look at those that are not clear.
 pub(super) fn keep(
     sending: &sending::Sending,

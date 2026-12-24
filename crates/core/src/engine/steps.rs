@@ -591,6 +591,17 @@ pub(super) fn record_plan(
     recording::preview(db, task, &place, &text, &work)
 }
 
+/// The rows that such a step is for, also those that are there already.
+pub(super) fn record_rows(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<recording::Wanted, String> {
+    let (place, text) = file_place(db, task, vars)?;
+    let work = task.node.config.file.clone().unwrap_or_default();
+    recording::wanted(db, task, &place, &text, &work)
+}
+
 /// What a File step does.
 pub(super) struct FileChange {
     /// The words in front of the path.

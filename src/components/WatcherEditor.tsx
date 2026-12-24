@@ -58,7 +58,7 @@ import { Notice } from './Notice';
 import { StartCheck } from './Preflight';
 import { TouchDetails } from './TouchLabel';
 
-type Change = (patch: Partial<Watcher>) => void;
+export type Change = (patch: Partial<Watcher>) => void;
 
 /** What should start the workflow? One click answers. */
 export function KindChoice({
@@ -101,7 +101,7 @@ export function KindChoice({
   );
 }
 
-function TextField({
+export function TextField({
   id,
   label,
   value,
@@ -137,7 +137,13 @@ function TextField({
   );
 }
 
-function WebFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+export function WebFields({
+  form,
+  set,
+}: {
+  form: Watcher;
+  set: Change;
+}): React.JSX.Element {
   const entry = form.kind === 'newEntry';
   return (
     <div className="automation-fields">
@@ -170,10 +176,11 @@ const SAME_FOLDER = 'The workflow works in this folder too.';
 
 const NO_MAILBOX = { host: '', user: '', key: '' };
 
-function MailFields({
+export function MailFields({
   form,
   set,
   shared,
+  files = true,
   workflow,
   way,
   onWay,
@@ -181,6 +188,8 @@ function MailFields({
   form: Watcher;
   set: Change;
   shared: boolean;
+  /** Ask where attached files go. */
+  files?: boolean;
   workflow: Workflow | undefined;
   way: MailWay;
   onWay: (way: MailWay) => void;
@@ -369,13 +378,15 @@ function MailFields({
           />
         )}
       </div>
-      <DirPicker
-        id="watch-dir"
-        label="Save attached files in (optional)"
-        example="folder"
-        value={form.repoDir}
-        onChange={(repoDir) => set({ repoDir })}
-      />
+      {files && (
+        <DirPicker
+          id="watch-dir"
+          label="Save attached files in (optional)"
+          example="folder"
+          value={form.repoDir}
+          onChange={(repoDir) => set({ repoDir })}
+        />
+      )}
       {shared && <p className="field-hint">{SAME_FOLDER}</p>}
       <p className="field-hint">
         This only reads. Mails stay unread, and nothing is moved or deleted. Programs,
@@ -416,7 +427,7 @@ function RunFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Ele
   );
 }
 
-function PlaceFields({
+export function PlaceFields({
   form,
   set,
   shared,
@@ -490,7 +501,7 @@ function PlaceFields({
 }
 
 /** Look once at the site or mailbox. Nothing starts and nothing is recorded. */
-function TryWatcher({ form }: { form: Watcher }): React.JSX.Element {
+export function TryWatcher({ form }: { form: Watcher }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState<{
     of: string;
@@ -534,7 +545,7 @@ function TryWatcher({ form }: { form: Watcher }): React.JSX.Element {
 }
 
 /** A workflow that does not read what arrives does the same every time. */
-function ArrivalNotice({
+export function ArrivalNotice({
   form,
   workflow,
 }: {
@@ -658,7 +669,11 @@ function runGets(workflow: Workflow, form: Watcher): string[] {
   );
 }
 
-function formProblems(form: Watcher, hasWorkflows: boolean, way: MailWay): string[] {
+export function formProblems(
+  form: Watcher,
+  hasWorkflows: boolean,
+  way: MailWay,
+): string[] {
   if (form.name.trim() === '') return ['Watcher name must not be empty.'];
   if (!hasWorkflows || form.workflowId.trim() === '')
     return ['Pick the workflow this watcher runs.'];
@@ -687,6 +702,7 @@ export function WatcherEditor({
   kindKnown = false,
   onCancel,
   onSave,
+  onAlongside,
 }: {
   initial: Watcher;
   /** Asks first what should start the workflow. */
@@ -695,6 +711,8 @@ export function WatcherEditor({
   kindKnown?: boolean;
   onCancel: () => void;
   onSave: (watcher: Watcher) => Promise<void>;
+  /** Compare it with the own work first, instead of turning it on. */
+  onAlongside?: ((watcher: Watcher) => void) | undefined;
 }): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
   const [choosing, setChoosing] = useState(isNew && !kindKnown);
@@ -980,6 +998,20 @@ export function WatcherEditor({
             On: the workflow starts by itself
           </label>
         </div>
+        {onAlongside !== undefined &&
+          ['folderChanged', 'newMail', 'newEntry'].includes(form.kind) && (
+            <p className="field-hint">
+              Not sure yet? It can first only prepare suggestions, and you compare them
+              with what you do yourself.{' '}
+              <button
+                type="button"
+                className="btn btn-inline"
+                onClick={() => onAlongside(form)}
+              >
+                Work alongside me
+              </button>
+            </p>
+          )}
         {workflow !== undefined && (
           <StartCheck
             workflow={workflow}

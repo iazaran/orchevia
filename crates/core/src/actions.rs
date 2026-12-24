@@ -676,6 +676,11 @@ pub(crate) fn begin(
     look: impl Fn(&Action) -> Look,
 ) -> Result<Start, String> {
     let read = |error: DbError| error.to_string();
+    // Every outside action begins here, so a run that only prepares drafts can
+    // have none, whatever became of its other settings.
+    if db.only_prepares(doing.run_id).map_err(read)? {
+        return Err(crate::alongside::ONLY_DRAFTS.into());
+    }
     let visit = db.visit_now(doing.run_id, doing.node_id).map_err(read)?;
     let digest = intent.digest(doing.kind);
     let earlier = db

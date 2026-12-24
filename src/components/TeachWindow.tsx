@@ -506,6 +506,7 @@ function Found({
   const [answers, setAnswers] = useState<Answers>({});
   const [apart, setApart] = useState<Lesson[]>([]);
   const [from, setFrom] = useState<TextInput>('text');
+  const [beside, setBeside] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const close = useAppStore((s) => s.setTeachOpen);
@@ -531,7 +532,15 @@ function Found({
       await store.refreshWorkflows();
       store.selectWorkflow(stored.id);
       const kind = TEXT_SOURCES.find(({ input }) => input === from)?.kind ?? null;
-      if (kind === null) store.setView('workflows');
+      // A page is only told as changed, so there is no text to work on beside.
+      if (beside && kind !== 'pageChanged') {
+        store.setView('workflows');
+        store.setAlongside({
+          kind: 'begin',
+          workflowId: stored.id,
+          ...(kind === null ? { paste: from } : { watcher: { kind } }),
+        });
+      } else if (kind === null) store.setView('workflows');
       else {
         store.setPendingAutomation({
           kind: 'watcher',
@@ -591,6 +600,8 @@ function Found({
             saving={saving}
             from={from}
             onFrom={setFrom}
+            beside={beside}
+            onBeside={setBeside}
             onMake={(agentId) => make(taughtByAi(name, lessons, agentId, from))}
           />
           {problem}
@@ -629,6 +640,7 @@ function Found({
           }}
         />
         <TextsFrom value={from} onChange={setFrom} />
+        <BesideFirst from={from} value={beside} onChange={setBeside} />
         {problem}
       </div>
       {footer(
@@ -642,6 +654,36 @@ function Found({
         </button>,
       )}
     </>
+  );
+}
+
+/** The offer to compare it with the own work before it acts. */
+function BesideFirst({
+  from,
+  value,
+  onChange,
+}: {
+  from: TextInput;
+  value: boolean;
+  onChange: (value: boolean) => void;
+}): React.JSX.Element | null {
+  if (TEXT_SOURCES.find(({ input }) => input === from)?.kind === 'pageChanged')
+    return null;
+  return (
+    <label className="check-row">
+      <input
+        type="checkbox"
+        checked={value}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        Let it work alongside me first
+        <span className="field-hint">
+          It only prepares suggestions for a while, and you compare them with what you do
+          yourself.
+        </span>
+      </span>
+    </label>
   );
 }
 
@@ -704,11 +746,15 @@ function WithAi({
   saving,
   from,
   onFrom,
+  beside,
+  onBeside,
   onMake,
 }: {
   saving: boolean;
   from: TextInput;
   onFrom: (from: TextInput) => void;
+  beside: boolean;
+  onBeside: (beside: boolean) => void;
   onMake: (agentId: string) => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
@@ -729,6 +775,7 @@ function WithAi({
         and time in its answer with the text, and asks you when one does not stand there.
       </p>
       <TextsFrom value={from} onChange={onFrom} />
+      <BesideFirst from={from} value={beside} onChange={onBeside} />
       <div className="step-row">
         <select
           className="input"

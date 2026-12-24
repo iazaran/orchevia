@@ -247,6 +247,10 @@ click.
 The first check only records what is already there, unless you choose **Also start once now with
 the newest one**.
 
+For new files, mails and entries, the form of a new watcher also offers **Work alongside me**: the
+workflow only prepares suggestions for a while, and you
+[compare them with what you do yourself](./work-alongside-me.md).
+
 ### New files and headlines without setup
 
 **Show what is new in a folder** and **Collect new headlines** open a small window. The first look

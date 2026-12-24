@@ -592,6 +592,9 @@ this way: if this workflow or one that it runs changed in the meantime, rehearse
   when a draft changes it, and when a workflow comes from a file. The form names the steps that have
   it. Do not set it on a step that changes something.
 
+To rehearse everything that comes in for a week, and to compare it with what you do yourself, let the
+workflow [work alongside you](./work-alongside-me.md).
+
 ## Test a change on past work
 
 You change one sentence in a workflow. Does it still handle last month's difficult mail? Keep that run
@@ -805,7 +808,8 @@ The browser follows these routing scenarios but does not prove native concurrenc
 **Settings → General → Backup → Save a backup** writes one file with your
 workflows, runs, automations, templates, memories and settings. It contains
 prompts and results, so keep it private. It does not contain keys from the
-computer's keyring or the connection to a web workspace.
+computer's keyring, the connection to a web workspace or what a workflow prepared
+while it [worked alongside you](./work-alongside-me.md).
 
 **Restore a backup** first checks the file and shows what it holds. After you
 confirm, Orchevia restarts with it. If the restart does not happen within an hour,

@@ -495,7 +495,7 @@ export class MockTrials {
   }
 
   /** Goes through the rows of a run with the values that each step had. */
-  private look(run: StoredRun): { answers: StoredAnswer[]; outcome: Outcome } {
+  look(run: StoredRun): { answers: StoredAnswer[]; outcome: Outcome } {
     const workflow = this.host.workflow(run.id);
     if (workflow === undefined) throw new Error('The workflow of this run is gone.');
     const rows = this.host

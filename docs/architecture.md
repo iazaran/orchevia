@@ -100,6 +100,14 @@
   table keeps what somebody saw there. A watcher that only tells borrows that memory,
   and `hold` lets only one of them work with it at a time. `resume` decides about
   what came in a pause. `src/lib/mock-lookout.ts` is its twin in the browser preview.
+- `alongside.rs`, `engine/alongside.rs`: a workflow that [works alongside](work-alongside-me.md)
+  somebody. `alongside/look.rs` reads the places that the person agreed to,
+  `alongside/compare.rs` says what is the same, and each suggestion is a rehearsal that is
+  deleted once its words are kept. `RunExecution.alongside` marks such a run, and
+  `actions::begin` refuses every outside action of it. The tables `alongside` and
+  `alongside_items` are in no backup. `src/lib/alongside-judge.ts` and
+  `src/lib/mock-alongside.ts` are the twins, and `src/test/alongside.json` the fixture that
+  both must match.
 - `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
   `watch.rs` holds the state types, the bounded folder walk (same skip rules as
   `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.

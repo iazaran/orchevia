@@ -1,3 +1,4 @@
+import type { AlongsideRun } from './alongside';
 import type { TrialRun } from './examples';
 import type {
   NodeKind,
@@ -54,6 +55,11 @@ export interface RunOptions {
 export const isPractice = (run: Pick<StoredRun, 'execution'>): boolean =>
   run.execution?.options.dryRun === true || run.execution?.options.rehearsal === true;
 
+/** A test on past work, or a suggestion beside the work of the person: no list
+ * of runs shows it. */
+export const isPrivate = (run: { execution?: RunExecution | undefined }): boolean =>
+  run.execution?.trial !== undefined || run.execution?.alongside !== undefined;
+
 export type RecoveryChoice = 'reuse' | 'replay' | 'skip';
 export interface SpendPause {
   id: number;
@@ -78,6 +84,8 @@ export interface RunExecution {
   recoveredFrom?: string;
   /** The test on past work that this run belongs to (`examples.ts`). */
   trial?: TrialRun;
+  /** It only prepares a suggestion for this item (`alongside.ts`). */
+  alongside?: AlongsideRun;
   recoveryChoices?: Record<string, RecoveryChoice>;
   spendPause?: SpendPause;
   resolvedLimits?: ResolvedLimits;

@@ -409,6 +409,12 @@ got, and none sees the words behind the stand-ins.
   of commands with their options, by reading tools only for Claude Code, and by the read-only
   sandbox of Codex. Everything else is shown, not done. It is a way to look first, not a sandbox:
   a step that you marked **This step only reads** runs as it is.
+- **Working alongside.** A workflow that [works alongside you](./work-alongside-me.md) reads only the
+  places that you agreed to, and only until its end. Each suggestion is a rehearsal. It is also marked
+  in the database, and the one place where every outside action begins refuses such a run. It cannot be
+  recovered or used as the start of a real run. The time gives no permission: a watcher asks for
+  everything itself. What it kept is only on this computer, and deleting it removes it from the
+  database file.
 - **Standing approvals.** An approval can answer itself for 10 runs after three yeses in a row
   ([approvals that learn](./execution.md#approvals-that-learn)). The permission belongs to the exact
   content of the workflow and of those that it runs, to the values that it was started with, and to

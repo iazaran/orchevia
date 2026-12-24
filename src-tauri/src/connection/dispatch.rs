@@ -1,6 +1,7 @@
 //! Explicit native allowlist. Browser messages never enter the IPC router.
 //! Parameter types, application state, validation and execution are shared
 //! with the registered desktop commands.
+use crate::alongside;
 use crate::commands::{self, AppState};
 use crate::lookout;
 use crate::preflight;
@@ -219,6 +220,31 @@ pub(super) async fn dispatch(
         "example_words" => encode(crate::routines::example_words(state, arg!("id"))?),
         "make_up_example" => encode(
             crate::routines::make_up_example(state, arg!("id"), arg!("name"), arg!("words"))
+                .await?,
+        ),
+        "alongside_terms" => encode(alongside::alongside_terms(state, arg!("plan")).await?),
+        "start_alongside" => encode(
+            alongside::start_alongside(state, arg!("plan"), arg!("fingerprint"), arg!("keep"))
+                .await?,
+        ),
+        "list_alongside" => encode(alongside::list_alongside(state)?),
+        "get_alongside" => encode(alongside::get_alongside(state, arg!("id"))?),
+        "answer_alongside" => encode(alongside::answer_alongside(
+            state,
+            arg!("id"),
+            arg!("itemId"),
+            arg!("say"),
+        )?),
+        "keep_alongside_example" => encode(alongside::keep_alongside_example(
+            state,
+            arg!("id"),
+            arg!("itemId"),
+        )?),
+        "paste_alongside" => encode(alongside::paste_alongside(state, arg!("id"), arg!("text"))?),
+        "stop_alongside" => encode(alongside::stop_alongside(state, arg!("id"))?),
+        "discard_alongside" => encode(alongside::discard_alongside(state, arg!("id"))?),
+        "hand_over_alongside" => encode(
+            alongside::hand_over_alongside(state, arg!("id"), arg!("watcherId"), arg!("work"))
                 .await?,
         ),
         "list_examples" => encode(commands::list_examples(state, arg!("workflowId"))?),

@@ -12,6 +12,7 @@
 //! port, a refresh token that is replaced with each use, `429` with
 //! `Retry-After`.
 
+mod beside;
 /// Open for the record of actions: `create_reply_draft`, `find_reply_draft`
 /// and `open_draft`.
 pub(crate) mod drafts;
@@ -19,6 +20,7 @@ mod mails;
 pub(crate) mod sign_in;
 mod watch;
 
+pub(crate) use beside::{new_mails, sent_mails, SENT};
 pub(crate) use drafts::{create_reply_draft, find_reply_draft, mail_to_answer, Answered, MAX_TEXT};
 pub use drafts::{draft_of_run, Draft, DraftNow, DraftState, Found, ReplyDraft};
 pub(crate) use mails::Reading;
@@ -689,7 +691,7 @@ async fn send(client: &reqwest::Client, call: &Call<'_>) -> Result<Answer, Lost>
 static BUSY: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 /// How long still: `1 minute`.
-fn busy(id: &str) -> Option<String> {
+pub(crate) fn busy(id: &str) -> Option<String> {
     let mut all = BUSY.lock().unwrap_or_else(PoisonError::into_inner);
     let all = all.get_or_insert_with(HashMap::new);
     all.retain(|_, until| *until > Instant::now());

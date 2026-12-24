@@ -121,7 +121,7 @@ impl Site {
 pub(crate) struct Found {
     pub(crate) title: String,
     pub(crate) url: String,
-    text: String,
+    pub(crate) text: String,
     pub(crate) date: String,
 }
 
@@ -141,14 +141,14 @@ struct PageState {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct MailState {
-    validity: u32,
+pub(crate) struct MailState {
+    pub(crate) validity: u32,
     /// The last mail that was looked at. The ones after it are new.
     last: u32,
-    waiting: Vec<Head>,
-    read_at: Option<DateTime<Utc>>,
+    pub(crate) waiting: Vec<Head>,
+    pub(crate) read_at: Option<DateTime<Utc>>,
     /// More mails came than one check reads. They stay on the server.
-    behind: bool,
+    pub(crate) behind: bool,
     /// The sender of the last run's mail, and how many of the runs before it
     /// each led to the next mail.
     sender: String,
@@ -335,6 +335,57 @@ pub(crate) fn mail_event(
         ),
         ("mailFiles".to_string(), files),
     ]))
+}
+
+/// Add the new mails to the ones that wait, some at a time: what is not read
+/// yet stays on the server for the next check. The first look only learns what
+/// is there, and takes the newest one `with_newest`.
+pub(crate) async fn read_new_heads(
+    mailbox: &Mailbox,
+    state: &mut MailState,
+    first: bool,
+    with_newest: bool,
+    wanted: impl Fn(&Head) -> bool,
+) -> Result<mailbox::Open, String> {
+    let host = &mailbox.host;
+    let (mut session, place) = in_time(host, mailbox::open(mailbox)).await?;
+    if first || state.validity != place.validity {
+        state.waiting.clear();
+        state.validity = place.validity;
+        state.last = place.next.saturating_sub(1);
+        state.behind = false;
+        if first && with_newest {
+            let newest = in_time(host, async {
+                let numbers = session.newest(place, MAIL_PAGE as u32).await?;
+                session.heads(&numbers).await
+            });
+            let mut newest = newest.await?;
+            state.last = newest
+                .last()
+                .map_or(state.last, |head| head.uid.max(state.last));
+            newest.retain(wanted);
+            state.waiting.extend(newest.pop());
+        }
+        return Ok(session);
+    }
+    let from = state.last.saturating_add(1);
+    let numbers = match place.next > from {
+        true => in_time(host, session.numbers(from)).await?,
+        false => Vec::new(),
+    };
+    state.behind = false;
+    for (at, page) in numbers.chunks(MAIL_PAGE).enumerate() {
+        if at == MAIL_PAGES || state.waiting.len() >= MAX_QUEUE {
+            state.behind = true;
+            return Ok(session);
+        }
+        let mut heads = in_time(host, session.heads(page)).await?;
+        heads.retain(&wanted);
+        state.waiting.extend(heads);
+        state.last = page.last().copied().unwrap_or(state.last);
+    }
+    state.last = state.last.max(place.next.saturating_sub(1));
+    Ok(session)
 }
 
 impl Scheduler {
@@ -685,8 +736,7 @@ impl Scheduler {
         summary(watcher, &done, state.waiting.len(), "new mail")
     }
 
-    /// Add the new mails to the ones that wait, some at a time: what is not
-    /// read yet stays on the server for the next check.
+    /// [`read_new_heads`], without the mails that the workflow itself sent.
     async fn read_heads(
         &self,
         watcher: &Watcher,
@@ -705,45 +755,7 @@ impl Scheduler {
                 watcher.words.as_deref(),
             )
         };
-        let host = &mailbox.host;
-        let (mut session, place) = in_time(host, mailbox::open(mailbox)).await?;
-        if first || state.validity != place.validity {
-            state.waiting.clear();
-            state.validity = place.validity;
-            state.last = place.next.saturating_sub(1);
-            state.behind = false;
-            if first && watcher.start_with_newest {
-                let newest = in_time(host, async {
-                    let numbers = session.newest(place, MAIL_PAGE as u32).await?;
-                    session.heads(&numbers).await
-                });
-                let mut newest = newest.await?;
-                state.last = newest
-                    .last()
-                    .map_or(state.last, |head| head.uid.max(state.last));
-                newest.retain(wanted);
-                state.waiting.extend(newest.pop());
-            }
-            return Ok(session);
-        }
-        let from = state.last.saturating_add(1);
-        let numbers = match place.next > from {
-            true => in_time(host, session.numbers(from)).await?,
-            false => Vec::new(),
-        };
-        state.behind = false;
-        for (at, page) in numbers.chunks(MAIL_PAGE).enumerate() {
-            if at == MAIL_PAGES || state.waiting.len() >= MAX_QUEUE {
-                state.behind = true;
-                return Ok(session);
-            }
-            let mut heads = in_time(host, session.heads(page)).await?;
-            heads.retain(wanted);
-            state.waiting.extend(heads);
-            state.last = page.last().copied().unwrap_or(state.last);
-        }
-        state.last = state.last.max(place.next.saturating_sub(1));
-        Ok(session)
+        read_new_heads(mailbox, state, first, watcher.start_with_newest, wanted).await
     }
 
     /// How many runs in a row were each followed at once by the next mail of
@@ -1013,7 +1025,7 @@ fn add_lines(parts: &mut Vec<String>, lines: &[&str], most: usize) -> bool {
 
 /// As many of the first ones as an input can hold, as a list for the step
 /// "Work on a list", and how many these are.
-fn listed(all: &[Found]) -> Result<(String, usize), String> {
+pub(crate) fn listed(all: &[Found]) -> Result<(String, usize), String> {
     let (mut limit, mut taken) = (2_000, all.len());
     loop {
         let short: Vec<serde_json::Value> = all

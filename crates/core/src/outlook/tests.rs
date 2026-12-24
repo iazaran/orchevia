@@ -280,6 +280,22 @@ impl Microsoft {
         drafts.cloned().collect()
     }
 
+    /// The folder with sent mails, by the name that Microsoft has for it.
+    pub(crate) fn add_sent_mails(&self) {
+        let sent = json!({"id": "sentitems", "displayName": "Sent Items", "childFolderCount": 0});
+        self.world().folders.push(sent);
+    }
+
+    /// How everything was asked that was asked of the mailbox so far.
+    pub(crate) fn methods(&self) -> Vec<String> {
+        let world = self.world();
+        let mails = world
+            .asked
+            .iter()
+            .filter(|asked| asked.path.contains("/me/"));
+        mails.map(|asked| asked.method.clone()).collect()
+    }
+
     fn asked(&self, part: &str) -> Vec<Asked> {
         let world = self.world();
         let found = world.asked.iter().filter(|asked| asked.path.contains(part));

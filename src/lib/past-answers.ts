@@ -3,7 +3,7 @@ import { getBackend, pairedBrowser, type Backend } from './backend';
 import { fieldOf, referencedVariables } from './agents';
 import { resultFields } from './data-change';
 import { findRule, type LessAi, type PastAnswer } from './less-ai';
-import { isPractice } from './run-controls';
+import { isPractice, isPrivate } from './run-controls';
 import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 
 /** The runs to look at. A paired browser asks the computer for each one. */
@@ -86,7 +86,7 @@ export async function pastAnswers(
   );
   const found = await Promise.all(
     runs
-      .filter((run) => !isPractice(run) && run.execution?.trial === undefined)
+      .filter((run) => !isPractice(run) && !isPrivate(run))
       .map(async (run) => {
         const then = await backend.getRunWorkflow(run.id);
         const step = then?.nodes.find((node) => node.id === stepId);

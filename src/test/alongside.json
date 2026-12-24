@@ -1,0 +1,2099 @@
+{
+  "plan": {
+    "workflowId": "w",
+    "inputs": {},
+    "compare": {},
+    "days": 7,
+    "waitHours": 48,
+    "maxAttempts": 50,
+    "tell": "end"
+  },
+  "seen": {
+    "id": "o",
+    "workflowId": "w",
+    "digest": "x",
+    "version": 1,
+    "acts": ["mail"],
+    "stage": "running",
+    "startedAt": "2027-01-01T00:00:00Z",
+    "until": "2027-01-08T00:00:00Z"
+  },
+  "item": {
+    "id": "i",
+    "at": "2027-01-01T08:00:00Z",
+    "name": "Hello",
+    "version": 1,
+    "state": "ready"
+  },
+  "judge": [
+    {
+      "name": "the suggestion is not there yet",
+      "item": {
+        "state": "working"
+      },
+      "judged": {
+        "verdict": "preparing"
+      }
+    },
+    {
+      "name": "there is no suggestion",
+      "item": {
+        "state": "failed",
+        "problem": "It stopped."
+      },
+      "judged": {
+        "verdict": "unclear",
+        "why": "It stopped."
+      }
+    },
+    {
+      "name": "nobody can see what the person did",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "judged": {
+        "verdict": "open"
+      }
+    },
+    {
+      "name": "the person still has time",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"]
+      },
+      "judged": {
+        "verdict": "waiting",
+        "until": "2027-01-03T08:00:00Z"
+      }
+    },
+    {
+      "name": "the time is over, and nobody looked since",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"]
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "waiting",
+        "until": "2027-01-03T08:00:00Z"
+      }
+    },
+    {
+      "name": "a false alarm",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"],
+        "comparedAt": "2027-01-04T07:00:00Z"
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "falseAlarm",
+        "why": "Nothing of yours was found in the time that you set."
+      }
+    },
+    {
+      "name": "nothing on both sides",
+      "item": {
+        "suggestion": {
+          "acts": [],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"],
+        "comparedAt": "2027-01-04T07:00:00Z"
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "same",
+        "why": "Nothing was suggested, and you did nothing."
+      }
+    },
+    {
+      "name": "nothing was suggested, and part of the work cannot be seen",
+      "item": {
+        "suggestion": {
+          "acts": [],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail", "app"],
+        "comparedAt": "2027-01-04T07:00:00Z"
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "open"
+      }
+    },
+    {
+      "name": "something new belongs to no item",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"],
+        "comparedAt": "2027-01-04T07:00:00Z",
+        "loose": [
+          {
+            "id": "d1",
+            "kind": "mail",
+            "what": "You sent “Re: Hello”",
+            "text": "Hello",
+            "at": "2027-01-01T09:00:00Z"
+          }
+        ]
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "asks",
+        "why": "Something new is there that belongs to no item yet. Was it for this one?"
+      }
+    },
+    {
+      "name": "the person said that it does not belong here",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "not": ["d1"]
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"],
+        "comparedAt": "2027-01-04T07:00:00Z",
+        "loose": [
+          {
+            "id": "d1",
+            "kind": "mail",
+            "what": "You sent “Re: Hello”",
+            "text": "Hello",
+            "at": "2027-01-01T09:00:00Z"
+          }
+        ]
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "falseAlarm",
+        "why": "Nothing of yours was found in the time that you set."
+      }
+    },
+    {
+      "name": "something older belongs to no item",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["mail"],
+        "comparedAt": "2027-01-04T07:00:00Z",
+        "loose": [
+          {
+            "id": "d1",
+            "kind": "mail",
+            "what": "You sent “Re: Hello”",
+            "text": "Hello",
+            "at": "2026-12-31T09:00:00Z"
+          }
+        ]
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "falseAlarm",
+        "why": "Nothing of yours was found in the time that you set."
+      }
+    },
+    {
+      "name": "one thing could belong to it",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "may": [
+          {
+            "id": "d1",
+            "kind": "mail",
+            "what": "You sent “Re: Hello”",
+            "text": "Hello",
+            "at": "2027-01-01T09:00:00Z"
+          }
+        ]
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "asks",
+        "why": "This could be what you did for this item, but it is not certain."
+      }
+    },
+    {
+      "name": "two things could belong to it",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "may": [
+          {
+            "id": "d1",
+            "kind": "mail",
+            "what": "You sent “Re: Hello”",
+            "text": "Hello",
+            "at": "2027-01-01T09:00:00Z"
+          },
+          {
+            "id": "d2",
+            "kind": "mail",
+            "what": "You sent “Re: Hello”",
+            "text": "Hi",
+            "at": "2027-01-01T09:00:00Z"
+          }
+        ]
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "asks",
+        "why": "More than one thing that you did could belong to this item."
+      }
+    },
+    {
+      "name": "the same mail with the one before it and other line breaks",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben, yes, on\nMonday.\n\nAda\n\nOn 3 March, Ben <ben@example.org>\nwrote:\n> Can you come?",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben, yes, on\nMonday.\n\nAda"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "another mail",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nno, on Tuesday.\n\nAda",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben,\nno, on Tuesday.\n\nAda"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "",
+            "then": "Dear Ben,\nno, on Tuesday.\n\nAda",
+            "now": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a mail to somebody else",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+              "place": "ben@example.org"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "eve@example.org, max@example.org"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "To",
+            "then": "eve@example.org, max@example.org",
+            "now": "ben@example.org"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a mail that an app would send",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "app",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Use “send_mail” of Mail",
+              "text": "body: Dear Ben,\nyes.\nto: ben@example.org"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nyes.",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "a mail that an app would send to somebody else",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "app",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Use “send_mail” of Mail",
+              "text": "to: ben@example.org\nbody: Dear Ben,\nyes."
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nyes.",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "eve@example.org"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "To",
+            "then": "eve@example.org",
+            "now": "ben@example.org"
+          }
+        ]
+      }
+    },
+    {
+      "name": "an omission",
+      "item": {
+        "suggestion": {
+          "acts": [],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nyes.",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "",
+            "step": "",
+            "what": "You sent “Re: Hello”",
+            "text": "Dear Ben,\nyes."
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "omission",
+        "changes": [
+          {
+            "part": "action",
+            "name": "You sent “Re: Hello”",
+            "then": "Dear Ben,\nyes."
+          }
+        ]
+      }
+    },
+    {
+      "name": "the person did nothing",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "said",
+          "deeds": [],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": []
+      },
+      "judged": {
+        "verdict": "falseAlarm"
+      }
+    },
+    {
+      "name": "the person did the same",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "said",
+          "deeds": [],
+          "at": "2027-01-01T09:00:00Z",
+          "same": true
+        }
+      },
+      "expected": {
+        "text": "Dear Ben,\nyes, on Monday.\n\nAda",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "the person did it in another way and says how",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "said",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "told",
+              "what": "What you did",
+              "text": "Dear Ben, no.",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben, no."
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "why": "You said that you did it differently.",
+        "changes": [
+          {
+            "part": "action",
+            "name": "",
+            "then": "Dear Ben, no.",
+            "now": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the person did it in another way and does not say how",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "said",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "told",
+              "what": "What you did",
+              "text": "",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "judged": {
+        "verdict": "different",
+        "why": "You said that you did it differently."
+      }
+    },
+    {
+      "name": "the same file",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "One\nTwo\n",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "One\nTwo",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "a file with another name and other fields",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "{\"a\":1,\"b\":2}",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved other.txt",
+              "text": "{\"a\":1,\"b\":3}",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "other.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Save the file /out/other.txt",
+            "text": "{\"a\":1,\"b\":3}"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "File name",
+            "then": "other.txt",
+            "now": "letter.txt"
+          },
+          {
+            "part": "action",
+            "name": "b",
+            "then": "3",
+            "now": "2"
+          }
+        ]
+      }
+    },
+    {
+      "name": "a file that nobody can read",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "One",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt",
+              "unread": "“letter.txt” is too large to compare its content."
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Save the file /out/letter.txt",
+            "text": "One"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "unclear",
+        "why": "“letter.txt” is too large to compare its content."
+      }
+    },
+    {
+      "name": "a line that is in the file",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "Two",
+              "place": "/out/letter.txt",
+              "adds": true
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "One\nTwo\nThree",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Save the file /out/letter.txt",
+            "text": "Two"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "the result as a file",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "result",
+              "nodeId": "",
+              "step": "",
+              "what": "Result",
+              "text": "All is well"
+            }
+          ],
+          "text": "All is well",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "All is fine",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "expected": {
+        "text": "All is fine",
+        "actions": []
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "",
+            "then": "All is fine",
+            "now": "All is well"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one of two things is still missing",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            },
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "One",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "One",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          },
+          "folder": "/results"
+        }
+      },
+      "seen": {
+        "acts": ["mail", "file"]
+      },
+      "judged": {
+        "verdict": "waiting",
+        "until": "2027-01-03T08:00:00Z"
+      }
+    },
+    {
+      "name": "one of two things never came",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            },
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "One",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "One",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          },
+          "folder": "/results"
+        }
+      },
+      "seen": {
+        "acts": ["mail", "file"],
+        "comparedAt": "2027-01-04T07:00:00Z"
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "now": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one of two things cannot be seen",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "app",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Use “post” of Chat",
+              "text": "text: Hi"
+            },
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "One",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "One",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "seen": {
+        "acts": ["app", "file"],
+        "comparedAt": "2027-01-04T07:00:00Z"
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "unclear",
+        "why": "Nobody can see here whether you did this too: Use “post” of Chat"
+      }
+    },
+    {
+      "name": "a mail beside a web request that could have sent it",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "other",
+              "nodeId": "n",
+              "step": "Send",
+              "what": "Send data to mail.example.com",
+              "text": "Dear Ben"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "seen": {
+        "acts": ["other"],
+        "comparedAt": "2027-01-04T07:00:00Z"
+      },
+      "now": "2027-01-04T08:00:00Z",
+      "judged": {
+        "verdict": "unclear",
+        "why": "Nobody can see here whether you did this too: Send data to mail.example.com\nYou sent “Re: Hello”"
+      }
+    },
+    {
+      "name": "a step that only a real run can show",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "file",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Save the file /out/letter.txt",
+              "text": "One",
+              "place": "/out/letter.txt"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z",
+          "untested": [
+            {
+              "nodeId": "m",
+              "step": "Tell",
+              "why": "It uses the answer of a step that was held back."
+            }
+          ]
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "file",
+              "what": "You saved letter.txt",
+              "text": "One",
+              "at": "2027-01-01T09:00:00Z",
+              "place": "letter.txt"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "folder": "/results"
+        }
+      },
+      "judged": {
+        "verdict": "unclear",
+        "why": "“Tell”: It uses the answer of a step that was held back."
+      }
+    },
+    {
+      "name": "the same row in another way of writing",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "row",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Add 1 row to /orders.csv",
+              "text": "Supplier;Amount;Date\nAnna Example;1250;2027-03-01",
+              "place": "/orders.csv",
+              "example": {
+                "nodeId": "n",
+                "step": "Keep",
+                "what": "Keep records in /orders.csv",
+                "text": "[{\"Supplier\":\"Anna Example\",\"Amount\":1250,\"Date\":\"2027-03-01\"}]"
+              }
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Date,Supplier,Amount\n1 March 2027,Anna Example,\"1,250.00\"",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "table": "/orders.csv"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Keep",
+            "what": "Keep records in /orders.csv",
+            "text": "[{\"Amount\":1250,\"Date\":\"2027-03-01\",\"Supplier\":\"Anna Example\"}]"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "a row with another amount and one more column",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "row",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Add 1 row to /orders.csv",
+              "text": "Supplier;Amount;Date\nAnna Example;1250;2027-03-01",
+              "place": "/orders.csv",
+              "example": {
+                "nodeId": "n",
+                "step": "Keep",
+                "what": "Keep records in /orders.csv",
+                "text": "[{\"Supplier\":\"Anna Example\",\"Amount\":1250,\"Date\":\"2027-03-01\"}]"
+              }
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount;Date;Note\nAnna Example;1300;2027-03-01;paid",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "table": "/orders.csv"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Keep",
+            "what": "Keep records in /orders.csv",
+            "text": "[{\"Amount\":\"1300\",\"Date\":\"2027-03-01\",\"Supplier\":\"Anna Example\"}]"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "Amount",
+            "then": "1300",
+            "now": "1250"
+          },
+          {
+            "part": "action",
+            "name": "Note",
+            "then": "paid"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two rows were suggested and one was added",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "row",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Add 1 row to /orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10\nBen Example;20",
+              "place": "/orders.csv",
+              "example": {
+                "nodeId": "n",
+                "step": "Keep",
+                "what": "Keep records in /orders.csv",
+                "text": "{\"found\":[{\"Supplier\":\"Old Example\",\"Amount\":5},{\"Supplier\":\"Anna Example\",\"Amount\":10},{\"Supplier\":\"Ben Example\",\"Amount\":20}],\"note\":\"x\"}"
+              }
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nBen Example;20",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "table": "/orders.csv"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Keep",
+            "what": "Keep records in /orders.csv",
+            "text": "{\"found\":[{\"Amount\":5,\"Supplier\":\"Old Example\"},{\"Amount\":20,\"Supplier\":\"Ben Example\"}],\"note\":\"x\"}"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "Add 1 row to /orders.csv",
+            "now": "Anna Example · 10"
+          }
+        ]
+      }
+    },
+    {
+      "name": "two rows in another order",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "row",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Add 1 row to /orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10\nBen Example;20",
+              "place": "/orders.csv",
+              "example": {
+                "nodeId": "n",
+                "step": "Keep",
+                "what": "Keep records in /orders.csv",
+                "text": "{\"found\":[{\"Supplier\":\"Old Example\",\"Amount\":5},{\"Supplier\":\"Anna Example\",\"Amount\":10},{\"Supplier\":\"Ben Example\",\"Amount\":20}],\"note\":\"x\"}"
+              }
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nBen Example;20,00",
+              "at": "2027-01-01T09:00:00Z"
+            },
+            {
+              "id": "d2",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "table": "/orders.csv"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Keep",
+            "what": "Keep records in /orders.csv",
+            "text": "{\"found\":[{\"Amount\":5,\"Supplier\":\"Old Example\"},{\"Amount\":10,\"Supplier\":\"Anna Example\"},{\"Amount\":20,\"Supplier\":\"Ben Example\"}],\"note\":\"x\"}"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "one row more than was suggested",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "row",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Add 1 row to /orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10\nBen Example;20",
+              "place": "/orders.csv",
+              "example": {
+                "nodeId": "n",
+                "step": "Keep",
+                "what": "Keep records in /orders.csv",
+                "text": "{\"found\":[{\"Supplier\":\"Old Example\",\"Amount\":5},{\"Supplier\":\"Anna Example\",\"Amount\":10},{\"Supplier\":\"Ben Example\",\"Amount\":20}],\"note\":\"x\"}"
+              }
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nBen Example;21",
+              "at": "2027-01-01T09:00:00Z"
+            },
+            {
+              "id": "d2",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10",
+              "at": "2027-01-01T09:00:00Z"
+            },
+            {
+              "id": "d3",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nCleo Example;30",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "table": "/orders.csv"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Keep",
+            "what": "Keep records in /orders.csv",
+            "text": "{\"found\":[{\"Amount\":5,\"Supplier\":\"Old Example\"},{\"Amount\":10,\"Supplier\":\"Anna Example\"},{\"Amount\":\"21\",\"Supplier\":\"Ben Example\"},{\"Amount\":\"30\",\"Supplier\":\"Cleo Example\"}],\"note\":\"x\"}"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "Amount",
+            "then": "21",
+            "now": "20"
+          },
+          {
+            "part": "action",
+            "name": "You added a row to orders.csv",
+            "then": "Cleo Example · 30"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rows that no list of entries explains",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "row",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Add 1 row to /orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10\nBen Example;20",
+              "place": "/orders.csv"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z"
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nBen Example;21",
+              "at": "2027-01-01T09:00:00Z"
+            },
+            {
+              "id": "d2",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nCleo Example;30",
+              "at": "2027-01-01T09:00:00Z"
+            },
+            {
+              "id": "d3",
+              "kind": "row",
+              "what": "You added a row to orders.csv",
+              "text": "Supplier;Amount\nAnna Example;10.00",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "table": "/orders.csv"
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Add 1 row to /orders.csv",
+            "text": "Supplier;Amount\nAnna Example;10\nBen Example;21\nCleo Example;30"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "Amount",
+            "then": "21",
+            "now": "20"
+          },
+          {
+            "part": "action",
+            "name": "You added a row to orders.csv",
+            "then": "Cleo Example · 30"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the news about it stays and has their words",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z",
+          "told": [
+            {
+              "kind": "message",
+              "nodeId": "t",
+              "step": "Tell",
+              "what": "Send “News” to your Inbox",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ]
+        },
+        "did": {
+          "how": "found",
+          "deeds": [
+            {
+              "id": "d1",
+              "kind": "mail",
+              "what": "You sent “Re: Hello”",
+              "text": "Dear Ben,\nno.",
+              "at": "2027-01-01T09:00:00Z"
+            }
+          ],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben,\nno."
+          },
+          {
+            "nodeId": "t",
+            "step": "Tell",
+            "what": "Send “News” to your Inbox",
+            "text": "Dear Ben,\nno."
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "different",
+        "changes": [
+          {
+            "part": "action",
+            "name": "",
+            "then": "Dear Ben,\nno.",
+            "now": "Dear Ben,\nyes, on Monday.\n\nAda"
+          }
+        ]
+      }
+    },
+    {
+      "name": "the news about it stays when the person did the same",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z",
+          "told": [
+            {
+              "kind": "message",
+              "nodeId": "t",
+              "step": "Tell",
+              "what": "Send “News” to your Inbox",
+              "text": "One mail"
+            }
+          ]
+        },
+        "did": {
+          "how": "said",
+          "deeds": [],
+          "at": "2027-01-01T09:00:00Z",
+          "same": true
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "n",
+            "step": "Answer",
+            "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+            "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+          },
+          {
+            "nodeId": "t",
+            "step": "Tell",
+            "what": "Send “News” to your Inbox",
+            "text": "One mail"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same"
+      }
+    },
+    {
+      "name": "the news that there is nothing to do stays when that was right",
+      "item": {
+        "suggestion": {
+          "acts": [],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z",
+          "told": [
+            {
+              "kind": "message",
+              "nodeId": "t",
+              "step": "Tell",
+              "what": "Send “News” to your Inbox",
+              "text": "Nothing to do"
+            }
+          ]
+        },
+        "did": {
+          "how": "said",
+          "deeds": [],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": [
+          {
+            "nodeId": "t",
+            "step": "Tell",
+            "what": "Send “News” to your Inbox",
+            "text": "Nothing to do"
+          }
+        ]
+      },
+      "judged": {
+        "verdict": "same",
+        "why": "Nothing was suggested, and you did nothing."
+      }
+    },
+    {
+      "name": "no news about something that nobody should do",
+      "item": {
+        "suggestion": {
+          "acts": [
+            {
+              "kind": "mail",
+              "nodeId": "n",
+              "step": "Answer",
+              "what": "Write a draft of the reply into ada@example.com. Nothing is sent",
+              "text": "Dear Ben,\nyes, on Monday.\n\nAda"
+            }
+          ],
+          "text": "",
+          "at": "2027-01-01T08:00:00Z",
+          "told": [
+            {
+              "kind": "message",
+              "nodeId": "t",
+              "step": "Tell",
+              "what": "Send “News” to your Inbox",
+              "text": "One mail"
+            }
+          ]
+        },
+        "did": {
+          "how": "said",
+          "deeds": [],
+          "at": "2027-01-01T09:00:00Z"
+        }
+      },
+      "plan": {
+        "compare": {
+          "sent": {
+            "folder": "Sent"
+          }
+        }
+      },
+      "expected": {
+        "text": "",
+        "actions": []
+      },
+      "judged": {
+        "verdict": "falseAlarm"
+      }
+    }
+  ],
+  "ownWords": [
+    ["Yes.\n\n-- \nAda\nExample Ltd", "Yes."],
+    ["Ja.\n\nAm 3. März 2027 schrieb Ben <ben@example.org>:\n> Kommst du?", "Ja."],
+    ["Oui.\n\nLe 3 mars 2027 à 10:00, Ben a écrit :\n> Tu viens ?", "Oui."],
+    ["Ja.\n\nOp 3 maart 2027 om 10:00 schreef Ben:\n> Kom je?", "Ja."],
+    ["Sí.\n\nEl 3 de marzo de 2027, Ben escribió:\n> ¿Vienes?", "Sí."],
+    ["No.\n\n-----Original Message-----\nFrom: Ben", "No."],
+    ["No.\n\nVon: Ben\nGesendet: Montag\nAn: Ada\n\nHallo", "No."],
+    ["No.\n\nDe : Ben\nEnvoyé : lundi\nÀ : Ada", "No."],
+    [
+      "Yes.\n\nOn Mon, 3 Mar 2027 at 10:00, Ben Example <ben@example.org>\nwrote:\n> Hello",
+      "Yes."
+    ],
+    ["On Monday I wrote:\nnothing.", "On Monday I wrote:\nnothing."],
+    [
+      "On Monday I am away.\nBen wrote it down.",
+      "On Monday I am away.\nBen wrote it down."
+    ],
+    ["From: here to there\nwe go.", "From: here to there\nwe go."],
+    ["Above\n> quoted\nBelow", "Above\nBelow"]
+  ],
+  "sameCell": [
+    ["1.250,00 €", "1250.00 EUR", true],
+    ["1.250", "1250", false],
+    ["Anna", "anna ", true],
+    ["2027-03-01", "1 March 2027", true],
+    ["01/02/2027", "2027-02-01", false],
+    ["10 EUR", "10 USD", false],
+    ["10", "10 EUR", true],
+    ["", "", true],
+    ["a", "b", false]
+  ]
+}

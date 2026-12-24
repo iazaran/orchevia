@@ -78,6 +78,7 @@ import {
   isCarried,
   isEffectful,
   isPractice,
+  isPrivate,
   resultMetadata,
   replayGraph,
   reportedSpend,
@@ -462,6 +463,21 @@ import {
 } from './benefit';
 import { lookAt } from './mock-what-if';
 import type { WhatIf, WhatIfRequest } from './what-if';
+import {
+  MockAlongside,
+  ONLY_DRAFTS,
+  type MockAlongsideData,
+  type Place,
+} from './mock-alongside';
+import type {
+  AlongsidePlan,
+  AlongsideRun,
+  AlongsideTerms,
+  AlongsideView,
+  Glance,
+  ItemView,
+  Say,
+} from './alongside';
 import type {
   RecordCheck,
   RecordDecided,
@@ -844,6 +860,29 @@ export interface Backend {
   judgeCase(trialId: string, exampleId: string, judged: Judged | null): Promise<Trial>;
   /** From now on, what came out of the test is what is right. */
   acceptCase(trialId: string, exampleId: string): Promise<Example>;
+  /** What a workflow would read, ask and hold back while it works alongside the
+   * person. Starts nothing. */
+  alongsideTerms(plan: AlongsidePlan): Promise<AlongsideTerms>;
+  /** The yes to exactly these terms. `keep`: the comparison of before goes on. */
+  startAlongside(
+    plan: AlongsidePlan,
+    fingerprint: string,
+    keep: boolean,
+  ): Promise<Glance>;
+  listAlongside(): Promise<Glance[]>;
+  getAlongside(id: string): Promise<AlongsideView | null>;
+  /** What the person says that they did with an item. */
+  answerAlongside(id: string, itemId: string, say: Say): Promise<ItemView>;
+  /** Their own version becomes an example for tests. */
+  keepAlongsideExample(id: string, itemId: string): Promise<Example>;
+  pasteAlongside(id: string, text: string): Promise<Glance>;
+  /** Nothing new is read. The comparison stays. */
+  stopAlongside(id: string): Promise<Glance>;
+  /** Really deletes the comparison with every text in it. */
+  discardAlongside(id: string): Promise<boolean>;
+  /** The automation `watcherId` takes over. `work`: it also works with what came
+   * during the comparison. */
+  handOverAlongside(id: string, watcherId: string, work: boolean): Promise<Glance>;
   /** The tables with entries that wait for the person. */
   listWaitingRecords(): Promise<RecordsWaiting[]>;
   /** The entries of one table, beside the table as it is now. */
@@ -1723,6 +1762,40 @@ class TauriBackend implements Backend {
   }
   acceptCase(trialId: string, exampleId: string): Promise<Example> {
     return this.invoke('accept_case', { trialId, exampleId });
+  }
+  alongsideTerms(plan: AlongsidePlan): Promise<AlongsideTerms> {
+    return this.invoke('alongside_terms', { plan });
+  }
+  startAlongside(
+    plan: AlongsidePlan,
+    fingerprint: string,
+    keep: boolean,
+  ): Promise<Glance> {
+    return this.invoke('start_alongside', { plan, fingerprint, keep });
+  }
+  listAlongside(): Promise<Glance[]> {
+    return this.invoke('list_alongside');
+  }
+  getAlongside(id: string): Promise<AlongsideView | null> {
+    return this.invoke('get_alongside', { id });
+  }
+  answerAlongside(id: string, itemId: string, say: Say): Promise<ItemView> {
+    return this.invoke('answer_alongside', { id, itemId, say });
+  }
+  keepAlongsideExample(id: string, itemId: string): Promise<Example> {
+    return this.invoke('keep_alongside_example', { id, itemId });
+  }
+  pasteAlongside(id: string, text: string): Promise<Glance> {
+    return this.invoke('paste_alongside', { id, text });
+  }
+  stopAlongside(id: string): Promise<Glance> {
+    return this.invoke('stop_alongside', { id });
+  }
+  discardAlongside(id: string): Promise<boolean> {
+    return this.invoke('discard_alongside', { id });
+  }
+  handOverAlongside(id: string, watcherId: string, work: boolean): Promise<Glance> {
+    return this.invoke('hand_over_alongside', { id, watcherId, work });
   }
   listWaitingRecords(): Promise<RecordsWaiting[]> {
     return this.invoke('list_waiting_records');
@@ -2837,6 +2910,7 @@ class MockBackend implements Backend {
         projectFiles?: MockProjectData;
         lookouts?: MockLookoutData;
         pilots?: MockPilotData;
+        alongside?: MockAlongsideData;
       };
       if (data.pilots) this.pilots.restore(data.pilots);
       if (data.lookouts) this.lookouts.restore(data.lookouts);
@@ -2907,6 +2981,7 @@ class MockBackend implements Backend {
       this.seen = new Map(data.seen ?? []);
       this.outside = data.outside ?? [];
       this.records.rows = data.records ?? [];
+      if (data.alongside) this.alongside.restore(data.alongside);
       // Runs a reload stopped still add their notes (as the engine at start).
       for (const id of interrupted) this.recordMockRunMemory(id);
     } catch {
@@ -2974,6 +3049,9 @@ class MockBackend implements Backend {
           projectFiles: this.projectFiles.data(),
           lookouts: this.lookouts.data(),
           pilots: this.pilots.data(),
+          ...(this.alongside.data().length === 0
+            ? {}
+            : { alongside: this.alongside.data() }),
         }),
       );
     } catch {
@@ -3086,6 +3164,7 @@ class MockBackend implements Backend {
     const removed = this.workflows.delete(id);
     if (removed) {
       this.trials.forget(id);
+      this.alongside.forget(id);
       this.imports.delete(id);
       this.routines.files.delete(id);
       this.projectFiles.forget(id);
@@ -3199,6 +3278,7 @@ class MockBackend implements Backend {
   /** Only what was rehearsed runs for real (`check_rehearsed`). */
   private checkRehearsed(rehearsal: string, workflow: Workflow): void {
     const run = this.runs.find((r) => r.id === rehearsal);
+    if (run?.execution?.alongside !== undefined) throw new Error(ONLY_DRAFTS);
     const then = this.runWorkflows.get(rehearsal);
     const text = (w: Workflow): string => JSON.stringify({ ...w, updatedAt: '' });
     const kept = run === undefined ? undefined : this.nestedDefinitions.get(run.id);
@@ -3307,8 +3387,14 @@ class MockBackend implements Backend {
     nested?: { origin: NestedOrigin; limits: ResolvedLimits },
     file?: RunExecution['file'],
     past?: { trial: TrialRun; memory: RunMemory | undefined },
+    beside?: AlongsideRun,
   ): string {
     const workflowId = wf.definition.id;
+    // What a step of such a run starts belongs to the same observation.
+    const above = this.runs.find((run) => run.id === nested?.origin.parentRunId);
+    const alongside = beside ?? above?.execution?.alongside;
+    if (alongside !== undefined && runOptions.rehearsal !== true)
+      throw new Error(ONLY_DRAFTS);
     const below = this.checkStart(
       wf.definition,
       inputs,
@@ -3381,6 +3467,7 @@ class MockBackend implements Backend {
         ...(memory === null ? {} : { memory }),
         ...(file === undefined ? {} : { file }),
         ...(past === undefined ? {} : { trial: past.trial }),
+        ...(alongside === undefined ? {} : { alongside }),
       },
       status: 'running',
       startedAt: new Date().toISOString(),
@@ -4901,8 +4988,8 @@ class MockBackend implements Backend {
         continue;
       }
       await new Promise((resolve) => {
-        // Nobody watches the steps of a test on past work.
-        const shown = execution?.trial === undefined ? 350 : 0;
+        // Nobody watches the steps of a test on past work or of a suggestion.
+        const shown = isPrivate({ execution }) ? 0 : 350;
         this.timers.set(runId, setTimeout(resolve, shown));
       });
       const stillRunning = this.runs.find((r) => r.id === runId)?.status === 'running';
@@ -5031,6 +5118,7 @@ class MockBackend implements Backend {
     const run = this.runs.find((r) => r.id === runId);
     if (!run || run.status !== 'failed')
       throw new Error('Only failed runs can be recovered.');
+    if (run.execution?.alongside !== undefined) throw new Error(ONLY_DRAFTS);
     if (isNestedRun(run))
       throw new Error(
         'A step of another run started this one. Recover that run: it keeps the items that succeeded and continues the one that failed.',
@@ -6063,7 +6151,7 @@ class MockBackend implements Backend {
     return this.runs
       .filter((run) => {
         // A run with the runs its steps started counts once.
-        if (isNestedRun(run) || run.execution?.trial !== undefined) return false;
+        if (isNestedRun(run) || isPrivate(run)) return false;
         const started = Date.parse(run.startedAt);
         return Number.isFinite(started) && started >= from;
       })
@@ -7087,7 +7175,7 @@ class MockBackend implements Backend {
 
   async listRuns(limit = 50): Promise<StoredRun[]> {
     return this.runs
-      .filter((run) => !isNestedRun(run) && run.execution?.trial === undefined)
+      .filter((run) => !isNestedRun(run) && !isPrivate(run))
       .slice(0, limit)
       .map((run) => this.listed(run));
   }
@@ -7101,7 +7189,7 @@ class MockBackend implements Backend {
 
   async searchRuns(filter: RunFilter): Promise<StoredRun[]> {
     return this.runs
-      .filter((run) => run.execution?.trial === undefined)
+      .filter((run) => !isPrivate(run))
       .filter((run) =>
         runMatches(run, filter, [
           this.workflows.get(run.workflowId)?.name,
@@ -7874,9 +7962,7 @@ class MockBackend implements Backend {
     this.persist();
     return {
       removed: finished.length,
-      kept: this.runs.filter(
-        (run) => !isNestedRun(run) && run.execution?.trial === undefined,
-      ).length,
+      kept: this.runs.filter((run) => !isNestedRun(run) && !isPrivate(run)).length,
     };
   }
 
@@ -9053,6 +9139,57 @@ class MockBackend implements Backend {
     },
   });
 
+  /** Nothing of this copy reads a folder or a mailbox. */
+  readonly alongside = new MockAlongside({
+    workflow: (id) => this.workflows.get(id),
+    below: (workflow) => this.workflowsBelow(workflow),
+    profiles: () => this.effectiveProfiles(),
+    watchers: () => [...this.watchers.values()],
+    schedules: () => [...this.schedules.values()],
+    mailboxName: (id) => this.outlook.accounts().find((one) => one.id === id)?.address,
+    rights: (workflows) => this.rightsOf(workflows),
+    privacy: (workflow) => this.privacy.of(workflow),
+    startProblem: (workflow, inputs) => {
+      try {
+        this.checkStart(workflow, inputs, { rehearsal: true }, false);
+        return null;
+      } catch (error) {
+        return errorMessage(error);
+      }
+    },
+    start: (workflow, inputs, mark) =>
+      this.startRun(
+        { definition: workflow },
+        inputs,
+        { rehearsal: true },
+        undefined,
+        undefined,
+        undefined,
+        mark,
+      ),
+    run: (id) => this.runs.find((run) => run.id === id),
+    rows: (runId) => this.results.get(runId) ?? [],
+    runsOf: (run, nodeId) =>
+      this.runs.filter(({ execution }) => {
+        const origin = execution?.nested;
+        return origin?.parentRunId === run.id && origin.nodeId === nodeId;
+      }),
+    look: (run) => this.trials.look(run),
+    place: (run, node, text) => this.placeOf(run, node, text),
+    remove: (runId) => {
+      const run = this.runs.find((one) => one.id === runId);
+      if (run !== undefined) this.removeRuns([run]);
+    },
+    example: (id) => this.trials.examples.find((one) => one.id === id),
+    saveExample: (example) => this.trials.save(example),
+    tell: (title, body) => {
+      this.tellInbox('alongside', title, body);
+    },
+    persist: () => {
+      this.persist();
+    },
+  });
+
   async makeRoutine(workflowId: string, wish: RoutineWish): Promise<MadeRoutine> {
     return this.routines.make(workflowId, wish);
   }
@@ -9076,6 +9213,55 @@ class MockBackend implements Backend {
   }
   async makeUpExample(id: string, name: string, words: MadeUpWord[]): Promise<Example> {
     return this.routines.makeUp(id, name, words);
+  }
+
+  /** Where a File step would write, and the rows that it would add. */
+  private placeOf(run: StoredRun, node: WorkflowNode, text: string): Place {
+    const workflow = this.runWorkflows.get(run.id);
+    const work = node.config.file;
+    if (workflow === undefined || work === undefined) return { path: '' };
+    const rows = this.results.get(run.id) ?? [];
+    const at = rows.map((row) => row.nodeId).lastIndexOf(node.id);
+    const before = at < 0 ? rows : rows.slice(0, at);
+    const vars = mockVariables(workflow, run, before, run.inputs ?? {});
+    const path = this.mockFilePlace(workflow, run, node, vars);
+    if (work.action !== 'record' || work.records === undefined) return { path };
+    return { path, rows: this.records.rowsFor(path, work.records, text) };
+  }
+
+  async alongsideTerms(plan: AlongsidePlan): Promise<AlongsideTerms> {
+    return this.alongside.terms(plan);
+  }
+  async startAlongside(
+    plan: AlongsidePlan,
+    fingerprint: string,
+    keep: boolean,
+  ): Promise<Glance> {
+    return this.alongside.begin(plan, fingerprint, keep);
+  }
+  async listAlongside(): Promise<Glance[]> {
+    return this.alongside.list();
+  }
+  async getAlongside(id: string): Promise<AlongsideView | null> {
+    return this.alongside.get(id);
+  }
+  async answerAlongside(id: string, itemId: string, say: Say): Promise<ItemView> {
+    return this.alongside.answer(id, itemId, say);
+  }
+  async keepAlongsideExample(id: string, itemId: string): Promise<Example> {
+    return this.alongside.keep(id, itemId);
+  }
+  async pasteAlongside(id: string, text: string): Promise<Glance> {
+    return this.alongside.paste(id, text);
+  }
+  async stopAlongside(id: string): Promise<Glance> {
+    return this.alongside.stop(id);
+  }
+  async discardAlongside(id: string): Promise<boolean> {
+    return this.alongside.discard(id);
+  }
+  async handOverAlongside(id: string, watcherId: string, work: boolean): Promise<Glance> {
+    return this.alongside.handOver(id, watcherId, work);
   }
 
   async importReport(workflowId: string): Promise<ImportReport | null> {
@@ -9594,7 +9780,7 @@ class MockBackend implements Backend {
     });
   }
 
-  private tellInbox(kind: string, title: string, body: string, runId: string): void {
+  private tellInbox(kind: string, title: string, body: string, runId?: string): void {
     this.notifications = [
       ...this.notifications,
       {
@@ -9602,7 +9788,7 @@ class MockBackend implements Backend {
         kind,
         title,
         body,
-        runId,
+        ...(runId !== undefined && { runId }),
         createdAt: new Date().toISOString(),
         read: false,
       },

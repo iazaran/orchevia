@@ -67,6 +67,10 @@ pub struct RunExecution {
     /// The test on past work that this run belongs to (`examples.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trial: Option<crate::examples::TrialRun>,
+    /// The observation that this run prepares a draft for (`alongside.rs`).
+    /// Such a run only rehearses, whatever its options say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alongside: Option<crate::alongside::AlongsideRun>,
     #[serde(default)]
     pub recovery_choices: HashMap<String, RecoveryChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

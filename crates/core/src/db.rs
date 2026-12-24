@@ -541,6 +541,8 @@ impl SqliteDb {
         conn.execute_batch(crate::shared_reports::TABLE)?;
         conn.execute_batch(crate::actions::TABLE)?;
         conn.execute_batch(crate::examples::TABLES)?;
+        conn.execute_batch(crate::alongside::TABLES)?;
+        crate::alongside::careful(&conn)?;
         conn.execute_batch(crate::record_review::TABLE)?;
         conn.execute_batch(crate::fact_check::TABLE)?;
         conn.execute_batch(crate::imports::TABLE)?;
@@ -1540,6 +1542,9 @@ impl SqliteDb {
         execution: &RunExecution,
         nested: &crate::nested::Tree,
     ) -> DbResult<StoredRun> {
+        if execution.alongside.is_some() && !execution.options.rehearsal {
+            return Err(DbError::Refused(crate::alongside::ONLY_DRAFTS.into()));
+        }
         let workflow_id = &workflow.id;
         let below = match nested.is_empty() {
             true => None,
@@ -1569,7 +1574,9 @@ impl SqliteDb {
                 origin.map(|origin| origin.result_id),
                 origin.map(|origin| origin.index),
                 self.owner(),
-                execution.trial.as_ref().map(|trial| &trial.trial_id)
+                // Neither kind is a run that the person started.
+                (execution.trial.as_ref().map(|trial| &trial.trial_id))
+                    .or(execution.alongside.as_ref().map(|one| &one.observation_id))
             ],
         )?;
         Ok(StoredRun {

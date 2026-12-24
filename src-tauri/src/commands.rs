@@ -38,6 +38,8 @@ pub struct AppState {
     pub engine: Engine,
     pub cancel: CancellationRegistry,
     pub scheduler_wake: Arc<tokio::sync::Notify>,
+    /// Something for `keep_alongside` to look at now.
+    pub alongside_wake: Arc<tokio::sync::Notify>,
     /// Whether the desktop shows tray icons, probed once off the UI thread at
     /// launch (unset while probing; `None` inside when unknown).
     pub tray_available: Arc<std::sync::OnceLock<Option<bool>>>,
@@ -65,6 +67,7 @@ impl AppState {
             engine,
             cancel,
             scheduler_wake,
+            alongside_wake: Arc::new(tokio::sync::Notify::new()),
             quit_pending: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             tray_available: Arc::new(std::sync::OnceLock::new()),
             background_notice_shown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -358,6 +361,9 @@ pub fn get_workflow_version(
 #[tauri::command]
 pub async fn delete_workflow(state: State<'_, AppState>, id: String) -> Result<bool, String> {
     let db = Arc::clone(&state.db);
+    // A suggestion that is prepared now must not keep it from being deleted.
+    let ended = state.engine.end_alongside_of(&id).await;
+    ended.map_err(plainly)?;
     let deleted = tauri::async_runtime::spawn_blocking(move || {
         // Its runs go with it, and what they left on disk only when Git has it.
         db.may_delete_workflow(&id)?;
@@ -845,6 +851,13 @@ pub fn settle_outside_action(
         .db
         .settle_outside_action(id, happened)
         .map_err(|e| e.to_string())
+}
+
+pub(crate) fn plainly(error: orchevia_core::engine::EngineError) -> String {
+    match error {
+        orchevia_core::engine::EngineError::Validation(message) => message,
+        other => other.to_string(),
+    }
 }
 
 /// What the import of this workflow kept, and what is still to do.

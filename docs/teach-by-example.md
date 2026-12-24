@@ -17,6 +17,8 @@ Open it with **Teach by example** on Home, in the menu of **Workflows** or with 
    that changes.
 6. **Make the workflow** makes normal steps that you can open and change. For mails and sites, the
    next page asks which ones. Nothing starts before you switch it on.
+7. Not sure yet? **Let it work alongside me first** compares it with your own work for a while,
+   before it does anything by itself. [How that works](./work-alongside-me.md).
 
 No AI reads your examples, and nothing leaves your computer.
 

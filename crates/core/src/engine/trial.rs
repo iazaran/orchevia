@@ -519,7 +519,7 @@ const TABLE_ELSEWHERE: &str = "It first looks into a table, and the file has no 
 const INVOICE_ELSEWHERE: &str = "It sends an e-invoice, and that file is not here.";
 const NO_AI_ANSWER: &str = "The file has no saved answer of the AI for it.";
 const NO_OTHER_ANSWER: &str = "It reads something else, and the file has no saved answer for it.";
-const USES_UNTESTED: &str = "It uses the result of a step that this test could not try.";
+pub(super) const USES_UNTESTED: &str = "It uses the result of a step that this test could not try.";
 pub(crate) const READ_AGAIN: &str = "It reads something else now.";
 
 /// The answer of then, for the same question.
@@ -565,16 +565,19 @@ fn stored(
 }
 
 /// What a run got, asked and did.
-struct Seen {
+pub(super) struct Seen {
     /// The names of the values it asks for, in their order.
     inputs: Vec<String>,
-    answers: Vec<Answer>,
-    outcome: Outcome,
+    pub answers: Vec<Answer>,
+    pub outcome: Outcome,
+    /// The same acts for a comparison with what a person did
+    /// (`alongside.rs`). Empty in every other run.
+    pub beside: Vec<super::alongside::Beside>,
 }
 
 /// Goes through the rows of a run that is over, with the values that every
 /// step had at its time.
-fn look(
+pub(super) fn look(
     db: &SqliteDb,
     cancel: &CancellationRegistry,
     run: &crate::db::StoredRun,
@@ -597,6 +600,7 @@ fn look(
         inputs: workflow.inputs.iter().map(|one| one.name.clone()).collect(),
         answers: Vec::new(),
         outcome: Outcome::default(),
+        beside: Vec::new(),
     };
     let mut acts: Vec<(usize, Act)> = Vec::new();
     for (at, row) in rows.iter().enumerate() {
@@ -685,6 +689,11 @@ fn look(
             // A step that a correction ran again did it once in the end.
             if corrections.contains(&row.id) {
                 acts.retain(|(_, one)| one.node_id != act.node_id);
+            }
+            if run.execution.alongside.is_some() {
+                let found = super::alongside::beside(db, cancel, &task, &vars, row, &act)?;
+                seen.outcome.untested.extend(found.untested);
+                seen.beside.extend(found.beside);
             }
             acts.push((at, act));
         }

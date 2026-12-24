@@ -38,6 +38,7 @@ import type { ReplaceReason } from './lib/workflow-history';
 import { lacksInstaller, type UpdateCheck } from './lib/updates';
 import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
+import type { AlongsideTarget, Glance } from './lib/alongside';
 import type { LookoutTarget } from './lib/lookout';
 import { newTeachDraft, type TeachDraft } from './lib/taught';
 
@@ -91,6 +92,8 @@ export type AutomationIntent =
       /** The other page saved no workflow, so there is nothing to tell when
        * the person closes the form. */
       nothingSaved?: true;
+      /** The comparison that the person turns into this automation. */
+      alongside?: string;
     };
 
 export type View =
@@ -219,6 +222,12 @@ interface AppState {
   /** The window with the demos, and the one that it starts with. */
   demo: DemoId | null;
   setDemo: (demo: DemoId | null) => void;
+  /** The workflows that work alongside the person, or did. */
+  observations: Glance[];
+  /** The window about one of them, or the one to begin. */
+  alongside: AlongsideTarget | null;
+  setAlongside: (target: AlongsideTarget | null) => void;
+  refreshObservations: () => Promise<void>;
   /** The window that learns from examples, and what was written there. */
   teachOpen: boolean;
   setTeachOpen: (open: boolean) => void;
@@ -508,6 +517,23 @@ export const useAppStore = create<AppState>()((set, get) => ({
   demo: null,
   setDemo: (demo) => {
     set({ demo });
+  },
+  observations: [],
+  alongside: null,
+  setAlongside: (alongside) => {
+    // Only the person at the computer, or with full access, says yes.
+    if (alongside !== null && alongside.kind !== 'see' && !mayEdit()) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
+    set({ alongside });
+  },
+  refreshObservations: async () => {
+    // An older computer has none, and a failed read says nothing about them.
+    const observations = await getBackend()
+      .listAlongside()
+      .catch(() => null);
+    if (observations !== null) set({ observations });
   },
   teachOpen: false,
   setTeachOpen: (open) => {
@@ -868,11 +894,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const connection = get().pairedConnection;
     const request = ++automationsSequence;
     try {
-      const [schedules, watchers, prefs, background] = await Promise.all([
+      const [schedules, watchers, prefs, background, observations] = await Promise.all([
         backend.listSchedules().catch(() => null),
         backend.listWatchers().catch(() => null),
         backend.getNotificationPrefs().catch(() => null),
         backend.getSetting('background.mode').catch(() => undefined),
+        // An older computer has none.
+        backend.listAlongside().catch(() => null),
       ]);
       if (request !== automationsSequence || connection !== get().pairedConnection)
         return;
@@ -883,6 +911,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           connection === null ||
           (connection.online && schedules !== null && watchers !== null),
         // A failed read says nothing about them.
+        observations: observations ?? get().observations,
         notificationPrefs: prefs ?? get().notificationPrefs,
         backgroundMode:
           background === undefined ? get().backgroundMode : background === '1',
@@ -910,9 +939,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       // The first snapshot belongs to Inbox history; never replay it as popups.
       if (current.notificationSnapshotLoaded) {
         for (const notification of incoming.sort((a, b) => a.id - b.id)) {
-          // The update banner already shows new releases.
-          if (['update', 'success', 'schedule-started'].includes(notification.kind))
-            continue;
+          // The update banner already shows new releases, and a workflow that
+          // works alongside the person is quiet: its line waits in the Inbox.
+          const quiet = ['update', 'success', 'schedule-started', 'alongside'];
+          if (quiet.includes(notification.kind)) continue;
           const approval = notification.kind === 'approval' && notification.runId;
           if (
             approval &&

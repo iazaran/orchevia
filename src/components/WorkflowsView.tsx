@@ -5,6 +5,7 @@ import {
 } from './GenerationProgress';
 import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../lib/go-on';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
+import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
 import { PreflightDialog } from './Preflight';
@@ -291,7 +292,10 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
 
 /** Whether the access of this window includes an entry of the workflow menu. */
 function allowedAction({ id }: MenuItem): boolean {
-  if (mayEdit() || ['history', 'touch', 'preflight', 'import-report'].includes(id))
+  if (
+    mayEdit() ||
+    ['history', 'touch', 'preflight', 'import-report', 'alongside'].includes(id)
+  )
     return true;
   return mayRun() && (id === 'dry' || id === 'run-options');
 }
@@ -2005,6 +2009,19 @@ export function WorkflowsView(): React.JSX.Element {
     setHistoryOpen(true);
     if (compact) showPanel('details');
   };
+  const observation = useAppStore((s) =>
+    s.observations.find((one) => one.observation.workflowId === active?.id),
+  );
+  const openAlongside = (): void => {
+    if (active === null) return;
+    useAppStore
+      .getState()
+      .setAlongside(
+        observation === undefined
+          ? { kind: 'begin', workflowId: active.id }
+          : { kind: 'see', id: observation.observation.id },
+      );
+  };
   const openExamples = (): void => {
     selectNode(null);
     setHistoryOpen(false);
@@ -2326,6 +2343,19 @@ export function WorkflowsView(): React.JSX.Element {
                 disabled: active === null,
                 onSelect: () => setWhatIfOpen(true),
               },
+              // Whoever may only look sees a comparison, and begins none.
+              ...(observation === undefined && !mayEdit()
+                ? []
+                : [
+                    {
+                      id: 'alongside',
+                      label: 'Work alongside me',
+                      icon: 'eye' as const,
+                      title: 'Compare what it would do with what you do yourself',
+                      disabled: active === null,
+                      onSelect: openAlongside,
+                    },
+                  ]),
               ...(importReport === null
                 ? []
                 : [
@@ -3407,6 +3437,7 @@ export function WorkflowsView(): React.JSX.Element {
           />
         </div>
       )}
+      {active !== null && <AlongsideCard workflowId={active.id} />}
       <div
         className="view workflows-layout"
         style={{ padding: 0 }}

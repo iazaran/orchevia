@@ -1,0 +1,291 @@
+/* A workflow that works alongside the person: the windows, the card on the page
+ * of the workflow and the line in the list of automations. */
+.alongside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.alongside > * {
+  flex: none;
+  margin-block: 0;
+}
+.alongside p,
+.alongside ul {
+  margin: 0;
+}
+.alongside .notice {
+  margin: 0;
+}
+.alongside .section-title {
+  margin: 0;
+}
+.alongside section {
+  display: grid;
+  gap: 10px;
+}
+.alongside-lead {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.alongside-standing {
+  display: grid;
+  gap: 4px;
+}
+.alongside-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.notice .alongside-buttons {
+  margin-top: 8px;
+}
+.alongside-more > summary {
+  min-height: 32px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.alongside-more > ul {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.alongside-more > .automation-fields {
+  margin-top: 8px;
+}
+
+/* What the person agrees to. */
+.alongside-terms {
+  display: grid;
+  margin: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+.alongside-terms > div {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  gap: 4px 14px;
+  padding: 10px 14px;
+}
+.alongside-terms > div + div {
+  border-top: 1px solid var(--border-soft);
+}
+.alongside-terms dt {
+  font-weight: 600;
+}
+.alongside-terms dd {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.alongside-terms ul {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 18px;
+}
+.alongside-before {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+}
+.alongside-before legend {
+  padding-inline: 6px;
+  font-weight: 600;
+}
+
+/* The items. */
+.alongside-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.alongside-groups .btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.alongside-list,
+.alongside-changes,
+.alongside-deeds {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.alongside-item {
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+.alongside-item > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-height: 48px;
+  padding: 6px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.alongside-item > summary::-webkit-details-marker {
+  display: none;
+}
+.alongside-name {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.alongside-name small {
+  display: block;
+  color: var(--text-2);
+  font-weight: 400;
+}
+.alongside-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid currentcolor;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.alongside-verdict[data-verdict='same'] {
+  color: var(--success);
+}
+.alongside-verdict[data-verdict='different'],
+.alongside-verdict[data-verdict='omission'],
+.alongside-verdict[data-verdict='falseAlarm'] {
+  color: var(--warning);
+}
+.alongside-verdict[data-verdict='asks'],
+.alongside-verdict[data-verdict='open'],
+.alongside-verdict[data-verdict='unclear'] {
+  color: var(--accent);
+}
+.alongside-body {
+  display: grid;
+  gap: 10px;
+  padding: 4px 12px 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.alongside-body > p {
+  white-space: pre-line;
+}
+.alongside-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 6px;
+}
+.alongside-changes .alongside-pair {
+  margin-top: 4px;
+}
+.alongside-pair > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-inline-start: 3px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-2);
+}
+.alongside-pair small,
+.alongside-deeds small {
+  display: block;
+  color: var(--text-2);
+}
+.alongside-body pre {
+  max-height: 14em;
+  margin: 0;
+  overflow: auto;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.alongside-untested {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 18px;
+}
+.alongside-deeds > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.alongside-deeds > li > div {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--bg-2);
+}
+.alongside-footer {
+  flex-wrap: wrap;
+}
+
+/* The card on the page of a workflow, and the lines in the list. */
+.alongside-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.workflow-alongside {
+  margin: 8px var(--page-gutter);
+}
+.alongside-card > .icon,
+.alongside-card > svg {
+  flex: none;
+  color: var(--accent);
+}
+.alongside-card > p {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.alongside-card strong {
+  display: block;
+}
+.alongside-lines {
+  display: grid;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .alongside-terms > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .alongside-window .modal-dismiss {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .alongside-window .btn,
+  .alongside-window .input,
+  .alongside-window .check-row,
+  .alongside-window summary,
+  .alongside-card .btn {
+    min-height: 44px;
+  }
+  .alongside-window .alongside-more > summary {
+    padding-block: 10px;
+  }
+}

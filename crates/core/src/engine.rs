@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod alongside;
 mod asking;
 mod business_step;
 mod checking;
@@ -757,6 +758,8 @@ struct Start<'a> {
         &'a crate::examples::TrialRun,
         Option<&'a crate::run_memory::RunMemory>,
     )>,
+    /// The observation that it prepares a draft for.
+    alongside: Option<&'a crate::alongside::AlongsideRun>,
 }
 
 /// What a feedback round decided for the scheduler.
@@ -777,6 +780,11 @@ impl Engine {
         if run.status != RunStatus::Failed {
             return Err(EngineError::Validation(
                 "Only failed runs can be recovered.".into(),
+            ));
+        }
+        if run.execution.alongside.is_some() {
+            return Err(EngineError::Validation(
+                crate::alongside::ONLY_DRAFTS.into(),
             ));
         }
         if run.execution.nested.is_some() {
@@ -1179,6 +1187,7 @@ impl Engine {
             questions_pause: None,
             nested,
             trial: None,
+            alongside: source.execution.alongside.clone(),
             child_pause: None,
             file: source.execution.file.clone(),
             // A new run: its own cutoff and rounds. Unhandled feedback of
@@ -1629,6 +1638,11 @@ impl Engine {
         below: &crate::nested::Tree,
     ) -> Result<(), EngineError> {
         let run = self.db.get_run(rehearsal)?;
+        if (run.as_ref()).is_some_and(|run| run.execution.alongside.is_some()) {
+            return Err(EngineError::Validation(
+                crate::alongside::ONLY_DRAFTS.into(),
+            ));
+        }
         let known = run
             .is_some_and(|run| run.execution.options.rehearsal && run.workflow_id == workflow.id);
         let whole = known
@@ -1893,8 +1907,17 @@ impl Engine {
             rehearsal,
             event,
             trial,
+            alongside,
         }: Start<'_>,
     ) -> Result<(), EngineError> {
+        // What a step of such a run starts belongs to the same observation.
+        let above = match &from {
+            Some((origin, _)) => self.db.get_run(&origin.parent_run_id)?,
+            None => None,
+        };
+        let alongside = alongside
+            .cloned()
+            .or_else(|| above.and_then(|run| run.execution.alongside));
         let chosen = self.privacy_of(workflow, from.as_ref().map(|(origin, _)| origin));
         let stricter = self.stricter_memory(
             workflow,
@@ -2000,6 +2023,7 @@ impl Engine {
                 event: event.cloned(),
                 file,
                 trial: trial.map(|(trial, _)| trial.clone()),
+                alongside,
                 ..RunExecution::default()
             },
             &below,
@@ -4996,6 +5020,17 @@ async fn execute_node_task(
     flag: Arc<AtomicBool>,
 ) -> TaskOutcome {
     let node_id = task.node.id.clone();
+    // Nothing starts such a run, so this is only the last of several locks.
+    if task.execution.alongside.is_some() && !task.execution.options.rehearsal {
+        let _ = db.record_node_result(NewNodeResult::simple(
+            &task.run_id,
+            &node_id,
+            "failed",
+            None,
+            Some(crate::alongside::ONLY_DRAFTS),
+        ));
+        return TaskOutcome::Failed;
+    }
     if let Some(over) = unfinished(&db, &task) {
         return over;
     }

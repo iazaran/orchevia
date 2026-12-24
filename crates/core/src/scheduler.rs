@@ -1549,7 +1549,7 @@ pub(crate) fn watcher_trigger(watcher: &Watcher) -> Result<HashMap<String, Strin
 
 /// At enable time only known values (including a pinned PR) are checked.
 /// At dispatch require the full event matching the current workflow's scope.
-fn watcher_inputs(
+pub(crate) fn watcher_inputs(
     workflow: &Workflow,
     watcher: &Watcher,
     event: Option<&HashMap<String, String>>,

@@ -289,6 +289,19 @@ pub struct Head {
     pub at: String,
 }
 
+/// What says which mail answers which.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Thread {
+    pub uid: u32,
+    /// The id that its writer gave it, without `<` and `>`.
+    pub id: String,
+    /// The ids of the mails that it answers.
+    pub answers: Vec<String>,
+    pub to: Vec<String>,
+    pub subject: String,
+    pub at: String,
+}
+
 #[derive(Debug, Default)]
 pub struct Mail {
     pub from: String,
@@ -527,6 +540,34 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         heads.sort_by_key(|head| head.uid);
         heads.dedup_by_key(|head| head.uid);
         Ok(heads)
+    }
+
+    /// Which mails these answer. Their words are not read.
+    pub(crate) async fn threads(&mut self, numbers: &[u32]) -> Result<Vec<Thread>> {
+        if numbers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list: Vec<String> = numbers.iter().map(u32::to_string).collect();
+        let lines = self
+            .ask(
+                &[Part::Raw(&format!(
+                    "UID FETCH {} (UID INTERNALDATE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID IN-REPLY-TO REFERENCES TO SUBJECT)])",
+                    list.join(",")
+                ))],
+                MAX_ANSWER,
+            )
+            .await?;
+        let mut found: Vec<Thread> = lines
+            .iter()
+            .filter_map(|line| {
+                let uid = after(&line.text, "UID ")?.parse().ok()?;
+                Some(thread(uid, received(&line.text), line.long.first()?))
+            })
+            .filter(|one| numbers.contains(&one.uid))
+            .collect();
+        found.sort_by_key(|one| one.uid);
+        found.dedup_by_key(|one| one.uid);
+        Ok(found)
     }
 
     /// `None` when the mail is not there any more.
@@ -803,6 +844,40 @@ pub fn read(raw: &[u8]) -> Mail {
         }
     }
     mail
+}
+
+fn thread(uid: u32, at: String, raw: &[u8]) -> Thread {
+    let mut found = Thread {
+        uid,
+        at,
+        ..Thread::default()
+    };
+    let Some(message) = mail_parser::MessageParser::default().parse(raw) else {
+        return found;
+    };
+    // Some mail names hundreds of earlier ones. The last ones are the nearest.
+    let ids = |list: Option<mail_parser::TextList<'_>>| -> Vec<String> {
+        let all = list.iter().flat_map(|list| list.iter());
+        let all: Vec<String> = all.map(|id| id.chars().take(300).collect()).collect();
+        all[all.len().saturating_sub(50)..].to_vec()
+    };
+    found.id = (message.message_id().unwrap_or_default().chars())
+        .take(300)
+        .collect();
+    found.answers = ids(message.in_reply_to());
+    for id in ids(message.references()) {
+        if !found.answers.contains(&id) {
+            found.answers.push(id);
+        }
+    }
+    found.subject = message.subject().unwrap_or_default().trim().to_string();
+    let to = message.to().into_iter().flat_map(|all| all.mailboxes());
+    found.to = to
+        .filter_map(|one| one.address())
+        .take(20)
+        .map(str::to_string)
+        .collect();
+    found
 }
 
 /// The safe name of a sent file, or why it is left out. `before` counts the

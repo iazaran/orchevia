@@ -305,6 +305,13 @@ function groupsOf(rows: readonly StoredRecord[]): StoredRecord[][] {
   return [...groups.values()];
 }
 
+interface Rows {
+  head: string;
+  add: string[];
+  /** Those that the table has already. */
+  there: string[];
+}
+
 export class MockRecords {
   rows: StoredRecord[] = [];
 
@@ -350,6 +357,23 @@ export class MockRecords {
       }
     });
     return { sheet, judged, typed, fates, entries, work };
+  }
+
+  /** The rows that a step is for, for a comparison with those of the person
+   * (`recording::wanted`). */
+  rowsFor(place: string, work: RecordWork, text: string): Rows {
+    const { sheet, judged, fates } = this.look(place, work, text);
+    const lines = (all: readonly Fate[]): string[] =>
+      judged.flatMap((one, at) => {
+        const fate = fates[at];
+        const its = one.twin === null && fate !== undefined && all.includes(fate);
+        return its ? [sheet.newLine(one.values)] : [];
+      });
+    return {
+      head: headOf(sheet.table),
+      add: lines(['write', 'wait']),
+      there: lines(['there']),
+    };
   }
 
   preview(place: string, work: RecordWork, text: string): RecordPreview {

@@ -17,6 +17,8 @@ pub(crate) type Hook = (&'static str, Box<dyn FnOnce() + Send>);
 #[derive(Clone, Default)]
 pub(crate) struct Server {
     pub mails: Arc<Mutex<Vec<(u32, String)>>>,
+    /// The same for the folder `Sent`.
+    pub sent: Arc<Mutex<Vec<(u32, String)>>>,
     pub validity: Arc<std::sync::atomic::AtomicU32>,
     /// Everything that was asked, without passwords.
     pub asked: Arc<Mutex<Vec<String>>>,
@@ -69,10 +71,16 @@ impl Server {
         self.mails.lock().unwrap().push((uid, mail));
     }
 
+    pub fn send(&self, uid: u32, mail: &str) {
+        let mail = mail.replace('\n', "\r\n");
+        self.sent.lock().unwrap().push((uid, mail));
+    }
+
     fn serve(&self, stream: std::net::TcpStream) -> Option<()> {
         let mut out = stream.try_clone().ok()?;
         let mut lines = std::io::BufReader::new(stream);
         out.write_all(b"* OK ready\r\n").ok()?;
+        let mut in_sent = false;
         loop {
             let mut line = String::new();
             if lines.read_line(&mut line).ok()? == 0 {
@@ -106,13 +114,17 @@ impl Server {
             if !silent.is_empty() && command.starts_with(&silent) {
                 continue;
             }
-            let answer = self.answer(tag, command);
+            if command.starts_with("EXAMINE ") {
+                in_sent = command.trim_matches('"').ends_with("Sent");
+            }
+            let answer = self.answer(tag, command, in_sent);
             out.write_all(answer.as_bytes()).ok()?;
         }
     }
 
-    fn answer(&self, tag: &str, command: &str) -> String {
-        let mails = self.mails.lock().unwrap();
+    fn answer(&self, tag: &str, command: &str, in_sent: bool) -> String {
+        let mails = if in_sent { &self.sent } else { &self.mails };
+        let mails = mails.lock().unwrap();
         if let Some(rest) = command.strip_prefix("LOGIN ") {
             return if rest == "me@example.com app-password" {
                 format!("{tag} OK [CAPABILITY IMAP4rev1] done\r\n")

@@ -464,6 +464,12 @@ More: [install, update and recover](docs/install-and-recover.md),
 [memory between runs](docs/run-memory.md), [scheduling](docs/scheduling.md),
 [workflow costs](docs/workflow-costs.md) and the [workflow schema](docs/workflow-schema.md).
 
+For everyday work: [steps without AI](docs/steps-without-ai.md),
+[teach by example](docs/teach-by-example.md), [work alongside me](docs/work-alongside-me.md),
+[business apps](docs/business-apps.md), [e-invoices](docs/e-invoices.md),
+[what if and what it brought](docs/what-if-and-benefit.md) and
+[share a workflow with examples](docs/share-a-routine.md).
+
 ## Safety model
 
 - **Explicit execution.** Opening, importing or previewing a workflow never runs it.

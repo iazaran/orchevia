@@ -29,15 +29,15 @@ const BEGINNING: &str = "1970-01-01T00:00:00Z";
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct State {
+pub(super) struct State {
     /// Everything that arrived before this was looked at.
     floor: String,
     /// The mails since then that were looked at, each with its arrival.
     known: Vec<(String, String)>,
-    waiting: Vec<Head>,
-    read_at: Option<DateTime<Utc>>,
+    pub(super) waiting: Vec<Head>,
+    pub(super) read_at: Option<DateTime<Utc>>,
     /// More mails came than one check reads.
-    behind: bool,
+    pub(super) behind: bool,
     /// As in `watch_web::MailState`.
     sender: String,
     in_a_row: usize,
@@ -91,6 +91,74 @@ pub(crate) async fn look(
         .into_iter()
         .map(|head| (head.from, head.subject))
         .collect())
+}
+
+/// Add the new mails to the ones that wait, oldest first. The first look only
+/// learns what is there, and takes the newest one `with_newest`.
+pub(super) async fn read_new(
+    mailbox: &Mailbox<'_>,
+    folder: &str,
+    state: &mut State,
+    first: bool,
+    with_newest: bool,
+    wanted: impl Fn(&Head) -> bool,
+) -> Result<(), String> {
+    if first {
+        // Everything that is there now is known.
+        let page = in_time(HOST, async { Ok(newest(mailbox, folder, 100).await?) }).await?;
+        for head in &page.heads {
+            state.know(head);
+        }
+        // Behind the last one of a full page there can be more of the same
+        // second.
+        state.floor = match (&page.last, page.next) {
+            (Some(last), Some(_)) => text(time(last) + chrono::Duration::seconds(1)),
+            _ => BEGINNING.into(),
+        };
+        state.settle();
+        if with_newest {
+            state.waiting.extend(page.heads.into_iter().find(&wanted));
+        }
+        return Ok(());
+    }
+    let mut known: HashSet<String> = state.known.iter().map(|(mark, _)| mark.clone()).collect();
+    let mut from = state.floor.clone();
+    let mut next: Option<String> = None;
+    let mut pages = 0;
+    state.behind = false;
+    loop {
+        if pages == PAGES || state.waiting.len() >= MAX_QUEUE {
+            state.behind = true;
+            break;
+        }
+        let page = in_time(HOST, async {
+            Ok(since(mailbox, folder, &from, next.as_deref()).await?)
+        });
+        let page = page.await?;
+        let fresh: Vec<Head> = page
+            .heads
+            .into_iter()
+            .filter(|head| known.insert(mark(&head.id)))
+            .collect();
+        pages += usize::from(!fresh.is_empty());
+        for head in &fresh {
+            state.know(head);
+        }
+        state.waiting.extend(fresh.into_iter().filter(&wanted));
+        match (page.next, page.last) {
+            (None, _) => break,
+            // From the last mail on, and not by the page number: when
+            // somebody deletes a mail meanwhile, the numbers move and one
+            // would be skipped.
+            (_, Some(last)) if time(&last) > time(&from) => {
+                from = text(time(&last));
+                next = None;
+            }
+            (link, _) => next = link,
+        }
+    }
+    state.settle();
+    Ok(())
 }
 
 impl Scheduler {
@@ -210,7 +278,7 @@ impl Scheduler {
         summary(watcher, &done, state.waiting.len(), "new mail")
     }
 
-    /// Add the new mails to the ones that wait, oldest first.
+    /// [`read_new`], without the mails that the workflow itself sent.
     async fn read_outlook(
         &self,
         watcher: &Watcher,
@@ -230,62 +298,8 @@ impl Scheduler {
                 watcher.words.as_deref(),
             )
         };
-        if first {
-            // Everything that is there now is known.
-            let page = in_time(HOST, async { Ok(newest(mailbox, folder, 100).await?) }).await?;
-            for head in &page.heads {
-                state.know(head);
-            }
-            // Behind the last one of a full page there can be more of the same
-            // second.
-            state.floor = match (&page.last, page.next) {
-                (Some(last), Some(_)) => text(time(last) + chrono::Duration::seconds(1)),
-                _ => BEGINNING.into(),
-            };
-            state.settle();
-            if watcher.start_with_newest {
-                state.waiting.extend(page.heads.into_iter().find(wanted));
-            }
-            return Ok(());
-        }
-        let mut known: HashSet<String> = state.known.iter().map(|(mark, _)| mark.clone()).collect();
-        let mut from = state.floor.clone();
-        let mut next: Option<String> = None;
-        let mut pages = 0;
-        state.behind = false;
-        loop {
-            if pages == PAGES || state.waiting.len() >= MAX_QUEUE {
-                state.behind = true;
-                break;
-            }
-            let page = in_time(HOST, async {
-                Ok(since(mailbox, folder, &from, next.as_deref()).await?)
-            });
-            let page = page.await?;
-            let fresh: Vec<Head> = page
-                .heads
-                .into_iter()
-                .filter(|head| known.insert(mark(&head.id)))
-                .collect();
-            pages += usize::from(!fresh.is_empty());
-            for head in &fresh {
-                state.know(head);
-            }
-            state.waiting.extend(fresh.into_iter().filter(wanted));
-            match (page.next, page.last) {
-                (None, _) => break,
-                // From the last mail on, and not by the page number: when
-                // somebody deletes a mail meanwhile, the numbers move and one
-                // would be skipped.
-                (_, Some(last)) if time(&last) > time(&from) => {
-                    from = text(time(&last));
-                    next = None;
-                }
-                (link, _) => next = link,
-            }
-        }
-        state.settle();
-        Ok(())
+        let with_newest = watcher.start_with_newest;
+        read_new(mailbox, folder, state, first, with_newest, wanted).await
     }
 }
 

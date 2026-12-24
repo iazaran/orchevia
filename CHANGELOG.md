@@ -30,6 +30,12 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   you would write, and one that gets no answer. Orchevia finds the rule without any AI, shows it in
   plain words, asks only what your examples leave open, and makes normal steps. When a new text
   misses something or says more, it writes nothing and asks you.
+- **Work alongside me** ([guide](./docs/work-alongside-me.md)). Not sure whether a workflow is
+  ready? Let it prepare in private what it would do, for a week, while you go on working as
+  always. Then compare: what was the same, what was different, what it missed and where it was a
+  false alarm. It sends and changes nothing, and it works by itself only when you turn it on.
+  Before it begins you read which places it reads, which AI gets the text, what it may cost and
+  when it ends. You can stop it or delete all of it at any time.
 - **Pick values out of a text** takes names, dates and numbers out of texts that always look the
   same, checks them, and gives each one a name for the later steps.
 - **Read or save a file** saves a result with the date in its name, adds a row to a table for

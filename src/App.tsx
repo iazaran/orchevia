@@ -28,6 +28,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { RepeatedWorkDialog } from './components/RepeatedWork';
 import { Lookout } from './components/Lookout';
 import { CatchDemosWindow } from './components/CatchDemosWindow';
+import { AlongsideWindow } from './components/Alongside';
 import { TeachWindow } from './components/TeachWindow';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
@@ -81,6 +82,7 @@ export function App(): React.JSX.Element {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const repeatsOpen = useAppStore((s) => s.repeatsOpen);
   const lookout = useAppStore((s) => s.lookout);
+  const alongside = useAppStore((s) => s.alongside);
   const teachOpen = useAppStore((s) => s.teachOpen);
   const demo = useAppStore((s) => s.demo);
   const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
@@ -480,6 +482,7 @@ export function App(): React.JSX.Element {
         )}
         {repeatsOpen && <RepeatedWorkDialog onClose={() => setRepeatsOpen(false)} />}
         {lookout && <Lookout key={lookout.kind} target={lookout} />}
+        {alongside && <AlongsideWindow key={alongside.kind} target={alongside} />}
         {teachOpen && <TeachWindow />}
         {demo !== null && <CatchDemosWindow first={demo} />}
         {shortcutsOpen && (

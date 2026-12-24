@@ -26,7 +26,7 @@ import type { DesktopInfo } from '../lib/updates';
 import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
 import { tellsOnly } from '../lib/lookout';
 import type { Workflow } from '../lib/workflow';
-import { useAppStore } from '../store';
+import { useAppStore, type AutomationIntent } from '../store';
 import { AlertChannels } from './AlertChannels';
 import './Automations.css';
 import { CloseButton } from './CloseButton';
@@ -35,6 +35,7 @@ import { EditOnly } from './EditOnly';
 import { LookoutOffer } from './LookoutCards';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
+import { AlongsideLines, useHandOver } from './Alongside';
 import { useResume } from './ResumeQuestion';
 import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
@@ -122,7 +123,16 @@ function overdueNote(schedule: Schedule): string | null {
     : 'It starts with the next look, within a minute, unless a limit holds it.';
 }
 
+/** A form that another page began opens this page anew, also when it is open. */
 export function AutomationsView(): React.JSX.Element {
+  const pending = useAppStore((s) => s.pendingAutomation);
+  const [page, setPage] = useState({ begun: pending, round: 0 });
+  if (pending !== null && pending !== page.begun)
+    setPage({ begun: pending, round: page.round + 1 });
+  return <Automations key={page.round} begun={page.begun} />;
+}
+
+function Automations({ begun }: { begun: AutomationIntent | null }): React.JSX.Element {
   const schedules = useAppStore((s) => s.schedules);
   const current = useAppStore((s) => s.automationsCurrent);
   const watchers = useAppStore((s) => s.watchers);
@@ -137,8 +147,6 @@ export function AutomationsView(): React.JSX.Element {
   const refreshAutomations = useAppStore((s) => s.refreshAutomations);
   const refreshNotifications = useAppStore((s) => s.refreshNotifications);
 
-  // Another page may have begun one.
-  const [begun] = useState(() => useAppStore.getState().pendingAutomation);
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(
     begun?.kind === 'schedule' ? begun.schedule : null,
   );
@@ -216,6 +224,10 @@ export function AutomationsView(): React.JSX.Element {
     if (name !== undefined)
       setMessage(`The workflow '${name}' is saved. It does not start by itself yet.`);
   };
+  /** The comparison that this new automation comes from. */
+  const turnsOn = (id: string): string | undefined =>
+    begun?.kind === 'watcher' && id === begunId ? begun.alongside : undefined;
+  const handOver = useHandOver(setMessage);
   const { mailboxes } = useMailboxes();
   const place = (watcher: Watcher): { label: string; text: string } =>
     watchedPlace(
@@ -263,6 +275,14 @@ export function AutomationsView(): React.JSX.Element {
     }
     await getBackend().saveWatcher(watcher);
     setEditingWatcher(null);
+    const compared = turnsOn(watcher.id);
+    if (compared !== undefined && watcher.enabled) {
+      await handOver
+        .begin(compared, watcher)
+        .catch((err: unknown) => setMessage(errorMessage(err), 'error'));
+      reload();
+      return;
+    }
     setMessage(
       !watcher.enabled
         ? `Saved watcher '${watcher.name}'. It is off.`
@@ -778,6 +798,9 @@ export function AutomationsView(): React.JSX.Element {
           </div>
         </section>
 
+        <AlongsideLines />
+        {handOver.question}
+
         {editingSchedule !== null && (
           <Modal
             label="Schedule editor"
@@ -806,6 +829,21 @@ export function AutomationsView(): React.JSX.Element {
               kindKnown={kindKnown}
               onCancel={closeForm}
               onSave={saveWatcher}
+              // Once it is saved, or the comparison was already there, this is
+              // no question any more.
+              onAlongside={
+                watchers.some((w) => w.id === editingWatcher.id) ||
+                turnsOn(editingWatcher.id) !== undefined
+                  ? undefined
+                  : (watcher) => {
+                      setEditingWatcher(null);
+                      useAppStore.getState().setAlongside({
+                        kind: 'begin',
+                        workflowId: watcher.workflowId,
+                        watcher,
+                      });
+                    }
+              }
             />
           </Modal>
         )}

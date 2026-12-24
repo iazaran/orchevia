@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod alerts;
+mod alongside;
 mod business;
 mod commands;
 mod connection;
@@ -267,6 +268,8 @@ fn open_app() {
                 Arc::new(state.scheduler_starter());
             let engine = orchevia_core::engine::Engine::new(Arc::clone(&db), state.cancel.clone());
             let scheduler_wake = Arc::clone(&state.scheduler_wake);
+            let beside = orchevia_core::engine::Engine::new(Arc::clone(&db), state.cancel.clone());
+            let alongside_wake = Arc::clone(&state.alongside_wake);
             let tray_available = Arc::clone(&state.tray_available);
             tauri::async_runtime::spawn(Arc::clone(&state.connector).run(Arc::clone(&db)));
             let browsers = Arc::new(connection::paired::Browsers {
@@ -300,6 +303,10 @@ fn open_app() {
                 tauri::async_runtime::spawn(orchevia_core::preflight::watch::keep_watch(
                     Arc::clone(&scheduler_db),
                 ));
+                // Prepares suggestions, and never does anything with them.
+                tauri::async_runtime::spawn(async move {
+                    beside.keep_alongside(alongside_wake).await;
+                });
                 let scheduler = orchevia_core::scheduler::Scheduler::new(scheduler_db);
                 let mut previous: Option<(chrono::DateTime<chrono::Utc>, std::time::Duration)> =
                     None;
@@ -487,6 +494,16 @@ fn open_app() {
             routines::routine_file,
             routines::example_words,
             routines::make_up_example,
+            alongside::alongside_terms,
+            alongside::start_alongside,
+            alongside::list_alongside,
+            alongside::get_alongside,
+            alongside::answer_alongside,
+            alongside::keep_alongside_example,
+            alongside::paste_alongside,
+            alongside::stop_alongside,
+            alongside::discard_alongside,
+            alongside::hand_over_alongside,
             commands::list_examples,
             commands::keep_example,
             commands::save_example,
