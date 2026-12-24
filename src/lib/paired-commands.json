@@ -23,6 +23,7 @@
   "inspect_agent_executable": "read",
   "run_workflow": "live",
   "preview_recovery": "read",
+  "ways_on": "read",
   "recover_run": "live",
   "go_on_with_run": "live",
   "continue_spend_run": "live",

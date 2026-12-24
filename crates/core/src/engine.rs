@@ -546,14 +546,21 @@ fn correction_round_of(row: &StoredNodeResult) -> Option<crate::feedback::Correc
 
 /// The results a recovery with these choices starts from: a step that runs
 /// again or is left out counts as failed after every recorded result, so no
-/// correction marker supersedes it.
+/// correction marker supersedes it. A step that the run did not come to
+/// changes nothing for those after it: they never had its result.
 fn with_choices(
     rows: &[StoredNodeResult],
     choices: &HashMap<String, RecoveryChoice>,
 ) -> Vec<StoredNodeResult> {
+    let passed = run_controls::passed_by(rows);
     let other = choices
         .iter()
-        .filter(|(_, choice)| **choice != RecoveryChoice::Reuse);
+        .filter(|(id, choice)| match (choice, passed.get(*id)) {
+            (RecoveryChoice::Reuse, _) | (_, Some(false)) => false,
+            // The person left it out before.
+            (RecoveryChoice::Skip, Some(true)) => false,
+            _ => true,
+        });
     with_failed(rows, other.map(|(id, _)| id))
 }
 
@@ -583,21 +590,41 @@ struct Recovery {
     source: crate::db::StoredRun,
     workflow: Workflow,
     rows: Vec<StoredNodeResult>,
+    /// The steps that succeeded last, whatever became of their files.
+    worked: std::collections::HashSet<String>,
     /// The workflows that its steps run, when they are not the ones the failed
     /// run kept.
     below: Option<crate::nested::Tree>,
 }
 
+impl Recovery {
+    /// Use another version of the workflow: a step that is not as it was runs
+    /// again. On a way that was not taken, only a new way to it counts.
+    fn change_to(&mut self, now: Workflow) {
+        let mut other = run_controls::changed_steps(&self.workflow, &now);
+        let passed = run_controls::passed_by(&self.rows);
+        other.retain(|id| {
+            passed.get(id) != Some(&false) || !run_controls::same_ways(&self.workflow, &now, id)
+        });
+        self.rows = with_failed(&self.rows, other.iter());
+        self.workflow = now;
+    }
+}
+
 /// Every step whose result still stands keeps it, and all others run again,
 /// also those that use the work of one that does.
 fn keep_what_stands(from: &Recovery, plan: &RecoveryPlan) -> HashMap<String, RecoveryChoice> {
+    let passed = run_controls::passed_by(&from.rows);
     let mut choices: HashMap<String, RecoveryChoice> = plan
         .nodes
         .iter()
         .map(|node| {
-            let choice = match node.choices.contains(&RecoveryChoice::Reuse) {
-                true => RecoveryChoice::Reuse,
-                false => RecoveryChoice::Replay,
+            let choice = if node.choices.contains(&RecoveryChoice::Reuse) {
+                RecoveryChoice::Reuse
+            } else if !node.affected && passed.get(&node.node_id) == Some(&true) {
+                RecoveryChoice::Skip
+            } else {
+                RecoveryChoice::Replay
             };
             (node.node_id.clone(), choice)
         })
@@ -608,7 +635,12 @@ fn keep_what_stands(from: &Recovery, plan: &RecoveryPlan) -> HashMap<String, Rec
         let stale: Vec<String> = expanded
             .nodes
             .into_iter()
-            .filter(|n| n.affected && choices.get(&n.node_id) == Some(&RecoveryChoice::Reuse))
+            .filter(|n| {
+                n.affected
+                    && choices
+                        .get(&n.node_id)
+                        .is_some_and(|c| *c != RecoveryChoice::Replay)
+            })
             .map(|n| n.node_id)
             .collect();
         if stale.is_empty() {
@@ -618,6 +650,33 @@ fn keep_what_stands(from: &Recovery, plan: &RecoveryPlan) -> HashMap<String, Rec
             choices.insert(id, RecoveryChoice::Replay);
         }
     }
+}
+
+/// The steps with a result that stands which a recovery does again.
+fn done_again(from: &Recovery) -> Vec<String> {
+    let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
+    let choices = keep_what_stands(from, &plan);
+    let again = plan.nodes.into_iter().filter(|node| {
+        from.worked.contains(&node.node_id)
+            && choices.get(&node.node_id) == Some(&RecoveryChoice::Replay)
+    });
+    again.map(|node| node.label).collect()
+}
+
+/// Whether a run would do something else with the second one.
+fn is_different(before: &Workflow, now: &Workflow) -> bool {
+    before.nodes.len() != now.nodes.len() || !run_controls::changed_steps(before, now).is_empty()
+}
+
+/// How a run starts, beside its workflow and its inputs.
+#[derive(Default)]
+struct Start<'a> {
+    /// The step of another run that starts it, and the limits that it has left.
+    from: Option<(crate::nested::Origin, run_controls::ResolvedLimits)>,
+    /// The rehearsal that showed what this run will do.
+    rehearsal: Option<&'a str>,
+    /// The event of a watcher.
+    event: Option<&'a str>,
 }
 
 /// What a feedback round decided for the scheduler.
@@ -671,15 +730,41 @@ impl Engine {
         self.recover(&from, new_id, choices, &plan, request_id, None)
     }
 
+    /// What each way on from a failed run does again, before the person chooses.
+    pub fn ways_on(&self, source_id: &str) -> Result<run_controls::WaysOn, EngineError> {
+        self.preview_recovery(source_id)?;
+        let mut from = self.recovery_of(source_id)?;
+        let again = done_again(&from);
+        let saved = self.db.get_workflow(&from.source.workflow_id)?;
+        let changed = saved.map(|saved| saved.definition).filter(|saved| {
+            let then = self.db.nested_definitions(source_id).unwrap_or_default();
+            let now = crate::nested::below(&self.db, saved);
+            is_different(&from.workflow, saved)
+                || then.len() != now.len()
+                || now
+                    .iter()
+                    .any(|(id, now)| then.get(id).is_none_or(|then| is_different(then, now)))
+        });
+        Ok(run_controls::WaysOn {
+            again,
+            changed: changed.map(|saved| {
+                from.change_to(saved);
+                done_again(&from)
+            }),
+        })
+    }
+
     /// Go on where a failed run stopped, in a new run: the steps that
     /// succeeded keep their results and all others run. With `changed` it uses
     /// the workflow as it is saved now, for example with a repair, and a step
-    /// that is not as it was runs again.
+    /// that is not as it was runs again. `version` is the one that the person
+    /// saw.
     pub fn go_on(
         &self,
         source_id: &str,
         new_id: &str,
         changed: bool,
+        version: Option<chrono::DateTime<chrono::Utc>>,
         request_id: &str,
     ) -> Result<String, EngineError> {
         self.preview_recovery(source_id)?;
@@ -688,16 +773,17 @@ impl Engine {
             let saved = self
                 .db
                 .get_workflow(&from.source.workflow_id)?
-                .ok_or_else(|| EngineError::Validation("The workflow was deleted.".into()))?
-                .definition;
+                .ok_or_else(|| EngineError::Validation("The workflow was deleted.".into()))?;
+            let saved = crate::run_requests::chosen_version(saved, version)
+                .map_err(EngineError::Validation)?;
             let options = &from.source.execution.options;
             let (inputs, below) = self.check_start(&saved, &from.source.inputs, options, false)?;
+            crate::worktree::check_change(&self.db, &saved, &from.source, &[])
+                .map_err(EngineError::Validation)?;
             let limits = run_controls::resolve_limits(saved.limits.as_ref(), options);
-            let other = run_controls::changed_steps(&from.workflow, &saved);
-            from.rows = with_failed(&from.rows, other.iter());
             from.source.execution.resolved_limits = limits;
             from.source.inputs = inputs;
-            from.workflow = saved;
+            from.change_to(saved);
             from.below = Some(below);
         }
         let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
@@ -705,8 +791,23 @@ impl Engine {
         self.recover(&from, new_id, &choices, &plan, request_id, None)
     }
 
-    /// A failed run with all that a recovery takes from it.
+    /// A failed run with all that a recovery takes from it. A step whose files
+    /// the person put back as they were before runs again.
     fn recovery_of(&self, source_id: &str) -> Result<Recovery, EngineError> {
+        let mut rows = self.db.list_node_results(source_id)?;
+        let mut worked = std::collections::HashSet::new();
+        for row in run_controls::current_results(&rows) {
+            if row.status == "succeeded" {
+                worked.insert(row.node_id);
+            } else if is_terminal_status(&row.status) {
+                worked.remove(&row.node_id);
+            }
+        }
+        let undone =
+            crate::undo::undone_steps(&self.db, source_id).map_err(EngineError::Validation)?;
+        if undone.iter().any(|step| worked.contains(step)) {
+            rows = with_failed(&rows, undone.iter());
+        }
         Ok(Recovery {
             source: self
                 .db
@@ -718,20 +819,26 @@ impl Engine {
                         .into(),
                 )
             })?,
-            rows: self.db.list_node_results(source_id)?,
+            rows,
+            worked,
             below: None,
         })
     }
 
     /// Continue a failed run that a step started, in a new run for the same
-    /// item: the steps that succeeded keep their results, all others run.
+    /// item: the steps that succeeded keep their results, all others run, also
+    /// those that are not as they were in `workflow`.
     pub(crate) fn continue_nested(
         &self,
         source_id: &str,
         new_id: &str,
+        workflow: &Workflow,
         from: (crate::nested::Origin, run_controls::ResolvedLimits),
     ) -> Result<(), EngineError> {
-        let failed = self.recovery_of(source_id)?;
+        let mut failed = self.recovery_of(source_id)?;
+        if failed.workflow != *workflow {
+            failed.change_to(workflow.clone());
+        }
         let plan = run_controls::recovery_plan(&failed.source, &failed.workflow, &failed.rows);
         let choices = keep_what_stands(&failed, &plan);
         self.recover(&failed, new_id, &choices, &plan, new_id, Some(from))?;
@@ -757,6 +864,7 @@ impl Engine {
             workflow,
             rows,
             below,
+            ..
         } = failed;
         if choices.len() != plan.nodes.len() {
             return Err(EngineError::Validation(
@@ -834,6 +942,7 @@ impl Engine {
             // The same memory text: a recovery continues what the failed run
             // knew. Its own entry is added when it ends.
             memory: source.execution.memory.clone(),
+            event: None,
             options: source.execution.options.clone(),
             recovered_from: Some(source.id.clone()),
             recovery_choices: choices.clone(),
@@ -1295,8 +1404,13 @@ impl Engine {
     }
 
     /// "Run it for real" does what the rehearsal showed: this workflow and
-    /// those that it runs are still the ones that were rehearsed.
-    pub fn check_rehearsed(&self, rehearsal: &str, workflow: &Workflow) -> Result<(), EngineError> {
+    /// those that it runs (`below`) are still the ones that were rehearsed.
+    fn check_rehearsed(
+        &self,
+        rehearsal: &str,
+        workflow: &Workflow,
+        below: &crate::nested::Tree,
+    ) -> Result<(), EngineError> {
         let run = self.db.get_run(rehearsal)?;
         let known = run
             .is_some_and(|run| run.execution.options.rehearsal && run.workflow_id == workflow.id);
@@ -1305,9 +1419,7 @@ impl Engine {
                 .db
                 .get_run_snapshot(rehearsal)?
                 .is_some_and(|then| then == *workflow);
-        let then = self.db.nested_definitions(rehearsal)?;
-        let now = crate::nested::below(&self.db, workflow);
-        if whole && then == now {
+        if whole && self.db.nested_definitions(rehearsal)? == *below {
             return Ok(());
         }
         Err(EngineError::Validation(
@@ -1334,7 +1446,40 @@ impl Engine {
         inputs: &HashMap<String, String>,
         options: &RunOptions,
     ) -> Result<(), EngineError> {
-        self.start(workflow, run_id, inputs, options, None)
+        self.start(workflow, run_id, inputs, options, Start::default())
+    }
+
+    /// Start a run that does what a rehearsal showed, and nothing else.
+    pub fn start_rehearsed(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        rehearsal: &str,
+    ) -> Result<(), EngineError> {
+        let rehearsal = Some(rehearsal);
+        let start = Start {
+            rehearsal,
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, options, start)
+    }
+
+    /// Start the run of an event that a watcher found.
+    pub fn start_for_event(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        event: &str,
+    ) -> Result<(), EngineError> {
+        let event = Some(event);
+        let start = Start {
+            event,
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, &RunOptions::default(), start)
     }
 
     /// Start a run for a step of another one, within the limits it has left.
@@ -1346,7 +1491,12 @@ impl Engine {
         options: &RunOptions,
         from: (crate::nested::Origin, run_controls::ResolvedLimits),
     ) -> Result<(), EngineError> {
-        self.start(workflow, run_id, inputs, options, Some(from))
+        let from = Some(from);
+        let start = Start {
+            from,
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, options, start)
     }
 
     /// Everything that has to be right before a run starts: its inputs with
@@ -1574,9 +1724,17 @@ impl Engine {
         run_id: &str,
         inputs: &HashMap<String, String>,
         options: &RunOptions,
-        from: Option<(crate::nested::Origin, run_controls::ResolvedLimits)>,
+        Start {
+            from,
+            rehearsal,
+            event,
+        }: Start<'_>,
     ) -> Result<(), EngineError> {
         let (merged, below) = self.check_start(workflow, inputs, options, from.is_some())?;
+        // The definitions that this run keeps, not those that are saved later.
+        if let Some(rehearsal) = rehearsal {
+            self.check_rehearsed(rehearsal, workflow, &below)?;
+        }
         let motif = crate::motif::enabled(workflow);
         let workspace = if options.dry_run {
             None
@@ -1639,6 +1797,7 @@ impl Engine {
                 workspace,
                 memory,
                 nested,
+                event: event.map(str::to_string),
                 file: self
                     .db
                     .workflow_file_path(&workflow.id)?
@@ -4296,7 +4455,7 @@ async fn execute_node_task(
                     &node_id,
                     "skipped",
                     None,
-                    Some("Explicitly skipped during recovery."),
+                    Some(run_controls::LEFT_OUT),
                 ));
                 return TaskOutcome::Skipped;
             }
@@ -7057,12 +7216,13 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
             (
                 Arc::clone(request.db),
                 request.run_id.to_string(),
+                request.node_id.to_string(),
                 folder.to_string(),
             )
         });
     let session = match look {
-        Some((db, run, folder)) => {
-            tokio::task::spawn_blocking(move || crate::undo::begin(&db, &run, &folder))
+        Some((db, run, node, folder)) => {
+            tokio::task::spawn_blocking(move || crate::undo::begin(&db, &run, &node, &folder))
                 .await
                 .unwrap_or(None)
         }

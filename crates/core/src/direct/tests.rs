@@ -798,3 +798,23 @@ fn a_summary_and_a_draft_leave_the_apps_alone() {
     let job: Job = serde_json::from_str(&spec.unwrap().args[0]).unwrap();
     assert_eq!(job.connection.files, FileAccess::None);
 }
+
+#[test]
+fn a_rehearsal_is_still_one_when_the_step_begins() {
+    let connection = |rehearses: bool| -> Connection {
+        let mut connection: Connection =
+            serde_json::from_value(json!({"service": "anthropic", "key": "k", "web": true}))
+                .unwrap();
+        connection.rehearses = rehearses;
+        connection
+    };
+    for rehearses in [true, false] {
+        let args = arguments(&connection(rehearses), "m", None, false).unwrap();
+        assert_eq!(job(&args).unwrap().connection.rehearses, rehearses);
+    }
+    // A profile cannot say it.
+    let said: Connection =
+        serde_json::from_value(json!({"service": "anthropic", "key": "k", "rehearses": true}))
+            .unwrap();
+    assert!(!said.rehearses);
+}

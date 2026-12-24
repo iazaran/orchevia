@@ -2025,6 +2025,26 @@ impl SqliteDb {
         )?)
     }
 
+    /// What `Engine::start_for_event` writes with a run.
+    #[cfg(test)]
+    pub(crate) fn note_event(&self, run: &str, event: &str) {
+        let sql = "UPDATE runs SET execution_json = json_set(execution_json, '$.event', ?2) WHERE id = ?1";
+        let changed = self
+            .connection()
+            .and_then(|c| Ok(c.execute(sql, params![run, event])?));
+        assert_eq!(changed.expect("written"), 1);
+    }
+
+    /// Whether an event of a watcher had its run.
+    pub(crate) fn has_event_run(&self, event: &str) -> DbResult<bool> {
+        let found = self.connection()?.query_row(
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE json_extract(execution_json, '$.event') = ?1)",
+            params![event],
+            |row| row.get(0),
+        )?;
+        Ok(found)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn create_recovery_run(
         &self,

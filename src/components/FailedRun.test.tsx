@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests } from '../lib/backend';
 import {
   createEmptyWorkflow,
@@ -89,8 +90,8 @@ it('solves a cause with one click: the workflow is changed and the run goes on',
   expect(screen.getByRole('heading')).toHaveTextContent('The step ran out of time.');
   await userEvent.click(button('Give it 20 minutes and go on'));
   await waitFor(() => expect(onStarted).toHaveBeenCalledOnce());
-  expect(goOn).toHaveBeenCalledWith(run.id, true, expect.any(String));
   const saved = await backend.getWorkflow(stored.id);
+  expect(goOn).toHaveBeenCalledWith(run.id, true, expect.any(String), saved?.updatedAt);
   expect(saved?.definition.nodes[1]?.config).toEqual({
     executable: 'prices',
     timeoutSecs: 1200,
@@ -116,16 +117,71 @@ it('offers no repair for a cause outside of the workflow', () => {
 
 it('goes on with a workflow that was changed since, or without the changes', async () => {
   const goOn = vi.spyOn(backend, 'goOnWithRun').mockResolvedValue({ runId: 'next' });
-  const before = structuredClone(stored.definition);
-  const step = before.nodes[1];
+  const now = structuredClone(stored.definition);
+  const step = now.nodes[1];
   if (!step) throw new Error('fixture');
-  step.config = { executable: 'old-prices' };
-  show({ stderr: 'Command timed out after 600s and was killed.' }, before);
+  step.config = { executable: 'new-prices' };
+  const saved = await backend.saveWorkflow(now);
+  useAppStore.setState({ workflows: [saved] });
+  show({ stderr: 'Command timed out after 600s and was killed.' });
   // The change was made for a reason: no other one is put on top of it.
   expect(screen.queryByRole('button', { name: /^Give it/ })).toBeNull();
   await userEvent.click(button('Go on with the changed workflow'));
   await userEvent.click(button('Go on without the changes'));
-  expect(goOn.mock.calls.map(([, changed]) => changed)).toEqual([true, false]);
+  expect(goOn.mock.calls.map(([, changed, , version]) => [changed, version])).toEqual([
+    [true, saved.updatedAt],
+    [false, undefined],
+  ]);
+});
+
+it('tells which finished steps are done again', async () => {
+  vi.spyOn(backend, 'waysOn').mockResolvedValue({
+    again: ['Write the list'],
+    changed: ['Read the page', 'Send it'],
+  });
+  show();
+  expect(
+    await screen.findByText(
+      /With the changed workflow, “Read the page” and “Send it” are/,
+    ),
+  ).toHaveTextContent('What they already sent or published goes out once more.');
+  expect(
+    screen.getByText(/Without the changes, “Write the list” is done again/),
+  ).toBeVisible();
+  expect(screen.queryByText(/are not done again/)).toBeNull();
+});
+
+it('asks for the same run again when the answer was lost', async () => {
+  const goOn = vi.spyOn(backend, 'goOnWithRun');
+  goOn.mockRejectedValueOnce(new Error('The connection was lost.'));
+  goOn.mockResolvedValue({ runId: 'next' });
+  show();
+  await userEvent.click(button('Go on from this step'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('The connection was lost.');
+  await userEvent.click(button('Go on from this step'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith('next'));
+  await userEvent.click(button('Go on from this step'));
+  await waitFor(() => expect(goOn).toHaveBeenCalledTimes(3));
+  const requests = goOn.mock.calls.map(([, , request]) => request);
+  expect(requests[1]).toBe(requests[0]);
+  // It is there now, so this is another one.
+  expect(requests[2]).not.toBe(requests[0]);
+});
+
+it('says that the run goes on when only the page could not follow', async () => {
+  vi.spyOn(backend, 'goOnWithRun').mockResolvedValue({ runId: 'next' });
+  onStarted.mockRejectedValueOnce(new Error('Offline.'));
+  show();
+  await userEvent.click(button('Go on from this step'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The run goes on, but this page could not show it.',
+  );
+});
+
+it('asks only an AI for a repair that can be held to reading', () => {
+  useAppStore.setState({ profiles: [createDefaultProfile('gemini')] });
+  show({ error: 'Command exited with status 2.' });
+  expect(screen.queryByRole('button', { name: 'Suggest a repair' })).toBeNull();
 });
 
 it('keeps the reason on screen when the run cannot go on', async () => {

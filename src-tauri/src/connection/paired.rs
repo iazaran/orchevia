@@ -400,6 +400,33 @@ fn scheduled(db: &orchevia_core::db::SqliteDb, args: &Value) -> Result<String> {
     let schedule = db.get_schedule(id).map_err(|_| CONFLICT)?;
     Ok(schedule.ok_or(CONFLICT)?.workflow_id)
 }
+/// Whether a failed run goes on with another version of its workflow.
+fn goes_on_changed(cmd: &str, args: &Value) -> bool {
+    cmd == "go_on_with_run" && args["changed"] != false
+}
+fn failed_run(
+    db: &orchevia_core::db::SqliteDb,
+    args: &Value,
+) -> Result<orchevia_core::db::StoredRun> {
+    let id = args["runId"].as_str().ok_or(INVALID)?;
+    let run = db.get_run(id).map_err(|_| CONFLICT)?;
+    run.ok_or_else(|| CONFLICT.into())
+}
+/// Values that a browser without Full control may not give a step.
+fn check_inputs(
+    app: &tauri::AppHandle,
+    db: &orchevia_core::db::SqliteDb,
+    workflow: &orchevia_core::workflow::Workflow,
+    inputs: &HashMap<String, String>,
+) -> Result<()> {
+    let home = app
+        .path()
+        .home_dir()
+        .map_err(|_| "Home folder unavailable.")?;
+    let root = orchevia_core::workspace::root(db);
+    let below = orchevia_core::nested::below(db, workflow);
+    orchevia_core::browser_inputs::check(workflow, &below, inputs, &home, root.as_deref())
+}
 /// Arguments can hold a key that someone pasted there. Only a browser that
 /// may edit them needs to see them.
 fn trimmed(access: &Access, cmd: &str, mut value: Value) -> Value {
@@ -637,6 +664,13 @@ async fn perform(
             .connector
             .before_remote_start(&state.db, workflow)
             .await?;
+    } else if goes_on_changed(cmd, &request.args) {
+        // Another version of the workflow, so this is like a new start.
+        let workflow = failed_run(&state.db, &request.args)?.workflow_id;
+        state
+            .connector
+            .before_remote_start(&state.db, &workflow)
+            .await?;
     } else if cmd == "fire_schedule_now" {
         let workflow = scheduled(&state.db, &request.args)?;
         state
@@ -729,27 +763,31 @@ async fn perform(
         // Limited sharing has no levels: there the person chose the workflows
         // that take inputs from the browser.
         if access.level.is_some_and(|level| level != Level::Full) && !options.dry_run {
-            let home = app
-                .path()
-                .home_dir()
-                .map_err(|_| "Home folder unavailable.")?;
-            let root = orchevia_core::workspace::root(&state.db);
-            let below = orchevia_core::nested::below(&state.db, &w);
-            orchevia_core::browser_inputs::check(&w, &below, &inputs, &home, root.as_deref())?;
+            check_inputs(app, &state.db, &w, &inputs)?;
         }
-        if let Some(rehearsal) = args["rehearsed"].as_str() {
-            state
-                .engine
-                .check_rehearsed(rehearsal, &w)
-                .map_err(|e| e.to_string())?;
-        }
-        let started = commands::start_saved(&state, w, inputs, options)?;
+        let rehearsed = args["rehearsed"].as_str();
+        let started = commands::start_saved(&state, w, inputs, options, rehearsed)?;
         if cmd == "start_form" {
             if let Some(c) = session.controls.as_mut() {
                 c.invalidate(now)
             }
         }
         return Ok(json!({"value":started}));
+    }
+    if goes_on_changed(cmd, args) {
+        let run = failed_run(&state.db, args)?;
+        let stored = state
+            .db
+            .get_workflow(&run.workflow_id)
+            .map_err(|_| CONFLICT)?
+            .ok_or(CONFLICT)?;
+        // Exactly the version that is checked here goes on.
+        if args["updatedAt"] != json!(stored.updated_at) {
+            return Err(CONFLICT.into());
+        }
+        if access.level != Some(Level::Full) {
+            check_inputs(app, &state.db, &stored.definition, &run.inputs)?;
+        }
     }
     drop(session);
     if edited {

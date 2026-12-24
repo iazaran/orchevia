@@ -378,17 +378,22 @@ async fn only_what_was_rehearsed_runs_for_real() {
     bench.db.upsert_workflow(&top).expect("saved");
     bench.rehearse(&top).await;
     let engine = Engine::new(Arc::clone(&bench.db), CancellationRegistry::default());
-    engine.check_rehearsed("r", &top).expect("the same");
+    let start = |rehearsal: &str, workflow: &Workflow, id: &str| {
+        let options = RunOptions::default();
+        engine.start_rehearsed(workflow, id, &HashMap::new(), &options, rehearsal)
+    };
+    start("r", &top, "one").expect("the same");
     // Saved again without a change.
     bench.db.upsert_workflow(&below).expect("saved");
-    engine.check_rehearsed("r", &top).expect("still the same");
+    start("r", &top, "two").expect("still the same");
     let mut other = top.clone();
     other.name = "Another".into();
-    assert!(engine.check_rehearsed("r", &other).is_err());
-    assert!(engine.check_rehearsed("gone", &top).is_err());
+    assert!(start("r", &other, "three").is_err());
+    assert!(start("gone", &top, "four").is_err());
     let changed = bench.workflow("below", vec![say("something else")]);
     bench.db.upsert_workflow(&changed).expect("saved");
-    assert!(engine.check_rehearsed("r", &top).is_err());
+    assert!(start("r", &top, "five").is_err());
+    assert!(bench.db.get_run("five").expect("read").is_none());
 }
 
 #[tokio::test]

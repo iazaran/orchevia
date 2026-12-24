@@ -1183,7 +1183,7 @@ async fn a_failed_run_goes_on_with_a_repaired_workflow() {
     assert_eq!(log(), "a\nb\n");
 
     let go_on = async |from: &str, id: &str, changed: bool| {
-        assert_eq!(engine.go_on(from, id, changed, id).unwrap(), id);
+        assert_eq!(engine.go_on(from, id, changed, None, id).unwrap(), id);
         let used = db.get_run_workflow(id).unwrap().unwrap();
         engine.execute(used, id.into()).await;
         db.get_run(id).unwrap().unwrap().status
@@ -1215,7 +1215,156 @@ async fn a_failed_run_goes_on_with_a_repaired_workflow() {
     let mut wrong = workflow("echo a", "echo b");
     wrong.nodes[2].config.executable = Some(String::new());
     db.upsert_workflow(&wrong).unwrap();
-    assert!(engine.go_on("first", "fifth", true, "fifth").is_err());
+    assert!(engine.go_on("first", "fifth", true, None, "fifth").is_err());
     assert!(db.get_run("fifth").unwrap().is_none());
-    assert!(engine.go_on("third", "sixth", false, "sixth").is_err());
+    assert!(engine
+        .go_on("third", "sixth", false, None, "sixth")
+        .is_err());
+}
+
+/// `start`, `a`, a question with two ways, `both` after them and `last`.
+#[cfg(unix)]
+fn two_ways(folder: &str, a: &str, no: &str, last: &str) -> Workflow {
+    let step = |id: &str, script: &str| {
+        json!({"id": id, "type": "command",
+            "config": {"executable": "sh", "args": ["-c", script], "workingDir": folder}})
+    };
+    let edge = |id: &str, source: &str, target: &str, label: Option<&str>| {
+        let mut edge = json!({"id": id, "source": source, "target": target});
+        if let Some(label) = label {
+            edge["label"] = json!(label);
+        }
+        edge
+    };
+    let mut nodes = vec![
+        json!({"id": "start", "type": "start"}),
+        step("a", a),
+        json!({"id": "gate", "type": "condition", "config": {"condition": {"logic": "and",
+            "clauses": [{"left": "node.a.output", "op": "contains", "right": "yes"}]}}}),
+        step("yes", "echo yes >> log"),
+        step("no", no),
+        step("both", "echo both >> log"),
+        step("last", last),
+        json!({"id": "end", "type": "end"}),
+    ];
+    for node in &mut nodes {
+        node["position"] = json!({"x": 0, "y": 0});
+        if node["config"].is_null() {
+            node["config"] = json!({});
+        }
+    }
+    serde_json::from_value(json!({
+        "schemaVersion": crate::workflow::CURRENT_SCHEMA_VERSION,
+        "id": "ways", "name": "Ways", "nodes": nodes,
+        "edges": [
+            edge("1", "start", "a", None), edge("2", "a", "gate", None),
+            edge("3", "gate", "yes", Some("true")), edge("4", "gate", "no", Some("false")),
+            edge("5", "yes", "both", None), edge("6", "no", "both", None),
+            edge("7", "both", "last", None), edge("8", "last", "end", None),
+        ],
+    }))
+    .unwrap()
+}
+
+/// A step on the other way never ran. That is no reason to do the steps after
+/// it again: they may have sent something.
+#[cfg(unix)]
+#[tokio::test]
+async fn going_on_repeats_nothing_after_a_way_that_was_not_taken() {
+    let (db, engine, _) = setup();
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().to_string_lossy().into_owned();
+    let log = || std::fs::read_to_string(format!("{folder}/log")).unwrap();
+    const A: &str = "echo a >> log; echo yes";
+    let failing = "echo last >> log; test -f fixed";
+    let run = two_ways(&folder, A, "echo no >> log", failing);
+    db.upsert_workflow(&run).unwrap();
+    engine.start_run(&run, "first", &HashMap::new()).unwrap();
+    engine.execute(run.clone(), "first".into()).await;
+    assert_eq!(log(), "a\nyes\nboth\nlast\n");
+    let ways = engine.ways_on("first").unwrap();
+    assert_eq!((ways.again, ways.changed), (vec![], None));
+
+    // Another version of the step that never ran changes nothing either.
+    db.upsert_workflow(&two_ways(&folder, A, "echo other >> log", failing))
+        .unwrap();
+    let ways = engine.ways_on("first").unwrap();
+    assert_eq!((ways.again, ways.changed), (vec![], Some(vec![])));
+    // What is done again is told before. A question is no work.
+    let other = two_ways(
+        &folder,
+        "echo new >> log; echo yes",
+        "echo no >> log",
+        failing,
+    );
+    db.upsert_workflow(&other).unwrap();
+    let ways = engine.ways_on("first").unwrap();
+    assert_eq!(ways.changed.unwrap(), ["a", "yes", "both"]);
+    assert!(ways.again.is_empty());
+
+    // Only the version that the person saw goes on.
+    let seen = db.get_workflow("ways").unwrap().unwrap().updated_at;
+    let old = seen - chrono::Duration::seconds(5);
+    let error = engine.go_on("first", "no", true, Some(old), "no");
+    assert!(error
+        .unwrap_err()
+        .to_string()
+        .contains("changed just before"));
+
+    std::fs::write(format!("{folder}/log"), "").unwrap();
+    std::fs::write(format!("{folder}/fixed"), "").unwrap();
+    engine.go_on("first", "second", false, None, "2").unwrap();
+    engine.execute(run, "second".into()).await;
+    let second = db.get_run("second").unwrap().unwrap();
+    assert_eq!(second.status, RunStatus::Succeeded);
+    assert_eq!(log(), "last\n");
+}
+
+/// What the person left out once is not done when the run goes on again.
+#[cfg(unix)]
+#[tokio::test]
+async fn going_on_leaves_out_what_the_person_left_out() {
+    let (db, engine, mut run) = setup();
+    let folder = tempfile::tempdir().unwrap();
+    for (node, script) in [
+        (1, "echo a >> log; false"),
+        (2, "echo b >> log; test -f ok"),
+    ] {
+        run.nodes[node].config = serde_json::from_value(json!({"executable": "sh",
+            "args": ["-c", script], "workingDir": folder.path()}))
+        .unwrap();
+    }
+    // Both begin at once.
+    run.edges[1].source = "s".into();
+    run.edges[1].target = "b".into();
+    let mut end = run.edges[2].clone();
+    end.id = "ae".into();
+    end.source = "a".into();
+    run.edges.push(end);
+    db.upsert_workflow(&run).unwrap();
+    engine.start_run(&run, "first", &HashMap::new()).unwrap();
+    engine.execute(run.clone(), "first".into()).await;
+    let plan = engine.preview_recovery("first").unwrap();
+    let choices = plan.nodes.iter().map(|node| {
+        let choice = match node.node_id.as_str() {
+            "a" => RecoveryChoice::Skip,
+            _ => RecoveryChoice::Replay,
+        };
+        (node.node_id.clone(), choice)
+    });
+    let choices: HashMap<_, _> = choices.collect();
+    engine
+        .recover_run("first", "without", &choices, &plan.fingerprint, "1")
+        .unwrap();
+    engine.execute(run.clone(), "without".into()).await;
+
+    std::fs::write(folder.path().join("log"), "").unwrap();
+    std::fs::write(folder.path().join("ok"), "").unwrap();
+    engine.go_on("without", "last", false, None, "2").unwrap();
+    engine.execute(run, "last".into()).await;
+    let log = std::fs::read_to_string(folder.path().join("log")).unwrap();
+    assert_eq!(log, "b\n");
+    let rows = db.list_node_results("last").unwrap();
+    let a = rows.iter().find(|row| row.node_id == "a").unwrap();
+    assert_eq!(a.error.as_deref(), Some(crate::run_controls::LEFT_OUT));
 }

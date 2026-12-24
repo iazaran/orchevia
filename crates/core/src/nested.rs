@@ -1579,8 +1579,10 @@ async fn start_item(
         None => None,
     };
     if let Some(earlier) = earlier {
+        // Without its files, a finished item is not finished any more.
+        let undone = || crate::undo::undone_steps(db, &earlier.id).map_err(EngineError::Validation);
         match earlier.status {
-            RunStatus::Succeeded => {
+            RunStatus::Succeeded if undone()?.is_empty() => {
                 let mut kept = ItemResult::new(Some(earlier.id.clone()), "succeeded");
                 kept.reused = true;
                 take_result(db, &target, &earlier, &mut kept)?;
@@ -1590,7 +1592,10 @@ async fn start_item(
             // gone, or no step began, the item starts from its first step.
             RunStatus::Failed if !db.list_node_results(&earlier.id)?.is_empty() => {
                 let above = engine.worktrees_above(Some(&origin))?;
-                let folder = crate::worktree::for_recovery(db, &target, &earlier, &run_id, &above);
+                let folder =
+                    crate::worktree::check_change(db, &target, &earlier, &above).and_then(|()| {
+                        crate::worktree::for_recovery(db, &target, &earlier, &run_id, &above)
+                    });
                 stopped = folder.is_ok().then_some(earlier.id);
             }
             _ => {}
@@ -1627,7 +1632,7 @@ async fn start_item(
         }
         let from = (origin.clone(), limits.clone());
         let started = match &stopped {
-            Some(earlier) => engine.continue_nested(earlier, &run_id, from),
+            Some(earlier) => engine.continue_nested(earlier, &run_id, &target, from),
             None => engine.start_nested(&target, &run_id, &inputs, &options, from),
         };
         match started {

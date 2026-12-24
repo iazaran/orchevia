@@ -25,6 +25,12 @@ pub(crate) struct Starter {
 }
 
 impl RunStarter for Starter {
+    fn start_event_run(&self, id: &str, inputs: &Inputs, event: &str) -> Result<String, String> {
+        let run = self.start_workflow_run(id, inputs)?;
+        self.db.note_event(&run, event);
+        Ok(run)
+    }
+
     fn start_workflow_run(&self, workflow_id: &str, inputs: &Inputs) -> Result<String, String> {
         if *self.refuse.lock().expect("refuse") {
             return Err("fixture start refused".into());

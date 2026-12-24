@@ -233,6 +233,7 @@ async fn start(state: &AppState, request: RunRequest) -> Result<String, String> 
         request.target.workflow(&state.db)?,
         request.inputs,
         orchevia_core::run_controls::RunOptions::default(),
+        None,
     )
     .map(|started| started.run_id)
 }

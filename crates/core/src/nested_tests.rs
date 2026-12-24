@@ -2490,3 +2490,36 @@ async fn only_a_result_that_a_strict_condition_reads_is_kept_to_one_word() {
     assert_eq!(bench.get("top").status, RunStatus::Succeeded);
     assert_eq!(bench.row("top", "yes").status, "succeeded");
 }
+
+/// The repair can be in a workflow that a step runs. The items that are done
+/// keep their results, and the one that failed goes on with the repair.
+#[tokio::test]
+async fn going_on_uses_the_repaired_workflow_below() {
+    let bench = Bench::new();
+    let child = |check: &str| {
+        vec![
+            note("before", "{{input.topic}}"),
+            script("check", check, "{{input.topic}}"),
+        ]
+    };
+    bench.saved("child", child("test $1 = a"));
+    let top = bench.saved("parent", vec![runs("call", "child", each("a\nb"))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    assert_eq!(bench.log(), ["a", "b"]);
+    let engine = bench.engine();
+    assert_eq!(engine.ways_on("top").expect("ways").changed, None);
+
+    bench.saved("child", child("echo \"fixed $1\" >> log"));
+    let ways = engine.ways_on("top").expect("ways");
+    assert_eq!(ways.changed, Some(vec![]));
+    let go_on = async |id: &str, changed: bool| {
+        engine.go_on("top", id, changed, None, id).expect("goes on");
+        let used = bench.db.get_run_workflow(id).expect("read").expect("one");
+        engine.execute(used, id.into()).await;
+        bench.get(id).status
+    };
+    assert_eq!(go_on("old", false).await, RunStatus::Failed);
+    assert_eq!(bench.log(), ["a", "b"]);
+    assert_eq!(go_on("repaired", true).await, RunStatus::Succeeded);
+    assert_eq!(bench.log(), ["a", "b", "fixed b"]);
+}

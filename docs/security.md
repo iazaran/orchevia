@@ -259,6 +259,12 @@ can read the configuration, including any embedded secrets.
   the folder, such as `.env`. They are not in backups and never sent. A restore never follows a link
   out of the folder and never writes over a file: the file goes aside, is compared once more, and only
   then its other version takes the free place. A copy that is damaged is not used.
+- **Repairs.** The AI that suggests a repair reads what the failed step printed, which can hold
+  words of others. It gets no web search, apps or commands, and an AI that cannot be held to that is
+  refused. Files that it reads still go to its provider, as in every step.
+- **Work you repeat.** [Looking for it](./getting-started.md#find-the-work-you-repeat) reads the
+  histories of Claude Code, Codex and Gemini CLI, or an export that you pick, on this computer. No AI
+  reads them, nothing is kept or sent, and the web version cannot ask for it.
 - **Risk categories.** Every workflow is summarized as read-only, local write,
   repository mutation, remote write, and/or external tool use (computed from
   node kinds and ops — inspect it in Automations before enabling anything).

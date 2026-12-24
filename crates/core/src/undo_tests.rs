@@ -61,7 +61,7 @@ impl Bench {
 
     /// One step of a run that works in the folder.
     fn step(&self, run: &str, work: impl FnOnce()) {
-        let session = begin(&self.db, run, &self.path("")).unwrap();
+        let session = begin(&self.db, run, "step", &self.path("")).unwrap();
         work();
         drop(session);
     }
@@ -172,12 +172,19 @@ fn what_somebody_changed_afterwards_is_told_and_never_lost() {
     b.step("two", || b.write("text.txt", "second step"));
     assert_eq!(b.list("two"), [is("text.txt", Changed, Later)]);
 
-    // After a change to a file that was put back, "again" would lose it.
+    // After a change to a file that was put back, "again" would lose it. The
+    // version from before comes beside it instead.
     b.back("two", &["text.txt"], false);
     b.write("text.txt", "mine, later");
-    let done = b.back("two", &["text.txt"], true);
-    assert_eq!(done.problems.len(), 1);
+    for (name, count) in [("text (kept).txt", 1), ("text (kept 2).txt", 2)] {
+        let done = b.back("two", &["text.txt"], true);
+        assert!(done.problems.is_empty(), "{:?}", done.problems);
+        assert_eq!(done.saved, [name]);
+        assert_eq!(b.read(name).as_deref(), Some("second step"));
+        assert_eq!(b.names().len(), 1 + count);
+    }
     assert_eq!(b.read("text.txt").as_deref(), Some("mine, later"));
+    assert_eq!(b.list("two"), [is("text.txt", Changed, Own)]);
 }
 
 #[test]
@@ -292,7 +299,7 @@ fn a_crash_in_the_middle_of_a_step_leaves_a_way_back() {
     let b = Bench::new();
     b.run("r", RunOptions::default());
     b.write("text.txt", "old");
-    let mut session = begin(&b.db, "r", &b.path("")).unwrap();
+    let mut session = begin(&b.db, "r", "step", &b.path("")).unwrap();
     b.write("text.txt", "half done");
     // As long as its process lives, nobody else speaks for it.
     assert_eq!(b.list("r"), []);
@@ -300,7 +307,7 @@ fn a_crash_in_the_middle_of_a_step_leaves_a_way_back() {
     session.held = None;
     std::mem::forget(session);
     assert_eq!(b.list("r"), [is("text.txt", Changed, Later)]);
-    assert!(Store::of(&b.db).unwrap().open_steps().is_empty());
+    assert!(Store::of(&b.db).unwrap().open_steps().unwrap().is_empty());
     b.back("r", &["text.txt"], false);
     assert_eq!(b.read("text.txt").as_deref(), Some("old"));
 }
@@ -311,8 +318,8 @@ fn another_run_in_the_folder_is_waited_for() {
     b.run("r", RunOptions::default());
     b.run("other", RunOptions::default());
     b.step("r", || b.write("text.txt", "x"));
-    let first = begin(&b.db, "other", &b.path("")).unwrap();
-    let second = begin(&b.db, "r", &b.path("")).unwrap();
+    let first = begin(&b.db, "other", "step", &b.path("")).unwrap();
+    let second = begin(&b.db, "r", "step", &b.path("")).unwrap();
     let done = b.back("r", &["text.txt"], false);
     assert_eq!(done.problems.len(), 1);
     b.write("text.txt", "both");
@@ -324,8 +331,8 @@ fn another_run_in_the_folder_is_waited_for() {
 
     // A folder in the folder counts as well.
     b.write("docs/a.txt", "a");
-    let whole = begin(&b.db, "r", &b.path("")).unwrap();
-    let part = begin(&b.db, "other", &b.path("docs")).unwrap();
+    let whole = begin(&b.db, "r", "step", &b.path("")).unwrap();
+    let part = begin(&b.db, "other", "step", &b.path("docs")).unwrap();
     b.write("docs/a.txt", "b");
     drop(part);
     let list = b.list("other");
@@ -341,9 +348,9 @@ fn steps_of_one_run_at_the_same_time_are_one_change() {
     let b = Bench::new();
     b.run("r", RunOptions::default());
     b.write("docs/a.txt", "one");
-    let whole = begin(&b.db, "r", &b.path("")).unwrap();
+    let whole = begin(&b.db, "r", "step", &b.path("")).unwrap();
     b.write("docs/a.txt", "two");
-    let part = begin(&b.db, "r", &b.path("docs")).unwrap();
+    let part = begin(&b.db, "r", "step", &b.path("docs")).unwrap();
     b.write("docs/a.txt", "three");
     drop(part);
     drop(whole);
@@ -420,11 +427,14 @@ fn a_name_that_is_only_written_in_another_way_is_one_file() {
     let all = ["README.md", "docs/a.txt"];
     let done = b.back("r", &all, false);
     assert!(done.problems.is_empty(), "{:?}", done.problems);
+    // Some disks take `Docs` and `docs` for one folder.
+    let one = b.work().join("DOCS").exists();
     assert_eq!(b.names(), ["Docs", "ReadMe.md"]);
     assert_eq!(b.read("ReadMe.md").as_deref(), Some("old"));
     assert!(listed(&done).iter().all(|(_, _, state)| *state == Undone));
     b.back("r", &all, true);
-    assert_eq!(b.names(), ["Docs", "README.md", "docs"]);
+    let both = ["Docs", "README.md", "docs"];
+    assert_eq!(b.names(), both[usize::from(one)..]);
     assert_eq!(b.read("README.md").as_deref(), Some("newer"));
     assert_eq!(b.list("r"), after);
 
@@ -533,7 +543,7 @@ fn an_undo_that_was_cut_off_is_finished_or_taken_back() {
         b.write("text.txt", "old");
         b.run(run, RunOptions::default());
         b.step(run, || b.write("text.txt", "by the run"));
-        let mut record = store.record(run).unwrap();
+        let mut record = store.record(run).unwrap().unwrap();
         let path = b.path("text.txt");
         let mut budget = Budget::new(MAX_WORK, u64::MAX);
         let (was, _) = store.keep(Path::new(&path), &mut budget, true).unwrap();
@@ -550,7 +560,9 @@ fn an_undo_that_was_cut_off_is_finished_or_taken_back() {
         }
         if placed {
             std::fs::remove_file(aside(run, "new")).unwrap();
-            let before = store.record(run).unwrap().changes[&path].before.clone();
+            let before = store.record(run).unwrap().unwrap().changes[&path]
+                .before
+                .clone();
             make(&store, &before.unwrap(), Path::new(&path)).unwrap();
         }
         let state = if placed { Undone } else { Ready };
@@ -560,6 +572,197 @@ fn an_undo_that_was_cut_off_is_finished_or_taken_back() {
         assert!(done.problems.is_empty(), "{:?}", done.problems);
     }
     assert_eq!(b.read("text.txt").as_deref(), Some("by the run"));
+}
+
+/// Files that the person put back until Orchevia ended in the middle.
+fn cut_off(b: &Bench, run: &str) -> (PathBuf, Trying) {
+    b.write("text.txt", "old");
+    b.run(run, RunOptions::default());
+    b.step(run, || b.write("text.txt", "by the run"));
+    b.write("text.txt", "mine");
+    let store = Store::of(&b.db).unwrap();
+    let mut record = store.record(run).unwrap().unwrap();
+    let path = b.path("text.txt");
+    let mut budget = Budget::new(MAX_WORK, u64::MAX);
+    let (was, _) = store.keep(Path::new(&path), &mut budget, true).unwrap();
+    let trying = Trying {
+        id: run.into(),
+        was: Some(was),
+        again: false,
+    };
+    record.changes.get_mut(&path).unwrap().trying = Some(trying.clone());
+    store.write(&store.run_path(run), &record).unwrap();
+    (path.into(), trying)
+}
+
+#[test]
+fn what_was_there_is_kept_when_nobody_can_tell_how_an_undo_ended() {
+    let b = Bench::new();
+    // The old version was there already, and the person went on with it.
+    cut_off(&b, "a");
+    b.write("text.txt", "old, and more");
+    assert_eq!(b.list("a"), [is("text.txt", Changed, Own)]);
+    tidy(&b.db).unwrap();
+    assert_eq!(b.back("a", &["text.txt"], true).saved, ["text (kept).txt"]);
+    assert_eq!(b.read("text (kept).txt").as_deref(), Some("mine"));
+    assert_eq!(b.read("text.txt").as_deref(), Some("old, and more"));
+
+    // It was put aside, and somebody wrote a new one at its place.
+    let (path, trying) = cut_off(&b, "b");
+    std::fs::rename(&path, beside(&path, &trying.id, "old")).unwrap();
+    b.write("text.txt", "written meanwhile");
+    assert_eq!(b.list("b"), [is("text.txt", Changed, Own)]);
+    assert_eq!(
+        b.back("b", &["text.txt"], true).saved,
+        ["text (kept 2).txt"]
+    );
+    assert_eq!(b.read("text (kept 2).txt").as_deref(), Some("mine"));
+    assert_eq!(b.read("text.txt").as_deref(), Some("written meanwhile"));
+
+    // It never began.
+    cut_off(&b, "c");
+    assert_eq!(b.list("c"), [is("text.txt", Changed, Later)]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cut_off_undo_never_goes_through_a_link() {
+    let b = Bench::new();
+    b.write("docs/a.txt", "old");
+    b.run("r", RunOptions::default());
+    b.step("r", || b.write("docs/a.txt", "by the run"));
+    let store = Store::of(&b.db).unwrap();
+    let mut record = store.record("r").unwrap().unwrap();
+    let change = record.changes.values_mut().next().unwrap();
+    change.trying = Some(Trying {
+        id: "x".into(),
+        was: change.after.clone(),
+        again: false,
+    });
+    store.write(&store.run_path("r"), &record).unwrap();
+    let outside = b.dir.path().join("outside");
+    std::fs::rename(b.path("docs"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, b.path("docs")).unwrap();
+    std::fs::rename(outside.join("a.txt"), outside.join(".orchevia-x.old")).unwrap();
+    b.list("r");
+    assert!(!outside.join("a.txt").exists());
+    // In its own place again, it is taken back.
+    std::fs::remove_file(b.path("docs")).unwrap();
+    std::fs::rename(&outside, b.path("docs")).unwrap();
+    assert_eq!(b.list("r"), [is("docs/a.txt", Changed, Ready)]);
+    assert_eq!(b.read("docs/a.txt").as_deref(), Some("by the run"));
+}
+
+#[test]
+fn a_file_that_could_not_be_removed_goes_later() {
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("text.txt", "old");
+    b.step("r", || b.write("text.txt", "by the run"));
+    b.back("r", &["text.txt"], false);
+    let store = Store::of(&b.db).unwrap();
+    let mut record = store.record("r").unwrap().unwrap();
+    for (name, text) in [("ours", "by the run"), ("not ours any more", "other")] {
+        let path = beside(Path::new(&b.path("text.txt")), name, "old");
+        std::fs::write(&path, "by the run").unwrap();
+        let mut budget = Budget::new(MAX_WORK, u64::MAX);
+        let (was, _) = store.keep(&path, &mut budget, true).unwrap();
+        if text != "by the run" {
+            std::fs::write(&path, text).unwrap();
+        }
+        record.aside.insert(path, was);
+    }
+    store.write(&store.run_path("r"), &record).unwrap();
+    assert_eq!(b.list("r"), [is("text.txt", Changed, Undone)]);
+    let left = b.names();
+    assert_eq!(left, [".orchevia-not ours any more.old", "text.txt"]);
+    assert!(store.record("r").unwrap().unwrap().aside.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn what_cannot_be_read_for_a_while_deletes_no_copies() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("text.txt", "old");
+    b.step("r", || b.write("text.txt", "by the run"));
+    let store = Store::of(&b.db).unwrap();
+    let place = store.run_path("r");
+    let may = |mode| std::fs::set_permissions(&place, std::fs::Permissions::from_mode(mode));
+    may(0o000).unwrap();
+    if std::fs::read(&place).is_ok() {
+        return; // The administrator reads everything.
+    }
+    assert!(tidy(&b.db).is_err());
+    assert!(changes(&b.db, "r").is_err());
+    may(0o600).unwrap();
+    assert_eq!(b.list("r"), [is("text.txt", Changed, Ready)]);
+    // A damaged one names copies that nobody knows about.
+    let whole = std::fs::read(&place).unwrap();
+    std::fs::write(&place, "{").unwrap();
+    assert!(tidy(&b.db).is_err());
+    std::fs::write(&place, whole).unwrap();
+    b.back("r", &["text.txt"], false);
+    assert_eq!(b.read("text.txt").as_deref(), Some("old"));
+}
+
+#[test]
+fn a_file_that_is_written_to_all_the_time_has_no_copy() {
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("log.txt", &"x".repeat(3_000_000));
+    b.write("text.txt", "old");
+    let (stop, path) = (
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        b.path("log.txt"),
+    );
+    let writer = std::thread::spawn({
+        let stop = Arc::clone(&stop);
+        move || {
+            let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+            while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                file.write_all(b"more").unwrap();
+            }
+        }
+    });
+    b.step("r", || b.write("text.txt", "new"));
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    writer.join().unwrap();
+    assert_eq!(
+        b.list("r"),
+        [
+            is("log.txt", Changed, NoCopy),
+            is("text.txt", Changed, Ready)
+        ]
+    );
+}
+
+#[test]
+fn the_steps_whose_files_went_back_are_known() {
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    let by = |step: &str, name: &str| {
+        let session = begin(&b.db, "r", step, &b.path("")).unwrap();
+        b.write(name, step);
+        drop(session);
+    };
+    by("one", "a.txt");
+    by("two", "a.txt");
+    by("three", "b.txt");
+    let undone = || {
+        undone_steps(&b.db, "r")
+            .unwrap()
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert!(undone().is_empty());
+    b.back("r", &["b.txt"], false);
+    assert_eq!(undone(), ["three"]);
+    b.back("r", &["a.txt"], false);
+    assert_eq!(undone(), ["one", "three", "two"]);
+    b.back("r", &["a.txt", "b.txt"], true);
+    assert!(undone().is_empty());
 }
 
 #[test]
@@ -572,7 +775,7 @@ fn a_change_at_the_last_moment_wins() {
     let path = PathBuf::from(b.path("text.txt"));
     let mut budget = Budget::new(MAX_WORK, u64::MAX);
     let (was, _) = store.keep(&path, &mut budget, true).unwrap();
-    let before = store.record("r").unwrap().changes[&b.path("text.txt")]
+    let before = store.record("r").unwrap().unwrap().changes[&b.path("text.txt")]
         .before
         .clone();
     let swap = |was: Option<Entry>| Swap {
@@ -601,7 +804,7 @@ fn a_damaged_copy_is_never_put_back() {
     b.write("text.txt", "old");
     b.step("r", || b.write("text.txt", "by the run"));
     let store = Store::of(&b.db).unwrap();
-    let before = store.record("r").unwrap().changes[&b.path("text.txt")]
+    let before = store.record("r").unwrap().unwrap().changes[&b.path("text.txt")]
         .before
         .clone();
     std::fs::write(store.copy_path(&before.unwrap().hash.unwrap()), "").unwrap();
@@ -685,18 +888,18 @@ fn practice_runs_whole_disks_and_a_switch_that_is_off_copy_nothing() {
             ..RunOptions::default()
         },
     );
-    assert!(begin(&b.db, "practice", &b.path("")).is_none());
-    assert!(begin(&b.db, "r", "/").is_none());
+    assert!(begin(&b.db, "practice", "step", &b.path("")).is_none());
+    assert!(begin(&b.db, "r", "step", "/").is_none());
     let home = crate::paths::home().unwrap();
-    assert!(begin(&b.db, "r", home.to_str().unwrap()).is_none());
+    assert!(begin(&b.db, "r", "step", home.to_str().unwrap()).is_none());
     // Orchevia's own data is in there.
-    assert!(begin(&b.db, "r", b.dir.path().to_str().unwrap()).is_none());
+    assert!(begin(&b.db, "r", "step", b.dir.path().to_str().unwrap()).is_none());
     assert!(changes(&b.db, "r").unwrap().files.is_empty());
 
     b.step("r", || b.write("text.txt", "x"));
     assert!(tidy(&b.db).unwrap() == 0 && b.list("r").len() == 1);
     b.db.set_setting(SETTING, "0").unwrap();
-    assert!(begin(&b.db, "r", &b.path("")).is_none());
+    assert!(begin(&b.db, "r", "step", &b.path("")).is_none());
     tidy(&b.db).unwrap();
     assert!(b.list("r").is_empty());
 }
@@ -715,13 +918,13 @@ fn copies_go_with_the_run_and_with_time() {
     // The last look goes with its run, also when it found no change.
     b.write("other/private.txt", "private");
     b.run("looked", RunOptions::default());
-    let part = begin(&b.db, "looked", &b.path("other")).unwrap();
+    let part = begin(&b.db, "looked", "step", &b.path("other")).unwrap();
     // Nothing goes while a step works.
     assert_eq!(tidy(&b.db).unwrap(), 3 + 6 + 10 + 7);
     drop(part);
     b.db.delete_run("looked").unwrap();
     assert_eq!(tidy(&b.db).unwrap(), 3 + 6 + 10);
-    let mut old = store.record("old").unwrap();
+    let mut old = store.record("old").unwrap().unwrap();
     old.at -= chrono::Duration::days(KEEP_DAYS + 1);
     store.write(&store.run_path("old"), &old).unwrap();
     b.db.delete_run("deleted").unwrap();
@@ -782,6 +985,57 @@ async fn real_steps_are_looked_at_also_in_the_workflows_they_run() {
     assert_eq!(b.list("r"), [is("copy.txt", New, Ready)]);
     b.back("r", &["copy.txt"], false);
     assert!(b.read("copy.txt").is_none());
+}
+
+/// A step whose files the person put back as they were before is not done any
+/// more, whatever the run says about it.
+#[tokio::test]
+async fn going_on_does_undone_steps_again() {
+    let b = Bench::new();
+    let step = |id: &str, script: &str| {
+        json!({"id": id, "type": "command", "position": {"x": 0, "y": 0},
+            "config": {"executable": "sh", "args": ["-c", script]}})
+    };
+    let workflow: Workflow = serde_json::from_value(json!({
+        "schemaVersion": crate::CURRENT_SCHEMA_VERSION, "id": "w", "name": "W",
+        "defaults": {"repoDir": b.path("")},
+        "nodes": [
+            {"id": "start", "type": "start", "config": {}, "position": {"x": 0, "y": 0}},
+            step("one", "echo one > one.txt"),
+            step("two", "echo two > two.txt"),
+            step("last", "test -f ../fixed && cat one.txt two.txt > all.txt"),
+            {"id": "end", "type": "end", "config": {}, "position": {"x": 0, "y": 0}}],
+        "edges": [
+            {"id": "a", "source": "start", "target": "one"},
+            {"id": "b", "source": "start", "target": "two"},
+            {"id": "c", "source": "one", "target": "last"},
+            {"id": "d", "source": "two", "target": "last"},
+            {"id": "e", "source": "last", "target": "end"}],
+    }))
+    .unwrap();
+    b.db.upsert_workflow(&workflow).unwrap();
+    let engine = Engine::new(Arc::clone(&b.db), CancellationRegistry::default());
+    engine.start_run(&workflow, "r", &HashMap::new()).unwrap();
+    engine.execute(workflow.clone(), "r".into()).await;
+    assert_eq!(
+        b.db.get_run("r").unwrap().unwrap().status,
+        RunStatus::Failed
+    );
+    assert!(engine.ways_on("r").unwrap().again.is_empty());
+
+    b.back("r", &["one.txt"], false);
+    assert!(b.read("one.txt").is_none());
+    assert_eq!(engine.ways_on("r").unwrap().again, ["one"]);
+    std::fs::write(b.work().join("../fixed"), "").unwrap();
+    let go_on = async |from: &str, id: &str| {
+        engine.go_on(from, id, false, None, id).unwrap();
+        engine.execute(workflow.clone(), id.into()).await;
+        b.db.get_run(id).unwrap().unwrap().status
+    };
+    assert_eq!(go_on("r", "again").await, RunStatus::Succeeded);
+    assert_eq!(b.read("all.txt").as_deref(), Some("one\ntwo\n"));
+    // It was done by the run that went on, so nothing of it is missing there.
+    assert!(undone_steps(&b.db, "again").unwrap().is_empty());
 }
 
 #[test]

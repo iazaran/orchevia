@@ -319,6 +319,16 @@ struct Job {
     /// Print only the answer, without events.
     #[serde(default)]
     text: bool,
+    /// `Connection::rehearses`, which is never stored with a profile.
+    #[serde(default)]
+    rehearses: bool,
+}
+
+/// The job in the arguments of [`arguments`].
+fn job(args: &[String]) -> Option<Job> {
+    let mut job: Job = serde_json::from_str(args.first()?).ok()?;
+    job.connection.rehearses = job.rehearses;
+    Some(job)
 }
 
 /// The arguments that make [`PROGRAM`] do a step.
@@ -335,6 +345,7 @@ pub fn arguments(
             .filter(|server| connection.apps.contains(&server.id))
             .cloned()
             .collect(),
+        rehearses: connection.rehearses,
         connection: connection.clone(),
         model: model.trim().to_string(),
         effort: effort.map(str::to_string),
@@ -346,8 +357,7 @@ pub fn arguments(
 
 /// What a person sees in place of the command.
 pub fn preview(args: &[String]) -> String {
-    let job: Option<Job> = args.first().and_then(|job| serde_json::from_str(job).ok());
-    job.map_or_else(
+    job(args).map_or_else(
         || "Ask an AI service.".into(),
         |job| job.connection.shown(&job.model),
     )
@@ -371,10 +381,7 @@ pub(crate) async fn work(
     listener: Listener,
     stop: Arc<AtomicBool>,
 ) -> i32 {
-    let Some(job) = args
-        .first()
-        .and_then(|job| serde_json::from_str::<Job>(job).ok())
-    else {
+    let Some(job) = job(&args) else {
         listener(Said::Err("This agent could not be prepared."));
         return 1;
     };

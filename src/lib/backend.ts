@@ -39,6 +39,10 @@ import {
 import {
   validateRunOptions,
   changedSteps,
+  LEFT_OUT,
+  passedBy,
+  sameWays,
+  type WaysOn,
   recoveryPlan,
   recoveryInvalidated,
   currentResults,
@@ -349,10 +353,12 @@ import {
 } from './file-changes';
 import {
   addressActs,
+  canOnlyRead,
   commandOnlyReads,
   dependsOnUnknown,
   hasNoAnswer,
   heldBack,
+  NEEDS_A_READER,
   shownReason,
   shownSteps,
   unknownAnswers,
@@ -506,13 +512,17 @@ export interface Backend {
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   /**
    * Go on where a failed run stopped, in a new run: finished steps keep their
-   * results. `changed` uses the workflow as it is saved now.
+   * results. `changed` uses the workflow as it is saved now, in the version
+   * `updatedAt` that the person saw. `goOn` in `go-on.ts` calls it.
    */
   goOnWithRun(
     runId: string,
     changed: boolean,
     requestId: string,
+    updatedAt?: string,
   ): Promise<{ runId: string }>;
+  /** What each way on from a failed run does again. */
+  waysOn(runId: string): Promise<WaysOn>;
   recoverRun(
     runId: string,
     choices: Record<string, RecoveryChoice>,
@@ -1056,8 +1066,17 @@ class TauriBackend implements Backend {
     runId: string,
     changed: boolean,
     requestId: string,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
-    return this.invoke('go_on_with_run', { runId, changed, requestId });
+    return this.invoke('go_on_with_run', {
+      runId,
+      changed,
+      requestId,
+      updatedAt: updatedAt ?? null,
+    });
+  }
+  waysOn(runId: string): Promise<WaysOn> {
+    return this.invoke('ways_on', { runId });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
     return this.invoke('preview_recovery', { runId });
@@ -1668,12 +1687,51 @@ interface MockRecovery {
   source: StoredRun;
   workflow: Workflow;
   rows: StoredNodeResult[];
-  /** Steps of a changed workflow that are not as they were. */
+  /** Steps whose results do not stand: changed since, or their files undone. */
   changed: string[];
+  /** The steps that succeeded last, whatever became of their files. */
+  worked: Set<string>;
   below: Workflow[] | undefined;
 }
 
-type MockRunFile = RunFile & { text?: string; base64?: string; mime?: string };
+/** Use another version of the workflow (`Recovery::change_to`). */
+function changeTo(from: MockRecovery, now: Workflow): void {
+  const passed = passedBy(from.rows);
+  const other = changedSteps(from.workflow, now).filter(
+    (id) => passed.get(id) !== false || !sameWays(from.workflow, now, id),
+  );
+  from.changed = [...from.changed, ...other];
+  from.workflow = now;
+}
+
+/** The steps whose results a recovery does not use (`with_choices`). */
+function otherChoices(
+  rows: StoredNodeResult[],
+  choices: Record<string, RecoveryChoice>,
+): string[] {
+  const passed = passedBy(rows);
+  return Object.entries(choices)
+    .filter(([id, choice]) => {
+      const leftOut = passed.get(id);
+      return choice !== 'reuse' && leftOut !== false && !(choice === 'skip' && leftOut);
+    })
+    .map(([id]) => id);
+}
+
+const CHANGED_BEFORE_START =
+  'This workflow changed just before the start. Check it, then run it again.';
+
+/** Whether a run would do something else with the second one. */
+const isDifferent = (before: Workflow, now: Workflow): boolean =>
+  before.nodes.length !== now.nodes.length || changedSteps(before, now).length > 0;
+
+type MockRunFile = RunFile & {
+  /** The step that made it. */
+  nodeId?: string;
+  text?: string;
+  base64?: string;
+  mime?: string;
+};
 
 /** Review prompts ask for these blocks; a mock review reports nothing. */
 const MOCK_REVIEW_MARK = '```finding block';
@@ -2224,9 +2282,7 @@ class MockBackend implements Backend {
     const wf = this.workflows.get(workflowId);
     if (wf === undefined) throw new Error(`Unknown workflow '${workflowId}'.`);
     if (updatedAt !== undefined && updatedAt !== wf.updatedAt)
-      throw new Error(
-        'This workflow changed just before the start. Check it, then run it again.',
-      );
+      throw new Error(CHANGED_BEFORE_START);
     if (rehearsed !== undefined) this.checkRehearsed(rehearsed, wf.definition);
     return { runId: this.startRun(wf, inputs, options ?? {}) };
   }
@@ -2254,6 +2310,7 @@ class MockBackend implements Backend {
   /** What has to be right before a run starts. Gives the workflows below. */
   private checkStart(
     workflow: Workflow,
+    inputs: Record<string, string> | undefined,
     runOptions: RunOptions,
     nested: boolean,
   ): Workflow[] {
@@ -2278,23 +2335,9 @@ class MockBackend implements Backend {
           if (problem !== null) throw new Error(problem);
         }
       }
-    return below;
-  }
-
-  /** `nested` names the step of another run that starts this one. */
-  private startRun(
-    wf: { definition: Workflow },
-    inputs: Record<string, string> | undefined,
-    runOptions: RunOptions,
-    nested?: { origin: NestedOrigin; limits: ResolvedLimits },
-  ): string {
-    const workflowId = wf.definition.id;
-    const below = this.checkStart(wf.definition, runOptions, nested !== undefined);
-    const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
-    const motif = isMotif(wf.definition);
-    if (motif) {
-      validateMotif(wf.definition, effectiveInputs);
-      for (const node of wf.definition.nodes.filter((n) => n.type === 'agent')) {
+    if (isMotif(workflow)) {
+      validateMotif(workflow, resolveRunInputs(workflow.inputs ?? [], inputs));
+      for (const node of workflow.nodes.filter((n) => n.type === 'agent')) {
         const c = node.config;
         const profile = this.profiles.get(c.agentProfileId ?? '');
         if (
@@ -2307,7 +2350,7 @@ class MockBackend implements Backend {
           );
       }
     }
-    const contextIssues = validateWorkflowLocal(wf.definition).filter(
+    const contextIssues = validateWorkflowLocal(workflow).filter(
       (issue) =>
         issue.severity === 'error' &&
         issue.code.startsWith('agent-') &&
@@ -2315,7 +2358,7 @@ class MockBackend implements Backend {
     );
     if (contextIssues.length)
       throw new Error(contextIssues.map((issue) => issue.message).join(' '));
-    for (const node of wf.definition.nodes) {
+    for (const node of workflow.nodes) {
       if (
         runOptions.dryRun ||
         node.type !== 'agent' ||
@@ -2327,6 +2370,25 @@ class MockBackend implements Backend {
       const errors = validateSessionProfile(profile);
       if (errors.length) throw new Error(errors.join(' '));
     }
+    return below;
+  }
+
+  /** `nested` names the step of another run that starts this one. */
+  private startRun(
+    wf: { definition: Workflow },
+    inputs: Record<string, string> | undefined,
+    runOptions: RunOptions,
+    nested?: { origin: NestedOrigin; limits: ResolvedLimits },
+  ): string {
+    const workflowId = wf.definition.id;
+    const below = this.checkStart(
+      wf.definition,
+      inputs,
+      runOptions,
+      nested !== undefined,
+    );
+    const effectiveInputs = resolveRunInputs(wf.definition.inputs ?? [], inputs);
+    const motif = isMotif(wf.definition);
     // Steps without a folder share the workflow's workspace folder: one
     // open run there at a time (mirrors the engine).
     const workspace =
@@ -2776,7 +2838,7 @@ class MockBackend implements Backend {
       // A failed item goes on where it stopped, in its folder. When that folder
       // is gone, the item starts from its first step.
       if (earlier?.status === 'failed' && this.canContinue(earlier, run.id))
-        return { runId: this.continueNested(earlier, nested), status: 'running' };
+        return { runId: this.continueNested(earlier, target, nested), status: 'running' };
       const runId = this.startRun(
         { definition: target },
         inputs,
@@ -3128,7 +3190,7 @@ class MockBackend implements Backend {
         };
       }
       if (isEffectful(node.type) && choice === 'skip') {
-        this.pushResult(runId, nodeId, 'skipped', '');
+        this.pushResult(runId, nodeId, 'skipped', '').error = LEFT_OUT;
         continue;
       }
       const seed = this.recoverySeeds.get(runId)?.filter((r) => r.nodeId === nodeId)[
@@ -3790,7 +3852,8 @@ class MockBackend implements Backend {
       );
     const workflow = this.runWorkflows.get(runId);
     if (!workflow) throw new Error('Run snapshot is unavailable.');
-    return recoveryPlan(run, workflow, this.results.get(runId) ?? []);
+    const rows = this.results.get(runId) ?? [];
+    return recoveryPlan(run, workflow, rows, this.undoneSteps(run));
   }
   async recoverRun(
     runId: string,
@@ -3798,8 +3861,7 @@ class MockBackend implements Backend {
     fingerprint: string,
     requestId: string,
   ): Promise<{ runId: string }> {
-    if (!requestId.trim() || requestId.length > 200)
-      throw new Error('Recovery request id is required (up to 200 characters).');
+    this.checkRequestId(requestId);
     const plan = await this.previewRecovery(runId);
     if (
       plan.fingerprint !== fingerprint ||
@@ -3814,15 +3876,20 @@ class MockBackend implements Backend {
     runId: string,
     changed: boolean,
     requestId: string,
+    updatedAt?: string,
   ): Promise<{ runId: string }> {
+    this.checkRequestId(requestId);
     await this.previewRecovery(runId);
     const from = this.recoveryOf(runId);
     if (changed) {
-      const saved = this.workflows.get(from.source.workflowId)?.definition;
-      if (saved === undefined) throw new Error('The workflow was deleted.');
+      const stored = this.workflows.get(from.source.workflowId);
+      if (stored === undefined) throw new Error('The workflow was deleted.');
+      if (updatedAt !== undefined && updatedAt !== stored.updatedAt)
+        throw new Error(CHANGED_BEFORE_START);
+      const saved = stored.definition;
       const options = from.source.execution?.options ?? {};
-      this.checkStart(saved, options, false);
-      from.changed = changedSteps(from.workflow, saved);
+      this.checkStart(saved, from.source.inputs, options, false);
+      this.checkSamePlace(saved, from.source);
       from.source = {
         ...from.source,
         inputs: resolveRunInputs(saved.inputs ?? [], from.source.inputs),
@@ -3832,11 +3899,73 @@ class MockBackend implements Backend {
           resolvedLimits: resolveLimits(saved.limits, options),
         },
       };
-      from.workflow = saved;
+      changeTo(from, saved);
       from.below = this.workflowsBelow(saved);
     }
     const { plan, choices } = this.keepWhatStands(from);
     return { runId: this.recoverNow(from, plan, choices, requestId) };
+  }
+
+  async waysOn(runId: string): Promise<WaysOn> {
+    await this.previewRecovery(runId);
+    const from = this.recoveryOf(runId);
+    const again = this.doneAgain(from);
+    const saved = this.workflows.get(from.source.workflowId)?.definition;
+    if (saved === undefined) return { again };
+    const then = from.below ?? [];
+    const now = this.workflowsBelow(saved);
+    const same =
+      !isDifferent(from.workflow, saved) &&
+      then.length === now.length &&
+      now.every((one) => then.some((w) => w.id === one.id && !isDifferent(w, one)));
+    if (same) return { again };
+    changeTo(from, saved);
+    return { again, changed: this.doneAgain(from) };
+  }
+
+  /** The names of the finished steps that a recovery does again (`done_again`). */
+  private doneAgain(from: MockRecovery): string[] {
+    const { plan, choices } = this.keepWhatStands(from);
+    return plan.nodes
+      .filter((n) => from.worked.has(n.nodeId) && choices[n.nodeId] === 'replay')
+      .map((n) => n.label);
+  }
+
+  /** The files of the finished steps have to be there (`check_change`). */
+  private checkSamePlace(workflow: Workflow, source: StoredRun): void {
+    const now =
+      workflow.defaults?.worktree === true
+        ? (workflow.defaults.repoDir ?? '')
+        : undefined;
+    const then = source.execution?.worktree;
+    if (now === undefined || isPractice(source)) return;
+    if (then?.path === undefined || then.repo !== now)
+      throw new Error(
+        'The workflow now works in a separate copy of the project, and this run began somewhere else. Start a new run instead.',
+      );
+  }
+
+  private checkRequestId(requestId: string): void {
+    if (!requestId.trim() || requestId.length > 200)
+      throw new Error('Recovery request id is required (up to 200 characters).');
+  }
+
+  /**
+   * The steps of a run whose files the person put back as they were before
+   * (`undone_steps`).
+   */
+  private undoneSteps(run: StoredRun): string[] {
+    const found = new Set<string>();
+    const own = new Set<string>();
+    for (let next: StoredRun | undefined = run; next !== undefined;) {
+      const { id, execution }: StoredRun = next;
+      for (const { nodeId } of this.undoneFiles.get(id) ?? [])
+        if (nodeId !== undefined && !own.has(nodeId)) found.add(nodeId);
+      for (const [step, choice] of Object.entries(execution?.recoveryChoices ?? {}))
+        if (choice !== 'reuse') own.add(step);
+      next = this.runs.find((r) => r.id === execution?.recoveredFrom);
+    }
+    return [...found];
   }
 
   /** A failed run with all that a recovery takes from it. */
@@ -3845,11 +3974,17 @@ class MockBackend implements Backend {
     const workflow = this.runWorkflows.get(runId);
     if (source?.status !== 'failed' || !workflow)
       throw new Error('Source run is unavailable.');
+    const rows = this.results.get(runId) ?? [];
+    const worked = new Set<string>();
+    for (const row of currentResults(rows))
+      if (row.status === 'succeeded') worked.add(row.nodeId);
+      else if (!['running', 'paused'].includes(row.status)) worked.delete(row.nodeId);
     return {
       source,
       workflow,
-      rows: this.results.get(runId) ?? [],
-      changed: [],
+      rows,
+      changed: this.undoneSteps(source),
+      worked,
       below: this.nestedDefinitions.get(runId),
     };
   }
@@ -3860,16 +3995,20 @@ class MockBackend implements Backend {
     choices: Record<string, RecoveryChoice>;
   } {
     const plan = recoveryPlan(source, workflow, rows, changed);
+    const passed = passedBy(rows);
     const choices: Record<string, RecoveryChoice> = {};
     for (const node of plan.nodes)
-      choices[node.nodeId] = node.choices.includes('reuse') ? 'reuse' : 'replay';
+      choices[node.nodeId] = node.choices.includes('reuse')
+        ? 'reuse'
+        : !node.affected && passed.get(node.nodeId) === true
+          ? 'skip'
+          : 'replay';
     // A step that uses the work of one that runs again runs again too.
     for (;;) {
-      const again = Object.keys(choices).filter((id) => choices[id] !== 'reuse');
       const stale = recoveryPlan(source, workflow, rows, [
         ...changed,
-        ...again,
-      ]).nodes.filter((n) => n.affected && choices[n.nodeId] === 'reuse');
+        ...otherChoices(rows, choices),
+      ]).nodes.filter((n) => n.affected && choices[n.nodeId] !== 'replay');
       if (stale.length === 0) return { plan, choices };
       for (const node of stale) choices[node.nodeId] = 'replay';
     }
@@ -3878,9 +4017,11 @@ class MockBackend implements Backend {
   /** Continue a failed run that a step started (`Engine::continue_nested`). */
   private continueNested(
     source: StoredRun,
+    workflow: Workflow,
     nested: { origin: NestedOrigin; limits: ResolvedLimits },
   ): string {
     const from = this.recoveryOf(source.id);
+    if (!sameContent(from.workflow, workflow)) changeTo(from, workflow);
     const { plan, choices } = this.keepWhatStands(from);
     return this.recoverNow(from, plan, choices, `step-${String(this.counter)}`, nested);
   }
@@ -3925,10 +4066,7 @@ class MockBackend implements Backend {
     for (const node of plan.nodes)
       if (!node.choices.includes(choices[node.nodeId] ?? ('invalid' as RecoveryChoice)))
         throw new Error(`Invalid recovery decision for '${node.label}'.`);
-    const changed = Object.entries(choices)
-      .filter(([, choice]) => choice !== 'reuse')
-      .map(([id]) => id)
-      .concat(notAsBefore);
+    const changed = [...otherChoices(rows, choices), ...notAsBefore];
     const expanded = recoveryPlan(source, workflow, rows, changed);
     if (expanded.nodes.some((n) => n.affected && choices[n.nodeId] === 'reuse'))
       throw new Error('Cannot reuse output that depends on replayed or skipped work.');
@@ -5235,6 +5373,7 @@ class MockBackend implements Backend {
         size: 0,
         modifiedAt: new Date().toISOString(),
         kind,
+        nodeId: node.id,
       };
       if (kind === 'markdown' || kind === 'text') {
         file.text = mockFileText(name, label, author);
@@ -6959,12 +7098,15 @@ class MockBackend implements Backend {
     return false;
   }
   async generateWorkflow(
-    _profileId: string,
+    profileId: string,
     _goal: string,
     _repo?: { dir?: string; branch?: string },
-    _assistance?: WorkflowAssistance,
+    assistance?: WorkflowAssistance,
     _control?: GenerationControl,
   ): Promise<GenerationPreview> {
+    const profile = this.profiles.get(profileId);
+    if (assistance?.runId !== undefined && profile && !canOnlyRead(profile))
+      throw new Error(NEEDS_A_READER);
     this.automationUnsupported();
   }
 

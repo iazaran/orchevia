@@ -94,9 +94,12 @@ describe('why a step failed', () => {
     expect(
       help('http', lost, { ...get, retry: { maxAttempts: 2, delayMs: 0 } }).fix,
     ).toBeUndefined();
-    expect(
-      help('http', lost, { http: { url: 'https://news.test', method: 'post' } }).fix,
-    ).toBeUndefined();
+    for (const config of [
+      { http: { url: 'https://news.test', method: 'post' as const } },
+      { ...get, publishes: true },
+      { http: { url: 'https://news.test/sendMessage?text=Hi' } },
+    ])
+      expect(help('http', lost, config).fix).toBeUndefined();
     expect(help('command', { stderr: 'connection refused' }).fix).toBeUndefined();
   });
 

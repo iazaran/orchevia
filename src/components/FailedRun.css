@@ -45,6 +45,9 @@
   gap: 8px;
   margin-top: 12px;
 }
+.failed-run-again {
+  font-size: 13px;
+}
 .failed-run-error {
   color: var(--danger);
 }

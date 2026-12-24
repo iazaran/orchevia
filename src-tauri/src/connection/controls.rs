@@ -503,12 +503,12 @@ fn execute(
     let now = Utc::now();
     match subject {
         Subject::Workflow(w) => {
-            starter.start_snapshot(w, &Default::default(), false)?;
+            starter.start_snapshot(w, &Default::default(), false, None)?;
         }
         Subject::Schedule(s, w) => {
             if action == "fire" {
                 let inputs = scheduler::schedule_inputs(db, &s, true)?;
-                let run_id = starter.start_snapshot(w, &inputs, true)?;
+                let run_id = starter.start_snapshot(w, &inputs, true, None)?;
                 let _ = scheduler::record_manual_run(db, &s.id, &run_id, now);
             } else {
                 let mut next = s.clone();

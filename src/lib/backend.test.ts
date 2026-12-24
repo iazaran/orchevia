@@ -1,3 +1,4 @@
+import { NEEDS_A_READER } from './rehearsal';
 import { UNDO_SETTING } from './file-changes';
 import { claudeTool } from '../test/cli-models';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -730,6 +731,104 @@ describe('mock backend (browser dev)', () => {
     await change('a', ['new']);
     const earlier = await backend.goOnWithRun(runId, true, 'three');
     expect(await done(earlier.runId)).toMatchObject({ a: false, b: false });
+
+    await expect(backend.goOnWithRun(runId, false, ' ')).rejects.toThrow(/request id/);
+    await expect(
+      backend.goOnWithRun(runId, true, 'four', '2020-01-01T00:00:00Z'),
+    ).rejects.toThrow('changed just before the start');
+  });
+  it('repeats nothing after a way that was not taken', async () => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Two ways');
+    const [start, end] = workflow.nodes;
+    if (!start || !end) throw new Error('fixture');
+    const step = (id: string): Workflow['nodes'][number] => ({
+      id,
+      type: 'command',
+      label: id.toUpperCase(),
+      position: { x: 0, y: 0 },
+      config: { executable: 'echo', args: ['yes'] },
+    });
+    workflow.nodes = [
+      start,
+      step('a'),
+      {
+        id: 'gate',
+        type: 'condition',
+        position: { x: 0, y: 0 },
+        config: {
+          condition: {
+            logic: 'and',
+            clauses: [{ left: 'node.a.output', op: 'contains', right: 'yes' }],
+          },
+        },
+      },
+      step('yes'),
+      step('no'),
+      step('both'),
+      step('last'),
+      end,
+    ];
+    workflow.edges = [
+      [start.id, 'a'],
+      ['a', 'gate'],
+      ['gate', 'yes', 'true'],
+      ['gate', 'no', 'false'],
+      ['yes', 'both'],
+      ['no', 'both'],
+      ['both', 'last'],
+      ['last', end.id],
+    ].map(([source = '', target = '', label], index) => ({
+      id: String(index),
+      source,
+      target,
+      ...(label !== undefined && { label }),
+    }));
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(
+      workflow.id,
+      {},
+      {
+        dryRun: true,
+        fixtures: Object.fromEntries(
+          ['a', 'yes', 'no', 'both', 'last'].map((id) => [
+            id,
+            [{ status: id === 'last' ? 'failed' : 'succeeded', stdout: 'yes' }],
+          ]),
+        ),
+      },
+    );
+    await vi.waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).toBe('failed'),
+    );
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    const change = async (id: string): Promise<void> => {
+      const saved = structuredClone(workflow);
+      const node = saved.nodes.find((n) => n.id === id);
+      if (!node) throw new Error('fixture');
+      node.config.args = ['changed'];
+      await backend.saveWorkflow(saved);
+    };
+    // Another version of the step that never ran changes nothing.
+    await change('no');
+    expect(await backend.waysOn(runId)).toEqual({ again: [], changed: [] });
+    await change('a');
+    expect(await backend.waysOn(runId)).toEqual({
+      again: [],
+      changed: ['A', 'YES', 'BOTH'],
+    });
+  });
+  it('asks only an AI for a repair that can be held to reading', async () => {
+    const backend = __setMockBackendForTests();
+    const other = await backend.saveAgentProfile(createDefaultProfile('gemini'));
+    await expect(
+      backend.generateWorkflow(
+        other.id,
+        'Repair it.',
+        {},
+        { workflowId: 'w', mode: 'repair', runId: 'r' },
+      ),
+    ).rejects.toThrow(NEEDS_A_READER);
   });
   it('closes interrupted attempt rows when browser history reopens', async () => {
     const backend = __setMockBackendForTests();

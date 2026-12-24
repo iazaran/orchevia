@@ -22,6 +22,17 @@ pub trait RunStarter: Send + Sync {
         workflow_id: &str,
         inputs: &HashMap<String, String>,
     ) -> Result<String, String>;
+
+    /// Start the run of an event, and note `event` with it. After a crash that
+    /// tells whether the event had its run.
+    fn start_event_run(
+        &self,
+        workflow_id: &str,
+        inputs: &HashMap<String, String>,
+        _event: &str,
+    ) -> Result<String, String> {
+        self.start_workflow_run(workflow_id, inputs)
+    }
 }
 
 /// What a watcher poll decided.
@@ -888,7 +899,7 @@ impl Scheduler {
                         let mut inputs = HashMap::new();
                         inputs.insert("prNumber".into(), pr.number.to_string());
                         inputs.insert("prHeadSha".into(), pr.head_sha.clone());
-                        let run = self.start_watcher(starter, watcher, inputs)?;
+                        let run = self.start_watcher(starter, watcher, inputs, None)?;
                         *budget -= 1;
                         let revision = HashMap::from([(pr.number, pr.head_sha.clone())]);
                         // Persist each accepted dispatch immediately; a later failure
@@ -921,7 +932,7 @@ impl Scheduler {
                         )
                         .map_err(|e| e.to_string())?,
                     );
-                    let run = self.start_watcher(starter, watcher, inputs)?;
+                    let run = self.start_watcher(starter, watcher, inputs, None)?;
                     *budget -= 1;
                     shas.extend(fresh.iter().map(|pr| (pr.number, pr.head_sha.clone())));
                     self.remember_shas(watcher, &shas);
@@ -981,7 +992,7 @@ impl Scheduler {
                                 .into(),
                         ));
                     }
-                    let run_id = self.start_watcher(starter, watcher, inputs)?;
+                    let run_id = self.start_watcher(starter, watcher, inputs, None)?;
                     *budget -= 1;
                     let mut shas = HashMap::new();
                     shas.insert(number, pr.head_sha.clone());
@@ -1021,7 +1032,7 @@ impl Scheduler {
                         "deferred: watcher disabled, removed or scope changed during check".into(),
                     ));
                 }
-                let run_id = self.start_watcher(starter, watcher, inputs)?;
+                let run_id = self.start_watcher(starter, watcher, inputs, None)?;
                 *budget -= 1;
                 let mut shas = HashMap::new();
                 shas.insert(number, pr.head_sha.clone());
@@ -1072,6 +1083,7 @@ impl Scheduler {
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
         event: HashMap<String, String>,
+        id: Option<&str>,
     ) -> Result<String, String> {
         let workflow = self
             .db
@@ -1081,7 +1093,10 @@ impl Scheduler {
             .definition;
         validate_watcher_definition(&self.db, &workflow, watcher)?;
         let inputs = watcher_inputs(&workflow, watcher, Some(&event))?;
-        starter.start_workflow_run(&watcher.workflow_id, &inputs)
+        match id {
+            Some(id) => starter.start_event_run(&watcher.workflow_id, &inputs, id),
+            None => starter.start_workflow_run(&watcher.workflow_id, &inputs),
+        }
     }
 
     pub(crate) fn overlaps(

@@ -421,6 +421,7 @@ fn open_app() {
             commands::preview_recovery,
             commands::recover_run,
             commands::go_on_with_run,
+            commands::ways_on,
             commands::continue_spend_run,
             commands::continue_usage_run,
             commands::continue_feedback_run,

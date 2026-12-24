@@ -638,6 +638,27 @@ pub(crate) fn check_step(
     Ok(())
 }
 
+/// A run goes on in the place where it began. When the changed workflow wants
+/// to work somewhere else, the files of the finished steps are not there.
+pub(crate) fn check_change(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    source: &crate::db::StoredRun,
+    above: &[RunWorktree],
+) -> Result<(), String> {
+    if source.execution.options.practice() {
+        return Ok(());
+    }
+    let own = |worktree: Option<RunWorktree>| worktree.filter(|w| !w.path.is_empty());
+    let now = own(plan_below(db, workflow, &source.id, &source.inputs, above)?);
+    let then = own(source.execution.worktree.clone());
+    match (now, then) {
+        (None, _) => Ok(()),
+        (Some(now), Some(then)) if now.repo == then.repo => Ok(()),
+        _ => Err("The workflow now works in a separate copy of the project, and this run began somewhere else. Start a new run instead.".into()),
+    }
+}
+
 /// The worktree a recovery of `source` works in: the same folder, with the
 /// files of the steps it reuses. `above` are the worktrees of the runs above
 /// the recovery, when a step starts it.

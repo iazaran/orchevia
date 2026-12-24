@@ -47,6 +47,15 @@ All notable changes are recorded here, following
   Scripts and programs that would read it as code are refused.
 - AI drafts can use these steps, so simple jobs cost less.
 
+**Find out what to automate**
+
+- **Find the work you repeat** ([guide](./docs/getting-started.md#find-the-work-you-repeat)).
+  Orchevia compares what you asked Claude Code, Codex or Gemini CLI, or an export of your ChatGPT
+  or Claude chats, and shows what comes back. One press makes a workflow of it: it asks you for what
+  changes each time, and starts by itself at your usual time. It stays on your computer, and no AI
+  reads it.
+- Do you start a workflow yourself every Monday at nine? Home offers to do that for you.
+
 **Trust it before you let it work alone**
 
 - **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
@@ -62,7 +71,8 @@ All notable changes are recorded here, following
 - **A failed run says what went wrong and goes on** ([guide](./docs/execution.md#when-a-run-fails)).
   You read the cause in plain words, often with a fix for one click, such as **Give it 20 minutes and
   go on**. Otherwise **Suggest a repair** lets an AI look at the failed step and propose the smallest
-  change. Finished steps are not done again, also after you changed the workflow.
+  change. Finished steps are not done again, also after you changed the workflow. When one has to be,
+  you read its name before you press the button.
 
 ### Changed
 

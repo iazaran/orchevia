@@ -3,7 +3,8 @@ import {
   GenerationProgress,
   GenerationTimings,
 } from './GenerationProgress';
-import { canRehearse } from '../lib/rehearsal';
+import { doneAgain, goOn } from '../lib/go-on';
+import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -421,11 +422,18 @@ export function WorkflowsView(): React.JSX.Element {
   const installedAdapters = BUILTIN_ADAPTERS.filter((a) =>
     tools.some((t) => t.id === a && t.installed),
   );
+  // What a failed step printed goes only to an AI that is held to reading.
+  const drafters = useMemo(
+    () => (repairedRun === null ? profiles : profiles.filter(canOnlyRead)),
+    [repairedRun, profiles],
+  );
+  const mayDraft = (choice: DrafterChoice): boolean =>
+    repairedRun === null || choice.kind === 'profile' || canOnlyRead(choice);
   const drafter: DrafterChoice =
-    liveDrafter(drafterPick, profiles) ??
+    liveDrafter(drafterPick, drafters) ??
     defaultDrafter(
-      profiles,
-      installedAdapters,
+      drafters,
+      installedAdapters.filter((adapter) => mayDraft({ kind: 'new', adapter })),
       assistanceBase === null ? 'generate' : 'assist',
       {
         last: readLocal(DRAFTER_STORAGE_KEY),
@@ -1260,21 +1268,37 @@ export function WorkflowsView(): React.JSX.Element {
   };
 
   /** The run that failed goes on, with the workflow as it is saved now. */
-  const goOnWithRepaired = async (runId: string, changed: boolean): Promise<void> => {
-    const started = await getBackend().goOnWithRun(runId, changed, crypto.randomUUID());
-    await refreshRuns();
-    await selectRun(started.runId);
+  const goOnWithRepaired = async (
+    runId: string,
+    version: string | null,
+  ): Promise<void> => {
+    if (version !== null) {
+      const again = (await getBackend().waysOn(runId)).changed ?? [];
+      if (
+        again.length > 0 &&
+        !(await confirmDialog({
+          title: 'Do finished steps again?',
+          message: `The repair is saved. When the run goes on, ${doneAgain(again)}`,
+          confirmLabel: 'Go on',
+          cancelLabel: 'Not now',
+        }))
+      )
+        return;
+    }
+    const started = await goOn(runId, version);
     setView('runs');
+    await refreshRuns();
+    await selectRun(started);
   };
   const goOnUnchanged = (): void => {
     if (repairedRun === null || acceptingPreview) return;
     setAcceptingPreview(true);
-    goOnWithRepaired(repairedRun, false)
+    goOnWithRepaired(repairedRun, null)
       .catch((err: unknown) => setGenError(errorMessage(err)))
       .finally(() => setAcceptingPreview(false));
   };
 
-  const acceptPreview = (goOn = false): void => {
+  const acceptPreview = (thenGoOn = false): void => {
     if (preview === null || acceptingPreview) return;
     const hard = preview.blocking;
     if (hard.length > 0) {
@@ -1476,8 +1500,8 @@ export function WorkflowsView(): React.JSX.Element {
             : `Accepted '${stored.name}' — open on the canvas for editing.`,
           'info',
         );
-        if (goOn && repairedRun !== null)
-          await goOnWithRepaired(repairedRun, true).catch((err: unknown) =>
+        if (thenGoOn && repairedRun !== null)
+          await goOnWithRepaired(repairedRun, stored.updatedAt).catch((err: unknown) =>
             setRunMessage(
               `The repair is applied, but the run could not go on: ${errorMessage(err)}`,
               'error',
@@ -2416,9 +2440,9 @@ export function WorkflowsView(): React.JSX.Element {
                     setDrafterPick(e.target.value);
                   }}
                 >
-                  {profiles.length > 0 && (
+                  {drafters.length > 0 && (
                     <optgroup label="Your AI profiles">
-                      {profilesForRole(profiles, drafterRole).map((profile) => (
+                      {profilesForRole(drafters, drafterRole).map((profile) => (
                         <option
                           key={profile.id}
                           value={drafterValue({ kind: 'profile', id: profile.id })}
@@ -2431,18 +2455,22 @@ export function WorkflowsView(): React.JSX.Element {
                       ))}
                     </optgroup>
                   )}
-                  {drafterOptions(profiles).some((o) => o.kind === 'new') && (
+                  {drafterOptions(drafters).some(
+                    (o) => o.kind === 'new' && mayDraft(o),
+                  ) && (
                     <optgroup label="Set up a new profile on">
-                      {drafterOptions(profiles).map((o) =>
-                        o.kind === 'new' ? (
-                          <option key={o.adapter} value={drafterValue(o)}>
-                            {ADAPTER_LABELS[o.adapter]}
-                            {installedAdapters.includes(o.adapter)
-                              ? ''
-                              : ' — not installed'}
-                          </option>
-                        ) : null,
-                      )}
+                      {drafterOptions(drafters)
+                        .filter(mayDraft)
+                        .map((o) =>
+                          o.kind === 'new' ? (
+                            <option key={o.adapter} value={drafterValue(o)}>
+                              {ADAPTER_LABELS[o.adapter]}
+                              {installedAdapters.includes(o.adapter)
+                                ? ''
+                                : ' — not installed'}
+                            </option>
+                          ) : null,
+                        )}
                     </optgroup>
                   )}
                 </select>

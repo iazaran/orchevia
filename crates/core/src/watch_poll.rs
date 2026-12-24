@@ -61,13 +61,10 @@ pub(crate) const CHANGED: &str =
 #[derive(Debug, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Dispatch {
-    /// The runs that were there before. A new one with these values is this
-    /// event's, also when an earlier event had the same words.
-    #[serde(default)]
-    known: Vec<String>,
+    /// The run of this event carries it (`RunExecution::event`).
+    id: String,
     /// The state in which the event still waits.
     before: serde_json::Value,
-    event: HashMap<String, String>,
 }
 
 impl Scheduler {
@@ -203,19 +200,14 @@ impl Scheduler {
             );
         }
         let key = watcher_setting_key(watcher, "dispatch");
-        let known = self
-            .db
-            .list_workflow_runs(&watcher.workflow_id, 100)
-            .map_err(|e| e.to_string())?;
         let dispatch = Dispatch {
-            known: known.into_iter().map(|run| run.id).collect(),
+            id: uuid::Uuid::new_v4().to_string(),
             before: serde_json::to_value(before).map_err(|e| e.to_string())?,
-            event: event.clone(),
         };
         let raw = serde_json::to_string(&dispatch).map_err(|e| e.to_string())?;
         self.db.set_setting(&key, &raw).map_err(|e| e.to_string())?;
         self.save_watch_state(watcher, claimed)?;
-        let started = self.start_watcher(starter, watcher, event);
+        let started = self.start_watcher(starter, watcher, event, Some(&dispatch.id));
         if started.is_err() {
             self.save_watch_state(watcher, before)?;
         }
@@ -231,18 +223,8 @@ impl Scheduler {
             return Ok(());
         };
         if let Ok(dispatch) = serde_json::from_str::<Dispatch>(&raw) {
-            let runs = self
-                .db
-                .list_workflow_runs(&watcher.workflow_id, 100)
-                .map_err(|e| e.to_string())?;
-            let began = runs.iter().any(|run| {
-                !dispatch.known.contains(&run.id)
-                    && dispatch
-                        .event
-                        .iter()
-                        .all(|(name, value)| run.inputs.get(name) == Some(value))
-            });
-            if !began {
+            let began = self.db.has_event_run(&dispatch.id);
+            if !began.map_err(|e| e.to_string())? {
                 self.save_watch_state(watcher, &dispatch.before)?;
             }
         }

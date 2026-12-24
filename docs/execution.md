@@ -411,8 +411,11 @@ moment. No Git is needed.
   the run, or another run worked in the folder at the same time.
 - **New files are removed** when you put them back, with the folders the run made for them.
 - **Your work comes first.** The list shows each file as it is at that moment. A file that changes
-  after that stays as it is, and so does one that you edit after putting it back. What is replaced
-  is copied first, and without room for a copy it is not replaced.
+  after that stays as it is, and so does one that you edit after putting it back. **Save the run's
+  version beside it** then gives you both, for example `plan.md` and `plan (kept).md`. What is
+  replaced is copied first, and without room for a copy it is not replaced.
+- **When something goes wrong**, for example another program holds a file, the page names the file and
+  why it stayed as it is. The next look finishes what was begun, or takes it back.
 - **Not copied:** files over 20 MB, more than 500 MB or 20,000 files in one folder, your whole home
   folder, and folders that tools make again (`.git`, `node_modules`, build output and caches).
 - **Not listed:** what Git steps, apps and online services did. Commits stay. After a change of the
@@ -506,14 +509,23 @@ shows the original text.
   step printed and what you know about it. It suggests the smallest change that helps. You see every
   change first, then choose **Apply and go on with the run** or **Only apply**. When the cause is not
   in the workflow, it changes nothing and says what to do. The button is missing when Orchevia
-  already knows that a change cannot help, such as a full disk.
+  already knows that a change cannot help, such as a full disk. What the step printed can hold words
+  of others, so this AI can only read files and has no web search, apps or commands: Claude Code,
+  Codex or an [AI service](./agents.md#agents-without-a-program).
 - **Go on from this step** tries again. When you changed the workflow yourself since the run, choose
   **Go on with the changed workflow** or **without the changes**.
 
-Finished steps keep their results and are not done again. With a changed workflow, the steps that you
-changed and all steps that use their results are done again too. New names and positions do not count
-as a change. The step that failed starts over: what it already sent or changed stays. To take back
-its changes of files, use [**Undo file changes**](#undo-file-changes) first.
+Finished steps keep their results and are not done again. There are two exceptions, and the card
+names these steps before you press a button:
+
+- With a changed workflow, the steps that you changed and all steps after them that use their results.
+  New names and positions do not count as a change, and neither does a step on a way that the run did
+  not take. It also uses the workflows that it runs as they are saved now.
+- Steps whose files you put back with [**Undo file changes**](#undo-file-changes), and those after them.
+
+The step that failed starts over: what it already sent or changed stays. A run goes on in the place
+where it began. When the changed workflow now works in a separate copy of the project, start a new
+run instead.
 
 **Choose for each step…** opens the list of all steps that do something. For each one choose **Keep
 its result**, **Do it again** or **Skip it**. A skipped step gives nothing to the steps after it, so

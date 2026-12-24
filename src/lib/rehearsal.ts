@@ -136,6 +136,10 @@ export const canOnlyRead = (profile: Program): boolean =>
     !/[/\\]/.test(profile.executable ?? '') &&
     programName(profile.executable?.trim() || profile.adapter) === profile.adapter);
 
+/** Why another AI suggests no repair of a failed run (`NEEDS_A_READER`). */
+export const NEEDS_A_READER =
+  'What the failed step printed can hold words of others, so a repair needs an AI that Orchevia can hold to reading: Claude Code, Codex or an AI service.';
+
 /** Whether it is up to the person to say that this step only reads. */
 export const mayOnlyRead = (node: WorkflowNode): boolean => {
   if (!['command', 'http', 'mcp', 'ticket'].includes(node.type)) return false;

@@ -399,6 +399,32 @@ pub fn reading_profile(profile: AgentProfile) -> Option<AgentProfile> {
     Some(reads)
 }
 
+/// The profile for a question that holds words of others, such as what a failed
+/// step printed. It can read files, and has nothing that sends or changes
+/// anything, whatever those words ask for.
+pub fn offline_profile(profile: AgentProfile) -> Result<AgentProfile, String> {
+    let mut reads = reading_profile(profile).ok_or(NEEDS_A_READER)?;
+    if let Some(connection) = &mut reads.connection {
+        connection.web = false;
+    }
+    match reads.adapter {
+        AdapterKind::Claude => {
+            for arg in reads.extra_args.iter_mut().filter(|a| *a == READING_TOOLS) {
+                *arg = "Read,Glob,Grep".into();
+            }
+        }
+        AdapterKind::Codex => {
+            let off = ["-c", "web_search=\"disabled\""];
+            reads.extra_args.extend(off.map(String::from));
+        }
+        _ => {}
+    }
+    Ok(reads)
+}
+
+/// Mirrors `NEEDS_A_READER` in `rehearsal.ts`.
+pub const NEEDS_A_READER: &str = "What the failed step printed can hold words of others, so a repair needs an AI that Orchevia can hold to reading: Claude Code, Codex or an AI service.";
+
 fn about(row: &StoredNodeResult) -> serde_json::Value {
     serde_json::from_str(&row.structured_json).unwrap_or_default()
 }
@@ -730,7 +756,25 @@ mod tests {
         .unwrap();
         assert_eq!(direct.files, crate::direct::FileAccess::Read);
         assert!(direct.web && direct.rehearses && direct.apps.is_empty());
-        assert!(reading_profile(profile(serde_json::json!({"adapter": "gemini"}))).is_none());
+        // What a failed step printed goes to nobody, not even as a search.
+        let claude = offline_profile(profile(serde_json::json!({"adapter": "claude"}))).unwrap();
+        let spec = crate::agents::build_agent_command(&claude, "Hi", None).unwrap();
+        let line = spec.args.join(" ");
+        assert!(line.contains("--tools Read,Glob,Grep"), "{line}");
+        assert!(!line.contains("Web"), "{line}");
+        let codex = offline_profile(profile(serde_json::json!({"adapter": "codex"}))).unwrap();
+        let spec = crate::agents::build_agent_command(&codex, "Hi", None).unwrap();
+        let line = spec.args.join(" ");
+        assert!(line.contains("web_search=\"disabled\""), "{line}");
+        assert!(line.contains("--sandbox read-only"), "{line}");
+        let direct = offline_profile(profile(serde_json::json!({
+            "adapter": "direct", "model": "m",
+            "connection": {"service": "anthropic", "key": "k", "files": "read", "web": true},
+        })));
+        assert!(!direct.unwrap().connection.unwrap().web);
+        let gemini = || profile(serde_json::json!({"adapter": "gemini"}));
+        assert!(reading_profile(gemini()).is_none());
+        assert!(offline_profile(gemini()).is_err());
     }
 
     #[test]

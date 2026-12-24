@@ -121,6 +121,9 @@ version. Nothing starts before a person saves it and presses **Check server**.
   runs, or the app and `orchevia run` can work in one folder or in a folder of it, and the changes are
   marked as doubtful where nobody can tell whose they are.
 - **A step never fails because of it.** Without room, rights or time, there is less to undo.
+- **What cannot be read is not guessed.** A record that is damaged stops the undo of that run and the
+  tidying of all copies, so nothing that is still needed is deleted.
+- **A step whose files are gone is not done.** `undone_steps` marks it for every way on from the run.
 
 ## Failed runs
 
@@ -132,7 +135,32 @@ version. Nothing starts before a person saves it and presses **Check server**.
   request that reads.
 - `Engine::go_on` keeps the results of finished steps and runs the rest. With the changed workflow,
   `changed_steps` finds what is not as it was (settings, ways in, folder), and all that uses it runs
-  again. The changed workflow passes the same checks as a new start (`check_start`).
+  again. The changed workflow passes the same checks as a new start (`check_start`), and has to work
+  where the run began (`check_change`).
+- **A step that never ran is no change.** `passed_by` knows the steps on a way that was not taken and
+  those that the person left out. Treating them as failed repeated finished steps after them, which may
+  have sent something.
+- **Nothing is repeated silently.** `ways_on` uses the same functions as the start, so the card names
+  exactly the finished steps that would be done again.
+- **A lost answer starts nothing twice.** `go-on.ts` keeps the id of a request until it has an answer.
 - The repairing AI gets the **end** of what the failed step printed, as evidence and not as
   instructions. It may change nothing, and its proposal goes through the same review as every other.
+  Because that text can come from strangers, `offline_profile` leaves it reading of files only.
 - The engine closes a failed run with a row named `run`. `endingOf` looks behind it for the step.
+
+## Finding repeated work
+
+Every competitor starts with an empty canvas and asks "what do you want to automate?". Most people do
+not know. Their AI does: they ask it the same thing every Monday.
+
+- `repeated_work.rs` reads the histories of Claude Code, Codex and Gemini CLI (or an export of ChatGPT
+  or Claude), and groups questions that are the same but for a few parts. **No AI, no network, nothing
+  stored**, and only after a press of the button.
+- What differs becomes a question of the workflow: a link, a file, a date, a text. What is always the
+  same stays in the task.
+- `rhythmOf` finds the habit in the times (one day of the week, weekdays, every day), so the schedule
+  is filled in. It needs a clear majority, as a wrong guess costs more trust than none.
+- The workflow has one step, made without an AI. **Plan more steps with AI** is there for the rest.
+- Workflows that a person starts by hand like a clock get the same offer on Home, from the runs that
+  Orchevia has anyway.
+- The export was built from the published formats and checked with made-up files.

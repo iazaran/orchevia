@@ -598,7 +598,16 @@ it('reviews local CLI assistance before replacing the current workflow and never
 it('repairs a workflow after a failed run and goes on with that run', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
+  vi.spyOn(backend, 'waysOn').mockResolvedValue({
+    again: [],
+    changed: ['Tell the team'],
+  });
   const stored = await backend.saveWorkflow(createEmptyWorkflow('Morning prices'));
+  // Nobody can hold this one to reading, so it is not offered.
+  const other = await backend.saveAgentProfile({
+    ...createDefaultProfile('gemini'),
+    name: 'Gemini',
+  });
   const profile = await backend.saveAgentProfile({
     ...createDefaultProfile('codex'),
     role: 'workflowAssistance',
@@ -627,15 +636,23 @@ it('repairs a workflow after a failed run and goes on with that run', async () =
   useAppStore.setState({
     workflows: [stored],
     activeWorkflowId: stored.id,
-    profiles: [profile],
+    profiles: [other, profile],
     overlayRunId: null,
     overlayWorkflow: null,
     validation: [],
     view: 'workflows',
     pendingIntent: { kind: 'repair', workflowId: stored.id, runId: 'failed-run' },
   });
-  render(<WorkflowsView />);
+  render(
+    <>
+      <WorkflowsView />
+      <ConfirmHost />
+    </>,
+  );
   const user = userEvent.setup();
+  const picker = await screen.findByLabelText('Who drafts it');
+  const options = within(picker).getAllByRole('option');
+  expect(options.map((option) => option.textContent).join()).not.toMatch(/Gemini/);
   await user.type(
     await screen.findByLabelText('What do you know about it? (optional)'),
     'The site moved',
@@ -655,8 +672,15 @@ it('repairs a workflow after a failed run and goes on with that run', async () =
   await user.click(
     await screen.findByRole('button', { name: 'Apply and go on with the run' }),
   );
+  const question = await screen.findByRole('alertdialog', {
+    name: 'Do finished steps again?',
+  });
+  expect(question).toHaveTextContent('“Tell the team” is done again');
+  expect(goOn).not.toHaveBeenCalled();
+  await user.click(within(question).getByRole('button', { name: 'Go on' }));
+  const version = (await backend.getWorkflow(stored.id))?.updatedAt;
   await waitFor(() =>
-    expect(goOn).toHaveBeenCalledWith('failed-run', true, expect.any(String)),
+    expect(goOn).toHaveBeenCalledWith('failed-run', true, expect.any(String), version),
   );
   expect((await backend.getWorkflow(stored.id))?.name).toBe('Repaired prices');
   expect(useAppStore.getState().view).toBe('runs');

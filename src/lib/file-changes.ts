@@ -29,6 +29,8 @@ export interface RunChanges {
   keptUntil?: string;
   /** What the last try could not do. */
   problems: { relPath: string; problem: string }[];
+  /** Files that the last try wrote beside those that the person changed. */
+  saved: string[];
 }
 
 export const NO_CHANGES: RunChanges = {
@@ -36,6 +38,7 @@ export const NO_CHANGES: RunChanges = {
   partial: false,
   branchMoved: false,
   problems: [],
+  saved: [],
 };
 
 export const countFiles = (count: number): string =>

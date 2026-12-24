@@ -415,11 +415,8 @@ async fn an_event_survives_the_end_of_the_app() {
     assert_eq!(before["waiting"].as_array().unwrap().len(), 1);
     let mut claimed = before.clone();
     claimed["waiting"] = serde_json::json!([]);
-    let end = |known: &[&str]| {
-        let dispatch = serde_json::json!({
-            "known": known, "before": before,
-            "event": {"entryTitle": "Two", "entryUrl": "https://a.example/Two"}
-        });
+    let end = |id: &str| {
+        let dispatch = serde_json::json!({"id": id, "before": before});
         bench
             .db
             .set_setting(&key("state"), &claimed.to_string())
@@ -429,19 +426,28 @@ async fn an_event_survives_the_end_of_the_app() {
             .set_setting(&key("dispatch"), &dispatch.to_string())
             .unwrap();
     };
-    end(&[]);
+    end("event-1");
     bench.refuse(false);
     bench.check().await;
     assert_eq!(bench.values("entryTitle"), ["Two"]);
     assert_eq!(bench.db.get_setting(&key("dispatch")).unwrap(), None);
-    // The same, but its run had begun.
-    end(&[]);
+    // The same, but its run had begun. It is found however many came after it.
+    end("event-1");
+    bench.db.note_event("run-1", "event-1");
     bench.db.finish_run("run-1", RunStatus::Succeeded).unwrap();
+    for later in 0..120 {
+        let (id, workflow) = (format!("later-{later}"), bench.watcher().workflow_id);
+        bench
+            .db
+            .create_run(&id, &workflow, &Default::default())
+            .unwrap();
+        bench.db.finish_run(&id, RunStatus::Succeeded).unwrap();
+    }
     bench.check().await;
     bench.check().await;
     assert_eq!(bench.started().len(), 1);
     // The run that is there was for an earlier event with the same words.
-    end(&["run-1"]);
+    end("event-2");
     bench.check().await;
     assert_eq!(bench.started().len(), 2);
 }

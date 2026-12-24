@@ -521,6 +521,40 @@ async fn a_recovery_continues_in_the_failed_runs_worktree() {
 }
 
 #[tokio::test]
+async fn a_changed_workflow_goes_on_only_where_its_run_began() {
+    let b = Bench::new();
+    let (kind, write) = command("echo work > new.txt");
+    let (_, check) = command("cat new.txt && false");
+    let own = b.workflow(&[("write", kind, write), ("check", kind, check)]);
+    let mut plain = own.clone();
+    plain.defaults.as_mut().unwrap().worktree = false;
+    b.db.upsert_workflow(&plain).unwrap();
+    b.run(&plain, "run-plain").await;
+    assert_eq!(b.status("run-plain"), RunStatus::Failed);
+
+    // Its files are in the project, not in a new checkout.
+    b.db.upsert_workflow(&own).unwrap();
+    let error = b
+        .engine
+        .go_on("run-plain", "run-own", true, None, "run-own");
+    let error = error.unwrap_err().to_string();
+    assert!(error.contains("Start a new run instead"), "{error}");
+    assert!(b.db.get_run("run-own").unwrap().is_none());
+    let same = b
+        .engine
+        .go_on("run-plain", "run-same", false, None, "run-same");
+    assert_eq!(same.unwrap(), "run-same");
+
+    // The other way round it goes on in its own checkout.
+    b.run(&own, "run-first").await;
+    b.db.upsert_workflow(&plain).unwrap();
+    b.engine
+        .go_on("run-first", "run-next", true, None, "run-next")
+        .unwrap();
+    assert_eq!(b.worktree("run-next").path, b.worktree("run-first").path);
+}
+
+#[tokio::test]
 async fn an_interrupted_run_keeps_its_worktree_for_recovery() {
     let b = Bench::new();
     let (kind, config) = command("pwd; echo more >> a.txt");

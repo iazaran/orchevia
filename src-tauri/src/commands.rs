@@ -438,17 +438,12 @@ pub async fn run_workflow(
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
     let workflow = chosen_version(stored, updated_at)?;
-    if let Some(rehearsal) = rehearsed {
-        state
-            .engine
-            .check_rehearsed(&rehearsal, &workflow)
-            .map_err(|e| e.to_string())?;
-    }
     start_saved(
         &state,
         workflow,
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
+        rehearsed.as_deref(),
     )
 }
 
@@ -457,12 +452,15 @@ pub(crate) fn start_saved(
     workflow: Workflow,
     inputs: std::collections::HashMap<String, String>,
     options: orchevia_core::run_controls::RunOptions,
+    rehearsed: Option<&str>,
 ) -> Result<RunStarted, String> {
     let run_id = format!("run-{}", Uuid::new_v4().simple());
-    state
-        .engine
-        .start_run_with_options(&workflow, &run_id, &inputs, &options)
-        .map_err(|e| e.to_string())?;
+    let engine = &state.engine;
+    match rehearsed {
+        Some(rehearsal) => engine.start_rehearsed(&workflow, &run_id, &inputs, &options, rehearsal),
+        None => engine.start_run_with_options(&workflow, &run_id, &inputs, &options),
+    }
+    .map_err(|e| e.to_string())?;
     // Clone what the background task needs; the command returns immediately.
     let engine_db = Arc::clone(&state.db);
     let cancel = state.cancel.clone();
@@ -500,13 +498,23 @@ pub async fn recover_run(
     execute_recovered(&state, recovered, &new_id)
 }
 
+/// The ways on from a failed run, and what each of them does again.
+#[tauri::command]
+pub fn ways_on(
+    state: State<AppState>,
+    run_id: String,
+) -> Result<orchevia_core::run_controls::WaysOn, String> {
+    state.engine.ways_on(&run_id).map_err(|e| e.to_string())
+}
+
 /// Go on where a failed run stopped. With `changed` it uses the workflow as it
-/// is saved now.
+/// is saved now, in the version that the person saw.
 #[tauri::command]
 pub async fn go_on_with_run(
     state: State<'_, AppState>,
     run_id: String,
     changed: bool,
+    updated_at: Option<chrono::DateTime<chrono::Utc>>,
     request_id: String,
 ) -> Result<RunStarted, String> {
     if changed {
@@ -518,7 +526,7 @@ pub async fn go_on_with_run(
     let new_id = format!("run-{}", Uuid::new_v4().simple());
     let recovered = state
         .engine
-        .go_on(&run_id, &new_id, changed, &request_id)
+        .go_on(&run_id, &new_id, changed, updated_at, &request_id)
         .map_err(|e| e.to_string())?;
     execute_recovered(&state, recovered, &new_id)
 }
@@ -989,7 +997,21 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
             .get_workflow(workflow_id)
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
-        self.start_snapshot(stored.definition, inputs, true)
+        self.start_snapshot(stored.definition, inputs, true, None)
+    }
+
+    fn start_event_run(
+        &self,
+        workflow_id: &str,
+        inputs: &std::collections::HashMap<String, String>,
+        event: &str,
+    ) -> Result<String, String> {
+        let stored = self
+            .db
+            .get_workflow(workflow_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
+        self.start_snapshot(stored.definition, inputs, true, Some(event))
     }
 }
 impl EngineStarter {
@@ -998,14 +1020,17 @@ impl EngineStarter {
         workflow: Workflow,
         inputs: &std::collections::HashMap<String, String>,
         scheduled: bool,
+        event: Option<&str>,
     ) -> Result<String, String> {
         orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &workflow, inputs)?;
         let source = if scheduled { "sched" } else { "remote" };
         let run_id = format!("run-{source}-{}", Uuid::new_v4().simple());
         let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
-        engine
-            .start_run(&workflow, &run_id, inputs)
-            .map_err(|e| e.to_string())?;
+        match event {
+            Some(event) => engine.start_for_event(&workflow, &run_id, inputs, event),
+            None => engine.start_run(&workflow, &run_id, inputs),
+        }
+        .map_err(|e| e.to_string())?;
         let run_id_clone = run_id.clone();
         tokio::spawn(async move {
             engine.execute(workflow, run_id_clone).await;
@@ -2526,6 +2551,12 @@ pub async fn generate_workflow(
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+    let repairs = assistance.as_ref().is_some_and(|a| a.run_id.is_some());
+    let profile = if repairs {
+        orchevia_core::rehearsal::offline_profile(profile)?
+    } else {
+        profile
+    };
     if let Some(problem) = orchevia_core::direct::missing(&state.db, &profile) {
         return Err(problem);
     }

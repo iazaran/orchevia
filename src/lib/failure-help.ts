@@ -1,6 +1,7 @@
 import { agentSignIn, type AgentProfile } from './agents';
 import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
+import { shownReason } from './rehearsal';
 import type { System } from './system';
 import {
   MAX_TIMEOUT_SECS,
@@ -57,7 +58,9 @@ export function endingOf(
     ),
     reason:
       said === undefined ||
-      /failed with no failure route\.$|its failure route already ran\.$|^The AI stopped before its work/.test(said)
+      /failed with no failure route\.$|its failure route already ran\.$|^The AI stopped before its work/.test(
+        said,
+      )
         ? undefined
         : said,
   };
@@ -232,7 +235,10 @@ export function failureHelp(
       ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
       outside: false,
     };
-  if (agent && has(/stopped before its work was complete|stopped before completing required work/i))
+  if (
+    agent &&
+    has(/stopped before its work was complete|stopped before completing required work/i)
+  )
     return {
       title: 'The AI stopped before it was done.',
       advice:
@@ -267,13 +273,14 @@ export function failureHelp(
     (type === 'http' && has(/ answered 5\d\d\b/))
   ) {
     // A request that sends something could be done twice.
-    const reads = type === 'http' && (node?.config.http?.method ?? 'get') === 'get';
+    const reads =
+      type === 'http' && node !== undefined && shownReason(node, undefined) === null;
     return {
       title: 'The connection did not work.',
       advice:
         'The service or the internet was not there for a moment. Often it is enough to go on from this step.',
       ...(reads &&
-        node?.config.retry === undefined && {
+        node.config.retry === undefined && {
           fix: {
             label: 'Let it try 3 times',
             config: { retry: { maxAttempts: 3, delayMs: 10_000 } },

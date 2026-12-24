@@ -108,6 +108,10 @@ pub struct RunExecution {
     /// The step of another run that started this one (v1.1.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nested: Option<crate::nested::Origin>,
+    /// The event of a watcher that started this run (v1.2.0), so that a restart
+    /// knows whether the event had its run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
     /// Paused because a run this one started waits for the person. It goes on
     /// by itself after that; approving or answering here cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -474,11 +478,6 @@ pub fn current_results(rows: &[StoredNodeResult]) -> Vec<StoredNodeResult> {
 pub fn changed_steps(before: &Workflow, now: &Workflow) -> HashSet<String> {
     // Its folder and branch hold for every step.
     let moved = before.defaults != now.defaults;
-    let ways = |workflow: &Workflow, id: &str| -> HashSet<(String, Option<String>)> {
-        let into = workflow.edges.iter().filter(|edge| edge.target == id);
-        into.map(|edge| (edge.source.clone(), edge.label.clone()))
-            .collect()
-    };
     now.nodes
         .iter()
         .filter(|node| {
@@ -487,11 +486,51 @@ pub fn changed_steps(before: &Workflow, now: &Workflow) -> HashSet<String> {
                     old.id == node.id
                         && old.kind == node.kind
                         && old.config == node.config
-                        && ways(before, &old.id) == ways(now, &node.id)
+                        && same_ways(before, now, &node.id)
                 })
         })
         .map(|node| node.id.clone())
         .collect()
+}
+
+/// Whether the same lines lead to a step in both.
+pub fn same_ways(before: &Workflow, now: &Workflow, id: &str) -> bool {
+    let ways = |workflow: &Workflow| -> HashSet<(String, Option<String>)> {
+        let into = workflow.edges.iter().filter(|edge| edge.target == id);
+        into.map(|edge| (edge.source.clone(), edge.label.clone()))
+            .collect()
+    };
+    ways(before) == ways(now)
+}
+
+/// What a step says that the person left out of a recovery.
+pub const LEFT_OUT: &str = "Explicitly skipped during recovery.";
+
+/// Steps that a run did not do: the way to them was not taken, or (`true`) the
+/// person left them out. No result after them has anything of theirs.
+pub fn passed_by(rows: &[StoredNodeResult]) -> HashMap<String, bool> {
+    let mut last: HashMap<String, Option<bool>> = HashMap::new();
+    for row in current_results(rows) {
+        let left_out = row.error.as_deref() == Some(LEFT_OUT);
+        let state = (row.status == "skipped").then_some(left_out);
+        last.insert(row.node_id, state);
+    }
+    last.into_iter()
+        .filter_map(|(id, state)| Some((id, state?)))
+        .collect()
+}
+
+/// The ways on from a failed run, and what each does again although it worked.
+/// Mirrors `WaysOn` in `run-controls.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaysOn {
+    /// The names of those steps, with the workflow as the run used it.
+    pub again: Vec<String>,
+    /// The same with the workflow as it is saved now. `None` when that one,
+    /// and those that it runs, are not different.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<String>>,
 }
 
 /// Data references supplement graph dependencies, including ids containing dots.

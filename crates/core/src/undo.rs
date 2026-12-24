@@ -173,10 +173,17 @@ struct Change {
     /// What was there when the person put the file back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     undone: Option<Undone>,
-    /// Written down before a file is touched. It only stays after a crash.
+    /// Written down before a file is touched. It stays after a crash, and
+    /// when the file could not go back to its place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trying: Option<Trying>,
+    /// The runs and steps that changed it, also those above a nested one.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    steps: BTreeSet<RunStep>,
 }
+
+/// A run and one of its steps.
+type RunStep = (String, String);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Undone {
@@ -237,6 +244,20 @@ struct Record {
     /// The Git branch or commit was another one afterwards.
     #[serde(default)]
     moved: bool,
+    /// Files that were put aside and could not be removed yet. Orchevia has a
+    /// copy of each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    aside: BTreeMap<PathBuf, Entry>,
+}
+
+/// The looks before and after some steps.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    before: &'a Look,
+    after: &'a Look,
+    /// Something else may have changed files too.
+    mixed: bool,
+    steps: &'a [RunStep],
 }
 
 impl Record {
@@ -349,19 +370,30 @@ impl Store {
         self.0.join("open").join(format!("{id}.{part}"))
     }
 
+    /// The files in one of its folders.
+    fn list(&self, part: &str) -> std::io::Result<Vec<PathBuf>> {
+        match std::fs::read_dir(self.0.join(part)) {
+            Ok(files) => files.map(|file| file.map(|file| file.path())).collect(),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Every step at work, and those that a crash left behind.
-    fn open_steps(&self) -> Vec<(String, Open)> {
-        std::fs::read_dir(self.0.join("open"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
-                let name = path.file_name()?.to_str()?;
-                let id = name.strip_suffix(".json")?.to_string();
-                Some((id, Self::read::<Open>(&path)?))
-            })
-            .collect()
+    fn open_steps(&self) -> Found<Vec<(String, Open)>> {
+        let mut steps = Vec::new();
+        for path in self.list("open").map_err(|e| e.to_string())? {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let Some(id) = name.and_then(|name| name.strip_suffix(".json")) else {
+                continue;
+            };
+            match Self::read::<Open>(&path) {
+                Ok(step) => steps.extend(step.map(|step| (id.to_string(), step))),
+                Err(error) if error.kind() == ErrorKind::InvalidData => {}
+                Err(error) => return Err(error.to_string()),
+            }
+        }
+        Ok(steps)
     }
 
     /// Whether a process still works on it. Its lock ends with the process.
@@ -395,8 +427,16 @@ impl Store {
         MAX_ROOM.saturating_sub(self.sizes().values().sum())
     }
 
-    fn read<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
-        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+    /// `None` when it is not there. A file that cannot be read now is not
+    /// taken for one that is gone, nor for a damaged one (`InvalidData`).
+    fn read<T: serde::de::DeserializeOwned>(path: &Path) -> std::io::Result<Option<T>> {
+        match std::fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|error| Error::new(ErrorKind::InvalidData, error)),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     fn write<T: Serialize>(&self, path: &Path, value: &T) -> Found<()> {
@@ -419,8 +459,9 @@ impl Store {
         written
     }
 
-    fn record(&self, run: &str) -> Option<Record> {
+    fn record(&self, run: &str) -> Found<Option<Record>> {
         Self::read(&self.run_path(run))
+            .map_err(|error| format!("What was noted about this run cannot be read: {error}"))
     }
 
     /// Copy a file. Returns what it was, and whether it stayed so meanwhile.
@@ -670,8 +711,17 @@ fn look(folder: &Path, known: Option<&Look>, store: Option<&Store>) -> Look {
                     measured = true;
                     budget.bytes = budget.bytes.min(store.room());
                 }
-                if let Ok((kept, _)) = store.keep(&path, &mut budget, false) {
-                    now = kept;
+                // Something may write to it at this moment. Half of the old
+                // and half of the new text is worse than no copy.
+                for _ in 0..3 {
+                    match store.keep(&path, &mut budget, false) {
+                        Ok((kept, true)) => {
+                            now = kept;
+                            break;
+                        }
+                        Ok((_, false)) => {}
+                        Err(_) => break,
+                    }
                 }
             }
             if now.hash.is_some() {
@@ -757,7 +807,8 @@ fn only_renamed(
 
 impl Record {
     /// Add what is different between two looks at one folder.
-    fn add(&mut self, before: &Look, after: &Look, mixed: bool) {
+    fn add(&mut self, around: Around<'_>) {
+        let Around { before, after, .. } = around;
         self.at = Utc::now();
         self.folders.insert(before.folder.clone());
         self.partial |= !before.whole || !after.whole || before.unread || after.unread;
@@ -766,15 +817,7 @@ impl Record {
         for (path, was) in &before.files {
             if let Some(now) = after.files.get(path) {
                 if !was.untouched(now) {
-                    self.change(
-                        path,
-                        None,
-                        Some(was),
-                        Some(now),
-                        mixed,
-                        (before, after),
-                        &mut budget,
-                    );
+                    self.change(path, None, Some(was), Some(now), around, &mut budget);
                 }
                 continue;
             }
@@ -786,15 +829,7 @@ impl Record {
             match now_at(path, &[Some(was)], &mut budget) {
                 Ok(now) if same(Some(was), now.as_ref()) => {}
                 Ok(now) => {
-                    self.change(
-                        path,
-                        None,
-                        Some(was),
-                        now.as_ref(),
-                        mixed,
-                        (before, after),
-                        &mut budget,
-                    );
+                    self.change(path, None, Some(was), now.as_ref(), around, &mut budget);
                 }
                 Err(_) => self.partial = true,
             }
@@ -815,19 +850,11 @@ impl Record {
             if let Some(old) = old {
                 gone.remove(old);
             }
-            self.change(
-                path,
-                old,
-                was,
-                Some(now),
-                mixed,
-                (before, after),
-                &mut budget,
-            );
+            self.change(path, old, was, Some(now), around, &mut budget);
         }
         for path in gone {
             let was = before.files.get(path);
-            self.change(path, None, was, None, mixed, (before, after), &mut budget);
+            self.change(path, None, was, None, around, &mut budget);
         }
         if before.whole {
             let new = after.dirs.difference(&before.dirs);
@@ -836,17 +863,16 @@ impl Record {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn change(
         &mut self,
         path: &str,
         old_name: Option<&String>,
         was: Option<&Entry>,
         now: Option<&Entry>,
-        mixed: bool,
-        (before, after): (&Look, &Look),
+        around: Around<'_>,
         budget: &mut Budget,
     ) {
+        let Around { before, after, .. } = around;
         let mut now = now.cloned();
         if let Some(now) = now.as_mut() {
             if now.hash.is_none() && now.link.is_none() && now.size <= MAX_FILE {
@@ -868,14 +894,16 @@ impl Record {
             mixed: false,
             undone: None,
             trying: None,
+            steps: BTreeSet::new(),
         });
+        change.steps.extend(around.steps.iter().cloned());
         if change.name_was.is_none() {
             change.name_was = old_name.cloned();
         }
         if change.name_was.as_deref() == Some(path) || change.before.is_none() {
             change.name_was = None;
         }
-        change.mixed |= mixed;
+        change.mixed |= around.mixed;
         if before.at < change.since {
             // Steps at the same time: this one began first.
             change.before = was.cloned();
@@ -908,6 +936,8 @@ struct Open {
     run: String,
     folder: String,
     head: Option<String>,
+    #[serde(default)]
+    steps: Vec<RunStep>,
 }
 
 /// A step works in a folder until this ends.
@@ -930,23 +960,32 @@ fn enabled(db: &SqliteDb) -> bool {
     db.get_setting(SETTING).ok().flatten().as_deref() != Some("0")
 }
 
-/// The run that a person started, and the folders of its own worktrees.
-fn first_run(db: &SqliteDb, run_id: &str) -> Option<(crate::db::StoredRun, Vec<String>)> {
+/// The run that a person started.
+struct First {
+    run: crate::db::StoredRun,
+    /// The folders of its own worktrees, and of those of the runs in between.
+    own: Vec<String>,
+    /// The steps through which it started the run that was asked for.
+    steps: Vec<RunStep>,
+}
+
+fn first_run(db: &SqliteDb, run_id: &str) -> Option<First> {
     let mut run = db.get_run(run_id).ok()??;
-    let mut own = Vec::new();
+    let (mut own, mut steps) = (Vec::new(), Vec::new());
     loop {
         own.extend(run.execution.worktree.take().map(|worktree| worktree.path));
         let Some(origin) = run.execution.nested.take() else {
-            return Some((run, own));
+            return Some(First { run, own, steps });
         };
         run = db.get_run(&origin.parent_run_id).ok()??;
+        steps.push((origin.parent_run_id, origin.node_id));
     }
 }
 
 /// Look at the folder of a step before it starts. `None` when there is
 /// nothing to put back later, and also when looking fails: a step never
 /// fails because of it.
-pub(crate) fn begin(db: &SqliteDb, run_id: &str, folder: &str) -> Option<Session> {
+pub(crate) fn begin(db: &SqliteDb, run_id: &str, node_id: &str, folder: &str) -> Option<Session> {
     if !enabled(db) {
         return None;
     }
@@ -960,7 +999,12 @@ pub(crate) fn begin(db: &SqliteDb, run_id: &str, folder: &str) -> Option<Session
         })
         || store.0.starts_with(&folder)
         || folder.ancestors().any(git_storage);
-    let (run, own) = first_run(db, run_id)?;
+    let First {
+        run,
+        own,
+        mut steps,
+    } = first_run(db, run_id)?;
+    steps.push((run_id.to_string(), node_id.to_string()));
     let options = &run.execution.options;
     // The run's own copy of a repository is cleaned up with Git.
     let in_own_copy = own.iter().filter(|path| !path.is_empty()).any(|path| {
@@ -975,14 +1019,15 @@ pub(crate) fn begin(db: &SqliteDb, run_id: &str, folder: &str) -> Option<Session
         run: run.id,
         folder: name.clone(),
         head: head(&folder),
+        steps,
     };
     let held = {
         let _lock = store.lock(true).ok()?;
-        settle(&store, Some(&name));
+        let _ = settle(&store, Some(&name));
         let held =
             crate::ownership::lock_within(&store.open_path(&id, "lock"), Duration::ZERO).ok()??;
         store.write(&store.open_path(&id, "json"), &about).ok()?;
-        for (other, step) in store.open_steps() {
+        for (other, step) in store.open_steps().ok()? {
             // Nobody can tell which of two runs changed a file.
             if step.run != about.run && overlap(&step.folder, &name) {
                 for id in [&other, &id] {
@@ -1001,7 +1046,7 @@ pub(crate) fn begin(db: &SqliteDb, run_id: &str, folder: &str) -> Option<Session
     };
     let _lock = store.lock(false).ok()?;
     let place = store.look_path(&name);
-    let known = Store::read::<Look>(&place);
+    let known = Store::read::<Look>(&place).ok().flatten();
     let mut look = look(&folder, known.as_ref(), Some(&store));
     look.run.clone_from(&session.about.run);
     store
@@ -1021,7 +1066,13 @@ impl Session {
             let now = look(folder, Some(&self.look), None);
             let _lock = self.store.lock(true)?;
             let mixed = moved || self.store.open_path(&self.id, "mixed").exists();
-            note(&self.store, &self.about.run, &self.look, &now, mixed, moved)?;
+            let around = Around {
+                before: &self.look,
+                after: &now,
+                mixed,
+                steps: &self.about.steps,
+            };
+            note(&self.store, &self.about.run, around, moved)?;
         }
         self.store.close(&self.id);
         Ok(())
@@ -1042,47 +1093,81 @@ impl Drop for Session {
     }
 }
 
-fn note(
-    store: &Store,
-    run: &str,
-    before: &Look,
-    after: &Look,
-    mixed: bool,
-    moved: bool,
-) -> Found<()> {
-    let place = store.run_path(run);
-    let mut record = match std::fs::read(&place) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
-        Err(error) if error.kind() == ErrorKind::NotFound => Record {
-            run: run.into(),
-            ..Record::default()
-        },
-        Err(error) => return Err(error.to_string()),
-    };
-    record.add(before, after, mixed);
+fn note(store: &Store, run: &str, around: Around<'_>, moved: bool) -> Found<()> {
+    let mut record = store.record(run)?.unwrap_or_else(|| Record {
+        run: run.into(),
+        ..Record::default()
+    });
+    record.add(around);
     record.moved |= moved;
-    store.write(&place, &record)
+    store.write(&store.run_path(run), &record)
+}
+
+/// The steps of this run whose files the person put back as they were before.
+/// Their results do not stand any more. A run that goes on from another one
+/// also uses results of that one.
+pub(crate) fn undone_steps(db: &SqliteDb, run_id: &str) -> Found<BTreeSet<String>> {
+    let mut found = BTreeSet::new();
+    let Some(store) = Store::of(db).filter(|store| store.0.is_dir()) else {
+        return Ok(found);
+    };
+    // The steps that the runs after this one did themselves.
+    let mut own: HashSet<String> = HashSet::new();
+    let mut next = Some(run_id.to_string());
+    let mut seen = HashSet::new();
+    while let Some(id) = next.filter(|id| seen.insert(id.clone())) {
+        let Some(run) = db.get_run(&id).map_err(|e| e.to_string())? else {
+            break;
+        };
+        if let Some(first) = first_run(db, &id) {
+            let record = store.record(&first.run.id)?.unwrap_or_default();
+            let undone = record.changes.values().filter(|c| c.undone.is_some());
+            found.extend(
+                undone
+                    .flat_map(|change| &change.steps)
+                    .filter(|(run, step)| *run == id && !own.contains(step))
+                    .map(|(_, step)| step.clone()),
+            );
+        }
+        let choices = run.execution.recovery_choices.into_iter();
+        own.extend(
+            choices
+                .filter(|(_, choice)| *choice != crate::run_controls::RecoveryChoice::Reuse)
+                .map(|(step, _)| step),
+        );
+        next = run.execution.recovered_from;
+    }
+    Ok(found)
 }
 
 /// Orchevia was closed in the middle of a step: compare now. Others may have
 /// changed files since, so nothing is taken for the run's own work.
-fn settle(store: &Store, folder: Option<&str>) {
-    for (id, step) in store.open_steps() {
+fn settle(store: &Store, folder: Option<&str>) -> Found<()> {
+    for (id, step) in store.open_steps()? {
         if folder.is_some_and(|folder| !overlap(folder, &step.folder)) || store.is_alive(&id) {
             continue;
         }
         let noted = match Store::read::<Look>(&store.open_path(&id, "look")) {
-            Some(before) => {
+            Ok(Some(before)) => {
                 let now = look(Path::new(&step.folder), Some(&before), None);
-                note(store, &step.run, &before, &now, true, false)
+                let around = Around {
+                    before: &before,
+                    after: &now,
+                    mixed: true,
+                    steps: &step.steps,
+                };
+                note(store, &step.run, around, false)
             }
             // It ended before the step began.
-            None => Ok(()),
+            Ok(None) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::InvalidData => Ok(()),
+            Err(error) => Err(error.to_string()),
         };
         if noted.is_ok() {
             store.close(&id);
         }
     }
+    Ok(())
 }
 
 // --- What the person sees and does ----------------------------------------------
@@ -1143,6 +1228,8 @@ pub struct RunChanges {
     pub kept_until: Option<DateTime<Utc>>,
     /// What the last try could not do.
     pub problems: Vec<FileProblem>,
+    /// Files that the last try wrote beside those that the person changed.
+    pub saved: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1159,8 +1246,13 @@ fn place_of(record: &Record, path: &str) -> Option<(String, String)> {
         .iter()
         .filter(|folder| path.starts_with(folder))
         .min_by_key(|folder| folder.len())?;
+    Some((folder.clone(), name_in(folder, path)?))
+}
+
+/// The name of a file in a folder.
+fn name_in(folder: &str, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(folder).ok()?;
-    Some((folder.clone(), crate::paths::with_slashes(rel)))
+    Some(crate::paths::with_slashes(rel))
 }
 
 fn seen(now: Option<&Entry>) -> String {
@@ -1240,6 +1332,7 @@ fn shown(store: &Store, record: &Record) -> RunChanges {
         branch_moved: record.moved,
         kept_until: Some(record.at + chrono::Duration::days(KEEP_DAYS)),
         problems: Vec::new(),
+        saved: Vec::new(),
     }
 }
 
@@ -1248,16 +1341,22 @@ pub fn changes(db: &SqliteDb, run_id: &str) -> Found<RunChanges> {
     let Some(store) = Store::of(db).filter(|store| store.0.is_dir()) else {
         return Ok(RunChanges::default());
     };
-    let (run, _) = first_run(db, run_id).ok_or("This run is not there any more.")?;
-    let after_a_crash = |record: Option<&Record>| {
-        record.is_some_and(|r| r.changes.values().any(|change| change.trying.is_some()))
-            || store.open_steps().iter().any(|(id, _)| !store.is_alive(id))
-    };
-    let mut record = store.record(&run.id);
-    if after_a_crash(record.as_ref()) {
+    let run = first_run(db, run_id)
+        .ok_or("This run is not there any more.")?
+        .run;
+    let mut record = store.record(&run.id)?;
+    let unfinished = record.as_ref().is_some_and(|record| {
+        !record.aside.is_empty() || record.changes.values().any(|c| c.trying.is_some())
+    });
+    if unfinished
+        || store
+            .open_steps()?
+            .iter()
+            .any(|(id, _)| !store.is_alive(id))
+    {
         let _lock = store.lock(true)?;
-        settle(&store, None);
-        record = store.record(&run.id);
+        settle(&store, None)?;
+        record = store.record(&run.id)?;
         if let Some(record) = record.as_mut() {
             mend(&store, record)?;
         }
@@ -1369,15 +1468,31 @@ fn beside(path: &Path, id: &str, end: &str) -> PathBuf {
     path.with_file_name(format!(".orchevia-{id}.{end}"))
 }
 
+/// How a [`Swap`] ended without its new version.
+enum Failed {
+    /// Everything is as it was.
+    Undone(Error),
+    /// The file could not go back to its place and is still beside it.
+    Aside(Error),
+}
+
+impl From<Error> for Failed {
+    fn from(error: Error) -> Self {
+        Self::Undone(error)
+    }
+}
+
 impl Swap {
     /// Nothing is ever written over: the file goes aside, is looked at once
-    /// more, and only then its new version takes the free place.
-    fn run(&self, store: &Store) -> std::io::Result<()> {
+    /// more, and only then its new version takes the free place. Returns the
+    /// file that was put aside when it could not be removed.
+    fn run(&self, store: &Store) -> Result<Option<PathBuf>, Failed> {
         let new = beside(&self.to, &self.id, "new");
         let old = beside(&self.here, &self.id, "old");
         if !way_is_clear(&self.folder, &self.here) || !way_is_clear(&self.folder, &self.to) {
-            return Err(Error::other("Its folder is somewhere else now."));
+            return Err(Error::other("Its folder is somewhere else now.").into());
         }
+        crate::paths::spell_folders(Path::new(&self.folder), &self.here, &self.to)?;
         let made = match &self.target {
             Some(target) => {
                 if let Some(folder) = self.to.parent() {
@@ -1392,20 +1507,30 @@ impl Swap {
             }
             None => Ok(()),
         };
-        let done = made.and_then(|()| self.exchange(&new, &old));
+        let done = made
+            .map_err(Failed::from)
+            .and_then(|()| self.exchange(&new, &old));
         if done.is_err() && self.target.is_some() {
             let _ = remove(&new);
         }
         done
     }
 
-    fn exchange(&self, new: &Path, old: &Path) -> std::io::Result<()> {
-        let back = || crate::paths::move_to_free(old, &self.here);
+    fn exchange(&self, new: &Path, old: &Path) -> Result<Option<PathBuf>, Failed> {
+        // What was there goes back to its place.
+        let back = |why: Error| {
+            if self.was.is_none() || crate::paths::move_to_free(old, &self.here).is_ok() {
+                return Failed::Undone(why);
+            }
+            Failed::Aside(Error::other(format!(
+                "Something else uses it at this moment. What was there before is beside it as {}.",
+                old.file_name().unwrap_or_default().to_string_lossy()
+            )))
+        };
         if let Some(was) = &self.was {
             crate::paths::move_to_free(&self.here, old)?;
             if !still(old, was) {
-                back()?;
-                return Err(Error::other("It changed at this moment. Try again."));
+                return Err(back(Error::other("It changed at this moment. Try again.")));
             }
         }
         if self.target.is_some() {
@@ -1413,39 +1538,63 @@ impl Swap {
             if std::fs::symlink_metadata(&self.to).is_ok_and(|meta| meta.is_dir())
                 && std::fs::remove_dir(&self.to).is_err()
             {
-                if self.was.is_some() {
-                    back()?;
-                }
-                return Err(Error::other("There is a folder with this name now."));
+                return Err(back(Error::other("There is a folder with this name now.")));
             }
-            if let Err(error) = crate::paths::move_to_free(new, &self.to) {
-                if self.was.is_some() && back().is_err() {
-                    // Somebody wrote a newer one. Both stay.
-                    return Err(Error::other(format!(
-                        "Something else wrote it at this moment. What was there before is beside it as {}.",
-                        old.file_name().unwrap_or_default().to_string_lossy()
-                    )));
-                }
-                return Err(error);
-            }
+            crate::paths::move_to_free(new, &self.to).map_err(back)?;
         }
-        if self.was.is_some() {
-            remove(old)?;
-        }
-        Ok(())
+        // The new version is there, whatever becomes of the old one.
+        let stays = self.was.is_some() && remove(old).is_err();
+        Ok(stays.then(|| old.to_path_buf()))
     }
 }
 
-/// Orchevia ended while it put files back: finish what was begun, or take it
-/// back. The file is always at its place afterwards.
+/// Write a version that only Orchevia has beside a file that somebody changed.
+/// Returns its name.
+fn save_beside(store: &Store, version: &Entry, path: &Path) -> std::io::Result<PathBuf> {
+    let new = beside(path, &uuid::Uuid::new_v4().to_string(), "new");
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let end = path
+        .extension()
+        .map(|end| format!(".{}", end.to_string_lossy()));
+    let end = end.unwrap_or_default();
+    let placed = make(store, version, &new).and_then(|()| {
+        for number in 1..100 {
+            let count = if number == 1 {
+                String::new()
+            } else {
+                format!(" {number}")
+            };
+            let place = path.with_file_name(format!("{stem} (kept{count}){end}"));
+            match crate::paths::move_to_free(&new, &place) {
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                done => return done.map(|()| place),
+            }
+        }
+        Err(ErrorKind::AlreadyExists.into())
+    });
+    if placed.is_err() {
+        let _ = remove(&new);
+    }
+    placed
+}
+
+/// Orchevia ended while it put files back, or could not finish: finish what
+/// was begun, or take it back. When nobody can tell any more how it ended, the
+/// file stays as it is, and the version from before is kept.
 fn mend(store: &Store, record: &mut Record) -> Found<()> {
     let mut any = false;
     let mut budget = Budget::new(MAX_WORK, u64::MAX);
+    let mut aside = std::mem::take(&mut record.aside);
+    let folders: HashMap<String, String> = record
+        .changes
+        .iter()
+        .filter(|(_, change)| change.trying.is_some())
+        .filter_map(|(path, _)| Some((path.clone(), place_of(record, path)?.0)))
+        .collect();
     for (path, change) in &mut record.changes {
-        let Some(trying) = change.trying.clone() else {
+        let (Some(trying), Some(folder)) = (change.trying.clone(), folders.get(path)) else {
             continue;
         };
-        any = true;
         let undone = change.undone.as_ref().and_then(|undone| undone.was.clone());
         let old_name = PathBuf::from(change.old_name(path));
         let (here, to, target) = if trying.again {
@@ -1457,24 +1606,49 @@ fn mend(store: &Store, record: &mut Record) -> Found<()> {
             beside(&to, &trying.id, "new"),
             beside(&here, &trying.id, "old"),
         );
+        if !way_is_clear(folder, &here) || !way_is_clear(folder, &to) {
+            continue;
+        }
+        let waits = match std::fs::symlink_metadata(&old) {
+            Ok(_) => true,
+            Err(error) if error.kind() == ErrorKind::NotFound => false,
+            Err(_) => continue,
+        };
+        let Ok(now) = now_at(&to.to_string_lossy(), &[target.as_ref()], &mut budget) else {
+            continue;
+        };
         let _ = remove(&new);
-        let waits = std::fs::symlink_metadata(&old).is_ok();
-        let now = now_at(&to.to_string_lossy(), &[target.as_ref()], &mut budget).ok();
-        let done = !(target.is_none() && waits)
-            && now.is_some_and(|now| {
-                let done = same(now.as_ref(), target.as_ref());
-                if done {
-                    change.done(trying.again, trying.was.clone(), now);
+        any = true;
+        if same(now.as_ref(), target.as_ref()) && !(target.is_none() && waits) {
+            change.done(trying.again, trying.was.clone(), now);
+            aside.extend(trying.was.filter(|_| waits).map(|was| (old, was)));
+            continue;
+        }
+        if waits {
+            match crate::paths::move_to_free(&old, &here) {
+                Ok(()) => {
+                    change.trying = None;
+                    continue;
                 }
-                done
-            });
+                // Something else is at its place now.
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+                Err(_) => continue,
+            }
+        }
+        let was = trying.was.as_ref();
+        let Ok(there) = now_at(&here.to_string_lossy(), &[was], &mut budget) else {
+            continue;
+        };
         change.trying = None;
-        if done && trying.was.as_ref().is_some_and(|was| still(&old, was)) {
-            let _ = remove(&old);
-        } else if waits && !done {
-            let _ = crate::paths::move_to_free(&old, &here);
+        if !trying.again && was.is_some() && !same(there.as_ref(), was) {
+            change.undone = Some(Undone { was: trying.was });
         }
     }
+    // Only what Orchevia itself put there, and has a copy of.
+    let before = aside.len();
+    aside.retain(|path, was| still(path, was) && remove(path).is_err());
+    any |= before != aside.len();
+    record.aside = aside;
     if any {
         store.write(&store.run_path(&record.run), record)?;
     }
@@ -1490,19 +1664,22 @@ pub fn put_back(
     again: bool,
 ) -> Found<RunChanges> {
     let store = Store::of(db).ok_or("Orchevia kept no copies.")?;
-    let (run, _) = first_run(db, run_id).ok_or("This run is not there any more.")?;
+    let run = first_run(db, run_id)
+        .ok_or("This run is not there any more.")?
+        .run;
     if matches!(run.status, RunStatus::Running | RunStatus::Paused) {
         return Err("Wait until the run has ended.".into());
     }
     let _lock = store.lock(true)?;
-    settle(&store, None);
+    settle(&store, None)?;
     let mut record = store
-        .record(&run.id)
+        .record(&run.id)?
         .ok_or("Orchevia kept no copies for this run.")?;
     mend(&store, &mut record)?;
-    let busy = store.open_steps();
+    let busy = store.open_steps()?;
     let mut budget = Budget::new(MAX_WORK, store.room());
     let mut problems = Vec::new();
+    let mut saved = Vec::new();
     let mut swaps: Vec<Swap> = Vec::new();
     for ChosenFile { path, seen: chosen } in files {
         let Some((folder, rel_path)) = place_of(&record, path) else {
@@ -1511,10 +1688,14 @@ pub fn put_back(
         let Some(change) = record.changes.get_mut(path) else {
             continue;
         };
-        if change.trying.is_some() || change.undone.is_some() != again {
+        if change.undone.is_some() != again {
             continue;
         }
+        let trying = change.trying.is_some();
         let mut prepare = || -> Result<Option<Swap>, String> {
+            if trying {
+                return Err("Something else uses it at this moment. Try again.".into());
+            }
             if busy.iter().any(|(_, step)| overlap(&step.folder, &folder)) {
                 return Err(
                     "Another run works in this folder. Try again when it has ended.".into(),
@@ -1536,7 +1717,11 @@ pub fn put_back(
             }
             let is_back = same(now.as_ref(), change.before.as_ref());
             if again && !is_back {
-                return Err("It changed after you put it back.".into());
+                // The person's own work stays, and gets the other one beside it.
+                let version = target.as_ref().ok_or("It changed after you put it back.")?;
+                let place = save_beside(&store, version, &to).map_err(|e| e.to_string())?;
+                saved.extend(name_in(&folder, &place));
+                return Ok(None);
             }
             if !again && is_back && change.name_was.is_none() {
                 return Ok(None);
@@ -1553,6 +1738,9 @@ pub fn put_back(
                         return Err("Something writes to it at this moment. Try again.".into());
                     }
                     Some(was)
+                }
+                Some(_) if !cfg!(unix) => {
+                    return Err("It is a link now, which could not be brought back here.".into());
                 }
                 now => now,
             };
@@ -1597,9 +1785,11 @@ pub fn put_back(
         let Some(change) = record.changes.get_mut(&swap.path) else {
             continue;
         };
-        change.trying = None;
         match done {
-            Ok(()) => {
+            Ok(aside) => {
+                if let (Some(path), Some(was)) = (aside, &swap.was) {
+                    record.aside.insert(path, was.clone());
+                }
                 let target = swap.target.as_ref();
                 let now = now_at(&swap.to.to_string_lossy(), &[target], &mut budget);
                 if !again && (swap.target.is_none() || swap.here != swap.to) {
@@ -1613,16 +1803,27 @@ pub fn put_back(
                 }
                 change.done(again, swap.was, now.unwrap_or(swap.target));
             }
-            Err(error) => problems.push(FileProblem {
-                rel_path: swap.rel_path,
-                problem: error.to_string(),
-            }),
+            Err(failed) => {
+                let error = match failed {
+                    Failed::Undone(error) => {
+                        change.trying = None;
+                        error
+                    }
+                    // It is tried again the next time.
+                    Failed::Aside(error) => error,
+                };
+                problems.push(FileProblem {
+                    rel_path: swap.rel_path,
+                    problem: error.to_string(),
+                });
+            }
         }
     }
     remove_empty(&emptied);
     store.write(&place, &record)?;
     Ok(RunChanges {
         problems,
+        saved,
         ..shown(&store, &record)
     })
 }
@@ -1647,35 +1848,37 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
         return Ok(0);
     };
     let _lock = store.lock(true)?;
-    settle(&store, None);
+    settle(&store, None)?;
     let on = enabled(db);
-    let steps = store.open_steps();
+    let steps = store.open_steps()?;
     if !on && !steps.is_empty() {
         // The step that works now is the last one.
         return Ok(0);
     }
     // What a step at work started from.
-    let at_work: HashSet<String> = steps
-        .iter()
-        .filter_map(|(id, _)| Store::read::<Look>(&store.open_path(id, "look")))
-        .flat_map(|look| look.files.into_values().filter_map(|entry| entry.hash))
-        .collect();
+    let mut at_work: HashSet<String> = HashSet::new();
+    for (id, _) in &steps {
+        let look = Store::read::<Look>(&store.open_path(id, "look")).map_err(|e| e.to_string())?;
+        let files = look.into_iter().flat_map(|look| look.files.into_values());
+        at_work.extend(files.filter_map(|entry| entry.hash));
+    }
     let old = Utc::now() - chrono::Duration::days(KEEP_DAYS);
     let gone = |run: &str| matches!(db.get_run(run), Ok(None));
-    let files = |part: &str| {
-        std::fs::read_dir(store.0.join(part))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .collect::<Vec<_>>()
+    let files = |part: &str| store.list(part).map_err(|e| e.to_string());
+    // What cannot be read names copies that nobody knows about now. Then none
+    // is removed, and the next time tells more.
+    let damaged = |path: &Path, error: &Error| -> bool {
+        let written = std::fs::metadata(path).and_then(|meta| meta.modified());
+        error.kind() == ErrorKind::InvalidData
+            && (!on || written.is_ok_and(|at| DateTime::<Utc>::from(at) < old))
     };
     let mut records: Vec<(PathBuf, Record)> = Vec::new();
-    for path in files("runs") {
+    for path in files("runs")? {
         match Store::read::<Record>(&path) {
-            Some(record) if on && record.at > old && !gone(&record.run) => {
+            Ok(Some(record)) if on && record.at > old && !gone(&record.run) => {
                 records.push((path, record));
             }
+            Err(error) if !damaged(&path, &error) => return Err(error.to_string()),
             _ => {
                 let _ = std::fs::remove_file(&path);
             }
@@ -1683,9 +1886,12 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
     }
     // The last look at a folder only saves copying its files again.
     let mut looks: Vec<(PathBuf, Look)> = Vec::new();
-    for path in files("folders") {
+    for path in files("folders")? {
         match Store::read::<Look>(&path) {
-            Some(look) if on && look.at > old && !gone(&look.run) => looks.push((path, look)),
+            Ok(Some(look)) if on && look.at > old && !gone(&look.run) => looks.push((path, look)),
+            Err(error) if error.kind() != ErrorKind::InvalidData => {
+                return Err(error.to_string());
+            }
             _ => {
                 let _ = std::fs::remove_file(&path);
             }

@@ -85,15 +85,30 @@ it('puts the ticked files back, leaves the doubtful ones alone, and takes it bac
 });
 
 it('leaves alone what the person changed after putting it back', async () => {
-  vi.spyOn(backend, 'runChanges').mockResolvedValue({
-    ...NO_CHANGES,
-    files: [file('a.txt', 'changed', 'own')],
-  });
+  const files = [file('a.txt', 'changed', 'own')];
+  vi.spyOn(backend, 'runChanges').mockResolvedValue({ ...NO_CHANGES, files });
+  const put = vi
+    .spyOn(backend, 'putFilesBack')
+    .mockResolvedValue({ ...NO_CHANGES, files, saved: ['a (kept).txt'] });
   render(<UndoFiles run={run} onDone={vi.fn()} />);
   expect(
-    await screen.findByText(/You changed 1 file after putting it back/),
+    await screen.findByText(/1 file changed after you put it back, so it stays/),
   ).toBeVisible();
-  expect(screen.queryByRole('button')).toBeNull();
+  // Both versions are there then.
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Save the run’s version beside it' }),
+  );
+  expect(put).toHaveBeenCalledWith('r', [chosen('a.txt')], true);
+  expect(await screen.findByText('a (kept).txt')).toBeVisible();
+});
+
+it('shows what is wrong also when no file is left in the list', async () => {
+  vi.spyOn(backend, 'runChanges').mockResolvedValue({
+    ...NO_CHANGES,
+    problems: [{ relPath: 'a.txt', problem: 'Its folder is somewhere else now.' }],
+  });
+  render(<UndoFiles run={run} onDone={vi.fn()} />);
+  expect(await screen.findByText('Its folder is somewhere else now.')).toBeVisible();
 });
 
 it('says nothing about a run that changed no file', async () => {

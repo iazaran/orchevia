@@ -59,12 +59,42 @@ pub(crate) fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Err(error),
         Err(_) => {}
     }
-    // Neither can this disk, such as a USB stick: look first.
-    match std::fs::symlink_metadata(to) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => std::fs::rename(from, to),
-        Err(error) => Err(error),
-        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+    // Neither can this disk, such as some USB sticks. An empty file takes the
+    // name first, which fails when anything has it, and only that one is
+    // replaced.
+    let taken = OpenOptions::new().write(true).create_new(true).open(to)?;
+    drop(taken);
+    if std::fs::symlink_metadata(to).is_ok_and(|ours| ours.is_file() && ours.len() == 0) {
+        return std::fs::rename(from, to).inspect_err(|_| {
+            let _ = std::fs::remove_file(to);
+        });
     }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Give folders on the way to a file the letters they have in `to`, where the
+/// disk takes `Docs` and `docs` for one folder. Both files are in `folder`.
+pub(crate) fn spell_folders(folder: &Path, here: &Path, to: &Path) -> io::Result<()> {
+    let inside = |path: &Path| path.parent()?.strip_prefix(folder).ok().map(PathBuf::from);
+    let (Some(here), Some(to)) = (inside(here), inside(to)) else {
+        return Ok(());
+    };
+    let mut at = folder.to_path_buf();
+    for (now, then) in here.components().zip(to.components()) {
+        let (now, then) = (now.as_os_str(), then.as_os_str());
+        let new = at.join(then);
+        if now != then {
+            let old = at.join(now);
+            let one = now.to_string_lossy().to_lowercase() == then.to_string_lossy().to_lowercase()
+                && matches!((real(&old), real(&new)), (Ok(a), Ok(b)) if a == b);
+            if !one {
+                return Ok(());
+            }
+            std::fs::rename(&old, &new)?;
+        }
+        at = new;
+    }
+    Ok(())
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]

@@ -1,21 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { failureHelp, failureReason, type Ending } from '../lib/failure-help';
+import { doneAgain, goOn as startAgain, namesOf } from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
-import { changedSteps } from '../lib/run-controls';
+import { canOnlyRead } from '../lib/rehearsal';
+import { changedSteps, type WaysOn } from '../lib/run-controls';
 import type { NodeConfig, StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import { useSystem } from './useSystem';
 import './FailedRun.css';
 
-/** The saved workflow with one step changed. Edits still waiting go first. */
+/**
+ * The saved workflow with one step changed, and its new version. Edits still
+ * waiting go first.
+ */
 async function changeStep(
   workflowId: string,
   nodeId: string,
   config: Partial<NodeConfig>,
-): Promise<void> {
+): Promise<string> {
   const store = useAppStore.getState();
   if ((store.workflowSaveStates[workflowId]?.status ?? 'saved') !== 'saved')
     await store.retryWorkflowSave(workflowId);
@@ -24,7 +29,7 @@ async function changeStep(
   const node = saved?.definition.nodes.find((n) => n.id === nodeId);
   if (saved === null || node === undefined)
     throw new Error('This step is not in the workflow any more.');
-  await backend.saveWorkflow(
+  const { updatedAt } = await backend.saveWorkflow(
     {
       ...saved.definition,
       nodes: saved.definition.nodes.map((n) =>
@@ -34,6 +39,7 @@ async function changeStep(
     saved.updatedAt,
   );
   await store.refreshWorkflows();
+  return updatedAt;
 }
 
 /**
@@ -71,8 +77,29 @@ export function FailedRun({
   const profile = profiles.find((p) => p.id === node?.config.agentProfileId);
   const help = failureHelp(ending, node, profile, system);
   const reason = ending.reason ?? (row === undefined ? '' : failureReason(row));
+  const below = isNestedRun(run);
+  const [ways, setWays] = useState<{ saved: string | undefined; on: WaysOn } | null>(
+    null,
+  );
+  const version = saved?.updatedAt;
+  useEffect(() => {
+    if (below) return;
+    let alive = true;
+    getBackend()
+      .waysOn(run.id)
+      .then((on) => {
+        if (alive) setWays({ saved: version, on });
+      })
+      .catch(() => {
+        // The buttons work without it, and say what is wrong.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [run.id, below, version]);
+  const known = ways !== null && ways.saved === version ? ways.on : undefined;
   // Changed since: then the way on is with the change, as that is why it was made.
-  const changed = useMemo(
+  const looksChanged = useMemo(
     () =>
       workflow !== null &&
       saved !== undefined &&
@@ -80,7 +107,12 @@ export function FailedRun({
         changedSteps(workflow, saved.definition).length > 0),
     [workflow, saved],
   );
-  const below = isNestedRun(run);
+  // The computer also knows the workflows that this one runs.
+  const changed =
+    saved !== undefined &&
+    (known === undefined ? looksChanged : known.changed !== undefined);
+  const again = known?.again ?? [];
+  const againChanged = known?.changed ?? [];
   const may = mayRun() && !below;
   const fix =
     may &&
@@ -90,23 +122,38 @@ export function FailedRun({
     !changed
       ? help.fix
       : undefined;
-  const repair = may && mayEdit() && saved !== undefined && !help.outside;
+  const repair =
+    may &&
+    mayEdit() &&
+    saved !== undefined &&
+    !help.outside &&
+    // With no AI yet, the form sets one up.
+    (profiles.length === 0 || profiles.some(canOnlyRead));
 
   const goOn = (withChanges: boolean, config?: Partial<NodeConfig>): void => {
     if (busy || waiting) return;
     setBusy(true);
     setError(null);
     void (async () => {
-      if (config !== undefined && row !== undefined)
-        await changeStep(run.workflowId, row.nodeId, config);
-      const started = await getBackend().goOnWithRun(
-        run.id,
-        withChanges,
-        crypto.randomUUID(),
-      );
-      await onStarted(started.runId);
+      const saw =
+        config !== undefined && row !== undefined
+          ? await changeStep(run.workflowId, row.nodeId, config)
+          : version;
+      const started = await startAgain(run.id, withChanges ? (saw ?? null) : null);
+      await onStarted(started).catch((err: unknown) => {
+        throw new Error(
+          `The run goes on, but this page could not show it. It is in the list of runs. ${errorMessage(err)}`,
+        );
+      });
     })()
-      .catch((err: unknown) => setError(errorMessage(err)))
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+        // Someone may have changed the workflow in the meantime.
+        void useAppStore
+          .getState()
+          .refreshWorkflows()
+          .catch(() => {});
+      })
       .finally(() => setBusy(false));
   };
   const suggest = (): void => {
@@ -205,8 +252,22 @@ export function FailedRun({
               Choose for each step…
             </button>
           </div>
+          {changed && againChanged.length > 0 && (
+            <p className="failed-run-again">
+              With the changed workflow, {doneAgain(againChanged)}
+            </p>
+          )}
+          {again.length > 0 && (
+            <p className="failed-run-again">
+              {changed && 'Without the changes, '}
+              {namesOf(again)} {again.length === 1 ? 'is' : 'are'} done again, because you
+              undid file changes that the next steps may need.
+            </p>
+          )}
           <p className="field-hint">
-            Finished steps keep their results and are not done again.
+            {(changed ? againChanged : again).length === 0
+              ? 'Finished steps keep their results and are not done again.'
+              : 'All other finished steps keep their results.'}
             {row !== undefined &&
               row.status !== 'rejected' &&
               ' The step that failed starts over: what it already sent or changed stays.'}

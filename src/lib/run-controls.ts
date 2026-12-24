@@ -498,11 +498,6 @@ export function currentResults(rows: StoredNodeResult[]): StoredNodeResult[] {
  * another way in. Names and places on the canvas do not count (`changed_steps`).
  */
 export function changedSteps(before: Workflow, now: Workflow): string[] {
-  const ways = (workflow: Workflow, id: string): string[] =>
-    workflow.edges
-      .filter((edge) => edge.target === id)
-      .map((edge) => JSON.stringify([edge.source, edge.label ?? null]))
-      .sort();
   // Its folder and branch hold for every step.
   const moved = !sameContent(before.defaults ?? null, now.defaults ?? null);
   return now.nodes
@@ -513,10 +508,47 @@ export function changedSteps(before: Workflow, now: Workflow): string[] {
         old === undefined ||
         old.type !== node.type ||
         !sameContent(old.config, node.config) ||
-        !sameContent(ways(before, node.id), ways(now, node.id))
+        !sameWays(before, now, node.id)
       );
     })
     .map((node) => node.id);
+}
+
+/** Whether the same lines lead to a step in both (`same_ways`). */
+export function sameWays(before: Workflow, now: Workflow, id: string): boolean {
+  const ways = (workflow: Workflow): string[] =>
+    workflow.edges
+      .filter((edge) => edge.target === id)
+      .map((edge) => JSON.stringify([edge.source, edge.label ?? null]))
+      .sort();
+  return sameContent(ways(before), ways(now));
+}
+
+/** What a step says that the person left out of a recovery. */
+export const LEFT_OUT = 'Explicitly skipped during recovery.';
+
+/**
+ * Steps that a run did not do: the way to them was not taken, or (`true`) the
+ * person left them out. No result after them has anything of theirs. Mirrors
+ * `passed_by`.
+ */
+export function passedBy(rows: StoredNodeResult[]): Map<string, boolean> {
+  const passed = new Map<string, boolean>();
+  for (const row of currentResults(rows))
+    if (row.status === 'skipped') passed.set(row.nodeId, row.error === LEFT_OUT);
+    else passed.delete(row.nodeId);
+  return passed;
+}
+
+/**
+ * The ways on from a failed run: the names of the finished steps that each does
+ * again. Mirrors `WaysOn` in `run_controls.rs`.
+ */
+export interface WaysOn {
+  /** With the workflow as the run used it. */
+  again: string[];
+  /** As it is saved now. Absent when it, and those that it runs, are the same. */
+  changed?: string[];
 }
 
 export function recoveryPlan(

@@ -87,7 +87,14 @@ export function UndoFiles({
       });
   };
 
-  if (changes === null || changes.files.length === 0) return null;
+  if (
+    changes === null ||
+    (changes.files.length === 0 &&
+      changes.problems.length === 0 &&
+      changes.saved.length === 0 &&
+      error === null)
+  )
+    return null;
   const undone = changes.files.filter((file) => file.state === 'undone');
   const own = changes.files.filter((file) => file.state === 'own');
   const left = changes.files.filter(
@@ -127,10 +134,34 @@ export function UndoFiles({
       )}
       {own.length > 0 && (
         <p>
-          You changed {countFiles(own.length)} after putting{' '}
-          {own.length === 1 ? 'it' : 'them'} back, so{' '}
-          {own.length === 1 ? 'it stays' : 'they stay'} as you left{' '}
-          {own.length === 1 ? 'it' : 'them'}.
+          <span>
+            {countFiles(own.length)} changed after you put{' '}
+            {own.length === 1 ? 'it' : 'them'} back, so{' '}
+            {own.length === 1 ? 'it stays' : 'they stay'} as{' '}
+            {own.length === 1 ? 'it is' : 'they are'}.
+          </span>
+          {mayEdit() && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => move(own, true)}
+            >
+              Save the run’s version beside {own.length === 1 ? 'it' : 'them'}
+            </button>
+          )}
+        </p>
+      )}
+      {changes.saved.length > 0 && (
+        <p role="status">
+          Saved as{' '}
+          {changes.saved.map((name, index) => (
+            <span key={name}>
+              {index > 0 && ', '}
+              <code>{name}</code>
+            </span>
+          ))}
+          .
         </p>
       )}
       {error !== null && (
