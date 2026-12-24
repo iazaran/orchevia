@@ -302,6 +302,35 @@ describe('what a workflow can touch', () => {
       expect(where(next, all)).toEqual(['b.test', 'a.test', 'c.test']);
     });
 
+    it('stops where the workflow that it runs asks', () => {
+      const workflow = chain(
+        'top',
+        ['ask', 'approval'],
+        ['call', 'workflow', { workflowId: 'child' }],
+        tell('c', 'c.test'),
+      );
+      const lookup = (): Workflow => child;
+      const waiting = [{ workflow, after: 'ask' }];
+      expect(where(waiting, { lookup })).toEqual(['a.test']);
+      const passes = (id: string): boolean => id === 'child';
+      expect(where(waiting, { lookup, passes })).toEqual(['a.test', 'b.test', 'c.test']);
+      // It can fail before it asks, and an empty list asks nobody.
+      const failed = {
+        ...workflow,
+        edges: [
+          ...workflow.edges,
+          { id: 'f', source: 'call', target: 'c', label: 'failure' },
+        ],
+      };
+      expect(where([{ workflow: failed, after: 'ask' }], { lookup })).toEqual([
+        'a.test',
+        'c.test',
+      ]);
+      const call = workflow.nodes.find((node) => node.id === 'call');
+      if (call) call.config.forEach = '{{node.x.output}}';
+      expect(where(waiting, { lookup })).toEqual(['a.test', 'c.test']);
+    });
+
     it('counts other ways that only wait for the answer', () => {
       const workflow = chain('w', ['ask', 'approval'], tell('b', 'b.test'));
       workflow.nodes.push(...chain('x', tell('side', 'side.test')).nodes.slice(1, 2));
@@ -314,6 +343,21 @@ describe('what a workflow can touch', () => {
       done.add('side');
       expect(where([{ workflow, after: 'ask', done }])).toEqual(['b.test']);
     });
+  });
+
+  it('says when a file is replaced, and where it is', () => {
+    const save = (path: string, replace?: boolean): Step => [
+      path,
+      'file',
+      { file: { action: 'save', path, text: 'x', ...(replace && { replace }) } },
+    ];
+    const workflow = {
+      ...chain('w', save('week.md'), save('~/Sites/index.html', true)),
+      defaults: { repoDir: '/home/me/letters' },
+    };
+    expect(touchSentence(touchLabel(workflow, names()))).toBe(
+      'saves a new file week.md in letters; replaces the file ~/Sites/index.html.',
+    );
   });
 
   it('names nothing it does not know, and uses the chosen AI of a template', () => {

@@ -450,16 +450,7 @@ fn read_lines(text: &str) -> Value {
 /// The sign between the cells of the first line. Commas, semicolons and tabs
 /// all work: spreadsheets in many countries write semicolons.
 fn cell_sign(text: &str) -> char {
-    let mut inside = false;
-    let head: String = text
-        .chars()
-        .take_while(|c| {
-            inside ^= *c == '"';
-            inside || *c != '\n'
-        })
-        .collect();
-    // A name in quotes may hold any of them.
-    let bare: String = head.split('"').step_by(2).collect();
+    let bare = first_line(text);
     let count = |c: char| bare.matches(c).count();
     let mut split = ',';
     for other in [';', '\t'] {
@@ -468,6 +459,19 @@ fn cell_sign(text: &str) -> char {
         }
     }
     split
+}
+
+/// The first line without what is in quotes: a name there may hold any sign.
+fn first_line(text: &str) -> String {
+    let mut inside = false;
+    let head: String = text
+        .chars()
+        .take_while(|c| {
+            inside ^= *c == '"';
+            inside || *c != '\n'
+        })
+        .collect();
+    head.split('"').step_by(2).collect()
 }
 
 /// The rows of a table that are not empty, the first line too.
@@ -657,20 +661,43 @@ pub(crate) struct NewRows {
 }
 
 /// A spreadsheet works out a cell that starts like a formula, so a text of
-/// others gets a sign in front that makes it a text. Numbers stay numbers.
+/// others gets a sign in front that makes it a text. A number stays one, such
+/// as `-12.50` or `+32 470 12 34`, but `+1-2` is a sum.
 fn no_formula(cell: String) -> String {
-    let start = cell.trim_start().chars().next();
+    let cell = no_formula_inside(&cell);
+    let text = cell.trim_start();
     let formula = cell.starts_with(['\t', '\r'])
-        || matches!(start, Some('=' | '@'))
-        || (matches!(start, Some('+' | '-' | '＝' | '＋' | '－' | '＠'))
-            && cell
+        || match text.chars().next() {
+            Some('=' | '@' | '＝' | '＠') => true,
+            Some(sign @ ('+' | '-' | '＋' | '－')) => text[sign.len_utf8()..]
                 .chars()
-                .any(|c| !c.is_ascii_digit() && !" +-.,()/%€$£".contains(c)));
+                .any(|c| !c.is_ascii_digit() && !" .,%€$£".contains(c)),
+            _ => false,
+        };
     if formula {
         format!("'{cell}")
     } else {
         cell
     }
+}
+
+/// A program that splits the lines at another sign would find a cell in the
+/// middle of this one: `x;=1+1` in a table with commas. A space makes it a text
+/// there too.
+fn no_formula_inside(cell: &str) -> String {
+    let mut safe = String::with_capacity(cell.len());
+    for (at, c) in cell.char_indices() {
+        safe.push(c);
+        let mut rest = cell[at + c.len_utf8()..].chars();
+        let starts = matches!(
+            rest.next(),
+            Some('=' | '+' | '-' | '@' | '＝' | '＋' | '－' | '＠')
+        );
+        if matches!(c, ',' | ';' | '\t' | '\n' | '\r') && starts && rest.next().is_some() {
+            safe.push(' ');
+        }
+    }
+    safe
 }
 
 /// "Invoice number", `invoice_number` and `invoiceNumber` are one column.
@@ -685,8 +712,9 @@ fn column_key(name: &str) -> String {
 type Cells = Vec<String>;
 
 /// What a text holds as a table: the names of its columns, when it says them,
-/// and its rows.
-fn as_table(text: &str) -> Result<(Option<Cells>, Vec<Cells>), String> {
+/// and its rows. `own`: the sign between the cells of the table that they are
+/// for, which also counts when a line has more of another one: `Milk;0,90`.
+fn as_table(text: &str, own: Option<char>) -> Result<(Option<Cells>, Vec<Cells>), String> {
     let text = text.trim_start_matches('\u{feff}').trim();
     let inner = fenced(text).map_or(text, str::trim);
     let json = [text, inner]
@@ -699,7 +727,10 @@ fn as_table(text: &str) -> Result<(Option<Cells>, Vec<Cells>), String> {
     if text.starts_with(['{', '[']) {
         return Err("The data is not complete JSON. It may have been cut off.".into());
     }
-    Ok((None, cells_of(inner, cell_sign(inner))))
+    let sign = own
+        .filter(|sign| first_line(inner).contains(*sign))
+        .unwrap_or_else(|| cell_sign(inner));
+    Ok((None, cells_of(inner, sign)))
 }
 
 /// Rows for the end of a table that starts with `head`. The text is JSON, or
@@ -707,8 +738,14 @@ fn as_table(text: &str) -> Result<(Option<Cells>, Vec<Cells>), String> {
 pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Result<NewRows, String> {
     let head = head.trim_start_matches('\u{feff}');
     let clean = |cell: String| if guard { no_formula(cell) } else { cell };
-    let (names, rows) = as_table(text)?;
-    if head.trim().is_empty() {
+    let is_new = head.trim().is_empty();
+    let own = if sign == '\t' || is_new {
+        sign
+    } else {
+        cell_sign(head)
+    };
+    let (names, rows) = as_table(text, (sign == '\t' || !is_new).then_some(own))?;
+    if is_new {
         let rows: Vec<Vec<String>> = (names.into_iter().chain(rows))
             .map(|row| row.into_iter().map(clean).collect())
             .collect();
@@ -720,7 +757,7 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
             left_out: Vec::new(),
         });
     }
-    let sign = if sign == '\t' { sign } else { cell_sign(head) };
+    let sign = own;
     let columns = cells_of(head, sign).into_iter().next().unwrap_or_default();
     let keys: Vec<String> = columns.iter().map(|name| column_key(name)).collect();
     let mut left_out = Vec::new();
@@ -755,6 +792,18 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
             if names == ["value"] && places == [None] {
                 places = vec![Some(0)];
             }
+            for (at, place) in places.iter().enumerate() {
+                let same = place.and_then(|place| {
+                    let before = places[..at].iter().position(|p| *p == Some(place))?;
+                    Some((before, place))
+                });
+                if let Some((before, place)) = same {
+                    return Err(format!(
+                        "The fields {} and {} both belong to the column {}. Leave one of them out.",
+                        names[before], names[at], columns[place]
+                    ));
+                }
+            }
             if !names.is_empty() && places.iter().all(Option::is_none) {
                 return Err(format!(
                     "The table has none of these fields: {}. Its columns are {}.",
@@ -782,7 +831,10 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
     };
     let lines: Vec<String> = rows
         .into_iter()
-        .map(|row| csv_line(&row.into_iter().map(clean).collect::<Vec<_>>(), sign))
+        .map(|row| {
+            let cells: Vec<_> = row.into_iter().map(clean).collect();
+            csv_line(&cells, sign)
+        })
         .collect();
     Ok(NewRows {
         count: lines.len(),
@@ -793,18 +845,22 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
 
 /// A text as the content of a new table file. JSON becomes a table.
 pub(crate) fn table_file(text: &str, sign: char, guard: bool) -> Result<String, String> {
-    let (names, rows) = as_table(text)?;
+    let own = (sign == '\t').then_some(sign);
+    let (names, rows) = as_table(text, own)?;
     if names.is_some() {
         return rows_for("", text, sign, guard).map(|new| new.lines);
     }
-    let safe = |cell: &String| no_formula(cell.clone()) == *cell;
-    if !guard || rows.iter().flatten().all(safe) {
+    if !guard {
         return Ok(text.trim().to_string());
     }
-    let sign = cell_sign(text);
+    // Written again cell by cell, as the program that opens it splits them.
+    let sign = own.unwrap_or_else(|| cell_sign(text));
     let lines: Vec<String> = rows
         .into_iter()
-        .map(|row| csv_line(&row.into_iter().map(no_formula).collect::<Vec<_>>(), sign))
+        .map(|row| {
+            let cells: Vec<_> = row.into_iter().map(no_formula).collect();
+            csv_line(&cells, sign)
+        })
         .collect();
     Ok(lines.join("\n"))
 }

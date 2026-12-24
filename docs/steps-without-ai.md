@@ -89,8 +89,9 @@ column, also when the name is written a little differently. If there is no table
 Excel, Numbers, LibreOffice and Google Sheets open it.
 
 - **You choose the folder.** What an AI, a page or a mail says can only become a part of the name of
-  the file. It never leads to another folder.
+  the file. It never leads to another folder, also not through a link in your folder.
 - A cell that a stranger wrote cannot be a formula. It gets a `'` in front.
+- A text can have up to 200,000 characters. A longer one fails instead of being cut.
 - **Undo file changes** on the run page takes back what this step wrote.
 - PDF, Word, Excel and picture files are more than a text. Let an AI step read or make them: write
   the path of the file in its task.

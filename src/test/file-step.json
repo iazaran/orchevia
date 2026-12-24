@@ -6,6 +6,8 @@
     ["  .bashrc ", "bashrc"],
     ["a?b*c|\"d\"", "a-b-c-’d’"],
     ["..", ""],
+    ["~", ""],
+    ["~/x", "x"],
     ["Übung über Käse", "Übung über Käse"],
     ["\n\nReport --final $5", "Report –final ＄5"]
   ],
@@ -40,6 +42,34 @@
       "count": 2
     },
     {
+      "about": "the sign of the table counts, not the one that a line has more of",
+      "head": "Name;Price\n",
+      "text": "Milk;0,90",
+      "lines": "Milk;0,90",
+      "count": 1
+    },
+    {
+      "about": "a table with tabs keeps them",
+      "sign": "\t",
+      "head": "Name\tPrice\n",
+      "text": "Tea, green\t=1+1",
+      "lines": "Tea, green\t'=1+1",
+      "count": 1
+    },
+    {
+      "about": "a sum is no number, and no cell hides in another one",
+      "head": "a,b,c,d\n",
+      "text": "{\"a\":\"+1+2\",\"b\":\"-12.50 €\",\"c\":\"x;=1+1\",\"d\":\"5,-\"}",
+      "lines": "'+1+2,-12.50 €,x; =1+1,\"5,-\"",
+      "count": 1
+    },
+    {
+      "about": "two fields never share a column",
+      "head": "Invoice number,Total\n",
+      "text": "{\"invoice_number\":\"7\",\"invoiceNumber\":\"8\"}",
+      "error": "The fields invoice_number and invoiceNumber both belong to the column Invoice number. Leave one of them out."
+    },
+    {
       "about": "none of the fields is a column",
       "head": "a,b\n",
       "text": "{\"x\":1}",
@@ -58,6 +88,7 @@
       "name,phone\nAna,+32 470 12 34\n'@SUM(1),"
     ],
     ["a;b\n1;=2+3", "a;b\n1;'=2+3"],
-    ["a,b\n1,2", "a,b\n1,2"]
+    ["a,b\n1,2", "a,b\n1,2"],
+    ["a,b\n1,=2", "a\tb\n1\t'=2", "tsv"]
   ]
 }

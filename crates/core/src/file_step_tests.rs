@@ -10,7 +10,7 @@ fn nobody(_: &Path) {}
 fn typed(path: &Path) -> Place {
     Place {
         path: path.to_path_buf(),
-        free: false,
+        within: None,
     }
 }
 
@@ -224,7 +224,7 @@ fn only_the_person_chooses_the_folder() {
             let path = crate::paths::with_slashes(&place.path);
             (
                 path.strip_prefix(folder).unwrap_or(&path).to_string(),
-                place.free,
+                place.within.is_some(),
             )
         })
     };
@@ -249,6 +249,24 @@ fn only_the_person_chooses_the_folder() {
             Ok(("/etc-passwd".into(), true))
         );
     }
+    // Nor do its words give the person's own part another meaning.
+    let home = [("input.mailSubject", "~"), ("input.mailText", "x")];
+    assert_eq!(
+        here(read("{{input.mailSubject}}/a.md"), "NewMail", &home)
+            .unwrap_err()
+            .split(':')
+            .next(),
+        Some("The file has no name")
+    );
+    let coded = [("input.mailSubject", "..%2F..%2Fx"), ("input.mailText", "")];
+    let there = format!(
+        "file://{}{folder}/a%20b/{{{{input.mailSubject}}}}.md",
+        if cfg!(windows) { "/" } else { "" }
+    );
+    assert_eq!(
+        here(read(&there), "NewMail", &coded),
+        Ok(("/a b/%2F..%2Fx.md".into(), true))
+    );
     // An AI that read nothing of others may say which file to read, and not
     // which one to write.
     let own = [("node.own.output", "docs/a.md")];
@@ -306,19 +324,74 @@ fn a_link_is_followed_only_when_the_person_named_it() {
     save(&typed(&link), "three", true, false, nobody).unwrap();
     assert_eq!(text(&real), "three\n");
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
-    let free = Place {
-        path: link,
-        free: true,
+    // Somebody else chose the name, so no link on the way counts.
+    let folder = dir.path().join("folder");
+    std::os::unix::fs::symlink("/", &folder).unwrap();
+    let follows = |path: &Path, action: &str, replace: bool| {
+        let work =
+            serde_json::from_value(json!({"action": action, "path": "", "replace": replace}));
+        let place = Place {
+            path: path.to_path_buf(),
+            within: Some(dir.path().to_path_buf()),
+        };
+        place.no_links(&work.unwrap())
     };
-    assert!(add(&free, "x", false, nobody)
-        .unwrap_err()
-        .contains("is a link"));
-    assert!(save(&free, "x", true, false, nobody).is_err());
-    // A new file beside it is fine.
-    assert!(save(&free, "x", false, false, nobody)
+    for action in ["read", "list", "add"] {
+        for path in [&link, &folder, &folder.join("etc/passwd")] {
+            let problem = follows(path, action, false).unwrap_err();
+            assert!(problem.contains("is a link"), "{problem}");
+        }
+        assert_eq!(follows(&real, action, false), Ok(()));
+    }
+    assert!(follows(&link, "save", true).is_err());
+    assert!(follows(&folder.join("new.txt"), "save", false).is_err());
+    // A new file beside the link is fine.
+    assert_eq!(follows(&link, "save", false), Ok(()));
+    assert!(save(&typed(&link), "x", false, false, nobody)
         .unwrap()
         .text
         .ends_with("link (2).txt"));
+}
+
+#[test]
+fn what_a_write_left_behind_is_taken_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.csv");
+    let left = |now: &str, before: u64, block: &str| {
+        std::fs::write(&file, now).unwrap();
+        (take_back(&file, before, block), text(&file))
+    };
+    assert_eq!(left("a\n1\n2,", 4, "2,3\n"), (true, "a\n1\n".into()));
+    assert_eq!(left("a\n1\n", 4, "2,3\n"), (true, "a\n1\n".into()));
+    // Another program added something as well, which stays.
+    let both = "a\n1\n2,theirs\n";
+    assert_eq!(left(both, 4, "2,3\n"), (false, both.into()));
+    std::fs::remove_file(&file).unwrap();
+    assert!(take_back(&file, 0, "x"));
+    assert!(!take_back(&file, 4, "x"));
+}
+
+#[test]
+fn a_text_that_does_not_fit_is_told_and_never_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("long.txt");
+    std::fs::write(&file, "é".repeat(MAX_TEXT)).unwrap();
+    assert_eq!(read(&file).unwrap().text.chars().count(), MAX_TEXT);
+    std::fs::write(&file, "é".repeat(MAX_TEXT + 1)).unwrap();
+    let problem = read(&file).unwrap_err();
+    assert!(problem.contains("is longer than"), "{problem}");
+    // A list of files with long names stays a whole list.
+    std::fs::remove_file(&file).unwrap();
+    for number in 0..900 {
+        let name = format!("{number:03} {}.txt", "long name ".repeat(12));
+        std::fs::write(dir.path().join(name), "").unwrap();
+    }
+    let done = list(dir.path()).unwrap();
+    assert!(done.text.chars().count() <= MAX_TEXT);
+    let files: Vec<Json> = serde_json::from_str(&done.text).unwrap();
+    assert!(files.len() > 100 && files.len() < 900);
+    let more = format!("has {} more files", 900 - files.len());
+    assert!(done.note.contains(&more), "{}", done.note);
 }
 
 #[tokio::test]
@@ -483,7 +556,8 @@ fn the_interface_shows_the_same_names_and_rows() {
     }
     for case in shared["rows"].as_array().unwrap() {
         let of = |name: &str| case[name].as_str().unwrap_or_default();
-        match crate::data::rows_for(of("head"), of("text"), ',', true) {
+        let sign = of("sign").chars().next().unwrap_or(',');
+        match crate::data::rows_for(of("head"), of("text"), sign, true) {
             Ok(new) => {
                 assert_eq!(new.lines, of("lines"), "{}", of("about"));
                 assert_eq!(json!(new.count), case["count"], "{}", of("about"));
@@ -494,7 +568,8 @@ fn the_interface_shows_the_same_names_and_rows() {
         }
     }
     for pair in shared["tables"].as_array().unwrap() {
-        let made = crate::data::table_file(pair[0].as_str().unwrap(), ',', true).unwrap();
+        let sign = pair[2].as_str().map_or(',', |_| '\t');
+        let made = crate::data::table_file(pair[0].as_str().unwrap(), sign, true).unwrap();
         assert_eq!(made, pair[1], "{pair}");
     }
 }

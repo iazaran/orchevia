@@ -1433,23 +1433,32 @@ pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     )
 }
 
-/// Whether an input holds what a watcher found, so that it is another one with
-/// every event.
-pub(crate) fn brought_by_event(name: &str) -> bool {
-    const FOUND: &[&str] = &[
-        "prNumber",
-        "prNumbers",
-        "prHeadSha",
-        "prHeadShas",
-        "headSha",
-        "failedCount",
-        "feedbackCount",
-        "issueNumber",
-        "issueUrl",
-        "endedWorkflow",
-        "endedRunId",
-    ];
-    FOUND.contains(&name) || crate::outside::is_outside_input(name)
+/// The inputs that hold what this watcher found, so that they are other ones
+/// with every event. What the person set in the watcher is not among them, such
+/// as the one pull request that it follows.
+pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'static [&'static str] {
+    match watcher.kind {
+        WatcherKind::ReviewRequested if !workflow_consumes_pr_number(workflow) => {
+            &["prNumbers", "prHeadShas"]
+        }
+        WatcherKind::ReviewRequested => &["prNumber", "prHeadSha"],
+        WatcherKind::Feedback => &["prHeadSha", "feedbackCount"],
+        WatcherKind::PrUpdated => &["prHeadSha"],
+        WatcherKind::ChecksFailed if watcher.branch.is_some() => &["headSha", "failedCount"],
+        WatcherKind::ChecksFailed => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
+        WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
+        WatcherKind::FolderChanged if workflow_consumes_input(workflow, "filePath") => {
+            &["filePath"]
+        }
+        WatcherKind::FolderChanged => &["filePaths"],
+        WatcherKind::NewEntry if workflow_consumes_input(workflow, "entries") => &["entries"],
+        WatcherKind::NewEntry => &["entryTitle", "entryUrl", "entryText"],
+        WatcherKind::PageChanged => &["pageUrl", "pageChanges"],
+        WatcherKind::NewMail => &["mailFrom", "mailSubject", "mailText", "mailFiles"],
+        WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
+            &["endedWorkflow", "endedRunId", "endedResult"]
+        }
+    }
 }
 
 /// At enable time only known values (including a pinned PR) are checked.
@@ -1468,42 +1477,19 @@ fn watcher_inputs(
     if watcher.kind.gives_place() {
         trigger.insert("repoDir".into(), watcher.repo_dir.clone());
     }
-    let dynamic: &[&str] = match watcher.kind {
-        WatcherKind::ReviewRequested if !workflow_consumes_pr_number(workflow) => {
-            &["prNumbers", "prHeadShas"]
-        }
-        WatcherKind::ReviewRequested => &["prNumber", "prHeadSha"],
-        WatcherKind::Feedback | WatcherKind::PrUpdated => {
+    match (watcher.kind, &watcher.branch) {
+        (WatcherKind::Feedback | WatcherKind::PrUpdated, _) => {
             let number = watcher
                 .pr_number
                 .ok_or("PR-scoped watcher needs a PR number.")?;
             trigger.insert("prNumber".into(), number.to_string());
-            if watcher.kind == WatcherKind::Feedback {
-                &["prHeadSha", "feedbackCount"]
-            } else {
-                &["prHeadSha"]
-            }
         }
-        WatcherKind::ChecksFailed => match &watcher.branch {
-            Some(branch) => {
-                trigger.insert("branch".into(), branch.clone());
-                &["headSha", "failedCount"]
-            }
-            None => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
-        },
-        WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
-        WatcherKind::FolderChanged if workflow_consumes_input(workflow, "filePath") => {
-            &["filePath"]
+        (WatcherKind::ChecksFailed, Some(branch)) => {
+            trigger.insert("branch".into(), branch.clone());
         }
-        WatcherKind::FolderChanged => &["filePaths"],
-        WatcherKind::NewEntry if workflow_consumes_input(workflow, "entries") => &["entries"],
-        WatcherKind::NewEntry => &["entryTitle", "entryUrl", "entryText"],
-        WatcherKind::PageChanged => &["pageUrl", "pageChanges"],
-        WatcherKind::NewMail => &["mailFrom", "mailSubject", "mailText", "mailFiles"],
-        WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
-            &["endedWorkflow", "endedRunId", "endedResult"]
-        }
-    };
+        _ => {}
+    }
+    let dynamic = brought_by_event(workflow, watcher);
     if let Some(event) = event {
         for &key in dynamic {
             let value = event

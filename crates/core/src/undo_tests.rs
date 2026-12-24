@@ -654,6 +654,29 @@ fn a_cut_off_undo_never_goes_through_a_link() {
 }
 
 /// Some programs write to a file and give it its old time again.
+/// Some programs give a file its old times again.
+#[test]
+fn another_text_with_the_same_times_is_newer_work() {
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("text.txt", "old");
+    b.step("r", || b.write("text.txt", "by the run"));
+    let path = PathBuf::from(b.path("text.txt"));
+    let time = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let write = |text: &str| {
+        let mut file = File::options().write(true).open(&path).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+        file.set_modified(time).unwrap();
+    };
+    write("by the run");
+    let ticked = b.chosen("r", &["text.txt"]);
+    write("by me, now");
+    let done = put_back(&b.db, "r", &ticked, false).unwrap();
+    assert_eq!(done.problems.len(), 1);
+    assert_eq!(b.read("text.txt").as_deref(), Some("by me, now"));
+    assert_eq!(listed(&done), [is("text.txt", Changed, Later)]);
+}
+
 #[test]
 fn a_version_that_looks_the_same_from_outside_is_never_removed() {
     let b = Bench::new();

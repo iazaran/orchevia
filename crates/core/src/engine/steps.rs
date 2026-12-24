@@ -302,7 +302,21 @@ fn file_place(
 ) -> Result<(crate::file_step::Place, String), String> {
     let work = task.node.config.file.clone().unwrap_or_default();
     let folder = command_working_dir(task);
-    let place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
+    let mut place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
+    place.no_links(&work)?;
+    // The run's own copy of the project, also for a whole path into it.
+    let worktree = task.execution.worktree.as_ref();
+    let copy = place.moved(|path| crate::worktree::in_copy(worktree?, path));
+    if let Some(copy) = copy {
+        copy.no_links(&work)?;
+        if !work.writes() && !copy.path.exists() && place.path.exists() {
+            return Err(format!(
+                "'{}' is not in the run's own copy of the project: Git does not have it, or a step before removed it. Commit it, or keep it outside the project.",
+                crate::paths::with_slashes(&place.path)
+            ));
+        }
+        place = copy;
+    }
     let text = match work.text.filter(|_| work.action.writes()) {
         Some(text) => crate::prompt::render_prompt_strict(&text, vars)?,
         None => String::new(),
@@ -375,15 +389,9 @@ pub(super) async fn file(
     if let Some(folder) = folder.and_then(|folder| crate::paths::real(folder).ok()) {
         about["outputFolder"] = serde_json::json!(folder);
     }
-    let cut = done.text.chars().count() > MAX_STREAM_CHARS;
-    let note = if cut {
-        "The file is too long for one step and is cut off. Let an AI step read it, or use a part of it."
-    } else {
-        &done.note
-    };
     live.finish(NewNodeResult {
-        stdout: &truncate_chars(done.text),
-        stderr: note,
+        stdout: &done.text,
+        stderr: &done.note,
         structured_json: &about.to_string(),
         ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
     });

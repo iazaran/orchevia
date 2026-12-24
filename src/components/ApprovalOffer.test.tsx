@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
+import { nestedProgress } from '../lib/nested';
 import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AfterYes, ApprovalOffer, StandingNote } from './ApprovalOffer';
@@ -262,6 +263,85 @@ it('tells what the waiting run does, not what was saved since', async () => {
   render(<AfterYes run={run} nodeId="ask" />);
   expect(await screen.findByText(/sends data to api\.shop\.test/)).toBeVisible();
 });
+
+it('says more when it does not know which approvals go on by themselves', async () => {
+  const steps = workflow.nodes.flatMap((node) =>
+    node.id === 'ask' ? [node, { ...node, id: 'again' }] : [node],
+  );
+  await backend.saveWorkflow({
+    ...workflow,
+    nodes: steps,
+    edges: [
+      ...workflow.edges.map((edge) =>
+        edge.id === '2' ? { ...edge, source: 'again' } : edge,
+      ),
+      { id: '4', source: 'ask', target: 'again' },
+    ],
+  });
+  const run = await backend.getRun(await start());
+  if (run === null) throw new Error('no run');
+  const { unmount } = render(<AfterYes run={run} nodeId="ask" />);
+  expect(await screen.findByText(/Nothing is sent or changed/)).toBeVisible();
+  unmount();
+  vi.spyOn(backend, 'standingApprovals').mockRejectedValue(new Error('busy'));
+  render(<AfterYes run={run} nodeId="ask" />);
+  expect(await screen.findByText(/writes to your Inbox/)).toBeVisible();
+});
+
+it('asks again when another workflow runs the one with the approval', async () => {
+  const above = (id: string): Workflow => {
+    const { nodes, edges } = workflow;
+    return {
+      ...workflow,
+      id,
+      name: id,
+      nodes: nodes
+        .filter((node) => node.id !== 'tell')
+        .map((node) =>
+          node.id === 'ask'
+            ? {
+                ...node,
+                type: 'workflow' as const,
+                config: { workflowId: workflow.id },
+              }
+            : node,
+        ),
+      edges: [
+        ...edges.slice(0, 1),
+        { id: '2', source: 'ask', target: edges[2]?.target ?? '' },
+      ],
+    };
+  };
+  await backend.saveWorkflow(above('one'));
+  await backend.saveWorkflow(above('two'));
+  const waits = async (id: string): Promise<string | null> => {
+    const { runId } = await backend.runWorkflow(id);
+    const below = async (): Promise<string> => {
+      const rows = await backend.getRunResults(runId);
+      const row = rows.find((one) => one.nodeId === 'ask');
+      return nestedProgress(row)?.results[0]?.runId ?? '';
+    };
+    await waitFor(
+      async () =>
+        expect((await backend.getRun(await below()))?.status).toMatch(/paused|succeeded/),
+      { timeout: 5000 },
+    );
+    const run = await below();
+    return (await backend.getRun(run))?.status === 'paused' ? run : null;
+  };
+  let last = '';
+  for (let count = 0; count < 3; count++) {
+    last = (await waits('one')) ?? '';
+    await backend.approveRun(last, true);
+    const run = last;
+    await waitFor(async () =>
+      expect((await backend.getRun(run))?.status).toBe('succeeded'),
+    );
+  }
+  await backend.letApprovalPass(last, 'ask');
+  expect(await waits('one')).toBeNull();
+  expect(await waits('two')).not.toBeNull();
+}, 20_000);
 
 it('does not promise anything when it cannot read the run', async () => {
   const run = await backend.getRun(await start());

@@ -40,7 +40,9 @@ the project folder. It is off unless you choose it, or create a workflow from th
   in it, and neither are files that Git ignores, such as `node_modules` or `.env`. Add
   a step that installs what the run needs.
 - Every step that works in the project folder, or in a folder inside it, uses the
-  worktree. Folders elsewhere stay as they are.
+  worktree. Folders elsewhere stay as they are. A **Read or save a file** step does the
+  same, also when you wrote the whole path of a file in the project. A file that Git
+  does not have is not in the worktree, and the step says so.
 - Approvals, questions, limits and a restart of Orchevia change nothing: the run
   continues in the same folder. A recovery continues there too.
 - After a run succeeds or is cancelled, Orchevia removes the folder only when nothing

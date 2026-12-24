@@ -14,6 +14,7 @@ import { isSeenToRead } from './rehearsal';
 import {
   isPublicationStep,
   sameContent,
+  type NodeConfig,
   type StoredNodeResult,
   type StoredRun,
   type Workflow,
@@ -80,10 +81,15 @@ export function getsOtherValues(
   )
     return true;
   // A list is worked on again, so what it is made of counts too.
-  const made = now.nodes
-    .filter((node) => node.type === 'data')
-    .filter((node) => downstreamClosure(now, new Set([node.id])).has(step))
-    .map((node) => JSON.stringify(node.config));
+  const lists = (workflow: Workflow): Record<string, NodeConfig> =>
+    Object.fromEntries(
+      workflow.nodes
+        .filter((node) => node.type === 'data')
+        .filter((node) => downstreamClosure(workflow, new Set([node.id])).has(step))
+        .map((node) => [node.id, node.config]),
+    );
+  if (!sameContent(lists(before), lists(now))) return true;
+  const made = Object.values(lists(now)).map((config) => JSON.stringify(config));
   const names = [list, ...Object.values(inputs), ...made].flatMap(referencedVariables);
   const same = sameContent(before.inputs ?? [], now.inputs ?? []);
   // `{{run.id}}` is another one in every run.

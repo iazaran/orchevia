@@ -105,7 +105,11 @@ impl Entry {
 
     /// Nothing touched it in between.
     fn untouched(&self, other: &Self) -> bool {
-        !self.fresh && !other.fresh && self.same_times(other)
+        let same_content = match (&self.hash, &other.hash) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        };
+        !self.fresh && !other.fresh && self.same_times(other) && same_content
     }
 
     /// Both have the same content.
@@ -119,6 +123,9 @@ impl Entry {
         }
     }
 }
+
+/// Whether the times of a file tell every change.
+const TIMES_TELL: bool = cfg!(unix);
 
 fn same(a: Option<&Entry>, b: Option<&Entry>) -> bool {
     match (a, b) {
@@ -657,6 +664,9 @@ fn entry(path: &Path, meta: &Metadata) -> Option<Entry> {
 
 /// What is there now, `None` for nothing and for a folder. A file is only read
 /// when `known` leaves a doubt.
+///
+/// A program can give a file its old times again. Only Unix has one more that
+/// it cannot set, so elsewhere the content is read.
 fn now_at(
     path: &str,
     known: &[Option<&Entry>],
@@ -677,11 +687,11 @@ fn now_at(
         return Ok(Some(now));
     }
     let known: Vec<&Entry> = known.iter().copied().flatten().collect();
-    if let Some(same) = known.iter().find(|entry| entry.untouched(&now)) {
-        now.hash = same.hash.clone();
-    } else if known.iter().any(|entry| entry.size == now.size) {
-        now.hash = hash_of(path, budget).ok();
-    }
+    let same = known.iter().find(|entry| entry.untouched(&now));
+    now.hash = match same.filter(|_| TIMES_TELL) {
+        Some(same) => same.hash.clone(),
+        None => hash_of(path, budget).ok(),
+    };
     Ok(Some(now))
 }
 
@@ -1370,16 +1380,29 @@ fn name_in(folder: &str, path: &Path) -> Option<String> {
     Some(crate::paths::with_slashes(rel))
 }
 
+/// How a file looks in the list that the person sees: from outside and inside.
 fn seen(now: Option<&Entry>) -> String {
     now.map_or_else(
         || "-".into(),
         |now| {
-            name_of(&format!(
-                "{:?}",
-                (now.size, now.times, now.mode, now.id, &now.link)
-            ))
+            let outside = format!("{:?}", (now.size, now.times, now.mode, now.id, &now.link));
+            let inside = match &now.hash {
+                Some(hash) => name_of(hash),
+                // There was no time to read it.
+                None if now.link.is_none() && (now.fresh || !TIMES_TELL) => "?".into(),
+                None => "-".into(),
+            };
+            format!("{}.{inside}", name_of(&outside))
         },
     )
+}
+
+/// Whether it still is what the person saw in the list.
+fn is_as_seen(now: Option<&Entry>, chosen: &str) -> bool {
+    let now = seen(now);
+    let outside = |text: &str| text.split('.').next().map(str::to_string);
+    !chosen.ends_with('?')
+        && (now == chosen || (chosen.ends_with(".-") && outside(&now) == outside(chosen)))
 }
 
 /// Whether Orchevia could make this version again.
@@ -1675,7 +1698,9 @@ impl Swap {
             return Ok(Old::Gone);
         };
         // A program that had it open can still have written to it.
-        if look_at(old).is_some_and(|now| !now.same_times(&moved)) {
+        let written = look_at(old).is_some_and(|now| !now.same_times(&moved))
+            || (!TIMES_TELL && self.was.as_ref().is_some_and(|was| !still(old, was)));
+        if written {
             return Ok(Old::Written(old.to_path_buf()));
         }
         Ok(match remove(old) {
@@ -1855,7 +1880,7 @@ pub fn put_back(
             let known = [change.before.as_ref(), change.after.as_ref()];
             let now = now_at(&here.to_string_lossy(), &known, &mut budget)
                 .map_err(|error| error.to_string())?;
-            if seen(now.as_ref()) != *chosen {
+            if !is_as_seen(now.as_ref(), chosen) {
                 return Err("It changed after this list was made. Look at it again first.".into());
             }
             let is_back = same(now.as_ref(), change.before.as_ref());

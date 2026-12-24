@@ -181,7 +181,7 @@ pub(crate) const OWN_WORKTREE_STEP: &str = "Each run already gets its own worktr
 fn works_in_project(kind: NodeKind) -> bool {
     matches!(
         kind,
-        NodeKind::Agent | NodeKind::Command | NodeKind::Git | NodeKind::GitHub
+        NodeKind::Agent | NodeKind::Command | NodeKind::File | NodeKind::Git | NodeKind::GitHub
     )
 }
 
@@ -216,15 +216,37 @@ fn folders(workflow: &Workflow) -> impl Iterator<Item = &str> {
 
 /// Where `dir` is inside the worktree, when it is part of the repository.
 fn moved(worktree: &RunWorktree, dir: &str) -> Option<String> {
-    let dir = Path::new(dir.trim());
-    let real = crate::paths::real(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let target = in_copy(worktree, Path::new(dir.trim()))?;
+    Some(target.to_string_lossy().into_owned())
+}
+
+/// The same for a file or folder that may not be there yet.
+pub(crate) fn in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
+    if worktree.path.is_empty() {
+        return None;
+    }
+    let real = path
+        .ancestors()
+        .find_map(|above| {
+            let real = crate::paths::real(above).ok()?;
+            let rest = path.strip_prefix(above).ok()?;
+            Some(if rest.as_os_str().is_empty() {
+                real
+            } else {
+                real.join(rest)
+            })
+        })
+        .unwrap_or_else(|| path.to_path_buf());
+    // The copy can be inside the project, when the workspace is.
+    if worktree.path != worktree.repo && real.starts_with(&worktree.path) {
+        return None;
+    }
     let rel = real.strip_prefix(&worktree.repo).ok()?;
-    let target = if rel.as_os_str().is_empty() {
+    Some(if rel.as_os_str().is_empty() {
         PathBuf::from(&worktree.path)
     } else {
         Path::new(&worktree.path).join(rel)
-    };
-    Some(target.to_string_lossy().into_owned())
+    })
 }
 
 /// The workflow with every folder of the repository replaced by the same
@@ -421,6 +443,20 @@ fn check_profiles(
     Ok(())
 }
 
+/// The paths of the File steps, as the person wrote them.
+fn files_of(workflow: &Workflow) -> impl Iterator<Item = &str> {
+    let steps = workflow.nodes.iter().filter(|n| n.kind == NodeKind::File);
+    steps.filter_map(|n| filled(n.config.file.as_ref().map(|work| work.path.as_str())))
+}
+
+/// Whether a File step names a whole path in the repository.
+fn names_file_in(workflow: &Workflow, worktree: &RunWorktree) -> bool {
+    files_of(workflow).any(|path| {
+        let path = PathBuf::from(crate::workspace::plain_path_input(path));
+        path.is_absolute() && in_copy(worktree, &path).is_some()
+    })
+}
+
 /// Where a run works that a step of another run starts: in its own worktree
 /// when its workflow asks for one, else in the one of the nearest run above that
 /// has the same repository, else in its usual folders.
@@ -438,6 +474,13 @@ pub(crate) fn plan_below(
     let nearest = above
         .iter()
         .find(|w| bind(workflow, Some(w)) != *workflow)
+        .or_else(|| above.iter().find(|w| names_file_in(workflow, w)))
+        // The path of a file can also come from the run above.
+        .or_else(|| {
+            above
+                .first()
+                .filter(|_| files_of(workflow).next().is_some())
+        })
         .copied();
     let Some(nearest) = nearest else {
         return Ok(None);

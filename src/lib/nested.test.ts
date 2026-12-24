@@ -659,6 +659,36 @@ describe('a step that runs a workflow, in the browser preview', () => {
     ]);
   });
 
+  it('tells about another text in a step that works on a list', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    await backend.saveWorkflow(line('leaf', [command('say'), issue], inputs));
+    const steps = (source: string): Workflow =>
+      line('top', [
+        {
+          id: 'made',
+          type: 'data',
+          config: { data: { source, changes: [{ op: 'first', count: 1 }] } },
+        },
+        calls('leaf', { workflowInputs: { issueNumber: '{{node.made.output}}' } }),
+      ]);
+    await backend.saveWorkflow(steps('["none"]'));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    await backend.saveWorkflow(steps('["nobody"]'));
+    expect((await backend.waysOn(runId)).changed).toEqual([
+      { id: 'each[1]/say', name: 'each: say' },
+    ]);
+  });
+
   it('forgets no finished work when a run that goes on stops early', async () => {
     const issue = {
       id: 'issue',

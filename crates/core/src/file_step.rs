@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// A text that a step reads.
@@ -19,6 +19,8 @@ const MAX_READ: u64 = 2 * 1024 * 1024;
 /// A table to which rows are added is read for the names of its columns.
 const MAX_HEAD: u64 = 256 * 1024;
 const MAX_LISTED: usize = 1_000;
+/// What a step can pass on. A part of a file would look like the whole one.
+const MAX_TEXT: usize = crate::engine::MAX_STREAM_CHARS;
 const MAX_LOOKED_AT: usize = 50_000;
 /// `report (2).md` up to this number.
 const MAX_SAME_NAME: u32 = 999;
@@ -130,16 +132,14 @@ fn only_a_name(work: &FileWork, origins: &Origins, name: &str) -> bool {
     if name.starts_with("run.") || origins.is_place(name) {
         return false;
     }
-    origins.get(name).is_some() || (work.writes() && !name.starts_with("input."))
+    origins.get(name).is_some() || (work.writes() && !origins.is_own(name))
 }
 
 /// Whether a value in the text is not all the person's own.
 pub(crate) fn needs_care(work: &FileWork, origins: &Origins) -> bool {
     crate::prompt::referenced_variables(work.text.as_deref().unwrap_or(""))
         .iter()
-        .any(|name| {
-            origins.get(name).is_some() || !(name.starts_with("input.") || name.starts_with("run."))
-        })
+        .any(|name| origins.get(name).is_some() || !origins.is_own(name))
 }
 
 /// A text as a part of a file name: one line, without the characters that
@@ -153,16 +153,92 @@ pub(crate) fn as_name(text: &str) -> String {
             c => c,
         })
         .collect();
-    let name = name.trim_matches(|c: char| c == '.' || c == '-' || c.is_whitespace());
+    // `~` is the home folder.
+    let name = name.trim_matches(|c: char| ".-~".contains(c) || c.is_whitespace());
     let short: String = name.chars().take(MAX_NAME).collect();
     short.trim_end_matches([' ', '.']).to_string()
 }
 
-/// Where the step works. `free`: a part of the name is not the person's.
+/// Where the step works.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
     pub path: PathBuf,
-    pub free: bool,
+    /// The folder that the person chose, when a name after it is not theirs.
+    pub within: Option<PathBuf>,
+}
+
+impl Place {
+    /// The same place in the folder that the run works in instead.
+    pub fn moved(&self, to: impl Fn(&Path) -> Option<PathBuf>) -> Option<Self> {
+        let inside = self.within.as_ref().and_then(|base| {
+            let base_there = to(base)?;
+            let rest = self.path.strip_prefix(base).ok()?;
+            Some(Self {
+                path: base_there.join(rest),
+                within: Some(base_there),
+            })
+        });
+        inside.or_else(|| {
+            Some(Self {
+                path: to(&self.path)?,
+                within: self.within.clone(),
+            })
+        })
+    }
+
+    /// Names that are not the person's can meet a link that leads out of the
+    /// folder. It is never followed. A new name beside it is found for a file
+    /// that is saved, so there only the folders count.
+    pub fn no_links(&self, work: &FileWork) -> Result<(), String> {
+        let Some(base) = &self.within else {
+            return Ok(());
+        };
+        let whole = work.action != FileAction::Save || work.replace;
+        let last = self.path.components().count();
+        let rest = self.path.strip_prefix(base).unwrap_or(&self.path);
+        let first = last - rest.components().count();
+        let mut at = base.clone();
+        for (index, part) in rest.components().enumerate() {
+            match part {
+                Component::CurDir => continue,
+                Component::ParentDir => {
+                    at.pop();
+                    continue;
+                }
+                part => at.push(part),
+            }
+            if !whole && first + index + 1 == last {
+                break;
+            }
+            if std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_symlink()) {
+                return Err(format!(
+                    "'{}' is a link to another place, so it stays as it is.",
+                    shown(&at)
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The part of a path in front of the first of these values, up to its last
+/// folder.
+fn folder_before<'a>(template: &'a str, names: &[String]) -> &'a str {
+    let mut from = 0;
+    while let Some(start) = template[from..].find("{{").map(|at| from + at) {
+        let Some(end) = template[start..].find("}}").map(|at| start + at) else {
+            break;
+        };
+        let name = template[start + 2..end].trim();
+        if names.iter().any(|known| known == name) {
+            let before = &template[..start];
+            return before
+                .rfind(['/', '\\'])
+                .map_or("", |slash| &before[..=slash]);
+        }
+        from = end + 2;
+    }
+    ""
 }
 
 /// The place of the file, with its values filled in.
@@ -173,9 +249,29 @@ pub(crate) fn place(
     folder: Option<&str>,
 ) -> Result<Place, String> {
     let work = node.config.file.clone().unwrap_or_default();
-    let mut names = crate::prompt::referenced_variables(&work.path);
-    names.retain(|name| only_a_name(&work, origins, name));
+    let free = |template: &str| {
+        let mut names = crate::prompt::referenced_variables(template);
+        names.retain(|name| only_a_name(&work, origins, name));
+        names
+    };
+    let mut template = work.path.trim().to_string();
     let mut vars = vars.clone();
+    // The person's own part is read first: with a text of others in it, `~`
+    // or `file://` would mean something else.
+    if !free(&template).is_empty() {
+        template = crate::workspace::plain_path_input(&template);
+    }
+    let names = free(&template);
+    let first = template.strip_prefix("{{").and_then(|rest| {
+        let (name, _) = rest.split_once("}}")?;
+        Some(name.trim().to_string())
+    });
+    if let Some(value) = first
+        .filter(|first| !names.is_empty() && !names.contains(first))
+        .and_then(|first| vars.get_mut(&first))
+    {
+        *value = crate::workspace::clean_path_input(value);
+    }
     for name in &names {
         if let Some(value) = vars.get_mut(name) {
             *value = as_name(value);
@@ -186,7 +282,7 @@ pub(crate) fn place(
             }
         }
     }
-    let path = crate::prompt::render_prompt_strict(work.path.trim(), &vars)?;
+    let path = crate::prompt::render_prompt_strict(&template, &vars)?;
     let path = path.trim();
     if path.contains(['\n', '\r', '\0']) {
         return Err("The path has more than one line. It must be the path of one file.".into());
@@ -194,25 +290,36 @@ pub(crate) fn place(
     if let Some(problem) = wrong_ending(path).filter(|_| work.writes()) {
         return Err(problem);
     }
-    let path = crate::workspace::clean_path_input(path);
+    let path = if names.is_empty() {
+        crate::workspace::clean_path_input(path)
+    } else {
+        crate::paths::with_slashes(Path::new(path))
+    };
     if path.is_empty() {
         return Err("Choose the file.".into());
     }
-    let mut full = PathBuf::from(&path);
-    if crate::paths::is_relative(&full) {
+    let whole = |path: &str| -> Result<PathBuf, String> {
+        let path = PathBuf::from(path);
+        if !crate::paths::is_relative(&path) {
+            return Ok(path);
+        }
         let folder = folder.ok_or("This step has no folder. Write the whole path of the file.")?;
-        full = PathBuf::from(crate::workspace::clean_path_input(folder)).join(full);
-    }
+        Ok(PathBuf::from(crate::workspace::clean_path_input(folder)).join(path))
+    };
+    let full = whole(&path)?;
     if !full.is_absolute() {
         return Err(format!("'{path}' is not the path of a file."));
     }
     if crate::paths::names_a_device(&full) {
         return Err(format!("'{path}' is not a name that a file can have."));
     }
-    Ok(Place {
-        path: full,
-        free: !names.is_empty(),
-    })
+    let within = if names.is_empty() {
+        None
+    } else {
+        let own = crate::prompt::render_prompt_strict(folder_before(&template, &names), &vars)?;
+        Some(whole(&crate::paths::with_slashes(Path::new(&own)))?)
+    };
+    Ok(Place { path: full, within })
 }
 
 /// What a File step gives back.
@@ -274,6 +381,12 @@ pub(crate) fn read(path: &Path) -> Result<Done, String> {
             shown(path)
         )
     })?;
+    if text.chars().count() > MAX_TEXT {
+        return Err(format!(
+            "'{}' is longer than the {MAX_TEXT} characters that a step can pass on. Let an AI step read it: write its path in the task. Or use a smaller file.",
+            shown(path)
+        ));
+    }
     Ok(Done {
         text,
         ..Done::default()
@@ -344,9 +457,9 @@ pub(crate) fn list(folder: &Path) -> Result<Done, String> {
         files.push((changed, name, path, meta.len()));
     }
     files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    let more = files.len().saturating_sub(MAX_LISTED);
+    let found = files.len();
     files.truncate(MAX_LISTED);
-    let items: Vec<Value> = files
+    let mut items: Vec<Value> = files
         .into_iter()
         .map(|(changed, name, path, size)| {
             let changed = chrono::DateTime::<chrono::Local>::from(changed);
@@ -361,10 +474,25 @@ pub(crate) fn list(folder: &Path) -> Result<Done, String> {
             ])
         })
         .collect();
+    // The list stays whole JSON: long names mean fewer files.
+    let text = loop {
+        let list = Value::List(items);
+        let text = serde_json::to_string_pretty(&list).unwrap_or_default();
+        let Value::List(back) = list else {
+            return Err("The files cannot be listed.".into());
+        };
+        items = back;
+        if text.chars().count() <= MAX_TEXT {
+            break text;
+        }
+        items.truncate(items.len() * 9 / 10);
+    };
     let mut notes = Vec::new();
-    if more > 0 {
+    if found > items.len() {
         notes.push(format!(
-            "The folder has {more} more files. Only the newest {MAX_LISTED} are in the list."
+            "The folder has {} more files. Only the newest {} are in the list.",
+            found - items.len(),
+            items.len()
         ));
     }
     if odd > 0 {
@@ -374,13 +502,13 @@ pub(crate) fn list(folder: &Path) -> Result<Done, String> {
         ));
     }
     Ok(Done {
-        text: serde_json::to_string_pretty(&Value::List(items)).unwrap_or_default(),
+        text,
         note: notes.join("\n"),
         ..Done::default()
     })
 }
 
-/// A link that somebody else could have named is never followed.
+/// Where a link of the person leads, or the file itself.
 fn target(place: &Place) -> Result<PathBuf, String> {
     match std::fs::symlink_metadata(&place.path) {
         Ok(meta) if meta.is_dir() => Err(format!(
@@ -388,12 +516,6 @@ fn target(place: &Place) -> Result<PathBuf, String> {
             shown(&place.path)
         )),
         Ok(meta) if meta.file_type().is_symlink() => {
-            if place.free {
-                return Err(format!(
-                    "'{}' is a link to another place, so it stays as it is.",
-                    shown(&place.path)
-                ));
-            }
             crate::paths::real(&place.path).map_err(|error| why(&place.path, &error))
         }
         _ => Ok(place.path.clone()),
@@ -531,7 +653,7 @@ pub(crate) fn add<T>(
     let mut head = Vec::new();
     let mut ends_in_line = true;
     let mut is_new = false;
-    match std::fs::File::open(&path) {
+    match crate::paths::open_itself(OpenOptions::new().read(true), &path) {
         Ok(mut file) => {
             (&mut file)
                 .take(MAX_HEAD)
@@ -589,18 +711,53 @@ pub(crate) fn add<T>(
     block.push_str(&new);
     block.push('\n');
     let _followed = follow(&path);
+    let before = std::fs::metadata(&path).map_or(0, |meta| meta.len());
     // One write, so that another program never sees half of it.
-    OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(&path)
+    let added = crate::paths::open_itself(OpenOptions::new().append(true).create(true), &path)
         .and_then(|mut file| {
             file.write_all(block.as_bytes())?;
             file.sync_all()
-        })
-        .map_err(|error| format!("Nothing was added to '{}': {error}", shown(&path)))?;
+        });
+    if let Err(error) = added {
+        return Err(if take_back(&path, before, &block) {
+            format!("Nothing was added to '{}': {error}", shown(&path))
+        } else {
+            format!(
+                "'{}' may now end with a part of the new text: {error}. Look at the file before you do this step again.",
+                shown(&path)
+            )
+        });
+    }
     done.wrote = Some(path);
     Ok(done)
+}
+
+/// Take back what a write that failed left at the end of a file, so that the
+/// step can be done again. Whether the file is as it was. What another program
+/// added stays.
+fn take_back(path: &Path, before: u64, block: &str) -> bool {
+    let cut = || -> std::io::Result<bool> {
+        let mut file =
+            match crate::paths::open_itself(OpenOptions::new().read(true).write(true), path) {
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(before == 0),
+                file => file?,
+            };
+        if file.metadata()?.len() < before {
+            return Ok(false);
+        }
+        file.seek(SeekFrom::Start(before))?;
+        let mut left = Vec::new();
+        (&mut file)
+            .take(block.len() as u64 + 1)
+            .read_to_end(&mut left)?;
+        if !block.as_bytes().starts_with(&left) {
+            return Ok(false);
+        }
+        file.set_len(before)?;
+        file.sync_all()?;
+        Ok(true)
+    };
+    cut().unwrap_or(false)
 }
 
 #[cfg(test)]

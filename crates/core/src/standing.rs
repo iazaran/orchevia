@@ -138,18 +138,62 @@ pub(crate) fn asked(db: &SqliteDb, run_id: &str) -> DbResult<Option<Asked>> {
     let mut inputs: BTreeMap<&str, &str> = (run.inputs.iter())
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    match &run.execution.nested {
-        Some(origin) => inputs.retain(|name, _| !origin.outside.contains_key(*name)),
-        None if run.execution.event.is_some() => {
-            inputs.retain(|name, _| !crate::scheduler::brought_by_event(name));
+    let mut start = serde_json::Value::Null;
+    let mut above = None;
+    if let Some(origin) = &run.execution.nested {
+        inputs.retain(|name, _| !origin.outside.contains_key(*name));
+        // What comes after the answer is also up to the workflow above.
+        above = asked(db, &origin.parent_run_id)?;
+        let does = above.as_ref().map(|above| above.does.as_str());
+        start = serde_json::json!([origin.node_id, does]);
+    } else if run.execution.event.is_some() {
+        // One that is gone brings nothing that is known.
+        let watcher = run.inputs.get("automationId");
+        let watcher = watcher.map(|id| db.get_watcher(id)).transpose()?.flatten();
+        if let Some(watcher) = watcher {
+            let brought = crate::scheduler::brought_by_event(&workflow, &watcher);
+            inputs.retain(|name, _| !brought.contains(name));
+            start = watcher.scope();
         }
-        None => {}
     }
-    let does = serde_json::json!([all().map(plain).collect::<Vec<_>>(), inputs]);
+    let does = serde_json::json!([all().map(plain).collect::<Vec<_>>(), inputs, start]);
+    let with = serde_json::json!([rights(db, all())?, above.map(|above| above.with)]);
     Ok(Some(Asked {
         does: digest(&does),
-        with: digest(&rights(db, all())?),
+        with: digest(&with),
     }))
+}
+
+/// Who gets the messages of a step: the service that it names, or all that are
+/// switched on, also browsers. Not the name that the person gave a service, or
+/// whether the last message arrived.
+fn receivers(db: &SqliteDb, to: &str) -> DbResult<serde_json::Value> {
+    let mut found = Vec::new();
+    if to == "inbox" {
+        return Ok(found.into());
+    }
+    for setting in [
+        crate::notify::SERVICES_SETTING,
+        crate::notify::BROWSERS_SETTING,
+    ] {
+        let Some(text) = db.get_setting(setting)? else {
+            continue;
+        };
+        let Ok(list) = serde_json::from_str::<Vec<serde_json::Value>>(&text) else {
+            found.push(text.into());
+            continue;
+        };
+        for mut one in list {
+            if one["enabled"] == false || (!to.is_empty() && one["id"] != to) {
+                continue;
+            }
+            if let Some(fields) = one.as_object_mut() {
+                fields.retain(|name, _| !matches!(name.as_str(), "name" | "lastError"));
+            }
+            found.push(one);
+        }
+    }
+    Ok(found.into())
 }
 
 /// Everything beside the workflows that decides what their steps may do and as
@@ -176,8 +220,8 @@ fn rights<'a>(
             keys.insert(auth.key().trim().to_string());
         }
         if node.kind == NodeKind::Message {
-            let services = db.get_setting(crate::notify::SERVICES_SETTING)?;
-            found.insert("services".into(), services.into());
+            let to = config.send_to.as_deref().unwrap_or("").trim();
+            found.insert(format!("to {to}"), receivers(db, to)?);
         }
     }
     for id in apps {

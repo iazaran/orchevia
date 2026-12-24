@@ -21,7 +21,7 @@ describe('what the core and the interface share', () => {
   });
 
   it.each(shared.rows)('adds rows: $about', (row) => {
-    const add = (): unknown => rowsFor(row.head, row.text, ',', true);
+    const add = (): unknown => rowsFor(row.head, row.text, row.sign ?? ',', true);
     if (row.error !== undefined) expect(add).toThrow(row.error);
     else
       expect(add()).toEqual({
@@ -31,8 +31,8 @@ describe('what the core and the interface share', () => {
       });
   });
 
-  it.each(shared.tables)('makes a table of %j', (text, table) => {
-    expect(tableFile(text, ',', true)).toBe(table);
+  it.each(shared.tables)('makes a table of %j', (text = '', table, kind) => {
+    expect(tableFile(text, kind === 'tsv' ? '\t' : ',', true)).toBe(table);
   });
 });
 

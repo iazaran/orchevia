@@ -327,6 +327,7 @@ import { HANDLED_SINCE, MAX_SEEN_ITEMS, runDataChange } from './data-change';
 import {
   mailboxProblems,
   mentions,
+  safeValue,
   watchedAddressProblem,
   type WatchLook,
 } from './watch';
@@ -395,7 +396,13 @@ import {
 import { webRequestAddress, type WebAnswer, type WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
-import { bindWorktree, hasWorktree, previewWorktree, sharedWorktree } from './worktree';
+import {
+  bindWorktree,
+  hasWorktree,
+  moved,
+  previewWorktree,
+  sharedWorktree,
+} from './worktree';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from './run-search';
 import type {
   GroupedFinding,
@@ -430,7 +437,7 @@ import {
 } from './budget';
 import { localDay, type RunStamp } from './dashboard';
 import { filePath, isTableFile, needsCare, numberedPath } from './file-step';
-import { OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
+import { makesValue, OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
 import { rowsFor, tableFile, type NewRows } from './table-file';
 import {
   MAX_PERSONAL_BYTES,
@@ -2877,6 +2884,9 @@ class MockBackend implements Backend {
     const values =
       item === undefined ? vars : { ...vars, item, itemIndex: String(index + 1) };
     const inputs: Record<string, string> = {};
+    const above = this.runWorkflows.get(run.id);
+    const origins = above === undefined ? undefined : this.mockOrigins(above, run);
+    const made: string[] = [];
     for (const [name, template] of Object.entries(node.config.workflowInputs ?? {})) {
       if (template.trim() === '') continue;
       const value = renderPromptStrict(template, values);
@@ -2885,6 +2895,8 @@ class MockBackend implements Backend {
           `The input '${name}' has no value for: ${value.missing.join(', ')}.`,
         );
       inputs[name] = value.rendered;
+      if (origins !== undefined && makesValue(origins, template, node.config.forEach))
+        made.push(name);
     }
     const earlier = this.earlierRun(run, node, row, progress, target, inputs, index);
     if (earlier === 'deleted')
@@ -2935,6 +2947,7 @@ class MockBackend implements Backend {
         index,
         total: nestedTotal(progress),
         ...(item === undefined ? {} : { item: item.slice(0, 120) }),
+        ...(made.length === 0 ? {} : { made }),
       },
       limits: dryRun ? own : limitsBelow(own, run.execution?.resolvedLimits ?? {}, used),
     };
@@ -2984,11 +2997,21 @@ class MockBackend implements Backend {
     }
   }
 
-  /** Whether starting this run again would do something a second time. */
-  private didSomething(runId: string): boolean {
-    const { worked } = this.history(runId);
-    return (this.runWorkflows.get(runId)?.nodes ?? []).some(
-      (node) => worked.has(node.id) && leavesAMark(node),
+  /** Whether starting this run again would do something a second time, also in
+   * the runs that it started and that failed. */
+  private didSomething(runId: string, depth = 0): boolean {
+    const nodes = this.runWorkflows.get(runId)?.nodes;
+    if (nodes === undefined || depth > MAX_NESTED_DEPTH) return true;
+    const { rows, worked } = this.history(runId);
+    return (
+      nodes.some((node) => worked.has(node.id) && leavesAMark(node)) ||
+      rows
+        .flatMap((row) => nestedProgress(row)?.results ?? [])
+        .some((item) =>
+          item.runId === undefined
+            ? item.status === 'succeeded'
+            : this.didSomething(item.runId, depth + 1),
+        )
     );
   }
 
@@ -5626,7 +5649,20 @@ class MockBackend implements Backend {
     const kept = this.nestedDefinitions.get(this.firstRun(run).id) ?? [];
     const below = nestedBelow(own, (id) => kept.find((one) => one.id === id));
     const all = [own, ...below.values()];
-    return askedOf(all, run.inputs ?? {}, this.rightsOf(all));
+    const origin = run.execution?.nested;
+    const parent = this.runs.find((one) => one.id === origin?.parentRunId);
+    return askedOf(
+      all,
+      run.inputs ?? {},
+      this.rightsOf(all),
+      // What comes after the answer is also up to the workflow above.
+      origin === undefined
+        ? undefined
+        : {
+            nodeId: origin.nodeId,
+            asked: parent === undefined ? null : this.askedNow(parent),
+          },
+    );
   }
 
   /** Everything beside the workflows that decides what their steps may do. */
@@ -5970,7 +6006,7 @@ class MockBackend implements Backend {
 
   /** A folderless step that really works in the workspace (mirrors `step_uses_workspace`). */
   private mockStepUsesWorkspace(workflow: Workflow, node: WorkflowNode): boolean {
-    if (node.type !== 'command' && node.type !== 'agent') return false;
+    if (!['command', 'agent', 'file'].includes(node.type)) return false;
     if ((node.config.workingDir ?? '').trim() !== '') return false;
     if ((workflow.defaults?.repoDir ?? '').trim() !== '') return false;
     if (node.type !== 'agent') return true;
@@ -7405,14 +7441,29 @@ class MockBackend implements Backend {
       this.mockOrigins(workflow, run),
       vars,
     );
-    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return path;
+    // The run's own copy of the project, also for a whole path into it.
+    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path))
+      return moved(run.execution?.worktree ?? {}, path) ?? path;
     const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
     if (folder === null)
       throw new Error('This step has no folder. Write the whole path of the file.');
-    return `${folder.replace(/[\\/]+$/, '')}/${path}`;
+    const root = folder.replace(/[\\/]+$/, '');
+    const inside = path.replace(/^(?:\.[\\/]+)+/, '');
+    return inside === '.' || inside === '' ? root : `${root}/${inside}`;
   }
 
-  /** The files that the simulated runs wrote stand for the disk. */
+  /** The files that the simulated runs wrote stand for the disk, each one as it
+   * was written last. */
+  private mockDisk(): Map<string, MockRunFile> {
+    const disk = new Map<string, MockRunFile>();
+    for (const file of [...this.runFiles.values()].flat()) {
+      const known = disk.get(file.path);
+      if (known === undefined || known.modifiedAt <= file.modifiedAt)
+        disk.set(file.path, file);
+    }
+    return disk;
+  }
+
   private mockFileStep(
     workflow: Workflow,
     run: StoredRun,
@@ -7421,10 +7472,10 @@ class MockBackend implements Backend {
   ): void {
     const work = node.config.file ?? { action: 'read', path: '' };
     const path = this.mockFilePlace(workflow, run, node, vars);
-    const disk = [...this.runFiles.values()].flat();
+    const disk = this.mockDisk();
     const name = path.split(/[\\/]/).at(-1) ?? path;
     if (work.action === 'read') {
-      const text = disk.filter((file) => file.path === path).at(-1)?.text;
+      const text = disk.get(path)?.text;
       this.pushResult(
         run.id,
         node.id,
@@ -7435,7 +7486,14 @@ class MockBackend implements Backend {
       return;
     }
     if (work.action === 'list') {
-      const inside = disk.filter((file) => file.folder === path);
+      const inside = [...disk.values()].filter(
+        ({ folder, path: whole, relPath: file }) =>
+          folder === path && !/^(?:\.|~\$)|\.crdownload$/.test(file) && safeValue(whole),
+      );
+      inside.sort(
+        (a, b) =>
+          b.modifiedAt.localeCompare(a.modifiedAt) || a.relPath.localeCompare(b.relPath),
+      );
       const items = inside.map(({ relPath, modifiedAt, size, path: whole }) => ({
         name: relPath,
         path: whole,
@@ -7456,12 +7514,12 @@ class MockBackend implements Backend {
     let content: string;
     let rows: NewRows | null = null;
     if (work.action === 'add') {
-      const before = disk.filter((file) => file.path === path).at(-1)?.text ?? '';
+      const before = disk.get(path)?.text ?? '';
       rows = isTableFile(name) ? rowsFor(before, text, sign, guard) : null;
       content = before + (rows?.lines ?? text) + '\n';
     } else {
       content = `${isTableFile(name) ? tableFile(text, sign, guard) : text}\n`;
-      for (let n = 2; work.replace !== true && disk.some((f) => f.path === target); n++)
+      for (let n = 2; work.replace !== true && disk.has(target); n++)
         target = numberedPath(path, n);
     }
     const at = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\'));
@@ -7493,6 +7551,7 @@ class MockBackend implements Backend {
     return originsOf(
       workflow,
       Object.keys(run.inputs ?? {}).filter((name) => name in OUTSIDE_INPUTS),
+      run.execution?.nested?.made,
     );
   }
 

@@ -373,23 +373,134 @@ fn another_value_or_key_is_another_question() {
     assert_eq!(b.look(&test), None);
 }
 
+impl Bench {
+    fn watch(&self, watcher: serde_json::Value) {
+        let mut all = json!({"id": "x", "name": "x", "workflowId": "w", "repoDir": ""});
+        for (name, value) in watcher.as_object().unwrap() {
+            all[name] = value.clone();
+        }
+        self.db
+            .upsert_watcher(&serde_json::from_value(all).unwrap())
+            .unwrap();
+    }
+
+    /// Whether a run that the watcher starts would go on by itself.
+    fn event(&mut self, inputs: &[(&str, &str)]) -> bool {
+        let inputs = [&[("automationId", "x")], inputs].concat();
+        let id = self.begin(&inputs, true);
+        (crate::standing::pass(&self.db, &id, "ask").unwrap().0).is_some()
+    }
+
+    fn let_events_pass(&mut self, events: [&[(&str, &str)]; 3]) {
+        let mut last = String::new();
+        for inputs in events {
+            let inputs = [&[("automationId", "x")], inputs].concat();
+            let id = self.begin(&inputs, true);
+            last = self.question_of(id);
+            self.yes(&last);
+        }
+        let_pass(&self.db, &last, "ask").unwrap();
+    }
+}
+
 #[test]
 fn an_event_may_bring_something_else_every_time() {
     let mut b = Bench::new();
+    let news = |words: &str| {
+        json!({"kind": "newEntry", "address": "https://news.test",
+            "words": words, "inputs": {"tone": "short"}})
+    };
+    b.watch(news("jazz"));
+    b.let_events_pass([
+        &[("entryTitle", "One"), ("tone", "short")],
+        &[("entryTitle", "Two"), ("tone", "short")],
+        &[("entryTitle", "Three"), ("tone", "short")],
+    ]);
+    assert!(b.event(&[("entryTitle", "Four"), ("tone", "short")]));
+    // What the person chose for the watcher is not from the event.
+    assert!(!b.event(&[("entryTitle", "Five"), ("tone", "long")]));
+
+    // Neither is what it looks for. Without its watcher nobody knows what an
+    // event brought.
+    for gone in [false, true] {
+        let mut b = Bench::new();
+        b.watch(news("jazz"));
+        b.let_events_pass([
+            &[("entryTitle", "One"), ("tone", "short")],
+            &[("entryTitle", "Two"), ("tone", "short")],
+            &[("entryTitle", "Three"), ("tone", "short")],
+        ]);
+        if gone {
+            b.db.delete_watcher("x").unwrap();
+        } else {
+            b.watch(news("rock"));
+        }
+        assert!(!b.event(&[("entryTitle", "Four"), ("tone", "short")]));
+    }
+}
+
+/// The one pull request that a watcher follows is the person's choice.
+#[test]
+fn another_pull_request_to_follow_asks_again() {
+    let mut b = Bench::new();
+    let follow = |number: u64| json!({"kind": "prUpdated", "prNumber": number, "repoDir": "/r"});
+    b.watch(follow(12));
+    b.let_events_pass([
+        &[("prNumber", "12"), ("prHeadSha", "a")],
+        &[("prNumber", "12"), ("prHeadSha", "b")],
+        &[("prNumber", "12"), ("prHeadSha", "c")],
+    ]);
+    assert!(b.event(&[("prNumber", "12"), ("prHeadSha", "d")]));
+    b.watch(follow(13));
+    assert!(!b.event(&[("prNumber", "13"), ("prHeadSha", "e")]));
+
+    // One that takes every pull request finds the number.
+    let mut b = Bench::new();
+    b.save(|w| w.nodes[1].config.message = Some("Answer {{input.prNumber}}?".into()));
+    b.watch(json!({"kind": "reviewRequested", "repoDir": "/r"}));
+    b.let_events_pass([
+        &[("prNumber", "1"), ("prHeadSha", "a")],
+        &[("prNumber", "2"), ("prHeadSha", "b")],
+        &[("prNumber", "3"), ("prHeadSha", "c")],
+    ]);
+    assert!(b.event(&[("prNumber", "4"), ("prHeadSha", "d")]));
+}
+
+#[test]
+fn a_new_receiver_of_the_messages_asks_again() {
+    let mut b = Bench::new();
+    b.save(|w| {
+        w.nodes[2].kind = crate::NodeKind::Message;
+        w.nodes[2].config = serde_json::from_value(json!({"message": "Done"})).unwrap();
+    });
+    let team = |error: serde_json::Value, name: &str| {
+        json!([{"id": "team", "kind": "slack", "name": name, "enabled": true,
+            "target": "hooks.slack.com", "addressId": "a1", "lastError": error}])
+        .to_string()
+    };
+    let phone = |on: bool| {
+        json!([{"id": "phone", "kind": "browser", "name": "Phone", "enabled": on,
+            "target": "", "browser": "b1"}])
+        .to_string()
+    };
+    let set = |b: &Bench, services: String, browsers: String| {
+        b.db.set_setting("alerts.channels", &services).unwrap();
+        b.db.set_setting("alerts.browsers", &browsers).unwrap();
+    };
+    set(&b, team(json!(null), "Team"), phone(false));
     let mut last = String::new();
-    for title in ["One", "Two", "Three"] {
-        let id = b.begin(&[("entryTitle", title), ("tone", "short")], true);
-        last = b.question_of(id);
+    for _ in 0..3 {
+        last = b.question(&[]);
         b.yes(&last);
     }
     let_pass(&b.db, &last, "ask").unwrap();
-    let pass = |b: &mut Bench, inputs: &[(&str, &str)], event| {
-        let id = b.begin(inputs, event);
-        crate::standing::pass(&b.db, &id, "ask").unwrap().0
-    };
-    assert!(pass(&mut b, &[("entryTitle", "Four"), ("tone", "short")], true).is_some());
-    // What the person chose for the watcher is not from the event.
-    assert!(pass(&mut b, &[("entryTitle", "Five"), ("tone", "long")], true).is_none());
+    // Whether the last message arrived says nothing about who gets this one.
+    set(&b, team(json!("It did not answer."), "Us"), phone(false));
+    assert!(b.look(&[]).is_some());
+    set(&b, team(json!(null), "Team"), phone(true));
+    assert_eq!(b.look(&[]), None);
+    let run = b.question(&[]);
+    assert_eq!(b.ended(&run), Some(Ended::More));
 }
 
 #[test]
@@ -547,10 +658,38 @@ async fn a_workflow_below_the_one_that_asks_counts_too() {
     let_pass(&b.db, &last, "ask").unwrap();
     b.start().await;
     assert_eq!(waiting(&b), None);
+    let top = b.workflow.clone();
     b.db.upsert_workflow(&low(2)).unwrap();
     b.start().await;
     let run = waiting(&b).expect("asks again");
     assert_eq!(b.ended(&run), Some(Ended::Changed));
+    b.engine.cancel_run(&run).unwrap();
+
+    // The yes was for what comes after it here, not for another workflow that
+    // runs the same one.
+    b.db.upsert_workflow(&low(1)).unwrap();
+    for _ in 0..3 {
+        b.start().await;
+        last = waiting(&b).expect("asks");
+        let workflow = b.db.get_run_snapshot(&last).unwrap().unwrap();
+        b.engine
+            .approve_run(&last, true, None, workflow)
+            .await
+            .unwrap();
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    b.start().await;
+    assert_eq!(waiting(&b), None);
+    b.workflow = flow(
+        "other",
+        json!([{"id":"call","type":"workflow","config":{"workflowId":"mid"}},
+            {"id":"then","type":"data","config":{"data":{"source":"[1,2]",
+                "changes":[{"op":"first","count":1}]}}}]),
+    );
+    b.db.upsert_workflow(&b.workflow).unwrap();
+    b.start().await;
+    assert!(waiting(&b).is_some());
+    b.workflow = top;
 }
 
 #[test]

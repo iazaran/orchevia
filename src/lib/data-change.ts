@@ -166,10 +166,13 @@ function readLines(text: string): Value {
     .filter((line) => line !== '');
 }
 
+/** The first line without what is in quotes: a name there may hold any sign. */
+const firstLine = (text: string): string =>
+  /^(?:"[^"]*"?|[^"\n])*/.exec(text)?.[0].replace(/"[^"]*"?/g, '') ?? '';
+
 /** The sign between the cells of the first line. */
 export function cellSign(text: string): string {
-  // The first line, without what is in quotes: a name may hold any of them.
-  const head = /^(?:"[^"]*"?|[^"\n])*/.exec(text)?.[0].replace(/"[^"]*"?/g, '') ?? '';
+  const head = firstLine(text);
   const count = (c: string): number => head.split(c).length - 1;
   let split = ',';
   for (const other of [';', '\t']) if (count(other) > count(split)) split = other;
@@ -291,8 +294,12 @@ function table(value: Value): { names: string[]; rows: string[][] } {
 }
 
 /** What a text holds as a table: the names of its columns, when it says them,
- * and its rows (`as_table`). */
-export function tableOf(raw: string): { names: string[] | null; rows: string[][] } {
+ * and its rows (`as_table`). `own`: the sign between the cells of the table
+ * that they are for. */
+export function tableOf(
+  raw: string,
+  own?: string,
+): { names: string[] | null; rows: string[][] } {
   const text = raw.replace(/^\uFEFF+/, '').trim();
   const inner = /```[^\n]*\n([\s\S]*?)```/.exec(text)?.[1]?.trim() ?? text;
   for (const candidate of [text, inner]) {
@@ -306,7 +313,9 @@ export function tableOf(raw: string): { names: string[] | null; rows: string[][]
   }
   if (/^[{[]/.test(text))
     throw new Error('The data is not complete JSON. It may have been cut off.');
-  return { names: null, rows: cellsOf(inner, cellSign(inner)) };
+  const sign =
+    own !== undefined && firstLine(inner).includes(own) ? own : cellSign(inner);
+  return { names: null, rows: cellsOf(inner, sign) };
 }
 
 function write(value: Value, how: WriteAs): string {

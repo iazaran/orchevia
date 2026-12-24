@@ -446,6 +446,13 @@ async fn an_event_survives_the_end_of_the_app() {
     bench.check().await;
     bench.check().await;
     assert_eq!(bench.started().len(), 1);
+    // Also when somebody deleted the run before the next check.
+    end("event-1");
+    assert!(bench.db.delete_run("run-1").unwrap());
+    bench.db.clear_finished_runs().unwrap();
+    bench.check().await;
+    bench.check().await;
+    assert_eq!(bench.started().len(), 1);
     // The run that is there was for an earlier event with the same words.
     end("event-2");
     bench.check().await;

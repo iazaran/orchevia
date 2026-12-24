@@ -703,6 +703,55 @@ async fn a_project_folder_inside_the_repository_maps_to_the_same_folder() {
 }
 
 #[tokio::test]
+async fn a_file_step_works_in_the_copy_also_with_a_whole_path() {
+    let bench = Bench::new();
+    let file = |config: serde_json::Value| json!({"file": config});
+    let whole = format!("{}/app", bench.dir().replace('\\', "/"));
+    let wf = bench.workflow(&[
+        (
+            "read",
+            "file",
+            file(json!({"path": format!("{whole}/b.txt")})),
+        ),
+        (
+            "add",
+            "file",
+            file(json!({"action": "add", "path": format!("{whole}/b.txt"), "text": "three"})),
+        ),
+        (
+            "near",
+            "file",
+            file(json!({"action": "save", "path": "new.txt", "text": "x"})),
+        ),
+        ("back", "file", file(json!({"path": "{{node.add.output}}"}))),
+    ]);
+    bench.run(&wf, "r1").await;
+    assert_eq!(
+        bench.status("r1"),
+        RunStatus::Succeeded,
+        "{}",
+        bench.errors("r1")
+    );
+    let copy = bench.worktree("r1").path.replace('\\', "/");
+    assert_eq!(bench.stdout("r1", "read"), "two");
+    assert_eq!(bench.stdout("r1", "add"), format!("{copy}/app/b.txt"));
+    assert_eq!(bench.stdout("r1", "near"), format!("{copy}/new.txt"));
+    assert_eq!(
+        bench.stdout("r1", "back").replace("\r\n", "\n"),
+        "two\nthree"
+    );
+    bench.assert_project_untouched();
+
+    // What Git does not have is not in the copy. The step says so.
+    std::fs::write(bench.project.path().join(".env"), "KEY=1").unwrap();
+    let path = format!("{}/.env", bench.dir().replace('\\', "/"));
+    let wf = bench.workflow(&[("read", "file", file(json!({"path": path})))]);
+    bench.run(&wf, "r2").await;
+    let problem = bench.errors("r2");
+    assert!(problem.contains("not in the run's own copy"), "{problem}");
+}
+
+#[tokio::test]
 async fn cancelling_a_waiting_run_and_deleting_runs_tidy_up_safely() {
     let b = Bench::new();
     let waits = |script: &str| {

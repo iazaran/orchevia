@@ -10,6 +10,7 @@ import {
   hasWorktree,
   leavingFolders,
   previewWorktree,
+  moved,
   sharedWorktree,
   worktreeText,
 } from './worktree';
@@ -126,6 +127,17 @@ it('shares the worktree of the run above when the folders match', () => {
   expect(() => sharedWorktree(project(), [other, above])).toThrow(
     'Make a workflow for each folder',
   );
+
+  // A File step can also get its path from the run above.
+  const files = createEmptyWorkflow('Notes');
+  files.nodes.push({
+    id: 'read',
+    type: 'file',
+    position: { x: 0, y: 0 },
+    config: { file: { action: 'read', path: '/code/app/a.txt' } },
+  });
+  expect(sharedWorktree(files, [other, above])?.path).toBe('/work/wt');
+  expect(moved(above, '/code/app/a.txt')).toBe('/work/wt/a.txt');
 
   if (shared === undefined) throw new Error('not shared');
   expect(worktreeText(shared, 'running', true)?.text).toMatch(

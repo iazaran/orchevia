@@ -225,6 +225,9 @@ impl<'a> NewNodeResult<'a> {
     }
 }
 
+/// The events of watchers whose run was deleted before they noted it.
+const EVENTS_BEGAN: &str = "events.began";
+
 /// Files that were run without importing them exist only for their runs, and
 /// for those that a step of these runs may still start. A new one may get its
 /// run in a moment.
@@ -2043,11 +2046,61 @@ impl SqliteDb {
     /// Whether an event of a watcher had its run.
     pub(crate) fn has_event_run(&self, event: &str) -> DbResult<bool> {
         let found = self.connection()?.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs WHERE json_extract(execution_json, '$.event') = ?1)",
-            params![event],
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE json_extract(execution_json, '$.event') = ?1)
+                 OR EXISTS (SELECT 1 FROM settings, json_each(settings.value)
+                            WHERE settings.key = ?2 AND json_each.value = ?1)",
+            params![event, EVENTS_BEGAN],
             |row| row.get(0),
         )?;
         Ok(found)
+    }
+
+    /// Before runs go: remember those events of theirs that a watcher still has
+    /// to note, so that it does not start again for them.
+    fn keep_events_in(
+        tx: &rusqlite::Transaction<'_>,
+        going: &str,
+        values: impl rusqlite::Params,
+    ) -> DbResult<()> {
+        let open = |event: &str| -> DbResult<bool> {
+            Ok(tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM settings
+                                WHERE key LIKE 'watcher.%' AND instr(value, ?1) > 0)",
+                params![event],
+                |row| row.get(0),
+            )?)
+        };
+        let mut events: Vec<String> = tx
+            .prepare(&format!(
+                "SELECT json_extract(execution_json, '$.event') FROM runs
+                 WHERE {going} AND json_extract(execution_json, '$.event') IS NOT NULL"
+            ))?
+            .query_map(values, |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        let kept: Option<String> = tx
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![EVENTS_BEGAN],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let had = kept.is_some();
+        let kept = kept.and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok());
+        events.extend(kept.unwrap_or_default());
+        let mut still = Vec::new();
+        for event in events {
+            if open(&event)? {
+                still.push(event);
+            }
+        }
+        if had || !still.is_empty() {
+            tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![EVENTS_BEGAN, serde_json::json!(still).to_string()],
+            )?;
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2600,6 +2653,7 @@ impl SqliteDb {
             return Ok(false);
         }
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
+        Self::keep_events_in(&tx, "id = ?1", params![id])?;
         tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
         forget_lost_items(&tx, "id = ?1", params![id])?;
         let changed = tx.execute("DELETE FROM runs WHERE id = ?1", params![id])?;
@@ -2619,6 +2673,7 @@ impl SqliteDb {
         let tx = conn.transaction()?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
         forget_lost_items(&tx, &finished_runs(), [])?;
+        Self::keep_events_in(&tx, &finished_runs(), [])?;
         let removed = tx.execute(&format!("DELETE FROM runs WHERE {}", finished_runs()), [])?;
         tx.execute(FORGET_FILES_WITHOUT_RUNS, [])?;
         let kept: i64 = tx.query_row(

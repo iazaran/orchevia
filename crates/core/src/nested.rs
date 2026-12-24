@@ -80,6 +80,10 @@ pub struct Origin {
     /// started the run above (v1.2.0).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub outside: BTreeMap<String, crate::outside::Outside>,
+    /// Inputs that a step made up, such as the answer of an AI. They are not
+    /// the person's own choice (v1.2.0).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub made: BTreeSet<String>,
 }
 
 /// Why a run waits: a run it started waits for the person.
@@ -1573,6 +1577,7 @@ async fn start_item(
     let listed = step.node.config.for_each.as_deref();
     let listed = listed.and_then(|list| step.origins.passed_on(list, None));
     let mut outside = BTreeMap::new();
+    let mut made = BTreeSet::new();
     for (name, template) in step.node.config.workflow_inputs.iter().flatten() {
         if template.trim().is_empty() {
             continue;
@@ -1586,6 +1591,12 @@ async fn start_item(
         }
         if let Some(kind) = step.origins.passed_on(template, listed) {
             outside.insert(name.clone(), kind);
+        }
+        if step
+            .origins
+            .makes(template, step.node.config.for_each.as_deref())
+        {
+            made.insert(name.clone());
         }
         inputs.insert(name.clone(), value);
     }
@@ -1606,6 +1617,7 @@ async fn start_item(
         total: progress.total() as u32,
         item: item.map(|item| shortened(item, MAX_LABEL_CHARS)),
         outside,
+        made,
     };
     let mut stopped = None;
     let earlier = match earlier_run(db, step, open, index, &target, &inputs)? {

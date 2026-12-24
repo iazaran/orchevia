@@ -10,7 +10,7 @@ use crate::engine::EngineError;
 use crate::nested::{progress_of, ItemResult, Progress};
 use crate::run_controls::{self, RecoveryChoice};
 use crate::workflow::{Node, NodeKind, Workflow};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The results of a run, with those that it was to take from the runs before it
 /// and did not get to.
@@ -234,26 +234,60 @@ pub(crate) fn gets_other_values(
         return Ok(true);
     }
     // A list is worked on again, so what it is made of counts too.
-    for node in now.nodes.iter().filter(|node| node.kind == NodeKind::Data) {
-        let from = HashSet::from([node.id.clone()]);
-        if run_controls::downstream_closure(now, &from).contains(step) {
-            let config = serde_json::to_string(&node.config).unwrap_or_default();
-            names.extend(crate::prompt::referenced_variables(&config));
-        }
+    let lists = |workflow: &Workflow| -> BTreeMap<String, String> {
+        (workflow.nodes.iter())
+            .filter(|node| node.kind == NodeKind::Data)
+            .filter(|node| {
+                let from = HashSet::from([node.id.clone()]);
+                run_controls::downstream_closure(workflow, &from).contains(step)
+            })
+            .map(|node| {
+                let config = serde_json::to_string(&node.config).unwrap_or_default();
+                (node.id.clone(), config)
+            })
+            .collect()
+    };
+    let made = lists(now);
+    if made != lists(&before) {
+        return Ok(true);
     }
+    names.extend((made.values()).flat_map(|config| crate::prompt::referenced_variables(config)));
     // `{{run.id}}` is another one in every run.
     Ok(names.iter().any(|name| {
         name.starts_with("run.") || (name.starts_with("input.") && before.inputs != now.inputs)
     }))
 }
 
-/// Whether starting this run again would do something a second time.
+/// Whether starting this run again would do something a second time, also in
+/// the runs that it started and that failed.
 pub(crate) fn did_something(db: &SqliteDb, run_id: &str) -> Result<bool, EngineError> {
+    did_something_in(db, run_id, 0)
+}
+
+fn did_something_in(db: &SqliteDb, run_id: &str, depth: usize) -> Result<bool, EngineError> {
     let Some(workflow) = db.get_run_snapshot(run_id)? else {
         return Ok(true);
     };
-    let worked = history(db, run_id)?.worked;
-    Ok((workflow.nodes.iter()).any(|node| worked.contains(&node.id) && leaves_a_mark(node)))
+    if depth > crate::nested::MAX_DEPTH {
+        return Ok(true);
+    }
+    let past = history(db, run_id)?;
+    if (workflow.nodes.iter()).any(|node| past.worked.contains(&node.id) && leaves_a_mark(node)) {
+        return Ok(true);
+    }
+    for item in (past.rows.iter())
+        .filter_map(progress_of)
+        .flat_map(|progress| progress.results)
+    {
+        let did = match item.run_id.as_deref() {
+            Some(id) => did_something_in(db, id, depth + 1)?,
+            None => item.status == "succeeded",
+        };
+        if did {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a step can change or send something, however it calls itself.

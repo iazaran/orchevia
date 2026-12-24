@@ -41,6 +41,8 @@ export interface NestedOrigin {
   index: number;
   total: number;
   item?: string;
+  /** Inputs that a step made up, such as the answer of an AI. */
+  made?: string[];
 }
 
 /** Why a run waits: a run it started waits for the person. */

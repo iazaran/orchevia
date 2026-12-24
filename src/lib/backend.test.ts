@@ -2400,3 +2400,45 @@ it('takes files of a run back and brings them again', async () => {
   expect((await backend.runChanges(runId)).files).toEqual([]);
   expect(await backend.undoSpace()).toBe(0);
 });
+
+it('saves, adds to and lists files without a project folder', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const empty = createEmptyWorkflow('Notes');
+  const [start, end] = empty.nodes;
+  if (start === undefined || end === undefined) throw new Error('no steps');
+  const files = [
+    { action: 'save' as const, path: 'week.md', text: 'One' },
+    { action: 'save' as const, path: 'other.md', text: 'Two' },
+    { action: 'add' as const, path: 'week.md', text: 'Three' },
+    { action: 'list' as const, path: '.' },
+  ];
+  const steps = files.map((file, index) => ({
+    id: `f${String(index)}`,
+    type: 'file' as const,
+    position: { x: 0, y: 0 },
+    config: { file },
+  }));
+  const all = [start, ...steps, end];
+  const workflow: Workflow = {
+    ...empty,
+    nodes: all,
+    edges: all.slice(1).map((node, index) => ({
+      id: `e${String(index)}`,
+      source: all[index]?.id ?? '',
+      target: node.id,
+    })),
+  };
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id);
+  await vi.waitFor(
+    async () => expect((await backend.getRun(runId))?.status).not.toBe('running'),
+    { timeout: 5000 },
+  );
+  const rows = await backend.getRunResults(runId);
+  expect(rows.filter((row) => row.status === 'failed')).toEqual([]);
+  const list = JSON.parse(rows.find((row) => row.nodeId === 'f3')?.stdout ?? '[]') as {
+    name: string;
+  }[];
+  expect(list.map(({ name }) => name).sort()).toEqual(['other.md', 'week.md']);
+});

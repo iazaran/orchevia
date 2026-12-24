@@ -48,27 +48,32 @@ export function useTouchNames(): Omit<TouchNames, 'lookup'> {
   return useMemo(() => ({ ...saved, profiles, servers }), [saved, profiles, servers]);
 }
 
-/** Whether an approval goes on by itself now, in any of these workflows. */
+/** Whether an approval goes on by itself now, in any of these workflows. When
+ * Orchevia cannot tell, it does: the label then says more. */
 export async function approvalsThatPass(
   workflowIds: readonly string[],
 ): Promise<(workflowId: string, nodeId: string) => boolean> {
   const passing = new Set<string>();
+  const known = new Set<string>();
   await Promise.all(
     workflowIds.map(async (id) => {
       const found = await getBackend()
         .standingApprovals(id)
-        .catch(() => []);
+        .catch(() => null);
+      if (found === null) return;
+      known.add(id);
       for (const { nodeId } of found) passing.add(JSON.stringify([id, nodeId]));
     }),
   );
-  return (workflowId, nodeId) => passing.has(JSON.stringify([workflowId, nodeId]));
+  return (workflowId, nodeId) =>
+    !known.has(workflowId) || passing.has(JSON.stringify([workflowId, nodeId]));
 }
 
 /** What a workflow can touch. */
 export function useTouchLabel(workflow: Workflow | null): Label | null {
   const workflows = useAppStore((s) => s.workflows);
   const names = useTouchNames();
-  const [passes, setPasses] = useState<TouchNames['passes']>();
+  const [passes, setPasses] = useState<TouchNames['passes'] | null>(null);
   const lookup = useCallback(
     (id: string) => workflows.find((w) => w.id === id)?.definition,
     [workflows],
@@ -89,13 +94,9 @@ export function useTouchLabel(workflow: Workflow | null): Label | null {
   }, [ids]);
   return useMemo(
     () =>
-      workflow === null
+      workflow === null || passes === null
         ? null
-        : touchLabel(workflow, {
-            ...names,
-            lookup,
-            ...(passes !== undefined && { passes }),
-          }),
+        : touchLabel(workflow, { ...names, lookup, ...(passes && { passes }) }),
     [workflow, names, lookup, passes],
   );
 }

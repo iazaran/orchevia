@@ -46,7 +46,7 @@ export const ENDED_TEXT: Record<StandingEnd, string> = {
   used: `This went on by itself ${String(TIMES)} times. Have a look again.`,
   changed:
     'The workflow, or what it was started with, is not the same as when you let it go on by itself. So you are asked again.',
-  more: 'An AI, a key or an app that it uses changed since you let it go on by itself. So you are asked again.',
+  more: 'An AI, a key, an app or a receiver of its messages changed since you let it go on by itself. So you are asked again.',
   wrong:
     'A run that went on by itself did not end well, or you put its files back. So you are asked again.',
 };
@@ -87,10 +87,15 @@ export const askedOf = (
   workflows: readonly Workflow[],
   inputs: Readonly<Record<string, string>>,
   rights: unknown,
-): Asked => ({
-  does: textHash(comparisonJson([workflows.map(plain), inputs]) ?? ''),
-  with: textHash(comparisonJson(rights) ?? ''),
-});
+  /** The step that started this run, and what a yes stands for above it. */
+  above?: { nodeId: string; asked: Asked | null },
+): Asked => {
+  const start = above === undefined ? null : [above.nodeId, above.asked?.does ?? null];
+  return {
+    does: textHash(comparisonJson([workflows.map(plain), inputs, start]) ?? ''),
+    with: textHash(comparisonJson([rights, above?.asked?.with ?? null]) ?? ''),
+  };
+};
 
 function plain({ name, ...workflow }: Workflow): unknown {
   const nodes = workflow.nodes.map(

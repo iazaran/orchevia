@@ -401,7 +401,8 @@ request or when you come back to it.
   be a visible one inside your home or workspace. A relative one has to stay in the
   folder of the step, also when a link is on the way. Orchevia looks at this when the
   run starts, in your own checkout: a run with its own worktree uses the committed
-  files. The same counts for an input that a
+  files. In the name of a **Read or save a file** step, such an input can only be one
+  plain file name, never a folder or a hidden file. The same counts for an input that a
   **Run a workflow** step hands on, also as an item of its list, and for one that a
   command step prints when a later command uses that output. An AI step still reads
   what the browser wrote, with the permissions that its agent has, and a command can

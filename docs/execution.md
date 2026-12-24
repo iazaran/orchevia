@@ -325,7 +325,11 @@ It asks again earlier when
 
 - the workflow, or one that it runs, changed. New labels and positions do not count.
 - it was started with other values. What a watcher found, such as a new mail, may differ every time.
-- an AI, a key or an app that it uses changed, for example after you gave an agent more rights.
+  What you set in the watcher, such as the page or the pull request that it follows, may not.
+- another workflow runs it, or the one that runs it changed. What comes after your yes is up to that
+  one too.
+- an AI, a key or an app that it uses changed, for example after you gave an agent more rights, or
+  its messages go to another service or browser.
 - a run that went on by itself failed, was cancelled, or you undid its files. Deleting that run does
   not change this.
 - you press **Ask me again**, in the run or on the approval step.
@@ -340,13 +344,13 @@ step that you changed. A backup does not restore it. A paired browser needs **Fu
 
 - **Leaves this computer**: services, websites and channels that get something, also as a part of
   a web address.
-- **Changes on this computer**: folders and programs.
+- **Changes on this computer**: folders, files and programs, and which file a step replaces.
 - **Only reads**: websites, files and GitHub.
 - **AI that reads along**: which AI gets the texts, and whether it runs on this computer.
 - **Keys it signs in with.**
 
 **only after your yes** marks what no way through the workflow reaches without an approval. Workflows
-that it runs are included. You find the label under **More workflow actions**, before a run, in every
+that it runs are included, also when one of them asks you. You find the label under **More workflow actions**, before a run, in every
 schedule and watcher, before you use a template and before you import a workflow.
 
 A step marked **This step only reads** is listed as **Should only read, but can…** when Orchevia

@@ -1737,6 +1737,25 @@ impl Watcher {
             && self.after_workflow == other.after_workflow
     }
 
+    /// The same as one value: what is watched, and what the person set for it.
+    pub(crate) fn scope(&self) -> serde_json::Value {
+        serde_json::json!([
+            self.kind,
+            self.repo_dir,
+            self.pr_number,
+            self.branch,
+            self.label,
+            self.pattern,
+            self.address,
+            self.words,
+            self.mailbox,
+            self.after_workflow,
+            self.inputs
+                .iter()
+                .collect::<std::collections::BTreeMap<_, _>>(),
+        ])
+    }
+
     pub fn prepare_save(&mut self, previous: Option<&Self>) {
         self.normalize();
         if let Some(previous) = previous {

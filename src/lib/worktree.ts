@@ -1,10 +1,13 @@
 import type { RunWorktree } from './run-controls';
 import type { RunStatus, Workflow } from './workflow';
 
-const PROJECT_STEPS = ['agent', 'command', 'git', 'github'];
+const PROJECT_STEPS = ['agent', 'command', 'file', 'git', 'github'];
 
 /** Mirrors `moved` in `crates/core/src/worktree.rs`, without a file system. */
-function moved(worktree: RunWorktree, dir: string | undefined): string | undefined {
+export function moved(
+  worktree: RunWorktree,
+  dir: string | undefined,
+): string | undefined {
   const { repo, path } = worktree;
   const value = dir?.trim() ?? '';
   if (repo === undefined || path === undefined || value === '') return dir;
@@ -81,10 +84,17 @@ export function sharedWorktree(
   above: readonly RunWorktree[],
 ): RunWorktree | undefined {
   const there = above.filter((worktree) => hasWorktree(worktree));
-  const nearest = there.find(
-    (worktree) =>
-      JSON.stringify(bindWorktree(workflow, worktree)) !== JSON.stringify(workflow),
-  );
+  const files = workflow.nodes
+    .filter((node) => node.type === 'file')
+    .map((node) => node.config.file?.path ?? '');
+  const nearest =
+    there.find(
+      (worktree) =>
+        JSON.stringify(bindWorktree(workflow, worktree)) !== JSON.stringify(workflow) ||
+        files.some((path) => moved(worktree, path) !== path),
+    ) ??
+    // The path of a file can also come from the run above.
+    (files.length > 0 ? there[0] : undefined);
   if (nearest === undefined) return undefined;
   const split = [
     ...workflow.nodes

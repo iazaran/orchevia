@@ -73,6 +73,10 @@ const folderName = (path: string): string => {
   return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
 };
 
+/** A path as it is, with its folder when it goes on from there. */
+const placeOf = (path: string, folder: string): string =>
+  /^(?:~|\/|[A-Za-z]:[\\/]|\\\\|\{\{|file:)/.test(path) ? path : `${path} in ${folder}`;
+
 type Add = (group: TouchGroup, what: string, where?: string) => void;
 
 function agentTouches(
@@ -154,13 +158,18 @@ function stepTouches(
       );
     }
     case 'file': {
-      const { action = 'read', path = '' } = config.file ?? {};
-      const where = path.trim() || 'a file that you choose';
+      const { action = 'read', path = '', replace } = config.file ?? {};
+      const where =
+        path.trim() === '' ? 'a file that you choose' : placeOf(path.trim(), folder);
       if (action === 'list') return add('reads', 'Lists the files of', where);
       if (action === 'read') return add('reads', 'Reads the file', where);
       return add(
         'changes',
-        action === 'add' ? 'Adds to the file' : 'Saves the file',
+        action === 'add'
+          ? 'Adds to the file'
+          : replace === true
+            ? 'Replaces the file'
+            : 'Saves a new file',
         where,
       );
     }
@@ -215,20 +224,29 @@ function stepTouches(
   }
 }
 
-/** The steps that come after `from`, up to those that `stop`. */
+/** Where a run waits for the person: at the step itself, or in the workflow
+ * that it runs. That one can also fail before it asks. */
+type Stop = 'here' | 'below' | null;
+
+/** The steps that come after `from`, up to those where the run waits. */
 function reach(
   workflow: Workflow,
   from: readonly string[],
-  stop: (node: WorkflowNode) => boolean,
+  stop: (node: WorkflowNode) => Stop,
 ): Set<string> {
   const reached = new Set(from);
   const open = [...from];
   const steps = new Map(workflow.nodes.map((node) => [node.id, node]));
   for (let id = open.pop(); id !== undefined; id = open.pop()) {
     const step = steps.get(id);
-    if (step === undefined || stop(step)) continue;
+    const waits = step === undefined ? 'here' : stop(step);
+    if (waits === 'here') continue;
     for (const edge of workflow.edges)
-      if (edge.source === id && !reached.has(edge.target)) {
+      if (
+        edge.source === id &&
+        !reached.has(edge.target) &&
+        (waits === null || edge.label === 'failure')
+      ) {
         reached.add(edge.target);
         open.push(edge.target);
       }
@@ -246,11 +264,34 @@ class Collector {
 
   constructor(private readonly names: TouchNames) {}
 
-  /** Whether the person is really asked at this step. */
-  readonly asksAt =
-    (workflow: Workflow) =>
-    (node: WorkflowNode): boolean =>
-      node.type === 'approval' && this.names.passes?.(workflow.id, node.id) !== true;
+  /** Whether the person is really asked at this step, or in the workflow that
+   * it runs. */
+  private readonly asksAt =
+    (workflow: Workflow, above: readonly string[]) =>
+    (node: WorkflowNode): Stop => {
+      if (node.type === 'approval')
+        return this.names.passes?.(workflow.id, node.id) === true ? null : 'here';
+      // An empty list runs nothing, so nobody is asked.
+      if (node.type !== 'workflow' || (node.config.forEach ?? '').trim() !== '')
+        return null;
+      const id = nestedSteps(workflow).find((one) => one.node.id === node.id)?.id;
+      const levels = [...above, workflow.id];
+      const next =
+        id === undefined || levels.includes(id) ? undefined : this.names.lookup(id);
+      return next === undefined || this.ends(next, levels) ? null : 'below';
+    };
+
+  /** Whether a run can come to its end without asking. */
+  private ends(workflow: Workflow, above: readonly string[]): boolean {
+    const asks = this.asksAt(workflow, above);
+    const free = reach(workflow, startOf(workflow), asks);
+    return workflow.nodes.some(
+      (node) =>
+        free.has(node.id) &&
+        asks(node) === null &&
+        !workflow.edges.some((edge) => edge.source === node.id),
+    );
+  }
 
   /** The steps from `first` on. With `only`, up to the next question. Returns
    * whether the run can come to its end without one. */
@@ -261,8 +302,9 @@ class Collector {
     asked = false,
     above: readonly string[] = [],
   ): boolean {
-    const free = reach(one, first, this.asksAt(one));
-    const all = reach(one, first, () => false);
+    const waits = this.asksAt(one, above);
+    const free = reach(one, first, waits);
+    const all = reach(one, first, () => null);
     const below = new Map(nestedSteps(one).map(({ node, id }) => [node.id, id]));
     const root = one.defaults?.repoDir?.trim() ?? '';
     const folder = root === '' ? 'the folder of the run' : folderName(root);
@@ -276,13 +318,13 @@ class Collector {
       stepTouches(node, own === '' ? folder : folderName(own), this.names, add);
       const key = node.type === 'http' ? node.config.http?.auth?.key : undefined;
       if (key !== undefined && key !== '') this.keys.add(key);
-      let goesOn = !this.asksAt(one)(node);
+      const goesOn = waits(node) === null;
       const id = below.get(node.id);
       if (id !== undefined && ![...above, one.id].includes(id)) {
         const next = this.names.lookup(id);
         if (next === undefined)
           add('sends', 'Can do anything through', 'a workflow that is not here');
-        else goesOn = this.walk(next, startOf(next), only, asks, [...above, one.id]);
+        else this.walk(next, startOf(next), only, asks, [...above, one.id]);
       }
       if (isFree && goesOn && !one.edges.some((edge) => edge.source === node.id))
         ends = true;

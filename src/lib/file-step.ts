@@ -4,7 +4,7 @@
  * `src/test/file-step.json` pins what both share.
  */
 
-import type { Origins } from './outside';
+import { isOwn, isPlace, type Origins } from './outside';
 import { referencedVariables, renderPromptStrict } from './agents';
 import { joinPath } from './paths';
 import { INVISIBLE } from './watch';
@@ -113,7 +113,7 @@ export function asName(text: string): string {
     if (bytes > MAX_NAME * 2) break;
     short += c;
   }
-  const name = short.replace(/[/\\:＊？｜‹›]/g, '-').replace(/^[\s.-]+|[\s.-]+$/gu, '');
+  const name = short.replace(/[/\\:＊？｜‹›]/g, '-').replace(/^[\s.~-]+|[\s.~-]+$/gu, '');
   return Array.from(name)
     .slice(0, MAX_NAME)
     .join('')
@@ -123,13 +123,8 @@ export function asName(text: string): string {
 /** Whether a value in the path is only a part of a name (`only_a_name`). */
 export function onlyAName(work: FileWork, origins: Origins, name: string): boolean {
   if (name.startsWith('run.') || isPlace(origins, name)) return false;
-  return origins.has(name) || (writesFile(work) && !name.startsWith('input.'));
+  return origins.has(name) || (writesFile(work) && !isOwn(origins, name));
 }
-
-/** The result of a step that wrote a file says where it is. */
-const isPlace = (origins: Origins, name: string): boolean =>
-  origins.get(name) === 'file' ||
-  origins.places.has(name.replace(/^node\./, '').replace(/\.output$/, ''));
 
 /** The path with its values filled in, relative to the step's folder or whole. */
 export function filePath(
@@ -162,8 +157,7 @@ export function filePath(
 /** Whether a value in the text is not all the person's own (`needs_care`). */
 export const needsCare = (work: FileWork, origins: Origins): boolean =>
   referencedVariables(work.text ?? '').some(
-    (name) =>
-      origins.has(name) || !(name.startsWith('input.') || name.startsWith('run.')),
+    (name) => origins.has(name) || !isOwn(origins, name),
   );
 
 export const isTableFile = (path: string): boolean => /\.(csv|tsv)$/i.test(path.trim());

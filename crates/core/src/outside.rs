@@ -90,6 +90,8 @@ pub(crate) struct Origins {
     found: BTreeMap<String, Outside>,
     /// The steps whose result is the place of a file that they wrote.
     places: BTreeSet<String>,
+    /// Inputs that a step of the workflow above made up, not the person.
+    made: BTreeSet<String>,
 }
 
 impl Origins {
@@ -98,7 +100,9 @@ impl Origins {
         inputs: &HashMap<String, String>,
         nested: Option<&crate::nested::Origin>,
     ) -> Self {
-        Self::new(workflow, &outside_inputs(inputs, nested))
+        let mut origins = Self::new(workflow, &outside_inputs(inputs, nested));
+        origins.made = nested.map(|origin| origin.made.clone()).unwrap_or_default();
+        origins
     }
 
     /// The same for a watcher that has not found anything yet.
@@ -120,6 +124,7 @@ impl Origins {
             places: (workflow.nodes.iter().filter(writes))
                 .map(|node| node.id.clone())
                 .collect(),
+            made: BTreeSet::new(),
         };
         // A loop can lead back to an earlier step. A kind only ever grows.
         loop {
@@ -198,6 +203,29 @@ impl Origins {
         let step = name.strip_prefix("node.").unwrap_or("");
         let step = step.strip_suffix(".output").unwrap_or(step);
         self.get(name) == Some(Outside::File) || self.places.contains(step)
+    }
+
+    /// Whether the person chose this value, or the app itself. The result of
+    /// a step is not, also when a workflow above passed it on.
+    pub fn is_own(&self, name: &str) -> bool {
+        match name.split_once('.') {
+            Some(("input", input)) => !self.made.contains(input),
+            Some(("run" | "workflow", _)) => true,
+            _ => name == "itemIndex",
+        }
+    }
+
+    /// Whether a nested run gets a value here that the person did not choose.
+    /// `list`: the list that the items come from.
+    pub fn makes(&self, template: &str, list: Option<&str>) -> bool {
+        let names = crate::prompt::referenced_variables(template);
+        let made = |name: &String| !self.is_own(name) && !self.is_place(name);
+        names.iter().any(|name| match name.as_str() {
+            "item" => {
+                list.is_some_and(|list| crate::prompt::referenced_variables(list).iter().any(made))
+            }
+            _ => made(name),
+        })
     }
 
     /// Whether the result of a step is a text of others.

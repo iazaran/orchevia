@@ -181,7 +181,7 @@ const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 /// steps run (v0.5.3).
 const ANSWER_POLL: Duration = Duration::from_millis(250);
 /// Cap per stream kept in memory before truncation.
-const MAX_STREAM_CHARS: usize = 200_000;
+pub(crate) const MAX_STREAM_CHARS: usize = 200_000;
 
 struct Capture {
     stdout: Vec<u8>,

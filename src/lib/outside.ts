@@ -99,6 +99,30 @@ export function variablesIn(value: unknown): string[] {
 export interface Origins extends ReadonlyMap<string, Outside> {
   /** The steps whose result is the place of a file that they wrote. */
   readonly places: ReadonlySet<string>;
+  /** Inputs that a step of the workflow above made up, not the person. */
+  readonly made: ReadonlySet<string>;
+}
+
+/** Whether the person chose this value, or the app itself. Mirrors `is_own`. */
+export function isOwn(origins: Origins, name: string): boolean {
+  if (name.startsWith('input.')) return !origins.made.has(name.slice(6));
+  return /^(run|workflow)\./.test(name) || name === 'itemIndex';
+}
+
+/** The result of a step that wrote a file says where it is (`is_place`). */
+export const isPlace = (origins: Origins, name: string): boolean =>
+  origins.get(name) === 'file' ||
+  (name.startsWith('node.') &&
+    origins.places.has(name.slice(5).replace(/\.output$/, '')));
+
+/** Whether a nested run gets a value here that the person did not choose.
+ * `list`: the list that the items come from. Mirrors `makes`. */
+export function makesValue(origins: Origins, template: string, list = ''): boolean {
+  const made = (name: string): boolean =>
+    !isOwn(origins, name) && !isPlace(origins, name);
+  return referencedVariables(template).some((name) =>
+    name === 'item' ? referencedVariables(list).some(made) : made(name),
+  );
 }
 
 const STRENGTH: readonly Outside[] = ['file', 'link', 'told', 'text'];
@@ -130,13 +154,20 @@ function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
 }
 
 /** Follow the texts from step to step. Mirrors `Origins::new`. */
-export function originsOf(workflow: Workflow, inputs: readonly string[]): Origins {
+export function originsOf(
+  workflow: Workflow,
+  inputs: readonly string[],
+  made: readonly string[] = [],
+): Origins {
   const places = new Set(
     workflow.nodes
       .filter((node) => node.type === 'file' && writesFile(node.config.file))
       .map((node) => node.id),
   );
-  const found = Object.assign(new Map<string, Outside>(), { places });
+  const found = Object.assign(new Map<string, Outside>(), {
+    places,
+    made: new Set(made),
+  });
   for (const name of inputs) {
     const kind = OUTSIDE_INPUTS[name];
     if (kind !== undefined) found.set(`input.${name}`, kind);

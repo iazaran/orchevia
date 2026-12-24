@@ -85,13 +85,16 @@ struct Uses {
     names: BTreeSet<String>,
     /// Name a file or a folder.
     paths: BTreeSet<String>,
+    /// A part of the name of a file.
+    files: BTreeSet<String>,
     /// In what a step prints, so a later step can get them from there.
     printed: BTreeSet<String>,
 }
 
 impl Uses {
     fn count(&self) -> usize {
-        self.commands.len() + self.names.len() + self.paths.len() + self.printed.len()
+        let kinds = [&self.commands, &self.names, &self.paths, &self.files];
+        kinds.iter().map(|kind| kind.len()).sum::<usize>() + self.printed.len()
     }
 }
 
@@ -223,6 +226,10 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
         ..Uses::default()
     };
     let mut printed = Printed::new();
+    let wrote: BTreeSet<&str> = (workflow.nodes.iter())
+        .filter(|node| config_of_file(node).is_some_and(|work| work.writes()))
+        .map(|node| node.id.as_str())
+        .collect();
     // A step can use what a later one printed, when the workflow goes back.
     loop {
         let before = (found.count(), printed.values().map(BTreeSet::len).sum());
@@ -232,9 +239,30 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
             } else if let Some(work) = config_of_file(node) {
                 // A part of a path takes a name, and no path to another folder.
                 let path = reaching(&work.path, &printed);
-                let names = path.iter().filter(|input| !found.paths.contains(*input));
-                let names: Vec<_> = names.cloned().collect();
-                found.names.extend(names);
+                let mut led = BTreeSet::new();
+                if !work.writes() {
+                    // What a step found can lead to any file, unless it is the
+                    // place of a file that a step wrote.
+                    for name in referenced_variables(&work.path) {
+                        let step = name.strip_prefix("node.").unwrap_or("");
+                        let step = step.strip_suffix(".output").unwrap_or(step);
+                        if !wrote.contains(step) {
+                            led.extend(printed.get(step).into_iter().flatten().cloned());
+                        }
+                    }
+                }
+                for input in path
+                    .iter()
+                    .filter(|i| !found.paths.contains(*i))
+                    .cloned()
+                    .collect::<Vec<_>>()
+                {
+                    if led.contains(&input) {
+                        found.commands.insert(input);
+                    } else {
+                        found.files.insert(input);
+                    }
+                }
                 let text = work.text.as_deref().filter(|_| work.writes());
                 path.into_iter()
                     .chain(reaching(text.unwrap_or(""), &printed))
@@ -249,6 +277,7 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
                 found.commands.extend(passed(&inner.commands));
                 found.names.extend(passed(&inner.names));
                 found.paths.extend(passed(&inner.paths));
+                found.files.extend(passed(&inner.files));
                 passed(&inner.printed)
             } else {
                 continue;
@@ -339,6 +368,16 @@ fn is_name(value: &str) -> bool {
             .all(|c| c.is_alphanumeric() || "._/#@+-".contains(c))
 }
 
+/// One visible name of a file or folder, without a way to another one.
+fn is_file_name(value: &str) -> bool {
+    value.starts_with(char::is_alphanumeric)
+        && !value.contains("..")
+        && !hidden(value)
+        && value
+            .chars()
+            .all(|c| c.is_alphanumeric() || " ._#@+-(),&'!".contains(c))
+}
+
 /// Resolve a path that a browser may see: inside the home folder or the
 /// workspace, and not hidden. Returns it with the folder it belongs to.
 pub fn visible(
@@ -409,26 +448,114 @@ fn visible_or_new(home: &Path, workspace: Option<&Path>, path: &Path) -> bool {
     false
 }
 
-/// The folders in which the command steps of these workflows look for a
-/// relative path.
+/// The folder in which a step looks for a relative path.
+fn folder_of(workflow: &Workflow, node: &Node, root: Option<&Path>) -> Option<PathBuf> {
+    let filled = |dir: Option<&str>| {
+        let dir = dir.map(str::trim).filter(|dir| !dir.is_empty());
+        dir.map(|dir| PathBuf::from(workspace::clean_path_input(dir)))
+    };
+    let project = workflow.defaults.as_ref();
+    filled(node.config.working_dir.as_deref())
+        .or_else(|| filled(project.and_then(|defaults| defaults.repo_dir.as_deref())))
+        .or_else(|| root.map(|root| workspace::workflow_folder(root, &workflow.name, &workflow.id)))
+}
+
+/// The folders in which the command and file steps of these workflows look for
+/// a relative path.
 fn folders(workflow: &Workflow, tree: &Tree, root: Option<&Path>) -> BTreeSet<PathBuf> {
     let mut found = BTreeSet::new();
     for workflow in tree.values().chain([workflow]) {
-        let filled = |dir: Option<&str>| {
-            let dir = dir.map(str::trim).filter(|dir| !dir.is_empty());
-            dir.map(PathBuf::from)
-        };
-        let project = workflow.defaults.as_ref();
-        let project = filled(project.and_then(|defaults| defaults.repo_dir.as_deref()));
-        let own =
-            || root.map(|root| workspace::workflow_folder(root, &workflow.name, &workflow.id));
-        let commands = workflow.nodes.iter();
-        for node in commands.filter(|node| node.kind == NodeKind::Command) {
-            let folder = filled(node.config.working_dir.as_deref());
-            found.extend(folder.or_else(|| project.clone()).or_else(own));
+        for node in &workflow.nodes {
+            if matches!(node.kind, NodeKind::Command | NodeKind::File) {
+                found.extend(folder_of(workflow, node, root));
+            }
         }
     }
     found
+}
+
+/// What a browser may look at.
+struct Seen<'a> {
+    tree: &'a Tree,
+    home: &'a Path,
+    root: Option<&'a Path>,
+}
+
+impl Seen<'_> {
+    /// Whether every file that the File steps name with a changed value is one
+    /// that the browser may use. `values` are the inputs of the workflow.
+    fn files(
+        &self,
+        workflow: &Workflow,
+        values: &HashMap<String, String>,
+        changed: &BTreeSet<String>,
+        level: usize,
+    ) -> bool {
+        let given: HashMap<String, String> = (values.iter())
+            .map(|(name, value)| (format!("input.{name}"), value.clone()))
+            .collect();
+        let has_changed = |text: &str| inputs_of(text).any(|name| changed.contains(&name));
+        workflow.nodes.iter().all(|node| {
+            if let Some(work) = config_of_file(node) {
+                // A value that is not known yet keeps its place as a name.
+                let path = crate::prompt::render_prompt_lenient(work.path.trim(), &given);
+                return !has_changed(&work.path) || self.file(workflow, node, &path);
+            }
+            let Some(below) = crate::nested::target(node).and_then(|id| self.tree.get(id)) else {
+                return true;
+            };
+            if level > crate::nested::MAX_DEPTH {
+                return false;
+            }
+            let list = node.config.for_each.as_deref().unwrap_or("");
+            let items = if has_changed(list) {
+                parts(&crate::prompt::render_prompt_lenient(list, &given))
+            } else {
+                vec!["{{item}}".to_string()]
+            };
+            items.iter().all(|item| {
+                let mut given = given.clone();
+                given.insert("item".into(), item.clone());
+                let mut values: HashMap<String, String> = (below.inputs.iter())
+                    .filter_map(|input| Some((input.name.clone(), input.default.clone()?)))
+                    .collect();
+                let mut now = BTreeSet::new();
+                for (name, template) in node.config.workflow_inputs.iter().flatten() {
+                    let mut names = referenced_variables(template).into_iter();
+                    if has_changed(template) || (has_changed(list) && names.any(|n| n == "item")) {
+                        now.insert(name.clone());
+                    }
+                    if !template.trim().is_empty() {
+                        let value = crate::prompt::render_prompt_lenient(template, &given);
+                        values.insert(name.clone(), value);
+                    }
+                }
+                now.is_empty() || self.files(below, &values, &now, level + 1)
+            })
+        })
+    }
+
+    fn file(&self, workflow: &Workflow, node: &Node, path: &str) -> bool {
+        if crate::paths::is_elsewhere(path) {
+            return false;
+        }
+        let path = workspace::clean_path_input(path);
+        if crate::paths::is_elsewhere(&path) {
+            return false;
+        }
+        let path = PathBuf::from(path);
+        if crate::paths::names_a_device(&path) {
+            return false;
+        }
+        if path.is_absolute() {
+            return visible_or_new(self.home, self.root, &path);
+        }
+        crate::paths::is_relative(&path)
+            && match folder_of(workflow, node, self.root) {
+                Some(folder) => stays_inside(&folder, &path),
+                None => stays_inside(Path::new(""), &path),
+            }
+    }
 }
 
 /// A relative path that stays in the folder of its step, also through a link,
@@ -465,6 +592,7 @@ pub fn check(
 ) -> Result<(), String> {
     let uses = uses_below(workflow, tree);
     let folders = folders(workflow, tree, root);
+    let mut changed = BTreeSet::new();
     for input in &workflow.inputs {
         let Some(value) = inputs.get(&input.name) else {
             continue;
@@ -476,6 +604,7 @@ pub fn check(
         if input.options.contains(value) {
             continue;
         }
+        changed.insert(input.name.clone());
         let parts = match input.path_kind() {
             Some(_) => vec![value.clone()],
             None => parts(value),
@@ -489,6 +618,12 @@ pub fn check(
         if uses.names.contains(&input.name) && !parts.iter().all(|part| is_name(part)) {
             return Err(format!(
                 "A step uses “{}” as a name in a command. Use only letters, digits and . _ / # @ + - here, or start this run on the computer.",
+                input.name
+            ));
+        }
+        if uses.files.contains(&input.name) && !parts.iter().all(|part| is_file_name(part)) {
+            return Err(format!(
+                "A step uses “{}” in the name of a file. Use a plain name without a folder here, or start this run on the computer.",
                 input.name
             ));
         }
@@ -526,6 +661,14 @@ pub fn check(
                 input.name
             ));
         }
+    }
+    let mut values: HashMap<String, String> = (workflow.inputs.iter())
+        .filter_map(|input| Some((input.name.clone(), input.default.clone()?)))
+        .collect();
+    values.extend(inputs.clone());
+    let seen = Seen { tree, home, root };
+    if !changed.is_empty() && !seen.files(workflow, &values, &changed, 0) {
+        return Err("With these values, a step would use a file that this browser may not see. Choose another name, or start this run on the computer.".into());
     }
     Ok(())
 }
@@ -639,6 +782,102 @@ mod tests {
         }
         assert!(ok("count", "3") && ok("count", "2026-12-22") && ok("task", "lint"));
         assert!(!ok("count", "3; ls") && !ok("count", "-1") && !ok("task", "deploy"));
+    }
+
+    #[test]
+    fn a_text_is_only_the_name_of_a_visible_file() {
+        let home = tempfile::tempdir().expect("home");
+        let base = crate::paths::real(home.path()).expect("real");
+        let at = |path: &str| crate::paths::with_slashes(&base.join(path));
+        std::fs::create_dir_all(base.join("notes")).expect("folder");
+        std::fs::create_dir_all(base.join(".ssh")).expect("folder");
+        std::fs::write(base.join(".ssh/key"), "x").expect("file");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(base.join(".ssh/key"), base.join("notes/link")).expect("link");
+        let flow = |id: &str, steps: serde_json::Value| -> Workflow {
+            serde_json::from_value(json!({"schemaVersion": 1, "id": id, "name": id,
+                "inputs": [{"name": "name"}, {"name": "kept", "default": "../x"}],
+                "nodes": steps, "edges": []}))
+            .expect("workflow")
+        };
+        let step = |id: &str, kind: &str, config: serde_json::Value| json!({"id": id, "type": kind, "position": {"x": 0, "y": 0}, "config": config});
+        let file = |action: &str, path: &str| {
+            let work = json!({"action": action, "path": path, "text": "{{input.name}}"});
+            step(
+                "file",
+                "file",
+                json!({"file": work, "workingDir": at("notes")}),
+            )
+        };
+        let ok = |w: &Workflow, tree: &Tree, value: &str| {
+            super::check(w, tree, &fill(&[("name", value)]), &base, None).is_ok()
+        };
+        let none = Tree::new();
+        for action in ["read", "list", "save", "add"] {
+            for path in [
+                "{{input.name}}",
+                &at("notes/{{input.name}}"),
+                "a/{{input.name}}.md",
+            ] {
+                let w = flow("w", json!([file(action, path)]));
+                for good in ["Guest letter", "2026-12-24", "Offer (2).md", "größe"] {
+                    assert!(ok(&w, &none, good), "{action} {path} {good}");
+                }
+                for bad in [
+                    ".ssh",
+                    "../.ssh/key",
+                    "a/b",
+                    "a\\b",
+                    "~",
+                    "/etc/passwd",
+                    "C:x",
+                    "Library",
+                ] {
+                    assert!(!ok(&w, &none, bad), "{action} {path} {bad}");
+                }
+            }
+            // The rest of the path can make it a hidden one, or a link.
+            let hidden = flow("w", json!([file(action, &at(".{{input.name}}/key"))]));
+            assert!(!ok(&hidden, &none, "ssh"), "{action}");
+            #[cfg(unix)]
+            assert!(!ok(
+                &flow("w", json!([file(action, "{{input.name}}")])),
+                &none,
+                "link"
+            ));
+        }
+        // What the text only fills is free, and so is a saved value.
+        let filled = flow("w", json!([file("save", "{{input.kept}}.md")]));
+        assert!(ok(&filled, &none, "../any\ntext"));
+
+        // The same through a workflow that a step runs, also for each item.
+        let child = flow("child", json!([file("read", &at("{{input.name}}"))]));
+        let tree = Tree::from([("child".to_string(), child)]);
+        for config in [
+            json!({"workflowId": "child", "workflowInputs": {"name": "{{input.name}}"}}),
+            json!({"workflowId": "child", "forEach": "{{input.name}}", "workflowInputs": {"name": "{{item}}"}}),
+        ] {
+            let top = flow("w", json!([step("call", "workflow", config)]));
+            assert!(ok(&top, &tree, "notes"));
+            assert!(!ok(&top, &tree, "notes/link") && !ok(&top, &tree, ".ssh"));
+        }
+        let hidden = json!({"workflowId": "child", "workflowInputs": {"name": ".{{input.name}}"}});
+        assert!(!ok(
+            &flow("w", json!([step("call", "workflow", hidden)])),
+            &tree,
+            "ssh"
+        ));
+
+        // A step that reads goes where another one leads it.
+        let led = |action: &str| {
+            let first = step(
+                "say",
+                "data",
+                json!({"data": {"source": "{{input.name}}", "changes": []}}),
+            );
+            flow("w", json!([first, file(action, "{{node.say.output}}")]))
+        };
+        assert!(!ok(&led("read"), &none, "a.md") && ok(&led("save"), &none, "a.md"));
     }
 
     #[test]

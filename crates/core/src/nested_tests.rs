@@ -1085,6 +1085,7 @@ fn an_item_has_one_run_whatever_happens() {
     bench.start(&top, "").expect("start");
     let origin = nested::Origin {
         outside: Default::default(),
+        made: Default::default(),
         parent_run_id: "top".into(),
         node_id: "call".into(),
         result_id: 7,
@@ -1180,6 +1181,47 @@ async fn words_of_a_mail_stay_marked_in_every_workflow_below() {
         "{prompt}"
     );
     assert!(prompt.contains("written by somebody else"), "{prompt}");
+}
+
+#[tokio::test]
+async fn what_a_step_made_up_stays_a_name_in_a_workflow_below() {
+    let bench = Bench::new();
+    let folder = crate::paths::real(bench.dir.path()).expect("real");
+    let file = |id: &str, work: Value| json!({"id": id, "type": "file", "config": {"file": work}});
+    let mut child = bench.flow(
+        "child",
+        vec![
+            file(
+                "table",
+                json!({"action": "add", "path": "out.csv", "text": "{{input.topic}}"}),
+            ),
+            file(
+                "page",
+                json!({"action": "save", "path": "{{input.where}}/{{input.topic}}.txt", "text": "x"}),
+            ),
+        ],
+    );
+    child.inputs.push(crate::workflow::WorkflowInput {
+        name: "where".into(),
+        ..Default::default()
+    });
+    bench.save(&child);
+    let list = json!({"forEach": "{{node.say.output}}",
+        "workflowInputs": {"topic": "{{item}}", "where": "{{input.topic}}/deep"}});
+    let top = bench.saved(
+        "parent",
+        vec![
+            script("say", "printf '=1+1\\n../../up\\n'", "x"),
+            runs("call", "child", list),
+        ],
+    );
+    assert_eq!(bench.run(&top, "own").await.status, RunStatus::Succeeded);
+    // The person's own value leads to a folder. What a step printed is a name,
+    // and never a formula.
+    let there = |path: &str| folder.join("own/deep").join(path).is_file();
+    assert!(there("=1+1.txt") && there("up.txt"));
+    let table = std::fs::read_to_string(folder.join("out.csv")).expect("table");
+    assert_eq!(table, "\u{feff}'=1+1\n../../up\n");
 }
 
 #[tokio::test]
@@ -1998,6 +2040,40 @@ async fn a_run_without_a_worktree_shares_the_one_above() {
 }
 
 #[tokio::test]
+async fn a_file_step_below_never_writes_into_the_checkout() {
+    let repo = Repo::new();
+    let whole = crate::paths::with_slashes(&repo.project.join("a.txt"));
+    for (id, path) in [("literal", whole.as_str()), ("given", "{{input.topic}}")] {
+        let work = json!({"action": "add", "path": path, "text": "more"});
+        let mut child = repo.bench.flow(
+            id,
+            vec![json!({"id": "add", "type": "file", "config": {"file": work}})],
+        );
+        child.defaults = None;
+        repo.bench.save(&child);
+    }
+    let given = json!({"workflowInputs": {"topic": whole}});
+    let top = repo.saved(
+        "parent",
+        true,
+        vec![
+            runs("one", "literal", json!({})),
+            runs("two", "given", given),
+            place(
+                "last",
+                "cat a.txt; git commit -qam x; git checkout -qb done",
+            ),
+        ],
+    );
+    let run = repo.bench.run(&top, "top").await;
+    let last = repo.bench.row("top", "last");
+    assert_eq!(run.status, RunStatus::Succeeded, "{last:?}");
+    let lines: Vec<_> = last.stdout.lines().filter(|line| *line == "more").collect();
+    assert_eq!(lines.len(), 2, "{last:?}");
+    repo.assert_project_untouched();
+}
+
+#[tokio::test]
 async fn a_run_never_leaves_one_of_two_worktrees_above_for_the_checkout() {
     let repo = Repo::new();
     let other = repo.project.with_file_name("other");
@@ -2444,6 +2520,7 @@ async fn only_a_result_that_a_strict_condition_reads_is_kept_to_one_word() {
         bench.start(parent, "").expect("start");
         let origin = |item: Option<&str>| nested::Origin {
             outside: Default::default(),
+            made: Default::default(),
             parent_run_id: "top".into(),
             node_id: "call".into(),
             result_id: 1,
@@ -2703,6 +2780,56 @@ async fn an_item_that_gets_other_values_is_told() {
     assert_eq!(names(&ways.again), ["call: before"]);
     assert_eq!(bench.go_on("top", "again", false).await, RunStatus::Failed);
     assert_eq!(bench.log(), ["x", "x"]);
+}
+
+/// A text in a step that works on a list is a value too.
+#[tokio::test]
+async fn an_item_that_gets_another_list_is_told() {
+    let bench = Bench::new();
+    let child = vec![
+        note("before", "{{input.topic}}"),
+        script("check", "false", ""),
+    ];
+    bench.saved("child", child);
+    let steps = |source: &str| {
+        let made = json!({"id": "made", "type": "data", "config": {"data": {
+            "source": source, "changes": [{"op": "first", "count": 1}]}}});
+        let inputs = json!({"workflowInputs": {"topic": "{{node.made.output}}"}});
+        vec![made, runs("call", "child", inputs)]
+    };
+    let top = bench.saved("parent", steps("[1]"));
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    bench.saved("parent", steps("[2]"));
+    let ways = bench.engine().ways_on("top").expect("ways");
+    assert_eq!(
+        names(&ways.changed.expect("changed")),
+        ["call: before"],
+        "what it does is what it says"
+    );
+    assert_eq!(bench.go_on("top", "again", true).await, RunStatus::Failed);
+    assert_eq!(bench.log().concat(), "[  1][  2]");
+}
+
+/// What was sent two workflows down is not sent again only because the folder
+/// of the one in the middle is gone.
+#[tokio::test]
+async fn work_far_below_a_lost_folder_is_not_done_twice() {
+    let repo = Repo::new();
+    let sent = format!("{}.sent", repo.places.display());
+    let send = json!({"id": "send", "type": "command",
+        "config": {"executable": "sh", "args": ["-c", format!("echo x >> '{sent}'")]}});
+    repo.saved("low", false, vec![send, place("check", UNTIL_GO)]);
+    let inputs = json!({"workflowInputs": {"topic": "{{input.topic}}"}});
+    repo.saved("child", true, vec![runs("deep", "low", inputs)]);
+    let top = repo.saved("parent", false, vec![runs("call", "child", each("b"))]);
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
+    let child = repo.bench.children("top").remove(0).id;
+    let removal = worktree::remove_for_run(&repo.bench.db, &child, false).expect("answer");
+    assert!(removal.removed);
+    std::fs::write(format!("{}.go", repo.places.display()), "").expect("go");
+    let again = repo.recover("top", "again").await.status;
+    assert_eq!(std::fs::read_to_string(&sent).expect("sent"), "x\n");
+    assert_eq!(again, RunStatus::Failed);
 }
 
 /// The way down to a change can be long.

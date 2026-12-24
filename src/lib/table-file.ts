@@ -22,14 +22,13 @@ const csvLine = (row: readonly string[], sign: string): string =>
     )
     .join(sign);
 
-/** A spreadsheet works out a cell that starts like a formula. */
-function noFormula(cell: string): string {
-  const start = cell.trimStart().charAt(0);
+/** A spreadsheet works out a cell that starts like a formula, also one that it
+ * finds in the middle of this one when it splits the lines at another sign. */
+function noFormula(raw: string): string {
+  const cell = raw.replace(/([,;\t\n\r])(?=[=+\-@＝＋－＠][^])/gu, '$1 ');
+  // A number stays one, but `+1-2` is a sum.
   const formula =
-    /^[\t\r]/.test(cell) ||
-    start === '=' ||
-    start === '@' ||
-    ('+-＝＋－＠'.includes(start) && start !== '' && /[^0-9 +\-.,()/%€$£]/u.test(cell));
+    /^[\t\r]/.test(cell) || /^\s*(?:[=@＝＠]|[+\-＋－].*?[^0-9 .,%€$£])/su.test(cell);
   return formula ? `'${cell}` : cell;
 }
 
@@ -47,8 +46,10 @@ export function rowsFor(
   const start = head.replace(/^\uFEFF+/, '');
   const clean = (row: readonly string[]): string[] =>
     guard ? row.map(noFormula) : [...row];
-  const { names, rows } = tableOf(text);
-  if (start.trim() === '') {
+  const isNew = start.trim() === '';
+  const own = sign === '\t' || isNew ? sign : cellSign(start);
+  const { names, rows } = tableOf(text, sign === '\t' || !isNew ? own : undefined);
+  if (isNew) {
     const all = names === null ? rows : [names, ...rows];
     return {
       lines: all.map((row) => csvLine(clean(row), sign)).join('\n'),
@@ -56,7 +57,6 @@ export function rowsFor(
       leftOut: [],
     };
   }
-  const own = sign === '\t' ? sign : cellSign(start);
   const columns = cellsOf(start, own)[0] ?? [];
   const keys = columns.map(columnKey);
   const line = (row: readonly string[]): string => csvLine(clean(row), own);
@@ -77,6 +77,13 @@ export function rowsFor(
   });
   // A plain list has no names of its own.
   if (names.length === 1 && names[0] === 'value' && places[0] === -1) places = [0];
+  places.forEach((place, at) => {
+    const before = places.indexOf(place);
+    if (place >= 0 && before < at)
+      throw new Error(
+        `The fields ${names[before] ?? ''} and ${names[at] ?? ''} both belong to the column ${columns[place] ?? ''}. Leave one of them out.`,
+      );
+  });
   if (names.length > 0 && places.every((place) => place < 0))
     throw new Error(
       `The table has none of these fields: ${names.join(', ')}. Its columns are ${columns.join(', ')}.`,
@@ -98,10 +105,11 @@ export function rowsFor(
 
 /** A text as the content of a new table file. JSON becomes a table. */
 export function tableFile(text: string, sign: string, guard: boolean): string {
-  const { names, rows } = tableOf(text);
+  const isTsv = sign === '\t';
+  const { names, rows } = tableOf(text, isTsv ? sign : undefined);
   if (names !== null) return rowsFor('', text, sign, guard).lines;
-  if (!guard || rows.every((row) => row.every((cell) => noFormula(cell) === cell)))
-    return text.trim();
-  const own = cellSign(text);
+  if (!guard) return text.trim();
+  // Written again cell by cell, as the program that opens it splits them.
+  const own = isTsv ? sign : cellSign(text);
   return rows.map((row) => csvLine(row.map(noFormula), own)).join('\n');
 }
