@@ -217,8 +217,8 @@ const OPENS = /[“‘„«"'`]\s?$/;
 const CLOSES = /^\s?[”’“»"'`]/;
 
 /** Signs at the ends are no part of a message: `✓ Saved` is `Saved`. The app does the same. */
-export const BEFORE = /^(?:[\s·•→←↑↓✓✗×▸▾]|\+ )*/;
-export const AFTER = /[\s·•→←↑↓✓✗×▸▾]*$/;
+export const BEFORE = /^(?:[\s·•→←↑↓✓✗×▸▾▶✦⧉⤢]|\+ )*/;
+export const AFTER = /[\s·•→←↑↓✓✗×▸▾▶✦⧉⤢]*$/;
 
 /**
  * The message of one form, with what belongs in its numbers. Two parts that

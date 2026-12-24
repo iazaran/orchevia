@@ -18,6 +18,8 @@ export type Language = (typeof LANGUAGES)[number]['id'];
 /** `system`: the language of this computer when it is one of the five. */
 export type LanguageChoice = 'system' | Language;
 export type Words = Record<string, string>;
+/** The numbers of a message that hold a name of a person or a file. */
+type Names = Record<string, number[] | undefined>;
 
 const LISTS: Record<Exclude<Language, 'en'>, () => Promise<{ default: Words }>> = {
   fr: () => import('../languages/fr.json'),
@@ -25,6 +27,7 @@ const LISTS: Record<Exclude<Language, 'en'>, () => Promise<{ default: Words }>> 
   de: () => import('../languages/de.json'),
   es: () => import('../languages/es.json'),
 };
+const NAMES = (): Promise<{ default: Names }> => import('../languages/names.json');
 const CHOICE = 'orchevia.language.v1';
 
 export const isLanguage = (value: unknown): value is Language =>
@@ -63,6 +66,7 @@ interface State {
 }
 let state: State | null = null;
 let words: Map<string, string> | null = null;
+let names: Names = {};
 let patterns: Patterns | null = null;
 let known = new Map<string, string>();
 let region = '';
@@ -93,8 +97,11 @@ async function load(choice: LanguageChoice): Promise<void> {
   const list =
     language === 'en'
       ? null
-      : await LISTS[language]().then(
-          (file) => file.default,
+      : await Promise.all([LISTS[language](), NAMES()]).then(
+          ([file, given]) => {
+            names = given.default;
+            return file.default;
+          },
           () => undefined,
         );
   if (mine !== asked) return;
@@ -104,8 +111,13 @@ async function load(choice: LanguageChoice): Promise<void> {
 }
 
 /** For tests: a language with a list of its own. */
-export function setWordsForTests(language: Language, list: Words | null): void {
+export function setWordsForTests(
+  language: Language,
+  list: Words | null,
+  given: Names = {},
+): void {
   asked++;
+  names = given;
   speak(language, list, language);
 }
 
@@ -165,7 +177,7 @@ const NUMBERS = /\{(\d+)\}/g;
 const PARTS = /\{(\d+)\}|<(\d+)\/>|<(\d+)>|<\/(\d+)>/g;
 
 /** Spaces and signs around a text are no part of the message: `✓ Saved`. */
-const EDGES = /^((?:[\s·•→←↑↓✓✗×▸▾]|\+ )*)([^]*?)([\s·•→←↑↓✓✗×▸▾]*)$/;
+const EDGES = /^((?:[\s·•→←↑↓✓✗×▸▾▶✦⧉⤢]|\+ )*)([^]*?)([\s·•→←↑↓✓✗×▸▾▶✦⧉⤢]*)$/;
 function within(text: string, find: (bare: string) => string | null): string {
   const [, before = '', bare = '', after = ''] = EDGES.exec(text) ?? [];
   const found = bare === '' ? null : find(bare);
@@ -191,10 +203,16 @@ export function t(
   tags?: readonly Tag[],
 ): ReactNode {
   const text = translated(message);
-  if (tags === undefined && !args.some((one) => typeof one === 'object' && one !== null))
-    return args.length === 0
-      ? text
-      : text.replace(NUMBERS, (_, at: string) => asText(args[Number(at)]));
+  if (
+    tags === undefined &&
+    !args.some((one) => typeof one === 'object' && one !== null)
+  ) {
+    if (args.length === 0) return text;
+    const out = text.replace(NUMBERS, (_, at: string) => asText(args[Number(at)]));
+    // It is ready, so `shown` must not look for words of the app in its names.
+    if (words !== null) remember(out, out);
+    return out;
+  }
   const top: ReactNode[] = [];
   const open: { inside: ReactNode[]; tag: string }[] = [{ inside: top, tag: '' }];
   let from = 0;
@@ -233,6 +251,7 @@ interface Pattern {
   /** Letters that are fixed. The pattern with the most of them wins. */
   weight: number;
   text: string;
+  names: number[];
 }
 /** Every pattern is found by its rarest word. */
 interface Patterns {
@@ -261,7 +280,7 @@ function buildPatterns(list: Map<string, string>): Patterns {
     });
     if (weight === 0) continue;
     for (const word of found) often.set(word, (often.get(word) ?? 0) + 1);
-    all.push({ pattern: { parts, weight, text }, found });
+    all.push({ pattern: { parts, weight, text, names: names[message] ?? [] }, found });
   }
   const byWord = new Map<string, Pattern[]>();
   const others: Pattern[] = [];
@@ -310,9 +329,10 @@ function look(text: string, depth: number): string | null {
     if (best.is !== null && one.weight <= best.is.weight) return;
     const found = fits(one, text);
     if (found === null) return;
+    // `{0} steps` counts, so it says nothing about “Dance steps”.
+    const counts = one.parts.length === 2 && /^, \p{Ll}+$/u.test(one.parts.join(','));
     if (
-      one.weight < WEAK &&
-      depth === 0 &&
+      (counts || (one.weight < WEAK && depth === 0)) &&
       found.some((part) => !/^[\d.,:\s]+$/.test(part))
     )
       return;
@@ -337,10 +357,12 @@ function look(text: string, depth: number): string | null {
   return target.replace(NUMBERS, (_, number: string) => {
     const at = Number(number);
     const part = parts[at] ?? '';
-    // Names that people gave stand in quotes.
-    const quoted =
-      /[“‘„«"'`]\s?$/.test(fixed[at] ?? '') && /^\s?[”’“»"'`]/.test(fixed[at + 1] ?? '');
-    return quoted || depth >= DEEPEST ? part : (look(part, depth + 1) ?? part);
+    // Names that people gave stand in quotes, or the list knows them.
+    const given =
+      is.names.includes(at) ||
+      (/[“‘„«"'`]\s?$/.test(fixed[at] ?? '') &&
+        /^\s?[”’“»"'`]/.test(fixed[at + 1] ?? ''));
+    return given || depth >= DEEPEST ? part : (look(part, depth + 1) ?? part);
   });
 }
 
@@ -380,9 +402,12 @@ function shownText(text: string): string {
   const before = known.get(text);
   if (before !== undefined) return before;
   const out = within(text, (bare) => look(bare, 0));
+  remember(text, out);
+  return out;
+}
+function remember(text: string, out: string): void {
   if (known.size >= 4000) known.clear();
   known.set(text, out);
-  return out;
 }
 
 /**

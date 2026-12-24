@@ -1,4 +1,5 @@
 // The lists in `src/languages`: read them, check them, write them.
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './collect.mjs';
@@ -19,7 +20,8 @@ const all = (text, pattern) => (text.match(pattern) ?? []).sort().join(' ');
 /** What a translation lost or broke, in words, or `null` when it is good. */
 export function problem(message, text) {
   if (typeof text !== 'string' || text.trim() === '') return 'is empty';
-  if (text !== text.trim()) return 'has a space at its start or end';
+  // French has a narrow one before a colon, which does not break the line.
+  if (/^[ \t\r\n]|[ \t\r\n]$/.test(text)) return 'has a space at its start or end';
   const numbers = /(?<!\{)\{\d+\}(?!\})/g;
   if (all(message, numbers) !== all(text, numbers))
     return `needs the numbers ${all(message, numbers) || '(none)'}`;
@@ -80,12 +82,33 @@ export function share(entries, wanted) {
   return entries.slice((part - 1) * size, part * size);
 }
 
-/** Answers as `{ "English": "translation" }` or as the lines of `next` with `to`. */
+/** A short name of a message, so that nobody has to write the English again. */
+export const idOf = (message) =>
+  createHash('sha256').update(message).digest('hex').slice(0, 8);
+
+/** The message of each answer, which has its id or its English text. */
+export function byMessage(messages, answers) {
+  const ids = new Map();
+  for (const message of Object.keys(messages)) {
+    const id = idOf(message);
+    if (ids.has(id)) throw new Error(`Two texts have the id ${id}. Answer with "en".`);
+    ids.set(id, message);
+  }
+  return Object.entries(answers).map(([key, text]) => [
+    messages[key] === undefined ? (ids.get(key) ?? key) : key,
+    text,
+  ]);
+}
+
+/**
+ * Answers as `{ "id": "translation" }`, with the English text for the id, or as
+ * the lines of `next` with `to`.
+ */
 export function readAnswers(text) {
   const out = {};
   const add = (one) => {
-    if (typeof one.en === 'string') {
-      if (typeof one.to === 'string' && one.to !== '') out[one.en] = one.to;
+    if (typeof one.en === 'string' || typeof one.to === 'string') {
+      if (typeof one.to === 'string' && one.to !== '') out[one.en ?? one.id] = one.to;
     } else Object.assign(out, one);
   };
   let whole;

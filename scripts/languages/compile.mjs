@@ -197,7 +197,20 @@ function settled(node) {
     return /^(?:node|step|n|target|source|entry|failed|one\.node)$/.test(
       lastName(at.expression),
     );
+  if (name === 'name' && ts.isPropertyAccessExpression(at) && ofTheApp(at.expression))
+    return false;
   return GIVEN.test(name) || (ts.isPropertyAccessExpression(at) && READY.test(name));
+}
+
+/** `KINDS[kind].name`, `deed.name`: a list in the source, so the app gave the name. */
+function ofTheApp(node) {
+  const at = bare(node);
+  if (/^(?:deed|preset)$/.test(lastName(at))) return true;
+  return (
+    ts.isElementAccessExpression(at) &&
+    ts.isIdentifier(at.expression) &&
+    /^[A-Z][A-Z\d_]+$/.test(at.expression.text)
+  );
 }
 
 /**

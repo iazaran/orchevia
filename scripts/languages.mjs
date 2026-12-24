@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // The texts of the app in five languages. `docs/languages.md` explains it.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { collect, listed } from './languages/collect.mjs';
+import { collect, listed, listedNames } from './languages/collect.mjs';
 import {
+  byMessage,
   changeList,
   compare,
+  idOf,
   inWorkingOrder,
   LANGUAGES,
   listFile,
@@ -24,7 +26,8 @@ const HELP = `The texts of Orchevia in French, Dutch, German and Spanish.
   node scripts/languages.mjs tidy de             remove translations of texts that are gone
   node scripts/languages.mjs left-out            texts of the source that are not taken, to look for gaps
 
-Add "in PART" to "next" for the texts of some files only: next de 200 in HomeView
+FILE is JSON with the ids of "next" and the translations: {"0f3a9c1d": "Sichern"}
+Add "in PART" to "next" for the texts of some files only: next de 200 in HomeView,App.tsx
 `;
 
 const say = (text) => process.stdout.write(`${text}\n`);
@@ -39,7 +42,11 @@ function check() {
   const messages = readList('messages');
   const total = Object.keys(messages).length;
   say(`${total} texts`);
-  if (listed(collect()) !== readFileSync(listFile('messages'), 'utf8'))
+  const found = collect();
+  if (
+    listed(found) !== readFileSync(listFile('messages'), 'utf8') ||
+    listedNames(found) !== readFileSync(listFile('names'), 'utf8')
+  )
     fail('messages.json is out of date. Run: node scripts/languages.mjs collect');
   for (const [id, name] of Object.entries(LANGUAGES)) {
     const { missing, unused, broken } = compare(messages, readList(id));
@@ -62,10 +69,15 @@ function next() {
   const list = readList(language);
   const wanted = share(inWorkingOrder(readList('messages')), rest[1])
     .filter(([message]) => list[message] === undefined)
-    .filter(([, about]) => !part || about.in.some((file) => file.includes(part)));
+    .filter(
+      ([, about]) =>
+        !part ||
+        part.split(',').some((one) => about.in.some((file) => file.includes(one))),
+    );
   for (const [en, about] of wanted.slice(0, count))
     say(
       JSON.stringify({
+        id: idOf(en),
         en,
         to: '',
         as: about.as.join(', '),
@@ -81,7 +93,7 @@ function next() {
 function apply() {
   if (!rest[0]) throw new Error('Name the file with the answers.');
   const messages = readList('messages');
-  const answers = Object.entries(readAnswers(readFileSync(rest[0], 'utf8')));
+  const answers = byMessage(messages, readAnswers(readFileSync(rest[0], 'utf8')));
   let taken = 0;
   changeList(language, (list) => {
     for (const [message, text] of answers) {
@@ -127,6 +139,7 @@ try {
   else if (what === 'collect') {
     const all = collect();
     writeFileSync(listFile('messages'), listed(all));
+    writeFileSync(listFile('names'), listedNames(all));
     say(`${all.size} texts in messages.json.`);
   } else if (what === 'next') next();
   else if (what === 'apply') apply();

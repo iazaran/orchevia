@@ -165,6 +165,9 @@ export function collectTs(code, file, options) {
     if (where.how === 'never' || technical(text)) return false;
     if ([where.name, ...inside].some((one) => names.includes(one)) && !/[.?]$/.test(text))
       return false;
+    // `<Icon name="search">`
+    if (where.how === 'attribute' && /^(?:name|tone)$/.test(where.name))
+      return isPhrase(text) || isSentence(text);
     // A function or table by its name, a variable only in its own file.
     if (where.how === 'return' && everywhere.has(inside[0])) return true;
     if (
@@ -208,7 +211,9 @@ export function collectTs(code, file, options) {
       if (text && isText(text)) {
         const parts =
           values && ts.isArrayLiteralExpression(values) ? values.elements : [];
-        found(text.text, {
+        const wordy = /\p{L}{2}/u.test(text.text);
+        const take = wordy ? found : () => {};
+        take(text.text, {
           where: 't',
           parts: parts.map((one) => one.getText(source).replace(/\s+/g, ' ')),
           tags: [],

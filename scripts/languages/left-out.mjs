@@ -211,6 +211,7 @@ const TO_A_PROGRAM = {
 
 /** Not from here: the built-in workflows come from `builtin-templates.json`. */
 const FROM_ELSEWHERE = {
+  'src/lib/repeated-work.ts': ['demoRepeatedWork'],
   'crates/core/src/templates.rs': true,
   'crates/core/src/templates/everyday.rs': true,
 };

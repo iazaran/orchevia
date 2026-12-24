@@ -2,16 +2,19 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { collect, listed, ROOT } from './languages/collect.mjs';
+import { collect, listed, listedNames, ROOT } from './languages/collect.mjs';
 import { collectRust } from './languages/collect-rust.mjs';
 import { collectTs } from './languages/collect-ts.mjs';
 import { compile } from './languages/compile.mjs';
 import { ALSO, entries } from './languages/left-out.mjs';
+import { givesName } from './languages/words.mjs';
 import {
   compare,
   inWorkingOrder,
   LANGUAGES,
   problem,
+  byMessage,
+  idOf,
   readAnswers,
   readList,
   share,
@@ -133,6 +136,15 @@ test('answers come back as an object or line by line', () => {
   assert.throws(() => readAnswers('{"en":"Save","to":"a"}\nnope'), /Line 2/);
 });
 
+test('an answer names its text by the id or in English', () => {
+  const messages = { Save: {}, Open: {} };
+  assert.deepEqual(byMessage(messages, { [idOf('Save')]: 'Sichern', Open: 'Öffnen' }), [
+    ['Save', 'Sichern'],
+    ['Open', 'Öffnen'],
+  ]);
+  assert.deepEqual(byMessage(messages, { gone: 'Weg' }), [['gone', 'Weg']]);
+});
+
 test('four people get four shares that hold everything once', () => {
   const all = inWorkingOrder(readList('messages'));
   const parts = [1, 2, 3, 4].flatMap((one) => share(all, `${one}/4`));
@@ -140,9 +152,36 @@ test('four people get four shares that hold everything once', () => {
   assert.equal(new Set(parts.map(([text]) => text)).size, all.length);
 });
 
+test('a number that holds a name is known by the code that fills it', () => {
+  for (const code of [
+    'workflow.name',
+    'node.label ?? node.id',
+    'nameOf(run)',
+    'stepLabel(r.nodeId, node?.label)',
+    "limiting.map((p) => p.name).join(', ')",
+    'path.display()',
+    '& folder',
+    'self.app.name',
+  ])
+    assert.ok(givesName(code), code);
+  for (const code of [
+    'count',
+    'name',
+    'KINDS[kind].name',
+    'deed.name',
+    "name ?? 'A folder'",
+    'setting.label',
+    'errorMessage(err)',
+    'plural(n)',
+  ])
+    assert.ok(!givesName(code), code);
+});
+
 test('messages.json lists every text of the source', () => {
+  const all = collect();
+  const kept = (name) => readFileSync(join(ROOT, `src/languages/${name}.json`), 'utf8');
   assert.ok(
-    listed(collect()) === readFileSync(join(ROOT, 'src/languages/messages.json'), 'utf8'),
+    listed(all) === kept('messages') && listedNames(all) === kept('names'),
     'messages.json is out of date. Run: node scripts/languages.mjs collect',
   );
 });

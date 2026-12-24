@@ -7,7 +7,7 @@ import { compile } from './compile.mjs';
 import { collectRust } from './collect-rust.mjs';
 import { collectTs, shownBy } from './collect-ts.mjs';
 import { ALSO, leftOut, namesIn } from './left-out.mjs';
-import { technical } from './words.mjs';
+import { givesName, technical } from './words.mjs';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -33,6 +33,19 @@ const isCore = (file) =>
   file.endsWith('.rs') && !/(?:_tests|\/tests|\/cases)\.rs$|\/tests\//.test(file);
 
 /**
+ * The numbers of a message that hold a name, so that nothing looks it up. In
+ * quotes that is clear without the list.
+ */
+const namesOf = (text, parts) =>
+  parts.flatMap((part, at) => {
+    const [, before = '', after = ''] = text.split(
+      new RegExp(`(.?)\\{${at}\\}(.?)`, 'u'),
+    );
+    const quoted = /[“‘"'`]/.test(before) && /[”’"'`]/.test(after);
+    return !quoted && givesName(part) ? [at] : [];
+  });
+
+/**
  * All messages: `Map(text → { in: files, as: places, with: parts })`. `left`
  * gets the texts that were not taken, for a look by a person.
  */
@@ -46,6 +59,9 @@ export function collect({ left = () => {} } = {}) {
     one.in.add(file);
     if (about.where) one.as.add(about.where);
     const parts = [...about.parts, ...about.tags.map((tag, at) => `<${at + 1}> ${tag}`)];
+    // A number has a name in it only when it does so everywhere.
+    const names = namesOf(clean, about.parts);
+    one.names = one.names ? one.names.filter((at) => names.includes(at)) : names;
     if (one.with.length === 0)
       one.with = parts.map((part) => (part.length > 60 ? `${part.slice(0, 59)}…` : part));
   };
@@ -146,7 +162,21 @@ export function listed(all) {
         as: [...one.as].sort(order).slice(0, 3),
       };
       if (one.with.length > 0) about.with = one.with;
+      if (one.names?.length > 0) about.names = one.names;
       return `${JSON.stringify(text)}: ${JSON.stringify(about)}`;
     });
   return `{\n${lines.join(',\n')}\n}\n`;
 }
+
+/** The messages with names in them, as the app loads them: `names.json`. */
+export const listedNames = (all) =>
+  `${JSON.stringify(
+    Object.fromEntries(
+      [...all]
+        .filter(([, one]) => one.names?.length > 0)
+        .sort(([a], [b]) => order(a, b))
+        .map(([text, one]) => [text, one.names]),
+    ),
+    null,
+    1,
+  )}\n`;
