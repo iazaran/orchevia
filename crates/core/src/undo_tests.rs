@@ -1172,10 +1172,10 @@ async fn going_on_does_undone_steps_again() {
             step("last", "test -f ../fixed && cat one.txt two.txt > all.txt"),
             {"id": "end", "type": "end", "config": {}, "position": {"x": 0, "y": 0}}],
         "edges": [
-            {"id": "a", "source": "start", "target": "one"},
-            {"id": "b", "source": "start", "target": "two"},
+            {"id": "a", "source": "start", "target": "two"},
+            // Not at the same time: a file that appears then belongs to both.
+            {"id": "b", "source": "two", "target": "one"},
             {"id": "c", "source": "one", "target": "last"},
-            {"id": "d", "source": "two", "target": "last"},
             {"id": "e", "source": "last", "target": "end"}],
     }))
     .unwrap();
