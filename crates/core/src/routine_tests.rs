@@ -1153,7 +1153,10 @@ async fn an_app_step_goes_without_the_connection_of_the_author() {
     assert!((made.left_out.iter()).any(|left| left == "Your sign-in to apps"));
     let opened = open(&file).unwrap();
     assert_eq!(opened.differences, []);
-    let apps = opened.needs.iter().filter(|one| one.kind == super::fit::NeedKind::App);
+    let apps = opened
+        .needs
+        .iter()
+        .filter(|one| one.kind == super::fit::NeedKind::App);
     let apps: Vec<_> = apps
         .map(|one| (one.name.as_str(), one.steps.len()))
         .collect();
