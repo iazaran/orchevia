@@ -150,6 +150,33 @@ describe('starting when something happens', () => {
     ]);
   });
 
+  it('never changes another step than the one that the button names', async () => {
+    const made = await addWorkflow('Digest');
+    await open([made]);
+    await user.click(dialog().getByRole('button', { name: /A page changes/ }));
+    // Another device put another AI step in its place.
+    const other = {
+      ...made.definition,
+      nodes: made.definition.nodes.map((node) =>
+        node.id === 'sum' ? { ...node, id: 'new', label: 'Translate' } : node,
+      ),
+      edges: made.definition.edges.map((edge) => ({
+        ...edge,
+        source: edge.source === 'sum' ? 'new' : edge.source,
+        target: edge.target === 'sum' ? 'new' : edge.target,
+      })),
+    };
+    await backend.saveWorkflow(other);
+    await user.click(
+      dialog().getByRole('button', { name: 'Give it to the step “Sum up”' }),
+    );
+    expect(await dialog().findByText(/This step was changed elsewhere/)).toBeVisible();
+    expect((await backend.getWorkflow(made.id))?.definition).toEqual(other);
+    expect(
+      await dialog().findByRole('button', { name: 'Give it to the step “Translate”' }),
+    ).toBeVisible();
+  });
+
   it('continues after another workflow, but never after itself', async () => {
     const [first, second] = [await addWorkflow('First'), await addWorkflow('Second')];
     await open([first, second]);
@@ -306,6 +333,40 @@ describe('starting when something happens', () => {
       ...other,
       defaults: { repoDir: '/second', branch: 'main' },
     });
+  });
+
+  it('says so when another device gave the workflow another folder', async () => {
+    const made = await addWorkflow('Bills', '{{input.filePath}}');
+    const workflow = await backend.saveWorkflow({
+      ...made.definition,
+      defaults: { repoDir: '/first', branch: 'main' },
+    });
+    useAppStore.setState({
+      workflows: [workflow],
+      schedules: [],
+      watchers: [],
+      notifications: [],
+      pendingAutomation: {
+        kind: 'watcher',
+        workflowId: workflow.id,
+        preset: { kind: 'folderChanged', repoDir: '/first' },
+      },
+    });
+    render(<AutomationsView />);
+    const folder = dialog().getByLabelText('Folder to watch');
+    await user.clear(folder);
+    await user.type(folder, '/second');
+    const defaults = { repoDir: '/third', branch: 'main' };
+    await backend.saveWorkflow({ ...workflow.definition, defaults });
+    const button = dialog().getByRole('button', { name: 'Save watcher' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    expect(
+      await dialog().findByText(/The workflow now works in \/third\./),
+    ).toBeVisible();
+    expect((await backend.getWorkflow(workflow.id))?.definition.defaults).toEqual(
+      defaults,
+    );
   });
 
   it('never saves the files of mails where a repository was', async () => {

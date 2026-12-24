@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { profileOptionLabel, type AgentProfile } from '../lib/agents';
-import { howItWorks, keepTaskAgent } from '../lib/do-once';
+import { howItWorks, keepTaskAgent, toldAbout } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { useAppStore } from '../store';
 import { Modal } from './Modal';
@@ -35,7 +35,8 @@ export function ChooseTaskAgent({
   current: string | null;
   /** The choice starts the task that the person wrote. */
   starts: boolean;
-  onChosen: (id: string) => void;
+  /** The AI, and what its card said about it. */
+  onChosen: (id: string, told: string) => void;
   onClose: () => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
@@ -44,12 +45,14 @@ export function ChooseTaskAgent({
   // Whoever closes the question while the answer is on its way starts nothing.
   const closed = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const choose = (id: string): void => {
+  const choose = (profile: AgentProfile): void => {
+    const { id } = profile;
+    const told = toldAbout(profile, appDefault);
     setBusy(true);
     setError(null);
     keepTaskAgent(id)
       .then(() => {
-        if (!closed.current) onChosen(id);
+        if (!closed.current) onChosen(id, told);
       })
       .catch((err: unknown) => {
         setError(errorMessage(err));
@@ -79,7 +82,7 @@ export function ChooseTaskAgent({
               className="choice-card"
               aria-pressed={profile.id === current}
               disabled={busy}
-              onClick={() => choose(profile.id)}
+              onClick={() => choose(profile)}
             >
               <span className="choice-card-text">
                 <strong>{profileOptionLabel(profile)}</strong>

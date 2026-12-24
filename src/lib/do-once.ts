@@ -53,6 +53,12 @@ export function howItWorks(
     : place;
 }
 
+/** What a person was told about this AI. When it changes, the task waits. */
+export const toldAbout = (
+  profile: AgentProfile,
+  appDefault: AppPermissionDefault | null,
+): string => JSON.stringify([profile.id, profile.name, howItWorks(profile, appDefault)]);
+
 /** Keeps the choice, as the page of the playbooks does. */
 export const keepTaskAgent = (profileId: string): Promise<unknown> =>
   getBackend().savePreference({

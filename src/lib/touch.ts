@@ -333,6 +333,8 @@ class Collector {
     one: Workflow,
     first: readonly string[],
     only: boolean,
+    /** The workflow that the person starts, not one that another one runs. */
+    top: boolean,
     asked = false,
     above: readonly string[] = [],
   ): Over {
@@ -353,13 +355,7 @@ class Collector {
         const place = node.type === 'file' ? readableText(one, where ?? '') : where;
         this.add(group, what, place, asks);
       };
-      stepTouches(
-        node,
-        own === '' ? folder : folderName(own),
-        this.names,
-        above.length === 0,
-        add,
-      );
+      stepTouches(node, own === '' ? folder : folderName(own), this.names, top, add);
       const key = node.type === 'http' ? node.config.http?.auth?.key : undefined;
       if (key !== undefined && key !== '') this.keys.add(key);
       const goesOn = waits(node) === null;
@@ -368,7 +364,7 @@ class Collector {
         const next = this.names.lookup(id);
         if (next === undefined)
           add('sends', 'Can do anything through', 'a workflow that is not here');
-        else this.walk(next, startOf(next), only, asks, [...above, one.id]);
+        else this.walk(next, startOf(next), only, false, asks, [...above, one.id]);
       }
       if (isFree && goesOn && isLast(one, node)) over.done = true;
       if (isFree && endsIt(one, node)) over.failed = true;
@@ -406,7 +402,7 @@ class Collector {
 /** What a workflow and those that it runs can touch. */
 export function touchLabel(workflow: Workflow, names: TouchNames): TouchLabel {
   const found = new Collector(names);
-  found.walk(workflow, startOf(workflow), false);
+  found.walk(workflow, startOf(workflow), false, true);
   return found.label();
 }
 
@@ -418,10 +414,10 @@ export function touchesAfter(waiting: readonly Waiting[], names: TouchNames): To
   const found = new Collector(names);
   let inside: Workflow | undefined;
   let over: Over = { done: true, failed: false };
-  for (const { workflow, after, done, more } of waiting) {
+  for (const [level, { workflow, after, done, more }] of waiting.entries()) {
     // The next item does the same from its beginning.
     if (more === true && inside !== undefined && over.done) {
-      const next = found.walk(inside, startOf(inside), true);
+      const next = found.walk(inside, startOf(inside), true, false);
       over = { done: next.done, failed: over.failed || next.failed };
     }
     if (!over.done && !over.failed) break;
@@ -445,6 +441,7 @@ export function touchesAfter(waiting: readonly Waiting[], names: TouchNames): To
             workflow,
             next.map((edge) => edge.target),
             true,
+            level === waiting.length - 1,
           )
         : { done: over.done, failed: false };
     over = { done: then.done, failed: then.failed || lost };

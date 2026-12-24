@@ -454,14 +454,22 @@ function ArrivalNotice({
   if (usesArrival(workflow, form.kind)) return null;
   const step = firstAgentStep(workflow);
   const names = arrivals(form.kind);
-  const add = (): void => {
+  const add = (stepId: string): void => {
     setBusy(true);
     setError(null);
-    changeStored(workflow.id, (stored) =>
-      usesArrival(stored, form.kind) ? null : withArrival(stored, form.kind),
-    )
+    changeStored(workflow.id, (stored) => {
+      if (usesArrival(stored, form.kind)) return null;
+      const next = withArrival(stored, form.kind, stepId);
+      if (next === null)
+        throw new Error('This step was changed elsewhere. Look which one is meant now.');
+      return next;
+    })
       .then(() => setTold(workflow.id))
-      .catch((err: unknown) => setError(errorMessage(err)))
+      .catch((err: unknown) => {
+        setError(errorMessage(err));
+        return useAppStore.getState().refreshWorkflows();
+      })
+      .catch(() => undefined)
       .finally(() => setBusy(false));
   };
   return (
@@ -483,7 +491,7 @@ function ArrivalNotice({
           type="button"
           className="btn btn-ghost btn-inline"
           disabled={busy}
-          onClick={add}
+          onClick={() => add(step.id)}
         >
           Give it to the step “{step.label}”
         </button>
@@ -688,8 +696,19 @@ export function WatcherEditor({
       const folder = ready.repoDir.trim();
       let moved = false;
       try {
-        if (sharesFolder && folder !== '' && folder !== begunIn)
+        if (sharesFolder && folder !== '' && folder !== begunIn) {
           moved = await move(begunIn, folder);
+          if (!moved) {
+            // Another device was faster. The same folder is fine.
+            const now = (await getBackend().getWorkflow(form.workflowId))?.definition
+              .defaults?.repoDir;
+            await useAppStore.getState().refreshWorkflows();
+            if (now !== folder)
+              throw new Error(
+                `The workflow now works in ${now === undefined || now === '' ? 'a folder of its own' : now}. Look at the folder here, then save again.`,
+              );
+          }
+        }
         await onSave(withApproval(withOverrides(ready, workflow), nested.risks));
       } catch (err: unknown) {
         // Without the watcher, the workflow keeps the folder that it had.

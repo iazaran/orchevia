@@ -5,6 +5,7 @@ import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
 import { mayEdit, mayRun } from '../lib/backend';
 import { useAppStore, viewAllowed, type View } from '../store';
+import { confirmDialog } from './ConfirmDialog';
 import { Icon, type IconName } from './Icon';
 import { mayFindRepeats } from './RepeatedWork';
 import { Modal } from './Modal';
@@ -221,8 +222,19 @@ export function CommandPalette({
               icon: 'play',
               // Home names the AI that does it and what it may do, then asks.
               run: () => {
-                useAppStore.getState().setHomeTask(trimmed);
-                useAppStore.getState().setView('home');
+                const { homeTask, setHomeTask, setView } = useAppStore.getState();
+                const left = homeTask.trim();
+                setView('home');
+                if (left === '' || left === trimmed) setHomeTask(trimmed);
+                else
+                  void confirmDialog({
+                    title: 'Replace the text on Home?',
+                    message: `You have not sent this yet: “${left.length > 200 ? `${left.slice(0, 200)}…` : left}”`,
+                    confirmLabel: 'Replace it',
+                    cancelLabel: 'Keep it',
+                  }).then((yes) => {
+                    if (yes) setHomeTask(trimmed);
+                  });
               },
             },
             {

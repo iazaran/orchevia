@@ -32,6 +32,8 @@ export function TimeBack({
   const saving = useRef<Promise<void>>(Promise.resolve());
   // What the computer has, for an answer that cannot be saved.
   const kept = useRef<Record<string, number>>({});
+  // The number of the last answer for each workflow.
+  const last = useRef(new Map<string, number>());
   const byHand = known ?? {};
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +61,8 @@ export function TimeBack({
     .map(({ id, name }) => ({ id, name, count: worked.get(id) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const answer = (id: string, value: number): void => {
+    const turn = (last.current.get(id) ?? 0) + 1;
+    last.current.set(id, turn);
     setKnown((all) => positive({ ...all, [id]: value }));
     setError(null);
     // One after the other, and only this answer: another device can have given
@@ -81,11 +85,8 @@ export function TimeBack({
       })
       .catch((err: unknown) => {
         // A newer answer for the same workflow stays.
-        setKnown((all) =>
-          (all?.[id] ?? 0) === value
-            ? positive({ ...all, [id]: kept.current[id] ?? 0 })
-            : all,
-        );
+        if (last.current.get(id) === turn)
+          setKnown((all) => positive({ ...all, [id]: kept.current[id] ?? 0 }));
         setError(errorMessage(err));
       });
   };

@@ -83,6 +83,28 @@ it('keeps the answers that another device gave in the meantime', async () => {
   );
 });
 
+it('shows what is saved when an earlier answer fails after a later one', async () => {
+  render(<TimeBack stamps={stamps} now={now} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Time given back/ }));
+  const mails = screen.getByLabelText('By hand: Guest mails');
+  await waitFor(() => expect(mails).toBeEnabled());
+  const save = vi.spyOn(backend, 'setSetting');
+  let fail = (): void => undefined;
+  save.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => (fail = () => reject(new Error('The disk is full.')))),
+  );
+  await user.selectOptions(mails, '20 min');
+  await user.selectOptions(mails, '1 h');
+  await user.selectOptions(mails, '20 min');
+  fail();
+  await waitFor(async () =>
+    expect(await backend.getSetting(BY_HAND_SETTING)).toBe('{"Guest mails":20}'),
+  );
+  expect(mails).toHaveDisplayValue('20 min');
+});
+
 it('leaves out deleted workflows once the list is long, never one of another device', async () => {
   const many = Object.fromEntries(
     Array.from({ length: 200 }, (_, n) => [`gone-${String(n)}`, 5]),

@@ -426,6 +426,25 @@ describe('what a workflow can touch', () => {
       ).toEqual(['a.test', 'failed.test']);
     });
 
+    it('knows what the workflow above gave to the one that asks', () => {
+      const get: Step = ['get', 'http', { http: { url: '{{input.site}}' } }];
+      const below = {
+        ...chain('b', ['ask', 'approval'], get),
+        inputs: [{ name: 'site' }],
+      };
+      const top = chain('t', ['call', 'workflow', { workflowId: 'b' }]);
+      const said = (waiting: Waiting[]): string =>
+        touchSentence(touchesAfter(waiting, names()));
+      // Started alone, a person writes the input.
+      const alone = said([{ workflow: below, after: 'ask' }]);
+      const inside = said([
+        { workflow: below, after: 'ask' },
+        { workflow: top, after: 'call' },
+      ]);
+      expect(alone).toMatch(/^reads from the web/);
+      expect(inside).toMatch(/^opens, with texts of this run in it,/);
+    });
+
     it('counts other ways that only wait for the answer', () => {
       const workflow = chain('w', ['ask', 'approval'], tell('b', 'b.test'));
       workflow.nodes.push(...chain('x', tell('side', 'side.test')).nodes.slice(1, 2));

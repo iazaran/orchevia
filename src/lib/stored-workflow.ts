@@ -15,6 +15,10 @@ export async function changeStored(
   const next = stored === null ? null : change(stored.definition);
   if (stored === null || next === null) return false;
   await getBackend().saveWorkflow(next, stored.updatedAt);
-  await useAppStore.getState().refreshWorkflows();
+  // It is saved, also when the list cannot be read again right now.
+  await useAppStore
+    .getState()
+    .refreshWorkflows()
+    .catch(() => undefined);
   return true;
 }

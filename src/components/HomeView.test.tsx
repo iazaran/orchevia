@@ -169,6 +169,38 @@ it('starts only the AI that it names, as it names it', async () => {
   expect(await backend.listRuns()).toHaveLength(1);
 });
 
+it('starts a task once, also when Home was left in the meantime', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const one of await backend.listAgentProfiles())
+    await backend.deleteAgentProfile(one.id);
+  await backend.saveAgentProfile(createDefaultProfile('claude'));
+  await useAppStore.getState().refreshProfiles();
+  let go = (): void => undefined;
+  const list = backend.listAgentProfiles.bind(backend);
+  const first = render(<HomeView />);
+  const box = (): HTMLElement => screen.getByLabelText('Describe what you want done');
+  const now = (): HTMLElement =>
+    screen.getByRole('button', { name: /^(Do it now|Starting…)$/ });
+  fireEvent.change(box(), { target: { value: 'Answer this guest' } });
+  await screen.findByText(/does it now, in a new folder of the task/);
+  vi.spyOn(backend, 'listAgentProfiles').mockImplementationOnce(
+    () => new Promise((resolve) => (go = () => resolve(list()))),
+  );
+  fireEvent.click(now());
+  first.unmount();
+  render(<HomeView />);
+  expect(now()).toBeDisabled();
+  // What is written for the next task stays.
+  fireEvent.change(box(), { target: { value: 'Answer the next guest' } });
+  expect(now()).toBeDisabled();
+  go();
+  await waitFor(() => expect(now()).toBeEnabled());
+  expect(await backend.listRuns()).toHaveLength(1);
+  expect(box()).toHaveValue('Answer the next guest');
+});
+
 it('shows what is already there for a goal before an AI drafts something new', () => {
   seed();
   render(<HomeView />);

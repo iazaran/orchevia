@@ -72,11 +72,16 @@ export function firstAgentStep(
   return undefined;
 }
 
-/** The workflow with what arrives at the end of the task of that step. */
-export function withArrival(workflow: Workflow, kind: WatcherKind): Workflow {
-  const step = firstAgentStep(workflow);
+/** The workflow with what arrives at the end of the task of this step. Null
+ * when it has no such AI step (any more). */
+export function withArrival(
+  workflow: Workflow,
+  kind: WatcherKind,
+  stepId: string,
+): Workflow | null {
+  const step = workflow.nodes.find(({ id, type }) => id === stepId && type === 'agent');
   const all = arrivals(kind);
-  if (step === undefined || all.length === 0) return workflow;
+  if (step === undefined || all.length === 0) return null;
   const text = all.map(({ name, label }) => `${label}: {{input.${name}}}`).join('\n');
   const known = new Set((workflow.inputs ?? []).map((input) => input.name));
   const added: WorkflowInput[] = all
