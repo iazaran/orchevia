@@ -39,9 +39,9 @@ it('shows overlapping execution separately from wall time and unknown cost cover
   }));
   render(<RunTimeline run={run} workflow={workflow} results={results} />);
   expect(screen.getByLabelText('Run timeline')).toHaveTextContent('Elapsed: 5s');
-  const details = screen.getByText('CLI usage details').closest('details');
+  const details = screen.getByText('What the AI used').closest('details');
   expect(details).not.toHaveAttribute('open');
-  fireEvent.click(screen.getByText('CLI usage details'));
+  fireEvent.click(screen.getByText('What the AI used'));
   expect(details).toHaveTextContent('API value: USD 2.0000');
   expect(details).toHaveTextContent('On a monthly plan you pay the plan fee instead');
   expect(details).toHaveTextContent("Remaining quota is on your provider's usage page");
@@ -74,7 +74,7 @@ it('hides empty dollar summaries while preserving the timeline', () => {
     />,
   );
   expect(screen.getByLabelText('Run timeline')).toHaveTextContent('No step timing yet');
-  expect(screen.queryByText('CLI usage details')).toBeNull();
+  expect(screen.queryByText('What the AI used')).toBeNull();
   expect(screen.getByLabelText('Run timeline')).not.toHaveTextContent('USD unknown');
 });
 

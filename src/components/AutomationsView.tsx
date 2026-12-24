@@ -96,8 +96,8 @@ function overdueNote(schedule: Schedule): string | null {
   if (!schedule.enabled || schedule.nextRunAt === undefined) return null;
   if (Date.parse(schedule.nextRunAt) > Date.now()) return null;
   return schedule.deferredSlot !== undefined
-    ? 'Waiting for a free run slot; it runs as soon as one frees.'
-    : 'Due now; it starts on the next check.';
+    ? 'It waits until another run is finished.'
+    : 'It starts within a minute.';
 }
 
 export function AutomationsView(): React.JSX.Element {
@@ -293,7 +293,7 @@ export function AutomationsView(): React.JSX.Element {
           enabled
             ? recordsFirst(watcher.kind)
               ? `Resumed watcher '${watcher.name}'. What changed while it was paused does not start a run.`
-              : `Resumed watcher '${watcher.name}'. An eligible check is queued now.`
+              : `Resumed watcher '${watcher.name}'. It checks now.`
             : `Paused watcher '${watcher.name}'. It won't check anything until you resume it.`,
         );
         reload();
@@ -311,7 +311,7 @@ export function AutomationsView(): React.JSX.Element {
       title: 'Quit Orchevia?',
       message:
         activeRuns > 0
-          ? `${String(activeRuns)} active run(s) will be stopped. Schedules and watchers pause until you open Orchevia again.`
+          ? `${activeRuns === 1 ? 'The run that is going on stops.' : `${String(activeRuns)} runs that are going on stop.`} Schedules and watchers pause until you open Orchevia again.`
           : 'Schedules and watchers pause until you open Orchevia again.',
       confirmLabel: 'Quit',
       danger: activeRuns > 0,
@@ -573,12 +573,12 @@ export function AutomationsView(): React.JSX.Element {
                   <dt>Next check</dt>
                   <dd title={current ? watcherNextCheck(w) : undefined}>
                     {!current
-                      ? 'Unconfirmed'
+                      ? 'Not known'
                       : !w.enabled
                         ? 'Paused'
                         : watcherNextCheck(w) !== undefined
                           ? formatTime(watcherNextCheck(w) ?? '')
-                          : 'Queued for first check'}
+                          : 'It checks soon'}
                   </dd>
                 </div>
                 <div>
@@ -693,8 +693,7 @@ export function AutomationsView(): React.JSX.Element {
               </button>
             )}
             <span className="field-hint">
-              Schedules start on time while Orchevia runs; it checks again at least every
-              minute.
+              A schedule starts at most a minute late while Orchevia runs.
             </span>
           </div>
         </section>
@@ -843,7 +842,7 @@ function ScheduleCard({
           <dt>Next start</dt>
           <dd title={current ? s.nextRunAt : undefined}>
             {!current
-              ? 'Unconfirmed'
+              ? 'Not known'
               : !s.enabled && oneTimeSpent(s) !== null
                 ? '—'
                 : !s.enabled
@@ -939,15 +938,15 @@ function NotificationPrefsEditor({
       });
   };
   return (
-    <section aria-label="Notification preferences" className="tool-card">
+    <section aria-label="What you hear about" className="tool-card">
       <div className="background-card-head">
-        <h3 className="card-title">Notification preferences</h3>
+        <h3 className="card-title">What you hear about</h3>
         <Switch
           checked={osEnabled === true}
           onChange={setOs}
-          label="Also send system desktop notifications"
-          onText="Desktop notifications on"
-          offText="Desktop notifications off"
+          label="Show notifications on this computer"
+          onText="Shown on this computer"
+          offText="Only in the Inbox"
           disabled={osEnabled === null || !mayEdit()}
         />
       </div>
@@ -958,17 +957,18 @@ function NotificationPrefsEditor({
         </p>
       )}
       <p className="field-hint">
-        {unreadCount} unread — approvals, failures, and findings live in the{' '}
+        Everything stays in the{' '}
         <button className="btn btn-ghost" onClick={onOpenInbox}>
-          Inbox <span aria-hidden="true">→</span>
+          Inbox{unreadCount > 0 && ` (${String(unreadCount)} new)`}{' '}
+          <span aria-hidden="true">→</span>
         </button>
       </p>
       {(
         [
-          ['onApproval', 'Approval needed'],
-          ['onFailure', 'Failures (workflows, blocked schedules, watcher errors)'],
-          ['onActionableFindings', 'Actionable P0/P1 findings'],
-          ['onFeedbackNeedsAction', 'Feedback needs action'],
+          ['onApproval', 'A run waits for your answer'],
+          ['onFailure', 'Something failed or could not start'],
+          ['onActionableFindings', 'A check found a serious problem'],
+          ['onFeedbackNeedsAction', 'Someone answered on GitHub, and it needs you'],
         ] as const
       ).map(([key, label]) => (
         <label key={key} className="field-hint" style={{ display: 'flex', gap: 6 }}>
@@ -989,7 +989,7 @@ function NotificationPrefsEditor({
             void getBackend()
               .setNotificationPrefs(form)
               .then(() => {
-                onMessage('Saved notification preferences.');
+                onMessage('Saved.');
                 onSaved();
               })
               .catch((err: unknown) => {
@@ -997,7 +997,7 @@ function NotificationPrefsEditor({
               });
           }}
         >
-          Save preferences
+          Save
         </button>
       )}
     </section>

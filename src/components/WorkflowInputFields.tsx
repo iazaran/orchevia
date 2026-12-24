@@ -37,7 +37,7 @@ export function WorkflowInputFields({
           return (
             <p className="field-hint" key={input.name}>
               {label}
-              {input.required ? ' (required)' : ''} · Supplied by the trigger
+              {input.required ? ' (required)' : ''} · comes from what starts it
             </p>
           );
         }
@@ -87,11 +87,8 @@ export function WorkflowInputFields({
                   <button
                     className="btn btn-ghost btn-inline"
                     aria-expanded={isExpanded}
-                    aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${input.label ?? input.name}`}
+                    aria-label={`${isExpanded ? 'Less' : 'More'} room for ${input.label ?? input.name}`}
                     disabled={busy}
-                    title={
-                      isExpanded ? 'Collapse to a single line' : 'Expand for long text'
-                    }
                     onClick={() => {
                       setExpanded((current) => ({
                         ...current,
@@ -99,7 +96,7 @@ export function WorkflowInputFields({
                       }));
                     }}
                   >
-                    {isExpanded ? 'Collapse ▲' : 'Expand ▼'}
+                    {isExpanded ? 'Less room' : 'More room'}
                   </button>
                 )}
             </div>
@@ -123,14 +120,14 @@ export function WorkflowInputFields({
                   </option>
                 )}
                 {input.required !== true && (
-                  <option value="">{sources ? 'Skip workflow history' : '(none)'}</option>
+                  <option value="">{sources ? 'None' : 'None'}</option>
                 )}
                 {value.trim() !== '' &&
                   !options.some((o) => o.trim() === value.trim()) && (
                     <option value={value} disabled={!!sources}>
                       {sources
                         ? 'Unavailable workflow · clear or select another'
-                        : value + ' (not a choice)'}
+                        : value + ' (not one of the choices)'}
                     </option>
                   )}
                 {options.map((option, index) => (

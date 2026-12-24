@@ -35,14 +35,15 @@ describe('provider browser', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
-    const effort = screen.getByLabelText(/Effort \/ reasoning/);
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.click(screen.getByText('More settings'));
+    const effort = screen.getByLabelText('How much it thinks');
     const options = (): string[] =>
       within(effort)
         .getAllByRole('option')
         .map((o) => o.textContent);
     expect(options()).toEqual([
-      'CLI default · model default High',
+      'As usual · for this model High',
       'Low',
       'Medium',
       'High',
@@ -50,11 +51,11 @@ describe('provider browser', () => {
     ]);
     await user.selectOptions(effort, 'high');
     expect(screen.getByText('--effort high')).toBeVisible();
-    await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'codex');
+    await user.selectOptions(screen.getByLabelText('AI'), 'codex');
     expect(effort).toHaveValue('');
     expect(screen.queryByText('--effort high')).toBeNull();
     expect(options()).toEqual([
-      'CLI default · model default Medium',
+      'As usual · for this model Medium',
       'Low',
       'Medium',
       'High',
@@ -71,15 +72,13 @@ describe('provider browser', () => {
       '-c model_reasoning_effort="high" · Depth for complex tasks',
     );
     await user.click(screen.getByRole('button', { name: 'gpt-6.2-sol' }));
-    expect(options()).toEqual(['CLI default', 'High · review selection', 'Low']);
+    expect(options()).toEqual(['As usual', 'High · please check', 'Low']);
     expect(screen.queryByText('-c model_reasoning_effort="high"')).toBeNull();
-    await user.type(screen.getByLabelText(/^Executable/), '/opt/test/codex');
+    await user.type(screen.getByLabelText('Where the program is'), '/opt/test/codex');
     expect(probe).not.toHaveBeenCalled();
-    await user.click(
-      screen.getByRole('button', { name: 'Check models with this executable' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Check this program' }));
     expect(await screen.findByText(/0.166.0/)).toBeVisible();
-    expect(options()).toEqual(['CLI default', 'High · review selection', 'Low']);
+    expect(options()).toEqual(['As usual', 'High · please check', 'Low']);
     expect(screen.queryByRole('button', { name: 'gpt-6.3-astra' })).toBeNull();
   });
 
@@ -108,20 +107,20 @@ describe('provider browser', () => {
     await user.type(search, 'night special');
     expect(screen.getByText('Night review')).toBeVisible();
     expect(screen.queryByText('Morning review')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Find a CLI to install' }));
-    const discover = screen.getByRole('searchbox', { name: 'Search available CLIs' });
+    await user.click(screen.getByRole('button', { name: 'Find an AI to install' }));
+    const discover = screen.getByRole('searchbox', {
+      name: 'Search what you can install',
+    });
     expect(discover).toHaveFocus();
     await user.type(discover, 'gemini');
     expect(screen.getByRole('article', { name: 'Gemini CLI' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Back to my agents' }));
+    await user.click(screen.getByRole('button', { name: 'Back to my AIs' }));
     expect(search).toHaveValue('night special');
     expect(screen.getByRole('article', { name: 'Codex' })).toBeVisible();
     await user.clear(search);
     expect(screen.getByText('Morning review')).toBeVisible();
     await user.click(
-      within(screen.getByRole('region', { name: 'Night review' })).getByText(
-        'Profile details',
-      ),
+      within(screen.getByRole('region', { name: 'Night review' })).getByText('Details'),
     );
     expect(screen.getByText('special-model')).toBeVisible();
   });
@@ -171,7 +170,7 @@ describe('provider browser', () => {
     useAppStore.setState({ tools: FOUND_CLIS, profiles: [] });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     await user.type(
       screen.getByLabelText('Best for (optional)'),
       'Short monthly reports',
@@ -181,15 +180,15 @@ describe('provider browser', () => {
     const fast = within(speed).getByRole('option', { name: 'Fast' });
     expect(fast).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'opus' }));
-    const check = screen.getByRole('button', { name: 'Check Fast availability' });
+    const check = screen.getByRole('button', { name: 'Check if Fast works' });
     await user.click(check);
     expect(fast).toBeDisabled();
-    expect(await screen.findByText(/desktop app to verify Fast/)).toBeVisible();
+    expect(await screen.findByText(/desktop app/)).toBeVisible();
     vi.spyOn(backend, 'verifyAgentSpeed').mockResolvedValue();
     await user.click(check);
     await waitFor(() => expect(fast).toBeEnabled());
     await user.selectOptions(speed, 'fast');
-    expect(screen.getByText(/uses more.*credits/i)).toBeVisible();
+    expect(screen.getByText(/Fast uses more of your plan/)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'opus' }));
     expect(speed).toHaveValue('fast');
     await user.click(screen.getByRole('button', { name: 'sonnet' }));
@@ -198,7 +197,7 @@ describe('provider browser', () => {
     await user.click(screen.getByRole('button', { name: 'opus' }));
     await user.click(check);
     await user.selectOptions(speed, 'fast');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]).toMatchObject({
         speed: 'fast',
@@ -219,20 +218,20 @@ describe('provider browser', () => {
     useAppStore.setState({ tools: FOUND_CLIS, profiles: [] });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     await user.click(screen.getByRole('button', { name: 'opus' }));
-    await user.click(screen.getByRole('button', { name: 'Check Fast availability' }));
+    await user.click(screen.getByRole('button', { name: 'Check if Fast works' }));
     const speed = screen.getByLabelText('Speed');
     await user.selectOptions(speed, 'fast');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
-    const editor = screen.getByRole('dialog', { name: 'New agent profile' });
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
+    const editor = screen.getByRole('dialog', { name: 'Add an AI' });
     expect(await within(editor).findByRole('alert')).toHaveTextContent(
-      /check fast availability/i,
+      /check first if fast works/i,
     );
     expect(within(speed).getByRole('option', { name: 'Fast' })).toBeDisabled();
     expect(await backend.listAgentProfiles()).toEqual([]);
     await user.selectOptions(speed, 'normal');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     expect((await backend.listAgentProfiles())[0]?.speed).toBe('normal');
   });
 
@@ -251,10 +250,10 @@ describe('provider browser', () => {
     const speed = screen.getByLabelText('Speed');
     expect(speed).toHaveValue('');
     await user.selectOptions(speed, 'normal');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('conflicts with Speed');
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('sets the speed too');
     await user.selectOptions(speed, '');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     const preview = await backend.previewAgentCommand(legacy.id, 'hi');
     expect(preview.args).toEqual(['exec', '--json', '-c', 'service_tier="fast"', '-']);
     expect(preview.preview).toContain(`-c 'service_tier="fast"'`);
@@ -289,11 +288,11 @@ describe('agent profile skills', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
 
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     await user.type(screen.getByLabelText('Skills (optional)'), 'code-review');
     await user.click(screen.getByRole('button', { name: 'Add skill' }));
     expect(screen.getByRole('button', { name: 'code-review · Remove' })).toBeDefined();
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
 
     await waitFor(async () => {
       const profiles = await backend.listAgentProfiles();
@@ -320,44 +319,46 @@ describe('agent profile permissions', () => {
       </>,
     );
 
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
-    const level = screen.getByLabelText('Permissions');
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    const level = screen.getByLabelText('What it may do');
     // New profiles follow the app default, which is the Claude Code settings
     // until the user chooses: no flag, nothing widened.
     expect(level).toHaveValue('appDefault');
-    expect(
-      screen.getByText(/Follows Settings → AI agents → Agent permissions/),
-    ).toHaveTextContent('now CLI settings, not chosen yet');
+    expect(screen.getByText(/As you chose for all your AIs/)).toHaveTextContent(
+      'now as set in the program, not chosen yet',
+    );
     await user.selectOptions(level, 'allowedTools');
     // Nothing complains before the first Save; that Save names the missing list.
     expect(screen.queryByRole('alert')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Allowed tools needs at least one tool.',
+      'Name at least one thing it may use.',
     );
     expect(await backend.listAgentProfiles()).toEqual([]);
     await user.type(
-      screen.getByLabelText('Allowed tools (one per line)'),
+      screen.getByLabelText('What it may use (one per line)'),
       'mcp__jira{Enter}Bash(git status *)',
     );
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await waitFor(async () => {
       const [saved] = await backend.listAgentProfiles();
       expect(saved?.permissionLevel).toBe('allowedTools');
       expect(saved?.allowedTools).toEqual(['mcp__jira', 'Bash(git status *)']);
     });
-    expect(await screen.findByText('Allowed tools (2)')).toBeInTheDocument();
+    expect(await screen.findByText('Only what you named (2)')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    await user.selectOptions(screen.getByLabelText('Permissions'), 'fullAccess');
-    expect(screen.getByText(/skips every permission check/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.selectOptions(screen.getByLabelText('What it may do'), 'fullAccess');
+    expect(
+      screen.getByText(/can then run any program, change any file/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     // Cancelling the confirmation keeps the narrower setting.
     const confirm = await screen.findByRole('alertdialog');
     expect(confirm).toHaveTextContent("Give 'Claude Code — Maker' full access?");
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('allowedTools');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await user.click(await screen.findByRole('button', { name: 'Allow full access' }));
     await waitFor(async () => {
       expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('fullAccess');
@@ -377,20 +378,16 @@ describe('agent profile permissions', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     await user.click(screen.getByRole('button', { name: 'Edit' }));
-    const editor = within(screen.getByRole('dialog', { name: 'Edit agent profile' }));
-    const model = editor.getByLabelText(/Model \(adapter/);
+    const editor = within(screen.getByRole('dialog', { name: 'Edit AI' }));
+    const model = editor.getByLabelText(/^Model/);
     expect(model).toHaveValue('gpt-6.2-sol');
     await user.click(editor.getByRole('button', { name: 'gpt-6.3-astra' }));
     expect(model).toHaveValue('gpt-6.3-astra');
     const fields = model.closest('.modal-body');
     expect(fields).not.toBeNull();
-    expect(fields).not.toContainElement(
-      editor.getByRole('heading', { name: 'Edit profile' }),
-    );
-    expect(fields).not.toContainElement(
-      editor.getByRole('button', { name: 'Close profile editor' }),
-    );
-    const save = editor.getByRole('button', { name: 'Save profile' });
+    expect(fields).not.toContainElement(editor.getByRole('heading', { name: 'Edit AI' }));
+    expect(fields).not.toContainElement(editor.getByRole('button', { name: 'Close' }));
+    const save = editor.getByRole('button', { name: 'Save AI' });
     expect(fields).not.toContainElement(save);
     await user.clear(editor.getByLabelText('Name'));
     await user.click(save);
@@ -407,14 +404,14 @@ describe('agent profile permissions', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.selectOptions(screen.getByLabelText('AI CLI for new profile'), 'codex');
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.selectOptions(screen.getByLabelText('AI to add'), 'codex');
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     const options = Array.from(
-      screen.getByLabelText<HTMLSelectElement>('Permissions').options,
+      screen.getByLabelText<HTMLSelectElement>('What it may do').options,
     ).map((option) => option.textContent);
     expect(options).toEqual([
-      'App default (CLI settings, not chosen yet)',
-      'Use Codex settings',
+      'As for all my AIs (as set in the program, not chosen yet)',
+      'As set in Codex',
       'Full access',
     ]);
   });
@@ -431,12 +428,12 @@ describe('agent profile permissions', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    const fact = screen.getByText('App default · Full access');
+    const fact = screen.getByText('As for all my AIs (full access)');
     expect(fact).toHaveClass('profile-fact-risk');
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     expect(
-      within(screen.getByLabelText('Permissions')).getByRole('option', {
-        name: 'App default (Full access)',
+      within(screen.getByLabelText('What it may do')).getByRole('option', {
+        name: 'As for all my AIs (full access)',
       }),
     ).toBeInTheDocument();
     useAppStore.setState({ agentPermissionDefault: null });
@@ -534,7 +531,8 @@ describe('remembered setup check', () => {
     });
     const user = userEvent.setup();
     const first = render(<AgentsView />);
-    expect(screen.getByText('Setup unchecked')).toBeInTheDocument();
+    const row = within(screen.getByRole('region', { name: profile.name }));
+    expect(row.getByText('Not checked yet')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
     expect(await screen.findByText('Ready')).toBeInTheDocument();
     first.unmount();
@@ -589,8 +587,8 @@ describe('CLI setup help', () => {
     await user.clear(search);
     const codex = screen.getByRole('article', { name: 'Codex' });
     expect(within(codex).getByText('0.170.0')).toBeVisible();
-    await user.click(within(codex).getByRole('button', { name: 'Create profile' }));
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(within(codex).getByRole('button', { name: 'Use this AI' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]?.adapter).toBe('codex'),
     );
@@ -630,11 +628,11 @@ describe('CLI setup help', () => {
     const search = screen.getByRole('searchbox', { name: 'Search AI agents' });
     await user.type(search, 'night test-model');
     const agent = screen.getByRole('article', { name: 'Codex' });
-    expect(within(agent).getByText('Missing executable')).toBeVisible();
+    expect(within(agent).getByText('Program not found')).toBeVisible();
     expect(within(agent).getByRole('button', { name: 'Check setup' })).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: 'Refresh detection' }));
+    await user.click(screen.getByRole('button', { name: 'Look again' }));
     await waitFor(() => expect(within(agent).getByText('Installed')).toBeVisible());
-    expect(within(agent).queryByText('Missing executable')).not.toBeInTheDocument();
+    expect(within(agent).queryByText('Program not found')).not.toBeInTheDocument();
     expect(within(agent).getByText(profile.name)).toBeVisible();
     await user.click(
       within(agent).getByRole('button', { name: 'Plan & usage for Codex' }),
@@ -663,8 +661,8 @@ describe('CLI setup help', () => {
       'copilot',
     );
     const copilot = screen.getByRole('article', { name: 'GitHub Copilot CLI' });
-    await user.click(within(copilot).getByRole('button', { name: 'Create profile' }));
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(within(copilot).getByRole('button', { name: 'Use this AI' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await waitFor(async () =>
       expect((await backend.listAgentProfiles())[0]).toMatchObject({
         adapter: 'custom',
@@ -694,20 +692,22 @@ describe('agent profile browser', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     const browser = screen.getByLabelText('Browser');
     expect(browser).toHaveValue('app');
     expect(
-      screen.getByRole('option', { name: 'App default (Claude Code settings decide)' }),
+      screen.getByRole('option', { name: 'As for all my AIs (as set in Claude Code)' }),
     ).toBeInTheDocument();
     await user.selectOptions(browser, 'on');
-    expect(screen.getByText(/run Claude Code with --chrome/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    expect(
+      screen.getByText(/act in the browser you are signed in to, without asking/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     const confirm = await screen.findByRole('alertdialog');
     expect(confirm).toHaveTextContent("Let 'Claude Code — Maker' use your browser?");
     await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     expect(await backend.listAgentProfiles()).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await user.click(await screen.findByRole('button', { name: 'Use my browser' }));
     await waitFor(async () => {
       expect((await backend.listAgentProfiles())[0]?.browser).toBe(true);
@@ -733,9 +733,9 @@ describe('agent profile browser', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
-    await user.type(screen.getByLabelText(/Additional arguments/), '--chrome');
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    await user.type(screen.getByLabelText(/Options for the program/), '--chrome');
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     const confirm = await screen.findByRole('alertdialog');
     expect(confirm).toHaveTextContent('use your browser?');
     await user.click(within(confirm).getByRole('button', { name: 'Use my browser' }));
@@ -743,7 +743,7 @@ describe('agent profile browser', () => {
       expect((await backend.listAgentProfiles())[0]?.extraArgs).toEqual(['--chrome']);
     });
     const facts = await screen.findByText('Browser');
-    expect(facts.nextElementSibling).toHaveTextContent('On (extra argument)');
+    expect(facts.nextElementSibling).toHaveTextContent('On, with an option');
   });
 
   it('offers no browser choice for other CLIs and drops it when the CLI changes', async () => {
@@ -756,11 +756,11 @@ describe('agent profile browser', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     await user.selectOptions(screen.getByLabelText('Browser'), 'on');
-    await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'codex');
+    await user.selectOptions(screen.getByLabelText('AI'), 'codex');
     expect(screen.queryByLabelText('Browser')).toBeNull();
-    await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'claude');
+    await user.selectOptions(screen.getByLabelText('AI'), 'claude');
     expect(screen.getByLabelText('Browser')).toHaveValue('app');
   });
 
@@ -781,11 +781,11 @@ describe('agent profile browser', () => {
         <ConfirmHost />
       </>,
     );
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     expect(
-      screen.getByRole('option', { name: 'App default (uses my browser)' }),
+      screen.getByRole('option', { name: 'As for all my AIs (uses my browser)' }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save profile' }));
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
     await waitFor(async () => {
       expect(await backend.listAgentProfiles()).toHaveLength(1);
     });
@@ -805,11 +805,11 @@ describe('profiles for every kind of work', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     const region = within(
-      screen.getByRole('region', { name: 'Profiles for every kind of work' }),
+      screen.getByRole('region', { name: 'An AI for every kind of work' }),
     );
-    expect(region.getByText(/Text-only tools get the same roles/)).toBeVisible();
-    expect(region.getByText(/Automatic choices/)).toBeVisible();
-    await user.click(region.getByRole('button', { name: 'Add 44 profiles' }));
+    expect(region.getByText(/An AI marked “Text only”/)).toBeVisible();
+    expect(region.getByText(/What you have stays as it is/)).toBeVisible();
+    await user.click(region.getByRole('button', { name: 'Add all 44' }));
     await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(44));
     const saved = await backend.listAgentProfiles();
     for (const cli of ['Claude Code', 'Codex', 'Gemini CLI', 'Ollama (local models)']) {
@@ -839,13 +839,13 @@ describe('profiles for every kind of work', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     const section = within(
-      screen.getByRole('region', { name: 'Profiles for every kind of work' }),
+      screen.getByRole('region', { name: 'An AI for every kind of work' }),
     );
     await user.selectOptions(section.getByRole('combobox'), 'codex');
-    await user.click(section.getByText('Review the profiles and models to add'));
+    await user.click(section.getByText('See what is added'));
     expect(section.queryByText(/Codex — Planner/)).toBeNull();
     expect(section.getByText('Codex — Analyst (gpt-6.3-astra)')).toBeVisible();
-    await user.click(section.getByRole('button', { name: /Add \d+ profiles/ }));
+    await user.click(section.getByRole('button', { name: /Add all \d+/ }));
     await waitFor(async () => expect(await backend.listAgentProfiles()).toHaveLength(11));
     const saved = await backend.listAgentProfiles();
     expect(saved.every((p) => p.adapter === 'codex')).toBe(true);
@@ -868,18 +868,16 @@ describe('profiles for every kind of work', () => {
     const user = userEvent.setup();
     render(<AgentsView />);
     expect(
-      within(screen.getByRole('article', { name: 'Claude Code' })).getByText(
-        'Maker role',
-      ),
+      within(screen.getByRole('article', { name: 'Claude Code' })).getByText('Maker'),
     ).toBeInTheDocument();
     const section = screen.getByRole('region', {
-      name: 'Profiles for every kind of work',
+      name: 'An AI for every kind of work',
     });
-    await user.click(within(section).getByText('Review the profiles and models to add'));
+    await user.click(within(section).getByText('See what is added'));
     for (const job of ['Writer', 'Researcher', 'Analyst', 'Designer'])
       expect(section).toHaveTextContent(`Claude Code — ${job}`);
-    expect(screen.getByText('Find a CLI to install')).toBeInTheDocument();
-    await user.click(within(section).getByRole('button', { name: /^Add \d+ profiles$/ }));
+    expect(screen.getByText('Find an AI to install')).toBeInTheDocument();
+    await user.click(within(section).getByRole('button', { name: /^Add all \d+$/ }));
     await waitFor(async () => {
       const names = (await backend.listAgentProfiles()).map((p) => p.name);
       expect(names).toEqual(
@@ -894,7 +892,7 @@ describe('profiles for every kind of work', () => {
     });
     await waitFor(() =>
       expect(
-        screen.queryByRole('region', { name: 'Profiles for every kind of work' }),
+        screen.queryByRole('region', { name: 'An AI for every kind of work' }),
       ).toBeNull(),
     );
   });
@@ -917,7 +915,7 @@ describe('profiles for every kind of work', () => {
     });
     render(<AgentsView />);
     expect(
-      screen.queryByRole('region', { name: 'Profiles for every kind of work' }),
+      screen.queryByRole('region', { name: 'An AI for every kind of work' }),
     ).toBeNull();
   });
 
@@ -932,14 +930,14 @@ describe('profiles for every kind of work', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
     const name = screen.getByLabelText('Name');
-    const role = screen.getByLabelText('Role (default mapping)');
-    const model = screen.getByLabelText(/Model \(adapter/);
+    const role = screen.getByLabelText('Kind of work');
+    const model = screen.getByLabelText(/^Model/);
     await user.selectOptions(role, 'planning');
     expect(name).toHaveValue('Claude Code — Planner');
     expect(model).toHaveValue('fable');
-    await user.selectOptions(screen.getByLabelText('Provider / CLI'), 'codex');
+    await user.selectOptions(screen.getByLabelText('AI'), 'codex');
     expect(name).toHaveValue('Codex — Planner');
     expect(model).toHaveValue('gpt-6.3-astra');
     await user.clear(name);
@@ -963,8 +961,8 @@ describe('profiles for every kind of work', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
-    const role = screen.getByLabelText('Role (default mapping)');
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    const role = screen.getByLabelText('Kind of work');
     expect(within(role).getByRole('option', { name: 'Designer' })).toHaveValue(
       'designer',
     );
@@ -990,19 +988,19 @@ describe('new profile picker', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    const picker = screen.getByLabelText<HTMLSelectElement>('AI CLI for new profile');
+    const picker = screen.getByLabelText<HTMLSelectElement>('AI to add');
     expect(Array.from(picker.options).map((o) => o.textContent)).toEqual([
       'Claude Code',
       'Codex',
       'Ollama (local models)',
-      'AI service or local model (no program)',
-      'Custom CLI (any program)',
+      'AI service or a model on this computer',
+      'Any other program',
     ]);
     expect(picker).toHaveValue('claude');
     // A found preset opens as a prefilled Custom CLI profile.
     await user.selectOptions(picker, 'preset:ollama');
-    await user.click(screen.getByRole('button', { name: '+ New profile' }));
-    expect(screen.getByLabelText('Executable (required full path)')).toHaveValue(
+    await user.click(screen.getByRole('button', { name: '+ Add an AI' }));
+    expect(screen.getByLabelText('The program, with its full path')).toHaveValue(
       'ollama',
     );
   });
@@ -1011,7 +1009,7 @@ describe('new profile picker', () => {
     __setMockBackendForTests();
     useAppStore.setState({ profiles: [], adapters: [], tools: [], knownFolders: [] });
     render(<AgentsView />);
-    const picker = screen.getByLabelText<HTMLSelectElement>('AI CLI for new profile');
+    const picker = screen.getByLabelText<HTMLSelectElement>('AI to add');
     expect(Array.from(picker.options).map((o) => o.value)).toEqual(['direct', 'custom']);
     expect(picker).toHaveValue('direct');
   });

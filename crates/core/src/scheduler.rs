@@ -579,7 +579,7 @@ impl Scheduler {
                             if changed {
                                 self.notify(
                                     "schedule-blocked",
-                                    "Scheduled run blocked",
+                                    "A schedule could not start",
                                     &format!("Schedule '{}': {message}", schedule.name),
                                     None,
                                 );
@@ -635,7 +635,7 @@ impl Scheduler {
                             if changed {
                                 self.notify(
                                     "schedule-failed",
-                                    "Scheduled run failed to start",
+                                    "A schedule could not start",
                                     &format!("Schedule '{}': {e}", schedule.name),
                                     None,
                                 );

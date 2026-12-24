@@ -25,6 +25,7 @@ import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
 import { getBackend } from '../lib/backend';
 import { conditionText, readableText } from '../lib/plain-condition';
+import { gitText, githubText } from '../lib/git-words';
 import { dataChangeText, waitText, webRequestText } from '../lib/plain-steps';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
@@ -67,8 +68,8 @@ function detailOf(workflow: Workflow, n: WorkflowNode): string {
   if (n.type === 'condition' && n.config.condition !== undefined) {
     return conditionText(workflow, n.config.condition);
   }
-  if (n.type === 'git') return describeGitOp(n.config.gitOp);
-  if (n.type === 'github') return describeGitHubOp(n.config.githubOp);
+  if (n.type === 'git') return gitText(n.config.gitOp);
+  if (n.type === 'github') return githubText(n.config.githubOp);
   if (n.type === 'ticket') return (n.config.ticketKey ?? '').split('\n')[0] ?? '';
   if (n.type === 'mcp') return (n.config.mcpTool ?? '').split('\n')[0] ?? '';
   if (n.type === 'http') return webRequestText(n.config.http);
@@ -83,66 +84,6 @@ function detailOf(workflow: Workflow, n: WorkflowNode): string {
     return `${target ?? 'No workflow chosen'}${each}`;
   }
   return '';
-}
-
-function describeGitOp(op: WorkflowNode['config']['gitOp']): string {
-  if (op === undefined) return 'No operation';
-  switch (op.op) {
-    case 'status':
-      return 'git status';
-    case 'activity':
-      return 'Motif change report';
-    case 'diffSummary':
-      return 'git diff summary';
-    case 'branchCreate':
-      return `branch ${op.name}`;
-    case 'checkout':
-      return `checkout ${op.name}`;
-    case 'stage':
-      return `stage ${(op.paths ?? []).join(' ')}`;
-    case 'commit':
-      return 'commit staged';
-    case 'worktreeAdd':
-      return `worktree ${op.path}`;
-    case 'worktreeRemove':
-      return `remove worktree`;
-    case 'worktreeList':
-      return 'list worktrees';
-    case 'remotes':
-      return 'list remotes';
-  }
-}
-
-function describeGitHubOp(op: WorkflowNode['config']['githubOp']): string {
-  if (op === undefined) return 'No operation';
-  switch (op.op) {
-    case 'prStatus':
-      return 'PR for branch';
-    case 'listPrs':
-      return `list PRs (${op.state ?? 'open'})`;
-    case 'prDetails':
-      return `PR #${String(op.number)}`;
-    case 'prFiles':
-      return `PR #${String(op.number)} files`;
-    case 'prChecks':
-      return `PR #${String(op.number)} checks`;
-    case 'createPr':
-      return `${op.draft === true ? 'draft ' : ''}PR ${op.head} → ${op.base}`;
-    case 'postComment':
-      return `comment on #${String(op.number)}`;
-    case 'waitChecks':
-      return (op.number ?? 0) > 0
-        ? `wait for CI on #${String(op.number)}`
-        : 'wait for CI';
-    case 'runWorkflow':
-      return `run ${op.workflow}`;
-    case 'issueDetails':
-      return `issue #${String(op.number)}`;
-    case 'listIssues':
-      return `list issues (${op.state ?? 'open'})`;
-    case 'commentIssue':
-      return `comment on issue #${String(op.number)}`;
-  }
 }
 
 function toFlowNodes(

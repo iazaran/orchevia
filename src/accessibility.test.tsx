@@ -446,13 +446,13 @@ describe('Workflows view', () => {
           screen.getByRole('complementary', { name: 'Step settings' }),
         ).toBeVisible();
         if (node.type === 'git' || node.type === 'github') {
-          const operation = screen.getByRole('combobox', { name: 'Operation' });
+          const operation = screen.getByRole('combobox', { name: 'What to do' });
           const ops = within(operation)
             .getAllByRole<HTMLOptionElement>('option')
             .map((option) => option.value);
           for (const op of ops) {
             await user.selectOptions(
-              screen.getByRole('combobox', { name: 'Operation' }),
+              screen.getByRole('combobox', { name: 'What to do' }),
               op,
             );
             await expectNoAxeViolations();
@@ -488,26 +488,24 @@ describe('Workflows view', () => {
       useAppStore.getState().selectNode(git.id);
     });
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Operation' }),
+      screen.getByRole('combobox', { name: 'What to do' }),
       'stage',
     );
     expect(
-      screen.getByRole('textbox', { name: 'Paths (one per line, explicit)' }),
+      screen.getByRole('textbox', { name: 'Files and folders, one per line' }),
     ).toBeInTheDocument();
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Operation' }),
+      screen.getByRole('combobox', { name: 'What to do' }),
       'branchCreate',
     );
     expect(
-      screen.getByRole('textbox', { name: 'Branch name (blank = workflow default)' }),
+      screen.getByRole('textbox', { name: 'Name of the branch' }),
     ).toBeInTheDocument();
     act(() => {
       useAppStore.getState().selectNode(mcp.id);
     });
-    expect(screen.getByRole('textbox', { name: 'Tool name' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('textbox', { name: /^Arguments \(one KEY=value per line/ }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Name of its tool' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /^Values for it/ })).toBeInTheDocument();
   });
 
   it(
@@ -536,18 +534,18 @@ describe('Agents view', () => {
     await emptyBackend();
     const user = await renderView(<AgentsView />);
     await expectNoAxeViolations();
-    const opener = screen.getByRole('button', { name: '+ New profile' });
-    const picker = screen.getByLabelText('AI CLI for new profile');
+    const opener = screen.getByRole('button', { name: '+ Add an AI' });
+    const picker = screen.getByLabelText('AI to add');
     for (const [kind, title] of [
-      ['custom', 'New profile'],
+      ['custom', 'Add an AI'],
       ['direct', 'Connect an AI'],
     ] as const) {
       await user.selectOptions(picker, kind);
       await user.click(opener);
-      const dialog = screen.getByRole('dialog', { name: 'New agent profile' });
+      const dialog = screen.getByRole('dialog', { name: 'Add an AI' });
       expect(within(dialog).getByRole('heading', { name: title })).toBeVisible();
       await user.keyboard('{Escape}');
-      await checkDialog(user, opener, 'New agent profile');
+      await checkDialog(user, opener, 'Add an AI');
     }
   });
 
@@ -558,7 +556,7 @@ describe('Agents view', () => {
     await expectNoAxeViolations();
     const edit = screen.getAllByRole('button', { name: 'Edit' })[0];
     if (edit === undefined) throw new Error('fixture');
-    await checkDialog(user, edit, 'Edit agent profile');
+    await checkDialog(user, edit, 'Edit AI');
   });
 });
 
@@ -975,11 +973,11 @@ describe('Inbox view', () => {
     expect(screen.getByText('Approval needed')).toBeInTheDocument();
     await expectNoAxeViolations();
     // The label says what the button does next, so it is not also a toggle.
-    const history = screen.getByRole('button', { name: 'Show read history' });
+    const history = screen.getByRole('button', { name: 'Show what you read' });
     expect(history).not.toHaveAttribute('aria-pressed');
     await user.click(history);
     expect(screen.getByText('Run failed')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show unread' })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Show only new' })).not.toHaveAttribute(
       'aria-pressed',
     );
     await expectNoAxeViolations();

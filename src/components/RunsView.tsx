@@ -270,12 +270,12 @@ function RunFacts({
         </div>
       )}
       <div>
-        <dt>Agent attempts</dt>
+        <dt>AI attempts</dt>
         <dd>
           {limit === undefined
             ? String(consumed)
             : `${String(consumed)} of ${String(limit)}`}
-          {run.execution?.usagePause !== undefined && ' · paused at budget'}
+          {run.execution?.usagePause !== undefined && ' · paused at your limit'}
           {run.status === 'paused' &&
             run.execution?.questionsPause !== undefined &&
             ' · waiting for your answers'}
@@ -301,21 +301,13 @@ function RunFacts({
               </dd>
             </div>
           )}
-          {spend !== null && spend.reportedAttempts + spend.unknownAttempts > 0 && (
+          {spend !== null && spend.reportedAttempts > 0 && (
             <div>
               <dt>API value</dt>
-              <dd
-                title={
-                  spend.reportedAttempts > 0
-                    ? formatUsdExact(spend.reportedUsd)
-                    : undefined
-                }
-              >
-                {spend.reportedAttempts > 0
-                  ? formatUsd(spend.reportedUsd)
-                  : 'Not reported'}
-                {spend.unknownAttempts > 0 && spend.reportedAttempts > 0 && (
-                  <> · {String(spend.unknownAttempts)} unreported</>
+              <dd title={formatUsdExact(spend.reportedUsd)}>
+                {formatUsd(spend.reportedUsd)}
+                {spend.unknownAttempts > 0 && (
+                  <> · {String(spend.unknownAttempts)} unknown</>
                 )}
                 {costUsd === null && planCost?.plansEntered === true && (
                   <span className="fact-note">
@@ -324,7 +316,7 @@ function RunFacts({
                 )}
                 {costUsd === null && planCost !== null && !planCost.plansEntered && (
                   <span className="fact-note">
-                    Pay-as-you-go price, not your bill on a plan.{' '}
+                    Not your bill when you have a plan.{' '}
                     <button
                       className="btn btn-ghost btn-inline"
                       onClick={() => setView('usage')}
@@ -338,6 +330,10 @@ function RunFacts({
           )}
         </>
       )}
+      <div>
+        <dt>Run ID</dt>
+        <dd className="run-header-id">{run.id}</dd>
+      </div>
     </dl>
   );
 }
@@ -355,6 +351,8 @@ function RunProgressLine({
   const progress = runProgress(workflow, results, run.status === 'paused');
   if (progress.total === 0) return null;
   const live = run.status === 'running' || run.status === 'paused';
+  // The facts above say it all when every step is done.
+  if (run.status === 'succeeded' && progress.done === progress.total) return null;
   const parts = [
     `${String(progress.done)} of ${String(progress.total)} steps done`,
     progress.failed > 0 ? `${String(progress.failed)} failed` : '',
@@ -371,7 +369,8 @@ function RunProgressLine({
   return (
     <div className={`run-progress${live ? ' is-live' : ''}`}>
       <div className="run-progress-head">
-        <span className="run-progress-percent">{String(percent)}%</span>
+        {/* A failed run is not "100%". */}
+        {live && <span className="run-progress-percent">{String(percent)}%</span>}
         <p className="run-progress-text">{parts.join(' · ')}</p>
       </div>
       <div
@@ -428,7 +427,7 @@ function StepSummaryView({
       )}
       {agentNote !== null && (
         <p className="step-agent-note">
-          <span className="field-hint">The agent says:</span> {agentNote}
+          <span className="field-hint">The AI says:</span> {agentNote}
         </p>
       )}
       {facts.length > 0 && (
@@ -1334,7 +1333,7 @@ export function RunsView(): React.JSX.Element {
     const folders = await runFoldersLeaving(runId);
     await confirmDialog({
       title: 'Delete this run?',
-      message: `Its history and node results are removed. The workflow is kept.${folders}`,
+      message: `Its history and the results of its steps are removed. The workflow stays.${folders}`,
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -1359,7 +1358,7 @@ export function RunsView(): React.JSX.Element {
     const activeIsKept = activeStatus === 'running' || activeStatus === 'paused';
     await confirmDialog({
       title: 'Clear finished runs?',
-      message: `Every finished run and its node results are removed. Running or paused runs are kept.${folders}`,
+      message: `Every finished run is removed, with the results of its steps. Runs that are running or waiting stay.${folders}`,
       confirmLabel: 'Clear finished',
       danger: true,
     }).then((ok) => {
@@ -1369,7 +1368,7 @@ export function RunsView(): React.JSX.Element {
         .then(({ removed, kept }) => {
           setMessage(
             removed === 0
-              ? 'Nothing to clear — no finished runs.'
+              ? 'There are no finished runs to clear.'
               : `Cleared ${String(removed)} finished run${removed === 1 ? '' : 's'}${
                   kept > 0 ? ` (${String(kept)} still running kept)` : ''
                 }.`,
@@ -1449,13 +1448,15 @@ export function RunsView(): React.JSX.Element {
         )}
       <div className="topbar">
         <h1>Runs</h1>
-        <span className="topbar-sub">History of explicit workflow executions.</span>
+        <span className="topbar-sub">
+          Everything your workflows did, and what is running now.
+        </span>
         <div className="topbar-actions">
           {mayEdit() && (
             <button
               className="btn btn-ghost danger-hover"
               disabled={offline || runs.length === 0}
-              title="Delete every finished run (running or paused runs are kept)"
+              title="Delete every finished run. Runs that are running or waiting stay."
               onClick={() => void clearFinished()}
             >
               Clear finished
@@ -1463,7 +1464,7 @@ export function RunsView(): React.JSX.Element {
           )}
           <button
             className="btn btn-ghost"
-            title="Aggregated usage, your plans and estimated cost"
+            title="What your AI used and what it cost"
             onClick={() => setView('usage')}
           >
             Usage & costs <span aria-hidden="true">→</span>
@@ -1524,7 +1525,7 @@ export function RunsView(): React.JSX.Element {
         {runs.length === 0 && (
           <div className="empty-state">
             <h2>No runs yet</h2>
-            <p>Run a workflow from the Workflows tab to see history here.</p>
+            <p>Do a task on Home or run a workflow, and you see here what happened.</p>
           </div>
         )}
         {runs.length > 0 && <RunFilters search={search} workflows={workflows} />}
@@ -1735,7 +1736,6 @@ export function RunsView(): React.JSX.Element {
                       void refreshRuns();
                     }}
                   />
-                  <p className="field-hint run-header-id">{activeRun.id}</p>
                   {activeRun.execution?.nested && (
                     <StartedBy
                       key={activeRun.id}
@@ -1751,7 +1751,7 @@ export function RunsView(): React.JSX.Element {
                   )}
                   {activeRun.execution?.options.dryRun && (
                     <p className="field-hint">
-                      Simulated test — developer CLIs and integrations were not executed.
+                      A dry run: the results were made up, and nothing was done.
                     </p>
                   )}
                   {rehearsal && (
@@ -1761,8 +1761,8 @@ export function RunsView(): React.JSX.Element {
                   )}
                   {activeRun.execution?.recoveredFrom && (
                     <p className="field-hint">
-                      Recovered from {activeRun.execution.recoveredFrom}; reused outputs
-                      remain historical.
+                      This run goes on after {activeRun.execution.recoveredFrom}. Steps
+                      that were done there are not done again.
                     </p>
                   )}
                 </header>
@@ -1824,16 +1824,18 @@ export function RunsView(): React.JSX.Element {
                         Cancel run
                       </button>
                     )}
-                  <button
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      void showRunOverlay(activeRun.id).catch((err: unknown) =>
-                        setActionError(errorMessage(err)),
-                      );
-                    }}
-                  >
-                    Show on canvas
-                  </button>
+                  {!isOnce(activeRun) && (
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        void showRunOverlay(activeRun.id).catch((err: unknown) =>
+                          setActionError(errorMessage(err)),
+                        );
+                      }}
+                    >
+                      Show on canvas
+                    </button>
+                  )}
                   {activeRun.execution?.childPause !== undefined &&
                     activeRun.status === 'paused' && (
                       <button
@@ -1941,13 +1943,13 @@ export function RunsView(): React.JSX.Element {
                   !questionsPaused && (
                     <div className="field" style={{ maxWidth: 560 }}>
                       <label className="field-label" htmlFor="approve-note">
-                        Note (optional, stored with the decision)
+                        Note (optional, kept with your answer)
                       </label>
                       <textarea
                         id="approve-note"
                         className="textarea"
                         rows={2}
-                        placeholder="e.g. Plan looks good, proceed with tests after."
+                        placeholder="Looks good, but change the title first."
                         value={note}
                         onChange={(e) => {
                           setNoteDraft({ runId: activeRunId, text: e.target.value });
@@ -2082,7 +2084,7 @@ export function RunsView(): React.JSX.Element {
                               <h3>Report</h3>
                               {outcomes ? (
                                 <span className="run-report-source">
-                                  from the last result of each step
+                                  what each step came to
                                 </span>
                               ) : (
                                 reportSource
@@ -2244,7 +2246,7 @@ export function RunsView(): React.JSX.Element {
                   stepControls
                 )}
                 {results.length === 0 && (
-                  <p className="field-hint">No node results yet.</p>
+                  <p className="field-hint">No step has finished yet.</p>
                 )}
                 <ReviewFindings findings={unassignedFindings} />
                 <ReviewRounds findings={findings} />
@@ -2330,7 +2332,9 @@ export function RunsView(): React.JSX.Element {
                           })();
                     const meta = [
                       profile !== null ? `via ${profile}` : null,
-                      r.exitCode !== undefined ? `exit ${String(r.exitCode)}` : null,
+                      r.exitCode !== undefined && r.exitCode !== 0
+                        ? `exit code ${String(r.exitCode)}`
+                        : null,
                       context?.sessionLabel ?? null,
                       context && (context.requestedSpeed || context.effectiveSpeed)
                         ? 'Speed · requested ' +
@@ -2451,7 +2455,7 @@ export function RunsView(): React.JSX.Element {
                           {denied !== null && (
                             <span
                               className="status-pill status-failed"
-                              title="Claude refused tool calls under this profile's permissions"
+                              title="Claude refused tool calls with the permissions of this AI"
                             >
                               tools refused
                             </span>
@@ -2599,7 +2603,7 @@ export function RunsView(): React.JSX.Element {
                               {ranCommand !== null && (
                                 <p
                                   className="run-step-command"
-                                  title="Program and arguments exactly as passed (no shell)"
+                                  title="The program and its arguments, exactly as they were used"
                                 >
                                   <span className="field-hint">
                                     {activeRun.execution?.options.dryRun
@@ -2620,7 +2624,8 @@ export function RunsView(): React.JSX.Element {
                                   )}
                                   {textUsageHints.length > 0 && (
                                     <p className="field-hint">
-                                      Unverified text hints: {textUsageHints.join(' · ')}
+                                      Read from its text, not checked:{' '}
+                                      {textUsageHints.join(' · ')}
                                     </p>
                                   )}
                                   <p className="field-hint">{CLI_COST_EXPLANATION}</p>
@@ -2634,7 +2639,7 @@ export function RunsView(): React.JSX.Element {
                                 <OutputBlock
                                   text={context.activity}
                                   live={running}
-                                  label="Agent activity"
+                                  label="What the AI did"
                                   step={index + 1}
                                   defaultOpen={false}
                                   expanded={expandedOutputs[`${String(r.id)}:activity`]}

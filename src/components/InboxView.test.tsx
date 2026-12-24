@@ -65,7 +65,7 @@ it('shows unread items, retains history and hides successfully read items', asyn
   expect(screen.queryByText('Read already')).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Mark read' }));
   await waitFor(() => expect(screen.queryByText('Run failed')).toBeNull());
-  await user.click(screen.getByRole('button', { name: 'Show read history' }));
+  await user.click(screen.getByRole('button', { name: 'Show what you read' }));
   expect(screen.getByText('Run failed')).toBeInTheDocument();
 });
 it('opens the exact run in Runs before marking read and displays navigation errors', async () => {

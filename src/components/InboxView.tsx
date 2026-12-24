@@ -87,11 +87,12 @@ export function InboxView(): React.JSX.Element {
       <div className="topbar">
         <h1>Inbox</h1>
         <span className="topbar-sub">
-          {unread} unread · approvals, failures, findings, feedback.
+          {unread === 0 ? 'Nothing new.' : `${String(unread)} new.`} What needs you, and
+          what went wrong.
         </span>
         <div className="topbar-actions">
           <button className="btn" onClick={() => setShowRead(!showRead)}>
-            {showRead ? 'Show unread' : 'Show read history'}
+            {showRead ? 'Show only new' : 'Show what you read'}
           </button>
           {mayRun() && (
             <button
@@ -118,8 +119,8 @@ export function InboxView(): React.JSX.Element {
           <div className="empty-state">
             <h2>All caught up</h2>
             <p>
-              Runs that pause for approval, fail, or surface P0/P1 findings will notify
-              you here. Schedules and watchers live under Automations.
+              Orchevia tells you here when a run waits for your answer, fails or finds a
+              serious problem.
             </p>
           </div>
         )}
@@ -131,26 +132,21 @@ export function InboxView(): React.JSX.Element {
               <article
                 key={n.id}
                 className={`inbox-card${n.read ? ' is-read' : ''}`}
-                aria-label={`${n.kind} notification: ${n.title}`}
+                aria-label={`${notificationWords(n.kind)}: ${n.title}`}
               >
                 <span className="inbox-kind">
                   <span className={`status-pill ${notificationPill(n.kind)}`}>
-                    {n.kind}
+                    {notificationWords(n.kind)}
                   </span>
                   {!n.read && (
-                    <span className="inbox-unread" aria-label="Unread">
-                      Unread
+                    <span className="inbox-unread" aria-label="New">
+                      New
                     </span>
                   )}
                 </span>
                 <span className="inbox-content">
                   <div className="inbox-title">{n.title}</div>
                   <div className="wf-card-meta inbox-body">{n.body}</div>
-                  {hasRun && (
-                    <div className="wf-card-meta inbox-run-id" title={n.runId}>
-                      Run {n.runId}
-                    </div>
-                  )}
                   <div className="wf-card-meta" title={formatTime(n.createdAt)}>
                     {formatRelative(n.createdAt)}
                   </div>
@@ -186,6 +182,27 @@ export function InboxView(): React.JSX.Element {
       </div>
     </>
   );
+}
+
+/** The kind of a notification in the words of the person. */
+function notificationWords(kind: string): string {
+  switch (kind) {
+    case 'approval':
+    case 'feedback':
+      return 'Needs you';
+    case 'failure':
+      return 'Failed';
+    case 'success':
+      return 'Done';
+    case 'findings':
+      return 'Problem';
+    case 'budget':
+      return 'Costs';
+    case 'message':
+      return 'Message';
+    default:
+      return 'Automation';
+  }
 }
 
 function notificationPill(kind: string): string {

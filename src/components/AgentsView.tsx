@@ -76,6 +76,8 @@ import { CloseButton } from './CloseButton';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
+import { MoreSettings } from './MoreSettings';
+import { durationText } from '../lib/duration';
 import { errorMessage } from '../lib/errors';
 import { LinesTextarea } from './DraftText';
 import { AI_SERVICES, connectionAccess, newConnection } from '../lib/ai-services';
@@ -173,7 +175,7 @@ export function AgentsView(): React.JSX.Element {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState<(typeof AGENT_FILTERS)[number]['value']>('all');
   const [refreshing, setRefreshing] = useState(false);
-  // What + New profile creates: a CLI found here, a preset found here
+  // What + Add an AI creates: a CLI found here, a preset found here
   // (`preset:<id>`), or Custom CLI, which is always offered.
   const [newKind, setNewKind] = useState('');
   const [customModels, setCustomModels] = useState<
@@ -251,9 +253,7 @@ export function AgentsView(): React.JSX.Element {
       try {
         for (const profile of suggestions) await getBackend().saveAgentProfile(profile);
         await refreshProfiles();
-        setMessage(
-          `Added ${String(suggestions.length)} profile${suggestions.length === 1 ? '' : 's'}. Choose Edit to change a model or effort.`,
-        );
+        setMessage(`Added ${String(suggestions.length)}. Choose Edit to change a model.`);
       } catch (err) {
         setMessage(errorMessage(err), 'error');
         await refreshProfiles();
@@ -282,7 +282,7 @@ export function AgentsView(): React.JSX.Element {
   const save = (profile: AgentProfile, onFailure: () => void): void => {
     const errors = validateProfile(profile);
     if (errors.length > 0) {
-      setMessage(errors[0] ?? 'Invalid profile.', 'error');
+      setMessage(errors[0] ?? 'Something in this form is not right.', 'error');
       return;
     }
     const before = profiles.find((p) => p.id === profile.id);
@@ -290,7 +290,7 @@ export function AgentsView(): React.JSX.Element {
     if (hasFullAccess(profile) && (before === undefined || !hasFullAccess(before)))
       confirmations.push({
         title: `Give '${profile.name}' full access?`,
-        message: `${ADAPTER_LABELS[profile.adapter]} can run tools without asking under this configuration. Schedules that use it need the trusted opt-in.`,
+        message: `${ADAPTER_LABELS[profile.adapter]} can then do everything on this computer without asking. A schedule with it needs your permission once.`,
         confirmLabel: 'Allow full access',
       });
     // Judged as runs resolve it, so --chrome among the extra arguments asks too.
@@ -305,7 +305,7 @@ export function AgentsView(): React.JSX.Element {
       const affected = automationsUsingProfile(profile.id);
       confirmations.push({
         title: `Let '${profile.name}' use your browser?`,
-        message: `Its steps run Claude Code with Claude in Chrome: Claude can open pages and act in the browser you are signed in to, without asking.${
+        message: `Claude can then open pages and act in the browser you are signed in to, without asking.${
           affected.length > 0
             ? ` These enabled automations will use it too, unattended: ${affected.join(', ')}.`
             : ''
@@ -339,7 +339,7 @@ export function AgentsView(): React.JSX.Element {
           setFilter('all');
           setQuery('');
         }
-        setMessage(`Saved profile '${profile.name}'.`);
+        setMessage(`Saved '${profile.name}'.`);
         if (field !== undefined && profile.role !== initialRole) {
           void getBackend()
             .observeEdits([
@@ -371,8 +371,9 @@ export function AgentsView(): React.JSX.Element {
 
   const remove = (id: string, name: string): void => {
     void confirmDialog({
-      title: `Delete Agent Profile '${name}'?`,
-      message: 'Workflows referencing it will fail validation until remapped.',
+      title: `Delete '${name}'?`,
+      message:
+        'The program stays installed. A workflow that uses it needs another AI before it can run.',
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -381,7 +382,7 @@ export function AgentsView(): React.JSX.Element {
         .deleteAgentProfile(id)
         .then(() => refreshProfiles())
         .then(() => {
-          setMessage(`Deleted profile '${name}'.`);
+          setMessage(`Deleted '${name}'.`);
         })
         .catch((err: unknown) => {
           setMessage(errorMessage(err), 'error');
@@ -432,7 +433,7 @@ export function AgentsView(): React.JSX.Element {
     try {
       await Promise.all([refreshProfiles(), refreshTools()]);
       reloadCustomModels();
-      setMessage('Agent detection refreshed.');
+      setMessage('Looked again for AI programs.');
     } catch (error: unknown) {
       setMessage(errorMessage(error), 'error');
     } finally {
@@ -588,7 +589,7 @@ export function AgentsView(): React.JSX.Element {
 
   const renderProfile = (p: AgentProfile): React.JSX.Element => {
     const missing = missingProfile(p);
-    const model = profileModelName(p) ?? 'CLI default';
+    const model = profileModelName(p) ?? 'Its usual model';
     const check = setupState(p);
     const cli = profileTool(
       p,
@@ -602,12 +603,12 @@ export function AgentsView(): React.JSX.Element {
           <div className="profile-title">
             <h4 title={p.name}>{p.name}</h4>
             <div className="profile-sub">
-              <span>{p.role ? `${roleLabel(p.role)} role` : 'No default role'}</span>
+              <span>{p.role ? roleLabel(p.role) : 'For any work'}</span>
               <span className="provider-model" title={model}>
                 {model}
               </span>
               {p.speed === 'fast' && (
-                <span className="status-pill status-paused">Fast requested</span>
+                <span className="status-pill status-paused">Fast</span>
               )}
               {count > 0 && (
                 <span>
@@ -619,12 +620,12 @@ export function AgentsView(): React.JSX.Element {
                   className="status-pill status-cancelled"
                   title={effectiveExecutable(p)}
                 >
-                  Missing executable
+                  Program not found
                 </span>
               )}
               {check !== undefined && <SetupCheckStatusLine state={check} />}
               {check === undefined && !missing && (
-                <span className="status-pill status-paused">Setup unchecked</span>
+                <span className="status-pill status-paused">Not checked yet</span>
               )}
             </div>
           </div>
@@ -645,8 +646,8 @@ export function AgentsView(): React.JSX.Element {
             </button>
             <button
               className="btn btn-ghost danger-hover agent-icon-button"
-              aria-label={`Delete profile '${p.name}'`}
-              title={`Delete profile '${p.name}'`}
+              aria-label={`Delete '${p.name}'`}
+              title={`Delete '${p.name}'`}
               onClick={() => remove(p.id, p.name)}
             >
               <Icon name="trash" size={15} />
@@ -655,23 +656,23 @@ export function AgentsView(): React.JSX.Element {
         </div>
         {issue && !missing && <p className="field-hint">{issue}</p>}
         <details className="agent-check-details provider-profile-details">
-          <summary>Profile details</summary>
+          <summary>Details</summary>
           <dl className="profile-facts">
             {supportsProfileControls(p.adapter) && (
               <div>
-                <dt>Requested speed</dt>
+                <dt>Speed</dt>
                 <dd>
                   {p.speed === 'fast'
                     ? 'Fast'
                     : p.speed === 'normal'
                       ? 'Normal'
-                      : 'CLI settings'}
+                      : 'As set in the program'}
                 </dd>
               </div>
             )}
             {p.connection === undefined ? (
               <div>
-                <dt>Executable</dt>
+                <dt>Program</dt>
                 <dd title={cli?.path ?? effectiveExecutable(p)}>
                   {cli?.path ?? effectiveExecutable(p)} {cli?.version}
                 </dd>
@@ -699,25 +700,25 @@ export function AgentsView(): React.JSX.Element {
               <div>
                 <dt>Skills</dt>
                 <dd title={p.skills?.join(', ')}>
-                  {p.skills?.join(', ') || 'CLI chooses'}
+                  {p.skills?.join(', ') || 'It chooses itself'}
                 </dd>
               </div>
             )}
             <div>
-              <dt>Directory</dt>
+              <dt>Folder</dt>
               <dd title={p.workingDirMode === 'profile' ? p.workingDir : undefined}>
                 {p.workingDirMode === 'profile' && (p.workingDir ?? '').trim() !== ''
                   ? (p.workingDir as string)
                   : p.workingDirMode === 'profile'
                     ? '—'
                     : p.workingDirMode === 'node'
-                      ? 'Per workflow node'
-                      : 'App directory'}
+                      ? 'The folder of the step'
+                      : 'The folder of Orchevia'}
               </dd>
             </div>
             <div>
-              <dt>Timeout</dt>
-              <dd>{p.defaultTimeoutSecs}s</dd>
+              <dt>Stops after</dt>
+              <dd>{durationText(p.defaultTimeoutSecs)}</dd>
             </div>
             {p.adapter === 'claude' && (
               <div>
@@ -735,7 +736,7 @@ export function AgentsView(): React.JSX.Element {
             )}
             {supportsProfileControls(p.adapter) && (
               <div>
-                <dt>Permissions</dt>
+                <dt>What it may do</dt>
                 <dd
                   className={
                     hasFullAccess(withAppDefault(p, appDefault))
@@ -749,12 +750,12 @@ export function AgentsView(): React.JSX.Element {
                   }
                 >
                   {p.permissionLevel === 'allowedTools'
-                    ? `Allowed tools (${String((p.allowedTools ?? []).length)})`
+                    ? `Only what you named (${String((p.allowedTools ?? []).length)})`
                     : p.permissionLevel === 'fullAccess'
                       ? 'Full access'
                       : p.permissionLevel === 'cliSettings'
-                        ? 'CLI settings'
-                        : `App default · ${withAppDefault(p, appDefault).permissionLevel === 'fullAccess' ? 'Full access' : 'CLI settings'}`}
+                        ? 'As set in the program'
+                        : permissionLevelLabel(p.adapter, undefined, appDefault)}
                 </dd>
               </div>
             )}
@@ -766,7 +767,7 @@ export function AgentsView(): React.JSX.Element {
             className="agent-check-details"
             open={check.report.status !== 'passed' || undefined}
           >
-            <summary>Setup details</summary>
+            <summary>What the check found</summary>
             <SetupCheckResult report={check.report} />
           </details>
         )}
@@ -779,7 +780,7 @@ export function AgentsView(): React.JSX.Element {
     const service = agent.id === 'direct';
     const status =
       agent.create === undefined
-        ? 'Custom executable'
+        ? 'Your own program'
         : service
           ? 'Nothing to install'
           : cliStatus(agent.tool);
@@ -860,8 +861,8 @@ export function AgentsView(): React.JSX.Element {
               )}
               {missing && (
                 <p className="field-hint agent-entry-note">
-                  Refresh detection after installing. You can also edit a profile to set
-                  its executable path.
+                  Choose Look again after you installed it. If it is not found, choose
+                  Edit and enter where the program is.
                 </p>
               )}
             </details>
@@ -877,8 +878,8 @@ export function AgentsView(): React.JSX.Element {
                     ? 'Connect another AI'
                     : 'Connect an AI'
                   : agent.profiles.length > 0
-                    ? 'Add profile'
-                    : 'Create profile'}
+                    ? 'Add another'
+                    : 'Use this AI'}
               </button>
             )}
             {canConfigurePlan && (
@@ -910,7 +911,7 @@ export function AgentsView(): React.JSX.Element {
           <div className="agent-create-actions">
             <select
               className="input"
-              aria-label="AI CLI for new profile"
+              aria-label="AI to add"
               value={selectedKind}
               onChange={(e) => setNewKind(e.target.value)}
             >
@@ -924,12 +925,12 @@ export function AgentsView(): React.JSX.Element {
                 </optgroup>
               )}
               <optgroup label="More ways">
-                <option value="direct">AI service or local model (no program)</option>
-                <option value="custom">{ADAPTER_LABELS.custom} (any program)</option>
+                <option value="direct">AI service or a model on this computer</option>
+                <option value="custom">Any other program</option>
               </optgroup>
             </select>
             <button className="btn btn-primary" onClick={startNewProfile}>
-              + New profile
+              + Add an AI
             </button>
           </div>
         }
@@ -949,7 +950,7 @@ export function AgentsView(): React.JSX.Element {
             <label className="agent-search">
               <Icon name="search" size={17} />
               <span className="sr-only">
-                {discovering ? 'Search available CLIs' : 'Search AI agents'}
+                {discovering ? 'Search what you can install' : 'Search AI agents'}
               </span>
               <input
                 className="input"
@@ -958,8 +959,8 @@ export function AgentsView(): React.JSX.Element {
                 value={activeQuery}
                 placeholder={
                   discovering
-                    ? 'Search available CLIs'
-                    : 'Search by CLI, profile, model or role'
+                    ? 'Search what you can install'
+                    : 'Search by name, model or kind of work'
                 }
                 onChange={(event) => setActiveQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -985,33 +986,33 @@ export function AgentsView(): React.JSX.Element {
                 disabled={refreshing || setupChecks.busy}
                 onClick={() => void refresh()}
               >
-                {refreshing ? 'Refreshing…' : 'Refresh detection'}
+                {refreshing ? 'Looking…' : 'Look again'}
               </button>
             </div>
           </div>
           <div className="provider-summary">
             <span className="field-hint" role="status">
               {refreshing
-                ? 'Checking installed CLIs…'
+                ? 'Looking for AI programs…'
                 : discovering
                   ? `${String(visible.length)} available to install`
                   : `${String(visible.length)} provider${visible.length === 1 ? '' : 's'}`}
             </span>
             <button className="btn btn-ghost btn-inline" onClick={showDiscovery}>
-              {discovering ? 'Back to my agents' : 'Find a CLI to install'}
+              {discovering ? 'Back to my AIs' : 'Find an AI to install'}
             </button>
           </div>
           {selected === undefined ? (
             <p className="field-hint provider-empty">
               {discovering || terms.length > 0 || filter !== 'all'
-                ? 'No agents match this search and filter.'
-                : 'Install and sign in to an AI CLI to get started.'}
+                ? 'Nothing matches this search.'
+                : 'Install an AI program and sign in to it, or connect an AI service with a key.'}
             </p>
           ) : (
             <div className="provider-browser">
               <nav
                 className="provider-list"
-                aria-label={discovering ? 'Available CLIs' : 'AI providers'}
+                aria-label={discovering ? 'AIs you can install' : 'AI providers'}
               >
                 {visible.map((agent) => {
                   const count = agent.profiles.length;
@@ -1043,8 +1044,7 @@ export function AgentsView(): React.JSX.Element {
                             : agent.create === undefined
                               ? 'Custom'
                               : cliStatus(agent.tool)}
-                          {count > 0 &&
-                            ` · ${String(count)} profile${count === 1 ? '' : 's'}`}
+                          {count > 0 && ` · ${String(count)} added`}
                         </small>
                         {needsRepair(agent) && (
                           <small className="provider-alert">Needed by workflows</small>
@@ -1066,41 +1066,38 @@ export function AgentsView(): React.JSX.Element {
                   .catch((error: unknown) => setMessage(errorMessage(error), 'error'));
               }}
             >
-              Agent setup guide
+              How to set up an AI
             </button>
-            <a href="#agent-rules">Agent permissions</a>
+            <a href="#agent-rules">What they may do</a>
           </div>
           <details className="playbook-section agent-data-note">
-            <summary>What agents can access</summary>
+            <summary>What an AI gets to see</summary>
             <p className="field-hint">
-              Local CLIs can send prompts and accessible files to their providers. They
-              use your existing CLI sign-in. Check setup sends a short prompt using your
-              plan.
+              An AI program sends your task, and the files it reads for it, to the company
+              behind it, with the sign-in you use there. Check setup sends one short task
+              on your plan.
             </p>
           </details>
         </section>
 
         {(suggestions.length > 0 || target !== '') && editing === null && (
-          <section
-            aria-label="Profiles for every kind of work"
-            className="role-suggestions"
-          >
-            <h3 className="subsection-title">Profiles for every kind of work</h3>
+          <section aria-label="An AI for every kind of work" className="role-suggestions">
+            <h3 className="subsection-title">An AI for every kind of work</h3>
             <p className="field-hint">
-              Adding missing roles keeps your saved profiles and workflows intact.
-              Automatic choices for new drafts and templates can change. Choose a default
-              for each role in Playbooks or pick a profile on a step.
+              Orchevia gives each step to the AI that suits the work, for example one to
+              write and one to check. This adds the kinds that are missing. What you have
+              stays as it is.
             </p>
             {newKinds.length > 1 && (
               <label className="field">
-                Add profiles for
+                With which program
                 <select
                   className="input"
                   value={target}
                   disabled={addingSuggested}
                   onChange={(e) => setSuggestionTool(e.target.value)}
                 >
-                  <option value="">All installed tools</option>
+                  <option value="">All that are installed</option>
                   {newKinds.map((item) => (
                     <option key={item.value} value={item.value}>
                       {item.label}
@@ -1110,12 +1107,12 @@ export function AgentsView(): React.JSX.Element {
               </label>
             )}
             {suggestions.length === 0 ? (
-              <p className="field-hint">All jobs already have a profile for this tool.</p>
+              <p className="field-hint">This program has every kind of work already.</p>
             ) : (
               <ProfilePlan
                 roles={WELL_KNOWN_ROLES}
                 additions={suggestions}
-                summary="Review the profiles and models to add"
+                summary="See what is added"
               />
             )}
             <button
@@ -1125,7 +1122,9 @@ export function AgentsView(): React.JSX.Element {
             >
               {addingSuggested
                 ? 'Adding…'
-                : `Add ${String(suggestions.length)} profile${suggestions.length === 1 ? '' : 's'}`}
+                : suggestions.length === 1
+                  ? 'Add it'
+                  : `Add all ${String(suggestions.length)}`}
             </button>
           </section>
         )}
@@ -1142,8 +1141,8 @@ export function AgentsView(): React.JSX.Element {
         </details>
 
         {knownFolders.length > 0 && (
-          <section aria-label="Recent project folders" style={{ marginTop: 20 }}>
-            <h2 className="section-title">Recent project folders (local only)</h2>
+          <section aria-label="Folders you used" style={{ marginTop: 20 }}>
+            <h2 className="section-title">Folders you used</h2>
             <ul>
               {knownFolders.map((f) => (
                 <li key={f} className="tool-version">
@@ -1156,15 +1155,11 @@ export function AgentsView(): React.JSX.Element {
 
         {editing !== null && (
           <Modal
-            label={
-              profiles.some((p) => p.id === editing.id)
-                ? 'Edit agent profile'
-                : 'New agent profile'
-            }
+            label={profiles.some((p) => p.id === editing.id) ? 'Edit AI' : 'Add an AI'}
             onClose={() => {
               setEditing(null);
             }}
-            closeLabel="Close profile editor"
+            closeLabel="Close"
             closeDisabled={saving}
             onBackdrop={() => {
               if (!saving) setEditing(null);
@@ -1216,8 +1211,8 @@ function ModelCatalog({
   return (
     <section aria-label="Known models">
       <p className="field-hint" style={{ maxWidth: 720 }}>
-        Add any model name your CLI supports. Saved names appear as suggestions in every
-        profile editor; availability depends on your CLI and account.
+        Names of models that Orchevia suggests. You can add others; which ones work
+        depends on the program and your plan.
       </p>
       <div className="tool-grid agent-model-grid">
         {ADAPTER_KINDS.filter((id) => id !== 'direct').map((adapter) => (
@@ -1225,10 +1220,10 @@ function ModelCatalog({
             <h3 style={{ margin: 0 }}>{ADAPTER_LABELS[adapter]}</h3>
             <p className="field-hint">
               {catalog(adapter)?.signedIn
-                ? 'From the signed-in CLI'
+                ? 'From the program you are signed in to'
                 : catalog(adapter)?.models.length
-                  ? 'CLI list · access unverified'
-                  : 'Examples · access unverified'}
+                  ? 'From the program · not tried'
+                  : 'Examples · not tried'}
             </p>
             <div
               style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '8px 0' }}
@@ -1407,7 +1402,7 @@ function ProfileEditor({
   const current = verification?.key === verificationKey ? verification : null;
   const fastIssue =
     detected === undefined
-      ? 'Install this CLI and refresh detection to verify Fast.'
+      ? 'Install the program first, then choose Look again.'
       : fastSpeedIssue(form);
   const fastAvailable = fastIssue === null && current?.state === 'available';
   const verifySpeed = (): void => {
@@ -1416,7 +1411,7 @@ function ProfileEditor({
     setVerification({
       key,
       state: 'checking',
-      message: 'Checking this model and account…',
+      message: 'Checking…',
     });
     void getBackend()
       .verifyAgentSpeed(form.adapter, form.model?.trim() ?? '')
@@ -1425,7 +1420,7 @@ function ProfileEditor({
           setVerification({
             key,
             state: 'available',
-            message: 'Fast is available for this model and account.',
+            message: 'Fast works with this model and your plan.',
           });
       })
       .catch((error: unknown) => {
@@ -1473,7 +1468,7 @@ function ProfileEditor({
   const notice = modelNotice(form, catalog);
   const errors = validateProfile(form, catalog);
   if (form.speed === 'fast' && !fastAvailable)
-    errors.push('Check Fast availability for this model and account or choose Normal.');
+    errors.push('Check first if Fast works with this model, or choose Normal.');
   const validation = useSubmitValidation(errors);
   const suggestions = mergeModelSuggestions(
     modelSuggestions(form.adapter, catalog),
@@ -1506,10 +1501,56 @@ function ProfileEditor({
     setManualSkill('');
   };
 
+  const changedSettings = [
+    ...((form.bestFor ?? '').trim() === '' ? [] : ['what it is best for']),
+    ...(form.adapter === 'custom' || (form.executable ?? '').trim() === ''
+      ? []
+      : ['where the program is']),
+    ...(currentEffort === '' ? [] : ['effort']),
+    ...(form.speed === 'fast' ? ['speed'] : []),
+    ...((form.skills ?? []).length === 0 ? [] : ['skills']),
+    ...(form.browser === undefined ? [] : ['browser']),
+    ...(form.extraArgs.some((arg) => arg.trim() !== '') ? ['options'] : []),
+    ...(form.workingDirMode === 'node' ? [] : ['folder']),
+    ...(form.defaultTimeoutSecs === 3600 ? [] : ['time']),
+  ];
+  const executableField = (
+    <div className="field">
+      <label className="field-label" htmlFor="prof-exe">
+        {form.adapter === 'custom'
+          ? 'The program, with its full path'
+          : 'Where the program is'}
+      </label>
+      <input
+        id="prof-exe"
+        className="input"
+        value={form.executable ?? ''}
+        onChange={(e) => {
+          set({ executable: e.target.value === '' ? undefined : e.target.value });
+        }}
+        placeholder={
+          effectiveExecutable({ ...form, executable: undefined }) ||
+          '/home/user/.local/bin/aichat'
+        }
+      />
+      {cli?.path && (
+        <span className="field-hint cli-path">
+          {cli.path} · {cli.version ?? 'version unknown'}
+        </span>
+      )}
+      {path && form.adapter !== 'custom' && (
+        <button type="button" className="btn" disabled={checking} onClick={inspectPath}>
+          {checking ? 'Checking…' : 'Check this program'}
+        </button>
+      )}
+      {probeError && <span className="draft-warning">{probeError}</span>}
+    </div>
+  );
+
   const fields = (
     <div
       className="modal-body agent-profile-editor"
-      aria-label="Profile editor"
+      aria-label="Settings of the AI"
       aria-busy={saving}
     >
       <div className="field">
@@ -1530,7 +1571,7 @@ function ProfileEditor({
       <div className="profile-editor-grid">
         <div className="field">
           <label className="field-label" htmlFor="prof-adapter">
-            Provider / CLI
+            AI
           </label>
           <select
             id="prof-adapter"
@@ -1568,16 +1609,15 @@ function ProfileEditor({
               <option key={id} value={id}>
                 {ADAPTER_LABELS[id]}
                 {isCliAdapter(id) && !tools.some((t) => t.id === id && t.installed)
-                  ? ' (not found here)'
+                  ? ' (not installed here)'
                   : ''}
               </option>
             ))}
           </select>
           {form.adapter === 'custom' && (
             <span className="field-hint">
-              Runs: the program, then --model when Model is set, then your extra
-              arguments, then the prompt as the final argument. Effort is ignored (CLI
-              default applies).
+              Orchevia starts the program with --model and the model if you name one, then
+              your options, and the task as the last one.
             </span>
           )}
           {form.adapter === 'custom' &&
@@ -1585,15 +1625,15 @@ function ProfileEditor({
             form.extraArgs[0] !== undefined &&
             !form.extraArgs[0].startsWith('-') && (
               <span className="field-hint field-hint-warn" role="note">
-                --model comes before “{form.extraArgs[0]}”. CLIs whose model flag belongs
-                after a subcommand (Ollama, Crush, Factory Droid, Goose, Kiro CLI) need
-                Model empty: put the model in the extra arguments instead.
+                --model comes before “{form.extraArgs[0]}”. Some programs need it after:
+                Ollama, Crush, Factory Droid, Goose and Kiro CLI. Leave Model empty for
+                them and put the model in the options.
               </span>
             )}
         </div>
         <div className="field">
           <label className="field-label" htmlFor="prof-role">
-            Role (default mapping)
+            Kind of work
           </label>
           <select
             id="prof-role"
@@ -1622,7 +1662,7 @@ function ProfileEditor({
               });
             }}
           >
-            <option value="">— No default role —</option>
+            <option value="">Any work</option>
             {WELL_KNOWN_ROLES.map((r) => (
               <option key={r} value={r}>
                 {ROLE_LABELS[r]}
@@ -1637,320 +1677,70 @@ function ProfileEditor({
           <span className="field-hint">
             {form.role !== undefined &&
             (WELL_KNOWN_ROLES as readonly string[]).includes(form.role)
-              ? `${ROLE_PURPOSES[form.role as keyof typeof ROLE_PURPOSES]} Choose a default for this role in Playbooks or pick a profile on a step.`
-              : 'Templates give each step to the profile for its kind of work; any step can still pick a profile by name.'}
+              ? ROLE_PURPOSES[form.role as keyof typeof ROLE_PURPOSES]
+              : 'New workflows give a step to the AI for its kind of work. You can always choose another one on the step.'}
           </span>
         </div>
       </div>
+      {form.adapter === 'custom' && executableField}
       <div className="field">
-        <label className="field-label" htmlFor="prof-best-for">
-          Best for (optional)
+        <label className="field-label" htmlFor="prof-model">
+          Model (optional)
         </label>
         <input
+          id="prof-model"
           className="input"
-          id="prof-best-for"
-          value={form.bestFor ?? ''}
-          maxLength={160}
-          placeholder="e.g. Friendly customer emails in French"
-          aria-describedby="prof-best-for-help"
-          onChange={(e) => set({ bestFor: e.target.value || undefined })}
+          list="orchevia-model-presets"
+          value={form.model ?? ''}
+          onChange={(e) => {
+            modelEdited.current = true;
+            set({ model: e.target.value === '' ? undefined : e.target.value });
+          }}
+          placeholder={
+            form.adapter === 'claude'
+              ? 'e.g. opus'
+              : form.adapter === 'codex'
+                ? 'e.g. gpt-6.3-astra'
+                : 'The name of the model'
+          }
         />
-        <span className="field-hint" id="prof-best-for-help">
-          Help Orchevia choose between profiles with the same role. This line goes to the
-          AI that drafts workflows. Leave out private details and credentials.
-        </span>
-      </div>
-      <div className="profile-editor-grid">
-        <div className="field">
-          <label className="field-label" htmlFor="prof-exe">
-            Executable{' '}
-            {form.adapter === 'custom' ? '(required full path)' : '(blank = auto-detect)'}
-          </label>
-          <input
-            id="prof-exe"
-            className="input"
-            value={form.executable ?? ''}
-            onChange={(e) => {
-              set({ executable: e.target.value === '' ? undefined : e.target.value });
-            }}
-            placeholder={
-              effectiveExecutable({ ...form, executable: undefined }) ||
-              '/home/user/.local/bin/aichat'
-            }
-          />
-          {cli?.path && (
-            <span className="field-hint cli-path">
-              {cli.path} · {cli.version ?? 'Version unknown'}
-            </span>
-          )}
-          {path && form.adapter !== 'custom' && (
-            <button
-              type="button"
-              className="btn"
-              disabled={checking}
-              onClick={inspectPath}
-            >
-              {checking ? 'Checking CLI…' : 'Check models with this executable'}
-            </button>
-          )}
-          {probeError && <span className="draft-warning">{probeError}</span>}
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="prof-model">
-            Model (adapter-specific, optional)
-          </label>
-          <input
-            id="prof-model"
-            className="input"
-            list="orchevia-model-presets"
-            value={form.model ?? ''}
-            onChange={(e) => {
-              modelEdited.current = true;
-              set({ model: e.target.value === '' ? undefined : e.target.value });
-            }}
-            placeholder={
-              form.adapter === 'claude'
-                ? 'e.g. opus'
-                : form.adapter === 'codex'
-                  ? 'e.g. gpt-6.3-astra'
-                  : 'e.g. provider-model (optional)'
-            }
-          />
-          <datalist id="orchevia-model-presets">
-            {suggestions.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-          {suggestions.length > 0 && (
-            <div
-              style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}
-              className="model-choices"
-              aria-label="Suggested models"
-            >
-              {suggestions.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  className={`tool-chip${(form.model ?? '') === m ? ' selected' : ''}`}
-                  title={`Use model '${m}'`}
-                  onClick={() => {
-                    modelEdited.current = true;
-                    set({ model: m });
-                  }}
-                >
-                  {m}
-                </button>
-              ))}
-            </div>
-          )}
-          {model && (
-            <span className="field-hint">
-              {model.label} {model.resolved} · CLI list
-            </span>
-          )}
-          {notice && <span className="field-hint">{notice}</span>}
-          <span className="field-hint">
-            Blank uses the CLI default. You can also enter a model ID.
-          </span>
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="prof-effort">
-            Effort / reasoning (optional)
-          </label>
-          <select
-            id="prof-effort"
-            aria-describedby="prof-effort-hint"
-            disabled={!currentEffort && (!supportsEffort(form.adapter) || !levels.length)}
-            className="input"
-            value={currentEffort}
-            onChange={(e) => {
-              set({ effort: e.target.value === '' ? undefined : e.target.value });
-            }}
+        <datalist id="orchevia-model-presets">
+          {suggestions.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        {suggestions.length > 0 && (
+          <div
+            style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}
+            className="model-choices"
+            aria-label="Suggested models"
           >
-            <option value="">
-              CLI default
-              {model?.defaultEffort
-                ? ' · model default ' +
-                  effortLabel({ adapter: form.adapter, effort: model.defaultEffort })
-                : ''}
-            </option>
-            {unsupported && (
-              <option value={currentEffort}>
-                {effortLabel(form)} · review selection
-              </option>
-            )}
-            {levels.map((level) => (
-              <option key={level.value} value={level.value}>
-                {level.label}
-              </option>
+            {suggestions.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`tool-chip${(form.model ?? '') === m ? ' selected' : ''}`}
+                title={`Use model '${m}'`}
+                onClick={() => {
+                  modelEdited.current = true;
+                  set({ model: m });
+                }}
+              >
+                {m}
+              </button>
             ))}
-          </select>
-          <span className="field-hint" id="prof-effort-hint">
-            {currentEffort && !unsupported && (
-              <>
-                <code>{effortArgs(form).join(' ')}</code> ·{' '}
-              </>
-            )}
-            {unsupported
-              ? 'Review the saved effort for this model. Choose a supported level or CLI default.'
-              : !supportsEffort(form.adapter) || model?.efforts?.length === 0
-                ? 'This CLI or model has no effort control.'
-                : model?.efforts === undefined
-                  ? 'Model-specific effort is unverified. Check the CLI before use.'
-                  : (levels.find((level) => level.value === currentEffort)?.description ??
-                    'CLI default sends no effort flag. CLI settings may override the model default.')}
-          </span>
-          {levels.length > 0 && (
-            <details className="field-hint">
-              <summary>{ADAPTER_LABELS[form.adapter]} effort levels</summary>
-              {levels.map((level) => (
-                <div key={level.value}>
-                  <strong>{level.label}</strong> · {level.description}
-                </div>
-              ))}
-            </details>
-          )}
-        </div>
-        {supportsProfileControls(form.adapter) && (
-          <div className="field">
-            <label className="field-label" htmlFor="prof-speed">
-              Speed
-            </label>
-            <select
-              id="prof-speed"
-              className="input"
-              aria-describedby="prof-speed-hint"
-              value={form.speed ?? ''}
-              onChange={(e) =>
-                set({
-                  speed:
-                    e.target.value === 'normal'
-                      ? 'normal'
-                      : e.target.value === 'fast'
-                        ? 'fast'
-                        : undefined,
-                })
-              }
-            >
-              <option value="normal">Normal</option>
-              <option value="fast" disabled={!fastAvailable}>
-                Fast
-              </option>
-              <option value="">CLI settings</option>
-            </select>
-            <span className="field-hint" id="prof-speed-hint">
-              {form.speed === undefined
-                ? 'Keeps the CLI’s speed settings and extra arguments.'
-                : 'Requests this speed for each invocation. The provider may use a different speed.'}{' '}
-              Fast uses more of your plan or credits.
-            </span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-inline speed-check"
-              disabled={fastIssue !== null || current?.state === 'checking' || saving}
-              onClick={verifySpeed}
-              title="Checks CLI account and model metadata without sending a prompt."
-            >
-              Check Fast availability
-            </button>
-            <span className="field-hint" role="status">
-              {speedIssue(form) ??
-                fastIssue ??
-                current?.message ??
-                (form.speed === 'fast'
-                  ? 'Verify Fast again before saving this profile.'
-                  : 'Checks account and model support without sending a prompt.')}
-            </span>
           </div>
         )}
+        {model && (
+          <span className="field-hint">
+            {model.label} {model.resolved}
+          </span>
+        )}
+        {notice && <span className="field-hint">{notice}</span>}
+        <span className="field-hint">
+          Leave it empty for the model the program uses by itself.
+        </span>
       </div>
-      {supportsProfileControls(form.adapter) && (
-        <div className="field">
-          <label className="field-label" htmlFor="prof-skill-name">
-            Skills (optional)
-          </label>
-          <span className="field-hint">
-            Selected skills run with every task using this profile. With none selected,
-            {` ${ADAPTER_LABELS[form.adapter]}`} chooses normally. Only select skills you
-            trust.
-          </span>
-          {(form.skills ?? []).length > 0 && (
-            <div className="chip-list" aria-label="Selected skills">
-              {(form.skills ?? []).map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className="tool-chip selected"
-                  title={`Remove ${name}`}
-                  onClick={() =>
-                    set({ skills: (form.skills ?? []).filter((skill) => skill !== name) })
-                  }
-                >
-                  {name} · Remove
-                </button>
-              ))}
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input
-              id="prof-skill-name"
-              className="input"
-              value={manualSkill}
-              onChange={(e) => setManualSkill(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addSkill(manualSkill);
-                }
-              }}
-              placeholder={
-                form.adapter === 'claude'
-                  ? 'e.g. code-review or plugin:skill'
-                  : 'e.g. review-pr'
-              }
-            />
-            <button
-              type="button"
-              className="btn"
-              onClick={() => addSkill(manualSkill)}
-              disabled={manualSkill.trim() === ''}
-            >
-              Add skill
-            </button>
-          </div>
-          {skillsLoading && <span className="field-hint">Looking for local skills…</span>}
-          {skillsError !== null && (
-            <span className="field-hint">Could not list skills: {skillsError}</span>
-          )}
-          {!skillsLoading &&
-            skillsError === null &&
-            (availableSkills.length > 0 ? (
-              <div className="chip-list" aria-label="Discovered skills">
-                {availableSkills.map((skill) => (
-                  <button
-                    key={skill.source}
-                    type="button"
-                    className={`tool-chip${(form.skills ?? []).includes(skill.name) ? ' selected' : ''}`}
-                    title={`${skill.description || skill.name}\n${skill.source}`}
-                    onClick={() => addSkill(skill.name)}
-                  >
-                    + {skill.name}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <span className="field-hint">
-                No file-backed skills found. You can enter a plugin, synced, or project
-                skill name above.
-              </span>
-            ))}
-          <span className="field-hint">
-            Personal skills appear here. Choose a fixed profile directory to discover that
-            repository’s skills; per-node repositories and plugin skills can be entered by
-            name. Test a small workflow to confirm the CLI loads them.
-          </span>
-        </div>
-      )}
       {supportsProfileControls(form.adapter) && (
         <PermissionsEditor
           adapter={form.adapter}
@@ -1965,79 +1755,301 @@ function ProfileEditor({
           }}
         />
       )}
-      {form.adapter === 'claude' && (
-        <BrowserField
-          value={form.browser}
-          appBrowser={appAbilities.browser}
-          onChange={(browser) => {
-            set({ browser });
-          }}
-        />
-      )}
-      <div className="field">
-        <label className="field-label" htmlFor="prof-args">
-          Additional arguments (one per line, no secrets)
-        </label>
-        <LinesTextarea
-          id="prof-args"
-          rows={2}
-          value={form.extraArgs}
-          onChange={(extraArgs) => {
-            set({ extraArgs });
-          }}
-          placeholder="--verbose"
-        />
-        <span className="field-hint">
-          Passed verbatim as argv (no shell). Credential flags are rejected.
-        </span>
-      </div>
-      <div className="profile-editor-grid profile-editor-folders">
+      <MoreSettings changed={changedSettings}>
         <div className="field">
-          <label className="field-label" htmlFor="prof-wdmode">
-            Working directory mode
+          <label className="field-label" htmlFor="prof-best-for">
+            Best for (optional)
           </label>
-          <select
-            id="prof-wdmode"
+          <input
             className="input"
-            value={form.workingDirMode}
-            onChange={(e) => {
-              set({ workingDirMode: e.target.value as WorkingDirMode });
-            }}
-          >
-            <option value="node">Per-node (from workflow)</option>
-            <option value="profile">Fixed profile directory</option>
-            <option value="inherit">Inherit app directory</option>
-          </select>
+            id="prof-best-for"
+            value={form.bestFor ?? ''}
+            maxLength={160}
+            placeholder="e.g. Friendly customer emails in French"
+            aria-describedby="prof-best-for-help"
+            onChange={(e) => set({ bestFor: e.target.value || undefined })}
+          />
+          <span className="field-hint" id="prof-best-for-help">
+            Helps Orchevia choose between two AIs for the same kind of work. The AI that
+            drafts workflows reads it, so leave out private things.
+          </span>
         </div>
-        <div
-          inert={form.workingDirMode !== 'profile'}
-          style={form.workingDirMode !== 'profile' ? { opacity: 0.5 } : undefined}
-        >
-          <DirPicker
-            id="prof-wd"
-            label="Profile directory"
-            value={form.workingDir ?? ''}
-            onChange={(v) => {
-              set({ workingDir: v === '' ? undefined : v });
+        <div className="profile-editor-grid">
+          {form.adapter !== 'custom' && executableField}
+          <div className="field">
+            <label className="field-label" htmlFor="prof-effort">
+              How much it thinks
+            </label>
+            <select
+              id="prof-effort"
+              aria-describedby="prof-effort-hint"
+              disabled={
+                !currentEffort && (!supportsEffort(form.adapter) || !levels.length)
+              }
+              className="input"
+              value={currentEffort}
+              onChange={(e) => {
+                set({ effort: e.target.value === '' ? undefined : e.target.value });
+              }}
+            >
+              <option value="">
+                As usual
+                {model?.defaultEffort
+                  ? ' · for this model ' +
+                    effortLabel({ adapter: form.adapter, effort: model.defaultEffort })
+                  : ''}
+              </option>
+              {unsupported && (
+                <option value={currentEffort}>{effortLabel(form)} · please check</option>
+              )}
+              {levels.map((level) => (
+                <option key={level.value} value={level.value}>
+                  {level.label}
+                </option>
+              ))}
+            </select>
+            <span className="field-hint" id="prof-effort-hint">
+              {currentEffort && !unsupported && (
+                <>
+                  <code>{effortArgs(form).join(' ')}</code> ·{' '}
+                </>
+              )}
+              {unsupported
+                ? 'This model does not know that level. Choose another one.'
+                : !supportsEffort(form.adapter) || model?.efforts?.length === 0
+                  ? 'This program or model has no such setting.'
+                  : model?.efforts === undefined
+                    ? 'More thinking takes longer and uses more of your plan. Not every model knows every level.'
+                    : (levels.find((level) => level.value === currentEffort)
+                        ?.description ??
+                      'More thinking takes longer and uses more of your plan.')}
+            </span>
+            {levels.length > 0 && (
+              <details className="field-hint">
+                <summary>What the levels mean</summary>
+                {levels.map((level) => (
+                  <div key={level.value}>
+                    <strong>{level.label}</strong> · {level.description}
+                  </div>
+                ))}
+              </details>
+            )}
+          </div>
+          {supportsProfileControls(form.adapter) && (
+            <div className="field">
+              <label className="field-label" htmlFor="prof-speed">
+                Speed
+              </label>
+              <select
+                id="prof-speed"
+                className="input"
+                aria-describedby="prof-speed-hint"
+                value={form.speed ?? ''}
+                onChange={(e) =>
+                  set({
+                    speed:
+                      e.target.value === 'normal'
+                        ? 'normal'
+                        : e.target.value === 'fast'
+                          ? 'fast'
+                          : undefined,
+                  })
+                }
+              >
+                <option value="normal">Normal</option>
+                <option value="fast" disabled={!fastAvailable}>
+                  Fast
+                </option>
+                <option value="">As set in the program</option>
+              </select>
+              <span className="field-hint" id="prof-speed-hint">
+                {form.speed === undefined
+                  ? 'The program decides.'
+                  : 'Orchevia asks for this speed at every step.'}{' '}
+                Fast uses more of your plan.
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-inline speed-check"
+                disabled={fastIssue !== null || current?.state === 'checking' || saving}
+                onClick={verifySpeed}
+                title="Asks the program about your account and the model. Sends no task."
+              >
+                Check if Fast works
+              </button>
+              <span className="field-hint" role="status">
+                {speedIssue(form) ??
+                  fastIssue ??
+                  current?.message ??
+                  (form.speed === 'fast'
+                    ? 'Check again before you save.'
+                    : 'Sends no task.')}
+              </span>
+            </div>
+          )}
+        </div>
+        {supportsProfileControls(form.adapter) && (
+          <div className="field">
+            <label className="field-label" htmlFor="prof-skill-name">
+              Skills (optional)
+            </label>
+            <span className="field-hint">
+              Ready instructions that every task with this AI gets. With none,{' '}
+              {` ${ADAPTER_LABELS[form.adapter]}`} chooses itself. Take only skills you
+              trust.
+            </span>
+            {(form.skills ?? []).length > 0 && (
+              <div className="chip-list" aria-label="Selected skills">
+                {(form.skills ?? []).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className="tool-chip selected"
+                    title={`Remove ${name}`}
+                    onClick={() =>
+                      set({
+                        skills: (form.skills ?? []).filter((skill) => skill !== name),
+                      })
+                    }
+                  >
+                    {name} · Remove
+                  </button>
+                ))}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                id="prof-skill-name"
+                className="input"
+                value={manualSkill}
+                onChange={(e) => setManualSkill(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    addSkill(manualSkill);
+                  }
+                }}
+                placeholder={
+                  form.adapter === 'claude'
+                    ? 'e.g. code-review or plugin:skill'
+                    : 'e.g. review-pr'
+                }
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => addSkill(manualSkill)}
+                disabled={manualSkill.trim() === ''}
+              >
+                Add skill
+              </button>
+            </div>
+            {skillsLoading && (
+              <span className="field-hint">Looking for local skills…</span>
+            )}
+            {skillsError !== null && (
+              <span className="field-hint">Could not list skills: {skillsError}</span>
+            )}
+            {!skillsLoading &&
+              skillsError === null &&
+              (availableSkills.length > 0 ? (
+                <div className="chip-list" aria-label="Discovered skills">
+                  {availableSkills.map((skill) => (
+                    <button
+                      key={skill.source}
+                      type="button"
+                      className={`tool-chip${(form.skills ?? []).includes(skill.name) ? ' selected' : ''}`}
+                      title={`${skill.description || skill.name}\n${skill.source}`}
+                      onClick={() => addSkill(skill.name)}
+                    >
+                      + {skill.name}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="field-hint">
+                  No skills found here. You can still enter the name of one above.
+                </span>
+              ))}
+            <span className="field-hint">
+              Shown are your own skills, and those of the folder below when you chose one.
+            </span>
+          </div>
+        )}
+        {form.adapter === 'claude' && (
+          <BrowserField
+            value={form.browser}
+            appBrowser={appAbilities.browser}
+            onChange={(browser) => {
+              set({ browser });
             }}
           />
+        )}
+        <div className="field">
+          <label className="field-label" htmlFor="prof-args">
+            Options for the program (one per line)
+          </label>
+          <LinesTextarea
+            id="prof-args"
+            rows={2}
+            value={form.extraArgs}
+            onChange={(extraArgs) => {
+              set({ extraArgs });
+            }}
+            placeholder="--verbose"
+          />
+          <span className="field-hint">
+            The program gets them exactly as they are here. Never put a key in here.
+          </span>
         </div>
-        <DurationField
-          label="Stop a step after"
-          secs={form.defaultTimeoutSecs}
-          max={MAX_TIMEOUT_SECS}
-          usual={3600}
-          onChange={(secs) => {
-            set({ defaultTimeoutSecs: secs ?? 3600 });
-          }}
-          hint="Usually 1 hour. A step can have a time of its own."
-        />
-      </div>
+        <div className="profile-editor-grid profile-editor-folders">
+          <div className="field">
+            <label className="field-label" htmlFor="prof-wdmode">
+              Works in
+            </label>
+            <select
+              id="prof-wdmode"
+              className="input"
+              value={form.workingDirMode}
+              onChange={(e) => {
+                set({ workingDirMode: e.target.value as WorkingDirMode });
+              }}
+            >
+              <option value="node">The folder of the step</option>
+              <option value="profile">Always the same folder</option>
+              <option value="inherit">The folder Orchevia runs in</option>
+            </select>
+          </div>
+          <div
+            inert={form.workingDirMode !== 'profile'}
+            style={form.workingDirMode !== 'profile' ? { opacity: 0.5 } : undefined}
+          >
+            <DirPicker
+              id="prof-wd"
+              label="Folder"
+              value={form.workingDir ?? ''}
+              onChange={(v) => {
+                set({ workingDir: v === '' ? undefined : v });
+              }}
+            />
+          </div>
+          <DurationField
+            label="Stop a step after"
+            secs={form.defaultTimeoutSecs}
+            max={MAX_TIMEOUT_SECS}
+            usual={3600}
+            onChange={(secs) => {
+              set({ defaultTimeoutSecs: secs ?? 3600 });
+            }}
+            hint="Usually 1 hour. A step can have a time of its own."
+          />
+        </div>
+      </MoreSettings>
     </div>
   );
   return (
     <>
-      <h3 className="modal-title">{isNew ? 'New profile' : 'Edit profile'}</h3>
+      <h3 className="modal-title">{isNew ? 'Add an AI' : 'Edit AI'}</h3>
       {fields}
       <div className="modal-footer">
         <FormError error={validation.error} />
@@ -2046,7 +2058,7 @@ function ProfileEditor({
           disabled={saving || checking}
           onClick={() => validation.attempt(() => onSave(form, invalidateSpeed))}
         >
-          {saving ? 'Saving…' : 'Save profile'}
+          {saving ? 'Saving…' : 'Save AI'}
         </button>
         <button className="btn btn-ghost" disabled={saving} onClick={onCancel}>
           Cancel
@@ -2058,10 +2070,10 @@ function ProfileEditor({
 
 /** The Browser fact on a profile card: what its runs pass, and why. */
 function browserFact(profile: AgentProfile, appBrowser: boolean): string {
-  if (profile.extraArgs.includes('--chrome')) return 'On (extra argument)';
-  if (profile.extraArgs.includes('--no-chrome')) return 'Off (extra argument)';
+  if (profile.extraArgs.includes('--chrome')) return 'On, with an option';
+  if (profile.extraArgs.includes('--no-chrome')) return 'Off, with an option';
   if (profile.browser !== undefined) return profile.browser ? 'On' : 'Off';
-  return appBrowser ? 'On (app)' : 'Claude settings (app)';
+  return appBrowser ? 'On, as for all' : 'As set in Claude Code';
 }
 
 /** Whether a Claude Code profile runs with Claude in Chrome (`--chrome`). */
@@ -2090,17 +2102,17 @@ function BrowserField({
         }}
       >
         <option value="app">
-          App default ({appBrowser ? 'uses my browser' : 'Claude Code settings decide'})
+          As for all my AIs ({appBrowser ? 'uses my browser' : 'as set in Claude Code'})
         </option>
         <option value="on">Use my browser (Claude in Chrome)</option>
         <option value="off">Off</option>
       </select>
       <span className="field-hint">
         {value === false
-          ? 'Steps run Claude Code with --no-chrome, whatever its own settings say.'
+          ? 'Claude never uses your browser, whatever its own settings say.'
           : effective
-            ? 'Steps run Claude Code with --chrome: Claude can open pages and act in your signed-in browser, and may use the browser tools without asking. Workflows using this profile list it among their automation risks.'
-            : 'Orchevia adds no browser flag, so your Claude Code settings decide. Turn it on here, or for every profile in Settings → AI agents → Abilities.'}
+            ? 'Claude can open pages and act in the browser you are signed in to, without asking. A workflow with it says so before it runs by itself.'
+            : 'The settings of Claude Code decide. Turn it on here, or for all in Settings → AI agents.'}
       </span>
     </div>
   );
@@ -2112,15 +2124,15 @@ function permissionHint(
   appDefault: AppPermissionDefault | null,
 ): React.ReactNode {
   if (level === 'appDefault')
-    return `Follows Settings → AI agents → Agent permissions, now ${permissionDefaultLabel(appDefault)}. Choose another level to give this profile its own.`;
+    return `As you chose for all your AIs in Settings → AI agents, now ${permissionDefaultLabel(appDefault)}.`;
   if (level === 'allowedTools')
     return (
       <>
-        Passes <code>--allowedTools</code> with these rules. What the Claude Code settings
-        already allow still applies. Orchevia never edits settings files.
+        Only what is in the list below, and what the settings of Claude Code allow
+        already.
       </>
     );
-  return `No permission flag: ${cli} decides from its own settings. Headless runs cannot ask, so any tool those settings do not allow is refused and the step fails.`;
+  return `The settings of ${cli} decide. It cannot ask you while a step runs, so what they do not allow is refused, and the step fails.`;
 }
 
 function PermissionsEditor({
@@ -2142,7 +2154,7 @@ function PermissionsEditor({
   return (
     <div className="field">
       <label className="field-label" htmlFor="prof-permissions">
-        Permissions
+        What it may do
       </label>
       <select
         id="prof-permissions"
@@ -2160,31 +2172,24 @@ function PermissionsEditor({
       </select>
       {level === 'fullAccess' ? (
         <Notice inline variant="warn" style={{ marginTop: 8 }}>
-          Full access skips every permission check (
-          <code>
-            {adapter === 'codex'
-              ? '--dangerously-bypass-approvals-and-sandbox'
-              : '--permission-mode bypassPermissions'}
-          </code>
-          ): {cli} can run any command, change any file and call any MCP tool without
-          asking. Use it only for repositories and tools you trust. Schedules that use
-          this profile need the trusted opt-in.
+          {cli} can then run any program, change any file and use any connected app
+          without asking. Use it only for work you trust it with. A schedule with it needs
+          your permission once.
         </Notice>
       ) : (
         <span className="field-hint">
           {permissionHint(level, cli, appDefault)}
-          {adapter === 'codex' &&
-            ' Codex has no tool allow-list, so only its settings or full access apply.'}
+          {adapter === 'codex' && ' Codex has no list of single permissions.'}
         </span>
       )}
       {adapter === 'claude' && level === 'allowedTools' && (
         <ToolRulesField
           id="prof-allowed-tools"
-          label="Allowed tools (one per line)"
+          label="What it may use (one per line)"
           value={allowedTools}
           onChange={onTools}
           placeholder={'Edit\nmcp__jira\nBash(git status *)'}
-          hint="A tool (Edit, Write), an MCP server (mcp__server) or one of its tools, or a tool with a pattern such as Bash(git status *). Refused runs suggest the exact rules."
+          hint="Edit and Write change files, mcp__ and a name is an app, Bash(git status *) is one command. When a step is refused something, its run offers the right line with one click."
         />
       )}
     </div>

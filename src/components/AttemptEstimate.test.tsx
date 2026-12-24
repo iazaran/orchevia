@@ -63,7 +63,7 @@ it('asks for no costs while a profile names no model', () => {
   useAppStore.setState({ profiles: [{ ...profile, model: '' }] });
   const read = vi.spyOn(__setMockBackendForTests(), 'usageSummary');
   render(<AttemptEstimate workflow={looping()} />);
-  expect(screen.getByText(/needs a named model/)).toBeInTheDocument();
+  expect(screen.getByText(/names its model/)).toBeInTheDocument();
   expect(read).not.toHaveBeenCalled();
 });
 

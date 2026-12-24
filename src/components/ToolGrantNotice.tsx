@@ -62,12 +62,12 @@ export function ToolGrantNotice({
   const giveFullAccess = (): void => {
     const switching =
       limiting.length > 0
-        ? ` ${limiting.map((p) => p.name).join(', ')} ${limiting.length === 1 ? 'switches' : 'switch'} to the app default.`
+        ? ` ${limiting.map((p) => p.name).join(', ')} ${limiting.length === 1 ? 'follows' : 'follow'} this choice too.`
         : '';
     void confirmDialog({
-      title: 'Let agents work without asking?',
+      title: 'Allow everything, always?',
       message: `Claude Code and Codex can then run any program, change any file and use any connected app without asking, in every workflow.${switching} You can change this in Settings → AI agents.`,
-      confirmLabel: 'Allow full access',
+      confirmLabel: 'Allow everything',
       danger: true,
     }).then(async (ok) => {
       if (!ok) return;
@@ -169,7 +169,7 @@ export function ToolGrantNotice({
           </button>
         )}
         <button className="btn" disabled={busy} onClick={giveFullAccess}>
-          Let agents work without asking
+          Allow everything, always
         </button>
       </div>
     </Notice>

@@ -125,9 +125,9 @@ it('does not treat do-not-push instructions or a CLI without catalog support as 
     reviewDraft(p, [...profiles, gemini], [codexTool], [], null, NO_ABILITIES);
   expect(run().publishes).toEqual(['publish']);
   expect(run().details).toContain('draft can recover via fix.');
-  expect(run().risks.join(' ')).not.toContain('Model access unverified');
+  expect(run().risks.join(' ')).not.toContain('The program did not list its models');
   gemini.model = 'unknown-version';
-  expect(run().risks.join(' ')).toContain('Model access unverified');
+  expect(run().risks.join(' ')).toContain('The program did not list its models');
 });
 it('walks example routes: a failed step, an unclear verdict and a loop', () => {
   const draft = fixture();

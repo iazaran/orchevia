@@ -1227,7 +1227,7 @@ describe('mock backend (browser dev)', () => {
     ]);
     await expect(
       backend.saveAgentProfile({ ...full, extraArgs: ['--sandbox', 'read-only'] }),
-    ).rejects.toThrow('conflicts with the profile');
+    ).rejects.toThrow('sets what it may do too');
     // A profile at the app default previews what a run would use.
     const follows = { ...createDefaultProfile('codex'), id: 'prof-follows' };
     await backend.saveAgentProfile(follows);

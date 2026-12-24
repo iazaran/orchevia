@@ -337,13 +337,13 @@ export function modelNotice(
 ): string | null {
   if (!isCliAdapter(profile.adapter)) return null;
   if (!catalog?.models.length && profile.executable?.trim())
-    return 'Model access unverified. Choose Edit and check the full executable path.';
+    return 'The program did not list its models. Choose Edit and check where it is.';
   if (!catalog?.models.length)
-    return 'Model access unverified. Check the executable and sign-in, then refresh detection. New helpers use CLI defaults.';
+    return 'The program did not list its models. Check that it is installed and that you are signed in, then choose Look again.';
   if (profile.model?.trim() && !selectedModel(profile, catalog))
-    return 'This model was not listed by the selected CLI. Update it and refresh, or choose a listed model. Your selection is unchanged.';
+    return 'The program does not list this model. Update the program and choose Look again, or take another model.';
   if (!catalog.signedIn)
-    return 'The CLI listed models without confirming sign-in. Check access in the CLI before use.';
+    return 'The program listed its models, but not if you are signed in. Try it with Check setup.';
   return null;
 }
 
@@ -384,8 +384,10 @@ export function permissionLevels(adapter: AdapterKind): PermissionLevel[] {
 
 /** Label of the app-wide level, `null` meaning not chosen yet. */
 export function permissionDefaultLabel(appDefault: AppPermissionDefault | null): string {
-  if (appDefault === 'fullAccess') return 'Full access';
-  return appDefault === null ? 'CLI settings, not chosen yet' : 'CLI settings';
+  if (appDefault === 'fullAccess') return 'full access';
+  return appDefault === null
+    ? 'as set in the program, not chosen yet'
+    : 'as set in the program';
 }
 
 export function permissionLevelLabel(
@@ -395,13 +397,13 @@ export function permissionLevelLabel(
 ): string {
   switch (level ?? 'appDefault') {
     case 'appDefault':
-      return `App default (${permissionDefaultLabel(appDefault)})`;
+      return `As for all my AIs (${permissionDefaultLabel(appDefault)})`;
     case 'allowedTools':
-      return 'Allowed tools';
+      return 'Only what I name';
     case 'fullAccess':
       return 'Full access';
     default:
-      return `Use ${ADAPTERS[adapter].name} settings`;
+      return `As set in ${ADAPTERS[adapter].name}`;
   }
 }
 
@@ -905,7 +907,7 @@ export function profileOptionLabel(profile: AgentProfile): string {
   const model = profileModelName(profile);
   const level = profile.effort?.trim() ? ' · ' + effortLabel(profile) : '';
   if (profile.name.startsWith(`${cli} — `))
-    return `${profile.name} (${model || 'CLI default'})${level}`;
+    return `${profile.name} (${model || 'its usual model'})${level}`;
   return `${profile.name} (${cli}${model ? ` · ${model}` : ''})${level}`;
 }
 
@@ -1128,7 +1130,7 @@ export function roleProfileLabel(
   role: string,
   tools: readonly ToolStatus[],
 ): string {
-  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role, tools) ?? 'CLI default'})`;
+  return `${roleProfileName(adapter, role)} (${recommendedModel(adapter, role, tools) ?? 'its usual model'})`;
 }
 
 export function roleProfileName(adapter: AdapterKind, role: string): string {
@@ -1353,14 +1355,14 @@ export function speedIssue(profile: AgentProfile): string | null {
   if (!supportsProfileControls(profile.adapter))
     return 'Speed applies only to Claude Code and Codex profiles.';
   if (speedConflict(profile))
-    return 'An extra argument conflicts with Speed. Remove the override or choose CLI settings.';
+    return 'An option sets the speed too. Remove it there, or choose As set in the program.';
   return profile.speed === 'fast' ? fastSpeedIssue(profile) : null;
 }
 
 /** Mirror of the Rust profile validation. Returns error strings. */
 export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): string[] {
   const errors: string[] = [];
-  if (profile.name.trim() === '') errors.push('Profile name must not be empty.');
+  if (profile.name.trim() === '') errors.push('Give the AI a name.');
   const hint = profile.bestFor ?? '';
   if (
     Array.from(hint).length > 160 ||
@@ -1393,13 +1395,13 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     ]) {
       if (lower.includes(forbidden)) {
         errors.push(
-          `Extra argument '${arg}' looks like a credential flag and is not allowed.`,
+          `The option '${arg}' looks like a key or a password. Those must not be in the options.`,
         );
         break;
       }
     }
     if (arg.includes('\0') || arg.includes('\n')) {
-      errors.push(`Extra argument '${arg}' contains invalid characters.`);
+      errors.push(`The option '${arg}' contains invalid characters.`);
     }
   }
   const speedError = speedIssue(profile);
@@ -1421,7 +1423,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     }
   }
   if (profile.adapter === 'custom' && (profile.executable ?? '').trim() === '') {
-    errors.push('Custom CLI profiles need an explicit executable path.');
+    errors.push('Enter the program with its full path.');
   }
   if (profile.adapter === 'direct') {
     if (profile.connection === undefined) errors.push('Choose an AI service.');
@@ -1435,7 +1437,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     errors.push('Only an AI service profile has a connection.');
   }
   if (profile.workingDirMode === 'profile' && (profile.workingDir ?? '').trim() === '') {
-    errors.push('Profile working directory mode requires a directory.');
+    errors.push('Choose the folder it always works in.');
   }
   if (profile.model !== undefined) {
     if (profile.model.trim() === '') errors.push('Model must not be blank when set.');
@@ -1452,7 +1454,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     const conflict = browserArgument(profile);
     if (conflict !== null)
       errors.push(
-        `Extra argument '${conflict}' conflicts with the profile's browser setting. Remove it or follow the app default.`,
+        `The option '${conflict}' sets the browser too. Remove it, or choose As for all my AIs.`,
       );
   }
   const level = profile.permissionLevel ?? 'appDefault';
@@ -1462,11 +1464,11 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     else if (profile.adapter === 'codex' && level === 'allowedTools')
       errors.push('Codex has no tool allow-list. Use Codex settings or Full access.');
     else if (level === 'allowedTools' && allowedTools.length === 0)
-      errors.push('Allowed tools needs at least one tool.');
+      errors.push('Name at least one thing it may use.');
     const conflict = permissionArgument(profile);
     if (conflict !== null)
       errors.push(
-        `Extra argument '${conflict}' conflicts with the profile's permission setting. Remove it or use the CLI settings level.`,
+        `The option '${conflict}' sets what it may do too. Remove it, or choose the settings of the program.`,
       );
   }
   if (profile.effort !== undefined) {
@@ -1477,7 +1479,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
       // Each service has its own levels, checked with the connection.
     } else if (!Object.hasOwn(effortOptions(profile.adapter), trimmed))
       errors.push(
-        'This CLI does not support that effort. Choose CLI default or a listed level.',
+        'This program does not know that level of thinking. Choose another one.',
       );
     else if (
       profile.extraArgs.some((arg, i) =>
@@ -1488,19 +1490,17 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
       )
     )
       errors.push(
-        'Effort also appears in extra arguments. Remove the override or choose CLI default.',
+        'The options name a level of thinking too. Remove it there, or choose As usual.',
       );
     else if (selectedModel(profile, catalog)?.efforts?.every((e) => e.value !== trimmed))
-      errors.push(
-        'This model does not support that effort. Choose CLI default or a listed level.',
-      );
+      errors.push('This model does not know that level of thinking. Choose another one.');
   }
   return errors;
 }
 
 export function effortLabel(profile: Pick<AgentProfile, 'adapter' | 'effort'>): string {
   const value = profile.effort?.trim().toLowerCase();
-  if (!value) return 'CLI default';
+  if (!value) return 'As usual';
   if (!Object.hasOwn(effortOptions(profile.adapter), value)) return value;
   if (value === 'xhigh') return 'Extra High (xhigh)';
   return capital(value);
@@ -1643,6 +1643,6 @@ export function validateSessionProfile(profile: AgentProfile): string[] {
     )
     .map(
       (arg) =>
-        `Extra argument '${arg}' conflicts with managed session groups. Remove it or use a fresh-session node.`,
+        `The option '${arg}' conflicts with managed session groups. Remove it or use a fresh-session node.`,
     );
 }

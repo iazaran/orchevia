@@ -4,7 +4,8 @@
  */
 
 import { fileText } from './file-step';
-import { dataChangeText, waitText } from './plain-steps';
+import { gitText, githubText } from './git-words';
+import { dataChangeText, messageTarget, waitText } from './plain-steps';
 import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
@@ -12,6 +13,7 @@ import {
   type CliAdapter,
   isCliAdapter,
   type AgentProfile,
+  roleLabel,
 } from './agents';
 import type { Backend } from './backend';
 import { READER_ROLE } from './first-result';
@@ -475,48 +477,18 @@ export function describeGeneratedStep(
   node: WorkflowNode,
   profiles: Pick<AgentProfile, 'id' | 'name' | 'adapter' | 'model'>[] = [],
 ): string {
-  if (node.type === 'git') {
-    const op = node.config.gitOp;
-    if (op === undefined) return 'Operation missing';
-    if (op.op === 'branchCreate' || op.op === 'checkout') return op.op + ': ' + op.name;
-    if (op.op === 'commit') return 'commit: ' + op.message;
-    if (op.op === 'stage') return 'stage: ' + (op.paths?.join(', ') || 'paths missing');
-    if (op.op === 'worktreeAdd' || op.op === 'worktreeRemove')
-      return op.op + ': ' + op.path;
-    return op.op;
-  }
-  if (node.type === 'github') {
-    const op = node.config.githubOp;
-    if (op === undefined) return 'Operation missing';
-    if (op.op === 'createPr') {
-      return `createPr${op.draft === true ? ' draft' : ''}: ${op.title} (${op.head} → ${op.base})`;
-    }
-    if (
-      op.op === 'postComment' ||
-      op.op === 'prDetails' ||
-      op.op === 'prFiles' ||
-      op.op === 'prChecks' ||
-      op.op === 'issueDetails' ||
-      op.op === 'commentIssue'
-    ) {
-      return op.op + ': #' + String(op.number);
-    }
-    if (op.op === 'waitChecks')
-      return (op.number ?? 0) > 0
-        ? `waitChecks: #${String(op.number)}`
-        : 'waitChecks: current commit';
-    if (op.op === 'runWorkflow')
-      return `runWorkflow: ${op.workflow}${op.ref ? ` @ ${op.ref}` : ''}`;
-    return op.op;
-  }
+  if (node.type === 'git') return gitText(node.config.gitOp);
+  if (node.type === 'github') return githubText(node.config.githubOp);
   if (node.type === 'agent') {
     if (node.config.agentProfileId) {
       const profile = profiles.find((p) => p.id === node.config.agentProfileId);
       return profile
-        ? `Agent: ${profile.name} (${profile.adapter}, ${profile.model ?? 'CLI default'})`
-        : 'Agent Profile unavailable — check Agents.';
+        ? `The AI “${profile.name}” (${profile.model ?? 'its usual model'})`
+        : 'The AI of this step is not there. Choose another one.';
     }
-    return 'Agent role: ' + (node.config.agentRole ?? 'missing');
+    return node.config.agentRole === undefined
+      ? 'No AI chosen yet'
+      : `The AI for ${roleLabel(node.config.agentRole)}`;
   }
   if (node.type === 'ticket') return 'Ticket: ' + (node.config.ticketKey ?? 'missing');
   if (node.type === 'mcp') {
@@ -575,7 +547,7 @@ export function describeGeneratedStep(
   if (node.type === 'wait') return `Waits ${waitText(node.config.waitSecs ?? 0)}`;
   if (node.type === 'message')
     return (
-      (node.config.sendTo === 'inbox'
+      (messageTarget(node.config) === 'inbox'
         ? 'To your Inbox: '
         : 'To your Inbox and services: ') + (node.config.message ?? 'missing text')
     );

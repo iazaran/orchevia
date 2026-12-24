@@ -79,7 +79,7 @@ export function RunTimeline({
           ? 'waiting'
           : stepStatusText(entry.status);
     const time = entry.reused
-      ? 'Reused output'
+      ? 'Taken from the run before'
       : entry.durationMs === null
         ? 'Timing unknown'
         : entry.durationMs === 0
@@ -170,15 +170,15 @@ export function RunTimeline({
         </div>
       )}
       {run.execution?.options.dryRun ? (
-        <p className="field-hint">Simulated test — no actual spend.</p>
+        <p className="field-hint">A dry run costs nothing.</p>
       ) : spend.reportedAttempts + spend.unknownAttempts > 0 ? (
         <details className="cli-usage-details">
-          <summary>CLI usage details</summary>
+          <summary>What the AI used</summary>
           <p className="field-hint">{CLI_COST_EXPLANATION}</p>
           <p className="field-hint">
             {spend.reportedAttempts > 0
               ? `API value: USD ${spend.reportedUsd.toFixed(4)}`
-              : 'No dollar estimate reported'}{' '}
+              : 'The AI gave no value'}{' '}
             · {spend.reportedAttempts} reported attempt
             {spend.reportedAttempts === 1 ? '' : 's'} · {spend.unknownAttempts} attempt
             {spend.unknownAttempts === 1 ? '' : 's'} without a USD report.{' '}

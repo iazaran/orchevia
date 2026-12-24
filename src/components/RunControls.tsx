@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
+import { MoreSettings } from './MoreSettings';
 import { Notice } from './Notice';
 import { AttemptEstimate } from './AttemptEstimate';
 import { ToolGrantNotice } from './ToolGrantNotice';
@@ -10,7 +11,6 @@ import { canRehearse, rehearsalPlan } from '../lib/rehearsal';
 import { RehearsalPlan } from './Rehearsal';
 import './Rehearsal.css';
 import {
-  adapterCapabilities,
   isEffectful,
   resolveLimits,
   validateRunOptions,
@@ -97,7 +97,7 @@ const MODES: readonly {
     id: 'dry',
     icon: 'flask',
     label: 'Dry run',
-    hint: 'Results you write yourself, to test the route.',
+    hint: 'For developers: you write the results, and nothing runs.',
     title: 'Dry run',
     start: 'Start dry run',
   },
@@ -255,7 +255,9 @@ export function StartRunDialog({
       if (dryRun) {
         const value: unknown = JSON.parse(fixtures);
         if (typeof value !== 'object' || value === null || Array.isArray(value))
-          throw new Error('Fixture document must be an object keyed by node id.');
+          throw new Error(
+            'The results must be one JSON object, with the ID of each step as its name.',
+          );
         options = { dryRun: true, fixtures: value as Record<string, FixtureResult[]> };
       } else {
         const overrides: RunOptions = rehearsing ? { rehearsal: true } : {};
@@ -279,7 +281,9 @@ export function StartRunDialog({
       .finally(() => setBusy(false));
   };
   const limitHint = (label: string, value: number | undefined): string =>
-    value === undefined ? `${label}: no saved limit` : `${label}: saved ${String(value)}`;
+    value === undefined
+      ? `${label}: none is saved`
+      : `${label}: ${String(value)} is saved`;
   const fields = (
     <div className="modal-body">
       <div className="start-mode" role="group" aria-label="How to run it">
@@ -323,17 +327,15 @@ export function StartRunDialog({
       )}
       {dryRun && (
         <p className="field-hint">
-          Test conditions, loops, joins and retries with supplied results. No developer
-          CLI or integration runs. Every reached effectful attempt needs its own fixture;
-          missing fixtures fail. This tests your scenario, not the real tools.
+          Checks which way the workflow goes, with results that you write. No AI, command
+          or app is used. Every step that would do something needs a result below, and
+          fails without one.
           {nestedSteps(workflow).length > 0 &&
             ' A step that runs a workflow goes through that workflow as a dry run, where each step succeeds and each approval is given. Add a result for the step here to use that instead.'}
         </p>
       )}
       {(workflow.inputs ?? []).length > 0 && (
-        <p className="field-hint start-run-intro">
-          {dryRun ? 'Dry run inputs' : 'Run inputs'}
-        </p>
+        <p className="field-hint start-run-intro">What this run needs from you</p>
       )}
       <WorkflowInputFields
         historyFor={motif ? workflow.id : undefined}
@@ -380,7 +382,7 @@ export function StartRunDialog({
       {dryRun ? (
         <div className="field">
           <label className="field-label" htmlFor="run-fixtures">
-            Fixture results JSON
+            Results of the steps (JSON)
           </label>
           <JsonEditor
             id="run-fixtures"
@@ -390,26 +392,21 @@ export function StartRunDialog({
             onChange={setFixtures}
           />
           <p className="field-hint">
-            Each node has an ordered array for successive visits/attempts. Tool statuses:
-            succeeded or failed. Approval statuses: approved, rejected or paused. Optional
-            fields: stdout, stderr, exitCode, structured (for example severity or ticket
-            fields).
+            Each step has a list, with one result for every time it runs. Its status is
+            succeeded or failed, and for an approval approved, rejected or paused. You can
+            add stdout, stderr, exitCode and structured (such as the severity).
           </p>
         </div>
       ) : (
         <details className="field start-run-limits">
-          <summary className="field-label">
-            Limits for this run (optional override)
-          </summary>
+          <summary className="field-label">Limits for this run</summary>
           <p className="field-hint">
-            Effective values come from the workflow's saved Usage limits. An override
-            below replaces the saved value for this run only; blank inherits it. Only the
-            Agent-attempt budget is enforced — tool and subagent allowances are advisory
-            guidance for the CLI. Dry-run fixtures never measure real usage.
+            They count for this run only. What you leave empty stays as it is saved in the
+            workflow.
           </p>
           <div className="field">
             <label className="field-label" htmlFor="run-override-attempts">
-              Agent attempts (enforced)
+              AI attempts, at most
             </label>
             <input
               id="run-override-attempts"
@@ -423,15 +420,15 @@ export function StartRunDialog({
               onChange={(e) => setAttempts(e.target.value)}
               placeholder={
                 saved.maxAgentAttempts === undefined
-                  ? 'Inherit: none'
-                  : `Inherit: ${String(saved.maxAgentAttempts)}`
+                  ? 'As saved: none'
+                  : `As saved: ${String(saved.maxAgentAttempts)}`
               }
-              title={limitHint('Saved attempt budget', saved.maxAgentAttempts)}
+              title={limitHint('AI attempts', saved.maxAgentAttempts)}
             />
           </div>
           <div className="field">
             <label className="field-label" htmlFor="run-override-tools">
-              Tool calls (advisory)
+              Tool uses (advice to the AI)
             </label>
             <input
               id="run-override-tools"
@@ -445,15 +442,15 @@ export function StartRunDialog({
               onChange={(e) => setTools(e.target.value)}
               placeholder={
                 saved.maxToolCalls === undefined
-                  ? 'Inherit: none'
-                  : `Inherit: ${String(saved.maxToolCalls)}`
+                  ? 'As saved: none'
+                  : `As saved: ${String(saved.maxToolCalls)}`
               }
-              title={limitHint('Saved tool-call allowance', saved.maxToolCalls)}
+              title={limitHint('Tool uses', saved.maxToolCalls)}
             />
           </div>
           <div className="field">
             <label className="field-label" htmlFor="run-override-subagents">
-              Nested subagents (advisory)
+              Helpers of the AI (advice to the AI)
             </label>
             <input
               id="run-override-subagents"
@@ -467,15 +464,15 @@ export function StartRunDialog({
               onChange={(e) => setSubagents(e.target.value)}
               placeholder={
                 saved.maxSubagents === undefined
-                  ? 'Inherit: none'
-                  : `Inherit: ${String(saved.maxSubagents)}`
+                  ? 'As saved: none'
+                  : `As saved: ${String(saved.maxSubagents)}`
               }
-              title={limitHint('Saved subagent allowance', saved.maxSubagents)}
+              title={limitHint('Helpers', saved.maxSubagents)}
             />
           </div>
           <div className="field">
             <label className="field-label" htmlFor="run-override-spend">
-              Spend limit USD (CLI-estimated API value)
+              API value in USD, at most
             </label>
             <input
               id="run-override-spend"
@@ -488,15 +485,15 @@ export function StartRunDialog({
               onChange={(e) => setSpend(e.target.value)}
               placeholder={
                 saved.spendLimitUsd === undefined
-                  ? 'Inherit: none'
-                  : `Inherit: ${String(saved.spendLimitUsd)}`
+                  ? 'As saved: none'
+                  : `As saved: ${String(saved.spendLimitUsd)}`
               }
-              title={limitHint('Saved spend target', saved.spendLimitUsd)}
+              title={limitHint('API value', saved.spendLimitUsd)}
             />
             <p className="field-hint">
-              Pauses future tool dispatch at the CLI-estimated API value. Missing cost
-              reports cannot stop work; in-flight calls can overshoot. This is not a
-              subscription charge, billing cap or quota meter.
+              The run waits for you when the AI steps reach this value. It counts what the
+              AI tells, so a step that is running can go over it. It is not what your plan
+              costs.
             </p>
           </div>
           <label className="field-hint" style={{ display: 'block' }}>
@@ -506,8 +503,7 @@ export function StartRunDialog({
               disabled={busy}
               onChange={(e) => setIgnoreSaved(e.target.checked)}
             />{' '}
-            Run without saved limits (explicitly clears them for this run; overrides above
-            still apply)
+            Leave out the saved limits in this run
           </label>
         </details>
       )}
@@ -623,22 +619,15 @@ export function UsageLimitsDialog({
       .catch((e: unknown) => setError(errorMessage(e)))
       .finally(() => setBusy(false));
   };
-  const capabilities = [
-    adapterCapabilities('claude'),
-    adapterCapabilities('codex'),
-    adapterCapabilities('direct'),
-    adapterCapabilities('custom'),
-  ];
   const fields = (
     <div className="modal-body">
       <p className="field-hint">
-        Saved defaults for future runs of this workflow. Empty clears a limit back to
-        ordinary execution. Every run snapshots the effective values at start, so later
-        edits never change an existing run.
+        They count for every new run of this workflow. Empty means no limit. A run that
+        started already keeps the limits it started with.
       </p>
       <div className="field">
         <label className="field-label" htmlFor="limits-attempts">
-          Agent attempts per run (enforced)
+          AI attempts in one run, at most
         </label>
         <input
           id="limits-attempts"
@@ -653,9 +642,8 @@ export function UsageLimitsDialog({
           placeholder="Optional"
         />
         <p className="field-hint">
-          Total dispatched Agent attempts, counting retries and loop visits. Parallel
-          siblings reserve capacity before dispatch. Exhaustion pauses the run durably;
-          extend or cancel explicitly. Reused and simulated results are never charged.
+          How often an AI may start, with every retry and every round of a loop. After
+          that the run waits, and you decide if it goes on.
         </p>
         <AttemptEstimate
           workflow={workflow}
@@ -663,47 +651,8 @@ export function UsageLimitsDialog({
         />
       </div>
       <div className="field">
-        <label className="field-label" htmlFor="limits-tools">
-          Tool calls per run (advisory)
-        </label>
-        <input
-          id="limits-tools"
-          className="input"
-          type="number"
-          min={1}
-          max={100000}
-          step={1}
-          value={tools}
-          disabled={busy}
-          onChange={(e) => setTools(e.target.value)}
-          placeholder="Optional"
-        />
-      </div>
-      <div className="field">
-        <label className="field-label" htmlFor="limits-subagents">
-          Nested subagents per run (advisory)
-        </label>
-        <input
-          id="limits-subagents"
-          className="input"
-          type="number"
-          min={1}
-          max={1000}
-          step={1}
-          value={subagents}
-          disabled={busy}
-          onChange={(e) => setSubagents(e.target.value)}
-          placeholder="Optional"
-        />
-        <p className="field-hint">
-          Tool and subagent allowances travel as guidance inside each Agent prompt and are
-          observed where the CLI reports them. The CLI owns its tool loop, so these never
-          hard-stop work the way the attempt budget does.
-        </p>
-      </div>
-      <div className="field">
         <label className="field-label" htmlFor="limits-spend">
-          Spend target USD (API-equivalent, not a subscription cap)
+          API value of one run in USD, at most
         </label>
         <input
           id="limits-spend"
@@ -717,45 +666,78 @@ export function UsageLimitsDialog({
           placeholder="Optional"
         />
         <p className="field-hint">
-          CLI-estimated API value that pauses future dispatch. Missing reports cannot stop
-          work and in-flight calls can overshoot. Never a subscription charge, billing cap
-          or quota meter.
+          What the same work would cost at the prices of the API. Claude Code and most
+          keys tell it, Codex and other programs do not. The run waits for you when it is
+          reached; a step that is running can go over it. It is not what your plan costs.
         </p>
       </div>
-      <div className="field">
-        <label className="field-label" htmlFor="limits-rounds">
-          Feedback correction rounds per run
-        </label>
-        <input
-          id="limits-rounds"
-          className="input"
-          type="number"
-          min={1}
-          max={5}
-          step={1}
-          value={rounds}
-          disabled={busy}
-          onChange={(e) => setRounds(e.target.value)}
-          placeholder="2"
-        />
-        <p className="field-hint">
-          How many times feedback you send during a run may correct its work and rerun the
-          steps after it (1–5, 2 when empty). Past that, the run pauses before publishing
-          so you decide.
-        </p>
-      </div>
-      <details className="field">
-        <summary className="field-label">Control coverage by provider</summary>
-        <ul className="field-hint" style={{ margin: '8px 0', paddingLeft: 18 }}>
-          {capabilities.map((caps) => (
-            <li key={caps.adapter}>
-              <strong>{caps.adapter}</strong>: attempts {caps.agentAttempts}; turns{' '}
-              {caps.agentTurns}; tools {caps.toolCalls}; subagents {caps.subagents}; spend{' '}
-              {caps.spendEstimate}. {caps.note}
-            </li>
-          ))}
-        </ul>
-      </details>
+      <MoreSettings
+        changed={[
+          ...(tools.trim() === '' ? [] : ['tool uses']),
+          ...(subagents.trim() === '' ? [] : ['helpers']),
+          ...(rounds.trim() === '' ? [] : ['corrections']),
+        ]}
+      >
+        <div className="field">
+          <label className="field-label" htmlFor="limits-tools">
+            Tool uses in one run (advice to the AI)
+          </label>
+          <input
+            id="limits-tools"
+            className="input"
+            type="number"
+            min={1}
+            max={100000}
+            step={1}
+            value={tools}
+            disabled={busy}
+            onChange={(e) => setTools(e.target.value)}
+            placeholder="Optional"
+          />
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="limits-subagents">
+            Helpers of the AI in one run (advice to the AI)
+          </label>
+          <input
+            id="limits-subagents"
+            className="input"
+            type="number"
+            min={1}
+            max={1000}
+            step={1}
+            value={subagents}
+            disabled={busy}
+            onChange={(e) => setSubagents(e.target.value)}
+            placeholder="Optional"
+          />
+          <p className="field-hint">
+            The AI reads both numbers with its task, but nothing stops it when it uses
+            more.
+          </p>
+        </div>
+        <div className="field">
+          <label className="field-label" htmlFor="limits-rounds">
+            Rounds of corrections in one run
+          </label>
+          <input
+            id="limits-rounds"
+            className="input"
+            type="number"
+            min={1}
+            max={5}
+            step={1}
+            value={rounds}
+            disabled={busy}
+            onChange={(e) => setRounds(e.target.value)}
+            placeholder="2"
+          />
+          <p className="field-hint">
+            How often your feedback may correct the work during a run, 1 to 5. Empty means
+            2. After that the run waits before it publishes something, so that you decide.
+          </p>
+        </div>
+      </MoreSettings>
       {error && (
         <Notice variant="error" onDismiss={() => setError(null)}>
           {error}
@@ -827,25 +809,24 @@ export function UsageContinueDialog({
   };
   return (
     <Modal
-      label="Continue after usage pause"
+      label="Go on after the limit"
       onClose={onClose}
       closeDisabled={busy}
       onBackdrop={() => {
         if (!busy) onClose();
       }}
     >
-      <h2 className="modal-title">Continue after usage pause</h2>
+      <h2 className="modal-title">Go on after the limit</h2>
       <div className="modal-body">
         <p className="field-hint">
-          Agent attempt budget exhausted: {String(pause.consumedAttempts)} of{' '}
-          {String(pause.limitAttempts)} attempts dispatched. Partial output is preserved;
-          unfinished scope stays unfinished until the required work actually runs. This is
-          an Orchevia attempt count, not a subscription balance.
+          An AI started {String(pause.consumedAttempts)} times in this run, and the limit
+          is {String(pause.limitAttempts)}. What is done stays, and the next steps wait.
+          This is a limit of the workflow, not of your plan.
           {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="usage-extension">
-            New attempt budget
+            New limit of AI attempts
           </label>
           <input
             id="usage-extension"
@@ -863,7 +844,7 @@ export function UsageContinueDialog({
             checked={withoutGuard}
             onChange={(e) => setWithoutGuard(e.target.checked)}
           />{' '}
-          Continue without the attempt guard
+          Go on without this limit
         </label>
         {error && (
           <Notice variant="error" onDismiss={() => setError(null)}>
@@ -1065,23 +1046,22 @@ export function SpendContinueDialog({
   };
   return (
     <Modal
-      label="Continue after spend pause"
+      label="Go on after the limit"
       onClose={onClose}
       onBackdrop={() => {
         if (!busy) onClose();
       }}
     >
-      <h2 className="modal-title">Continue after spend pause</h2>
+      <h2 className="modal-title">Go on after the limit</h2>
       <div className="modal-body">
         <p className="field-hint">
-          CLI-estimated API value: USD {pause.reportedUsd.toFixed(4)}. This is not your
-          subscription bill or remaining quota. Estimates may be incomplete and concurrent
-          calls can overshoot the threshold.
+          The AI steps reached an API value of USD {pause.reportedUsd.toFixed(4)}. This is
+          an estimate of the AI and not the bill of your plan.
           {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">
           <label className="field-label" htmlFor="replacement-limit">
-            New spend limit USD
+            New limit of the API value in USD
           </label>
           <input
             id="replacement-limit"
@@ -1098,7 +1078,7 @@ export function SpendContinueDialog({
             checked={withoutGuard}
             onChange={(e) => setWithoutGuard(e.target.checked)}
           />{' '}
-          Continue without the spend guard
+          Go on without this limit
         </label>
         {error && (
           <Notice variant="error" onDismiss={() => setError(null)}>

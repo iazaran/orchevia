@@ -26,6 +26,7 @@ import { ToolGrantNotice } from './ToolGrantNotice';
 import { TouchDetails } from './TouchLabel';
 import { withRoles } from '../lib/touch';
 import { errorMessage } from '../lib/errors';
+import { messageTarget } from '../lib/plain-steps';
 import {
   inputPathKind,
   isMotif,
@@ -70,7 +71,7 @@ function expectedMcpSetups(template: WorkflowTemplate): string[] {
 
 /** A message that the template keeps for the person. */
 const tellsOnlyMe = (node: WorkflowNode): boolean =>
-  node.type === 'message' && node.config.sendTo === 'inbox';
+  node.type === 'message' && messageTarget(node.config) === 'inbox';
 
 /** The workflow with those messages going where the person chose. */
 const sentTo = (workflow: Workflow, to: string): Workflow => ({

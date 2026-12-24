@@ -103,10 +103,10 @@ export function AttemptEstimate({
         (openList || limit < upper) &&
         `The limit pauses the run after ${String(limit)}. `}
       {groups.some((group) => group.model === undefined)
-        ? 'A cost range needs a named model in the profile of every AI step.'
+        ? 'A cost range appears when every AI step names its model.'
         : cost === undefined
           ? `A cost range appears after ${String(MIN_COST_SAMPLES)} attempts with a reported cost on each model${below ? ' of each workflow' : ''}.`
-          : `If a run uses ${attempts === 1 ? 'it' : `all ${String(attempts)}`}, the API value is about ${formatUsd(cost.low)} to ${formatUsd(cost.high)}, going by ${String(samples)} earlier attempts. A subscription may not charge this.`}
+          : `If a run uses ${attempts === 1 ? 'it' : `all ${String(attempts)}`}, the API value is about ${formatUsd(cost.low)} to ${formatUsd(cost.high)}, going by ${String(samples)} earlier attempts. A plan may not charge this.`}
     </p>
   );
 }

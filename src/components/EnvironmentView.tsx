@@ -184,26 +184,27 @@ export function AgentRulesSection(): React.JSX.Element {
       tabIndex={-1}
     >
       <h2 id="agent-rules-title" className="section-title">
-        What your agents may do
+        What your AIs may do
       </h2>
       <h3 id="agent-permissions" className="subsection-title" tabIndex={-1}>
-        Agent permissions
+        Without asking you
       </h3>
       <p className="field-hint section-hint">
-        Headless Claude Code and Codex cannot ask for permission while a step runs. Other
-        agents use their own CLI settings.
+        Claude Code and Codex cannot stop and ask you while a step runs, so you decide it
+        here once. Other programs follow their own settings, and an AI service with a key
+        does only what you chose for it.
       </p>
       <div>
         <AgentPermissionsSettings />
       </div>
 
       <h3 id="agent-abilities" className="subsection-title" tabIndex={-1}>
-        Abilities from your own setup
+        What they can use
       </h3>
       <AgentAbilitiesPanel />
 
       <h3 id="setup-check" className="subsection-title" tabIndex={-1}>
-        Setup check
+        Check that they work
       </h3>
       <SetupCheckPanel profiles={profiles} />
     </section>

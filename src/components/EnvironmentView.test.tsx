@@ -398,12 +398,12 @@ it('groups what agents may do under AI agents', () => {
   __setMockBackendForTests();
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AgentRulesSection />);
-  const rules = screen.getByRole('region', { name: 'What your agents may do' });
+  const rules = screen.getByRole('region', { name: 'What your AIs may do' });
   expect(
     within(rules)
       .getAllByRole('heading', { level: 3 })
       .map((h) => h.textContent),
-  ).toEqual(['Agent permissions', 'Abilities from your own setup', 'Setup check']);
+  ).toEqual(['Without asking you', 'What they can use', 'Check that they work']);
 });
 
 it('places the tab heading and actions together after Settings navigation', () => {

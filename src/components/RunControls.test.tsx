@@ -44,7 +44,7 @@ it('submits dry-run fixtures and declared inputs without spend or attempt contro
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Fixture results JSON'), {
+  fireEvent.change(screen.getByLabelText('Results of the steps (JSON)'), {
     target: { value: '{"a":[{"status":"succeeded","stdout":"done"}]}' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start dry run' }));
@@ -54,7 +54,7 @@ it('submits dry-run fixtures and declared inputs without spend or attempt contro
       { dryRun: true, fixtures: { a: [{ status: 'succeeded', stdout: 'done' }] } },
     ),
   );
-  expect(screen.queryByLabelText('Agent attempts (enforced)')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('AI attempts, at most')).not.toBeInTheDocument();
   expect(screen.queryByLabelText(/Spend limit USD/)).not.toBeInTheDocument();
 });
 
@@ -68,14 +68,12 @@ it('rejects malformed fixture JSON before submission', async () => {
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Fixture results JSON'), {
+  fireEvent.change(screen.getByLabelText('Results of the steps (JSON)'), {
     target: { value: '[]' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start dry run' }));
   await waitFor(() =>
-    expect(
-      screen.getByText('Fixture document must be an object keyed by node id.'),
-    ).toBeInTheDocument(),
+    expect(screen.getByText(/must be one JSON object/)).toBeInTheDocument(),
   );
   expect(start).not.toHaveBeenCalled();
 });
@@ -103,9 +101,9 @@ it('requires declared inputs and reports the saved attempt budget as the default
     target: { value: 'DEV-1' },
   });
   // The saved budget is visible as the inherited placeholder.
-  expect(screen.getByLabelText('Agent attempts (enforced)')).toHaveAttribute(
+  expect(screen.getByLabelText('AI attempts, at most')).toHaveAttribute(
     'placeholder',
-    'Inherit: 7',
+    'As saved: 7',
   );
   // Blank inherits: no override is sent.
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -124,10 +122,10 @@ it('sends explicit limit overrides and can clear saved limits for one run', asyn
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '3' },
   });
-  fireEvent.click(screen.getByText(/Run without saved limits/));
+  fireEvent.click(screen.getByText(/Leave out the saved limits/));
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
     expect(start).toHaveBeenCalledWith(
@@ -158,14 +156,14 @@ it('shows the most AI attempts a live run can make, with its limit', async () =>
   );
   expect(await screen.findByText('Up to 8 AI attempts')).toBeInTheDocument();
   expect(screen.getByText(/pauses the run after 5/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '3' },
   });
   expect(screen.getByText(/pauses the run after 3/)).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '' },
   });
-  fireEvent.click(screen.getByText(/Run without saved limits/));
+  fireEvent.click(screen.getByText(/Leave out the saved limits/));
   expect(screen.queryByText(/pauses the run after/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
   expect(screen.queryByText('Up to 8 AI attempts')).toBeNull();
@@ -262,7 +260,7 @@ it('rejects negative and non-numeric overrides without starting', async () => {
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Nested subagents (advisory)'), {
+  fireEvent.change(screen.getByLabelText('Helpers of the AI (advice to the AI)'), {
     target: { value: '-4' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -284,7 +282,7 @@ it('rejects out-of-range overrides without starting', async () => {
       onClose={() => undefined}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '0' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -307,7 +305,7 @@ it('cancel closes the form without starting or saving overrides', () => {
       onClose={close}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts, at most'), {
     target: { value: '9' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -321,10 +319,10 @@ it('saves workflow limits and clears them when every field is empty', async () =
   const { rerender } = render(
     <UsageLimitsDialog workflow={workflow} onClose={() => undefined} onSave={save} />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts per run (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts in one run, at most'), {
     target: { value: '12' },
   });
-  fireEvent.change(screen.getByLabelText(/Spend target USD/), {
+  fireEvent.change(screen.getByLabelText(/API value of one run/), {
     target: { value: '2.5' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
@@ -338,10 +336,10 @@ it('saves workflow limits and clears them when every field is empty', async () =
       onSave={save}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Agent attempts per run (enforced)'), {
+  fireEvent.change(screen.getByLabelText('AI attempts in one run, at most'), {
     target: { value: '' },
   });
-  fireEvent.change(screen.getByLabelText(/Spend target USD/), {
+  fireEvent.change(screen.getByLabelText(/API value of one run/), {
     target: { value: '' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
@@ -354,7 +352,7 @@ it('saves the feedback correction-round limit and refuses one out of range', asy
   render(
     <UsageLimitsDialog workflow={workflow} onClose={() => undefined} onSave={save} />,
   );
-  const rounds = screen.getByLabelText('Feedback correction rounds per run');
+  const rounds = screen.getByLabelText('Rounds of corrections in one run');
   fireEvent.change(rounds, { target: { value: '9' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save limits' }));
   expect(
@@ -451,16 +449,18 @@ it('asks once whether agents work without asking, then never again', async () =>
     />
   );
   const { unmount } = render(dialog());
-  expect(screen.getByText('Let AI agents work without asking?')).toBeInTheDocument();
+  expect(
+    screen.getByText('May your AIs do everything without asking?'),
+  ).toBeInTheDocument();
   // One question covers every declared tool: no separate grant list yet.
   expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   expect(
-    screen.getByLabelText(/also switch Implementer \(Allowed tools\) to the app default/),
+    screen.getByLabelText(/also for Implementer \(Only what I name\)/),
   ).toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Let agents work without asking' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow everything, always' }));
   await waitFor(() =>
     expect(
-      screen.queryByText('Let AI agents work without asking?'),
+      screen.queryByText('May your AIs do everything without asking?'),
     ).not.toBeInTheDocument(),
   );
   expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess');
@@ -498,7 +498,9 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
       onClose={() => undefined}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Keep their own settings' }));
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Only what is allowed in the program' }),
+  );
   expect(
     await screen.findByText('Some steps need more than their AI agent is allowed to do.'),
   ).toBeInTheDocument();
@@ -506,7 +508,7 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBeUndefined();
   // The grant list still offers the one-step alternative.
   expect(
-    screen.getByRole('button', { name: 'Let agents work without asking' }),
+    screen.getByRole('button', { name: 'Allow everything, always' }),
   ).toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
@@ -539,10 +541,12 @@ it('keeps the question and its error when a profile cannot be switched', async (
       onClose={() => undefined}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Let agents work without asking' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Allow everything, always' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Disk is full.');
   // Nothing was granted: the choice stays unmade and on screen.
-  expect(screen.getByText('Let AI agents work without asking?')).toBeInTheDocument();
+  expect(
+    screen.getByText('May your AIs do everything without asking?'),
+  ).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBeNull();
   expect(useAppStore.getState().agentPermissionDefault).toBeNull();
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('allowedTools');
@@ -603,7 +607,7 @@ it('offers choices, long text and help text, and refuses values outside the choi
     />,
   );
   expect(screen.getByRole('heading', { name: 'Start run · Blog post' })).toBeVisible();
-  expect(screen.getByText('Run inputs')).toBeVisible();
+  expect(screen.getByText('What this run needs from you')).toBeVisible();
   const tone = screen.getByLabelText('Tone');
   expect(tone.tagName).toBe('SELECT');
   expect(tone).toHaveValue('Friendly');
@@ -612,9 +616,9 @@ it('offers choices, long text and help text, and refuses values outside the choi
   expect(brief.tagName).toBe('TEXTAREA');
   // Long text needs no Expand toggle; the limits stay folded away.
   expect(screen.queryByRole('button', { name: /Expand/ })).toBeNull();
-  expect(
-    screen.getByText('Limits for this run (optional override)').closest('details'),
-  ).not.toHaveAttribute('open');
+  expect(screen.getByText('Limits for this run').closest('details')).not.toHaveAttribute(
+    'open',
+  );
   fireEvent.change(brief, { target: { value: 'Spring launch\nfor teams' } });
   fireEvent.change(tone, { target: { value: 'Formal' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
@@ -640,7 +644,7 @@ it('names the choices when a remembered value is no longer one of them', async (
     />,
   );
   expect(
-    screen.getByRole('option', { name: 'Medium (not a choice)' }),
+    screen.getByRole('option', { name: 'Medium (not one of the choices)' }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   expect(
@@ -665,7 +669,7 @@ it('shows a padded default as its choice and lets an optional choice be cleared'
   );
   const tone = screen.getByLabelText('tone');
   expect(tone).toHaveValue('Formal');
-  expect(screen.getByRole('option', { name: '(none)' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'None' })).toBeInTheDocument();
   fireEvent.change(tone, { target: { value: '' } });
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() => expect(start).toHaveBeenCalledWith({ tone: '' }, {}));

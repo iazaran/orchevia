@@ -126,24 +126,24 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
         } => {
             let (title, body) = match reason {
                 PauseReason::Approval => (
-                    "Approval needed",
-                    format!("Workflow '{workflow}' waits for approval."),
+                    "Your answer is needed",
+                    format!("'{workflow}' waits for your yes or no."),
                 ),
                 PauseReason::SpendLimit => (
-                    "Spend limit reached",
-                    format!("Workflow '{workflow}' paused at its spend limit. Raise the limit to continue, or cancel the run."),
+                    "Cost limit reached",
+                    format!("'{workflow}' waits, because its AI steps reached the cost limit. Raise the limit or cancel the run."),
                 ),
                 PauseReason::AttemptLimit => (
-                    "Agent attempt limit reached",
-                    format!("Workflow '{workflow}' used its agent attempts. Allow more to continue, or cancel the run."),
+                    "Limit of AI attempts reached",
+                    format!("'{workflow}' waits, because an AI started as often as the limit allows. Allow more or cancel the run."),
                 ),
                 PauseReason::Feedback => (
-                    "Feedback needs you",
-                    format!("Workflow '{workflow}' paused on your feedback. Review it to continue."),
+                    "Your feedback needs you",
+                    format!("'{workflow}' waits. Look at your feedback in Runs to go on."),
                 ),
                 PauseReason::Questions => (
                     "Questions for you",
-                    format!("Workflow '{workflow}' has questions for you. Answer them in Runs to continue."),
+                    format!("'{workflow}' has questions for you. Answer them in Runs."),
                 ),
             };
             (title.to_string(), body, Some(run_id.clone()))
@@ -151,15 +151,15 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
         NotifyEvent::WorkflowFailed {
             run_id, workflow, ..
         } => (
-            "Workflow failed".to_string(),
-            format!("Workflow '{workflow}' failed."),
+            "A workflow failed".to_string(),
+            format!("'{workflow}' failed."),
             Some(run_id.clone()),
         ),
         NotifyEvent::WorkflowSucceeded {
             run_id, workflow, ..
         } => (
-            "Workflow finished".to_string(),
-            format!("Workflow '{workflow}' succeeded."),
+            "A workflow is done".to_string(),
+            format!("'{workflow}' is done."),
             Some(run_id.clone()),
         ),
         NotifyEvent::ActionableFindings {
@@ -167,17 +167,21 @@ pub fn render_event(event: &NotifyEvent) -> (String, String, Option<String>) {
             count,
             rounds,
         } => (
-            "Actionable findings".to_string(),
-            match rounds {
-                Some(rounds) => {
-                    format!("{count} P0/P1 finding(s) need attention. Round history across all severities, per reviewer: {rounds}.")
+            "Serious problems found".to_string(),
+            {
+                let found = match count {
+                    1 => "A check found a serious problem.".to_string(),
+                    count => format!("A check found {count} serious problems."),
+                };
+                match rounds {
+                    Some(rounds) => format!("{found} All problems by round: {rounds}."),
+                    None => found,
                 }
-                None => format!("{count} P0/P1 finding(s) need attention."),
             },
             Some(run_id.clone()),
         ),
         NotifyEvent::FeedbackNeedsAction { watcher, detail } => (
-            "Review feedback".to_string(),
+            "News on GitHub".to_string(),
             format!("Watcher '{watcher}': {detail}"),
             None,
         ),
@@ -516,15 +520,15 @@ mod tests {
                 reason,
             })
         };
-        assert_eq!(body(PauseReason::Approval).0, "Approval needed");
+        assert_eq!(body(PauseReason::Approval).0, "Your answer is needed");
         let (title, text, _) = body(PauseReason::SpendLimit);
-        assert_eq!(title, "Spend limit reached");
+        assert_eq!(title, "Cost limit reached");
         assert!(!text.contains("approval"));
         assert_eq!(
             body(PauseReason::AttemptLimit).0,
-            "Agent attempt limit reached"
+            "Limit of AI attempts reached"
         );
-        assert_eq!(body(PauseReason::Feedback).0, "Feedback needs you");
+        assert_eq!(body(PauseReason::Feedback).0, "Your feedback needs you");
         assert_eq!(body(PauseReason::Questions).0, "Questions for you");
     }
 

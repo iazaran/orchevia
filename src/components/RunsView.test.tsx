@@ -535,7 +535,9 @@ it('waits for final steps when the sidebar sees completion before the Runs poll'
   expect(screen.getByRole('region', { name: 'Run report' })).toHaveTextContent(
     'Approval received',
   );
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
+  // Every step is done, so there is no progress left to show.
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByText('Steps').closest('div')).toHaveTextContent('2');
   // Let the idle poll run. It must reuse the completed steps.
   await advance(10_000);
   expect(results).toHaveBeenCalledTimes(2);
@@ -764,10 +766,10 @@ it('follows new live output, pauses on scroll-up and resumes explicitly', async 
 it('follows expanded agent activity as it streams', async () => {
   const activity = 'tool update\n'.repeat(30);
   const result = await renderLiveOutput('', JSON.stringify({ agentActivity: activity }));
-  const output = screen.getByRole('region', { name: 'Agent activity output, step 1' });
+  const output = screen.getByRole('region', { name: 'What the AI did output, step 1' });
   Object.defineProperty(output, 'scrollHeight', { value: 900, configurable: true });
   fireEvent.click(
-    screen.getByRole('button', { name: 'Show full output of Agent activity, step 1' }),
+    screen.getByRole('button', { name: 'Show full output of What the AI did, step 1' }),
   );
   expect(output.scrollTop).toBe(900);
   Object.defineProperty(output, 'scrollHeight', { value: 1200 });
@@ -899,7 +901,7 @@ it('keeps unverified plain-text dollar hints inside collapsed usage details', as
   const details = hint.closest('details');
   expect(details).not.toBeNull();
   expect(details).not.toHaveAttribute('open');
-  expect(details).toHaveTextContent('Unverified text hints');
+  expect(details).toHaveTextContent('not checked');
   expect(details).toHaveTextContent('On a monthly plan you pay the plan fee instead');
 });
 
@@ -983,15 +985,20 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
       <ConfirmHost />
     </>,
   );
-  const panel = await screen.findByRole('region', { name: 'Refused tool calls' });
+  const panel = await screen.findByRole('region', {
+    name: 'What the AI was not allowed to do',
+  });
   expect(panel).toHaveTextContent('mcp__claude_ai_Atlassian_Rovo_2__getJiraIssue');
   expect(panel).toHaveTextContent('git status');
   expect(screen.getByText('tools refused')).toBeInTheDocument();
   const user = userEvent.setup();
+  expect(panel).toHaveTextContent('needs your permission to run git status');
+  await user.click(within(panel).getByRole('button', { name: 'Allow these' }));
   await user.click(
-    within(panel).getByRole('button', { name: 'Add 2 rules to Ticket reader' }),
+    within(await screen.findByRole('alertdialog')).getByRole('button', {
+      name: 'Allow these',
+    }),
   );
-  await user.click(await screen.findByRole('button', { name: 'Add to allowed tools' }));
   await waitFor(async () => {
     const saved = (await backend.listAgentProfiles()).find((p) => p.id === 'prof-jira');
     expect(saved?.permissionLevel).toBe('allowedTools');
@@ -1001,7 +1008,7 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
     ]);
   });
   expect(
-    await within(panel).findByText(/Ticket reader now allows these tools/),
+    await within(panel).findByText(/Ticket reader may do this now/),
   ).toBeInTheDocument();
 });
 
@@ -1299,7 +1306,8 @@ it('reports the final summary step and numbers every step in its own card', asyn
   const facts = screen.getByText('Steps').closest('div');
   expect(facts).toHaveTextContent('3 · 1 skipped');
   expect(screen.getByText('2 of 3 steps done · 1 skipped')).toBeInTheDocument();
-  expect(screen.getByText('100%')).toBeInTheDocument();
+  // A percentage is only for a run that still goes on.
+  expect(screen.queryByText('100%')).toBeNull();
   const bar = screen.getByRole('progressbar', { name: 'Steps finished' });
   expect(bar).toHaveAttribute('aria-valuenow', '3');
   expect(bar).toHaveAttribute('aria-valuemax', '3');
@@ -2175,7 +2183,7 @@ it('leads each step with what it did and keeps logs under Details', async () => 
   expect(within(tests).getByText('Details and log').closest('details')).toHaveTextContent(
     'pnpm test',
   );
-  expect(screen.getByText('2 of 2 steps done')).toBeInTheDocument();
+  expect(screen.getByText('Steps').closest('div')).toHaveTextContent('2');
 });
 
 it('shows what running steps do now, including parallel ones', async () => {

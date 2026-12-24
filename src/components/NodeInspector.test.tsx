@@ -3,7 +3,12 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { NodeInspector } from './NodeInspector';
 import { useAppStore } from '../store';
 import { __setMockBackendForTests } from '../lib/backend';
-import { createEmptyWorkflow, type NodeConfig } from '../lib/workflow';
+import {
+  createEmptyWorkflow,
+  type NodeConfig,
+  type Workflow,
+  type WorkflowNode,
+} from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
 
 afterEach(() => vi.restoreAllMocks());
@@ -828,21 +833,24 @@ it('edits the CI and issue GitHub operations', async () => {
   const op = (): unknown =>
     useAppStore.getState().workflows.find((w) => w.id === stored.id)?.definition.nodes[2]
       ?.config.githubOp;
-  await user.selectOptions(screen.getByLabelText('Operation'), 'runWorkflow');
-  expect(screen.getByText(/workflow_dispatch trigger/)).toBeInTheDocument();
-  await user.type(screen.getByLabelText('Workflow file or name'), 'build.yml');
-  await user.type(screen.getByLabelText(/Workflow inputs/), 'track=internal');
-  await user.type(screen.getByLabelText(/Download artifacts to/), 'artifacts');
+  await user.selectOptions(screen.getByLabelText('What to do'), 'runWorkflow');
+  expect(screen.getByText(/workflow_dispatch/)).toBeInTheDocument();
+  await user.type(
+    screen.getByLabelText('File or name of the GitHub workflow'),
+    'build.yml',
+  );
+  await user.type(screen.getByLabelText(/Values for it/), 'track=internal');
+  await user.type(screen.getByLabelText(/Save its files to/), 'artifacts');
   expect(op()).toEqual({
     op: 'runWorkflow',
     workflow: 'build.yml',
     inputs: { track: 'internal' },
     artifactsDir: 'artifacts',
   });
-  await user.selectOptions(screen.getByLabelText('Operation'), 'waitChecks');
+  await user.selectOptions(screen.getByLabelText('What to do'), 'waitChecks');
   expect(op()).toEqual({ op: 'waitChecks', number: 0 });
-  expect(screen.getByText(/fails the step when a check fails/)).toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('Operation'), 'issueDetails');
+  expect(screen.getByText(/If one fails, the step fails/)).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText('What to do'), 'issueDetails');
   expect(screen.getByText(/\{\{ticket\.title\}\}/)).toBeInTheDocument();
 });
 
@@ -992,4 +1000,142 @@ it('tries a step again with a number and a time that a person chooses', async ()
   expect(retry()).toEqual({ maxAttempts: 5, delayMs: 30_000, backoff: true });
   await user.click(box);
   expect(retry()).toBeUndefined();
+});
+
+/** Opens one step of a small workflow, and reads what is stored of it. */
+async function openStep(
+  type: WorkflowNode['type'],
+  config: NodeConfig,
+  more: Partial<Workflow> = {},
+): Promise<() => NodeConfig | undefined> {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = { ...createEmptyWorkflow('One step'), ...more };
+  workflow.nodes = [
+    ...workflow.nodes,
+    { id: 'one', type, position: { x: 0, y: 0 }, config },
+  ];
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'one',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  return () =>
+    useAppStore.getState().workflows[0]?.definition.nodes.find((n) => n.id === 'one')
+      ?.config;
+}
+
+it('takes back “only reads” when an app step does something else', async () => {
+  const config = await openStep('mcp', {
+    mcpServerId: 'jira',
+    mcpTool: 'read_issue',
+    onlyReads: true,
+  });
+  fireEvent.change(screen.getByLabelText('Name of its tool'), {
+    target: { value: 'delete_issue' },
+  });
+  expect(config()).toEqual({ mcpServerId: 'jira', mcpTool: 'delete_issue' });
+});
+
+it('says when an AI does not take the folder of the step, and keeps it', async () => {
+  const own = {
+    ...createDefaultProfile('claude'),
+    id: 'own',
+    name: 'Bookkeeper',
+    workingDirMode: 'profile' as const,
+    workingDir: '/accounts',
+  };
+  useAppStore.setState({ profiles: [own] });
+  const config = await openStep('agent', {
+    prompt: 'Look',
+    agentProfileId: 'own',
+    workingDir: '/tmp/try',
+  });
+  const folder = screen.getByLabelText('Folder it works in (optional)');
+  expect(folder).toBeDisabled();
+  expect(folder).toHaveValue('/tmp/try');
+  expect(
+    screen.getByText(/Bookkeeper always works in its own folder, \/accounts/),
+  ).toBeInTheDocument();
+  expect(config()?.workingDir).toBe('/tmp/try');
+  act(() => useAppStore.setState({ profiles: [{ ...own, workingDirMode: 'node' }] }));
+  expect(folder).toBeEnabled();
+  act(() => useAppStore.setState({ profiles: [] }));
+});
+
+it('shows a folder that an imported file step has for itself', async () => {
+  const config = await openStep('file', {
+    file: { action: 'save', path: 'report.csv', text: 'x', replace: true },
+    workingDir: '/accounts',
+  });
+  expect(screen.getByText('/accounts')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Use the folder of the workflow' }));
+  expect(config()).not.toHaveProperty('workingDir');
+  expect(screen.queryByText('/accounts')).toBeNull();
+});
+
+it('shows the stored comparison again after undo', async () => {
+  await openStep('condition', {
+    condition: { logic: 'and', clauses: [{ left: 'input.a', op: 'equals', right: '' }] },
+  });
+  const how = screen.getByLabelText('How to compare');
+  expect(how).toHaveDisplayValue('is empty');
+  fireEvent.change(how, { target: { value: 'isNotEmpty' } });
+  expect(how).toHaveDisplayValue('is not empty');
+  act(() => useAppStore.getState().undoWorkflow());
+  expect(how).toHaveDisplayValue('is empty');
+});
+
+it('names the way of a connection by what it means, and leaves its label', async () => {
+  const label = (): string | undefined =>
+    useAppStore.getState().workflows[0]?.definition.edges[0]?.label;
+  await openStep(
+    'condition',
+    { condition: { logic: 'and', clauses: [] } },
+    { edges: [{ id: 'way', source: 'one', target: 'end', label: 'No' }] },
+  );
+  act(() => useAppStore.setState({ selectedNodeId: null, selectedEdgeId: 'way' }));
+  const way = screen.getByLabelText('When does it go this way?');
+  expect(way).toHaveDisplayValue('When the answer is no');
+  expect(label()).toBe('No');
+  fireEvent.change(way, { target: { value: 'failure' } });
+  expect(way).toHaveDisplayValue('If there is no answer');
+  expect(label()).toBe('failure');
+});
+
+it('keeps a pause of less than a second exact', async () => {
+  const config = await openStep('command', {
+    executable: 'echo',
+    retry: { maxAttempts: 2, delayMs: 250 },
+  });
+  const wait = screen.getByLabelText('Wait before the next try');
+  expect(wait).toHaveValue(0.25);
+  expect(screen.getByLabelText('Wait before the next try: unit')).toHaveValue('seconds');
+  fireEvent.change(wait, { target: { value: '0.7' } });
+  expect(config()?.retry).toEqual({ maxAttempts: 2, delayMs: 700 });
+});
+
+it('names only a question that was just made after its words', async () => {
+  await openStep(
+    'command',
+    { executable: 'echo' },
+    {
+      inputs: [{ name: 'input1', label: 'Customer', default: 'Ana' }],
+    },
+  );
+  act(() => useAppStore.setState({ selectedNodeId: null }));
+  const names = (): string[] | undefined =>
+    useAppStore.getState().workflows[0]?.definition.inputs?.map(({ name }) => name);
+  fireEvent.blur(screen.getByLabelText('Question'));
+  expect(names()).toEqual(['input1']);
+  expect(screen.getByText(/· usual answer/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '+ Ask for something' }));
+  const made = screen.getAllByLabelText('Question')[1]!;
+  fireEvent.change(made, { target: { value: 'Which room?' } });
+  fireEvent.blur(made);
+  expect(names()).toEqual(['input1', 'whichRoom']);
 });

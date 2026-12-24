@@ -17,6 +17,7 @@ import {
   setWorkflowWorktree,
   setWorkflowMemory,
   memoryNameProblem,
+  classifyEdgeLabel,
   commandModeBlocker,
   inputPathKind,
   inputValueKind,
@@ -24,11 +25,13 @@ import {
   scriptPathNeedsDrive,
   toCommandMode,
   toScriptMode,
+  type EdgeKind,
   type NodeConfig,
   type NodeKind,
   type Workflow,
   type WorkflowInput,
 } from '../lib/workflow';
+import { GIT_WORDS, GITHUB_WORDS } from '../lib/git-words';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
@@ -91,13 +94,17 @@ function withoutPublishes(config: NodeConfig): NodeConfig {
 }
 
 /** The ways a connection can be taken, in the words that the canvas shows. */
-const EDGE_WAYS: { label: string; words: string; only: 'condition' | 'other' }[] = [
-  { label: '', words: 'When the step worked', only: 'other' },
-  { label: 'success', words: 'When the step worked (success)', only: 'other' },
-  { label: 'failure', words: 'If the step fails', only: 'other' },
-  { label: 'true', words: 'When the answer is yes', only: 'condition' },
-  { label: 'false', words: 'When the answer is no', only: 'condition' },
-];
+const EDGE_WAYS: Record<'condition' | 'other', { kind: EdgeKind; words: string }[]> = {
+  condition: [
+    { kind: 'true', words: 'When the answer is yes' },
+    { kind: 'false', words: 'When the answer is no' },
+    { kind: 'failure', words: 'If there is no answer' },
+  ],
+  other: [
+    { kind: 'success', words: 'When the step worked' },
+    { kind: 'failure', words: 'If the step fails' },
+  ],
+};
 
 /**
  * A typed whole number ≥ 0, or null for anything else. Steps store these
@@ -122,7 +129,7 @@ function useNodeConfig(
       ...workflow,
       nodes: workflow.nodes.map((n) => {
         if (n.id !== nodeId) return n;
-        const updated = { ...n, config };
+        const updated = { ...n, config: keepMark(n.config, config) };
         // A cleared label falls back to the step's kind everywhere it shows.
         if (label === undefined || label.trim() === '') {
           delete updated.label;
@@ -179,7 +186,7 @@ export function GitEditor({
     <>
       <div className="field">
         <label className="field-label" htmlFor={`git-op-${nodeId}`}>
-          Operation
+          What to do
         </label>
         <select
           id={`git-op-${nodeId}`}
@@ -192,27 +199,28 @@ export function GitEditor({
         >
           {GIT_OPS.map((o) => (
             <option key={o} value={o}>
-              {o}
+              {GIT_WORDS[o]}
             </option>
           ))}
         </select>
       </div>
       <DirPicker
         id={`git-dir-${nodeId}`}
-        label="Repository directory (blank = workflow default)"
+        label="Folder of the repository"
+        placeholder={workflow.defaults?.repoDir ?? 'The folder of the workflow'}
         value={node.config.workingDir ?? ''}
         onChange={setWorkdir}
       />
       {op.op === 'activity' && (
         <p className="field-hint">
-          Motif checks the latest 20 commits. The Motif templates add optional workflow
-          history and GitHub sources. Only read-only steps and one tool-free Claude
-          summary are supported.
+          Reads the newest 20 commits. The Motif templates use it to say what a team works
+          on.
         </p>
       )}
       {op.op === 'branchCreate' && (
         <GitTextField
-          label="Branch name (blank = workflow default)"
+          label="Name of the branch"
+          hint="Empty: the branch of the workflow."
           value={op.name}
           placeholder="feature/DEV-1234"
           onChange={(name) => setOp({ ...op, name })}
@@ -221,7 +229,8 @@ export function GitEditor({
       {op.op === 'checkout' && (
         <>
           <GitTextField
-            label="Branch name (blank = workflow default)"
+            label="Name of the branch"
+            hint="Empty: the branch of the workflow."
             value={op.name}
             placeholder="main"
             onChange={(name) => setOp({ ...op, name })}
@@ -234,14 +243,14 @@ export function GitEditor({
                 setOp({ ...op, allowDirty: e.target.checked });
               }}
             />
-            Allow switching with dirty worktree (never discards)
+            Also with changes that are not saved yet. They stay as they are.
           </label>
         </>
       )}
       {op.op === 'stage' && (
         <div className="field">
           <label className="field-label" htmlFor={`git-paths-${nodeId}`}>
-            Paths (one per line, explicit)
+            Files and folders, one per line
           </label>
           <LinesTextarea
             id={`git-paths-${nodeId}`}
@@ -255,7 +264,7 @@ export function GitEditor({
       )}
       {op.op === 'commit' && (
         <GitTextField
-          label="Message (supports {{input.*}} — e.g. {{input.commitMessage}})"
+          label="Message of the commit"
           value={op.message}
           placeholder="Implement DEV-1234 or {{input.commitMessage}}"
           onChange={(message) => setOp({ ...op, message })}
@@ -265,13 +274,13 @@ export function GitEditor({
       {op.op === 'worktreeAdd' && (
         <>
           <GitTextField
-            label="Worktree path"
+            label="Folder for the copy"
             value={op.path}
             placeholder="/tmp/wt-DEV-1234"
             onChange={(path) => setOp({ ...op, path })}
           />
           <GitTextField
-            label="Branch (optional, created when new)"
+            label="Branch (optional, made if it is new)"
             value={op.branch ?? ''}
             placeholder="feature/DEV-1234"
             onChange={(branch) =>
@@ -282,15 +291,15 @@ export function GitEditor({
       )}
       {op.op === 'worktreeRemove' && (
         <GitTextField
-          label="Worktree path"
+          label="Folder of the copy"
           value={op.path}
           placeholder="/tmp/wt-DEV-1234"
           onChange={(path) => setOp({ ...op, path })}
         />
       )}
       <span className="field-hint">
-        Mutations refuse dirty/lossy states instead of forcing. Worktree removal only
-        works on clean worktrees and never touches the main checkout.
+        Nothing is forced: a step that would lose your changes stops instead. Your own
+        project folder is never removed.
       </span>
     </>
   );
@@ -329,8 +338,10 @@ function GitTextField({
   placeholder,
   onChange,
   textarea,
+  hint,
 }: {
   label: string;
+  hint?: string;
   value: string;
   placeholder: string;
   onChange: (v: string) => void;
@@ -364,6 +375,7 @@ function GitTextField({
           }}
         />
       )}
+      {hint !== undefined && <span className="field-hint">{hint}</span>}
     </div>
   );
 }
@@ -383,16 +395,15 @@ const GITHUB_OPS = [
   'commentIssue',
 ] as const;
 
-/** What each GitHub operation does, under the operation picker. */
+/** What to know about some of them, under the choice. */
 const GITHUB_OP_HINTS: Partial<Record<(typeof GITHUB_OPS)[number], string>> = {
   waitChecks:
-    'Waits until CI finishes and fails the step when a check fails, with the end of the failed logs as its output (route a failure edge to a fix step). PR number 0 uses the run’s prNumber input, else the checks on the folder’s current commit (after a push). Waits up to the step timeout, an hour by default.',
+    'Waits until all checks are done, up to the time limit of the step, or an hour. If one fails, the step fails and gives the end of its log. A connection for a failure can lead to a step that repairs it.',
   runWorkflow:
-    'Starts a GitHub Actions workflow that has a workflow_dispatch trigger (a build, a release, an app store upload), waits for it, and can download its artifacts into a folder of the repository. Fails when the run fails, with the failed logs as its output.',
+    'Starts a workflow of GitHub Actions, such as a build or a release, and waits for it. The workflow needs the trigger workflow_dispatch. If it fails, the step fails and gives the end of its log.',
   issueDetails:
-    'Reads a GitHub issue. Later steps use {{ticket.key}}, {{ticket.title}}, {{ticket.description}} and {{ticket.url}}, as with a Jira ticket. Number 0 uses the run’s issueNumber input.',
-  listIssues: 'Lists issues (open by default), optionally with one label.',
-  commentIssue: 'Posts a comment on an issue. Number 0 uses the run’s issueNumber input.',
+    'Later steps can use {{ticket.key}}, {{ticket.title}}, {{ticket.description}} and {{ticket.url}}, as with a ticket of Jira.',
+  listIssues: 'The open ones, unless you choose others.',
 };
 
 export function GitHubEditor({
@@ -413,7 +424,7 @@ export function GitHubEditor({
     <>
       <div className="field">
         <label className="field-label" htmlFor={`gh-op-${nodeId}`}>
-          Operation
+          What to do
         </label>
         <select
           id={`gh-op-${nodeId}`}
@@ -426,7 +437,7 @@ export function GitHubEditor({
         >
           {GITHUB_OPS.map((o) => (
             <option key={o} value={o}>
-              {o}
+              {GITHUB_WORDS[o]}
             </option>
           ))}
         </select>
@@ -436,7 +447,8 @@ export function GitHubEditor({
       </div>
       <DirPicker
         id={`gh-dir-${nodeId}`}
-        label="Repository directory (blank = workflow default)"
+        label="Folder of the repository"
+        placeholder={workflow.defaults?.repoDir ?? 'The folder of the workflow'}
         value={node.config.workingDir ?? ''}
         onChange={(v) => {
           const config = { ...node.config };
@@ -450,7 +462,7 @@ export function GitHubEditor({
       />
       {(op.op === 'prDetails' || op.op === 'prFiles' || op.op === 'prChecks') && (
         <GitTextField
-          label="PR number"
+          label="Number of the pull request"
           value={String(op.number)}
           placeholder="7"
           onChange={(v) => {
@@ -462,7 +474,7 @@ export function GitHubEditor({
       )}
       {op.op === 'listPrs' && (
         <GitTextField
-          label="State"
+          label="Which ones (open, closed, merged or all)"
           value={op.state ?? 'open'}
           placeholder="open"
           onChange={(state) => setOp({ ...op, state })}
@@ -471,13 +483,13 @@ export function GitHubEditor({
       {op.op === 'createPr' && (
         <>
           <GitTextField
-            label="Title (required)"
+            label="Title"
             value={op.title}
             placeholder="Implement DEV-1234"
             onChange={(title) => setOp({ ...op, title })}
           />
           <GitTextField
-            label="Body (supports {{…}})"
+            label="Text (results and answers work here too)"
             value={op.body ?? ''}
             placeholder="Summary…"
             onChange={(body) => setOp({ ...op, body })}
@@ -485,13 +497,14 @@ export function GitHubEditor({
           />
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <GitTextField
-              label="Base"
+              label="Into the branch"
               value={op.base}
               placeholder="main"
               onChange={(base) => setOp({ ...op, base })}
             />
             <GitTextField
-              label="Head (blank = workflow default)"
+              label="From the branch"
+              hint="Empty: the branch of the workflow."
               value={op.head}
               placeholder="feature/DEV-1234"
               onChange={(head) => setOp({ ...op, head })}
@@ -505,16 +518,19 @@ export function GitHubEditor({
                 setOp({ ...op, draft: e.target.checked });
               }}
             />
-            Draft PR
+            Open it as a draft
           </label>
         </>
       )}
       {(op.op === 'waitChecks' || op.op === 'issueDetails') && (
         <GitTextField
           label={
+            op.op === 'waitChecks' ? 'Number of the pull request' : 'Number of the issue'
+          }
+          hint={
             op.op === 'waitChecks'
-              ? 'PR number (0 = input or current commit)'
-              : 'Issue number'
+              ? '0: the pull request that started the run, else the newest commit of the folder.'
+              : '0: the issue that the run is about.'
           }
           value={String(op.number ?? 0)}
           placeholder="0"
@@ -527,7 +543,7 @@ export function GitHubEditor({
       {op.op === 'listIssues' && (
         <>
           <GitTextField
-            label="State (open, closed or all)"
+            label="Which ones (open, closed or all)"
             value={op.state ?? ''}
             placeholder="open"
             onChange={(state) => {
@@ -538,7 +554,7 @@ export function GitHubEditor({
             }}
           />
           <GitTextField
-            label="Label (optional)"
+            label="Only with this label (optional)"
             value={op.label ?? ''}
             placeholder="bug"
             onChange={(label) => {
@@ -553,13 +569,13 @@ export function GitHubEditor({
       {op.op === 'runWorkflow' && (
         <>
           <GitTextField
-            label="Workflow file or name"
+            label="File or name of the GitHub workflow"
             value={op.workflow}
             placeholder="build.yml"
             onChange={(workflow) => setOp({ ...op, workflow })}
           />
           <GitTextField
-            label="Branch or tag (blank = workflow default, else the repository's)"
+            label="Branch or tag (optional)"
             value={op.ref ?? ''}
             placeholder="main"
             onChange={(ref) => {
@@ -571,7 +587,7 @@ export function GitHubEditor({
           />
           <div className="field">
             <label className="field-label" htmlFor={`gh-wf-inputs-${nodeId}`}>
-              Workflow inputs (one key=value per line; values may use {'{{…}}'})
+              Values for it (one name=value per line)
             </label>
             <KeyValueTextarea
               id={`gh-wf-inputs-${nodeId}`}
@@ -587,7 +603,7 @@ export function GitHubEditor({
             />
           </div>
           <GitTextField
-            label="Download artifacts to (optional folder in the repository)"
+            label="Save its files to this folder of the repository (optional)"
             value={op.artifactsDir ?? ''}
             placeholder="build-artifacts"
             onChange={(dir) => {
@@ -602,7 +618,8 @@ export function GitHubEditor({
       {op.op === 'commentIssue' && (
         <>
           <GitTextField
-            label="Issue number"
+            label="Number of the issue"
+            hint="0: the issue that the run is about."
             value={String(op.number)}
             placeholder="7"
             onChange={(v) => {
@@ -611,7 +628,7 @@ export function GitHubEditor({
             }}
           />
           <GitTextField
-            label="Body (explicit action)"
+            label="Text of the comment"
             value={op.body}
             placeholder="Fixed in …"
             onChange={(body) => setOp({ ...op, body })}
@@ -622,7 +639,7 @@ export function GitHubEditor({
       {op.op === 'postComment' && (
         <>
           <GitTextField
-            label="PR number"
+            label="Number of the pull request"
             value={String(op.number)}
             placeholder="7"
             onChange={(v) => {
@@ -632,7 +649,7 @@ export function GitHubEditor({
             }}
           />
           <GitTextField
-            label="Body (explicit action)"
+            label="Text of the comment"
             value={op.body}
             placeholder="Review notes…"
             onChange={(body) => setOp({ ...op, body })}
@@ -641,8 +658,8 @@ export function GitHubEditor({
         </>
       )}
       <span className="field-hint">
-        Uses your <code>gh</code> auth — Orchevia never sees tokens. Remote writes (create
-        PR, comment, run a workflow) only happen when this node runs.
+        Uses the sign-in of the <code>gh</code> program on this computer. Orchevia never
+        sees it.
       </span>
     </>
   );
@@ -679,6 +696,22 @@ function defaultGitHubOp(
   }
 }
 
+/** The connected apps, to choose from. */
+function AppOptions(): React.JSX.Element {
+  const servers = useAppStore((s) => s.mcpServers);
+  return (
+    <>
+      <option value="">Choose an app</option>
+      {servers.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+          {s.enabled ? '' : ' (turned off)'}
+        </option>
+      ))}
+    </>
+  );
+}
+
 export function TicketEditor({
   workflow,
   nodeId,
@@ -686,7 +719,6 @@ export function TicketEditor({
   workflow: Workflow;
   nodeId: string;
 }): React.JSX.Element {
-  const mcpServers = useAppStore((s) => s.mcpServers);
   const { patchNode } = useNodeConfig(workflow, nodeId);
   const node = workflow.nodes.find((n) => n.id === nodeId);
   if (node === undefined) return <></>;
@@ -694,7 +726,7 @@ export function TicketEditor({
     <>
       <div className="field">
         <label className="field-label" htmlFor={`ticket-key-${nodeId}`}>
-          Ticket key (supports {'{{…}}'})
+          Which ticket
         </label>
         <input
           id={`ticket-key-${nodeId}`}
@@ -708,7 +740,7 @@ export function TicketEditor({
       </div>
       <div className="field">
         <label className="field-label" htmlFor={`ticket-server-${nodeId}`}>
-          Ticket server (Jira or Shortcut)
+          From which app (Jira or Shortcut)
         </label>
         <select
           id={`ticket-server-${nodeId}`}
@@ -718,19 +750,11 @@ export function TicketEditor({
             patchNode({ ...node.config, mcpServerId: e.target.value }, node.label);
           }}
         >
-          <option value="">— Select a server —</option>
-          {mcpServers.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.enabled ? 'enabled' : 'disabled'})
-            </option>
-          ))}
+          <AppOptions />
         </select>
         <span className="field-hint">
-          Reads a Jira issue (<code>jira_get_issue</code>) or a Shortcut story (
-          <code>stories-get-by-id</code>: a number, sc-123 or a link), whichever the
-          server has. Ticket fields become{' '}
-          <code>ticket.key/title/description/acceptanceCriteria</code>. Ticket text is
-          untrusted input — passed to agents as data, never executed.
+          Later steps can use its title, text and acceptance criteria. An AI gets the text
+          of a ticket as information, not as a task from you.
         </span>
       </div>
     </>
@@ -744,7 +768,6 @@ export function McpNodeEditor({
   workflow: Workflow;
   nodeId: string;
 }): React.JSX.Element {
-  const mcpServers = useAppStore((s) => s.mcpServers);
   const { patchNode } = useNodeConfig(workflow, nodeId);
   const node = workflow.nodes.find((n) => n.id === nodeId);
   if (node === undefined) return <></>;
@@ -752,7 +775,7 @@ export function McpNodeEditor({
     <>
       <div className="field">
         <label className="field-label" htmlFor={`mcp-server-${nodeId}`}>
-          Server
+          Which app
         </label>
         <select
           id={`mcp-server-${nodeId}`}
@@ -762,23 +785,18 @@ export function McpNodeEditor({
             patchNode({ ...node.config, mcpServerId: e.target.value }, node.label);
           }}
         >
-          <option value="">— Select a server —</option>
-          {mcpServers.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.enabled ? 'enabled' : 'disabled'})
-            </option>
-          ))}
+          <AppOptions />
         </select>
       </div>
       <GitTextField
-        label="Tool name"
+        label="Name of its tool"
         value={node.config.mcpTool ?? ''}
         placeholder="jira_get_issue"
         onChange={(mcpTool) => patchNode({ ...node.config, mcpTool }, node.label)}
       />
       <div className="field">
         <label className="field-label" htmlFor={`mcp-args-${nodeId}`}>
-          Arguments (one KEY=value per line, values support {'{{…}}'})
+          Values for it (one name=value per line)
         </label>
         <KeyValueTextarea
           id={`mcp-args-${nodeId}`}
@@ -790,7 +808,7 @@ export function McpNodeEditor({
           }}
         />
         <span className="field-hint">
-          Invocation is explicit and recorded with server/tool provenance.
+          Results and answers work here too, such as {'{{input.ticket}}'}.
         </span>
       </div>
     </>
@@ -814,6 +832,9 @@ export function NodeInspector(): React.JSX.Element | null {
     text: string;
   } | null>(null);
   const [detectingBranch, setDetectingBranch] = useState(false);
+  // Only a question that was just made gets its name from its words: another
+  // workflow, a schedule or a form can use the name of an older one.
+  const [newQuestions, setNewQuestions] = useState<ReadonlySet<string>>(new Set());
   // Why the last Command/Script file switch did not happen, for that step only.
   const [modeNote, setModeNote] = useState<{ nodeId: string; text: string } | null>(null);
   const [branchDetectMsg, setBranchDetectMsg, , branchDetectMsgEvent] =
@@ -862,7 +883,10 @@ export function NodeInspector(): React.JSX.Element | null {
   const edge = workflow?.edges.find((e) => e.id === selectedEdgeId) ?? null;
 
   if (edge !== null && workflow !== null) {
-    const sourceKind = workflow.nodes.find((n) => n.id === edge.source)?.type;
+    const asks = workflow.nodes.find((n) => n.id === edge.source)?.type === 'condition';
+    const ways = EDGE_WAYS[asks ? 'condition' : 'other'];
+    const kind = classifyEdgeLabel(edge.label);
+    const written = (edge.label ?? '').trim();
     const nameOf = (id: string): string => {
       const step = workflow.nodes.find((n) => n.id === id);
       return step === undefined
@@ -882,9 +906,9 @@ export function NodeInspector(): React.JSX.Element | null {
           <select
             id="edge-label"
             className="input"
-            value={edge.label ?? ''}
+            value={ways.some((way) => way.kind === kind) ? kind : ''}
             onChange={(e) => {
-              const label = e.target.value === '' ? undefined : e.target.value;
+              const label = e.target.value === 'success' ? undefined : e.target.value;
               updateActiveWorkflow({
                 ...workflow,
                 edges: workflow.edges.map((x) => {
@@ -900,20 +924,24 @@ export function NodeInspector(): React.JSX.Element | null {
               });
             }}
           >
-            {EDGE_WAYS.filter(
-              ({ label, only }) =>
-                label === (edge.label ?? '') ||
-                (label !== 'success' &&
-                  (only === 'condition') === (sourceKind === 'condition')),
-            ).map(({ label, words }) => (
-              <option key={label} value={label}>
-                {label === '' && sourceKind === 'condition' ? 'Not chosen yet' : words}
+            {!ways.some((way) => way.kind === kind) && (
+              <option value="" disabled>
+                {written === ''
+                  ? 'Not chosen yet'
+                  : kind === 'unknown' && !asks
+                    ? `When the step worked (“${written}”)`
+                    : `Not clear: “${written}”`}
+              </option>
+            )}
+            {ways.map((way) => (
+              <option key={way.kind} value={way.kind}>
+                {way.words}
               </option>
             ))}
           </select>
           <span className="field-hint">
-            {sourceKind === 'condition'
-              ? 'A question needs one connection for yes and one for no.'
+            {asks
+              ? 'A question needs one connection for yes and one for no. A third one can say where to go when there is no answer, for example when it compares numbers and gets a text.'
               : 'Without a connection for a failure, the run stops when this step fails.'}
           </span>
         </div>
@@ -1040,6 +1068,7 @@ export function NodeInspector(): React.JSX.Element | null {
                       setInput(text('label', e.target.value));
                     }}
                     onBlur={() => {
+                      if (!newQuestions.has(`${workflow.id} ${input.name}`)) return;
                       const named = nameForQuestion(workflow, input);
                       if (named !== input.name) setInput({ ...input, name: named });
                     }}
@@ -1090,6 +1119,8 @@ export function NodeInspector(): React.JSX.Element | null {
                     {input.multiline === true ? ' · long text' : ''}
                     {input.kind !== undefined ? ` · ${input.kind.trim()}` : ''}
                     {input.required === true ? ' · required' : ''}
+                    {(input.default ?? '') !== '' ? ' · usual answer' : ''}
+                    {(input.description ?? '') !== '' ? ' · help text' : ''}
                   </summary>
                   <label
                     className="field-label"
@@ -1223,6 +1254,7 @@ export function NodeInspector(): React.JSX.Element | null {
               let n = taken.size + 1;
               while (taken.has(`input${String(n)}`)) n += 1;
               const name = `input${String(n)}`;
+              setNewQuestions((known) => new Set(known).add(`${workflow.id} ${name}`));
               updateActiveWorkflow({
                 ...workflow,
                 inputs: [...(workflow.inputs ?? []), { name, default: '' }],
@@ -1345,6 +1377,14 @@ export function NodeInspector(): React.JSX.Element | null {
   const commandFolder = commandWorkingFolder(node.config, workflow.defaults);
   const scriptMode = node.type === 'command' && node.config.scriptFile !== undefined;
   const PlainEditor = PLAIN_EDITORS[node.type];
+  // An AI with a folder of its own does not take the one of the step.
+  const ai = profiles.find((p) => p.id === node.config.agentProfileId);
+  const ownFolder =
+    ai === undefined || ai.workingDirMode === 'node'
+      ? null
+      : ai.workingDirMode === 'profile'
+        ? `${ai.name} always works in its own folder, ${(ai.workingDir ?? '').trim()}. You can change that under Settings, AI agents.`
+        : `${ai.name} always works in the folder that Orchevia started in. You can change that under Settings, AI agents.`;
 
   const previewKey = `${workflow.id}\n${node.id}`;
   const setPreview = (text: string | null, key = previewKey): void => {
@@ -1881,6 +1921,7 @@ export function NodeInspector(): React.JSX.Element | null {
                 <DirPicker
                   id="node-agent-cwd"
                   label="Folder it works in (optional)"
+                  disabled={ownFolder !== null}
                   value={node.config.workingDir ?? ''}
                   placeholder={
                     workflow.defaults?.repoDir ??
@@ -1900,9 +1941,8 @@ export function NodeInspector(): React.JSX.Element | null {
                   }}
                 />
                 <span className="field-hint">
-                  Files are read and changed here. Empty: the folder of the AI agent if it
-                  has one, else the project folder of the workflow, else its workspace
-                  folder.
+                  {ownFolder ??
+                    'Files are read and changed here. Empty: the project folder of the workflow, else its workspace folder.'}
                 </span>
               </div>
               <label className="field-hint inspector-check">

@@ -373,20 +373,16 @@ it('asks once in setup whether agents work without asking', async () => {
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
-  expect(screen.getByText(/Not chosen yet/)).toBeInTheDocument();
-  await user.click(
-    screen.getByRole('radio', { name: /Let agents work without asking \(full access\)/ }),
-  );
+  expect(screen.getByText(/You have not chosen yet/)).toBeInTheDocument();
+  await user.click(screen.getByRole('radio', { name: /Allow everything, always/ }));
   await waitFor(async () =>
     expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess'),
   );
   expect(useAppStore.getState().agentPermissionDefault).toBe('fullAccess');
   expect(
-    screen.getByRole('list', { name: 'Profiles with their own level' }),
+    screen.getByRole('list', { name: 'AIs with their own permission' }),
   ).toHaveTextContent('Implementer');
-  await user.click(
-    screen.getByRole('button', { name: 'Make it follow the app default' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Let it follow too' }));
   await waitFor(async () =>
     expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('appDefault'),
   );
@@ -404,15 +400,13 @@ it('shows what agents bring along only on request', async () => {
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
-  expect(
-    screen.queryByRole('button', { name: 'Find what my agents can use' }),
-  ).toBeNull();
+  expect(screen.queryByRole('button', { name: 'See what they can use' })).toBeNull();
   await user.click(screen.getByRole('button', { name: /what your AI brings along/ }));
   expect(detect).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Find what my agents can use' }));
+  await user.click(screen.getByRole('button', { name: 'See what they can use' }));
   expect(detect).toHaveBeenCalledWith('claude');
   expect(
-    await screen.findByRole('list', { name: 'Claude Code connectors' }),
+    await screen.findByRole('list', { name: 'Apps of Claude Code' }),
   ).toBeInTheDocument();
 });
 

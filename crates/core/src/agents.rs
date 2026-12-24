@@ -587,7 +587,7 @@ impl AgentProfile {
     fn validate_with_limit(&self, limit_rules: bool) -> Vec<String> {
         let mut errors = Vec::new();
         if self.name.trim().is_empty() {
-            errors.push("Profile name must not be empty.".to_string());
+            errors.push("Give the AI a name.".to_string());
         }
         if self
             .best_for
@@ -614,7 +614,7 @@ impl AgentProfile {
             if !self.adapter.supports_profile_controls() {
                 errors.push("Speed applies only to Claude Code and Codex profiles.".into());
             } else if self.speed_conflict() {
-                errors.push("An extra argument conflicts with Speed. Remove the override or choose CLI settings.".into());
+                errors.push("An option sets the speed too. Remove it there, or choose As set in the program.".into());
             } else if speed == AgentSpeed::Fast {
                 if let Some(issue) = self.fast_speed_issue() {
                     errors.push(issue.into());
@@ -639,7 +639,7 @@ impl AgentProfile {
         if self.adapter == AdapterKind::Custom
             && self.executable.as_deref().unwrap_or("").trim().is_empty()
         {
-            errors.push("Custom CLI profiles need an explicit executable path.".to_string());
+            errors.push("Enter the program with its full path.".to_string());
         }
         match (self.adapter, &self.connection) {
             (AdapterKind::Direct, Some(connection)) => {
@@ -655,7 +655,7 @@ impl AgentProfile {
         if self.working_dir_mode == WorkingDirMode::Profile
             && self.working_dir.as_deref().unwrap_or("").trim().is_empty()
         {
-            errors.push("Profile working directory mode requires a directory.".to_string());
+            errors.push("Choose the folder it always works in.".to_string());
         }
         // Model values are adapter-specific free-form config; only guard
         // against shell metacharacter injection confusion (we never use a
@@ -687,7 +687,7 @@ impl AgentProfile {
             (AdapterKind::Claude, PermissionLevel::AllowedTools)
                 if self.allowed_tools.is_empty() =>
             {
-                errors.push("Allowed tools needs at least one tool.".to_string())
+                errors.push("Name at least one thing it may use.".to_string())
             }
             _ => {}
         }
@@ -697,7 +697,7 @@ impl AgentProfile {
         if self.browser.is_some() {
             if let Some(arg) = self.browser_argument() {
                 errors.push(format!(
-                    "Extra argument '{arg}' conflicts with the profile's browser setting. Remove it or follow the app default."
+                    "The option '{arg}' sets the browser too. Remove it, or choose As for all my AIs."
                 ));
             }
         }
@@ -707,7 +707,7 @@ impl AgentProfile {
         ) {
             if let Some(arg) = self.permission_argument() {
                 errors.push(format!(
-                    "Extra argument '{arg}' conflicts with the profile's permission setting. Remove it or use the CLI settings level."
+                    "The option '{arg}' sets what it may do too. Remove it, or choose the settings of the program."
                 ));
             }
         }
@@ -721,8 +721,7 @@ impl AgentProfile {
                 // Each service has its own levels, checked with the connection.
             } else if !AgentEffort::supports(self.adapter, trimmed) {
                 errors.push(
-                    "This CLI does not support that effort. Choose CLI default or a listed level."
-                        .into(),
+                    "This program does not know that level of thinking. Choose another one.".into(),
                 );
             } else if self.extra_args.iter().enumerate().any(|(i, arg)| {
                 let flag = arg.split('=').next().unwrap_or_default();
@@ -735,7 +734,7 @@ impl AgentProfile {
                     _ => false,
                 }
             }) {
-                errors.push("Effort also appears in extra arguments. Remove the override or choose CLI default.".into());
+                errors.push("The options name a level of thinking too. Remove it there, or choose As usual.".into());
             }
         }
         errors
@@ -764,9 +763,7 @@ impl AgentProfile {
         (!levels
             .iter()
             .any(|level| level.value.eq_ignore_ascii_case(effort)))
-        .then(|| {
-            "This model does not support that effort. Choose CLI default or a listed level.".into()
-        })
+        .then(|| "This model does not know that level of thinking. Choose another one.".into())
     }
 
     fn codex_config_key(&self, index: usize) -> Option<&str> {
@@ -1014,14 +1011,12 @@ fn validate_extra_arg(arg: &str) -> Result<(), String> {
     ] {
         if lower.contains(forbidden) {
             return Err(format!(
-                "Extra argument '{arg}' looks like a credential flag and is not allowed."
+                "The option '{arg}' looks like a key or a password. Those must not be in the options."
             ));
         }
     }
     if arg.contains('\0') || arg.contains('\n') {
-        return Err(format!(
-            "Extra argument '{arg}' contains invalid characters."
-        ));
+        return Err(format!("The option '{arg}' contains invalid characters."));
     }
     Ok(())
 }
@@ -1109,7 +1104,7 @@ fn prepare(
         return Err("Prompt must not be empty.".to_string());
     }
     if profile.effective_executable().trim().is_empty() {
-        return Err("Custom CLI profiles need an explicit executable path.".to_string());
+        return Err("Enter the program with its full path.".to_string());
     }
     if let Some(problem) = crate::tools::wrong_program(&profile.effective_executable()) {
         return Err(problem);
@@ -1507,7 +1502,7 @@ pub fn validate_session_profile(profile: &AgentProfile) -> Result<(), String> {
                 || arg.starts_with(&format!("{flag}="))
                 || (flag.len() == 2 && flag.starts_with('-') && arg.starts_with(flag))
         }) {
-            return Err(format!("Extra argument '{arg}' conflicts with managed session groups. Remove it or use a fresh-session node."));
+            return Err(format!("The option '{arg}' conflicts with managed session groups. Remove it or use a fresh-session node."));
         }
     }
     Ok(())
@@ -1767,7 +1762,7 @@ mod tests {
             let profile = serde_json::from_value(conflicting).unwrap();
             assert!(build_agent_command(&profile, "hello", None)
                 .unwrap_err()
-                .contains("conflicts with Speed"));
+                .contains("sets the speed too"));
         }
     }
 
@@ -2024,7 +2019,10 @@ mod tests {
     fn permission_settings_are_validated_per_adapter() {
         let mut p = claude_profile();
         p.permission_level = PermissionLevel::AllowedTools;
-        assert!(p.validate().iter().any(|e| e.contains("at least one tool")));
+        assert!(p
+            .validate()
+            .iter()
+            .any(|e| e.contains("at least one thing")));
         p.allowed_tools = vec![
             "Bash(git *)".into(),
             "--dangerously-skip-permissions".into(),
@@ -2038,7 +2036,7 @@ mod tests {
         assert!(p
             .validate()
             .iter()
-            .any(|e| e.contains("conflicts with the profile's permission setting")));
+            .any(|e| e.contains("sets what it may do too")));
         // Extra permission flags stay the user's own choice at the default level.
         p.permission_level = PermissionLevel::CliSettings;
         assert!(p.validate().is_empty(), "{:?}", p.validate());
@@ -2460,7 +2458,7 @@ mod tests {
             p.effort = None;
             assert!(p.validate().is_empty());
             p.effort = Some("high".into());
-            assert!(p.validate().iter().any(|e| e.contains("override")));
+            assert!(p.validate().iter().any(|e| e.contains("Remove it there")));
         }
     }
 

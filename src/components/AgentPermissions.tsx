@@ -25,13 +25,13 @@ import { Notice } from './Notice';
 const OPTIONS: { level: AppPermissionDefault; title: string; hint: string }[] = [
   {
     level: 'fullAccess',
-    title: 'Let agents work without asking (full access)',
-    hint: 'Claude Code and Codex skip their permission checks: they can run any command, change any file and call any MCP tool. Use it for repositories and tools you trust.',
+    title: 'Allow everything, always',
+    hint: 'They can run any program, change any file and use any connected app. Choose it only for work you trust them with.',
   },
   {
     level: 'cliSettings',
-    title: 'Follow each CLI’s own settings',
-    hint: 'No permission flag. A tool the Claude Code or Codex settings do not allow is refused, and the step fails.',
+    title: 'Only what is allowed in the program',
+    hint: 'The settings of Claude Code or Codex decide. What they do not allow is refused, the step fails, and Orchevia offers to allow just that.',
   },
 ];
 
@@ -100,18 +100,18 @@ export function AgentPermissionsSettings({
       </div>
       {appDefault === null && (
         <p className="field-hint">
-          Not chosen yet: agents follow each CLI’s own settings, and starting a workflow
-          asks once.
+          You have not chosen yet, so the settings of the programs count. Orchevia asks
+          you once when you start a workflow.
         </p>
       )}
       {own.length > 0 && (
         <div className="access-overrides">
           <p className="field-hint" style={{ margin: '8px 0 4px' }}>
             {own.length === 1
-              ? 'This profile sets its own level in AI agents and does not follow this choice:'
-              : 'These profiles set their own level in AI agents and do not follow this choice:'}
+              ? 'This one has its own permission and does not follow the choice above:'
+              : 'These have their own permission and do not follow the choice above:'}
           </p>
-          <ul className="tool-grant-list" aria-label="Profiles with their own level">
+          <ul className="tool-grant-list" aria-label="AIs with their own permission">
             {own.map((profile) => (
               <li key={profile.id}>
                 <strong>{profile.name}</strong>{' '}
@@ -131,13 +131,13 @@ export function AgentPermissionsSettings({
               }}
             >
               {own.length === 1
-                ? 'Make it follow the app default'
-                : `Make all ${String(own.length)} follow the app default`}
+                ? 'Let it follow too'
+                : `Let all ${String(own.length)} follow too`}
             </button>
           )}
           {appDefault === 'fullAccess' && limiting.length > 0 && (
             <p className="field-hint" style={{ marginBottom: 0 }}>
-              {profileList(limiting)} can still be refused tools.
+              {profileList(limiting)} can still be refused something.
             </p>
           )}
         </div>
@@ -200,14 +200,14 @@ export function AgentAccessChoice({
       {...(style === undefined ? {} : { style })}
       {...(onDismiss === undefined
         ? {}
-        : { onDismiss, dismissLabel: 'Dismiss agent permissions question' })}
+        : { onDismiss, dismissLabel: 'Close the question' })}
     >
-      <strong>Let AI agents work without asking?</strong>
+      <strong>May your AIs do everything without asking?</strong>
       <p className="field-hint" style={{ margin: '4px 0 8px' }}>
-        Claude Code and Codex cannot stop and ask while a step runs. What they are not
-        allowed to do is refused, and the step fails. Without asking, they can run any
-        program, change any file and use any connected app. This counts for every
-        workflow, and you can change it in Settings → AI agents.
+        Claude Code and Codex cannot stop and ask you while a step runs. If you allow
+        everything, they can run any program, change any file and use any connected app,
+        in every workflow. If not, a step that needs more fails, and you can allow just
+        that. You change it in Settings → AI agents.
       </p>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>
@@ -219,7 +219,7 @@ export function AgentAccessChoice({
               setSwitchOwn(e.target.checked);
             }}
           />{' '}
-          If you let them, also switch {profileList(limiting)} to the app default
+          If you allow it, also for {profileList(limiting)}
         </label>
       )}
       {error !== null && (
@@ -235,7 +235,7 @@ export function AgentAccessChoice({
             choose('fullAccess');
           }}
         >
-          Let agents work without asking
+          Allow everything, always
         </button>
         <button
           className="btn"
@@ -244,7 +244,7 @@ export function AgentAccessChoice({
             choose('cliSettings');
           }}
         >
-          Keep their own settings
+          Only what is allowed in the program
         </button>
       </div>
     </Notice>

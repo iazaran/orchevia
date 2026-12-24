@@ -70,7 +70,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { gitOp: { op: 'branchCreate', name: 'feature/x' } },
       }),
-    ).toBe('branchCreate: feature/x');
+    ).toBe('Make the branch feature/x');
     expect(
       describeGeneratedStep({
         id: 'pr',
@@ -86,7 +86,7 @@ describe('describeGeneratedStep', () => {
           },
         },
       }),
-    ).toBe('createPr draft: Feature x (feature/x → main)');
+    ).toBe('Open a draft pull request: Feature x (feature/x → main)');
     expect(
       describeGeneratedStep({
         id: 'stage',
@@ -94,7 +94,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { gitOp: { op: 'stage', paths: ['src/a.ts', 'src/b.ts'] } },
       }),
-    ).toBe('stage: src/a.ts, src/b.ts');
+    ).toBe('For the commit: src/a.ts, src/b.ts');
     expect(
       describeGeneratedStep({
         id: 'stage-empty',
@@ -102,7 +102,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { gitOp: { op: 'stage' } },
       }),
-    ).toBe('stage: paths missing');
+    ).toBe('For the commit: no files chosen yet');
     expect(
       describeGeneratedStep({
         id: 'missing',
@@ -110,7 +110,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: {},
       }),
-    ).toBe('Operation missing');
+    ).toBe('Nothing chosen yet');
   });
 
   it('identifies ticket, MCP, Agent, and CLI steps', () => {
@@ -148,7 +148,7 @@ describe('describeGeneratedStep', () => {
         position: { x: 0, y: 0 },
         config: { agentRole: 'implementation', prompt: 'Implement' },
       }),
-    ).toBe('Agent role: implementation');
+    ).toBe('The AI for Maker');
     expect(
       describeGeneratedStep({
         id: 'cmd',

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { getBackend } from '../lib/backend';
+import { capital } from '../lib/capital';
 import { errorMessage } from '../lib/errors';
 import {
   allowedToolsBlocker,
@@ -7,17 +8,21 @@ import {
   inheritedAbilities,
   profileGrants,
   profilesLimitingFullAccess,
+  ruleText,
   withAllowedTools,
   type PermissionDenied,
 } from '../lib/permissions';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 
+/** "read files, run npm": allow rules in words, each once. */
+const told = (rules: readonly string[]): string =>
+  [...new Set(rules.map(ruleText))].join(', ');
+
 /**
- * Tool calls Claude refused on a step, each with the allow rule that would
- * admit it, and actions (after confirmation) that give agents full access or
- * add the missing rules to the step's profile. The run itself is recovered
- * separately.
+ * What Claude refused on a step, each with what would admit it, and actions
+ * (after confirmation) that allow the AI of the step just that, or give all
+ * agents full access. The run itself goes on separately.
  */
 export function PermissionDenials({
   denied,
@@ -48,11 +53,11 @@ export function PermissionDenials({
     if (profile === undefined) return;
     const switching = profilesLimitingFullAccess([profile]);
     void confirmDialog({
-      title: 'Let agents work without asking?',
-      message: `Claude Code and Codex profiles that follow the app default get full access: they can run any command, change any file and call any MCP tool without asking.${
-        switching.length > 0 ? ` '${profile.name}' switches to the app default.` : ''
-      } Change it anytime in Settings → AI agents → Agent permissions.`,
-      confirmLabel: 'Allow full access',
+      title: 'Allow everything, always?',
+      message: `Claude Code and Codex can then run any command, change any file and use any app without asking, in all your workflows.${
+        switching.length > 0 ? ` '${profile.name}' follows this choice too.` : ''
+      } You change it in Settings → AI agents → Agent permissions.`,
+      confirmLabel: 'Allow everything',
       danger: true,
     }).then(async (ok) => {
       if (!ok) return;
@@ -76,21 +81,15 @@ export function PermissionDenials({
     const inherited = inheritedAbilities(profile, abilities);
     const switching = (profile.permissionLevel ?? 'appDefault') !== 'allowedTools';
     void confirmDialog({
-      title: `Allow ${String(pending.length)} tool rule${pending.length === 1 ? '' : 's'} for '${profile.name}'?`,
-      message: `Adds ${pending.join(', ')} to the profile's allowed tools.${
-        switching
-          ? ' The profile switches to Allowed tools; what the Claude Code settings allow still applies.'
-          : ''
-      }${
-        dormant.length > 0
-          ? ` Its saved list (${dormant.join(', ')}) applies again too.`
-          : ''
-      }${
+      title: `Allow this for '${profile.name}'?`,
+      message: `${capital(told(pending))}.${
+        dormant.length > 0 ? ` Also what you allowed it before: ${told(dormant)}.` : ''
+      }${switching ? ' What the settings of Claude Code allow stays allowed.' : ''}${
         inherited.length > 0
-          ? ` It keeps what Environment allows for workflow steps (${inherited.join(', ')}) in its own list.`
+          ? ` So does what all workflow steps may do: ${told(inherited)}.`
           : ''
-      } Every workflow that uses this profile gets these permissions.`,
-      confirmLabel: 'Add to allowed tools',
+      } It counts in every workflow that uses this AI.`,
+      confirmLabel: 'Allow these',
     }).then(async (ok) => {
       if (!ok) return;
       setBusy(true);
@@ -107,11 +106,11 @@ export function PermissionDenials({
   };
 
   return (
-    <section className="permission-denials" aria-label="Refused tool calls">
-      <h4>
-        Refused tool calls ({denied.denials.length}
-        {denied.denials.length === 1 ? ' call' : ' calls'})
-      </h4>
+    <section
+      className="permission-denials"
+      aria-label="What the AI was not allowed to do"
+    >
+      <h4>What the AI was not allowed to do</h4>
       <ul>
         {denied.denials.map((denial, index) => (
           <li key={denial.toolUseId ?? `${denial.toolName}-${String(index)}`}>
@@ -127,13 +126,7 @@ export function PermissionDenials({
             {denial.rules.length > 0 && (
               <span className="field-hint">
                 {' '}
-                → allow with{' '}
-                {denial.rules.map((rule, i) => (
-                  <span key={rule}>
-                    {i > 0 && ', '}
-                    <code>{rule}</code>
-                  </span>
-                ))}
+                · needs your permission to {told(denial.rules)}
               </span>
             )}
           </li>
@@ -146,24 +139,22 @@ export function PermissionDenials({
       )}
       {profile === undefined ? (
         <p className="field-hint">
-          The step&apos;s Agent Profile no longer exists. Add the rules to the profile you
-          use in Settings → AI agents.
+          The AI of this step was deleted. Choose another one in the step, and allow it
+          there what it needs.
         </p>
       ) : pending.length === 0 ? (
         <p className="field-hint">
-          {profile.name} now allows these tools. Choose Go on from this step above.
+          {profile.name} may do this now. Choose Go on from this step above.
         </p>
       ) : blocker !== null ? (
         <p className="field-hint">{blocker}</p>
       ) : (
         <div className="permission-denials-actions">
-          <button className="btn btn-primary" disabled={busy} onClick={giveFullAccess}>
-            Let agents work without asking
+          <button className="btn btn-primary" disabled={busy} onClick={add}>
+            {busy ? 'Saving…' : 'Allow these'}
           </button>
-          <button className="btn" disabled={busy} onClick={add}>
-            {busy
-              ? 'Adding…'
-              : `Add ${String(pending.length)} rule${pending.length === 1 ? '' : 's'} to ${profile.name}`}
+          <button className="btn" disabled={busy} onClick={giveFullAccess}>
+            Allow everything, always
           </button>
           <span className="field-hint">Then choose Go on from this step above.</span>
         </div>

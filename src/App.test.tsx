@@ -350,7 +350,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   ).toBeInTheDocument();
   await user.click(within(settings).getByRole('button', { name: 'AI agents' }));
   expect(
-    await screen.findByRole('heading', { level: 2, name: 'What your agents may do' }),
+    await screen.findByRole('heading', { level: 2, name: 'What your AIs may do' }),
   ).toBeInTheDocument();
   // Every Settings page keeps the gear marked as the current place.
   expect(within(sidebar).getByRole('button', { name: 'Settings' })).toHaveAttribute(

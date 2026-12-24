@@ -164,12 +164,12 @@ it('asks for the repository before creating a workflow from a template', async (
   expect(dialog).toHaveTextContent('Expects the Jira & Confluence or Shortcut setup');
   expect(dialog).toHaveTextContent('Jira ticket key or URL');
   // The one-time agent permissions question comes with the first template.
-  expect(dialog).toHaveTextContent('Let AI agents work without asking?');
+  expect(dialog).toHaveTextContent('May your AIs do everything without asking?');
   await user.click(
-    within(dialog).getByRole('button', { name: 'Let agents work without asking' }),
+    within(dialog).getByRole('button', { name: 'Allow everything, always' }),
   );
   await waitFor(() =>
-    expect(dialog).not.toHaveTextContent('Let AI agents work without asking?'),
+    expect(dialog).not.toHaveTextContent('May your AIs do everything without asking?'),
   );
   expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess');
   // Full access covers the template's declared tools: nothing left to grant.

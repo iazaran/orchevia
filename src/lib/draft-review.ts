@@ -1,6 +1,6 @@
 import { writesFile } from './file-step';
 import { connectionOnlyAnswers } from './ai-services';
-import { siteOf } from './plain-steps';
+import { messageTarget, siteOf } from './plain-steps';
 import {
   ADAPTERS,
   BUILTIN_ADAPTERS,
@@ -333,7 +333,7 @@ export function reviewDraft(
       details.add(`${step} writes to ${c.file?.path.trim() ?? 'a file'}.`);
     if (node.type === 'message')
       details.add(
-        c.sendTo === 'inbox'
+        messageTarget(c) === 'inbox'
           ? `${step} writes to your Inbox.`
           : `${step} writes to your Inbox and the services you turned on.`,
       );

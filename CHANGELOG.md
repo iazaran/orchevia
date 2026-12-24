@@ -116,6 +116,13 @@ All notable changes are recorded here, following
 - The canvas shows the names of your steps and questions instead of `{{node.…}}`, and every screen
   uses the same words for a state: Running, Waiting, Succeeded.
 - What a workflow asks at its start is made from the question. Its short name comes from the words.
+- **Plain words for the rest of the app too.** Runs, limits, permissions, notifications and the forms
+  of an AI and of Git, GitHub, ticket and app steps say what they do. They said “CLI default”, “node”
+  or `worktreeAdd`. The form of an AI starts with the few fields that matter.
+- When an AI may not use something, **Allow these** gives it only what it asked for, and is the first
+  choice.
+- A condition offers only results that are there when it runs, and can have a third way for when it
+  gets no answer.
 - Automations shows what starts by itself first, and the settings below.
 
 ## [1.1.1] - 2026-12-23

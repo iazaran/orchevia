@@ -39,15 +39,11 @@ it('discloses saved rules that adding a refused tool reactivates', async () => {
     name: 'Reader',
     allowedTools: ['Bash'],
   });
-  await userEvent
-    .setup()
-    .click(screen.getByRole('button', { name: 'Add 1 rule to Reader' }));
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Allow these' }));
   const confirm = await screen.findByRole('alertdialog');
-  expect(confirm).toHaveTextContent('Adds mcp__jira');
-  expect(confirm).toHaveTextContent('Its saved list (Bash) applies again too.');
-  expect(
-    within(confirm).getByRole('button', { name: 'Add to allowed tools' }),
-  ).toBeVisible();
+  expect(confirm).toHaveTextContent('Use the app jira.');
+  expect(confirm).toHaveTextContent('Also what you allowed it before: run any program.');
+  expect(within(confirm).getByRole('button', { name: 'Allow these' })).toBeVisible();
 });
 
 it('sends a profile with its own permission arguments to manual editing', () => {
@@ -57,7 +53,7 @@ it('sends a profile with its own permission arguments to manual editing', () => 
     name: 'Legacy',
     extraArgs: ['--allowedTools', 'Read'],
   });
-  expect(screen.queryByRole('button', { name: /Add 1 rule/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Allow these' })).not.toBeInTheDocument();
   expect(
     screen.getByText(/Legacy sets permissions in its extra argument '--allowedTools'/),
   ).toBeInTheDocument();
@@ -82,13 +78,11 @@ it('gives agents full access from a refused step in one confirmed step', async (
     </>,
   );
   const user = userEvent.setup();
-  await user.click(
-    screen.getByRole('button', { name: 'Let agents work without asking' }),
-  );
+  await user.click(screen.getByRole('button', { name: 'Allow everything, always' }));
   const confirm = await screen.findByRole('alertdialog');
-  expect(confirm).toHaveTextContent("'Reviewer' switches to the app default.");
-  await user.click(within(confirm).getByRole('button', { name: 'Allow full access' }));
-  expect(await screen.findByText(/Reviewer now allows these tools/)).toBeInTheDocument();
+  expect(confirm).toHaveTextContent("'Reviewer' follows this choice too.");
+  await user.click(within(confirm).getByRole('button', { name: 'Allow everything' }));
+  expect(await screen.findByText(/Reviewer may do this now/)).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess');
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBe('appDefault');
   useAppStore.setState({ agentPermissionDefault: null });

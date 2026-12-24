@@ -400,7 +400,9 @@ it('a dry run follows the workflow of a step instead of simulating it', async ()
       onStart={() => Promise.resolve()}
     />,
   );
-  const fixtures = await screen.findByRole('textbox', { name: 'Fixture results JSON' });
+  const fixtures = await screen.findByRole('textbox', {
+    name: 'Results of the steps (JSON)',
+  });
   expect(fixtures).toHaveDisplayValue(/"say"/);
   expect(fixtures).not.toHaveDisplayValue(/"run"/);
   expect(screen.getByText(/goes through that workflow as a dry run/)).toBeVisible();
