@@ -70,23 +70,29 @@ const laneOf = (box: Box, horizontal: boolean): Lane =>
         high: box.x + box.width,
       };
 
-/** Points of the usual curve between two steps. */
-function curve(from: Point, to: Point): Point[] {
-  const middle = (from.along + to.along) / 2;
-  return Array.from({ length: 23 }, (_, index) => {
-    const t = (index + 1) / 24;
-    const back = 1 - t;
-    const mix = (a: number, b: number, c: number, d: number): number =>
-      back ** 3 * a + 3 * back ** 2 * t * b + 3 * back * t ** 2 * c + t ** 3 * d;
-    return {
-      along: mix(from.along, middle, middle, to.along),
-      across: mix(from.across, from.across, to.across, to.across),
-    };
-  });
+/** Where the usual curve between two steps is, when it is this far along. */
+function curveAt(from: Point, to: Point, along: number): number {
+  const share = (along - from.along) / (to.along - from.along);
+  if (share <= 0) return from.across;
+  if (share >= 1) return to.across;
+  // Both ways of the curve only ever go on, so halving finds the place.
+  let low = 0;
+  let high = 1;
+  for (let step = 0; step < 24; step++) {
+    const t = (low + high) / 2;
+    if (1.5 * t * (1 - t) + t ** 3 < share) low = t;
+    else high = t;
+  }
+  return from.across + (to.across - from.across) * low ** 2 * (3 - 2 * low);
 }
 
-const covers = (lane: Lane, { along, across }: Point): boolean =>
-  along > lane.start && along < lane.end && across > lane.low && across < lane.high;
+/** Whether that curve runs behind a step, not only along its edge. */
+function hides(lane: Lane, from: Point, to: Point): boolean {
+  if (lane.end <= from.along || lane.start >= to.along) return false;
+  const one = curveAt(from, to, lane.start);
+  const other = curveAt(from, to, lane.end);
+  return Math.max(one, other) > lane.low + 1 && Math.min(one, other) < lane.high - 1;
+}
 
 /** Lines with round corners. */
 function rounded(points: Point[], horizontal: boolean): string {
@@ -135,37 +141,32 @@ export function edgeRoutes(
     const isBack = to.along < from.along;
     const hidden =
       isBack ||
-      curve(from, to).some((point) =>
-        lanes.some((lane) => lane !== source && lane !== target && covers(lane, point)),
-      );
+      lanes.some((lane) => lane !== source && lane !== target && hides(lane, from, to));
     if (!hidden) continue;
     const most = isBack ? GAP : Math.min(GAP, (to.along - from.along) / 3);
     const start = Math.min(from.along + most, to.along - most);
     const end = Math.max(from.along + most, to.along - most);
     const beside = lanes.filter((lane) => lane.end > start && lane.start < end);
-    // Outward from the straight way, step by step, until nothing is there.
-    const free = (side: 1 | -1): number => {
-      let across = (from.across + to.across) / 2;
-      for (let moved = true; moved;) {
-        moved = false;
-        for (const lane of beside)
-          if (across > lane.low - GAP + NEAR && across < lane.high + GAP - NEAR) {
-            across = side === 1 ? lane.high + GAP : lane.low - GAP;
-            moved = true;
-          }
-        for (const other of taken)
-          if (
-            other.target !== edge.target &&
-            other.end > start &&
-            other.start < end &&
-            Math.abs(other.across - across) < BETWEEN - NEAR
-          ) {
-            across = other.across + side * BETWEEN;
-            moved = true;
-          }
-      }
-      return across;
-    };
+    const kept = [
+      ...beside.map(({ low, high }) => ({ low: low - GAP, high: high + GAP })),
+      ...taken
+        .filter((other) => other.target !== edge.target)
+        .filter((other) => other.end > start && other.start < end)
+        .map(({ across }) => ({ low: across - BETWEEN, high: across + BETWEEN })),
+    ];
+    // Outward from the straight way. In this order, one look at each is enough.
+    const free = (side: 1 | -1): number =>
+      [...kept]
+        .sort((a, b) => (side === 1 ? a.low - b.low : b.high - a.high))
+        .reduce(
+          (across, { low, high }) =>
+            across > low + NEAR && across < high - NEAR
+              ? side === 1
+                ? high
+                : low
+              : across,
+          (from.across + to.across) / 2,
+        );
     const around = (side: 1 | -1): { across: number; out: number; into: number } => {
       const across = free(side);
       const inTheWay =

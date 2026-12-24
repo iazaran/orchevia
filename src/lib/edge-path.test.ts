@@ -102,6 +102,24 @@ describe('edgeRoutes', () => {
     expect(lane >= 100 || lane <= -20).toBe(true);
   });
 
+  it('sees a step in the way of a long connection, and leaves a free one alone', () => {
+    const far = [box('a', 0, 0), box('b', 0, 140), box('c', 0, 4200)];
+    expect(edgeRoutes(far, [edge('a', 'c')]).size).toBe(1);
+    const beside = [box('a', 0, 0), box('b', 210, 140), box('c', 0, 4200)];
+    expect(edgeRoutes(beside, [edge('a', 'c')]).size).toBe(0);
+  });
+
+  it('comes to an end at any place and with many steps', () => {
+    for (const x of [2 ** 58, 1e300]) {
+      const boxes = [0, 140, 280, 420].map((y, at) => box(String(at), x, y));
+      const routes = edgeRoutes(boxes, [edge('0', '2'), edge('3', '0')]);
+      expect(routes.has('3-0')).toBe(true);
+    }
+    const row = Array.from({ length: 300 }, (_, at) => box(String(at), at * -220, 0));
+    const back = row.slice(1).map((_, at) => edge(String(at), String(at + 1)));
+    expect(edgeRoutes(row, back, true).size).toBe(299);
+  });
+
   it('ends when steps lie on each other', () => {
     const pile = [box('a', 0, 0), box('b', 5, 10), box('c', 0, 85), box('d', 2, 90)];
     expect(edgeRoutes(pile, [edge('a', 'd'), edge('d', 'a')]).size).toBe(2);
