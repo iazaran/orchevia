@@ -44,6 +44,11 @@ it('asks only for what the start does not bring, and opens its form', () => {
   const asked = askedWith(page.start, page.workflow.inputs ?? []);
   expect(asked.map(({ name }) => name)).toEqual(['wish']);
   expect(askedWith(undefined, page.workflow.inputs ?? [])).toHaveLength(3);
+  // Outlook fills in the mail and its mailbox, so nobody is asked for them.
+  const replies = find('mail-replies');
+  expect(
+    askedWith(replies.start, replies.workflow.inputs ?? []).map(({ name }) => name),
+  ).toEqual(['about']);
   const invoices = find('mail-invoices');
   const open = (template: WorkflowTemplate): unknown =>
     startIntent(

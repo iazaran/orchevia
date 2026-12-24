@@ -42,16 +42,22 @@ const ARRIVALS: Partial<Record<WatcherKind, readonly Arrival[]>> = {
 const ALSO: Partial<Record<WatcherKind, readonly string[]>> = {
   folderChanged: ['filePaths'],
   newEntry: ['entries'],
-  newMail: ['mailId', 'mailThread'],
+  newMail: ['mailId', 'mailThread', 'mailAccount'],
   workflowFailed: ['endedRunId'],
   workflowFinished: ['endedRunId'],
 };
 
 export const arrivals = (kind: WatcherKind): readonly Arrival[] => ARRIVALS[kind] ?? [];
 
+/** Everything that such a start fills in, so nobody is asked for it. */
+export const brought = (kind: WatcherKind): readonly string[] => [
+  ...arrivals(kind).map(({ name }) => name),
+  ...(ALSO[kind] ?? []),
+];
+
 /** Whether a step reads anything of what arrives. */
 export function usesArrival(workflow: Workflow, kind: WatcherKind): boolean {
-  const names = [...arrivals(kind).map(({ name }) => name), ...(ALSO[kind] ?? [])];
+  const names = brought(kind);
   return (
     names.length === 0 || names.some((name) => workflowConsumesInput(workflow, name))
   );

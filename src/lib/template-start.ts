@@ -16,7 +16,7 @@ import {
 } from './scheduler';
 import { patternProblem, wordsProblem } from './watch';
 import { KINDS } from './watch-kinds';
-import { arrivals } from './watch-use';
+import { brought } from './watch-use';
 import type { Workflow, WorkflowInput } from './workflow';
 
 export type TemplateStart =
@@ -136,9 +136,8 @@ export function askedWith(
   start: TemplateStart | undefined,
   inputs: readonly WorkflowInput[],
 ): WorkflowInput[] {
-  const brought =
-    start?.by === 'event' ? arrivals(start.kind).map(({ name }) => name) : [];
-  return inputs.filter(({ name }) => !brought.includes(name));
+  const known = start?.by === 'event' ? brought(start.kind) : [];
+  return inputs.filter(({ name }) => !known.includes(name));
 }
 
 /** The form that comes after the template, as far as it is known. */
