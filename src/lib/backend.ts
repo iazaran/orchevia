@@ -407,6 +407,15 @@ import {
 } from './earlier';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { keptAbout, MockRecords, sampleKept, type StoredRecord } from './mock-records';
+import {
+  checkedAbout,
+  mockChecked,
+  mockTryInvoice,
+  mockTryNew,
+  NO_DATA,
+  NOT_MADE,
+  sampleChecked,
+} from './mock-invoices';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MockTrials } from './mock-trials';
 import type { Allowed, Contender, Example, Judged, Trial, TrialRun } from './examples';
@@ -473,7 +482,7 @@ import {
   unknownAnswers,
   type ShownReason,
 } from './rehearsal';
-import { webRequestAddress, type WebAnswer, type WebRequest } from './web-request';
+import { noTry, webRequestAddress, type WebAnswer, type WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
 import type { Evidence as RunEvidence } from './evidence';
@@ -523,8 +532,19 @@ import {
 import { localDay, localMinute, type RunStamp } from './dashboard';
 import { BY_HAND_SETTING, MAX_BY_HAND_BYTES, readByHand } from './time-back';
 import {
+  INVOICE_VALUES,
+  listedFiles,
+  ONLY_IN_APP,
+  toldOfInvoices,
+  type InvoiceRules,
+  type InvoiceWork,
+  type TriedInvoice,
+  type TriedNew,
+} from './invoice-step';
+import {
   fileList,
   filePath,
+  fileTemplates,
   isTableFile,
   isTooLong,
   keepsRecords,
@@ -1038,6 +1058,16 @@ export interface Backend {
   stopWebsiteShowing(): Promise<void>;
   /** Send the request of a step once, to see what comes back. */
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer>;
+  /** Read an e-invoice in the editor: a pasted text, or a file in base64.
+   * Without either, the sample that comes with the app. */
+  tryInvoice(
+    name: string,
+    text: string,
+    file: string | null,
+    rules: InvoiceRules,
+  ): Promise<TriedInvoice>;
+  /** Make an e-invoice from sample data in the editor. Nothing is saved. */
+  tryNewInvoice(text: string, invoice: InvoiceWork): Promise<TriedNew>;
   /** How many items a step with "Only new items" remembers. */
   seenItems(workflowId: string, nodeId: string): Promise<number>;
   /** Let every item count as new again; returns how many it remembered. */
@@ -2015,6 +2045,17 @@ class TauriBackend implements Backend {
   }
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer> {
     return this.invoke('try_web_request', { request, vars });
+  }
+  tryInvoice(
+    name: string,
+    text: string,
+    file: string | null,
+    rules: InvoiceRules,
+  ): Promise<TriedInvoice> {
+    return this.invoke('try_invoice', { name, text, file, rules });
+  }
+  tryNewInvoice(text: string, invoice: InvoiceWork): Promise<TriedNew> {
+    return this.invoke('try_new_invoice', { text, invoice });
   }
   seenItems(workflowId: string, nodeId: string): Promise<number> {
     return this.invoke('seen_items', { workflowId, nodeId });
@@ -4178,7 +4219,9 @@ class MockBackend implements Backend {
               ? { command: mockStepCommand(workflow, runId, node, run.inputs ?? {}) }
               : {}),
             ...(judge === null ? {} : { checks: judge.mark(broken) }),
-            ...(status === 'succeeded' ? sampleKept(node, row.stdout) : {}),
+            ...(status === 'succeeded'
+              ? { ...sampleKept(node, row.stdout), ...sampleChecked(node, row.stdout) }
+              : {}),
             ...this.correctionMeta(runId, nodeId),
           });
           if (status !== 'retrying') break;
@@ -8831,7 +8874,17 @@ class MockBackend implements Backend {
     request: WebRequest,
     vars: Record<string, string>,
   ): Promise<WebAnswer> {
+    const no = noTry(request);
+    if (no !== null) throw new Error(no);
     return mockWebAnswer(request, vars);
+  }
+
+  async tryInvoice(): Promise<TriedInvoice> {
+    return mockTryInvoice();
+  }
+
+  async tryNewInvoice(text: string, invoice: InvoiceWork): Promise<TriedNew> {
+    return mockTryNew(invoice, text);
   }
 
   async seenItems(workflowId: string, nodeId: string): Promise<number> {
@@ -8990,6 +9043,10 @@ class MockBackend implements Backend {
     vars: Record<string, string>,
   ): void {
     const work = node.config.file ?? { action: 'read', path: '' };
+    if (work.action === 'invoice') {
+      this.mockCheckInvoices(workflow, run, node, vars);
+      return;
+    }
     const path = this.mockFilePlace(workflow, run, node, vars);
     const disk = this.mockDisk();
     const name = path.split(/[\\/]/).at(-1) ?? path;
@@ -9036,7 +9093,11 @@ class MockBackend implements Backend {
       this.approvedWords(run.id, node.id)?.content ?? rendered.rendered
     ).trimEnd();
     if (text.trim() === '')
-      throw new Error('The text is empty, so there is nothing to write.');
+      throw new Error(
+        work.action === 'makeInvoice'
+          ? NO_DATA
+          : 'The text is empty, so there is nothing to write.',
+      );
     const guard = needsCare(work, this.mockOrigins(workflow, run));
     const sign = /\.tsv$/i.test(name) ? '\t' : ',';
     let target = path;
@@ -9047,7 +9108,10 @@ class MockBackend implements Backend {
       rows = isTableFile(name) ? rowsFor(before, text, sign, guard) : null;
       content = before + (rows?.lines ?? text) + '\n';
     } else {
-      content = `${isTableFile(name) ? tableFile(text, sign, guard) : text}\n`;
+      content =
+        work.action === 'makeInvoice'
+          ? `${NOT_MADE}\n`
+          : `${isTableFile(name) ? tableFile(text, sign, guard) : text}\n`;
       for (let n = 2; work.replace !== true && disk.has(target); n++)
         target = numberedPath(path, n);
     }
@@ -9059,7 +9123,47 @@ class MockBackend implements Backend {
     row.structuredJson = JSON.stringify({
       file: { wrote: target, rows: rows?.count ?? null },
       outputFolder: folder,
+      ...(work.action === 'makeInvoice' &&
+        checkedAbout({
+          summary: 'An e-invoice, which only the app makes',
+          problems: 0,
+          details: '',
+        })),
     });
+  }
+
+  /** The step that reads e-invoices (`engine/invoicing.rs`), with a made-up one
+   * for each file. */
+  private mockCheckInvoices(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    vars: Record<string, string>,
+  ): void {
+    const work = node.config.file ?? { action: 'invoice', path: '' };
+    for (const template of fileTemplates(work)) {
+      const rendered = renderPromptStrict(template, vars);
+      if ('error' in rendered) throw new Error(rendered.error);
+    }
+    const name = /^\{\{\s*([^{}]*?)\s*\}\}$/.exec(work.path.trim())?.[1] ?? '';
+    const listed = listedFiles(vars[name] ?? '');
+    const canBeOne = (path: string): boolean => /\.(xml|pdf)$/i.test(path);
+    const notes = [ONLY_IN_APP];
+    let paths: string[];
+    if (listed !== null) {
+      paths = listed.filter(canBeOne);
+      const left = listed.length - paths.length;
+      if (left === 1) notes.push('Left out 1 file that is neither XML nor PDF.');
+      else if (left > 1)
+        notes.push(`Left out ${String(left)} files that are neither XML nor PDF.`);
+    } else {
+      const place = this.mockFilePlace(workflow, run, node, vars);
+      paths = [canBeOne(place) ? place : `${place}/example.xml`];
+    }
+    const text = mockChecked(paths);
+    const row = this.pushResult(run.id, node.id, 'succeeded', text);
+    row.stderr = notes.join('\n');
+    row.structuredJson = JSON.stringify(checkedAbout(toldOfInvoices(text)));
   }
 
   /** Put a file on the disk of the preview. Gives back its folder. */
@@ -10035,12 +10139,17 @@ function mockVariables(
         severity?: unknown;
         ticket?: Record<string, unknown>;
         recordsKept?: Record<string, unknown>;
+        invoicesChecked?: Record<string, unknown>;
       };
-      for (const name of RECORD_VALUES) {
-        const value = data.recordsKept?.[name];
-        if (typeof value === 'string' || typeof value === 'number')
-          vars[`node.${r.nodeId}.${name}`] = String(value);
-      }
+      for (const [names, about] of [
+        [RECORD_VALUES, data.recordsKept],
+        [INVOICE_VALUES, data.invoicesChecked],
+      ] as const)
+        for (const name of names) {
+          const value = about?.[name];
+          if (typeof value === 'string' || typeof value === 'number')
+            vars[`node.${r.nodeId}.${name}`] = String(value);
+        }
       // Always set (mirrors the engine): a later clean visit replaces an
       // earlier finding, and no findings read as "" instead of an unknown variable.
       vars[`node.${r.nodeId}.severity`] =

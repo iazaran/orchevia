@@ -17,7 +17,8 @@ import type {
   Subject,
 } from './evidence';
 import { reportIn } from './fact-check';
-import { keepsRecords } from './file-step';
+import { keepsRecords, readsInvoices } from './file-step';
+import type { ToldOfInvoices } from './invoice-step';
 import { OPEN_STATUSES, ROUND_NODE, type RunFeedback } from './feedback';
 import { readableOutput } from './nested';
 import type { RunFile } from './outputs';
@@ -72,7 +73,7 @@ function kindOf(node: WorkflowNode, workflow: Workflow): Check['kind'] | null {
         ? 'facts'
         : null;
     case 'file':
-      return keepsRecords(node) ? 'records' : null;
+      return keepsRecords(node) ? 'records' : readsInvoices(node) ? 'invoices' : null;
     default:
       return null;
   }
@@ -180,6 +181,11 @@ function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
     }
     const kept = kind === 'records' ? recordsKept(row) : null;
     if (kept !== null) check.detail = kept.summary;
+    if (kind === 'invoices') {
+      const told = about.invoicesChecked as ToldOfInvoices | undefined;
+      check.detail = line(told?.summary ?? row.error ?? '');
+      if ((told?.problems ?? 0) > 0) check.outcome = 'failed';
+    }
     all.push(check);
   }
   if (isOver(run))

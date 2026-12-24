@@ -1,4 +1,5 @@
 import { RECORD_VALUES, writesFile } from './file-step';
+import { INVOICE_VALUES } from './invoice-step';
 import type { AgentProfile } from './agents';
 import { referencedVariables } from './agents';
 import { nestedBelow, nestedProgress } from './nested';
@@ -430,7 +431,10 @@ export function dependsOnUnknown(
     if (!name.startsWith('node.')) return false;
     // A step that was only shown counts as done, so its status is known.
     const [, id = '', field = 'output'] = name.split('.');
-    return ['output', 'severity', ...RECORD_VALUES].includes(field) && unknown.has(id);
+    return (
+      ['output', 'severity', ...RECORD_VALUES, ...INVOICE_VALUES].includes(field) &&
+      unknown.has(id)
+    );
   });
 }
 

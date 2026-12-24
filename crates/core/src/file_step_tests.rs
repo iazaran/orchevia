@@ -329,6 +329,54 @@ fn only_the_person_chooses_the_folder() {
 
 #[cfg(unix)]
 #[test]
+fn a_list_of_files_is_only_taken_from_where_files_are_known() {
+    let folder = if cfg!(windows) { "C:/work" } else { "/work" };
+    let whole = format!("{folder}/in/b.pdf");
+    let places = |path: &str, watcher: &str, vars: &[(&str, &str)]| {
+        let ai = json!({"agentProfileId": "p", "prompt": "{{input.mailText}}"});
+        let work = json!({"action": "invoice", "path": path});
+        let wf = one(work, Path::new(folder), vec![step("ai", "agent", ai)]);
+        let mut inputs = HashMap::from([("watcherKind".to_string(), watcher.to_string())]);
+        inputs.extend(vars.iter().filter_map(|(name, value)| {
+            Some((name.strip_prefix("input.")?.into(), (*value).into()))
+        }));
+        let origins = Origins::of_run(&wf, &inputs, None);
+        let vars = (vars.iter())
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        let node = wf.nodes.iter().find(|n| n.id == "file").unwrap();
+        let work = node.config.file.clone().unwrap();
+        listed_places(&work, &origins, &vars, Some(folder)).map(|found| {
+            found.map(|places| {
+                (places.iter())
+                    .map(|place| crate::paths::with_slashes(&place.path))
+                    .collect::<Vec<_>>()
+            })
+        })
+    };
+    let list = json!(["a.xml", whole]).to_string();
+    let both = Ok(Some(vec![format!("{folder}/a.xml"), whole.clone()]));
+    for (name, watcher) in [
+        ("input.mailFiles", "NewMail"),
+        ("input.filePaths", "FolderChanged"),
+        ("input.files", ""),
+    ] {
+        let path = format!("{{{{ {name} }}}}");
+        assert_eq!(places(&path, watcher, &[(name, &list)]), both, "{name}");
+    }
+    // One path, or a list as a part of a path, is no list of files.
+    assert_eq!(places("{{input.a}}", "", &[("input.a", "a.xml")]), Ok(None));
+    let part = places("in/{{input.a}}", "", &[("input.a", &list)]);
+    assert_eq!(part, Ok(None));
+    // An AI that read a mail does not say which files are opened.
+    let vars = [("input.mailText", "x"), ("node.ai.output", list.as_str())];
+    let error = places("{{node.ai.output}}", "NewMail", &vars).unwrap_err();
+    assert!(error.contains("somebody else wrote"), "{error}");
+    let error = places("{{input.a}}", "", &[("input.a", "[\"\"]")]).unwrap_err();
+    assert!(error.contains("not the path of a file"), "{error}");
+}
+
+#[test]
 fn a_link_is_followed_only_when_the_person_named_it() {
     let dir = tempfile::tempdir().unwrap();
     let real = dir.path().join("real.txt");

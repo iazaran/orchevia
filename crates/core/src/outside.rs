@@ -154,13 +154,13 @@ impl Origins {
         loop {
             let mut changed = false;
             for node in &workflow.nodes {
-                let Some(kind) = found.result_of(node) else {
-                    continue;
-                };
-                for name in [
-                    format!("node.{}", node.id),
-                    format!("node.{}.output", node.id),
-                ] {
+                let result = ["", ".output"].map(|end| (end, found.result_of(node)));
+                let told = [".summary", ".details"].map(|end| (end, found.told_by(node)));
+                for (end, kind) in result.into_iter().chain(told) {
+                    let Some(kind) = kind else {
+                        continue;
+                    };
+                    let name = format!("node.{}{end}", node.id);
                     let known = found.found.get(&name).copied();
                     if known.is_none_or(|known| known < kind) {
                         found.found.insert(name, kind);
@@ -172,6 +172,22 @@ impl Origins {
                 return found;
             }
         }
+    }
+
+    /// What a step with e-invoices says about them, besides its result.
+    fn told_by(&self, node: &Node) -> Option<Outside> {
+        if crate::file_step::reads_invoices(node) {
+            return Some(Outside::Text);
+        }
+        if !crate::file_step::makes_invoice(node) {
+            return None;
+        }
+        // It names the customer from the data.
+        let text = node.config.file.as_ref()?.own_text()?;
+        self.passed_on(text, None).map(|kind| match kind {
+            Outside::Told => Outside::Told,
+            _ => Outside::Text,
+        })
     }
 
     /// What the result of a step is made of.
@@ -187,6 +203,8 @@ impl Origins {
             return match work.action {
                 // A file can hold words of anybody.
                 crate::file_step::FileAction::Read => Some(Outside::Text),
+                // The supplier wrote it.
+                crate::file_step::FileAction::Invoice => Some(Outside::Text),
                 // Only names that are safe in a command, and the files in the
                 // person's folders are theirs.
                 crate::file_step::FileAction::List => None,

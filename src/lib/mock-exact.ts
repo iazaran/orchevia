@@ -4,6 +4,7 @@ import { draftProblem, wordsOf, type ExactApproval, type Reviewed } from './exac
 import type { OutsideKind } from './actions';
 import type { ExactEdit, ExactSource, PlannedAction } from './exact';
 import { outsideKind } from './exact-steps';
+import { makesInvoice } from './file-step';
 import type { RecordPreview } from './mock-records';
 import {
   compareText,
@@ -285,15 +286,21 @@ function planned(
     };
   const target = {
     comment: /(pull request|issue) \S+$/.exec(what)?.[0],
-    file: what.replace(/^(Save, over the one before,|Save the file|Add to) /, ''),
-    web: what.replace(/^[A-Z]+ /, ''),
+    file: what.replace(
+      /^(Save, over the one before,|Save the file|Save the e-invoice as|Add to) /,
+      '',
+    ),
+    web: what.replace(/^(?:Send the e-invoice .* with )?[A-Z]+ /, ''),
   }[kind as 'comment' | 'file' | 'web'];
   return {
     ...about,
     does: what,
     target: target ?? what,
     content: text,
-    ...(kind === 'web' && node.config.http?.body === undefined && { editable: false }),
+    ...(((kind === 'web' && node.config.http?.body === undefined) ||
+      // An e-invoice was checked as it is.
+      node.config.http?.invoice !== undefined ||
+      makesInvoice(node)) && { editable: false }),
     ...(node.config.http?.body?.type === 'json' && { json: true }),
   };
 }

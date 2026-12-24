@@ -207,6 +207,12 @@ pub type Entry = Vec<Part>;
 /// The values that a person typed instead, by the name of the field.
 pub type Typed = BTreeMap<String, String>;
 
+/// A list of sentences in an entry with this name says what a person should
+/// look at before the entry goes into the table.
+pub(crate) const TO_CHECK: &str = "toCheck";
+/// More of them would hide each other.
+const MAX_TO_CHECK: usize = 50;
+
 const CUT_OFF: &str = "The entries are not complete JSON. They may have been cut off: ask the step before for fewer at once.";
 
 /// The end of the JSON that begins at `start`, when its brackets close.
@@ -238,8 +244,8 @@ fn end_of_json(text: &str, start: usize) -> Option<usize> {
 }
 
 /// The same JSON with its numbers as texts: `1.250` stays what it is, and no
-/// amount goes through a binary number.
-fn numbers_as_text(json: &str) -> String {
+/// amount goes through a binary number. `mark` stands before each of them.
+fn numbers_as_text(json: &str, mark: &str) -> String {
     let mut all = String::with_capacity(json.len() + 64);
     let (mut inside, mut escaped, mut in_number) = (false, false, false);
     for c in json.chars() {
@@ -247,6 +253,9 @@ fn numbers_as_text(json: &str) -> String {
             !inside && (c.is_ascii_digit() || (in_number && ".+-eE".contains(c)) || c == '-');
         if is_number != in_number {
             all.push('"');
+            if is_number {
+                all.push_str(mark);
+            }
             in_number = is_number;
         }
         all.push(c);
@@ -267,10 +276,10 @@ fn numbers_as_text(json: &str) -> String {
     all
 }
 
-fn parsed(json: &str) -> Option<Json> {
+fn parsed(json: &str, mark: &str) -> Option<Json> {
     // The numbers are checked first: `"1.2.3"` would pass as a text.
     serde_json::from_str::<serde::de::IgnoredAny>(json).ok()?;
-    serde_json::from_str(&numbers_as_text(json)).ok()
+    serde_json::from_str(&numbers_as_text(json, mark)).ok()
 }
 
 /// Whether this looks like the beginning of records, and not like brackets in a
@@ -285,8 +294,8 @@ fn is_like_records(rest: &str) -> bool {
 }
 
 /// Every list of records and every record in the text, also inside of a fenced
-/// block or between sentences.
-fn json_in(text: &str) -> Result<Vec<Json>, String> {
+/// block or between sentences. A number is a text that starts with `mark`.
+pub(crate) fn json_in(text: &str, mark: &str) -> Result<Vec<Json>, String> {
     let mut found = Vec::new();
     let mut from = 0;
     for _ in 0..MAX_TRIES {
@@ -294,7 +303,7 @@ fn json_in(text: &str) -> Result<Vec<Json>, String> {
             break;
         };
         let end = end_of_json(text, start);
-        let value = end.and_then(|end| parsed(&text[start..end]));
+        let value = end.and_then(|end| parsed(&text[start..end], mark));
         let is_record = |one: &Json| matches!(one, Json::Record(_));
         match (value, end) {
             (Some(Json::List(items)), Some(end))
@@ -377,7 +386,7 @@ pub fn entries(work: &RecordWork, text: &str) -> Result<Vec<Entry>, String> {
     if text.is_empty() {
         return Ok(Vec::new());
     }
-    let json = json_in(text)?;
+    let json = json_in(text, "")?;
     let names = || {
         let names: Vec<String> = work.names().into_iter().take(8).collect();
         names.join(", ")
@@ -486,7 +495,10 @@ pub struct Said {
 /// Read an entry strictly. What a person typed stands for what came.
 pub fn read_entry(work: &RecordWork, entry: &Entry, typed: &Typed, today: NaiveDate) -> Said {
     let style = work.style();
-    let mut said = Said::default();
+    let mut said = Said {
+        problems: to_check(work, entry),
+        ..Said::default()
+    };
     // What the amounts say about their currency.
     let mut signs: Vec<(String, String, Vec<&'static str>)> = Vec::new();
     for field in &work.fields {
@@ -547,6 +559,29 @@ pub fn read_entry(work: &RecordWork, entry: &Entry, typed: &Typed, today: NaiveD
         }
     }
     said
+}
+
+/// What the step before wants a person to look at. A field of the table with
+/// this name is a value like any other.
+fn to_check(work: &RecordWork, entry: &Entry) -> Vec<Problem> {
+    if is_field(work, TO_CHECK) {
+        return Vec::new();
+    }
+    let lists = entry
+        .iter()
+        .filter(|part| part.several && part.name == TO_CHECK);
+    lists
+        .filter_map(|part| serde_json::from_str::<Vec<String>>(&part.text).ok())
+        .flatten()
+        .filter(|why| !why.trim().is_empty())
+        .take(MAX_TO_CHECK)
+        .map(|why| Problem {
+            field: String::new(),
+            what: Outcome::Unusual,
+            why: why.trim().to_string(),
+            may: Vec::new(),
+        })
+        .collect()
 }
 
 fn said_about(problems: &[Problem], field: &str) -> bool {

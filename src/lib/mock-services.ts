@@ -1,5 +1,5 @@
 /**
- * Two of the services that come with the app, for the browser preview. The
+ * Three of the services that come with the app, for the browser preview. The
  * file is what `services.rs` makes of them; a Rust test keeps it so.
  */
 

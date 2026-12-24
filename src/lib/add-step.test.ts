@@ -362,6 +362,11 @@ describe('the choices', () => {
     ['pdf invoice facts', 'facts'],
     ['mcp', 'app'],
     ['notion', 'service'],
+    ['read e-invoice', 'read-invoice'],
+    ['factur-x', 'read-invoice'],
+    ['validate invoice', 'check-invoice'],
+    ['create invoice', 'make-invoice'],
+    ['send invoice', 'send-invoice'],
     ['every item', 'each'],
   ])('finds “%s”', (query, id) => {
     expect(findChoices(query).choices[0]?.id).toBe(id);

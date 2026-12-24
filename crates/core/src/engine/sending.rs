@@ -2,7 +2,7 @@
 //! (`actions.rs`) around it (v1.2.0).
 
 use super::*;
-use crate::actions::{self, Action, Doing, End, Intent, Kind, Look, Proof, Start};
+use crate::actions::{self, Action, Doing, End, Intent, Kind, Look, Proof, Start, State};
 use crate::exact::Planned;
 use crate::github::GhRunner;
 use crate::workflow::GitHubOp;
@@ -153,6 +153,29 @@ impl Sending {
         actions::begin(&self.db, self.doing(kind), &intent, look)
     }
 
+    /// The same thing at the same place, sent by another run or step.
+    pub fn elsewhere(&self, kind: Kind, intent: &Intent) -> Result<Option<Start>, String> {
+        self.elsewhere_before(i64::MAX, kind, intent)
+    }
+
+    /// As above, among the lines that are older than this one.
+    pub fn elsewhere_before(
+        &self,
+        id: i64,
+        kind: Kind,
+        intent: &Intent,
+    ) -> Result<Option<Start>, String> {
+        let before = self.db.sent_elsewhere(self.doing(kind), intent, id);
+        let before = before.map_err(|error| error.to_string())?;
+        Ok(before.map(|before| {
+            if before.state == State::Confirmed {
+                Start::Done(Box::new(before))
+            } else {
+                Start::Ask(actions::ask(&before))
+            }
+        }))
+    }
+
     /// A row of a table. The step has just looked, and the table does not have
     /// it.
     pub fn begin_row(&self, intent: Intent) -> Result<Start, String> {
@@ -207,7 +230,7 @@ pub(super) fn named(answer: &str) -> (String, String) {
     let url = text(&["html_url", "webViewLink", "permalink", "url", "link"]);
     let web = url.starts_with("https://") || url.starts_with("http://");
     (
-        text(&["id", "key", "number"]),
+        text(&["id", "key", "number", "messageId", "InboxItemID"]),
         if web { url } else { String::new() },
     )
 }

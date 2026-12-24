@@ -111,6 +111,7 @@ import { ApprovalDecision } from './ApprovalDecision';
 import { RunCorrections } from './CorrectionOffer';
 import { RunProof } from './RunProof';
 import { RunSent } from './SentActions';
+import { RunInvoices } from './InvoiceResults';
 import { RunRecords } from './WaitingRecords';
 import { StandingNote } from './ApprovalOffer';
 import { standingOf } from '../lib/standing';
@@ -1902,6 +1903,7 @@ export function RunsView(): React.JSX.Element {
                   </div>
                 </div>
                 <RunRecords results={results} />
+                <RunInvoices results={results} />
                 <RunSent
                   runId={activeRun.id}
                   version={`${activeRun.status} ${String(results.at(-1)?.id ?? 0)} ${results.at(-1)?.status ?? ''}`}

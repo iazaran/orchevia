@@ -13,6 +13,7 @@ import { newRequest } from '../lib/services';
 import {
   CHOICE_GROUPS,
   findChoices,
+  invoiceBefore,
   materialAt,
   ownWords,
   stepOf,
@@ -81,8 +82,8 @@ export function StepPicker({
   const { choices, known } = findChoices(query);
   const typed = query.trim();
   const pick = (choice: StepChoice): void => {
-    if (choice.service) {
-      setSearched('');
+    if (choice.service !== undefined) {
+      setSearched(choice.service);
       setService(choice);
       setView('service');
     } else if (choice.asks) setView('words');
@@ -100,7 +101,13 @@ export function StepPicker({
             {
               kind: 'http',
               label: form.action.name || service?.label || 'Ask an online service',
-              config: { http: newRequest(form, { url: '' }) },
+              config: {
+                http: newRequest(form, {
+                  url: '',
+                  // Only a service that sends an e-invoice takes it.
+                  invoice: invoiceBefore(workflow, place),
+                }),
+              },
             },
             place,
           )

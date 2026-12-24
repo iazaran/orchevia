@@ -1533,11 +1533,13 @@ export function fieldOf(name: string): { step: string; field: string } | null {
 }
 
 /**
- * The step whose result a value is, or is a part of. `{{node.step}}` is short for
- * `{{node.step.output}}`. Mirrors Rust `step_of_result`.
+ * The step whose words a value holds, or a part of them. `{{node.step}}` is short
+ * for `{{node.step.output}}`. Mirrors Rust `step_of_result`.
  */
 export const stepOfResult = (name: string): string | null =>
-  fieldOf(name)?.step ?? /^node\.(.+?)(?:\.output)?$/.exec(name)?.[1] ?? null;
+  fieldOf(name)?.step ??
+  /^node\.(.+?)(?:\.(?:output|summary|details|report|claims))?$/.exec(name)?.[1] ??
+  null;
 
 /** Values in a text, to put something else in their place. */
 export const replaceVariables = (

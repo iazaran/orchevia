@@ -40,6 +40,10 @@ import {
 export const MAX_FIELDS = 50;
 export const MAX_ENTRIES = 1_000;
 const MAX_TRIES = 200;
+/** A list of sentences in an entry with this name says what a person should look at
+ *  before the entry goes into the table. */
+const TO_CHECK = 'toCheck';
+const MAX_TO_CHECK = 50;
 
 export type FieldType = ValueKind | 'source';
 export const FIELD_TYPES: readonly FieldType[] = [
@@ -411,6 +415,22 @@ function outsideLimits(field: RecordField, value: Value, today: string): string 
     : `“${field.name.trim()}” is ${valueText(value)}. That is ${how}, the limit that you set.`;
 }
 
+/** What the step before wants a person to look at. A field of the table with this name
+ *  is a value like any other. */
+function toCheck(work: RecordWork, entry: Entry): RecordProblem[] {
+  if (isField(work, TO_CHECK)) return [];
+  return entry
+    .filter((part) => part.several === true && part.name === TO_CHECK)
+    .flatMap((part) => {
+      const list: unknown = JSON.parse(part.text);
+      const plain = Array.isArray(list) && list.every((one) => typeof one === 'string');
+      return plain ? list : [];
+    })
+    .filter((why) => why.trim() !== '')
+    .slice(0, MAX_TO_CHECK)
+    .map((why) => problemOf('', 'unusual', why.trim()));
+}
+
 /** Read an entry strictly. What a person typed stands for what came. */
 export function readEntry(
   work: RecordWork,
@@ -418,7 +438,7 @@ export function readEntry(
   typed: Typed,
   today: string,
 ): Said {
-  const said: Said = { values: [], problems: [] };
+  const said: Said = { values: [], problems: toCheck(work, entry) };
   const style = styleFor(work);
   const signs: Sign[] = [];
   for (const field of work.fields) {

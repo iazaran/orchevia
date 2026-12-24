@@ -26,24 +26,24 @@ depends only on nodes + edges.
 
 ## Node types (schema v4)
 
-| `type`      | Config                                                                                                                  | Semantics                                                                                                       |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `start`     | —                                                                                                                       | Single entry point; exactly one required                                                                        |
-| `command`   | `executable` (required unless `scriptFile`), `args[]`, `workingDir?`, `scriptFile?`                                     | Run a local process, no shell; a script file runs as `<executable or bash> <script> <args…>`                    |
-| `approval`  | `message?` (templates ok)                                                                                               | Pause the run until approved/rejected; the person reads the message with the run's values                       |
-| `agent`     | `agentProfileId` (required), `prompt` (required), `workingDir?`, `timeoutSecs?`, `inputRefs[]?`, `retry?`, `maxVisits?` | Run a local AI CLI via an Agent Profile; prompt is a `{{variable}}` template                                    |
-| `condition` | `condition` (required: `logic` + `clauses[]`), `maxVisits?`                                                             | Branch on a constrained expression; needs `true` + `false` labeled edges                                        |
-| `git`       | `gitOp` (required), `workingDir` (required repo dir)                                                                    | Safe repo ops; lossy states refused                                                                             |
-| `github`    | `githubOp` (required), `workingDir` (required repo dir)                                                                 | PRs, checks, waiting for CI, Actions runs, issues and comments via local `gh`                                   |
-| `ticket`    | `ticketKey` (required, templates ok), `mcpServerId` (required)                                                          | Load a Jira issue or Shortcut story via MCP → `ticket.*` vars                                                   |
-| `mcp`       | `mcpServerId` + `mcpTool` (required), `mcpArgs` (templates ok)                                                          | Call one MCP tool with provenance                                                                               |
-| `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                         | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v110)) |
-| `http`      | `http` (required: `url`; `method?`, `query?`, `headers?`, `body?`, `auth?`, `keep?`)                                    | Read or send with a web address (1.2.0, [details](./steps-without-ai.md))                                       |
-| `data`      | `data` (required: `source`, `changes[]`; `read?`, `write?`)                                                             | Change a list without AI (1.2.0)                                                                                |
-| `file`      | `file: {action, path, text?, replace?, records?}`; `action` is `read`, `list`, `save`, `add` or `record`                | Read a file, list a folder, save a text, add to a file, or [keep records](#records-in-a-table-v120) (1.2.0)     |
-| `wait`      | `waitSecs` (required, 1 to 43200)                                                                                       | Pause (1.2.0)                                                                                                   |
-| `message`   | `message` (required, templates ok), `subject?`, `sendTo?` (`inbox` or a service id), or `draft?`                        | Write to the Inbox and the person's own services, or a [reply draft](#reply-drafts-120) in Outlook (1.2.0)      |
-| `end`       | —                                                                                                                       | Terminal node; at least one required                                                                            |
+| `type`      | Config                                                                                                                                       | Semantics                                                                                                                                                        |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start`     | —                                                                                                                                            | Single entry point; exactly one required                                                                                                                         |
+| `command`   | `executable` (required unless `scriptFile`), `args[]`, `workingDir?`, `scriptFile?`                                                          | Run a local process, no shell; a script file runs as `<executable or bash> <script> <args…>`                                                                     |
+| `approval`  | `message?` (templates ok)                                                                                                                    | Pause the run until approved/rejected; the person reads the message with the run's values                                                                        |
+| `agent`     | `agentProfileId` (required), `prompt` (required), `workingDir?`, `timeoutSecs?`, `inputRefs[]?`, `retry?`, `maxVisits?`                      | Run a local AI CLI via an Agent Profile; prompt is a `{{variable}}` template                                                                                     |
+| `condition` | `condition` (required: `logic` + `clauses[]`), `maxVisits?`                                                                                  | Branch on a constrained expression; needs `true` + `false` labeled edges                                                                                         |
+| `git`       | `gitOp` (required), `workingDir` (required repo dir)                                                                                         | Safe repo ops; lossy states refused                                                                                                                              |
+| `github`    | `githubOp` (required), `workingDir` (required repo dir)                                                                                      | PRs, checks, waiting for CI, Actions runs, issues and comments via local `gh`                                                                                    |
+| `ticket`    | `ticketKey` (required, templates ok), `mcpServerId` (required)                                                                               | Load a Jira issue or Shortcut story via MCP → `ticket.*` vars                                                                                                    |
+| `mcp`       | `mcpServerId` + `mcpTool` (required), `mcpArgs` (templates ok)                                                                               | Call one MCP tool with provenance                                                                                                                                |
+| `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                                              | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v110))                                                  |
+| `http`      | `http` (required: `url`; `method?`, `query?`, `headers?`, `body?`, `auth?`, `keep?`)                                                         | Read or send with a web address (1.2.0, [details](./steps-without-ai.md))                                                                                        |
+| `data`      | `data` (required: `source`, `changes[]`; `read?`, `write?`)                                                                                  | Change a list without AI (1.2.0)                                                                                                                                 |
+| `file`      | `file: {action, path, text?, replace?, records?, invoice?}`; `action` is `read`, `list`, `save`, `add`, `record`, `invoice` or `makeInvoice` | Read a file, list a folder, save a text, add to a file, [keep records](#records-in-a-table-v120), or [read, check and make e-invoices](#e-invoices-v120) (1.2.0) |
+| `wait`      | `waitSecs` (required, 1 to 43200)                                                                                                            | Pause (1.2.0)                                                                                                                                                    |
+| `message`   | `message` (required, templates ok), `subject?`, `sendTo?` (`inbox` or a service id), or `draft?`                                             | Write to the Inbox and the person's own services, or a [reply draft](#reply-drafts-120) in Outlook (1.2.0)                                                       |
+| `end`       | —                                                                                                                                            | Terminal node; at least one required                                                                                                                             |
 
 A version refuses a workflow with a type it does not know. Full integration guide: [integrations.md](./integrations.md).
 
@@ -207,6 +207,56 @@ The result is JSON with `summary`, `table`, `added`, `alreadyThere`, `toReview`,
 `records` (the added ones) and `review` (those that wait, with the reason). Entries that wait are in
 the table `record_entries` of the database. They stay there when a run is deleted, and what you
 typed for an entry is used when it comes again.
+
+An entry with `toCheck` (a text or a list of texts) waits for a person with these sentences.
+
+### E-invoices (v1.2.0)
+
+```json
+{
+  "action": "invoice",
+  "path": "~/Bills",
+  "text": "{{node.orders.output}}",
+  "invoice": { "rules": "peppol", "earlier": "~/Invoices.csv" }
+}
+```
+
+```json
+{
+  "action": "makeInvoice",
+  "path": "Invoice {{run.date}}.xml",
+  "text": "{{node.order.output}}",
+  "invoice": {
+    "form": "cii",
+    "own": { "supplier": "Molenbos Print BV", "supplierVat": "BE0123456749" }
+  }
+}
+```
+
+- `invoice` reads a file, a folder, or a JSON list of files. `text` is what the invoices are compared
+  with, `rules` is `auto` (without it) or `peppol`, and `earlier` is a table with earlier invoices.
+- `makeInvoice` makes one file from `text`. `form` is `peppol` (without it) or `cii`. `own` is what is the
+  same on each invoice: `supplier`, `supplierVat`, `supplierCompanyNumber`, `supplierStreet`,
+  `supplierPostcode`, `supplierCity`, `supplierCountry`, `supplierPeppol`, `supplierContact`,
+  `supplierEmail`, `supplierPhone`, `account`, `currency` and `terms`. It holds no values of the run.
+
+A web step sends one with `"invoice"`, the path of the file:
+
+```json
+{
+  "url": "https://api.example.com/send",
+  "method": "post",
+  "invoice": "{{node.make.output}}",
+  "body": {
+    "type": "json",
+    "text": "{\"to\": \"{{invoice.receiver}}\", \"file\": \"{{invoice.base64}}\"}"
+  }
+}
+```
+
+The file is checked with the Peppol rules first. `{{invoice.…}}` has `xml`, `base64`, `number`, `sender`,
+`receiver`, `process`, `documentType` and `fingerprint`. What they mean is in
+[E-invoices](./e-invoices.md).
 
 ### Strict PASS or FAIL conditions (v1.1.0)
 

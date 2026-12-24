@@ -275,6 +275,13 @@ pub(super) async fn dispatch(
         "try_web_request" => {
             encode(crate::keys::try_web_request(arg!("request"), arg!("vars")).await?)
         }
+        "try_invoice" => encode(crate::keys::try_invoice(
+            arg!("name"),
+            arg!("text"),
+            arg!("file"),
+            arg!("rules"),
+        )?),
+        "try_new_invoice" => encode(crate::keys::try_new_invoice(arg!("text"), arg!("invoice"))?),
         "seen_items" => encode(crate::keys::seen_items(
             state,
             arg!("workflowId"),

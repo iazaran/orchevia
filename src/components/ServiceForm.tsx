@@ -7,6 +7,7 @@ import {
   fieldKey,
   fieldProblem,
   formFields,
+  isOfInvoice,
   requestOf,
   valuesOf,
   type ActionForm,
@@ -78,7 +79,12 @@ export function ServiceForm({
     setState({ seen: now, values: valuesOf(form, request) });
   const changed = form !== null && state.seen === now && state.values === null;
 
-  const fields = form !== null && state.values !== null ? formFields(form) : [];
+  const all = form !== null && state.values !== null ? formFields(form) : [];
+  // Nobody has to look at what the e-invoice fills in by itself.
+  const filled = all.filter(
+    (field) => isOfInvoice(field) && state.values?.[fieldKey(field)] === field.preset,
+  );
+  const fields = all.filter((field) => !filled.includes(field));
   const first = fields.filter((field) => field.required);
   const more = fields.filter((field) => !field.required);
   const latitude = first.find((field) => field.path[0] === 'latitude');
@@ -154,6 +160,11 @@ export function ServiceForm({
         />
       )}
       {first.map(row)}
+      {filled.length > 0 && (
+        <p className="field-hint">
+          Filled in from the e-invoice: {filled.map((field) => field.label).join(', ')}.
+        </p>
+      )}
       {children(form?.service ?? null)}
       {more.length > 0 && (
         <details className="step-more">

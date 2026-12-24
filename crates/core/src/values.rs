@@ -139,6 +139,106 @@ impl Decimal {
         Some(Self { units, places })
     }
 
+    /// The exact difference. `None`: it has too many digits.
+    pub fn minus(self, other: Self) -> Option<Self> {
+        self.plus(Self {
+            units: other.units.checked_neg()?,
+            places: other.places,
+        })
+    }
+
+    /// The product. What stands behind its tenth decimal is rounded.
+    pub fn times(self, other: Self) -> Option<Self> {
+        let product = Self {
+            units: self.units.checked_mul(other.units)?,
+            places: self.places + other.places,
+        };
+        product.within_limits()
+    }
+
+    /// The quotient, rounded behind its tenth decimal. `None`: nothing can be
+    /// divided by zero.
+    pub fn over(self, other: Self) -> Option<Self> {
+        let places = MAX_PLACES as u32;
+        let up = 10_i128.checked_pow((places + other.places).checked_sub(self.places)?)?;
+        let units = divided(self.units.checked_mul(up)?, other.units)?;
+        Self { units, places }.within_limits()
+    }
+
+    fn within_limits(self) -> Option<Self> {
+        let short = self.rounded(MAX_PLACES as u32);
+        let largest = 10_i128.checked_pow(28)?;
+        (short.units.checked_abs()? < largest).then_some(short)
+    }
+
+    /// With at most this many decimals. A half goes away from zero, as in every
+    /// till.
+    pub fn rounded(self, places: u32) -> Self {
+        let Some(less) = self.places.checked_sub(places).filter(|less| *less > 0) else {
+            return self;
+        };
+        let units = 10_i128
+            .checked_pow(less)
+            .and_then(|by| divided(self.units, by))
+            .unwrap_or_default();
+        Self { units, places }
+    }
+
+    /// With exactly this many decimals: `5` is `5.00`.
+    pub fn with_places(self, places: u32) -> Self {
+        let short = self.rounded(places);
+        let units = short.at_places(places);
+        units.map_or(short, |units| Self { units, places })
+    }
+
+    /// How many decimals it was written with.
+    pub fn places(self) -> u32 {
+        self.places
+    }
+
+    pub fn zero() -> Self {
+        Self::whole_number(0)
+    }
+
+    pub fn whole_number(number: i64) -> Self {
+        Self {
+            units: i128::from(number),
+            places: 0,
+        }
+    }
+
+    pub fn is_zero(self) -> bool {
+        self.units == 0
+    }
+
+    pub fn is_negative(self) -> bool {
+        self.units < 0
+    }
+
+    pub fn abs(self) -> Self {
+        Self {
+            units: self.units.saturating_abs(),
+            places: self.places,
+        }
+    }
+
+    /// Money in a sentence: `1,900.00`. Digits beyond the cents stay.
+    pub fn as_money(self) -> String {
+        let text = self.with_places(self.places.max(2)).to_string();
+        let (sign, digits) = text
+            .strip_prefix('-')
+            .map_or(("", &*text), |rest| ("-", rest));
+        let (whole, part) = digits.split_once('.').unwrap_or((digits, "00"));
+        let mut all = String::from(sign);
+        for (at, digit) in whole.chars().enumerate() {
+            if at > 0 && (whole.len() - at).is_multiple_of(3) {
+                all.push(',');
+            }
+            all.push(digit);
+        }
+        format!("{all}.{part}")
+    }
+
     /// Without decimals, when there is nothing behind the point.
     fn as_whole(self) -> Option<Self> {
         let one = 10_i128.checked_pow(self.places)?;
@@ -152,6 +252,14 @@ impl Decimal {
     pub fn with_comma(self) -> String {
         self.to_string().replace('.', ",")
     }
+}
+
+/// Rounded to the nearest whole, a half away from zero.
+fn divided(units: i128, by: i128) -> Option<i128> {
+    let (whole, rest) = (units.checked_div(by)?, units.checked_rem(by)?);
+    let up = rest.checked_abs()?.checked_mul(2)? >= by.checked_abs()?;
+    let away = if (units < 0) == (by < 0) { 1 } else { -1 };
+    whole.checked_add(if up { away } else { 0 })
 }
 
 impl Ord for Decimal {

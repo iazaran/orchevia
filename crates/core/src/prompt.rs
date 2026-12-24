@@ -117,13 +117,18 @@ pub fn field_of(name: &str) -> Option<(&str, &str)> {
     Some((step, rest.strip_prefix("output.")?))
 }
 
-/// The step whose result a value is, or is a part of. `{{node.step}}` is short
-/// for `{{node.step.output}}`.
+/// The values of a step that hold words: its result, and what it says about it.
+const WORDS_OF_STEP: [&str; 5] = [".output", ".summary", ".details", ".report", ".claims"];
+
+/// The step whose words a value holds, or a part of them. `{{node.step}}` is
+/// short for `{{node.step.output}}`.
 pub fn step_of_result(name: &str) -> Option<&str> {
     let step = name.strip_prefix("node.")?;
     Some(match field_of(name) {
         Some((step, _)) => step,
-        None => step.strip_suffix(".output").unwrap_or(step),
+        None => (WORDS_OF_STEP.iter())
+            .find_map(|end| step.strip_suffix(end))
+            .unwrap_or(step),
     })
 }
 

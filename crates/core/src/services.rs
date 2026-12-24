@@ -1097,7 +1097,11 @@ impl<'a> Reader<'a> {
             } else {
                 fixed(example)
             },
-            preset: fixed(preset),
+            preset: if is_of_invoice(&preset) {
+                preset
+            } else {
+                fixed(preset)
+            },
             joined: false,
         }
     }
@@ -1141,6 +1145,14 @@ fn fixed(text: String) -> String {
     } else {
         text
     }
+}
+
+/// `{{invoice.xml}}` and its like say only where the e-invoice goes that the
+/// person chooses in the step.
+fn is_of_invoice(preset: &str) -> bool {
+    let name = preset.strip_prefix("{{invoice.");
+    let name = name.and_then(|name| name.strip_suffix("}}"));
+    name.is_some_and(|name| crate::einvoice::SEND_VALUES.contains(&name))
 }
 
 /// A name that can go into a request as it is.

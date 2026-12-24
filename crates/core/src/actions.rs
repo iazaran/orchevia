@@ -395,6 +395,38 @@ impl SqliteDb {
         Ok(all)
     }
 
+    /// The same version of a thing that went to the same place, or may have
+    /// gone there, at another time than `begin` looks at: by another run, or by
+    /// another step. Only lines that are older than the one with this id.
+    pub(crate) fn sent_elsewhere(
+        &self,
+        doing: Doing<'_>,
+        intent: &Intent,
+        id: i64,
+    ) -> DbResult<Option<Action>> {
+        let visit = self.visit_now(doing.run_id, doing.node_id)?;
+        let own = self.line_of_runs(doing.run_id)?;
+        let conn = self.connection()?;
+        let mut found = conn.prepare(&format!(
+            "SELECT {COLUMNS} {FROM}
+             WHERE a.kind = ?1 AND a.revision = ?2 AND a.target = ?3 AND a.id < ?4
+               AND a.state != 'failed'
+             ORDER BY a.id DESC"
+        ))?;
+        let rows = found.query_map(
+            params![doing.kind.text(), intent.revision, intent.target, id],
+            action,
+        )?;
+        for row in rows {
+            let row = row?;
+            let is_same_time = row.node_id == doing.node_id && row.visit == visit;
+            if !(is_same_time && own.contains(&row.run_id)) {
+                return Ok(Some(row));
+            }
+        }
+        Ok(None)
+    }
+
     /// Whether every one of these is confirmed already at this time of the step,
     /// by this run or one that it goes on from.
     pub(crate) fn all_done(&self, doing: Doing<'_>, intents: &[Intent]) -> DbResult<bool> {
@@ -607,7 +639,7 @@ impl End {
 }
 
 /// What people read when a run stops because nobody can tell.
-fn ask(action: &Action) -> String {
+pub(crate) fn ask(action: &Action) -> String {
     let what = if action.title.is_empty() {
         action.target.clone()
     } else {

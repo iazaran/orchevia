@@ -142,10 +142,19 @@ fn web_line(
     sending: &sending::Sending,
     task: &TaskInput,
     request: &crate::web_request::WebRequest,
+    letter: Option<&crate::einvoice::Letter>,
 ) -> Result<Option<Start>, String> {
     let Some(intent) = exact::the_intent(&sending.db, task)? else {
         return Ok(None);
     };
+    if let Some(letter) = letter {
+        if intent.revision != letter.fingerprint {
+            return Err("The file of the e-invoice changed while it was read, so nothing was sent. Go on with the run to send the new one.".into());
+        }
+        if let Some(before) = sending.elsewhere(Kind::Web, &intent)? {
+            return Ok(Some(before));
+        }
+    }
     // The same change once more leaves everything as it is.
     let look = |_: &Action| {
         if request.method.repeatable() {
@@ -154,7 +163,25 @@ fn web_line(
             Look::Unknown
         }
     };
-    sending.begin(Kind::Web, intent, look).map(Some)
+    if letter.is_none() {
+        return sending.begin(Kind::Web, intent, look).map(Some);
+    }
+    let start = sending.begin(Kind::Web, intent.clone(), look)?;
+    // Two runs that look at the same moment both find nothing. The one that
+    // wrote its line first goes on.
+    if let Start::Go(id) = start {
+        let before = sending.elsewhere_before(id, Kind::Web, &intent)?;
+        if let Some(before) = before {
+            sending.end(
+                id,
+                &End::refused(
+                    "Another run was sending the same e-invoice, so this one sent nothing.",
+                ),
+            );
+            return Ok(Some(before));
+        }
+    }
+    Ok(Some(start))
 }
 
 fn web_end(result: &Result<crate::web_request::Answer, crate::web_request::Failed>) -> End {
@@ -178,16 +205,20 @@ pub(super) async fn web_request(
     flag: &Arc<AtomicBool>,
 ) -> TaskOutcome {
     let live = Live::start(db, task);
-    let vars = match live.vars() {
+    let mut vars = match live.vars() {
         Ok(vars) => vars,
         Err(problem) => return live.fail(&problem),
     };
     let Some(request) = &task.node.config.http else {
         return live.fail("This step has no address.");
     };
+    let letter = match invoicing::letter(db, task, &mut vars) {
+        Ok(letter) => letter,
+        Err(problem) => return live.fail(&problem),
+    };
     let approved = task.approved.as_ref().map(|one| &one.action);
     let sending = sending::Sending::of(db, task);
-    let line = match web_line(&sending, task, request) {
+    let line = match web_line(&sending, task, request, letter.as_ref()) {
         Ok(line) => line,
         Err(problem) => return live.fail(&problem),
     };
@@ -488,8 +519,23 @@ pub(super) fn file_place(
 ) -> Result<(crate::file_step::Place, String), String> {
     let work = task.node.config.file.clone().unwrap_or_default();
     let folder = command_working_dir(task);
-    let mut place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
+    let place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
     place.no_links(&work)?;
+    let place = in_copy(db, task, &work, place)?;
+    let text = match work.own_text() {
+        Some(text) => crate::prompt::render_prompt_strict(text, vars)?,
+        None => String::new(),
+    };
+    Ok((place, text))
+}
+
+/// The same place in the run's own copy of the project, when it has one.
+pub(super) fn in_copy(
+    db: &SqliteDb,
+    task: &TaskInput,
+    work: &crate::file_step::FileWork,
+    mut place: crate::file_step::Place,
+) -> Result<crate::file_step::Place, String> {
     // The run's own copy of the project, also for a whole path into it. A run
     // that another one started also stays out of the project of that one.
     let above = crate::worktree::above(db, task.execution.nested.as_ref())
@@ -516,12 +562,8 @@ pub(super) fn file_place(
     }
     // A folder of the project is already the one in the copy (`worktree::bind`).
     place.copy = crate::worktree::copy_with(copies(), &place.path);
-    place.no_links(&work)?;
-    let text = match work.text.filter(|_| work.action.writes()) {
-        Some(text) => crate::prompt::render_prompt_strict(&text, vars)?,
-        None => String::new(),
-    };
-    Ok((place, text))
+    place.no_links(work)?;
+    Ok(place)
 }
 
 /// What a rehearsal says about a file that it does not write.
@@ -530,9 +572,9 @@ pub(super) fn file_plan(
     task: &TaskInput,
     vars: &HashMap<String, String>,
 ) -> Result<(String, String), String> {
-    let (does, path, text) = file_change(db, task, vars)?;
-    let path = crate::paths::with_slashes(&path);
-    Ok((format!("{does} {path}"), text))
+    let found = file_change(db, task, vars)?;
+    let path = crate::paths::with_slashes(&found.path);
+    Ok((format!("{} {path}", found.does), found.text))
 }
 
 /// What a File step that keeps records would add to its table.
@@ -546,15 +588,39 @@ pub(super) fn record_plan(
     recording::preview(db, task, &place, &text, &work)
 }
 
+/// What a File step does.
+pub(super) struct FileChange {
+    /// The words in front of the path.
+    pub does: String,
+    pub path: std::path::PathBuf,
+    pub text: String,
+    /// What a person should know besides.
+    pub notes: Vec<String>,
+}
+
 /// What a File step does, with which file, and the text.
 pub(super) fn file_change(
     db: &SqliteDb,
     task: &TaskInput,
     vars: &HashMap<String, String>,
-) -> Result<(String, std::path::PathBuf, String), String> {
+) -> Result<FileChange, String> {
     use crate::file_step::FileAction;
     let (place, text) = file_place(db, task, vars)?;
     let work = task.node.config.file.clone().unwrap_or_default();
+    if work.action == FileAction::MakeInvoice {
+        let made = invoicing::make(task, &text)?;
+        let over = if work.replace {
+            ", over the one before,"
+        } else {
+            ""
+        };
+        return Ok(FileChange {
+            does: format!("Save the e-invoice “{}”{over} as", made.invoice.title()),
+            path: place.path,
+            text: made.xml,
+            notes: made.notes,
+        });
+    }
     let does = match work.action {
         FileAction::Read => "Read",
         FileAction::List => "List the files of",
@@ -562,8 +628,15 @@ pub(super) fn file_change(
         FileAction::Save => "Save the file",
         FileAction::Add => "Add to",
         FileAction::Record => "Keep records in",
+        FileAction::Invoice => "Check the e-invoices of",
+        FileAction::MakeInvoice => "Save the e-invoice",
     };
-    Ok((does.into(), place.path, text))
+    Ok(FileChange {
+        does: does.into(),
+        path: place.path,
+        text,
+        notes: Vec::new(),
+    })
 }
 
 /// Write down what is about to be written in a file, unless it is there from an
@@ -633,11 +706,30 @@ pub(super) async fn file(
         return TaskOutcome::Cancelled;
     }
     let live = Live::start(db, task);
+    if file_step::reads_invoices(&task.node) {
+        return check_invoices(db, task, live).await;
+    }
     let (place, text) = match live.vars().and_then(|vars| file_place(db, task, &vars)) {
         Ok(found) => found,
         Err(problem) => return live.fail(&problem),
     };
+    let mut told = None;
+    let text = if file_step::makes_invoice(&task.node) {
+        match invoicing::make(task, &text) {
+            Ok(made) => {
+                told = Some(invoicing::told_of(&made));
+                made.xml
+            }
+            Err(problem) => return live.fail(&problem),
+        }
+    } else {
+        text
+    };
     let text = match &task.approved {
+        // It is made from its data again, and must be the same.
+        Some(approved) if told.is_some() && approved.action.content != text => {
+            return live.fail("The data of the invoice is not the same any more as when it was approved, so nothing was saved.");
+        }
         // Rows are made from the entries again, and must be the same.
         Some(approved) if !crate::file_step::keeps_records(&task.node) => {
             approved.action.content.clone()
@@ -671,7 +763,8 @@ pub(super) async fn file(
                     return file_step::read(&place).map(|done| (done, source));
                 }
                 FileAction::List => return Ok((file_step::list(&place.path)?, None)),
-                FileAction::Save => {
+                FileAction::Invoice => return Err("This step has no invoice to read.".into()),
+                FileAction::Save | FileAction::MakeInvoice => {
                     file_step::save(&place, &text, work.replace, guard, ask, follow)
                 }
                 FileAction::Add => file_step::add(&place, &text, guard, ask, follow),
@@ -705,12 +798,45 @@ pub(super) async fn file(
     if let Some(kept) = done.kept {
         recording::note(&mut about, kept);
     }
+    if let Some(told) = &told {
+        invoicing::note(&mut about, told);
+    }
     if let Some(source) = source {
         about["sources"] = serde_json::json!([source]);
     }
     let folder = done.wrote.as_deref().and_then(Path::parent);
     if let Some(folder) = folder.and_then(|folder| crate::paths::real(folder).ok()) {
         about["outputFolder"] = serde_json::json!(folder);
+    }
+    live.finish(NewNodeResult {
+        stdout: &done.text,
+        stderr: &done.note,
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+    });
+    TaskOutcome::Succeeded
+}
+
+/// Read and check e-invoices. Nothing is written.
+async fn check_invoices(db: &Arc<SqliteDb>, task: &TaskInput, live: Live<'_>) -> TaskOutcome {
+    let found = match live
+        .vars()
+        .and_then(|vars| invoicing::find(db, task, &vars))
+    {
+        Ok(found) => found,
+        Err(problem) => return live.fail(&problem),
+    };
+    let keeps_sources = !task.execution.options.practice();
+    let done = tokio::task::spawn_blocking(move || found.check(keeps_sources)).await;
+    let done = match done {
+        Ok(Ok(done)) => done,
+        Ok(Err(problem)) => return live.fail(&problem),
+        Err(_) => return live.fail("The e-invoices could not be read."),
+    };
+    let mut about = serde_json::json!({});
+    invoicing::note(&mut about, &done.told);
+    if !done.sources.is_empty() {
+        about["sources"] = serde_json::json!(done.sources);
     }
     live.finish(NewNodeResult {
         stdout: &done.text,

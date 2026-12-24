@@ -1,5 +1,12 @@
 import { fieldOf, referencedVariables } from './agents';
-import { givesPlace, keepsRecords, writesFile } from './file-step';
+import {
+  fileTemplates,
+  givesPlace,
+  keepsRecords,
+  makesInvoice,
+  readsInvoices,
+  writesFile,
+} from './file-step';
 import type { WatcherKind } from './scheduler';
 import {
   checksFacts,
@@ -82,7 +89,7 @@ export function templatesOf(node: WorkflowNode): unknown {
     case 'data':
       return config.data;
     case 'file':
-      return [config.file?.path, writesFile(config.file) ? config.file?.text : ''];
+      return config.file === undefined ? undefined : fileTemplates(config.file);
     case 'workflow':
       return [config.workflowInputs, config.forEach];
     case 'git':
@@ -169,6 +176,19 @@ function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
   return read.includes('text') || !read.includes('told') ? 'text' : 'told';
 }
 
+/** What a step with e-invoices says about them, besides its result. Mirrors
+ * `Origins::told_by`. */
+function toldBy(node: WorkflowNode, origins: Origins): Outside | undefined {
+  if (readsInvoices(node)) return 'text';
+  if (!makesInvoice(node)) return undefined;
+  // It names the customer from the data.
+  const read = referencedVariables(node.config.file?.text ?? '').flatMap(
+    (name) => origins.get(name) ?? [],
+  );
+  if (read.length === 0) return undefined;
+  return read.includes('text') || !read.includes('told') ? 'text' : 'told';
+}
+
 /** Follow the texts from step to step. Mirrors `Origins::new`. */
 export function originsOf(
   workflow: Workflow,
@@ -200,9 +220,16 @@ export function originsOf(
   for (let changed = true; changed;) {
     changed = false;
     for (const node of workflow.nodes) {
-      const kind = resultOf(node, found);
-      if (kind === undefined) continue;
-      for (const name of [`node.${node.id}`, `node.${node.id}.output`]) {
+      const result = resultOf(node, found);
+      const told = toldBy(node, found);
+      for (const [end, kind] of [
+        ['', result],
+        ['.output', result],
+        ['.summary', told],
+        ['.details', told],
+      ] as const) {
+        if (kind === undefined) continue;
+        const name = `node.${node.id}${end}`;
         const known = kinds.get(name);
         if (known !== undefined && STRENGTH.indexOf(known) >= STRENGTH.indexOf(kind))
           continue;

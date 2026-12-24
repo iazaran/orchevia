@@ -140,6 +140,10 @@ pub struct WebRequest {
     pub auth: Option<Auth>,
     #[serde(skip_serializing_if = "Keep::is_text")]
     pub keep: Keep,
+    /// The file of an e-invoice. It is checked before anything is sent, and
+    /// the request says `{{invoice.xml}}` or another of its values.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invoice: Option<String>,
     /// The action of a service that filled this in, so its form opens again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<ServiceAction>,
@@ -232,6 +236,26 @@ pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
             say("The address has no host. Write one such as https://api.example.com/items.");
         }
     }
+    let mut of_invoice: Vec<String> = (templates(request).into_iter())
+        .flat_map(referenced_variables)
+        .filter(|name| name.starts_with(OF_INVOICE))
+        .collect();
+    of_invoice.sort();
+    of_invoice.dedup();
+    let has_file = |path: &String| !path.trim().is_empty();
+    if (request.invoice.is_some() || !of_invoice.is_empty())
+        && !request.invoice.as_ref().is_some_and(has_file)
+    {
+        say("Choose the e-invoice to send.");
+    }
+    if request.invoice.is_some() && of_invoice.is_empty() {
+        say("The request says nothing of the e-invoice. Put {{invoice.xml}} into its content, or leave the e-invoice out.");
+    }
+    for name in &of_invoice {
+        if !crate::einvoice::SEND_VALUES.contains(&&name[OF_INVOICE.len()..]) {
+            say(&format!("An e-invoice has no value '{name}'."));
+        }
+    }
     if request.query.iter().any(|pair| pair.name.trim().is_empty()) {
         say("Name each value that is added to the address.");
     }
@@ -299,7 +323,20 @@ pub fn problems(request: &WebRequest) -> Vec<(bool, String)> {
     found
 }
 
-/// Every text of a request that takes `{{…}}` values.
+/// Why a request cannot be tried from the editor of its step.
+pub fn no_try(request: &WebRequest) -> Option<&'static str> {
+    // Only a run checks the e-invoice, writes down that it went out, and
+    // notices that it did before.
+    request.invoice.as_ref().map(|_| {
+        "An e-invoice is sent by a run only. Rehearse the workflow to see what would be sent."
+    })
+}
+
+/// How the values of the e-invoice begin that a request sends.
+const OF_INVOICE: &str = "invoice.";
+
+/// Every text of a request that takes `{{…}}` values, without the path of its
+/// e-invoice.
 fn templates(request: &WebRequest) -> Vec<&str> {
     let mut all = vec![request.url.as_str()];
     all.extend(request.query.iter().map(|pair| pair.value.as_str()));
@@ -318,7 +355,10 @@ fn templates(request: &WebRequest) -> Vec<&str> {
 pub fn referenced(request: &WebRequest) -> Vec<String> {
     let mut names: Vec<String> = templates(request)
         .into_iter()
+        .chain(request.invoice.as_deref())
         .flat_map(referenced_variables)
+        // `problems` looks at those.
+        .filter(|name| !name.starts_with(OF_INVOICE))
         .collect();
     names.sort();
     names.dedup();
@@ -684,6 +724,30 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// The other way round, in either alphabet, with or without its end. `None`:
+/// it is something else.
+pub(crate) fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let (mut word, mut bits) = (0u32, 0);
+    for byte in text.trim_end_matches('=').bytes() {
+        let value = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'-' | b'+' => 62,
+            b'_' | b'/' => 63,
+            _ => return None,
+        };
+        word = (word << 6) | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(u8::try_from((word >> bits) & 0xff).ok()?);
+        }
+    }
+    Some(out)
 }
 
 /// Only the person sends a request into their own network. A site of others,

@@ -1,4 +1,6 @@
 import { writesFile } from './file-step';
+import { ONLY_IN_APP } from './invoice-step';
+import { mockLetter, NO_DATA } from './mock-invoices';
 import { keptAbout, type RecordPreview } from './mock-records';
 import type { RecordCounts } from './records';
 import { renderPromptLenient, renderPromptStrict } from './agents';
@@ -153,19 +155,28 @@ function would(
           text: '',
         };
       const request = config.http ?? { url: '' };
+      const letter = (request.invoice ?? '').trim() === '' ? null : mockLetter();
+      if (letter !== null) strict(request.invoice, vars);
+      const known = { ...vars, ...letter?.vars };
       const body = request.body;
       const text =
         body === undefined
           ? ''
           : body.type === 'json'
-            ? webRequestJson(body.text, vars)
+            ? webRequestJson(body.text, known)
             : body.type === 'text'
-              ? strict(body.text, vars)
+              ? strict(body.text, known)
               : body.fields
-                  .map((field) => `${field.name.trim()}: ${strict(field.value, vars)}`)
+                  .map((field) => `${field.name.trim()}: ${strict(field.value, known)}`)
                   .join('\n');
       const method = (request.method ?? 'get').toUpperCase();
-      return { what: `${method} ${webRequestAddress(request, vars)}`, text };
+      const what = `${method} ${webRequestAddress(request, known)}`;
+      return letter === null
+        ? { what, text }
+        : {
+            what: `Send the e-invoice ${letter.title} with ${what}`,
+            text: `${ONLY_IN_APP}\n\n${text}`,
+          };
     }
     case 'file': {
       const work = config.file ?? { action: 'read', path: '' };
@@ -187,7 +198,17 @@ function would(
         save: work.replace === true ? 'Save, over the one before,' : 'Save the file',
         add: 'Add to',
         record: 'Keep records in',
+        invoice: 'Check the e-invoices of',
+        makeInvoice: 'Save the e-invoice as',
       }[work.action];
+      if (work.action === 'makeInvoice') {
+        const data = strict(work.text ?? '', vars);
+        if (data.trim() === '') throw new Error(NO_DATA);
+        return {
+          what: `${does} ${places.file ?? ''}`,
+          text: `This preview does not make e-invoices. The app makes one from this:\n\n${data}`,
+        };
+      }
       return {
         what: `${does} ${places.file ?? ''}`,
         text: writesFile(work) ? strict(work.text ?? '', vars) : '',

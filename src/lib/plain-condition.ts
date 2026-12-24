@@ -11,7 +11,7 @@ import {
   type ConditionConfig,
 } from './conditions';
 import { givenFields } from './data-change';
-import { keepsRecords } from './file-step';
+import { keepsRecords, readsInvoices } from './file-step';
 import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
 
 /** What a clause asks. An empty text on the right has words of its own. */
@@ -68,6 +68,9 @@ const STEP_PARTS: Record<string, (step: string) => string> = {
   toReview: (step) => `How many entries of ${step} need a look`,
   report: (step) => `What ${step} found, in words`,
   claims: (step) => `What ${step} found, as a list`,
+  // A step that reads e-invoices.
+  problems: (step) => `How many things ${step} found to look at`,
+  details: (step) => `What ${step} found to look at`,
 };
 
 /** `node.a.output` as “Result of “Write the news””. Unknown names stay as they are. */
@@ -158,6 +161,7 @@ export function conditionValues(workflow: Workflow, nodeId: string): ValueGroup[
     ...(keepsRecords(step)
       ? ['added', 'toReview'].map((part) => named(`node.${step.id}.${part}`))
       : []),
+    ...(readsInvoices(step) ? [named(`node.${step.id}.problems`)] : []),
     ...((step.config.maxVisits ?? 1) > 1 ? [named(`node.${step.id}.visits`)] : []),
   ]);
   const groups = [

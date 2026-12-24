@@ -1,0 +1,665 @@
+//! Invoices beside orders and earlier invoices, and new invoices from data.
+
+use super::tests::{changed, CII, CREDIT, FACTUR_X, UBL};
+use super::*;
+use std::collections::BTreeMap;
+
+fn report(files: &[(&str, &str)], expected: &str, before: Option<&str>) -> Report {
+    let files = files
+        .iter()
+        .map(|(name, xml)| (Source::from(*name), Ok(xml.as_bytes().to_vec())));
+    let task = Task {
+        rules: Rules::Auto,
+        expected,
+        before,
+    };
+    check_all(files, &task).unwrap()
+}
+
+fn says(report: &Report) -> Vec<String> {
+    let all = report.all.iter().flat_map(|one| &one.findings);
+    all.map(Finding::sentence).collect()
+}
+
+fn against(expected: &str) -> Vec<String> {
+    says(&report(&[("a.xml", UBL)], expected, None))
+}
+
+const ORDER: &str = r#"{
+  "order": "PO-2026-88", "supplier": "Molenbos Print BV", "currency": "EUR",
+  "net": 836.25, "gross": 984.86, "account": "BE21 0012 3456 7803",
+  "lines": [
+    { "item": "FL-A5", "name": "Flyers A5", "quantity": 1000, "price": 0.45 },
+    { "item": "PO-A2", "quantity": 20, "price": "12,50" },
+    { "name": "printed  handbooks", "quantity": "10", "price": 18, "net": 180 }
+  ]
+}"#;
+
+#[test]
+fn an_invoice_that_fits_its_order_says_nothing() {
+    assert_eq!(against(ORDER), Vec::<String>::new());
+    // The same as a table, with a row for each line.
+    let table = "Order number;Supplier;Item;Quantity;Unit price\n\
+        PO-2026-87;Somebody else;Pens;5;1,00\n\
+        PO-2026-88;Molenbos Print BV;Flyers A5;1000;0,45\n\
+        PO-2026-88;Molenbos Print BV;Posters A2;20;12,50\n\
+        PO-2026-88;Molenbos Print BV;Printed handbooks;10;18,00\n";
+    assert_eq!(against(table), Vec::<String>::new());
+    for nothing in ["", "[]", " {} "] {
+        assert_eq!(against(nothing), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn every_difference_is_told_with_both_values() {
+    let expected = changed(
+        ORDER,
+        &[
+            ("PO-2026-88", "PO-2026-89"),
+            ("Molenbos Print BV", "Molen Print BV"),
+            ("EUR", "USD"),
+            ("836.25", "800"),
+            ("984.86", "968.00"),
+            ("BE21 0012 3456 7803", "BE74735009876507"),
+            ("1000", "900"),
+            ("12,50", "11,00"),
+            ("\"net\": 180", "\"net\": 170.5"),
+        ],
+    );
+    assert_eq!(
+        against(&expected),
+        [
+            "You expected the order “PO-2026-89”, and the invoice is for “PO-2026-88”.",
+            "Supplier: You expected “Molen Print BV”, and the invoice is from “Molenbos Print BV”.",
+            "Currency: You expected “USD”, and the invoice is in EUR.",
+            "Bank account: You expected “BE74735009876507”, and the invoice wants the money on BE21001234567803. Call the supplier under a number that you already know before you pay.",
+            "Total: You expected 800.00 EUR without VAT, and the invoice says 836.25.",
+            "Total: You expected 968.00 EUR with VAT, and the invoice says 984.86.",
+            "Line 1, Flyers A5: You expected 900 of “Flyers A5”, and the invoice has 1000.",
+            "Line 2, Posters A2: You expected a price of 11.00 EUR for one “PO-A2”, and the invoice says 12.50.",
+            "Line 3, Printed handbooks: You expected 170.50 EUR for “printed handbooks”, and the invoice says 180.00.",
+        ]
+    );
+}
+
+#[test]
+fn what_is_missing_or_too_much_is_told() {
+    let expected = r#"{"order": "PO-2026-88", "lines": [
+        {"name": "Flyers A5", "quantity": 1000}, {"name": "Posters A2", "quantity": 20},
+        {"name": "Banner", "quantity": 1}]}"#;
+    assert_eq!(
+        against(expected),
+        [
+            "Line 3, Printed handbooks: You did not expect this on the invoice.",
+            "You expected “Banner”, and it is not on the invoice.",
+        ]
+    );
+    // The same thing in two lines is one amount of it.
+    let expected = r#"{"order": "PO-2026-88", "lines": [
+        {"name": "Flyers A5", "quantity": 600}, {"name": "Flyers A5", "quantity": 400},
+        {"name": "Posters A2", "quantity": 20}, {"name": "Printed handbooks", "quantity": 10}]}"#;
+    assert_eq!(against(expected), Vec::<String>::new());
+    // A name that fits two things is asked, and none of them is missing.
+    let expected = r#"{"order": "PO-2026-88", "lines": [
+        {"item": "FL-A5", "name": "Flyers, matt", "quantity": 1000},
+        {"item": "FL-A6", "name": "Flyers A5", "quantity": 1000},
+        {"name": "Posters A2", "quantity": 20}, {"name": "Printed handbooks", "quantity": 10}]}"#;
+    assert_eq!(
+        against(expected),
+        ["Line 1, Flyers A5: This can be “Flyers, matt” or “Flyers A5”. Nothing says which one."]
+    );
+}
+
+#[test]
+fn nobody_guesses_which_order_it_is() {
+    let orders = "Order,Supplier,Total with VAT\n\
+        PO-1,Molenbos Print BV,984.86\n\
+        PO-2,Molenbos Print BV,984.86\n\
+        PO-3,Other BV,984.86\n";
+    assert_eq!(
+        against(orders),
+        ["The invoice is for the order “PO-2026-88”. There is no such order in what you compare with."]
+    );
+    let no_order = changed(
+        UBL,
+        &[
+            ("<cac:OrderReference>", "<!--"),
+            ("</cac:OrderReference>", "-->"),
+        ],
+    );
+    let says_of =
+        |expected: &str| says(&report(&[("a.xml", &no_order)], expected, None)).join("\n");
+    assert_eq!(
+        says_of(orders),
+        "The invoice names no order. From “Molenbos Print BV” there are PO-1, PO-2. Which one is it for?"
+    );
+    assert_eq!(
+        says_of("Order,Supplier,Gross\nPO-1,Molenbos Print BV,984.86\nPO-3,Other BV,984.86"),
+        "The invoice names no order. Is it for “PO-1”, the only one from “Molenbos Print BV”?"
+    );
+    assert_eq!(
+        says_of("Order,Supplier,Gross\nPO-2,Some BV,984.86\nPO-3,Other BV,984.86"),
+        "The invoice names no order, and what you compare with has nothing from “Molenbos Print BV”."
+    );
+    // A table of agreed prices has no orders, and one row for each supplier.
+    let agreed = "Supplier,Gross\nMolenbos Print,900\nOther BV,984.86";
+    assert_eq!(
+        says_of(agreed),
+        "Total: You expected 900.00 EUR with VAT, and the invoice says 984.86."
+    );
+    assert_eq!(
+        says_of("Supplier,Gross\nMolenbos Print,900\nMolenbos Print BV,984.86"),
+        "What you compare with has 2 entries from “Molenbos Print BV”. Nothing says which one this invoice is for."
+    );
+}
+
+#[test]
+fn a_total_that_can_be_two_things_is_asked() {
+    let total = |text: &str| against(&format!(r#"{{"order": "PO-2026-88", {text}}}"#)).join("\n");
+    assert_eq!(total(r#""total": 984.86"#), "");
+    assert_eq!(total(r#""total": 984.86, "net": 836.25"#), "");
+    assert_eq!(
+        total(r#""Total": 836.25"#),
+        "Total: “Total” is 836.25. That is the invoice without VAT, and with VAT it is 984.86. Call it “net” or “gross” where it comes from, then it is clear."
+    );
+    assert_eq!(
+        total(r#""total": 900"#),
+        "Total: You expected 900.00 EUR, and the invoice says 836.25 without VAT and 984.86 with VAT."
+    );
+    assert_eq!(
+        total(r#""net": "836.25 USD""#),
+        "Currency: You expected “836.25 USD”, and the invoice is in EUR."
+    );
+    // `1,250` can be a thousand and more, or a little more than one.
+    assert_eq!(
+        total(r#""gross": "1,250""#),
+        "What you compare with is not clear. “gross”: “1,250” can mean 1250 or 1.25."
+    );
+}
+
+#[test]
+fn what_cannot_be_compared_is_said_first() {
+    let wrong = |expected: &str| {
+        let task = Task {
+            expected,
+            ..Task::default()
+        };
+        check_all([], &task).unwrap_err()
+    };
+    assert_eq!(
+        wrong("nothing"),
+        "What you compare with holds no entries. It must be JSON, or a table whose first line has the names of the columns."
+    );
+    assert!(wrong(r#"[{"colour": "red"}]"#).contains("has no name that Orchevia knows"));
+    // Two rows of one order that contradict each other.
+    let twice = "Order,Supplier,Gross\nPO-2026-88,Molenbos Print BV,984.86\nPO-2026-88,Molenbos Print BV,900";
+    assert_eq!(
+        against(twice),
+        ["“Gross” is there twice: “984.86” and “900”."]
+    );
+    let credit = says(&report(&[("c.xml", CREDIT)], ORDER, None));
+    assert_eq!(
+        credit,
+        ["This is a credit note, so it was not compared with what you expected."]
+    );
+}
+
+const EARLIER: &str = "Supplier,Number,Date,Amount,Account\n\
+    Molenbos Print BV,2026-0398,2026-11-02,120.00,BE21 0012 3456 7803\n\
+    Other BV,77,2026-11-20,10.00,BE74735009876507\n";
+
+#[test]
+fn a_new_bank_account_is_never_passed_over() {
+    let beside =
+        |xml: &str, table: &str| says(&report(&[("a.xml", xml)], "", Some(table))).join("\n");
+    assert_eq!(beside(UBL, EARLIER), "");
+    // Nothing to compare with yet.
+    assert_eq!(beside(UBL, ""), "");
+    let other = changed(UBL, &[("BE21001234567803", "BE74735009876507")]);
+    assert_eq!(
+        beside(&other, EARLIER),
+        "Bank account: The bank account is new. The last invoice (2026-0398) from “Molenbos Print BV” had BE21001234567803, and now it is BE74735009876507. Call the supplier under a number that you already know before you pay."
+    );
+    // Its own row in the table tells nothing.
+    let own = format!("{EARLIER}Molenbos Print BV,2026-0417,2026-12-01,984.86,BE74735009876507\n");
+    assert!(beside(&other, &own).contains("is new"));
+    // An older account comes back.
+    let moved = format!("{EARLIER}Molenbos Print BV,2026-0402,2026-11-09,5,BE74735009876507\n");
+    assert_eq!(
+        beside(UBL, &moved),
+        "Bank account: The money shall go to BE21001234567803. The last invoice (2026-0402) from “Molenbos Print BV” had BE74735009876507, and an older one had this account."
+    );
+    // Somebody else under the same name.
+    let vat = "Supplier,Supplier VAT,Number,Date,Account\nMolenbos Print BV,BE0654321022,1,2026-11-02,BE74735009876507\n";
+    let both = beside(UBL, vat);
+    assert!(both.contains("had the VAT number BE0654321022, and this one has BE0123456749"));
+    assert!(both.contains("The bank account is new"));
+    // A table that cannot tell says so.
+    let report = report(&[("a.xml", UBL)], "", Some("Supplier,Amount\nA,1\n"));
+    assert!(report.notes[0].contains("no column for the supplier or for the bank account"));
+}
+
+#[test]
+fn invoices_of_one_folder_are_compared_by_their_day() {
+    let later = changed(
+        UBL,
+        &[
+            ("<cbc:ID>2026-0417</cbc:ID>", "<cbc:ID>2026-0420</cbc:ID>"),
+            ("2026-12-01", "2026-12-05"),
+            ("BE21001234567803", "BE74735009876507"),
+        ],
+    );
+    let report = report(&[("b.xml", &later), ("a.xml", UBL)], "", Some(""));
+    let findings = &report.all[0].findings;
+    assert!(findings[0].says.contains("The last invoice (2026-0417)"));
+    assert_eq!(report.all[1].findings, []);
+}
+
+#[test]
+fn a_report_has_the_names_of_the_table() {
+    let mut one = report(&[("a.xml", UBL)], "", None);
+    one.all[0].source.path = "/mail/a.xml".into();
+    let json = one.json().unwrap();
+    assert_eq!(
+        told(&json),
+        Told {
+            summary: "Invoice 2026-0417 from Molenbos Print BV, 984.86 EUR: everything fits."
+                .into(),
+            ..Told::default()
+        }
+    );
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let invoice = &json["invoices"][0];
+    for (name, value) in [
+        ("source", "a.xml"),
+        ("file", "/mail/a.xml"),
+        ("result", "good"),
+        ("form", "Peppol BIS Billing 3.0"),
+        ("kind", "invoice"),
+        ("number", "2026-0417"),
+        ("date", "2026-12-01"),
+        ("due", "2026-12-31"),
+        ("supplier", "Molenbos Print BV"),
+        ("supplierVat", "BE0123456749"),
+        ("customer", "Atelier Noord BV"),
+        ("order", "PO-2026-88"),
+        ("currency", "EUR"),
+        ("net", "836.25"),
+        ("vat", "148.61"),
+        ("amount", "984.86"),
+        ("toPay", "784.86"),
+        ("account", "BE21001234567803"),
+        ("reference", "2026-0417"),
+        ("problems", ""),
+    ] {
+        assert_eq!(invoice[name], value, "{name}");
+    }
+    assert_eq!(invoice["lines"][0]["price"], "45.00");
+    assert_eq!(invoice["lines"][0]["per"], "100");
+    assert_eq!(invoice["vatRates"][1]["vat"], "10.80");
+    assert_eq!(invoice["toCheck"], serde_json::json!([]));
+}
+
+#[test]
+fn a_report_counts_what_needs_a_look() {
+    let wrong = changed(UBL, &[(">984.86<", ">985.86<")]);
+    let mut all = report(
+        &[
+            ("a.xml", UBL),
+            ("b.xml", &wrong),
+            ("c.xml", "<note/>"),
+            ("d.pdf", "%PDF-1.4\n%%EOF"),
+        ],
+        "",
+        None,
+    );
+    let json = all.json().unwrap();
+    let told_of = told(&json);
+    assert_eq!(
+        told_of.summary,
+        "4 files: 1 is good, 1 is wrong, 2 could not be read as e-invoices."
+    );
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json["invoices"][1]["result"], "wrong");
+    assert_eq!(json["invoices"][2]["result"], "unread");
+    assert_eq!(json["invoices"][2]["source"], "c.xml");
+    assert_eq!(json["invoices"][2]["number"], serde_json::Value::Null);
+    assert_eq!(json["invoices"][2]["toCheck"].as_array().unwrap().len(), 1);
+    let details = told_of.details;
+    assert!(
+        details.starts_with(
+            "Invoice 2026-0417 from Molenbos Print BV (b.xml)\n- 836.25 without VAT and 148.61 VAT make 984.86, but the invoice says 985.86. (BR-CO-15)\n- "
+        ),
+        "{details}"
+    );
+    assert!(details.contains("\n\nc.xml\n- This XML file is not an e-invoice"));
+    assert_eq!(told_of.problems, details.matches("\n- ").count());
+    let empty = told(&report(&[], "", None).json().unwrap());
+    assert_eq!(empty.summary, "There is no e-invoice to read.");
+    assert_eq!(told("no JSON"), empty);
+}
+
+#[test]
+fn a_long_result_stays_whole() {
+    let files: Vec<(String, String)> = (0..150)
+        .map(|at| {
+            (
+                format!("{at}.xml"),
+                changed(UBL, &[(">984.86<", ">985.86<")]),
+            )
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = (files.iter())
+        .map(|(name, xml)| (name.as_str(), xml.as_str()))
+        .collect();
+    let mut all = report(&files, "", None);
+    let json = all.json().unwrap();
+    assert!(json.chars().count() <= crate::engine::MAX_STREAM_CHARS);
+    assert_eq!(all.notes.len(), 1);
+    let told = told(&json);
+    assert_eq!(told.summary, "150 files: 150 are wrong.");
+    assert!(told.problems >= 150);
+    assert!(told.details.ends_with("\n…"));
+}
+
+// -- New invoices ------------------------------------------------------------------
+
+const NEW: &str = r#"{
+  "number": "2027-001", "date": "2027-01-04", "due": "2027-02-03", "order": "PO-9",
+  "customer": {"name": "Atelier Noord BV", "vat": "BE 0777.712.346", "peppol": "0208:0777712346",
+    "address": {"street": "Kaai 7", "postcode": "2000", "city": "Antwerpen", "country": "be"}},
+  "paid": 100, "note": "Thank you & goodbye <3",
+  "shipping": 12.5,
+  "lines": [
+    {"name": "Flyers A5", "item": "FL-A5", "quantity": 1500, "unit": "pieces", "price": 45, "per": 100, "vatRate": 21},
+    {"name": "Design", "quantity": 2.5, "unit": "hours", "price": 64.999, "vatRate": "21%", "discount": "10%"}
+  ]
+}"#;
+
+fn own() -> BTreeMap<String, String> {
+    [
+        ("supplier", "Molenbos Print BV"),
+        ("supplierVat", "BE0123456749"),
+        ("supplierCompanyNumber", "0208:0123456749"),
+        ("supplierStreet", "Molenbosstraat 12"),
+        ("supplierPostcode", "9000"),
+        ("supplierCity", "Gent"),
+        ("supplierCountry", "BE"),
+        ("supplierPeppol", "0208:0123456749"),
+        ("account", "BE21 0012 3456 7803"),
+        ("currency", "EUR"),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_string(), value.to_string()))
+    .collect()
+}
+
+fn value(figure: &Option<model::Figure>) -> String {
+    figure
+        .as_ref()
+        .map_or(String::new(), |one| one.text.clone())
+}
+
+#[test]
+fn a_new_invoice_is_worked_out_and_passes_its_own_check() {
+    for (form, called) in [(Form::Peppol, "Peppol BIS Billing 3.0"), (Form::Cii, "CII")] {
+        let made = make(form, NEW, &own()).unwrap();
+        assert_eq!(made.notes, Vec::<String>::new(), "{called}");
+        let opened = open(made.xml.as_bytes()).unwrap();
+        assert_eq!(opened.form(), called);
+        assert_eq!(opened.check(Rules::Auto), []);
+        let one = &made.invoice;
+        // 1500 × 45 / 100, and 2.5 × 64.999 less a tenth.
+        assert_eq!(value(&one.lines[0].net), "675.00");
+        assert_eq!(value(&one.lines[1].extras[0].amount), "16.25");
+        assert_eq!(value(&one.lines[1].net), "146.25");
+        assert_eq!(value(&one.lines[1].price), "64.999");
+        let sums = &one.totals;
+        assert_eq!(value(&sums.lines), "821.25");
+        assert_eq!(value(&sums.charges), "12.50");
+        assert_eq!(value(&sums.net), "833.75");
+        assert_eq!(value(&sums.vat.first().cloned()), "175.09");
+        assert_eq!(value(&sums.gross), "1008.84");
+        assert_eq!(value(&sums.paid), "100.00");
+        assert_eq!(value(&sums.due), "908.84");
+        assert_eq!(one.notes, ["Thank you & goodbye <3"]);
+        assert_eq!(one.buyer.vat_id.as_deref(), Some("BE0777712346"));
+        assert_eq!(one.accounts(), ["BE21001234567803"]);
+        assert_eq!(one.payments[0].reference.as_deref(), Some("2027-001"));
+        let unit = |at: usize| {
+            one.lines[at]
+                .quantity
+                .as_ref()
+                .unwrap()
+                .unit
+                .clone()
+                .unwrap()
+        };
+        assert_eq!((unit(0), unit(1)), ("H87".into(), "HUR".into()));
+    }
+}
+
+#[test]
+fn a_table_with_lines_makes_the_same_invoice() {
+    let table = "Number;Date;Due;Order;Customer;Customer VAT;Customer Peppol;Customer country;Name;Quantity;Price;VAT\n\
+        7;04.01.2027;31.01.2027;PO-9;Atelier Noord BV;BE0777712346;0208:0777712346;BE;Flyers A5;1.500;0,45;21%\n\
+        7;04.01.2027;31.01.2027;PO-9;Atelier Noord BV;BE0777712346;0208:0777712346;BE;Book;2;10,00;6%\n";
+    let made = make(Form::Peppol, table, &own()).unwrap();
+    let one = &made.invoice;
+    assert_eq!(value(&one.totals.net), "695.00");
+    assert_eq!(value(&one.totals.gross), "837.95");
+    assert_eq!(one.vat.len(), 2);
+    assert_eq!(one.date.as_ref().unwrap().text, "2027-01-04");
+    // A blank rate is not taken from the line above.
+    let blank = changed(table, &[(";6%", ";")]);
+    assert_eq!(
+        make(Form::Peppol, &blank, &own()).unwrap_err(),
+        "The invoice was not made:\n- Line 2, Book: The VAT rate is missing. The data can give it as “vatRate”."
+    );
+    let two = changed(table, &[("\n7;04", "\n8;04")]);
+    assert_eq!(
+        make(Form::Peppol, &two, &own()).unwrap_err(),
+        "The data is for 2 invoices, and a step makes one. Let a step repeat this for each of them."
+    );
+}
+
+#[test]
+fn everything_that_is_missing_is_said_at_once() {
+    let little = r#"{"lines": [{"name": "Work", "quantity": 1, "price": 10, "vatRate": 21}]}"#;
+    let problem = make(Form::Peppol, little, &BTreeMap::new()).unwrap_err();
+    for name in [
+        "number",
+        "date",
+        "currency",
+        "supplier",
+        "customer",
+        "supplierCountry",
+        "customerCountry",
+        "supplierPeppol",
+        "customerPeppol",
+        "supplierVat",
+        "order",
+    ] {
+        let hint = format!("The data can give it as “{name}”.");
+        assert!(problem.contains(&hint), "{name}: {problem}");
+    }
+    let bad = |line: &str| {
+        let data = changed(NEW, &[(r#""lines": ["#, &format!(r#""lines": [{line},"#))]);
+        make(Form::Peppol, &data, &own()).unwrap_err()
+    };
+    for (line, says) in [
+        (
+            r#"{"name": "A", "price": 1, "vatRate": 21}"#,
+            "Line 1, A: The quantity is missing.",
+        ),
+        (
+            r#"{"name": "A", "quantity": 1, "vatRate": 21}"#,
+            "Line 1, A: The price is missing.",
+        ),
+        (
+            r#"{"name": "A", "quantity": 1, "price": 1, "vatRate": 0}"#,
+            "The VAT is 0%, and the invoice must say why.",
+        ),
+        (
+            r#"{"name": "A", "quantity": 1, "price": 1, "vatRate": 21, "vatKind": "export"}"#,
+            "The VAT rate is 21%, and “vatKind” says that there is no VAT.",
+        ),
+        (
+            r#"{"name": "A", "quantity": 1, "price": 1, "vatRate": 21, "unit": "bunch"}"#,
+            "“bunch” is not a unit that Orchevia knows.",
+        ),
+        (
+            r#"{"name": "A", "quantity": "1,250", "price": 1, "vatRate": 21}"#,
+            "“quantity”: “1,250” can mean",
+        ),
+        (
+            r#"{"name": "A", "quantity": 2, "price": 10, "vatRate": 21, "net": 25}"#,
+            "The data says 25.00, and quantity and price give 20.00.",
+        ),
+    ] {
+        let problem = bad(line);
+        assert!(problem.contains(says), "{problem}");
+        // And nothing else is.
+        assert_eq!(problem.matches("\n- ").count(), 1, "{problem}");
+    }
+}
+
+#[test]
+fn sums_that_do_not_fit_stop_a_new_invoice() {
+    let with = |text: &str| {
+        let data = changed(
+            NEW,
+            &[(r#""paid": 100"#, &format!(r#""paid": 100, {text}"#))],
+        );
+        make(Form::Peppol, &data, &own())
+    };
+    assert!(
+        with(r#""total": 1008.84, "net": 833.75, "vatAmount": 175.09, "toPay": 908.84"#).is_ok()
+    );
+    assert_eq!(
+        with(r#""total": 1000"#).unwrap_err(),
+        "The invoice was not made:\n- “total” is 1,000.00 in the data, and the lines give 1,008.84."
+    );
+    assert!(with(r#""vat": 21"#)
+        .unwrap_err()
+        .contains("For the rate, call it “vatRate”."));
+    // The bank account of the step is not changed by the data.
+    assert_eq!(
+        with(r#""iban": "BE74735009876507""#).unwrap_err(),
+        "The invoice was not made:\n- The data has “BE74735009876507” as “iban”, and this step has “BE21 0012 3456 7803”. Take one of them away."
+    );
+    let note = with(r#""colour": "red""#).unwrap().notes;
+    assert_eq!(
+        note,
+        ["Not used, because an invoice has no place for it here: “colour”."]
+    );
+}
+
+#[test]
+fn no_vat_needs_its_reason() {
+    let line = |vat: &str| {
+        format!(
+            r#"{{"number": "1", "date": "2027-01-04", "due": "2027-01-30", "order": "x", "deliveryDate": "2027-01-02",
+            "deliveryCountry": "FR", "customer": "Client SARL", "customerVat": "FR32123456789", "customerCountry": "FR",
+            "customerPeppol": "9957:FR32123456789",
+            "lines": [{{"name": "A", "quantity": 3, "price": "9.99", {vat}}}]}}"#
+        )
+    };
+    for (vat, category, reason) in [
+        (r#""vatKind": "reverse charge""#, "AE", Some("VATEX-EU-AE")),
+        (
+            r#""vatKind": "EU sale", "vat": 0"#,
+            "K",
+            Some("VATEX-EU-IC"),
+        ),
+        (r#""vatKind": "export""#, "G", Some("VATEX-EU-G")),
+        (r#""vatKind": "zero rate""#, "Z", None),
+        (
+            r#""vatKind": "exempt", "vatReason": "Medical care""#,
+            "E",
+            None,
+        ),
+    ] {
+        for form in [Form::Peppol, Form::Cii] {
+            let made = make(form, &line(vat), &own()).unwrap();
+            let part = &made.invoice.vat[0];
+            assert_eq!(part.category.as_deref(), Some(category));
+            assert_eq!(part.reason_code.as_deref(), reason);
+            assert_eq!(value(&made.invoice.totals.gross), "29.97");
+        }
+    }
+    let problem = make(Form::Peppol, &line(r#""vatKind": "exempt""#), &own()).unwrap_err();
+    assert!(problem.contains("as “vatReason”"), "{problem}");
+}
+
+#[test]
+fn a_new_credit_note_names_its_invoice() {
+    let data = changed(
+        NEW,
+        &[(
+            r#""number""#,
+            r#""kind": "credit note", "corrects": "2026-0417", "correctsDate": "2026-12-01", "number""#,
+        )],
+    );
+    for form in [Form::Peppol, Form::Cii] {
+        let made = make(form, &data, &own()).unwrap();
+        assert!(made.invoice.is_credit());
+        assert_eq!(made.invoice.earlier[0].number.as_deref(), Some("2026-0417"));
+        assert_eq!(made.xml.contains("<CreditNote "), form == Form::Peppol);
+    }
+}
+
+#[test]
+fn several_rates_need_one_for_the_shipping() {
+    let data = changed(NEW, &[(r#""vatRate": "21%""#, r#""vatRate": 6"#)]);
+    let problem = make(Form::Peppol, &data, &own()).unwrap_err();
+    assert!(
+        problem.contains("nothing says which one “Shipping” has"),
+        "{problem}"
+    );
+    let data = changed(
+        &data,
+        &[(
+            r#""shipping": 12.5"#,
+            r#""charges": [{"amount": 12.5, "reason": "Shipping", "vatRate": 6}], "discounts": [{"amount": "5%", "reason": "Regular customer", "vatRate": 21}]"#,
+        )],
+    );
+    let made = make(Form::Peppol, &data, &own()).unwrap();
+    let one = &made.invoice;
+    // 5% of 821.25, from the part with 21%.
+    assert_eq!(value(&one.totals.allowances), "41.06");
+    assert_eq!(value(&one.vat[0].base), "633.94");
+    assert_eq!(value(&one.vat[1].base), "158.75");
+    assert_eq!(value(&one.totals.net), "792.69");
+}
+
+/// Prints new files, to look at them with other programs.
+#[test]
+#[ignore = "writes files for a person"]
+fn write_examples() {
+    let folder = std::env::var("EXAMPLES").unwrap();
+    let credit = changed(
+        NEW,
+        &[(
+            r#""number""#,
+            r#""kind": "credit note", "corrects": "1", "correctsDate": "2026-12-01", "number""#,
+        )],
+    );
+    for (name, form, data) in [
+        ("invoice.xml", Form::Peppol, NEW),
+        ("credit.xml", Form::Peppol, &credit),
+        ("cii.xml", Form::Cii, NEW),
+    ] {
+        let made = make(form, data, &own()).unwrap();
+        std::fs::write(std::path::Path::new(&folder).join(name), made.xml).unwrap();
+    }
+}
+
+#[test]
+fn a_file_is_written_as_it_is_read() {
+    for sample in [UBL, CREDIT, CII, FACTUR_X] {
+        let one = open(sample.as_bytes()).unwrap().invoice;
+        let again = open(write::write(&one).as_bytes()).unwrap().invoice;
+        assert_eq!(again, one);
+    }
+}

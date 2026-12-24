@@ -62,28 +62,6 @@ fn base64url(bytes: &[u8]) -> String {
         .replace('/', "_")
 }
 
-fn from_base64url(text: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let (mut word, mut bits) = (0u32, 0);
-    for byte in text.trim_end_matches('=').bytes() {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'-' | b'+' => 62,
-            b'_' | b'/' => 63,
-            _ => return None,
-        };
-        word = (word << 6) | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((word >> bits) & 0xff).ok()?);
-        }
-    }
-    Some(out)
-}
-
 /// Start a sign-in and return the address to open in the browser. `again` is
 /// the mailbox that the person signs in to once more. One that was still going
 /// on ends.
@@ -456,7 +434,7 @@ fn why(error: &str, about: &str) -> String {
 /// connection, so its signature need not be checked (OpenID Connect Core,
 /// 3.1.3.7).
 fn claims(token: &str) -> Option<Value> {
-    let body = from_base64url(token.split('.').nth(1)?)?;
+    let body = crate::web_request::from_base64(token.split('.').nth(1)?)?;
     serde_json::from_slice(&body).ok()
 }
 
@@ -504,9 +482,12 @@ fn letters_of_a_token_go_both_ways() {
     for text in ["", "a", "ab", "abc", "{\"nonce\":\"ÿ🙂?>\"}"] {
         let there = base64url(text.as_bytes());
         assert!(!there.contains(['+', '/', '=']));
-        assert_eq!(from_base64url(&there).unwrap(), text.as_bytes());
+        assert_eq!(
+            crate::web_request::from_base64(&there).unwrap(),
+            text.as_bytes()
+        );
     }
-    assert_eq!(from_base64url("a*b"), None);
+    assert_eq!(crate::web_request::from_base64("a*b"), None);
     // The example of RFC 7636, appendix B.
     let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     assert_eq!(

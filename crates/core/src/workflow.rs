@@ -884,8 +884,11 @@ pub(crate) fn templates_of(node: &Node) -> Vec<String> {
         NodeKind::Data => serde_json::to_value(&config.data),
         NodeKind::File => {
             let work = config.file.as_ref();
-            let text = work.filter(|work| work.writes()).map(|work| &work.text);
-            serde_json::to_value((work.map(|work| &work.path), text))
+            let texts: Vec<&str> = work
+                .into_iter()
+                .flat_map(|work| work.paths().chain(work.own_text()))
+                .collect();
+            serde_json::to_value(texts)
         }
         NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
         NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
@@ -3115,9 +3118,9 @@ fn check_variable_ref(
             Some(id) if node_ids.contains(id) => match parts.next() {
                 None | Some("output" | "status" | "exitCode" | "severity" | "visits") => Ok(()),
                 Some(field)
-                    if crate::file_step::RECORD_VALUES.contains(&field)
-                        && (wf.nodes.iter())
-                            .any(|node| node.id == id && crate::file_step::keeps_records(node)) =>
+                    if (wf.nodes.iter()).any(|node| {
+                        node.id == id && crate::file_step::values_of(node).contains(&field)
+                    }) =>
                 {
                     Ok(())
                 }

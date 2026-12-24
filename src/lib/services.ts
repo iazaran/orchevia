@@ -345,6 +345,7 @@ export function requestOf(
     ...(sent === undefined ? {} : { body: sent }),
     ...(auth === undefined ? {} : { auth }),
     ...(before.keep === undefined ? {} : { keep: before.keep }),
+    ...(before.invoice === undefined ? {} : { invoice: before.invoice }),
     from: {
       source: service.source,
       action: action.id,
@@ -355,6 +356,10 @@ export function requestOf(
     },
   };
 }
+
+/** Whether the e-invoice of the step fills in this field. */
+export const isOfInvoice = (field: ServiceField): boolean =>
+  /^\{\{invoice\.\w+\}\}$/.test(field.preset ?? '');
 
 /** The request of an action that was just chosen. */
 export function newRequest(form: ActionForm, before: WebRequest): WebRequest {
@@ -376,6 +381,8 @@ export function newRequest(form: ActionForm, before: WebRequest): WebRequest {
       url: '',
       keep: 'raw',
       ...(auth === undefined ? {} : { auth: same ? withKeyOf(saved, auth) : auth }),
+      // The step then asks which e-invoice, and it is checked first.
+      ...(formFields(form).some(isOfInvoice) ? { invoice: before.invoice ?? '' } : {}),
     },
   );
 }

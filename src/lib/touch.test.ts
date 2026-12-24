@@ -546,6 +546,48 @@ describe('what a workflow can touch', () => {
     );
   });
 
+  it('says what happens with e-invoices', () => {
+    const { touches } = touchLabel(
+      chain(
+        'w',
+        [
+          'check',
+          'file',
+          {
+            file: { action: 'invoice', path: '~/In', invoice: { earlier: '~/All.csv' } },
+          },
+        ],
+        [
+          'make',
+          'file',
+          { file: { action: 'makeInvoice', path: '~/New.xml', text: 'x' } },
+        ],
+        [
+          'send',
+          'http',
+          {
+            http: {
+              url: 'https://peppol.test/send',
+              method: 'post',
+              body: { type: 'json', text: '{"a":"{{invoice.xml}}"}' },
+              invoice: '~/New.xml',
+            },
+          },
+        ],
+      ),
+      names(),
+    );
+    const all = JSON.stringify(touches);
+    for (const words of [
+      'Reads e-invoices from',
+      '~/All.csv',
+      'Saves a new e-invoice as',
+      'Sends data to',
+      'peppol.test',
+    ])
+      expect(all).toContain(words);
+  });
+
   it('knows every word for a failure, and a run that ends without a last step', () => {
     const post = {
       http: { method: 'post' as const, url: 'https://last.test' },

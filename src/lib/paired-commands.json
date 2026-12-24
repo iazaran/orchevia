@@ -92,6 +92,8 @@
   "save_website_export": "local",
   "stop_website_showing": "local",
   "try_web_request": "live",
+  "try_invoice": "read",
+  "try_new_invoice": "read",
   "seen_items": "read",
   "forget_items": "live",
   "outlook_setup": "read",

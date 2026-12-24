@@ -324,13 +324,15 @@ export class MockTrials {
           .find((one) => one.nodeId === node.id && one.result.status === 'succeeded');
       if (found === undefined) return shown;
       const rehearsed = { ...(shown.about.rehearsed as object), unknown: false };
-      const kept = found.result.structured?.recordsKept;
+      const { recordsKept: kept, invoicesChecked: checked } =
+        found.result.structured ?? {};
       return {
         ...shown,
         answer: found.result.stdout ?? '',
         about: {
           ...shown.about,
           ...(isRecord(kept) && { recordsKept: kept }),
+          ...(isRecord(checked) && { invoicesChecked: checked }),
           rehearsed,
           asked,
           stored: true,

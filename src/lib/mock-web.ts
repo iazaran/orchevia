@@ -6,6 +6,7 @@ import {
   type WebAnswer,
   type WebRequest,
 } from './web-request';
+import { mockLetter } from './mock-invoices';
 import { siteOf } from './plain-steps';
 
 const ENTRIES = ['Three small changes that save time', 'What is new this month', 'Hello'];
@@ -14,8 +15,9 @@ export function mockWebAnswer(
   request: WebRequest,
   vars: Record<string, string>,
 ): WebAnswer {
-  const address = webRequestAddress(request, vars);
-  if (request.body?.type === 'json') webRequestJson(request.body.text, vars);
+  const known = request.invoice === undefined ? vars : { ...vars, ...mockLetter().vars };
+  const address = webRequestAddress(request, known);
+  if (request.body?.type === 'json') webRequestJson(request.body.text, known);
   const site = siteOf(address);
   if (site === 'geocoding-api.open-meteo.com')
     return {

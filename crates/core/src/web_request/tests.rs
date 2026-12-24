@@ -54,6 +54,7 @@ fn base64_matches_known_values() {
         ("a:bc", "YTpiYw=="),
     ] {
         assert_eq!(base64(plain.as_bytes()), coded);
+        assert_eq!(from_base64(coded).unwrap(), plain.as_bytes());
     }
 }
 

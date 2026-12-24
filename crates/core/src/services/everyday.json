@@ -703,5 +703,65 @@
         }
       }
     }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "peppol-directory",
+      "title": "Peppol Directory",
+      "description": "Which companies can receive e-invoices through the Peppol network. Free, without a key.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://directory.peppol.eu/search/1.0"
+      }
+    ],
+    "paths": {
+      "/json": {
+        "get": {
+          "summary": "See who can receive e-invoices",
+          "description": "Search by address, name or country. A company that is not listed can still receive them, because not every company is listed. No more than 2 questions in a second.",
+          "parameters": [
+            {
+              "name": "participant",
+              "in": "query",
+              "description": "The Peppol address after iso6523-actorid-upis::, such as 0208:0123456749 for a company in Belgium.",
+              "schema": {
+                "type": "string",
+                "example": "iso6523-actorid-upis::0208:0123456749"
+              }
+            },
+            {
+              "name": "name",
+              "in": "query",
+              "description": "A part of the name of the company.",
+              "schema": {
+                "type": "string",
+                "example": "Atelier"
+              }
+            },
+            {
+              "name": "country",
+              "in": "query",
+              "description": "The country in two letters.",
+              "schema": {
+                "type": "string",
+                "example": "BE"
+              }
+            },
+            {
+              "name": "resultPageCount",
+              "in": "query",
+              "description": "How many results.",
+              "schema": {
+                "type": "integer",
+                "example": 20
+              }
+            }
+          ]
+        }
+      }
+    }
   }
 ]

@@ -38,6 +38,9 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 rustls-platform-verifier = "0.7"
 mail-parser = "1"
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# E-invoices: their XML, and the one that a PDF carries. The app ships both already.
+quick-xml = { version = "0.42", default-features = false }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 
 # Process-group signals so cancellation and timeouts stop CLI descendants.
 [target.'cfg(unix)'.dependencies]

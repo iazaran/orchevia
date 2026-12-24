@@ -1,0 +1,276 @@
+//! What a person gives beside an invoice: what was ordered or delivered, or the
+//! data of a new invoice. It is JSON, or a table whose first line has the
+//! names.
+
+use crate::data::{column_key, Value as Json};
+use crate::values::{self, quoted, DayOrder, Decimal, Decimals, Money, Style};
+use chrono::NaiveDate;
+
+/// Stands before a number of JSON. Its point is always in front of decimals. No
+/// text has this sign: it belongs to no script.
+const MARK: &str = "\u{e0ce}";
+/// More than an order or an invoice has.
+pub(super) const MAX_ROWS: usize = 5000;
+
+/// One value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Word {
+    /// Its name as the person wrote it.
+    pub name: String,
+    pub text: String,
+    is_number: bool,
+}
+
+/// One entry, with the lists that it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(super) struct Row {
+    words: Vec<(String, Word)>,
+    lists: Vec<(String, Vec<Row>)>,
+}
+
+impl Row {
+    fn put(&mut self, before: &str, name: &str, value: Json) {
+        // `customer.address.city` is the city of the customer.
+        let own = column_key(name);
+        let key = if own == "address" {
+            before.to_string()
+        } else {
+            format!("{before}{own}")
+        };
+        match value {
+            Json::Record(fields) => {
+                for (name, value) in fields {
+                    self.put(&key, &name, value);
+                }
+            }
+            Json::List(items) => {
+                let rows: Vec<Self> = items.into_iter().filter_map(row_of).collect();
+                if !rows.is_empty() {
+                    self.lists.push((key, rows));
+                }
+            }
+            value => {
+                let text = value.text();
+                let (is_number, text) = text
+                    .strip_prefix(MARK)
+                    .map_or((false, text.as_str()), |rest| (true, rest));
+                let text = text.trim().to_string();
+                if !text.is_empty() {
+                    let name = name.trim().to_string();
+                    let word = Word {
+                        name,
+                        text,
+                        is_number,
+                    };
+                    self.words.push((key, word));
+                }
+            }
+        }
+    }
+
+    /// The value with one of these names. Two that differ are an error.
+    pub fn get(&self, names: &str) -> Result<Option<&Word>, String> {
+        let mut found: Option<&Word> = None;
+        for (key, word) in &self.words {
+            if !names.split(' ').any(|name| name == key) {
+                continue;
+            }
+            match found {
+                Some(before) if values::alike(&before.text) != values::alike(&word.text) => {
+                    return Err(two_values(before, word));
+                }
+                Some(_) => {}
+                None => found = Some(word),
+            }
+        }
+        Ok(found)
+    }
+
+    pub fn has(&self, names: &str) -> bool {
+        (self.words.iter()).any(|(key, _)| names.split(' ').any(|name| name == key))
+    }
+
+    /// The entries of the list with one of these names.
+    pub fn list(&self, names: &str) -> &[Self] {
+        let mut found = self.lists.iter();
+        found
+            .find(|(key, _)| names.split(' ').any(|name| name == key))
+            .map_or(&[], |(_, rows)| rows)
+    }
+
+    /// The names that none of these lists has, for a sentence.
+    pub fn unknown<'a>(&'a self, known: &'a [&str]) -> impl Iterator<Item = &'a str> {
+        (self.words.iter())
+            .filter(|(key, _)| {
+                !known
+                    .iter()
+                    .any(|names| names.split(' ').any(|name| name == key))
+            })
+            .map(|(_, word)| word.name.as_str())
+    }
+}
+
+pub(super) fn two_values(a: &Word, b: &Word) -> String {
+    if values::alike(&a.name) == values::alike(&b.name) {
+        format!(
+            "“{}” is there twice: {} and {}.",
+            a.name,
+            quoted(&a.text),
+            quoted(&b.text)
+        )
+    } else {
+        format!(
+            "“{}” is {}, and “{}” is {}. Give only one of them.",
+            a.name,
+            quoted(&a.text),
+            b.name,
+            quoted(&b.text)
+        )
+    }
+}
+
+fn row_of(value: Json) -> Option<Row> {
+    let Json::Record(fields) = value else {
+        return None;
+    };
+    let mut row = Row::default();
+    for (name, value) in fields {
+        row.put("", &name, value);
+    }
+    Some(row)
+}
+
+/// The entries of a text. `lines`: the names of a list that belongs to an entry
+/// and is not itself a list of entries.
+pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let json = crate::records::json_in(text, MARK)?;
+    let mut all = Vec::new();
+    if json.is_empty() {
+        let inner = crate::data::fenced(text).map_or(text, str::trim);
+        let sign = crate::data::cell_sign(inner);
+        let mut table = crate::data::cells_of(inner, sign)
+            .into_iter()
+            .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()));
+        let names = table.next().unwrap_or_default();
+        for cells in table {
+            let more = cells.iter().skip(names.len());
+            if more.clone().any(|cell| !cell.trim().is_empty()) {
+                return Err(format!(
+                    "The line {} has more cells than the first line has names.",
+                    quoted(&crate::data::csv_line(&cells, sign))
+                ));
+            }
+            let mut row = Row::default();
+            for (name, cell) in names.iter().zip(cells) {
+                row.put("", name, Json::Text(cell));
+            }
+            all.push(row);
+        }
+    }
+    for value in json {
+        match value {
+            Json::List(items) => all.extend(items.into_iter().filter_map(row_of)),
+            value => {
+                let Some(mut row) = row_of(value) else {
+                    continue;
+                };
+                // `{"orders": […]}` holds a list of entries.
+                let is_list = row.words.is_empty()
+                    && row.lists.len() == 1
+                    && !lines.split(' ').any(|name| name == row.lists[0].0);
+                if is_list {
+                    all.extend(row.lists.pop().map(|(_, rows)| rows).unwrap_or_default());
+                } else {
+                    all.push(row);
+                }
+            }
+        }
+    }
+    all.retain(|row| *row != Row::default());
+    if all.len() > MAX_ROWS {
+        return Err(format!(
+            "These are {} entries. Up to {MAX_ROWS} can be used at once.",
+            all.len()
+        ));
+    }
+    Ok(all)
+}
+
+/// How the texts of these entries write their numbers and days. Texts that
+/// contradict each other say nothing.
+pub(super) fn style_of(rows: &[Row], amounts: &[&str], days: &[&str]) -> Style {
+    let mut style = Style::default();
+    let (mut mixed_numbers, mut mixed_days) = (false, false);
+    let is_in = |all: &[&str], key: &str| {
+        all.iter()
+            .any(|names| names.split(' ').any(|name| name == key))
+    };
+    let mut open: Vec<&Row> = rows.iter().collect();
+    while let Some(row) = open.pop() {
+        open.extend(row.lists.iter().flat_map(|(_, rows)| rows));
+        for (key, word) in row.words.iter().filter(|(_, word)| !word.is_number) {
+            if is_in(amounts, key) {
+                let sign = values::decimals_of(&word.text);
+                if sign != Decimals::Unknown {
+                    mixed_numbers |= style.decimals != Decimals::Unknown && style.decimals != sign;
+                    style.decimals = sign;
+                }
+            } else if is_in(days, key) {
+                let order = values::day_order_of(&word.text);
+                if order != DayOrder::Unknown {
+                    mixed_days |= style.dates != DayOrder::Unknown && style.dates != order;
+                    style.dates = order;
+                }
+            }
+        }
+    }
+    if mixed_numbers {
+        style.decimals = Decimals::Unknown;
+    }
+    if mixed_days {
+        style.dates = DayOrder::Unknown;
+    }
+    style
+}
+
+impl Word {
+    /// A number with the currency beside it. The error is a whole sentence.
+    pub fn money(&self, style: Style) -> Result<Option<Money>, String> {
+        if self.is_number {
+            let amount = Decimal::plain(&self.text)
+                .ok_or_else(|| format!("{} is not an amount.", quoted(&self.text)))?;
+            return Ok(Some(Money {
+                amount,
+                currencies: Vec::new(),
+            }));
+        }
+        values::amount(&self.text, style)
+            .map_err(|unclear| format!("“{}”: {}", self.name, unclear.why))
+    }
+
+    pub fn number(&self, style: Style) -> Result<Option<Decimal>, String> {
+        Ok(self.money(style)?.map(|money| money.amount))
+    }
+
+    /// `21` and `21%`.
+    pub fn percent(&self, style: Style) -> Result<Option<Decimal>, String> {
+        let plain = Self {
+            text: self.text.trim_end_matches('%').trim().to_string(),
+            ..self.clone()
+        };
+        plain.number(style)
+    }
+
+    pub fn is_percent(&self) -> bool {
+        self.text.ends_with('%')
+    }
+
+    pub fn day(&self, style: Style) -> Result<Option<NaiveDate>, String> {
+        values::date(&self.text, style)
+            .map_err(|unclear| format!("“{}”: {}", self.name, unclear.why))
+    }
+}

@@ -1291,15 +1291,27 @@ impl<'a> Look<'a> {
                     continue;
                 }
             };
-            let mut reads = node.clone();
-            reads.kind = NodeKind::File;
-            reads.config.file = Some(crate::file_step::FileWork {
-                action,
-                path: source.text.clone(),
-                ..Default::default()
-            });
-            self.file(here, &reads, known);
+            self.reads_too(here, node, known, action, &source.text);
         }
+    }
+
+    /// A file or a folder that another kind of step reads.
+    fn reads_too(
+        &mut self,
+        here: Here<'_>,
+        node: &Node,
+        known: &Known,
+        action: FileAction,
+        path: &str,
+    ) {
+        let mut reads = node.clone();
+        reads.kind = NodeKind::File;
+        reads.config.file = Some(crate::file_step::FileWork {
+            action,
+            path: path.to_string(),
+            ..Default::default()
+        });
+        self.file(here, &reads, known);
     }
 
     fn file(&mut self, here: Here<'_>, node: &Node, known: &Known) {
@@ -1328,6 +1340,11 @@ impl<'a> Look<'a> {
             );
             return;
         }
+        // A watcher found these files a moment ago.
+        let filled = crate::prompt::render_prompt_lenient(path, &known.vars);
+        if work.action == FileAction::Invoice && crate::file_step::listed(&filled).is_some() {
+            return;
+        }
         let relative =
             crate::paths::is_relative(Path::new(&crate::workspace::plain_path_input(path)));
         let folder = if relative && !path.starts_with("{{") {
@@ -1353,8 +1370,10 @@ impl<'a> Look<'a> {
         };
         match work.action {
             FileAction::Read => self.reads(here, finding, &place, false),
+            // One e-invoice, or all of a folder.
+            FileAction::Invoice => self.reads(here, finding, &place, place.is_dir()),
             FileAction::List => self.reads(here, finding, &place, true),
-            FileAction::Save | FileAction::Add | FileAction::Record => {
+            FileAction::Save | FileAction::Add | FileAction::Record | FileAction::MakeInvoice => {
                 self.writes(here, finding, &place, work);
             }
         }
@@ -1611,6 +1630,9 @@ impl<'a> Look<'a> {
         let Some(request) = &node.config.http else {
             return;
         };
+        if let Some(invoice) = &request.invoice {
+            self.reads_too(here, node, known, FileAction::Read, invoice);
+        }
         let Some(url) = host_of(&request.url, &known.vars) else {
             return;
         };

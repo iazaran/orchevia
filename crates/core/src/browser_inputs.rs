@@ -7,6 +7,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
+use crate::file_step::FileAction;
 use crate::nested::Tree;
 use crate::prompt::referenced_variables;
 use crate::workflow::{Node, NodeKind, Workflow};
@@ -203,6 +204,13 @@ fn config_of_file(node: &Node) -> Option<&crate::file_step::FileWork> {
     work.filter(|_| node.kind == NodeKind::File)
 }
 
+/// The e-invoice that a request sends: a file that it reads.
+fn invoice_of(node: &Node) -> Option<&str> {
+    let request = node.config.http.as_ref();
+    let request = request.filter(|_| node.kind == NodeKind::Http)?;
+    request.invoice.as_deref()
+}
+
 /// The texts behind the result of a step without a program.
 fn written(node: &Node) -> Option<Vec<String>> {
     let config = &node.config;
@@ -213,6 +221,44 @@ fn written(node: &Node) -> Option<Vec<String>> {
         _ => return None,
     };
     Some(names.iter().map(|name| format!("{{{{{name}}}}}")).collect())
+}
+
+/// The inputs in the paths of a step. A part of a path takes a name, and no path
+/// to another folder.
+fn path_uses(
+    paths: &[&str],
+    writes: bool,
+    wrote: &BTreeSet<&str>,
+    printed: &Printed,
+    found: &mut Uses,
+) -> BTreeSet<String> {
+    let all: BTreeSet<String> = (paths.iter())
+        .flat_map(|path| reaching(path, printed))
+        .collect();
+    let mut led = BTreeSet::new();
+    if !writes {
+        // What a step found can lead to any file, unless it is the place of a
+        // file that a step wrote.
+        for name in paths.iter().flat_map(|path| referenced_variables(path)) {
+            let step = crate::prompt::step_of_result(&name).unwrap_or("");
+            if !wrote.contains(step) {
+                led.extend(printed.get(step).into_iter().flatten().cloned());
+            }
+        }
+    }
+    for input in all
+        .iter()
+        .filter(|input| !found.paths.contains(*input))
+        .cloned()
+        .collect::<Vec<_>>()
+    {
+        if led.contains(&input) {
+            found.commands.insert(input);
+        } else {
+            found.files.insert(input);
+        }
+    }
+    all
 }
 
 /// Where the steps of a workflow put its inputs, directly or in what they
@@ -235,36 +281,18 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
             let out = if node.kind == NodeKind::Command {
                 command_uses(node, &printed, &mut found)
             } else if let Some(work) = config_of_file(node) {
-                // A part of a path takes a name, and no path to another folder.
-                let path = reaching(&work.path, &printed);
-                let mut led = BTreeSet::new();
-                if !work.writes() {
-                    // What a step found can lead to any file, unless it is the
-                    // place of a file that a step wrote.
-                    for name in referenced_variables(&work.path) {
-                        let step = crate::prompt::step_of_result(&name).unwrap_or("");
-                        if !wrote.contains(step) {
-                            led.extend(printed.get(step).into_iter().flatten().cloned());
-                        }
-                    }
-                }
-                for input in path
-                    .iter()
-                    .filter(|i| !found.paths.contains(*i))
-                    .cloned()
-                    .collect::<Vec<_>>()
-                {
-                    if led.contains(&input) {
-                        found.commands.insert(input);
-                    } else {
-                        found.files.insert(input);
-                    }
-                }
-                let text = work.text.as_deref().filter(|_| work.writes());
-                path.into_iter()
-                    .chain(reaching(text.unwrap_or(""), &printed))
-                    .collect()
+                let paths: Vec<&str> = work.paths().collect();
+                let mut path = path_uses(&paths, work.writes(), &wrote, &printed, &mut found);
+                path.extend(reaching(work.own_text().unwrap_or(""), &printed));
+                path
             } else if let Some(texts) = written(node) {
+                path_uses(
+                    invoice_of(node).as_slice(),
+                    false,
+                    &wrote,
+                    &printed,
+                    &mut found,
+                );
                 // What it writes, or what a service answers to it.
                 texts.iter().flat_map(|t| reaching(t, &printed)).collect()
             } else if let Some(inner) =
@@ -497,10 +525,24 @@ impl Seen<'_> {
         let has_changed = |text: &str| inputs_of(text).any(|name| changed.contains(&name));
         workflow.nodes.iter().all(|node| {
             if let Some(work) = config_of_file(node) {
-                // A value that is not known yet keeps its place as a name.
-                let path = crate::prompt::render_prompt_lenient(work.path.trim(), &given);
-                return !has_changed(&work.path)
-                    || (is_known(work, &path) && self.file(workflow, node, &path));
+                return work.paths().all(|template| {
+                    // A value that is not known yet keeps its place as a name.
+                    let path = crate::prompt::render_prompt_lenient(template, &given);
+                    let one = |path: &str| is_known(work, path) && self.file(workflow, node, path);
+                    // A list of files is one for each of them.
+                    !has_changed(template)
+                        || match crate::file_step::listed(&path) {
+                            Some(files) if work.action == FileAction::Invoice => {
+                                files.iter().all(|path| one(path))
+                            }
+                            _ => one(&path),
+                        }
+                });
+            }
+            if let Some(template) = invoice_of(node) {
+                let path = crate::prompt::render_prompt_lenient(template, &given);
+                return !has_changed(template)
+                    || (!path.contains("{{") && self.file(workflow, node, &path));
             }
             let Some(below) = crate::nested::target(node).and_then(|id| self.tree.get(id)) else {
                 return true;
@@ -563,7 +605,6 @@ impl Seen<'_> {
 /// gets its name later can be a link, and so can a file. Only a new file gets a
 /// name that is free by then.
 fn is_known(work: &crate::file_step::FileWork, path: &str) -> bool {
-    use crate::file_step::FileAction;
     let is_new = work.action == FileAction::Save && !work.replace;
     let folder = path.rfind(['/', '\\']).map_or("", |at| &path[..at]);
     !(if is_new { folder } else { path }).contains("{{")
@@ -617,7 +658,8 @@ pub fn check(
         }
         changed.insert(input.name.clone());
         let parts = match input.path_kind() {
-            Some(_) => vec![value.clone()],
+            // A list of files is as good as its worst one.
+            Some(_) => crate::file_step::listed(value).unwrap_or_else(|| vec![value.clone()]),
             None => parts(value),
         };
         if uses.commands.contains(&input.name) && !parts.iter().all(|part| is_number(part)) {
@@ -824,7 +866,7 @@ mod tests {
             super::check(w, tree, &fill(&[("name", value)]), &base, None).is_ok()
         };
         let none = Tree::new();
-        for action in ["read", "list", "save", "add"] {
+        for action in ["read", "list", "save", "add", "invoice"] {
             for path in [
                 "{{input.name}}",
                 &at("notes/{{input.name}}"),
@@ -900,6 +942,45 @@ mod tests {
             flow("w", json!([first, file(action, "{{node.say.output}}")]))
         };
         assert!(!ok(&led("read"), &none, "a.md") && ok(&led("save"), &none, "a.md"));
+        assert!(!ok(&led("invoice"), &none, "a.xml"));
+
+        // The table with earlier invoices is a file like any other, and a list
+        // of files is as good as its worst one.
+        let work = |path: &str, earlier: &str| {
+            let work = json!({"action": "invoice", "path": path, "invoice": {"earlier": earlier}});
+            let mut flow = flow("w", json!([step("file", "file", json!({ "file": work }))]));
+            flow.inputs[0].kind = Some("file".into());
+            flow
+        };
+        let table = work("in/a.xml", "{{input.name}}");
+        assert!(ok(&table, &none, &at("notes/Invoices.csv")));
+        assert!(!ok(&table, &none, &at(".ssh/key")) && !ok(&table, &none, "/etc/passwd"));
+        let listed = work("{{input.name}}", "");
+        let list = |all: &[&str]| json!(all.iter().map(|path| at(path)).collect::<Vec<_>>());
+        assert!(ok(
+            &listed,
+            &none,
+            &list(&["notes/a.xml", "b.pdf"]).to_string()
+        ));
+        assert!(!ok(
+            &listed,
+            &none,
+            &list(&["notes/a.xml", ".ssh/key"]).to_string()
+        ));
+        assert!(!ok(&listed, &none, r#"[{"path": "/etc/passwd"}]"#));
+
+        // The e-invoice that a request sends would leave the computer.
+        let sends = |path: &str, kind: Option<&str>| {
+            let http = json!({"url": "https://a.example", "method": "post", "invoice": path});
+            let mut flow = flow("w", json!([step("send", "http", json!({ "http": http }))]));
+            flow.inputs[0].kind = kind.map(str::to_string);
+            flow
+        };
+        let file = sends("{{input.name}}", Some("file"));
+        assert!(ok(&file, &none, &at("notes/a.xml")));
+        assert!(!ok(&file, &none, &at(".ssh/key")) && !ok(&file, &none, "/etc/passwd"));
+        let text = sends("Bills/{{input.name}}.xml", None);
+        assert!(ok(&text, &none, "a") && !ok(&text, &none, "../../.ssh/key"));
     }
 
     #[test]
@@ -968,6 +1049,17 @@ mod tests {
                 "position": {"x": 0, "y": 0}, "config": config}))
             .expect("step");
             assert!(!ok(&made, &none, "text", "ls"), "{kind}");
+        }
+
+        // What a step says about an invoice names what it was compared with.
+        for name in ["output", "output.Number", "summary", "details"] {
+            let mut made = asked("agent");
+            made.nodes[0] = serde_json::from_value(json!({"id": "say", "type": "file",
+                "position": {"x": 0, "y": 0}, "config": {"file":
+                    {"action": "invoice", "path": "a.xml", "text": "{{input.text}}"}}}))
+            .expect("step");
+            made.nodes[1].config.args[1] = format!("echo {{{{node.say.{name}}}}}");
+            assert!(!ok(&made, &none, "text", "ls"), "{name}");
         }
 
         // Into, and out of, a workflow that a step runs.

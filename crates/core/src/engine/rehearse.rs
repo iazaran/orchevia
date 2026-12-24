@@ -381,9 +381,15 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
         },
         NodeKind::Http => {
             let request = config.http.as_ref().ok_or("This step has no address.")?;
-            let (address, content) = crate::web_request::preview(request, vars)?;
+            let mut vars = vars.clone();
+            let letter = invoicing::letter(db, task, &mut vars)?;
+            let (address, content) = crate::web_request::preview(request, &vars)?;
+            let what = format!("{} {address}", request.method.name());
             Would {
-                what: format!("{} {address}", request.method.name()),
+                what: match letter {
+                    Some(letter) => format!("Send the e-invoice {} with {what}", letter.title),
+                    None => what,
+                },
                 text: content,
             }
         }

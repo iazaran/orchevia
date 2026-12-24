@@ -276,7 +276,7 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 50 templates for code, content, research, media
+**Start from a template.** Search 51 templates for code, content, research, media
 and data, or for mail, news and invoices that start by themselves. Choose a helper and check the apps each step needs. If nothing
 matches, **Draft from this search** opens your words in the workflow editor.
 
@@ -404,7 +404,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Command line.** `orchevia run "Weekly notes"` starts a workflow from a terminal,
   a script or cron, with clear exit codes and JSON output. It works without a
   display. [Commands and exit codes](./docs/command-line.md)
-- **Templates and Playbooks.** Fifty built-in templates for code, business and
+- **Templates and Playbooks.** Fifty-one built-in templates for code, business and
   daily work, content, research, media and data (four need an app over MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,

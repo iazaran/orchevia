@@ -618,6 +618,8 @@ fn open_app() {
             keys::allow_key_host,
             keys::delete_key,
             keys::try_web_request,
+            keys::try_invoice,
+            keys::try_new_invoice,
             keys::seen_items,
             keys::forget_items,
             outlook::outlook_setup,

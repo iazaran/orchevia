@@ -53,12 +53,16 @@ export interface StepChoice {
   kind: NodeKind;
   /** The name of the new step. */
   label: string;
-  /** Opens the search for an online service first. */
-  service?: true;
+  /** Opens the search for an online service first, with these words. */
+  service?: string;
   /** Asks first what the AI should do. */
   asks?: true;
   config: (material: Material) => NodeConfig;
 }
+
+/** What a trigger or a mail brings: files, not a text. */
+const isFiles = (text: string): boolean =>
+  /^\{\{input\.(filePaths?|mailFiles)\}\}$/.test(text);
 
 const ask = (instructions: string, { text }: Material): NodeConfig => ({
   prompt: text === '' ? instructions : `${instructions}\n\n${text}`,
@@ -107,7 +111,7 @@ export const STEP_CHOICES: StepChoice[] = [
     words: 'api http request rest calendar sheet crm shop integration connector',
     kind: 'http',
     label: 'Ask an online service',
-    service: true,
+    service: '',
     config: () => ({ http: { url: '' } }),
   },
   {
@@ -129,6 +133,19 @@ export const STEP_CHOICES: StepChoice[] = [
     kind: 'file',
     label: 'Files in a folder',
     config: () => ({ file: { action: 'list', path: '' } }),
+  },
+  {
+    id: 'read-invoice',
+    group: 'get',
+    title: 'Read an e-invoice',
+    help: 'Exactly and without AI: XML files, Factur-X and ZUGFeRD, or a whole folder.',
+    words:
+      'invoice invoices bill electronic einvoice ubl cii xml pdf peppol facturx zugferd xrechnung supplier vat',
+    kind: 'file',
+    label: 'Read e-invoices',
+    config: ({ text }) => ({
+      file: { action: 'invoice', path: isFiles(text) ? text : '' },
+    }),
   },
 
   {
@@ -175,7 +192,7 @@ export const STEP_CHOICES: StepChoice[] = [
     group: 'ai',
     title: 'Pull out the facts',
     help: 'Names, dates, prices: as a table you can go on with.',
-    words: 'extract parse data invoice receipt table json fields information',
+    words: 'extract parse data pdf invoice receipt table json fields information',
     kind: 'agent',
     label: 'Pull out the facts',
     config: (material) =>
@@ -309,6 +326,19 @@ export const STEP_CHOICES: StepChoice[] = [
     }),
   },
   {
+    id: 'check-invoice',
+    group: 'list',
+    title: 'Check an e-invoice',
+    help: 'Its sums, its VAT and the European and Peppol rules. Also against your order.',
+    words:
+      'invoice invoices electronic einvoice validate valid rules peppol en16931 ubl xml facturx zugferd compare order delivery discrepancy iban fraud',
+    kind: 'file',
+    label: 'Check e-invoices',
+    config: ({ text }) => ({
+      file: { action: 'invoice', path: text, invoice: { rules: 'peppol' } },
+    }),
+  },
+  {
     id: 'each',
     group: 'list',
     title: 'Do the same for each one',
@@ -429,6 +459,30 @@ export const STEP_CHOICES: StepChoice[] = [
     }),
   },
   {
+    id: 'make-invoice',
+    group: 'send',
+    title: 'Make an e-invoice',
+    help: 'An XML file for the Peppol network from your own data, checked before it is saved.',
+    words:
+      'invoice invoices electronic einvoice create write bill customer ubl cii xml peppol',
+    kind: 'file',
+    label: 'Make an e-invoice',
+    config: ({ text }) => ({
+      file: { action: 'makeInvoice', path: 'Invoice {{run.date}}.xml', text },
+    }),
+  },
+  {
+    id: 'send-invoice',
+    group: 'send',
+    title: 'Send an e-invoice',
+    help: 'Through a Peppol service where you have an account. It is checked first.',
+    words: 'invoice invoices electronic einvoice peppol customer deliver ubl xml',
+    kind: 'http',
+    label: 'Send an e-invoice',
+    service: 'Peppol',
+    config: () => ({ http: { url: '' } }),
+  },
+  {
     id: 'send-service',
     group: 'send',
     title: 'Send it to an online service',
@@ -436,7 +490,7 @@ export const STEP_CHOICES: StepChoice[] = [
     words: 'api post publish create upload webhook sheet crm shop task',
     kind: 'http',
     label: 'Send to a service',
-    service: true,
+    service: '',
     config: () => ({ http: { url: '' } }),
   },
 
@@ -591,6 +645,15 @@ export function materialAt(workflow: Workflow, place: StepPlace | null): Materia
     verdict: nearest !== null && givesVerdict(nearest),
     failed,
   };
+}
+
+/** The e-invoice that the step before makes, for a request that sends one. */
+export function invoiceBefore(workflow: Workflow, place: StepPlace | null): string {
+  if (place === null || isAfterFailure(place)) return '';
+  const before = workflow.nodes.find((node) => node.id === place.after);
+  return before?.type === 'file' && before.config.file?.action === 'makeInvoice'
+    ? `{{node.${before.id}.output}}`
+    : '';
 }
 
 /** The AI agent of a new step: the one for anything, else the first that can work. */

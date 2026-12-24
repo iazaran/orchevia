@@ -109,3 +109,43 @@ fn sums_are_exact() {
     let number = Decimal::plain("1250.50").expect("a number");
     assert_eq!(number.with_comma(), "1250,50");
 }
+
+#[test]
+fn products_and_shares_are_exact_until_they_are_rounded() {
+    let of = |text: &str| Decimal::plain(text).expect("a number");
+    let says = |number: Option<Decimal>| number.expect("not too long").to_string();
+    assert_eq!(says(of("0.1").minus(of("0.30"))), "-0.20");
+    assert_eq!(says(of("3.5").times(of("62.00"))), "217.000");
+    assert_eq!(says(of("1").over(of("3"))), "0.3333333333");
+    assert_eq!(says(of("-2").over(of("3"))), "-0.6666666667");
+    assert_eq!(of("1").over(of("0.00")), None);
+    let large = of("999999999999999999999999");
+    assert_eq!(large.times(large), None);
+    // A half goes away from zero.
+    for (text, places, rounded) in [
+        ("137.8125", 2, "137.81"),
+        ("0.125", 2, "0.13"),
+        ("-0.125", 2, "-0.13"),
+        ("0.5", 0, "1"),
+        ("-0.4", 0, "0"),
+        ("7.1", 2, "7.1"),
+    ] {
+        assert_eq!(of(text).rounded(places).to_string(), rounded, "{text}");
+    }
+    assert_eq!(of("5").with_places(2).to_string(), "5.00");
+    assert!(of("-0.00").is_zero() && !of("-0.00").is_negative());
+    assert_eq!(of("-7.25").abs(), of("7.25"));
+}
+
+#[test]
+fn money_in_a_sentence_has_two_decimals() {
+    for (text, says) in [
+        ("1900", "1,900.00"),
+        ("1234567.5", "1,234,567.50"),
+        ("-1000.00", "-1,000.00"),
+        ("999.999", "999.999"),
+        ("0", "0.00"),
+    ] {
+        assert_eq!(Decimal::plain(text).expect("a number").as_money(), says);
+    }
+}

@@ -376,5 +376,125 @@
       },
       "source": "orchevia:wordpress"
     }
+  },
+  {
+    "actions": [
+      {
+        "about": "Orchevia checks the e-invoice first and sends nothing when it breaks a rule.",
+        "fields": [
+          {
+            "example": "",
+            "help": "The e-invoice of this step fills it in.",
+            "kind": "text",
+            "label": "Document type",
+            "path": ["documentType"],
+            "place": "body",
+            "preset": "{{invoice.documentType}}",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The e-invoice of this step fills it in.",
+            "kind": "text",
+            "label": "File content",
+            "path": ["fileContent"],
+            "place": "body",
+            "preset": "{{invoice.base64}}",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The e-invoice of this step fills it in.",
+            "kind": "text",
+            "label": "Process type",
+            "path": ["processType"],
+            "place": "body",
+            "preset": "{{invoice.process}}",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The e-invoice of this step fills it in.",
+            "kind": "text",
+            "label": "Recipient",
+            "path": ["recipient"],
+            "place": "body",
+            "preset": "{{invoice.receiver}}",
+            "required": true
+          },
+          {
+            "example": "",
+            "help": "The e-invoice of this step fills it in.",
+            "kind": "text",
+            "label": "Sender",
+            "path": ["sender"],
+            "place": "body",
+            "preset": "{{invoice.sender}}",
+            "required": true
+          }
+        ],
+        "group": "",
+        "id": "POST /message",
+        "method": "post",
+        "name": "Send an e-invoice",
+        "path": "/message"
+      },
+      {
+        "about": "Whether it arrived, and what the receiver answered.",
+        "fields": [
+          {
+            "example": "",
+            "help": "The id that the answer gave when it was sent.",
+            "joined": true,
+            "kind": "text",
+            "label": "Id",
+            "path": ["id"],
+            "place": "path",
+            "required": true
+          }
+        ],
+        "group": "",
+        "id": "GET /message/{id}/report",
+        "method": "get",
+        "name": "See what became of an e-invoice",
+        "path": "/message/{id}/report"
+      }
+    ],
+    "info": {
+      "about": "Sends e-invoices through the Peppol network. You need an account of your own there.",
+      "name": "Peppyrus",
+      "origin": "service",
+      "source": "orchevia:peppyrus",
+      "updated": ""
+    },
+    "infos": [
+      {
+        "about": "Orchevia checks the e-invoice first and sends nothing when it breaks a rule.",
+        "group": "",
+        "id": "POST /message",
+        "name": "Send an e-invoice",
+        "sends": true
+      },
+      {
+        "about": "Whether it arrived, and what the receiver answered.",
+        "group": "",
+        "id": "GET /message/{id}/report",
+        "name": "See what became of an e-invoice",
+        "sends": false
+      }
+    ],
+    "service": {
+      "about": "Sends e-invoices through the Peppol network. You need an account of your own there.",
+      "actions": [],
+      "base": "https://api.peppyrus.be/v1",
+      "keyHelp": "In Peppyrus, open your organization and copy its API key. For tests, their test place has keys of its own: change the address to https://api.test.peppyrus.be/v1.",
+      "name": "Peppyrus",
+      "server": [],
+      "signIn": {
+        "name": "X-Api-Key",
+        "type": "header"
+      },
+      "source": "orchevia:peppyrus"
+    }
   }
 ]

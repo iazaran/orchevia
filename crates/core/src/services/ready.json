@@ -2082,5 +2082,274 @@
         }
       }
     }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "peppyrus",
+      "title": "Peppyrus",
+      "description": "Sends e-invoices through the Peppol network. You need an account of your own there.",
+      "x-key-help": "In Peppyrus, open your organization and copy its API key. For tests, their test place has keys of its own: change the address to https://api.test.peppyrus.be/v1.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.peppyrus.be/v1"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "X-Api-Key"
+        }
+      }
+    },
+    "paths": {
+      "/message": {
+        "post": {
+          "summary": "Send an e-invoice",
+          "description": "Orchevia checks the e-invoice first and sends nothing when it breaks a rule.",
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sender": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.sender}}"
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.receiver}}"
+                    },
+                    "processType": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.process}}"
+                    },
+                    "documentType": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.documentType}}"
+                    },
+                    "fileContent": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.base64}}"
+                    }
+                  },
+                  "required": [
+                    "sender",
+                    "recipient",
+                    "processType",
+                    "documentType",
+                    "fileContent"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "/message/{id}/report": {
+        "get": {
+          "summary": "See what became of an e-invoice",
+          "description": "Whether it arrived, and what the receiver answered.",
+          "parameters": [
+            {
+              "name": "id",
+              "in": "path",
+              "description": "The id that the answer gave when it was sent.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "recommand",
+      "title": "Recommand",
+      "description": "Sends e-invoices through the Peppol network. You need an account of your own there.",
+      "x-key-help": "In Recommand, create an API key. Its secret is the key here, and its key id is the user name.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://app.recommand.eu/api/v1"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "http",
+          "scheme": "basic"
+        }
+      }
+    },
+    "paths": {
+      "/{companyId}/send": {
+        "post": {
+          "summary": "Send an e-invoice",
+          "description": "Orchevia checks the e-invoice first and sends nothing when it breaks a rule.",
+          "parameters": [
+            {
+              "name": "companyId",
+              "in": "path",
+              "description": "The id of your company in Recommand.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "description": "With it the service does not send the same e-invoice twice.",
+              "schema": {
+                "type": "string",
+                "default": "{{invoice.fingerprint}}"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recipient": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.receiver}}"
+                    },
+                    "documentType": {
+                      "type": "string",
+                      "description": "Keep xml. It stands for an e-invoice as a file.",
+                      "default": "xml"
+                    },
+                    "document": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.xml}}"
+                    }
+                  },
+                  "required": ["recipient", "documentType", "document"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "openapi": "3.0.3",
+    "info": {
+      "x-id": "billit",
+      "title": "Billit",
+      "description": "Sends e-invoices through the Peppol network. You need an account of your own there.",
+      "x-key-help": "In Billit, open your profile and copy the API key. Billit allows it only for your own company, not for a product that you sell.",
+      "version": "1"
+    },
+    "servers": [
+      {
+        "url": "https://api.billit.be/v1"
+      }
+    ],
+    "security": [
+      {
+        "key": []
+      }
+    ],
+    "components": {
+      "securitySchemes": {
+        "key": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "ApiKey"
+        }
+      }
+    },
+    "paths": {
+      "/peppol/sendxml": {
+        "post": {
+          "summary": "Send an e-invoice",
+          "description": "Orchevia checks the e-invoice first and sends nothing when it breaks a rule.",
+          "parameters": [
+            {
+              "name": "PartyID",
+              "in": "header",
+              "description": "The number of your company in Billit.",
+              "schema": {
+                "type": "string"
+              },
+              "required": true
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "description": "With it the service does not send the same e-invoice twice.",
+              "schema": {
+                "type": "string",
+                "default": "{{invoice.fingerprint}}"
+              },
+              "required": true
+            },
+            {
+              "name": "Idempotency-Version",
+              "in": "header",
+              "description": "Keep the 2. With it, Billit does not send the same e-invoice twice.",
+              "schema": {
+                "type": "string",
+                "default": "2"
+              },
+              "required": true
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "XML": {
+                      "type": "string",
+                      "description": "The e-invoice of this step fills it in.",
+                      "default": "{{invoice.xml}}"
+                    }
+                  },
+                  "required": ["XML"]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   }
 ]

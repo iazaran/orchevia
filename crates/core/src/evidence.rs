@@ -166,6 +166,8 @@ pub enum CheckKind {
     Facts,
     /// Entries for a table.
     Records,
+    /// E-invoices, tested by the rules for them.
+    Invoices,
     /// Checks that ran on GitHub.
     Online,
     /// A check that the person made from a correction.

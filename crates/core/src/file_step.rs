@@ -1,5 +1,5 @@
 //! The File step (v1.2.0): read a file, list a folder, save a text as a file,
-//! or add to one. No program and no AI is needed.
+//! add to one, or work with e-invoices. No program and no AI is needed.
 //!
 //! Where a file goes is the person's choice. What a step or somebody else
 //! wrote can only be a name in that folder, never another place.
@@ -48,17 +48,47 @@ pub enum FileAction {
     /// The new entries at the end of a table, each once. A person looks at
     /// those that are not clear (`records.rs`).
     Record,
+    /// Read and check an e-invoice, or all of a folder (`einvoice`).
+    Invoice,
+    /// A new e-invoice as an XML file.
+    MakeInvoice,
 }
 
 /// What a step that keeps records tells besides its result. Mirrored by
 /// `RECORD_VALUES`.
 pub(crate) const RECORD_VALUES: &[&str] = &["summary", "added", "toReview"];
 
+/// The same for a step that reads or makes e-invoices: `INVOICE_VALUES`.
+pub(crate) const INVOICE_VALUES: &[&str] = &["summary", "problems", "details"];
+
+fn action_of(node: &Node) -> Option<FileAction> {
+    let work = node.config.file.as_ref();
+    let work = work.filter(|_| node.kind == crate::workflow::NodeKind::File);
+    work.map(|work| work.action)
+}
+
 /// Whether this step keeps records in a table.
 pub(crate) fn keeps_records(node: &Node) -> bool {
-    let work = node.config.file.as_ref();
-    node.kind == crate::workflow::NodeKind::File
-        && work.is_some_and(|work| work.action == FileAction::Record)
+    action_of(node) == Some(FileAction::Record)
+}
+
+/// Whether this step reads e-invoices.
+pub(crate) fn reads_invoices(node: &Node) -> bool {
+    action_of(node) == Some(FileAction::Invoice)
+}
+
+/// Whether this step makes an e-invoice.
+pub(crate) fn makes_invoice(node: &Node) -> bool {
+    action_of(node) == Some(FileAction::MakeInvoice)
+}
+
+/// What a step tells besides its result.
+pub(crate) fn values_of(node: &Node) -> &'static [&'static str] {
+    match action_of(node) {
+        Some(FileAction::Record) => RECORD_VALUES,
+        Some(FileAction::Invoice | FileAction::MakeInvoice) => INVOICE_VALUES,
+        _ => &[],
+    }
 }
 
 /// What a File step does. Mirrored by `FileWork` in `src/lib/file-step.ts`.
@@ -79,22 +109,53 @@ pub struct FileWork {
     /// entries come from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub records: Option<crate::records::RecordWork>,
+    /// For the two actions with e-invoices. `text` is what an invoice is
+    /// compared with, or the data of a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invoice: Option<crate::einvoice::InvoiceWork>,
 }
 
 impl FileAction {
     pub fn writes(self) -> bool {
-        matches!(self, Self::Save | Self::Add | Self::Record)
+        matches!(
+            self,
+            Self::Save | Self::Add | Self::Record | Self::MakeInvoice
+        )
+    }
+
+    /// Whether `text` is a part of the step.
+    pub fn uses_text(self) -> bool {
+        self.writes() || self == Self::Invoice
     }
 
     /// Whether the result is the place of the file that was written.
     pub fn gives_place(self) -> bool {
-        matches!(self, Self::Save | Self::Add)
+        matches!(self, Self::Save | Self::Add | Self::MakeInvoice)
     }
 }
 
 impl FileWork {
     pub fn writes(&self) -> bool {
         self.action.writes()
+    }
+
+    /// The text, when the step uses it.
+    pub fn own_text(&self) -> Option<&str> {
+        let text = self.text.as_deref();
+        text.filter(|_| self.action.uses_text())
+    }
+
+    /// The table with the invoices of before.
+    pub fn earlier(&self) -> Option<&str> {
+        let invoice = self.invoice.as_ref();
+        let invoice = invoice.filter(|_| self.action == FileAction::Invoice);
+        let earlier = invoice.map(|invoice| invoice.earlier.trim());
+        earlier.filter(|earlier| !earlier.is_empty())
+    }
+
+    /// Every place that the step names.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.path.trim()).chain(self.earlier())
     }
 }
 
@@ -134,6 +195,14 @@ fn no_table(path: &str) -> Option<String> {
     })
 }
 
+/// The same for the name of a new e-invoice.
+fn no_invoice(path: &str) -> Option<String> {
+    let plain = crate::workflow::normalize_path_input(path);
+    let is_open = path.is_empty() || path.ends_with("}}");
+    (!is_open && !plain.to_ascii_lowercase().ends_with(".xml"))
+        .then(|| "An e-invoice is an XML file. Choose a name that ends in .xml.".to_string())
+}
+
 /// What is wrong with the name of a file that is written: as it is typed, and
 /// as it is read without quotes, `file://` and `%2F`.
 fn wrong_name(path: &str) -> Option<String> {
@@ -150,6 +219,8 @@ pub fn problems(work: &FileWork) -> Vec<String> {
         found.push(match work.action {
             FileAction::List => "Choose the folder to list.".into(),
             FileAction::Record => "Choose the table.".into(),
+            FileAction::Invoice => "Choose the e-invoice, or a folder with e-invoices.".into(),
+            FileAction::MakeInvoice => "Choose where the e-invoice is saved.".into(),
             _ => "Choose the file.".into(),
         });
     }
@@ -160,6 +231,17 @@ pub fn problems(work: &FileWork) -> Vec<String> {
         }
         let records = work.records.clone().unwrap_or_default();
         found.extend(crate::records::problems(&records));
+    } else if let Some(earlier) = work.earlier() {
+        found.extend(no_table(earlier).map(|_| {
+            "The table with earlier invoices must be a file that ends in .csv or .tsv.".into()
+        }));
+    } else if work.action == FileAction::MakeInvoice {
+        found.extend(wrong_name(path).or_else(|| no_invoice(path)));
+        if work.text.as_deref().unwrap_or("").trim().is_empty() {
+            found.push("Choose the data of the invoice.".into());
+        }
+        let invoice = work.invoice.clone().unwrap_or_default();
+        found.extend(invoice.own_problems());
     } else if work.writes() {
         found.extend(wrong_name(path));
         if work.text.as_deref().unwrap_or("").trim().is_empty() {
@@ -170,12 +252,9 @@ pub fn problems(work: &FileWork) -> Vec<String> {
 }
 
 pub fn referenced(work: &FileWork) -> Vec<String> {
-    let mut names = crate::prompt::referenced_variables(&work.path);
-    if work.writes() {
-        names.extend(crate::prompt::referenced_variables(
-            work.text.as_deref().unwrap_or(""),
-        ));
-    }
+    let mut names: Vec<String> = (work.paths().chain(work.own_text()))
+        .flat_map(crate::prompt::referenced_variables)
+        .collect();
     names.sort();
     names.dedup();
     names
@@ -422,7 +501,9 @@ pub(crate) fn place(
         return Err("The path has more than one line. It must be the path of one file.".into());
     }
     if work.writes() {
-        if let Some(problem) = wrong_name(typed).or_else(|| wrong_name(&path)) {
+        let makes = work.action == FileAction::MakeInvoice;
+        let problem = wrong_name(typed).or_else(|| wrong_name(&path));
+        if let Some(problem) = problem.or_else(|| no_invoice(&path).filter(|_| makes)) {
             return Err(problem);
         }
     }
@@ -473,6 +554,67 @@ pub(crate) fn place(
     })
 }
 
+/// The files that a value names, when it is a list of them: what a trigger
+/// found, the files of a mail, or the result of a step that listed a folder.
+pub(crate) fn listed(value: &str) -> Option<Vec<String>> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Named {
+        Path(String),
+        File { path: String },
+    }
+    let value = value.trim();
+    let list: Vec<Named> = (value.starts_with('['))
+        .then(|| serde_json::from_str(value).ok())
+        .flatten()?;
+    let path = |one: Named| match one {
+        Named::Path(path) | Named::File { path } => path,
+    };
+    Some(list.into_iter().map(path).collect())
+}
+
+/// The files of a step whose path is nothing but one value with such a list.
+/// `None`: the path is that of one file or folder.
+pub(crate) fn listed_places(
+    work: &FileWork,
+    origins: &Origins,
+    vars: &HashMap<String, String>,
+    folder: Option<&str>,
+) -> Result<Option<Vec<Place>>, String> {
+    let template = work.path.trim();
+    let name = (template.strip_prefix("{{")).and_then(|rest| rest.strip_suffix("}}"));
+    let Some(name) = name.map(str::trim).filter(|name| !name.contains("{{")) else {
+        return Ok(None);
+    };
+    let Some(files) = vars.get(name).and_then(|value| listed(value)) else {
+        return Ok(None);
+    };
+    if only_a_name(work, origins, name) {
+        return Err("This list of files comes from a text that somebody else wrote. Use the files that the workflow started with, or a step that lists a folder.".into());
+    }
+    let place = |path: String| {
+        let path = crate::workspace::clean_path_input(&path);
+        if path.trim().is_empty() || path.contains(['\n', '\r', '\0']) {
+            return Err("The list has something that is not the path of a file.".to_string());
+        }
+        let mut full = PathBuf::from(&path);
+        if crate::paths::is_relative(&full) {
+            let folder = folder.ok_or("This step has no folder. Write whole paths of files.")?;
+            full = PathBuf::from(crate::workspace::clean_path_input(folder)).join(full);
+        }
+        if !full.is_absolute() || crate::paths::names_a_device(&full) {
+            return Err(format!("'{path}' is not the path of a file."));
+        }
+        Ok(Place {
+            path: full,
+            within: None,
+            copy: None,
+        })
+    };
+    let places: Result<Vec<Place>, String> = files.into_iter().map(place).collect();
+    places.map(Some)
+}
+
 /// What a File step gives back.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Done {
@@ -507,7 +649,9 @@ fn folder_of(path: &Path) -> String {
     path.parent().unwrap_or(path).display().to_string()
 }
 
-pub(crate) fn read(place: &Place) -> Result<Done, String> {
+/// The content of a file. `large` is what to do with one that is larger than
+/// `most`.
+pub(crate) fn bytes(place: &Place, most: u64, large: &str) -> Result<Vec<u8>, String> {
     let path = &place.path;
     let mut options = OpenOptions::new();
     options.read(true);
@@ -522,10 +666,11 @@ pub(crate) fn read(place: &Place) -> Result<Done, String> {
     if !meta.is_file() {
         return Err(format!("'{}' is not a file.", shown(path)));
     }
-    if meta.len() > MAX_READ {
+    if meta.len() > most {
         return Err(format!(
-            "'{}' is larger than 2 MB. Let an AI step read it, or use a smaller file.",
-            shown(path)
+            "'{}' is larger than {} MB. {large}",
+            shown(path),
+            most / 1024 / 1024
         ));
     }
     let mut bytes = Vec::new();
@@ -534,8 +679,15 @@ pub(crate) fn read(place: &Place) -> Result<Done, String> {
     } else {
         options.open(path)
     };
-    file.and_then(|file| file.take(MAX_READ).read_to_end(&mut bytes))
+    file.and_then(|file| file.take(most).read_to_end(&mut bytes))
         .map_err(|error| why(path, &error))?;
+    Ok(bytes)
+}
+
+pub(crate) fn read(place: &Place) -> Result<Done, String> {
+    let path = &place.path;
+    let large = "Let an AI step read it, or use a smaller file.";
+    let bytes = bytes(place, MAX_READ, large)?;
     let text = decoded(&bytes).ok_or_else(|| {
         format!(
             "'{}' is not a text, such as a PDF, a picture or a Word file. Let an AI step read it: write its path in the task.",
@@ -555,7 +707,7 @@ pub(crate) fn read(place: &Place) -> Result<Done, String> {
 }
 
 /// UTF-8, the UTF-16 of Windows programs, or the older letters of Excel.
-fn decoded(bytes: &[u8]) -> Option<String> {
+pub(crate) fn decoded(bytes: &[u8]) -> Option<String> {
     let wide = |bytes: &[u8], order: fn([u8; 2]) -> u16| {
         let units: Vec<u16> = bytes
             .as_chunks::<2>()

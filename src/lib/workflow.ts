@@ -1,10 +1,4 @@
-import {
-  RECORD_VALUES,
-  fileProblems,
-  fileReferences,
-  keepsRecords,
-  type FileWork,
-} from './file-step';
+import { fileProblems, fileReferences, valuesOf, type FileWork } from './file-step';
 import type { Privacy } from './private-mode';
 import type { RunExecution } from './run-controls';
 /**
@@ -1617,8 +1611,7 @@ function variableRefProblem(
       if (!nodeIds.has(second)) return `'${name}': there is no step '${second}'.`;
       return third === undefined ||
         NODE_FIELDS.includes(third) ||
-        (RECORD_VALUES.includes(third) &&
-          wf.nodes.some((node) => node.id === second && keepsRecords(node))) ||
+        wf.nodes.some((node) => node.id === second && valuesOf(node).includes(third)) ||
         (CHECK_FIELDS.includes(third) &&
           wf.nodes.some((node) => node.id === second && checksFacts(node)))
         ? null

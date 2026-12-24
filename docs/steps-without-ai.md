@@ -216,6 +216,9 @@ anything goes out: [Approve the exact words](execution.md#approve-the-exact-word
 | **Read a file**                | The text of a file of up to 2 MB                                                                                                              |
 | **List the files of a folder** | Name, path, date and size of each file, newest first. Combine it with **Work on a list** and **Keep only new items** to handle each file once |
 
+It also reads, checks and makes [e-invoices](./e-invoices.md): XML files in UBL or CII, and PDF files
+of the kinds Factur-X and ZUGFeRD.
+
 Without a folder, the file goes into the folder of the workflow, which the run page shows.
 `{{run.date}}` in the name is the day of the run, for example `2026-12-24`.
 
@@ -284,6 +287,10 @@ remembered: when the same entry comes again, you are not asked again.
 - `{{node.<step>.summary}}` is a sentence such as `3 added, 1 was already there, 2 need a look.`
   `{{node.<step>.added}}` and `{{node.<step>.toReview}}` are the numbers, for a message or a
   condition. The result of the step has the added records as JSON.
+
+An entry can say itself that a person should look at it, in a field `toCheck` with one or more
+sentences. It then waits, also when everything is filled in. The step for
+[e-invoices](./e-invoices.md) does this for each problem it finds.
 
 ## Send a message
 

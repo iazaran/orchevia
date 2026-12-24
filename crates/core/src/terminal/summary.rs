@@ -314,6 +314,8 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                     FileAction::Save => "saves",
                     FileAction::Add => "adds to",
                     FileAction::Record => "keeps records in",
+                    FileAction::Invoice => "checks e-invoices from",
+                    FileAction::MakeInvoice => "makes the e-invoice",
                 };
                 format!("{does} {}", work.path.trim())
             }

@@ -47,6 +47,7 @@ fn kind_of(one: &One<'_>, node: &Node) -> Option<CheckKind> {
             let check = node.config.data.as_ref().and_then(|data| data.check());
             check.map(|_| CheckKind::Facts)
         }
+        NodeKind::File if crate::file_step::reads_invoices(node) => Some(CheckKind::Invoices),
         NodeKind::File => crate::file_step::keeps_records(node).then_some(CheckKind::Records),
         NodeKind::GitHub => matches!(
             node.config.github_op,
@@ -268,6 +269,16 @@ fn of_row(one: &One<'_>, node: &Node, kind: CheckKind, row: &StoredNodeResult) -
         CheckKind::Records => {
             check.detail = about["recordsKept"]["summary"]
                 .as_str()
+                .or(row.error.as_deref())
+                .map(|words| short(words, MOST_WORDS))
+                .unwrap_or_default();
+        }
+        CheckKind::Invoices => {
+            let told = &about[crate::engine::INVOICES_CHECKED];
+            if told["problems"].as_u64().is_some_and(|count| count > 0) {
+                check.outcome = Outcome::Failed;
+            }
+            check.detail = (told["summary"].as_str())
                 .or(row.error.as_deref())
                 .map(|words| short(words, MOST_WORDS))
                 .unwrap_or_default();

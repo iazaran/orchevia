@@ -492,7 +492,12 @@ pub fn depends(node: &Node, unknown: &HashSet<String>) -> bool {
         // A step that was only shown counts as done, so its status is known.
         Some(name) => {
             let (id, field) = name.split_once('.').unwrap_or((name, "output"));
-            let told = crate::file_step::RECORD_VALUES.contains(&field);
+            let told = [
+                crate::file_step::RECORD_VALUES,
+                crate::file_step::INVOICE_VALUES,
+            ]
+            .iter()
+            .any(|values| values.contains(&field));
             let result = field.starts_with("output.") || matches!(field, "output" | "severity");
             (told || result) && unknown.contains(id)
         }

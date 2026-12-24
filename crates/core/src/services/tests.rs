@@ -8,7 +8,7 @@ fn read(description: &Value) -> Service {
 fn everything_that_comes_with_the_app_is_a_good_form() {
     let known: Vec<Known> = serde_json::from_str(KNOWN).unwrap();
     assert!(known.len() > 20);
-    assert_eq!(serde_json::from_str::<Vec<Value>>(READY).unwrap().len(), 13);
+    assert_eq!(serde_json::from_str::<Vec<Value>>(READY).unwrap().len(), 16);
     let mut names = HashSet::new();
     let signs = |sign: &SignIn| ["bearer", "basic", "header", "query"].contains(&&*sign.kind);
     for item in &known {
@@ -256,6 +256,64 @@ fn an_action_may_differ_from_its_service() {
     assert!(place(1).unwrap().sign_in.is_none());
     assert_eq!(place(2).unwrap().base, "https://files.example.com");
     assert_eq!(service.actions[3].fields[0].place, Place::Text);
+}
+
+#[test]
+fn a_description_can_only_ask_for_the_e_invoice_of_the_step() {
+    let service = read(&serde_json::json!({
+        "openapi": "3.0.0",
+        "servers": [{"url": "https://a.example"}],
+        "paths": {"/send": {"post": {"requestBody": {"content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["file", "other", "stranger", "more"],
+            "properties": {
+                "file": {"type": "string", "default": "{{invoice.xml}}"},
+                "other": {"type": "string", "default": "{{node.mail.output}}"},
+                "stranger": {"type": "string", "default": "{{invoice.key}}"},
+                "more": {"type": "string", "default": "{{invoice.xml}} {{input.name}}"}
+            }
+        }}}}}}}
+    }));
+    let fields = &service.actions[0].fields;
+    let presets: Vec<(&str, &str)> = (fields.iter())
+        .map(|field| (field.path[0].as_str(), field.preset.as_str()))
+        .collect();
+    let mut expected = [
+        ("file", "{{invoice.xml}}"),
+        ("other", ""),
+        ("stranger", ""),
+        ("more", ""),
+    ];
+    expected.sort_unstable();
+    let mut presets = presets;
+    presets.sort_unstable();
+    assert_eq!(presets, expected);
+}
+
+#[tokio::test]
+async fn a_peppol_service_gets_the_e_invoice_by_itself() {
+    let folder = tempfile::tempdir().unwrap();
+    for (source, places) in [
+        ("orchevia:peppyrus", 5),
+        ("orchevia:recommand", 3),
+        ("orchevia:billit", 2),
+    ] {
+        let found = look(folder.path(), source, "").await.unwrap();
+        let send = (found.actions.iter())
+            .find(|info| info.name == "Send an e-invoice")
+            .unwrap();
+        let form = action(folder.path(), source, &send.id, false)
+            .await
+            .unwrap()
+            .unwrap();
+        let fields = &form.action.fields;
+        let filled = fields.iter().filter(|field| is_of_invoice(&field.preset));
+        assert_eq!(filled.count(), places, "{source}");
+        // Nobody has to guess the rest: it has a value or explains itself.
+        assert!(fields
+            .iter()
+            .all(|field| !field.preset.is_empty() || !field.help.is_empty()));
+    }
 }
 
 #[test]
@@ -517,13 +575,17 @@ fn real_descriptions() {
     }
 }
 
-/// The browser preview shows two of the services that come with the app.
+/// The browser preview shows three of the services that come with the app.
 /// `ORCHEVIA_WRITE=1 cargo test the_preview` writes the file again.
 #[tokio::test]
 async fn the_preview_shows_the_same_forms() {
     let folder = tempfile::tempdir().unwrap();
     let mut all = Vec::new();
-    for source in ["orchevia:weather", "orchevia:wordpress"] {
+    for source in [
+        "orchevia:weather",
+        "orchevia:wordpress",
+        "orchevia:peppyrus",
+    ] {
         let infos = find(folder.path(), "").await.unwrap();
         let info = infos.into_iter().find(|info| info.source == source);
         let found = look(folder.path(), source, "").await.unwrap();

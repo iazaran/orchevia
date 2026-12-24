@@ -162,6 +162,37 @@
         [false, "Fill in 'Site'."],
         [false, "Fill in 'Title'."]
       ]
+    ],
+    [
+      {
+        "method": "post",
+        "url": "https://example.com/{{invoice.number}}",
+        "invoice": "{{input.file}}",
+        "body": { "type": "json", "text": "{\"xml\": \"{{invoice.xml}}\"}" }
+      },
+      []
+    ],
+    [
+      { "url": "https://example.com/{{invoice.receiver}}" },
+      [[false, "Choose the e-invoice to send."]]
+    ],
+    [
+      { "url": "https://example.com", "invoice": " " },
+      [
+        [false, "Choose the e-invoice to send."],
+        [
+          false,
+          "The request says nothing of the e-invoice. Put {{invoice.xml}} into its content, or leave the e-invoice out."
+        ]
+      ]
+    ],
+    [
+      {
+        "url": "https://example.com",
+        "query": [{ "name": "a", "value": "{{invoice.supplier}}" }],
+        "invoice": "~/a.xml"
+      },
+      [[false, "An e-invoice has no value 'invoice.supplier'."]]
     ]
   ]
 }

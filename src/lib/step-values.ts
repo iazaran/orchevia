@@ -7,7 +7,7 @@ import { getBackend } from './backend';
 import { localDay } from './dashboard';
 import { givenFields, resultFields } from './data-change';
 import { factParts } from './fact-check';
-import { keepsRecords } from './file-step';
+import { readsInvoices, valuesOf } from './file-step';
 import { checksFacts, NODE_KIND_META, type Workflow } from './workflow';
 
 const at = (workflowId: string, nodeId: string): string => `${workflowId}\n${nodeId}`;
@@ -41,8 +41,11 @@ export function stepValues(
             value: `{{node.${n.id}.output.${field}}}`,
             label: `“${field}” of: ${name}`,
           })),
-          ...(keepsRecords(n)
+          ...(valuesOf(n).includes('summary')
             ? [{ value: `{{node.${n.id}.summary}}`, label: `In one sentence: ${name}` }]
+            : []),
+          ...(readsInvoices(n)
+            ? [{ value: `{{node.${n.id}.details}}`, label: `What to look at: ${name}` }]
             : []),
           ...(checksFacts(n)
             ? [{ value: `{{node.${n.id}.report}}`, label: `What it found: ${name}` }]

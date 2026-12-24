@@ -1,0 +1,39 @@
+{
+  "own": {
+    "supplier": "Molenbos Print BV",
+    "supplierVat": "BE0123456749",
+    "supplierStreet": "Molenbosstraat 12",
+    "supplierPostcode": "9000",
+    "supplierCity": "Gent",
+    "supplierCountry": "BE",
+    "supplierPeppol": "0208:0123456749",
+    "account": "BE21 0012 3456 7803",
+    "currency": "EUR"
+  },
+  "data": {
+    "number": "2027-001",
+    "date": "2027-01-04",
+    "due": "2027-02-03",
+    "order": "PO-9",
+    "customer": {
+      "name": "Atelier Noord BV",
+      "vat": "BE0777712346",
+      "peppol": "0208:0777712346",
+      "address": {
+        "street": "Kaai 7",
+        "postcode": "2000",
+        "city": "Antwerpen",
+        "country": "BE"
+      }
+    },
+    "lines": [
+      {
+        "name": "Design",
+        "quantity": 2,
+        "unit": "hours",
+        "price": 50,
+        "vatRate": 21
+      }
+    ]
+  }
+}

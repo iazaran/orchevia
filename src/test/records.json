@@ -113,6 +113,24 @@
       "after": null
     },
     {
+      "about": "what the step before wants a person to look at",
+      "file": null,
+      "text": "{\"invoices\":[{\"source\":\"a.xml\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-7\",\"currency\":\"EUR\",\"amount\":\"120.00\",\"date\":\"2026-12-10\",\"lines\":[{\"name\":\"Pens\"}],\"toCheck\":[]},{\"source\":\"b.xml\",\"supplier\":\"Blue Harbor\",\"number\":\"INV-8\",\"currency\":\"EUR\",\"amount\":\"80.00\",\"date\":\"2026-12-11\",\"toCheck\":[\"The bank account is new.\",\" \",\"The total does not fit.\"]},{\"source\":\"c.pdf\",\"toCheck\":[\"This is an ordinary PDF.\"]},{\"source\":\"d.xml\",\"supplier\":\"Pine Studio\",\"number\":\"INV-1\",\"currency\":\"EUR\",\"amount\":\"5.00\",\"date\":\"2026-12-10\",\"toCheck\":\"a text says nothing\"},{\"source\":\"e.xml\",\"supplier\":\"Pine Studio\",\"number\":\"INV-2\",\"currency\":\"EUR\",\"amount\":\"5.00\",\"date\":\"2026-12-10\",\"toCheck\":[[\"odd\"]]}]}",
+      "outcomes": ["ready", "unusual", "incomplete", "ready", "ready"],
+      "problems": [
+        [1, "", "unusual", "The bank account is new."],
+        [1, "", "unusual", "The total does not fit."],
+        [2, "", "unusual", "This is an ordinary PDF."],
+        [2, "Supplier", "incomplete", "“Supplier” is missing."],
+        [2, "Number", "incomplete", "“Number” is missing."],
+        [2, "Currency", "incomplete", "“Currency” is missing."],
+        [2, "Amount", "incomplete", "“Amount” is missing."],
+        [2, "Date", "incomplete", "“Date” is missing."]
+      ],
+      "differences": [],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\na.xml,Blue Harbor,INV-7,EUR,120.00,2026-12-10\nd.xml,Pine Studio,INV-1,EUR,5.00,2026-12-10\ne.xml,Pine Studio,INV-2,EUR,5.00,2026-12-10\n"
+    },
+    {
       "about": "what a person types stands for what came, and the way of the source decides",
       "file": null,
       "work": { "decimals": "comma", "dates": "dayFirst" },

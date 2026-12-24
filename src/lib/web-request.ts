@@ -5,6 +5,7 @@
  */
 
 import { referencedVariables, renderPromptStrict } from './agents';
+import { SEND_VALUES } from './invoice-step';
 
 export type WebMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
@@ -37,6 +38,9 @@ export interface WebRequest {
   body?: WebBody;
   auth?: WebAuth;
   keep?: WebKeep;
+  /** The file of an e-invoice. It is checked before anything is sent, and the
+   * request says `{{invoice.xml}}` or another of `SEND_VALUES`. */
+  invoice?: string;
   /** The action of a service that filled this in, so its form opens again. */
   from?: ServiceRef;
 }
@@ -103,6 +107,19 @@ export function webRequestProblems(request: WebRequest): [boolean, string][] {
     else if (/^https?:\/\/($|[/?#])/i.test(url))
       say('The address has no host. Write one such as https://api.example.com/items.');
   }
+  const ofInvoice = ownReferences(request).filter((name) => name.startsWith(OF_INVOICE));
+  if (
+    (request.invoice !== undefined || ofInvoice.length > 0) &&
+    (request.invoice ?? '').trim() === ''
+  )
+    say('Choose the e-invoice to send.');
+  if (request.invoice !== undefined && ofInvoice.length === 0)
+    say(
+      'The request says nothing of the e-invoice. Put {{invoice.xml}} into its content, or leave the e-invoice out.',
+    );
+  for (const name of ofInvoice)
+    if (!SEND_VALUES.includes(name.slice(OF_INVOICE.length)))
+      say(`An e-invoice has no value '${name}'.`);
   if ((request.query ?? []).some((pair) => pair.name.trim() === ''))
     say('Name each value that is added to the address.');
   if ((request.headers ?? []).some((pair) => !headerNameOk(pair.name.trim())))
@@ -146,8 +163,24 @@ export function webRequestProblems(request: WebRequest): [boolean, string][] {
   return found;
 }
 
-/** Every variable that a request reads. */
-export function webRequestReferences(request: WebRequest): string[] {
+/** How the values of the e-invoice begin that a request sends. */
+const OF_INVOICE = 'invoice.';
+
+/** Why a request cannot be tried from the editor of its step (`no_try`). */
+export const noTry = (request: WebRequest): string | null =>
+  request.invoice === undefined
+    ? null
+    : 'An e-invoice is sent by a run only. Rehearse the workflow to see what would be sent.';
+
+/** Every variable that a request reads. Those of its e-invoice are not of the
+ * run: `webRequestProblems` looks at them. */
+export const webRequestReferences = (request: WebRequest): string[] =>
+  [...new Set([...ownReferences(request), ...referencedVariables(request.invoice ?? '')])]
+    .filter((name) => !name.startsWith(OF_INVOICE))
+    .sort();
+
+/** The variables in everything that is sent. */
+function ownReferences(request: WebRequest): string[] {
   const texts = [
     request.url,
     ...(request.query ?? []).map((pair) => pair.value ?? ''),

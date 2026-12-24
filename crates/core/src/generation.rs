@@ -1290,6 +1290,10 @@ fn compile_node_config(
                     format!(
                         "'{label}': keeps records in {place}. Check the place, and which fields tell one record from another."
                     )
+                } else if work.action == crate::file_step::FileAction::MakeInvoice {
+                    format!(
+                        "'{label}': saves an e-invoice as {place}. Check the place, and write your own company into the step."
+                    )
                 } else {
                     format!("'{label}': writes to {place}. Check that this is the right place.")
                 });
@@ -1959,8 +1963,10 @@ Rules (violations are rejected, be precise):
   - "data" with "read":"text" and "op":"pick" takes values out of one text without AI, when they stand at the same place in every such text, such as a form mail, a booking line or a commit title. Config: "data" {{"source":"{{{{input.mailText}}}}","read":"text","changes":[{{"op":"pick","values":[{{"name":"guest","from":{{"place":"after","text":"Name:"}}}},{{"name":"arrival","from":{{"place":"part","number":3,"by":","}},"shape":"date"}}]}}]}}. "from" is one of {{"place":"after","text":"Name:"}} (what stands behind these words, to the end of the line, part or sentence), {{"place":"part","number":2,"by":","}}, {{"place":"between","after":"[","before":"]"}}, {{"place":"word","number":1}}, {{"place":"line","number":1}} (-1 is the last one), {{"place":"field","path":"customer.name"}} (with "read":"json") and {{"place":"all"}}. "shape" is text, number, date or time; "write" is asIs, capital, small, large or plain (a number or a date in one fixed form, to compare it); "known" lists the only values that are right; "optional":true when it may be missing. Later steps use {{{{node.<key>.output.guest}}}}, also as "left" of a Condition: node.<key>.output.guest. {{{{node.<key>.output.problems}}}} is empty when every value is there and clear, so put a Condition with "left":"node.<key>.output.problems","op":"equals","right":"" behind it, and let the other way tell the person. Use an Agent step instead when the texts are free text.
   - "data" with "op":"check" as its last change checks the facts and promises in a text without AI: prices, discounts, dates, times, quantities, availability and commitments. Config: "data" {{"source":"{{{{node.<draft key>.output}}}}","changes":[{{"op":"check","about":"{{{{input.guest}}}}","sources":[{{"name":"Bookings","text":"{{{{node.<key>.output}}}}"}},{{"name":"House rules","from":"file","text":"~/Hotel/rules.txt"}},{{"name":"Booking files","from":"folder","text":"~/Hotel/bookings"}},{{"name":"Mails","from":"mail"}}],"rules":[{{"says":"Do not offer discounts","never":"discount|free|refund|guarantee|availability|price|date|time|words","words":["only with never words"],"exceptConfirmed":true,"source":"Bookings"}}]}}]}}. Its output is exactly PASS or FAIL; {{{{node.<key>.report}}}} is the result in words and {{{{node.<key>.claims}}}} the list as JSON. Only "take" can stand before it. "about" is the name of the person, and "folder" and "mail" need it. "mail" reads the mailbox whose new mails start the workflow. Set "theirs":true for a text that the customer wrote: it can cancel or change something, and it confirms nothing. Use this step whenever an Agent step writes to a customer, guest or partner: draft, then this check, then a Condition with "verdictIs" "PASS", then a Human Approval, then the step that sends. The false edge goes back to the draft step with {{{{node.<key>.report}}}} and maxVisits, or to a "message" that tells the person what has no source. Write a rule only when the goal asks for one, never invent a source, and never use the output of an Agent step as one.
   - "wait" pauses the run. Config: "waitSecs" 1-43200.
-  - "file" works with files on this computer, without AI. Config: "file" {{"action":"read|list|save|add|record","path":"~/News/{{{{run.date}}}}.md","text":"{{{{node.<key>.output}}}}","replace":false}}. "read" gives the text of a text or CSV file (an Agent step reads PDF, Word and pictures); "list" gives the files of a folder, newest first, as a JSON list of name, path, changed and size; "save" writes a new text file (with "replace":false it picks a free name when that one is taken); "add" adds a line to the end of a text file, or rows to a .csv table: a JSON object or list whose fields have the names of its columns, which also starts the table. "path" starts with ~/ or is relative to the workflow's folder; {{{{run.date}}}} is the day of the run. The result of "save" and "add" is the path of the file. Prefer this to a Command, and to an Agent step that only writes a text it was given.
+  - "file" works with files on this computer, without AI. Config: "file" {{"action":"read|list|save|add|record|invoice|makeInvoice","path":"~/News/{{{{run.date}}}}.md","text":"{{{{node.<key>.output}}}}","replace":false}}. "read" gives the text of a text or CSV file (an Agent step reads PDF, Word and pictures); "list" gives the files of a folder, newest first, as a JSON list of name, path, changed and size; "save" writes a new text file (with "replace":false it picks a free name when that one is taken); "add" adds a line to the end of a text file, or rows to a .csv table: a JSON object or list whose fields have the names of its columns, which also starts the table. "path" starts with ~/ or is relative to the workflow's folder; {{{{run.date}}}} is the day of the run. The result of "save" and "add" is the path of the file. Prefer this to a Command, and to an Agent step that only writes a text it was given.
   - The "file" action "record" keeps records such as invoices, orders, bookings or applicants in a .csv table, each once. Use it instead of "add" when the same thing can come twice, or when an amount or a date matters. Config: "file" {{"action":"record","path":"~/Invoices.csv","text":"{{{{node.<key>.output}}}}","records":{{"fields":[{{"name":"Source","type":"source"}},{{"name":"Supplier","type":"text","key":true}},{{"name":"Number","type":"text","key":true}},{{"name":"Date","type":"date","required":true}},{{"name":"Amount","type":"amount","required":true,"max":"5000"}},{{"name":"Currency","type":"currency","required":true}}]}}}}. "type" is text, whole, amount, currency, date, yesNo or source (the file, mail or link it comes from). The fields with "key":true together tell one record from another. "min" and "max" (amount, whole, date) only when the goal gives a limit. Add "decimals":"comma|point" or "dates":"dayFirst|monthFirst" to "records" only when the goal says how the sources write them, and "ask":true when the person wants to see each new record first. The step never guesses: it adds what is new and complete, leaves out what is there, and lets the person decide in the Inbox about what is changed, missing, unclear or unusual, so it needs no Human Approval and no Condition for that. Tell the Agent step before it to answer with a JSON list whose objects have the names of these fields, to copy amounts and dates exactly as the source writes them, and to leave a text empty when the source does not say it. Its result is JSON with "summary", "records" (the added ones) and "review"; later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.added}}}} and {{{{node.<key>.toReview}}}}.
+  - The "file" action "invoice" reads and checks electronic invoices (XML files in UBL or CII, and PDF files that carry one, such as Factur-X and ZUGFeRD) exactly and without AI. Use it instead of an Agent step when the goal is about e-invoices; an ordinary PDF or a scan is none and needs an Agent step. Config: "file" {{"action":"invoice","path":"{{{{input.filePaths}}}}","invoice":{{"earlier":"~/Invoices.csv"}}}}. "path" is a file, a folder, or a value that lists files, such as {{{{input.filePaths}}}} or {{{{input.mailFiles}}}}. "text" is optional: an order as JSON or CSV to compare with. "earlier" is optional: the table of the invoices before, to notice a new bank account. Add "rules":"peppol" to "invoice" for the rules of the Peppol network. Its result is JSON {{"invoices":[...]}} with source, file, result (good, look, wrong or unread), kind, number, date, due, supplier, supplierVat, customer, order, currency, net, vat, amount, toPay, account, reference, lines and toCheck. Give it to a "record" step whose fields have such names: what has something to check waits there for the person. Later steps can use {{{{node.<key>.summary}}}}, {{{{node.<key>.problems}}}} (how many things to check, 0 when all is fine) and {{{{node.<key>.details}}}}.
+  - The "file" action "makeInvoice" makes a new e-invoice as an XML file and checks it before it is saved. Config: "file" {{"action":"makeInvoice","path":"~/Invoices out/{{{{run.date}}}}.xml","text":"{{{{node.<key>.output}}}}","invoice":{{"form":"peppol"}}}}. "form" is peppol or cii. "text" is JSON with number, date, due, order, customer (name, vat, peppol, address with street, postcode, city and country) and lines (name, quantity, unit, price without VAT, vatRate). The person writes their own company into the step, so do not invent it. Its result is the path of the file. To send an e-invoice through a service of the Peppol network, use an "http" step that also has "invoice":"{{{{node.<key>.output}}}}" (the path of the file) next to "url" and "body", and write {{{{invoice.xml}}}}, {{{{invoice.base64}}}}, {{{{invoice.sender}}}} or {{{{invoice.receiver}}}} where the service wants them: the step checks the e-invoice first and never sends the same one twice.
   - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}. Include required branches, number, and title for the chosen operation.
@@ -3182,6 +3188,49 @@ Good luck!"#;
         assert!(draft.repairs.contains(
             &"'Keep them': keeps records in ~/Invoices.csv. Check the place, and which fields tell one record from another.".to_string()
         ), "{:?}", draft.repairs);
+    }
+
+    /// The examples of the prompt itself have to be steps that work.
+    #[test]
+    fn drafts_can_work_with_e_invoices_the_way_the_prompt_shows_it() {
+        let prompt = build_generator_prompt("Check my e-invoices", &[], &["file"], None, "");
+        let shown = |action: &str| -> serde_json::Value {
+            let start = format!(r#"{{"action":"{action}","path""#);
+            let start = prompt.find(&start).unwrap();
+            let mut found = serde_json::Deserializer::from_str(&prompt[start..]).into_iter();
+            found.next().unwrap().unwrap()
+        };
+        let mut make = shown("makeInvoice");
+        make["text"] = "{{node.check.output}}".into();
+        let text = serde_json::json!({
+            "name": "Invoices",
+            "inputs": [{"name": "filePaths", "default": "[]"}],
+            "nodes": [
+                {"key": "start", "type": "start"},
+                {"key": "check", "type": "file", "config": {"file": shown("invoice")}},
+                {"key": "make", "type": "file", "label": "Make it", "config": {"file": make}},
+                {"key": "tell", "type": "message", "config": {
+                    "message": "{{node.check.summary}} {{node.check.problems}} {{node.check.details}} {{node.make.summary}}"
+                }},
+                {"key": "end", "type": "end"}
+            ],
+            "edges": [
+                {"from": "start", "to": "check"}, {"from": "check", "to": "make"},
+                {"from": "make", "to": "tell"}, {"from": "tell", "to": "end"}
+            ]
+        });
+        let proposal = parse_proposal(&text.to_string()).unwrap();
+        let draft = compile_proposal(&proposal, &role_map(), "wf-test", None).unwrap();
+        assert!(draft.blocking_errors().is_empty(), "{:?}", draft.issues);
+        let work = draft.workflow.nodes[1].config.file.as_ref().unwrap();
+        assert_eq!(work.earlier(), Some("~/Invoices.csv"));
+        assert!(
+            draft.repairs.contains(
+                &"'Make it': saves an e-invoice as ~/Invoices out/{{run.date}}.xml. Check the place, and write your own company into the step.".to_string()
+            ),
+            "{:?}",
+            draft.repairs
+        );
     }
 
     #[test]

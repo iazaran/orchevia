@@ -23,6 +23,7 @@ pub(super) fn all() -> Vec<Template> {
         guest_welcome(),
         folder_table(),
         website_check(),
+        invoice_check(),
         new_files(),
         new_headlines(),
     ]
@@ -777,6 +778,99 @@ fn folder_table() -> Template {
             kind: WatcherKind::FolderChanged,
             words: None,
             pattern: Some("*.pdf, *.docx, *.odt, *.txt, *.jpg, *.jpeg, *.png".into()),
+            folder: true,
+        },
+    )
+}
+
+/// No AI takes part: an e-invoice says exactly what is in it.
+fn invoice_check() -> Template {
+    const TABLE: &str = "Invoices.csv";
+    let mut check = write_file(
+        "check",
+        row(1),
+        "Check the e-invoices",
+        FileAction::Invoice,
+        "{{input.filePaths}}",
+        "",
+    );
+    if let Some(work) = &mut check.config.file {
+        work.text = None;
+        work.invoice = Some(crate::einvoice::InvoiceWork {
+            earlier: TABLE.into(),
+            ..Default::default()
+        });
+    }
+    let mut records = write_file(
+        "keep",
+        row(2),
+        "Keep them in the table",
+        FileAction::Record,
+        TABLE,
+        "{{node.check.output}}",
+    );
+    if let Some(work) = &mut records.config.file {
+        let field = |name: &str, kind: FieldType, required: bool, key: bool| RecordField {
+            name: name.into(),
+            kind,
+            required,
+            key,
+            ..RecordField::default()
+        };
+        work.records = Some(RecordWork {
+            fields: vec![
+                field("Date", FieldType::Date, true, false),
+                field("Kind", FieldType::Text, false, false),
+                field("Supplier", FieldType::Text, true, true),
+                field("Number", FieldType::Text, true, true),
+                field("Amount", FieldType::Amount, true, false),
+                field("Currency", FieldType::Currency, true, false),
+                field("Due", FieldType::Date, false, false),
+                field("Order", FieldType::Text, false, false),
+                field("Supplier VAT", FieldType::Text, false, false),
+                field("Account", FieldType::Text, false, false),
+                field("File", FieldType::Source, false, false),
+            ],
+            ..RecordWork::default()
+        });
+    }
+    let nodes = vec![
+        start(),
+        check,
+        records,
+        tell(
+            "tell",
+            (MAIN, row(3)),
+            "Tell me",
+            "New e-invoices",
+            "{{node.check.summary}}\nYour table: {{node.keep.summary}}\n\n{{node.check.details}}",
+        ),
+        end(row(4)),
+    ];
+    starts_with(
+        template(
+            "invoice-check",
+            "Check E-invoices from a Folder",
+            "everyday",
+            "Put e-invoices into a folder: XML files, Factur-X and ZUGFeRD. Each one is read exactly and checked: its sums, its VAT, the European rules and whether the supplier has a new bank account. The good ones go into one table, each once. The others wait until you have looked. It needs no AI.",
+            vec![described(
+                "filePaths",
+                "E-invoices",
+                None,
+                "The whole path of an e-invoice, or of a folder with e-invoices.",
+            )],
+            nodes,
+            edges(&[
+                ("start", "check", None),
+                ("check", "keep", None),
+                ("keep", "tell", None),
+                ("tell", "end", None),
+            ]),
+        ),
+        TemplateStart::Event {
+            kind: WatcherKind::FolderChanged,
+            words: None,
+            pattern: Some("*.xml, *.pdf".into()),
             folder: true,
         },
     )

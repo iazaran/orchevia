@@ -38,6 +38,7 @@ it('says how each everyday template starts', () => {
     'new-files': 'When a file arrives',
     'new-headlines': 'When a site has something new',
     'website-check': 'Every 15 minutes',
+    'invoice-check': 'When a file arrives',
   });
 });
 

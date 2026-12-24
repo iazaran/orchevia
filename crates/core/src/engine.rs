@@ -42,6 +42,7 @@ mod asking;
 mod checking;
 mod exact;
 mod facts;
+mod invoicing;
 mod proof;
 mod recording;
 mod rehearse;
@@ -51,6 +52,7 @@ mod steps;
 mod trial;
 pub use asking::{preview, Preview};
 pub(crate) use checking::broken_in;
+pub(crate) use invoicing::KEPT as INVOICES_CHECKED;
 pub(crate) use sending::{kind_of, mark_exact};
 pub(crate) use steps::{missing_setup, wait_text};
 
@@ -4696,6 +4698,7 @@ async fn execute_fixture_task(
         }
         metadata["simulated"] = serde_json::json!(true);
         recording::note_sample(&task.node, &fixture.stdout, &mut metadata);
+        invoicing::note_sample(&task.node, &fixture.stdout, &mut metadata);
         if let Some(command) = &planned {
             metadata["command"] = serde_json::json!(command);
         }
@@ -8687,7 +8690,11 @@ pub(crate) fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNo
         format!("node.{}.severity", row.node_id),
         severity_from_json(&row.structured_json).unwrap_or_default(),
     );
-    for (name, value) in recording::values_of(&row.structured_json) {
+    let told = recording::values_of(&row.structured_json);
+    for (name, value) in told
+        .into_iter()
+        .chain(invoicing::values_of(&row.structured_json))
+    {
         vars.insert(format!("node.{}.{name}", row.node_id), value);
     }
     for (part, text) in facts::parts_of(row) {

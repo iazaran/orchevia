@@ -27,6 +27,7 @@ pub mod desktop;
 pub mod direct;
 pub mod draft_context;
 mod earlier;
+pub mod einvoice;
 pub mod engine;
 pub mod evidence;
 pub mod exact;
@@ -126,6 +127,8 @@ mod exact_engine_tests;
 mod fact_engine_tests;
 #[cfg(test)]
 mod feedback_engine_tests;
+#[cfg(test)]
+mod invoices_engine_tests;
 #[cfg(test)]
 mod plain_steps_tests;
 #[cfg(test)]

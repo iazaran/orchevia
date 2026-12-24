@@ -8,6 +8,7 @@
 import { NEVER, VERDICTS } from './claims';
 import { SOURCE_FROM } from './fact-check';
 import { FILE_ACTIONS } from './file-step';
+import { INVOICE_FORMS, INVOICE_RULES } from './invoice-step';
 import { FIELD_TYPES } from './records';
 
 type Fields = Record<string, unknown>;
@@ -57,8 +58,9 @@ function httpShape(http: Fields): void {
   choice(http, 'keep', ['text', 'links', 'entries', 'raw']);
   pairs(http, 'query');
   pairs(http, 'headers');
-  for (const name of ['body', 'auth'])
+  for (const name of ['body', 'auth', 'invoice'])
     if (http[name] === null) Reflect.deleteProperty(http, name);
+  if (http.invoice !== undefined) text(http, 'invoice');
   if (http.body !== undefined) {
     const body = fields(http.body, 'body');
     choice(body, 'type', ['json', 'form', 'text'], true);
@@ -203,6 +205,15 @@ function recordShape(records: Fields): void {
   yesOrNo(records, 'ask');
 }
 
+function invoiceShape(invoice: Fields): void {
+  choice(invoice, 'rules', INVOICE_RULES);
+  choice(invoice, 'form', INVOICE_FORMS);
+  if (invoice.earlier !== undefined) text(invoice, 'earlier');
+  if (invoice.own === undefined) return;
+  const own = fields(invoice.own, 'own');
+  for (const name of Object.keys(own)) text(own, name);
+}
+
 function fileShape(file: Fields): void {
   choice(file, 'action', FILE_ACTIONS);
   file.action ??= 'read';
@@ -212,6 +223,8 @@ function fileShape(file: Fields): void {
   yesOrNo(file, 'replace');
   if (file.records === null) delete file.records;
   if (file.records !== undefined) recordShape(fields(file.records, 'records'));
+  if (file.invoice === null) delete file.invoice;
+  if (file.invoice !== undefined) invoiceShape(fields(file.invoice, 'invoice'));
 }
 
 function draftShape(draft: Fields): void {

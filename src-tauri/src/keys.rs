@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
+use orchevia_core::einvoice;
 use orchevia_core::keys::{self, KeyInfo, Vault};
 use orchevia_core::web_request::{self, Answer, WebRequest};
 use tauri::State;
@@ -98,6 +99,9 @@ pub async fn delete_key(state: State<'_, AppState>, name: String) -> Result<()> 
 /// Send the request of a step once, to see what comes back before a run.
 #[tauri::command]
 pub async fn try_web_request(request: WebRequest, vars: HashMap<String, String>) -> Result<Answer> {
+    if let Some(why) = web_request::no_try(&request) {
+        return Err(why.into());
+    }
     let limit = Duration::from_secs(30);
     let flag = Arc::new(AtomicBool::new(false));
     let reach = web_request::Reach {
@@ -116,6 +120,24 @@ pub async fn try_web_request(request: WebRequest, vars: HashMap<String, String>)
     )
     .await
     .map_err(|failed| failed.message)
+}
+
+/// Read an e-invoice in the editor: a pasted text or a file in base64, or the
+/// sample when there is neither.
+#[tauri::command]
+pub fn try_invoice(
+    name: String,
+    text: String,
+    file: Option<String>,
+    rules: einvoice::Rules,
+) -> Result<einvoice::TriedInvoice> {
+    einvoice::try_reading(&name, &text, file.as_deref(), rules)
+}
+
+/// Make an e-invoice from sample data in the editor. Nothing is saved.
+#[tauri::command]
+pub fn try_new_invoice(text: String, invoice: einvoice::InvoiceWork) -> Result<einvoice::TriedNew> {
+    einvoice::try_making(&text, &invoice)
 }
 
 /// How many items a step with **Only new items** remembers.

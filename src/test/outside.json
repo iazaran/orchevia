@@ -614,7 +614,13 @@
               {
                 "op": "pick",
                 "values": [
-                  { "name": "First Name", "from": { "place": "after", "text": "Name" } }
+                  {
+                    "name": "First Name",
+                    "from": {
+                      "place": "after",
+                      "text": "Name"
+                    }
+                  }
                 ]
               }
             ]
@@ -646,5 +652,73 @@
       "node.code": "text"
     },
     "problems": ["code"]
+  },
+  {
+    "name": "what is in an e-invoice is a text of the supplier, also in words about it",
+    "kind": "folderChanged",
+    "nodes": [
+      {
+        "id": "check",
+        "type": "file",
+        "label": "check",
+        "config": {
+          "file": {
+            "action": "invoice",
+            "path": "{{input.filePaths}}"
+          }
+        }
+      },
+      {
+        "id": "make",
+        "type": "file",
+        "label": "make",
+        "config": {
+          "file": {
+            "action": "makeInvoice",
+            "path": "new.xml",
+            "text": "{{node.check.output}}"
+          }
+        }
+      },
+      {
+        "id": "own",
+        "type": "file",
+        "label": "own",
+        "config": {
+          "file": {
+            "action": "makeInvoice",
+            "path": "own.xml",
+            "text": "{{input.data}}"
+          }
+        }
+      },
+      {
+        "id": "sh",
+        "type": "command",
+        "label": "sh",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{node.check.details}}"]
+        }
+      },
+      {
+        "id": "safe",
+        "type": "command",
+        "label": "safe",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{node.check.problems}} {{node.own.summary}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.check": "text",
+      "node.check.summary": "text",
+      "node.check.details": "text",
+      "node.make.summary": "text",
+      "node.make.details": "text",
+      "node.sh": "text"
+    },
+    "problems": ["sh"]
   }
 ]

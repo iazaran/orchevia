@@ -195,15 +195,22 @@ function stepTouches(
         path.trim() === '' ? 'a file that you choose' : placeOf(path.trim(), folder);
       if (action === 'list') return add('reads', 'Lists the files of', where);
       if (action === 'read') return add('reads', 'Reads the file', where);
+      if (action === 'invoice') {
+        const earlier = config.file?.invoice?.earlier?.trim() ?? '';
+        if (earlier !== '') add('reads', 'Reads the file', placeOf(earlier, folder));
+        return add('reads', 'Reads e-invoices from', where);
+      }
       return add(
         'changes',
         action === 'add'
           ? 'Adds to the file'
           : action === 'record'
             ? 'Adds new records to the table'
-            : replace === true
-              ? 'Replaces the file'
-              : 'Saves a new file',
+            : action === 'makeInvoice'
+              ? 'Saves a new e-invoice as'
+              : replace === true
+                ? 'Replaces the file'
+                : 'Saves a new file',
         where,
       );
     }
@@ -234,6 +241,8 @@ function stepTouches(
         const which = name === '' ? 'an export that you choose' : `“${name}”`;
         return add('reads', 'Reads the website you showed as', which);
       }
+      const invoice = (config.http?.invoice ?? '').trim();
+      if (invoice !== '') add('reads', 'Reads the file', placeOf(invoice, folder));
       // The address itself, never the name of a service that a file can claim.
       const place = siteOf(config.http?.url ?? '');
       const where = place === '' ? 'an address that you enter' : place;

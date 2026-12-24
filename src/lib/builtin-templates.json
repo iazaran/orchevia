@@ -2170,8 +2170,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "channel_id": "{{input.channel}}",
-              "limit": "{{input.period}}"
+              "limit": "{{input.period}}",
+              "channel_id": "{{input.channel}}"
             }
           },
           "label": "Read the channel"
@@ -7641,6 +7641,191 @@
         "kind": "interval",
         "everySecs": 900
       }
+    }
+  },
+  {
+    "id": "invoice-check",
+    "version": 1,
+    "name": "Check E-invoices from a Folder",
+    "description": "Put e-invoices into a folder: XML files, Factur-X and ZUGFeRD. Each one is read exactly and checked: its sums, its VAT, the European rules and whether the supplier has a new bank account. The good ones go into one table, each once. The others wait until you have looked. It needs no AI.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-invoice-check",
+      "name": "Check E-invoices from a Folder",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "check",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "invoice",
+              "path": "{{input.filePaths}}",
+              "invoice": {
+                "earlier": "Invoices.csv"
+              }
+            }
+          },
+          "label": "Check the e-invoices"
+        },
+        {
+          "id": "keep",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "record",
+              "path": "Invoices.csv",
+              "text": "{{node.check.output}}",
+              "records": {
+                "fields": [
+                  {
+                    "name": "Date",
+                    "type": "date",
+                    "required": true
+                  },
+                  {
+                    "name": "Kind",
+                    "type": "text"
+                  },
+                  {
+                    "name": "Supplier",
+                    "type": "text",
+                    "required": true,
+                    "key": true
+                  },
+                  {
+                    "name": "Number",
+                    "type": "text",
+                    "required": true,
+                    "key": true
+                  },
+                  {
+                    "name": "Amount",
+                    "type": "amount",
+                    "required": true
+                  },
+                  {
+                    "name": "Currency",
+                    "type": "currency",
+                    "required": true
+                  },
+                  {
+                    "name": "Due",
+                    "type": "date"
+                  },
+                  {
+                    "name": "Order",
+                    "type": "text"
+                  },
+                  {
+                    "name": "Supplier VAT",
+                    "type": "text"
+                  },
+                  {
+                    "name": "Account",
+                    "type": "text"
+                  },
+                  {
+                    "name": "File",
+                    "type": "source"
+                  }
+                ]
+              }
+            }
+          },
+          "label": "Keep them in the table"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{node.check.summary}}\nYour table: {{node.keep.summary}}\n\n{{node.check.details}}",
+            "extendOnOutput": false,
+            "subject": "New e-invoices",
+            "sendTo": "inbox"
+          },
+          "label": "Tell me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "check"
+        },
+        {
+          "id": "e1",
+          "source": "check",
+          "target": "keep"
+        },
+        {
+          "id": "e2",
+          "source": "keep",
+          "target": "tell"
+        },
+        {
+          "id": "e3",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "filePaths",
+          "label": "E-invoices",
+          "required": true,
+          "description": "The whole path of an e-invoice, or of a folder with e-invoices."
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "folderChanged",
+      "pattern": "*.xml, *.pdf",
+      "folder": true
     }
   },
   {

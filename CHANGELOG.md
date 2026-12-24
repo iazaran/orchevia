@@ -133,6 +133,14 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
   like this now.
 
+- **E-invoices** ([guide](./docs/e-invoices.md)). Orchevia reads e-invoices (UBL, CII, Factur-X and
+  ZUGFeRD) exactly and without AI, and says in plain words what is wrong with them. It compares one
+  with your order and tells you when a supplier suddenly has a new bank account.
+- **Make and send an e-invoice** for the Peppol network from your own data. The sums are worked out,
+  and nothing is made up. Send it through Peppyrus, Recommand or Billit with your own account. Each
+  one is checked first, and the same one is never sent twice.
+- **Check E-invoices from a Folder**, a template that puts good e-invoices into your table and lets
+  you decide about the rest.
 - **Check the facts before you say yes**
   ([guide](./docs/steps-without-ai.md#check-the-facts-in-a-text)). A new step compares the prices,
   dates, times and promises in a text with your bookings, files and mails, on your computer and

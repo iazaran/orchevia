@@ -459,6 +459,7 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
         }
         NodeKind::Http => {
             let request = config.http.as_ref().ok_or("This step has no address.")?;
+            let letter = invoicing::letter(db, task, &mut vars)?;
             let (address, content) = crate::web_request::preview(request, &vars)?;
             let fields = match &request.body {
                 Some(crate::web_request::Body::Form { fields }) => fields
@@ -473,12 +474,23 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
                 _ => Vec::new(),
             };
             Planned {
-                does: format!("Send a {} request", request.method.name()),
+                does: match &letter {
+                    Some(_) => {
+                        format!("Send an e-invoice with a {} request", request.method.name())
+                    }
+                    None => format!("Send a {} request", request.method.name()),
+                },
+                title: letter.as_ref().map(|letter| letter.title.clone()),
                 place: format!("{} {address}", request.method.name()),
                 target: address,
                 account: (request.auth.as_ref())
                     .map_or_else(String::new, |auth| format!("key “{}”", auth.key().trim())),
-                editable: request.body.is_some(),
+                // The e-invoice was checked as it is.
+                editable: request.body.is_some() && letter.is_none(),
+                revision: letter
+                    .as_ref()
+                    .map_or_else(String::new, |one| one.fingerprint.clone()),
+                limits: letter.map_or_else(Vec::new, |one| one.notes),
                 json: matches!(request.body, Some(crate::web_request::Body::Json { .. })),
                 content: if fields.is_empty() {
                     content
@@ -526,7 +538,8 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
         }
         NodeKind::File => {
             let work = config.file.clone().unwrap_or_default();
-            let (does, path, content) = steps::file_change(db, task, &vars)?;
+            let found = steps::file_change(db, task, &vars)?;
+            let path = found.path;
             let own = db
                 .list_outside_actions(&crate::actions::Which {
                     run_id: Some(task.run_id.clone()),
@@ -542,11 +555,13 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
                     && line.state == crate::actions::State::Confirmed
             });
             Planned {
-                does,
+                does: found.does,
                 target: shown.clone(),
                 place: shown,
-                content,
-                editable: true,
+                content: found.text,
+                // A new invoice is only corrected in its data.
+                editable: !crate::file_step::makes_invoice(&task.node),
+                limits: found.notes,
                 // Rows are only added, so other rows may come meanwhile.
                 revision: if work.replace && !ours {
                     crate::exact::fingerprint(&path)
@@ -669,6 +684,11 @@ pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec
         }
         Kind::Draft => vec![Intent {
             part: reply_draft::mail_in(&planned.place),
+            ..one
+        }],
+        // Another run finds the same e-invoice by it.
+        Kind::Web => vec![Intent {
+            revision: planned.revision.clone(),
             ..one
         }],
         // A file gets its content only when it is written.

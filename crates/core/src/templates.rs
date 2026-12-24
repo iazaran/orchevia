@@ -3484,6 +3484,18 @@ done
             std::fs::create_dir_all(data_file.parent().unwrap()).unwrap();
             std::fs::write(&data_file, "month,total\nJan,10\n").unwrap();
             let data_file = data_file.to_string_lossy().into_owned();
+            // One good e-invoice, and the same one with a wrong sum.
+            let good = crate::einvoice::tests::UBL;
+            let wrong = crate::einvoice::tests::changed(
+                good,
+                &[(">984.86<", ">985.86<"), (">2026-0417<", ">2026-0418<")],
+            );
+            let invoices = [("a.xml", good), ("b.xml", wrong.as_str())].map(|(name, xml)| {
+                let path = case.join("input").join(name);
+                std::fs::write(&path, xml).unwrap();
+                path
+            });
+            let invoices = serde_json::json!(invoices).to_string();
             let video_file = case.join("input").join("talk.mp4");
             std::fs::write(&video_file, "video").unwrap();
             let video_file = video_file.to_string_lossy().into_owned();
@@ -3543,6 +3555,7 @@ done
                 ("filePath", data_file.as_str()),
                 ("fileNames", "it's new.txt"),
                 ("entryList", "Late trains\nhttps://a.example/1"),
+                ("filePaths", invoices.as_str()),
             ]
             .into_iter()
             .filter(|(name, _)| workflow.inputs.iter().any(|i| i.name == *name))
@@ -3816,6 +3829,23 @@ done
                     assert!(said("1 added, 1 needs a look.\n\nShop 7"), "{told:?}");
                 }
                 "folder-table" => assert!(repo.join("Table.csv").is_file()),
+                "invoice-check" => {
+                    let table = std::fs::read_to_string(repo.join("Invoices.csv")).unwrap();
+                    let lines: Vec<&str> = table.lines().collect();
+                    assert_eq!(lines.len(), 2, "{table}");
+                    assert!(
+                        lines[1].starts_with(
+                            "2026-12-01,invoice,Molenbos Print BV,2026-0417,984.86,EUR,2026-12-31,PO-2026-88,BE0123456749,BE21001234567803,"
+                        ),
+                        "{table}"
+                    );
+                    let told = db.list_notifications(20, false).unwrap();
+                    let body = "2 files: 1 is good, 1 is wrong.\nYour table: 1 added, 1 needs a look.\n\nInvoice 2026-0418";
+                    assert!(
+                        told.iter().any(|one| one.body.starts_with(body)),
+                        "{told:?}"
+                    );
+                }
                 "entry-notes" => assert!(
                     repo.join("Notes/Late trains- until May.md").is_file(),
                     "{:?}",
@@ -4494,7 +4524,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 50);
+        assert_eq!(builtin_templates().len(), 51);
     }
 
     #[test]

@@ -59,7 +59,15 @@ export interface Check {
   key: string;
   nodeId: string;
   step: string;
-  kind: 'tests' | 'command' | 'condition' | 'facts' | 'records' | 'online' | 'yours';
+  kind:
+    | 'tests'
+    | 'command'
+    | 'condition'
+    | 'facts'
+    | 'records'
+    | 'invoices'
+    | 'online'
+    | 'yours';
   what: string;
   outcome: CheckOutcome;
   at?: string;
@@ -450,6 +458,7 @@ const CHECK: Record<Check['kind'], string> = {
   condition: 'Decision',
   facts: 'Facts compared with sources',
   records: 'Entries for a table',
+  invoices: 'E-invoices, tested by their rules',
   online: 'Checks on GitHub',
   yours: 'Check from a correction',
 };

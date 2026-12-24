@@ -1,11 +1,13 @@
 /**
  * The File step: read a file, list a folder, save a text as a file, add to
- * one, or keep records in a table (`records.ts`). TypeScript twin of `crates/core/src/file_step.rs`;
+ * one, keep records in a table (`records.ts`), or work with e-invoices
+ * (`invoice-step.ts`). TypeScript twin of `crates/core/src/file_step.rs`;
  * `src/test/file-step.json` pins what both share.
  */
 
 import { isOwn, isPlace, type Origins } from './outside';
 import { referencedVariables, renderPromptStrict } from './agents';
+import { INVOICE_VALUES, ownProblems, type InvoiceWork } from './invoice-step';
 import { joinPath } from './paths';
 import { signOf } from './record-table';
 import { recordProblems, type RecordWork } from './records';
@@ -13,7 +15,16 @@ import { INVISIBLE } from './watch';
 import { trimLikeRust } from './trim';
 import { normalizePathInput, type WorkflowNode } from './workflow';
 
-export type FileAction = 'read' | 'list' | 'save' | 'add' | 'record';
+export type FileAction =
+  | 'read'
+  | 'list'
+  | 'save'
+  | 'add'
+  | 'record'
+  /** Read and check an e-invoice, or all of a folder. */
+  | 'invoice'
+  /** A new e-invoice as an XML file. */
+  | 'makeInvoice';
 
 export interface FileWork {
   action: FileAction;
@@ -25,6 +36,9 @@ export interface FileWork {
   replace?: boolean;
   /** The columns of the table for `record`. */
   records?: RecordWork;
+  /** For the two actions with e-invoices. `text` is what an invoice is compared
+   * with, or the data of a new one. */
+  invoice?: InvoiceWork;
 }
 
 export const FILE_ACTIONS: readonly FileAction[] = [
@@ -33,6 +47,8 @@ export const FILE_ACTIONS: readonly FileAction[] = [
   'save',
   'add',
   'record',
+  'invoice',
+  'makeInvoice',
 ];
 
 /** What a step that keeps records tells besides its result (`RECORD_VALUES`). */
@@ -42,6 +58,24 @@ export const RECORD_VALUES: readonly string[] = ['summary', 'added', 'toReview']
 export const keepsRecords = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
   node.type === 'file' && node.config.file?.action === 'record';
 
+/** Whether this step reads e-invoices (`reads_invoices`). */
+export const readsInvoices = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
+  node.type === 'file' && node.config.file?.action === 'invoice';
+
+/** Whether this step makes an e-invoice (`makes_invoice`). */
+export const makesInvoice = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
+  node.type === 'file' && node.config.file?.action === 'makeInvoice';
+
+/** What a step tells besides its result (`values_of`). */
+export const valuesOf = (
+  node: Pick<WorkflowNode, 'type' | 'config'>,
+): readonly string[] =>
+  keepsRecords(node)
+    ? RECORD_VALUES
+    : readsInvoices(node) || makesInvoice(node)
+      ? INVOICE_VALUES
+      : [];
+
 export const NEW_FILE_WORK: FileWork = { action: 'save', path: '', text: '' };
 
 export const writesFile = (work: FileWork | undefined): boolean =>
@@ -49,7 +83,22 @@ export const writesFile = (work: FileWork | undefined): boolean =>
 
 /** Whether the result is the place of the file that was written. */
 export const givesPlace = (work: FileWork | undefined): boolean =>
-  work?.action === 'save' || work?.action === 'add';
+  work?.action === 'save' || work?.action === 'add' || work?.action === 'makeInvoice';
+
+/** Whether `text` is a part of the step (`uses_text`). */
+export const usesText = (work: FileWork | undefined): boolean =>
+  work?.action === 'invoice' || writesFile(work);
+
+/** The table with the invoices of before (`earlier`). */
+const earlierTable = (work: FileWork): string =>
+  work.action === 'invoice' ? (work.invoice?.earlier ?? '').trim() : '';
+
+/** Every text of the step that takes values: its places, and `text`. */
+export const fileTemplates = (work: FileWork): string[] => [
+  work.path.trim(),
+  earlierTable(work),
+  ...(usesText(work) ? [work.text ?? ''] : []),
+];
 
 /** Files that hold more than a text. */
 const NOT_TEXTS =
@@ -115,6 +164,21 @@ const noTable = (path: string): string | null =>
     ? null
     : 'Choose a table that ends in .csv or .tsv. A spreadsheet program can save a table as “CSV UTF-8”.';
 
+/** The same for the name of a new e-invoice (`no_invoice`). */
+const noInvoice = (path: string): string | null =>
+  path === '' ||
+  path.endsWith('}}') ||
+  normalizePathInput(path).toLowerCase().endsWith('.xml')
+    ? null
+    : 'An e-invoice is an XML file. Choose a name that ends in .xml.';
+
+const NO_PATH: Partial<Record<FileAction, string>> = {
+  list: 'Choose the folder to list.',
+  record: 'Choose the table.',
+  invoice: 'Choose the e-invoice, or a folder with e-invoices.',
+  makeInvoice: 'Choose where the e-invoice is saved.',
+};
+
 /** What is wrong with the name of a file that is written (`wrong_name`). */
 const wrongName = (typed: string): string | null => {
   const plain = normalizePathInput(typed);
@@ -125,20 +189,24 @@ const wrongName = (typed: string): string | null => {
 export function fileProblems(work: FileWork): string[] {
   const path = work.path.trim();
   const found: string[] = [];
-  if (path === '')
-    found.push(
-      work.action === 'list'
-        ? 'Choose the folder to list.'
-        : work.action === 'record'
-          ? 'Choose the table.'
-          : 'Choose the file.',
-    );
+  const earlier = earlierTable(work);
+  if (path === '') found.push(NO_PATH[work.action] ?? 'Choose the file.');
   if (work.action === 'record') {
     const problem = noName(path) ?? noTable(path);
     if (problem !== null) found.push(problem);
     if ((work.text ?? '').trim() === '')
       found.push('Choose where the entries come from.');
     found.push(...recordProblems(work.records ?? { fields: [] }));
+  } else if (earlier !== '') {
+    if (noTable(earlier) !== null)
+      found.push(
+        'The table with earlier invoices must be a file that ends in .csv or .tsv.',
+      );
+  } else if (work.action === 'makeInvoice') {
+    const problem = wrongName(path) ?? noInvoice(path);
+    if (problem !== null) found.push(problem);
+    if ((work.text ?? '').trim() === '') found.push('Choose the data of the invoice.');
+    found.push(...ownProblems(work.invoice ?? {}));
   } else if (writesFile(work)) {
     const problem = wrongName(path);
     if (problem !== null) found.push(problem);
@@ -148,12 +216,7 @@ export function fileProblems(work: FileWork): string[] {
 }
 
 export const fileReferences = (work: FileWork): string[] =>
-  [
-    ...new Set([
-      ...referencedVariables(work.path),
-      ...(writesFile(work) ? referencedVariables(work.text ?? '') : []),
-    ]),
-  ].sort();
+  [...new Set(fileTemplates(work).flatMap(referencedVariables))].sort();
 
 const SIGNS: Readonly<Record<string, string>> = {
   "'": '’',
@@ -247,7 +310,11 @@ export function filePath(
   const path = names.length > 0 ? typed : normalizePathInput(typed);
   if (/[\n\r\0]/.test(path))
     throw new Error('The path has more than one line. It must be the path of one file.');
-  const problem = writesFile(work) ? (wrongName(typed) ?? wrongName(path)) : null;
+  const problem = writesFile(work)
+    ? (wrongName(typed) ??
+      wrongName(path) ??
+      (work.action === 'makeInvoice' ? noInvoice(path) : null))
+    : null;
   if (problem !== null) throw new Error(problem);
   if (path === '') throw new Error('Choose the file.');
   if (climbs(template, names, filled))
@@ -297,6 +364,8 @@ const DOES: Record<FileAction, string> = {
   save: 'Saves',
   add: 'Adds to',
   record: 'Keeps records in',
+  invoice: 'Checks e-invoices from',
+  makeInvoice: 'Makes the e-invoice',
 };
 
 /** One line about a File step. */

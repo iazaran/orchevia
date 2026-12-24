@@ -156,6 +156,37 @@ fn a_table_that_lacks_a_column_is_named_before() {
 }
 
 #[test]
+fn e_invoices_are_looked_for_in_files_folders_and_requests() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let one = dir.path().join("one.xml");
+    let send = |path: &Path| {
+        let http = json!({"url": "http://127.0.0.1:9/send", "method": "post", "invoice": path,
+            "body": {"type": "text", "text": "{{invoice.xml}}"}});
+        step("send", "http", json!({ "http": http }))
+    };
+    let missing = [("file-missing", Severity::Stops)];
+    let read = |path: &Path| file(json!({"action": "invoice", "path": path}));
+    assert_eq!(
+        codes(&quiet(&bench.db, &flow("w", vec![read(&one)]))),
+        missing
+    );
+    assert_eq!(
+        codes(&quiet(&bench.db, &flow("w", vec![send(&one)]))),
+        missing
+    );
+    std::fs::write(&one, "<Invoice/>").unwrap();
+    for step in [read(&one), read(dir.path()), send(&one)] {
+        assert_eq!(codes(&quiet(&bench.db, &flow("w", vec![step]))), []);
+    }
+    // The files that a watcher just found.
+    let wf = flow("w", vec![read(Path::new("{{input.list}}"))]);
+    let found = HashMap::from([("list".to_string(), json!([one]).to_string())]);
+    let by = StartedBy::Person(&found);
+    assert_eq!(codes(&check(&bench.db, &wf, by, Depth::Quiet)), []);
+}
+
+#[test]
 fn a_step_that_is_not_finished_is_named_and_nothing_else_of_it() {
     let bench = Bench::new();
     let open = json!({"unfinished": "Choose the app again.", "file": {

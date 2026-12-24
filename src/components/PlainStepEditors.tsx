@@ -1,6 +1,6 @@
 // The settings of the four steps that need no AI and no program: Web page or
 // service, Work on a list, Wait and Send a message (v1.2.0).
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
   dataChangeProblems,
@@ -19,11 +19,13 @@ import {
   type WriteAs,
 } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
+import { SEND_VALUES } from '../lib/invoice-step';
 import { fixedHost } from '../lib/keys';
 import { messageTarget, siteOf } from '../lib/plain-steps';
 import { newRequest, signInOf } from '../lib/services';
 import { onTry, rememberTry, sampleValues, stepValues } from '../lib/step-values';
 import {
+  noTry,
   webRequestProblems,
   type Pair,
   type WebAnswer,
@@ -45,6 +47,7 @@ import { PickEditor } from './PickEditor';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import { ServiceForm } from './ServiceForm';
+import { InvoiceToSend } from './InvoiceSettings';
 import { ServicePicker } from './ServicePicker';
 import { WebsiteStepEditor } from './WebsiteStepEditor';
 
@@ -634,6 +637,29 @@ function RequestEditor({
             )}
           </>
         )}
+        <div className="field">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={request.invoice !== undefined}
+              onChange={(e) => patch({ invoice: e.target.checked ? '' : undefined })}
+            />
+            <span>
+              This is about an e-invoice
+              <span className="field-hint">
+                The file is read and checked first. Write <code>{'{{invoice.xml}}'}</code>{' '}
+                where the e-invoice goes, or{' '}
+                {SEND_VALUES.filter((name) => name !== 'xml').map((name, at) => (
+                  <Fragment key={name}>
+                    {at === 0 ? '' : ', '}
+                    <code>{`{{invoice.${name}}}`}</code>
+                  </Fragment>
+                ))}
+                .
+              </span>
+            </span>
+          </label>
+        </div>
         <PairsField
           label="Added to the address"
           add="Add a value"
@@ -650,8 +676,17 @@ function RequestEditor({
     </>
   );
 
+  const no = noTry(request);
   return (
     <>
+      {request.invoice !== undefined && (
+        <InvoiceToSend
+          workflow={workflow}
+          nodeId={node.id}
+          value={request.invoice}
+          onChange={(invoice) => set({ ...request, invoice })}
+        />
+      )}
       {from !== undefined && !plain && (
         <ServiceForm
           key={`${node.id}\n${from.source}\n${from.action}`}
@@ -695,7 +730,7 @@ function RequestEditor({
         <button
           type="button"
           className="btn"
-          disabled={busy || wrong}
+          disabled={busy || wrong || no !== null}
           onClick={() => {
             void tryIt();
           }}
@@ -703,9 +738,10 @@ function RequestEditor({
           {busy ? 'Trying…' : 'Try it now'}
         </button>
         <span className="field-hint">
-          {sending
-            ? 'Sends it once for real and shows the answer.'
-            : 'Reads it once and shows what later steps get.'}
+          {no ??
+            (sending
+              ? 'Sends it once for real and shows the answer.'
+              : 'Reads it once and shows what later steps get.')}
         </span>
       </div>
       {error !== null && (
