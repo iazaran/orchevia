@@ -6,8 +6,9 @@
 #
 #   scripts/verify-macos-app.sh <bundle-dir> [--launch | --use [screenshots-dir]]
 #
-# <bundle-dir> is Tauri's target/[<triple>/]release/bundle. The .app and the
-# copy inside the DMG must carry the same signature over the whole bundle.
+# <bundle-dir> is Tauri's target/[<triple>/]release/bundle. The .app, the copy
+# inside the DMG and the one in the update archive (<app>.tar.gz, when there is
+# one) must carry the same signature over the whole bundle.
 # --launch also starts the DMG's copy with an empty home folder and requires it
 # to open its database there, under Rosetta for an Intel build on Apple Silicon,
 # unless this Mac cannot run that architecture. --use launches it too, and then
@@ -40,6 +41,23 @@ fi
 
 plist() { plutil -extract "$2" raw -o - "$1/Contents/Info.plist"; }
 
+# With the hardened runtime macOS refuses without a word when a step (osascript,
+# an AI CLI) wants to control another app, unless the app is signed for asking
+# the person and says why. Apple refuses to notarize an app open to debuggers.
+permitted() {
+  local rights
+  rights=$(codesign --display --entitlements - --xml "$1" 2>/dev/null) || return 1
+  if ! grep -q 'com\.apple\.security\.automation\.apple-events' <<<"$rights" ||
+    ! plist "$1" NSAppleEventsUsageDescription >/dev/null; then
+    echo "$1 is not signed for asking to control other apps (src-tauri/Entitlements.plist, Info.plist)." >&2
+    return 1
+  fi
+  if grep -q 'com\.apple\.security\.get-task-allow' <<<"$rights"; then
+    echo "$1 is signed for debugging, which Apple does not notarize." >&2
+    return 1
+  fi
+}
+
 # Print the CDHash of an app signed as a whole bundle, or explain what is missing.
 # Written for the system bash 3.2, so failures are returned explicitly.
 sealed() {
@@ -61,6 +79,7 @@ sealed() {
     echo "$app: ${problems#; }, so macOS would report a download as damaged." >&2
     return 1
   fi
+  permitted "$app" || return 1
   echo "$hash"
 }
 
@@ -134,9 +153,25 @@ if [ "$packed" != "$built" ]; then
   exit 1
 fi
 echo "DMG copy matches: $dmg"
+# Copies that update themselves get this archive instead of the DMG. It has to be
+# packed after the app got its ticket.
+update="$app.tar.gz"
+unpacked=
+if [ -f "$update" ]; then
+  mkdir "$work/update"
+  tar -xzf "$update" -C "$work/update"
+  unpacked="$work/update/$(basename "$app")"
+  packed=$(sealed "$unpacked") || exit 1
+  if [ "$packed" != "$built" ]; then
+    echo "$update holds another signature ($packed) than the built app ($built)" >&2
+    exit 1
+  fi
+  echo "Update archive matches: $update"
+fi
 if [ "${MACOS_NOTARIZE:-false}" = true ]; then
   verify_notarized "$shipped"
-  echo "Developer ID and notarization verified for the app and DMG."
+  [ -z "$unpacked" ] || verify_notarized "$unpacked"
+  echo "Developer ID and notarization verified for the app, the DMG${unpacked:+ and the update}."
 fi
 
 [ -n "$mode" ] || exit 0

@@ -40,6 +40,7 @@ Runtime Version=15.5.0
 Sealed Resources version=2 rules=13 files=1
 Internal requirements count=0 size=12
 `;
+const entitlements = readFileSync('src-tauri/Entitlements.plist', 'utf8');
 // Launch behaviours of the fake executable. It records its PID, and opens its
 // database where Orchevia does on macOS, under the HOME it was started with.
 const data =
@@ -68,6 +69,9 @@ printf 'codesign %s\\n' "$*" >> "$FAKE_LOG"
 if [ "$1" = --verify ]; then
   [ -f "$target/Contents/verify-error" ] || exit 0
   echo "$target: $(cat "$target/Contents/verify-error")" >&2; exit 1
+fi
+if [ "$2 $3 $4" = '--entitlements - --xml' ]; then
+  echo "Executable=$target" >&2; cat "$target/Contents/entitlements"; exit 0
 fi
 if [[ "$target" == *.dmg ]]; then echo "$FAKE_DMG_SIGNATURE" >&2; exit 0; fi
 cat "$target/Contents/signature" >&2`,
@@ -125,8 +129,9 @@ echo "source=\${SOURCE:-Notarized Developer ID}" >&2
     mkdirSync(join(path, 'Contents/MacOS'), { recursive: true });
     writeFileSync(
       join(path, 'Contents/Info.plist'),
-      'CFBundleIdentifier=dev.orchevia.app\nCFBundleExecutable=orchevia\n',
+      'CFBundleIdentifier=dev.orchevia.app\nCFBundleExecutable=orchevia\nNSAppleEventsUsageDescription=Why\n',
     );
+    writeFileSync(join(path, 'Contents/entitlements'), entitlements);
     writeFileSync(join(path, 'Contents/signature'), signature);
     tool(join(path, 'Contents/MacOS'), 'orchevia', launch);
   };
@@ -284,6 +289,85 @@ test('accepts a bundle signed as a whole only when the DMG holds the same app', 
     result = run();
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /Expected an \.app .* and a \.dmg/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('refuses an app that cannot ask to control other apps, or is open to debuggers', () => {
+  const { dir, built, volume, run, ship } = fixture();
+  const debug = entitlements.replace(
+    '<dict>',
+    '<dict><key>com.apple.security.get-task-allow</key><true/>',
+  );
+  try {
+    for (const copy of [built, join(volume, 'Orchevia.app')]) {
+      for (const [file, text, reason] of [
+        ['entitlements', '', /not signed for asking to control other apps/],
+        ['entitlements', debug, /signed for debugging/],
+        [
+          'Info.plist',
+          'CFBundleIdentifier=dev.orchevia.app\nCFBundleExecutable=orchevia\n',
+          /not signed for asking to control other apps/,
+        ],
+      ]) {
+        ship(sealed());
+        writeFileSync(join(copy, 'Contents', file), text);
+        const result = run();
+        assert.notEqual(result.status, 0, `${copy}: ${file}`);
+        assert.match(result.stderr, reason);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an update archive must hold the app that ships, with its ticket', () => {
+  const { dir, bundle, built, run, ship, commands, leftovers } = fixture();
+  const identity = 'Developer ID Application: Test (ABCD123456)';
+  const signed = (hash) =>
+    sealed(hash)
+      .replace('Signature=adhoc', `Authority=${identity}\nTimestamp=2026-01-01`)
+      .replace('adhoc,runtime', 'runtime');
+  const pack = () => {
+    const result = spawnSync('tar', [
+      '-czf',
+      join(bundle, 'macos/Orchevia.app.tar.gz'),
+      '-C',
+      join(bundle, 'macos'),
+      'Orchevia.app',
+    ]);
+    assert.equal(result.status, 0);
+  };
+  try {
+    ship(signed());
+    pack();
+    let result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Update archive matches/);
+    const env = {
+      MACOS_NOTARIZE: 'true',
+      APPLE_SIGNING_IDENTITY: identity,
+      FAKE_DMG_SIGNATURE: signed(),
+    };
+    result = run([], env);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(commands(), /^xcrun stapler validate .*\/update\/Orchevia\.app$/m);
+    assert.match(result.stdout, /app, the DMG and the update\./);
+    for (const failure of [
+      { MISSING_TICKET: '/update/Orchevia.app' },
+      { REJECT: '/update/Orchevia.app' },
+    ])
+      assert.notEqual(run([], { ...env, ...failure }).status, 0, JSON.stringify(failure));
+    // The archive was made from the app before its last signature.
+    writeFileSync(join(built, 'Contents/signature'), signed('ffff0000'));
+    pack();
+    ship(signed());
+    result = run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /tar\.gz holds another signature \(ffff0000\)/);
+    assert.deepEqual(leftovers(), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

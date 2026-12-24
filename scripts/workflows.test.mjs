@@ -468,6 +468,12 @@ test('macOS apps are signed as a whole and checked before they ship', () => {
     release.slice(verify, release.indexOf('- name: Stage artifacts')),
     /if: runner\.os == 'macOS'\n[\s\S]*\n\s+run: bash scripts\/verify-macos-app\.sh "target\/\$RELEASE_TARGET\/release\/bundle" --launch\n/,
   );
+  // Child programs may ask to control other apps, and nothing else is opened.
+  assert.equal(config.bundle.macOS.entitlements, './Entitlements.plist');
+  assert.deepEqual(
+    readFileSync('src-tauri/Entitlements.plist', 'utf8').match(/<key>.*<\/key>/g),
+    ['<key>com.apple.security.automation.apple-events</key>'],
+  );
   // The notes give steps that still work on macOS 15 and later.
   assert.match(release, /\*\*Open Anyway\*\*/);
   assert.doesNotMatch(release, /right-click/i);
@@ -555,6 +561,15 @@ test('macOS CI runs the process-tree cleanup tests, and every filter selects tes
     'cancel_and_timeout_stop_descendants_and_keep_partial_output',
   ])
     assert.ok(selected.includes(name), name);
+  // Every part of the signing rehearsal names a test that exists.
+  const [, pattern = ''] =
+    /--test-name-pattern '([^']+)' scripts\/workflows\.test\.mjs\n/.exec(job) ?? [];
+  const names = Array.from(
+    readFileSync('scripts/workflows.test.mjs', 'utf8').matchAll(/^test\('(.+)', /gm),
+    ([, name = '']) => name,
+  );
+  for (const part of pattern.split('|'))
+    assert.ok(part !== '' && names.some((name) => name.includes(part)), part);
   // A cleanup failure stops the job before the long packaging step.
   assert.ok(
     job.indexOf('Process-tree cleanup tests') < job.indexOf('scripts/package-macos.sh'),
@@ -669,10 +684,12 @@ test('both signed Mac bundles require Apple credentials, acceptance and stapling
     esac
   `,
   );
-  tool(
-    'plutil',
-    `node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1])).status)' "$6"`,
-  );
+  // A Mac reads Apple's answer with its own tool.
+  if (process.platform !== 'darwin')
+    tool(
+      'plutil',
+      `node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1])).status)' "$6"`,
+    );
   const credentials = {
     APPLE_SIGNING_IDENTITY: 'Developer ID Application: Test (ABCD123456)',
     APPLE_CERTIFICATE: 'FAKE-CERTIFICATE',

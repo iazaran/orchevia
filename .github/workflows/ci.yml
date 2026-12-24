@@ -143,6 +143,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
+      # No pull request can sign or notarize. This runs that path with the shell
+      # and tools of macOS, and with stand-ins for the certificate and Apple.
+      - name: Rehearse signing and notarization
+        run: |
+          node --test scripts/verify-macos-app.test.mjs
+          node --test --test-name-pattern 'signed Mac bundles|macOS packaging' scripts/workflows.test.mjs
       # Cancel, timeouts, MCP shutdown and app exit stop a CLI's whole process
       # group; run those tests against macOS's own process groups and `ps` too.
       - name: Process-tree cleanup tests
