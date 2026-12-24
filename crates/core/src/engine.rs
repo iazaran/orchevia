@@ -9177,7 +9177,7 @@ async fn run_command_with_output(
         let Some(mut pipe) = pipe else {
             return;
         };
-        let mut buf = [0u8; 8192];
+        let mut buf = vec![0u8; 8192];
         loop {
             match tokio::io::AsyncReadExt::read(&mut pipe, &mut buf).await {
                 Ok(0) => return,

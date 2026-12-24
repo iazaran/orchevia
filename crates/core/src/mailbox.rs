@@ -768,8 +768,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     }
 
     async fn more(&mut self, total: &mut usize, limit: usize) -> Result<()> {
-        let mut bytes = [0; READ_STEP];
-        let count = self.stream.read(&mut bytes).await.map_err(lost)?;
+        // Straight into the list: an array here would sit in every task that
+        // reads mails, up to the check that started it.
+        self.held.reserve(READ_STEP);
+        let count = self.stream.read_buf(&mut self.held).await.map_err(lost)?;
         if count == 0 {
             return Err("The mail server ended the connection.".into());
         }
@@ -777,7 +779,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         if *total > limit {
             return Err(TOO_LONG.into());
         }
-        self.held.extend_from_slice(&bytes[..count]);
         Ok(())
     }
 }
