@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { setWordsForTests } from './language';
 import { formatDate, formatRelative, formatTime } from './time';
+import source from './time.ts?raw';
 
 describe('time formatting', () => {
   it('renders timestamps in locale form', () => {
@@ -15,6 +17,21 @@ describe('time formatting', () => {
 
   it('renders compact dates', () => {
     expect(formatDate('2026-09-23T20:34:45Z')).toContain('2026');
+  });
+});
+
+describe('the language of dates', () => {
+  it('follows the app', () => {
+    const day = '2026-03-09T12:00:00Z';
+    setWordsForTests('de', {});
+    expect(formatDate(day)).toBe('9.3.2026');
+    setWordsForTests('fr', {});
+    expect(formatDate(day)).toBe('09/03/2026');
+    setWordsForTests('en', null);
+  });
+
+  it('needs no other file, so that the website can copy it', () => {
+    expect(source).not.toMatch(/^import/m);
   });
 });
 

@@ -3,7 +3,15 @@
  * `2026-09-23T20:34:45.483763133Z`) are precise but unreadable in lists, so
  * UI rows show the locale form and keep the exact value in `title`.
  */
-import { locale } from './language';
+
+/**
+ * How dates read. `language.ts` gives the language that the person chose. This
+ * file imports nothing, because public pages of the website use a copy of it.
+ */
+let locale: () => string | undefined = () => undefined;
+export function readDatesAs(chosen: () => string): void {
+  locale = chosen;
+}
 
 /** Locale form of an ISO/RFC3339 timestamp; returns the input on parse failure. */
 export function formatTime(iso: string): string {

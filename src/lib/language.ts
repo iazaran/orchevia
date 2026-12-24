@@ -6,6 +6,7 @@
  */
 import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react';
 import { readLocal, writeLocal } from './storage';
+import { readDatesAs } from './time';
 
 export const LANGUAGES = [
   { id: 'en', name: 'English' },
@@ -159,6 +160,8 @@ export function locale(): string {
   }
   return region;
 }
+
+readDatesAs(locale);
 
 /** A number with a fixed count of decimals: `0.50`, in German `0,50`. */
 export const decimals = (value: number, digits: number): string =>
