@@ -3,6 +3,7 @@
  * computer, so an agent needs no other program (v1.2.0). Mirrors the profile
  * part of `crates/core/src/direct.rs`; both sides read `ai-services.json`.
  */
+import { capital } from './capital';
 import list from './ai-services.json';
 import { fixedHost } from './keys';
 
@@ -199,7 +200,7 @@ export function connectionAccess(connection: AiConnection): string {
     (connection.apps ?? []).length > 0 ? 'uses the chosen apps' : null,
   ].filter((part): part is string => part !== null);
   const text = may.length === 0 ? 'only answers' : may.join(', ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capital(text);
 }
 
 /** One line instead of a command (Rust `Connection::shown`). */

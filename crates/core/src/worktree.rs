@@ -244,9 +244,8 @@ pub(crate) fn in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
     if worktree.path.is_empty() {
         return None;
     }
-    let real = path
-        .ancestors()
-        .find_map(|above| {
+    let real = |path: &Path| {
+        let found = path.ancestors().find_map(|above| {
             let real = crate::paths::real(above).ok()?;
             let rest = path.strip_prefix(above).ok()?;
             Some(if rest.as_os_str().is_empty() {
@@ -254,8 +253,15 @@ pub(crate) fn in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBuf> {
             } else {
                 real.join(rest)
             })
-        })
-        .unwrap_or_else(|| path.to_path_buf());
+        });
+        found.unwrap_or_else(|| path.to_path_buf())
+    };
+    let whole = real(path);
+    // A link in the project that leads elsewhere is still a name in it.
+    let as_named = || Some(real(path.parent()?).join(path.file_name()?));
+    let real = Some(whole)
+        .filter(|whole| whole.starts_with(&worktree.repo) || whole.starts_with(&worktree.path))
+        .or_else(as_named)?;
     // The copy can be inside the project, when the workspace is.
     if worktree.path != worktree.repo && real.starts_with(&worktree.path) {
         return None;

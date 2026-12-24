@@ -31,6 +31,11 @@ export function localDayStart(now: number, daysBack: number): number {
   ).getTime();
 }
 
+/** The local day and time, as `YYYY-MM-DD HH:MM`. */
+export function localMinute(time: number): string {
+  return `${localDay(time)} ${new Date(time).toTimeString().slice(0, 5)}`;
+}
+
 /** The local calendar day of a time, as `YYYY-MM-DD`. */
 export function localDay(time: number): string {
   const date = new Date(time);

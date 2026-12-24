@@ -252,6 +252,25 @@ pub(crate) fn gets_other_values(
         return Ok(true);
     }
     names.extend((made.values()).flat_map(|config| crate::prompt::referenced_variables(config)));
+    // So does the answer of a condition that one of the values names.
+    let mut answers: Vec<&Node> = (now.nodes.iter())
+        .filter(|node| node.kind == NodeKind::Condition)
+        .collect();
+    while let Some(at) = answers.iter().position(|node| {
+        let own = format!("node.{}.", node.id);
+        names.iter().any(|name| name.starts_with(&own))
+    }) {
+        let node = answers.swap_remove(at);
+        let then = before.nodes.iter().find(|one| one.id == node.id);
+        if then.is_none_or(|then| then.config != node.config) {
+            return Ok(true);
+        }
+        let clauses = node.config.condition.iter().flat_map(|one| &one.clauses);
+        for clause in clauses {
+            names.push(clause.left.trim().to_string());
+            names.extend(crate::prompt::referenced_variables(&clause.right));
+        }
+    }
     // `{{run.id}}` is another one in every run.
     Ok(names.iter().any(|name| {
         name.starts_with("run.")

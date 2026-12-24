@@ -184,16 +184,20 @@ fn asked_now(db: &SqliteDb, run_id: &str) -> DbResult<Option<(Asked, Receivers)>
     Ok(Some((asked, receivers)))
 }
 
-/// Whether a message goes to those who got it when the last approval before it
-/// went on by itself. The person answers for a yes of their own.
+/// Whether a message goes to those who got it when approvals of this run went
+/// on by themselves. A yes of the person counts only for its own approval: it
+/// can belong to another way of the run.
 pub(crate) fn same_receivers(db: &SqliteDb, run_id: &str, to: &str) -> DbResult<bool> {
-    let Some(passed) =
-        (db.last_yes(run_id)?).and_then(|about| serde_json::from_str::<Passed>(&about).ok())
-    else {
+    let mut then: Vec<String> = (db.all_yes(run_id)?.iter())
+        .filter_map(|about| serde_json::from_str::<Passed>(about).ok())
+        .filter_map(|mut passed| passed.receivers.remove(to))
+        .collect();
+    then.dedup();
+    if then.is_empty() {
         return Ok(true);
-    };
-    let then = passed.receivers.get(to);
-    Ok(then.is_none_or(|then| receivers(db, to).is_ok_and(|now| *then == digest(&now))))
+    }
+    let now = digest(&receivers(db, to)?);
+    Ok(then.iter().all(|then| *then == now))
 }
 
 /// Who gets the messages of a step: the service that it names, or all that are

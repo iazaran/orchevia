@@ -2841,6 +2841,57 @@ async fn an_item_that_gets_another_list_is_told() {
     assert_eq!(bench.log().concat(), "[  1][  2]");
 }
 
+/// So is the answer of a condition, which is found again too.
+#[tokio::test]
+async fn an_item_that_gets_another_answer_is_told() {
+    let bench = Bench::new();
+    let child = vec![
+        note("before", "{{input.topic}}"),
+        script("check", "false", ""),
+    ];
+    bench.saved("child", child);
+    let steps = || {
+        let ask = json!({"id": "check", "type": "condition", "config": {"condition": {
+            "logic": "and",
+            "clauses": [{"left": "workflow.name", "op": "equals", "right": "parent"}]}}});
+        let inputs = json!({"workflowInputs": {"topic": "{{node.check.output}}"}});
+        let mut call = runs("call", "child", inputs);
+        call["runWhen"] = json!("any");
+        vec![ask, call]
+    };
+    let mut top = bench.saved("parent", steps());
+    for label in ["true", "false"] {
+        top.edges.push(crate::workflow::Edge {
+            id: label.into(),
+            source: "check".into(),
+            target: "call".into(),
+            label: Some(label.into()),
+        });
+    }
+    top.edges
+        .retain(|edge| edge.source != "check" || edge.label.is_some());
+    bench.db.upsert_workflow(&top).expect("saved");
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    // A new name alone is no correction, so another step comes with it.
+    let next = bench.flow("next", vec![note("told", "x")]);
+    (top.nodes).extend(next.nodes.into_iter().filter(|node| node.id == "told"));
+    top.edges.push(crate::workflow::Edge {
+        id: "told".into(),
+        source: "call".into(),
+        target: "told".into(),
+        label: None,
+    });
+    let again = |bench: &Bench| {
+        let ways = bench.engine().ways_on("top").expect("ways");
+        names(&ways.changed.expect("changed"))
+    };
+    bench.db.upsert_workflow(&top).expect("saved");
+    assert_eq!(again(&bench), Vec::<String>::new());
+    top.name = "Renamed".into();
+    bench.db.upsert_workflow(&top).expect("saved");
+    assert_eq!(again(&bench), ["call: before"]);
+}
+
 /// What was sent two workflows down is not sent again only because the folder
 /// of the one in the middle is gone.
 #[tokio::test]

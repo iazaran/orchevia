@@ -3900,21 +3900,22 @@ impl SqliteDb {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// What is noted with the last yes in this run, or in any that belongs to
-    /// the same first one.
-    pub(crate) fn last_yes(&self, run_id: &str) -> DbResult<Option<String>> {
+    /// What is noted with the last yes at each approval of this run, and of
+    /// those that belong to the same first one.
+    pub(crate) fn all_yes(&self, run_id: &str) -> DbResult<Vec<String>> {
         let first = self.first_run(run_id)?;
         let conn = self.connection()?;
         let sql = "WITH RECURSIVE tree(id) AS (
                SELECT ?1 UNION
                SELECT runs.id FROM runs JOIN tree ON runs.parent_run_id = tree.id)
-             SELECT n.structured_json FROM node_results n JOIN tree ON tree.id = n.run_id
+             SELECT n.structured_json, max(n.id) FROM node_results n
+             JOIN tree ON tree.id = n.run_id
              WHERE n.status = 'approved'
                AND json_extract(n.structured_json, '$.reusedFrom') IS NULL
-             ORDER BY n.id DESC LIMIT 1";
-        Ok(conn
-            .query_row(sql, params![first], |row| row.get(0))
-            .optional()?)
+             GROUP BY n.run_id, n.node_id";
+        let mut found = conn.prepare(sql)?;
+        let rows = found.query_map(params![first], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// The runs that this approval let go on by itself since then, and how

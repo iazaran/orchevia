@@ -6,6 +6,7 @@
  * the actual argv; this module mirrors validation, previews, and prompt
  * templating for a responsive UI.
  */
+import { capital } from './capital';
 import {
   MAX_TIMEOUT_SECS,
   type StoredNodeResult,
@@ -1502,7 +1503,7 @@ export function effortLabel(profile: Pick<AgentProfile, 'adapter' | 'effort'>): 
   if (!value) return 'CLI default';
   if (!Object.hasOwn(effortOptions(profile.adapter), value)) return value;
   if (value === 'xhigh') return 'Extra High (xhigh)';
-  return value.charAt(0).toUpperCase() + value.slice(1);
+  return capital(value);
 }
 
 export function effectiveExecutable(profile: AgentProfile): string {

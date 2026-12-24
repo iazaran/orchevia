@@ -3,6 +3,7 @@
  * from the steps, without running anything and without an AI. In doubt it says
  * more, never less.
  */
+import { capital } from './capital';
 import { BROWSER_TOOL_RULE, type AppAbilities, NO_ABILITIES } from './abilities';
 import {
   hasFullAccess,
@@ -264,6 +265,19 @@ const isLast = (workflow: Workflow, node: WorkflowNode): boolean =>
       ['success', 'true', 'false'].includes(classifyEdgeLabel(edge.label)),
   );
 
+/** A step that can fail and that has no way for it: the run fails there. */
+const endsIt = (workflow: Workflow, node: WorkflowNode): boolean =>
+  !['start', 'end', 'approval', 'condition'].includes(node.type) &&
+  !workflow.edges.some(
+    (edge) => edge.source === node.id && classifyEdgeLabel(edge.label) === 'failure',
+  );
+
+/** How a run can be over without another question. */
+interface Over {
+  done: boolean;
+  failed: boolean;
+}
+
 const startOf = (workflow: Workflow): string[] =>
   workflow.nodes.filter((node) => node.type === 'start').map((node) => node.id);
 
@@ -301,21 +315,21 @@ class Collector {
   }
 
   /** The steps from `first` on. With `only`, up to the next question. Returns
-   * whether the run can come to its end without one. */
+   * how the run can be over without one. */
   walk(
     one: Workflow,
     first: readonly string[],
     only: boolean,
     asked = false,
     above: readonly string[] = [],
-  ): boolean {
+  ): Over {
     const waits = this.asksAt(one, above);
     const free = reach(one, first, waits);
     const all = reach(one, first, () => null);
     const below = new Map(nestedSteps(one).map(({ node, id }) => [node.id, id]));
     const root = one.defaults?.repoDir?.trim() ?? '';
     const folder = root === '' ? 'the folder of the run' : folderName(root);
-    let ends = false;
+    const over: Over = { done: false, failed: false };
     for (const node of one.nodes) {
       const isFree = free.has(node.id);
       if (only && !isFree) continue;
@@ -333,9 +347,10 @@ class Collector {
           add('sends', 'Can do anything through', 'a workflow that is not here');
         else this.walk(next, startOf(next), only, asks, [...above, one.id]);
       }
-      if (isFree && goesOn && isLast(one, node)) ends = true;
+      if (isFree && goesOn && isLast(one, node)) over.done = true;
+      if (isFree && endsIt(one, node)) over.failed = true;
     }
-    return ends;
+    return over;
   }
 
   private add(
@@ -379,21 +394,37 @@ export function touchLabel(workflow: Workflow, names: TouchNames): TouchLabel {
 export function touchesAfter(waiting: readonly Waiting[], names: TouchNames): TouchLabel {
   const found = new Collector(names);
   let inside: Workflow | undefined;
+  let over: Over = { done: true, failed: false };
   for (const { workflow, after, done, more } of waiting) {
     // The next item does the same from its beginning.
-    if (
-      more === true &&
-      inside !== undefined &&
-      !found.walk(inside, startOf(inside), true)
-    )
-      break;
-    const next = workflow.edges
-      .filter(
-        ({ source, target }) =>
-          source === after || (done?.has(source) === true && !done.has(target)),
-      )
-      .map((edge) => edge.target);
-    if (next.length > 0 && !found.walk(workflow, next, true)) break;
+    if (more === true && inside !== undefined && over.done) {
+      const next = found.walk(inside, startOf(inside), true);
+      over = { done: next.done, failed: over.failed || next.failed };
+    }
+    if (!over.done && !over.failed) break;
+    const edges = workflow.edges.filter(
+      ({ source, target }) =>
+        source === after || (done?.has(source) === true && !done.has(target)),
+    );
+    // A run that did not work leads only to the ways for a failure.
+    const next = edges.filter(
+      ({ source, label }) =>
+        source !== after || over.done || classifyEdgeLabel(label) === 'failure',
+    );
+    const lost =
+      over.failed &&
+      !edges.some(
+        ({ source, label }) => source === after && classifyEdgeLabel(label) === 'failure',
+      );
+    const then =
+      next.length > 0
+        ? found.walk(
+            workflow,
+            next.map((edge) => edge.target),
+            true,
+          )
+        : { done: over.done, failed: false };
+    over = { done: then.done, failed: then.failed || lost };
     inside = workflow;
   }
   return found.label();
@@ -445,7 +476,7 @@ export function touchLine({ touches }: TouchLabel): string {
   if (parts.length === 0)
     return of('reads').length > 0 ? 'It only reads' : 'It touches nothing';
   const text = parts.join(' · ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capital(text);
 }
 
 /** What it does, in one sentence: `Sends messages to Team, then runs …`. */

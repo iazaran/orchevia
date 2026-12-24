@@ -91,6 +91,19 @@ export function getsOtherValues(
   if (!sameContent(lists(before), lists(now))) return true;
   const made = Object.values(lists(now)).map((config) => JSON.stringify(config));
   const names = [list, ...Object.values(inputs), ...made].flatMap(referencedVariables);
+  // So does the answer of a condition that one of the values names.
+  const answers = now.nodes.filter((node) => node.type === 'condition');
+  for (;;) {
+    const at = answers.findIndex(({ id }) =>
+      names.some((name) => name.startsWith(`node.${id}.`)),
+    );
+    const [node] = at === -1 ? [] : answers.splice(at, 1);
+    if (node === undefined) break;
+    const then = before.nodes.find((one) => one.id === node.id);
+    if (then === undefined || !sameContent(then.config, node.config)) return true;
+    for (const { left, right } of node.config.condition?.clauses ?? [])
+      names.push(left.trim(), ...referencedVariables(right));
+  }
   const same = sameContent(before.inputs ?? [], now.inputs ?? []);
   // `{{run.id}}` is another one in every run.
   return names.some(

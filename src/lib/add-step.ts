@@ -165,6 +165,12 @@ function surelyDone(workflow: Workflow, place: StepPlace): Set<string> {
   visit(place.after, []);
   const isCondition = (id: string): boolean =>
     workflow.nodes.find((n) => n.id === id)?.type === 'condition';
+  // Only what the start leads to runs, unless this place is not connected yet.
+  const starts = order.filter((id) =>
+    workflow.nodes.some((n) => n.id === id && n.type === 'start'),
+  );
+  const begins = (id: string): boolean =>
+    starts.length > 0 ? starts.includes(id) : into(id).length === 0;
   const wanted = classifyEdgeLabel(place.label);
   const forks = order.filter(
     (id) =>
@@ -181,14 +187,13 @@ function surelyDone(workflow: Workflow, place: StepPlace): Set<string> {
       const kind = classifyEdgeLabel(label);
       if (isCondition(id)) return kind === (good(id) ? 'true' : 'false');
       const failed = forks.includes(id) && !good(id);
-      return failed ? kind === 'failure' : kind === 'success';
+      return failed ? kind === 'failure' : kind === 'success' || kind === 'unknown';
     };
     const ran = new Set<string>();
     for (const id of order) {
-      const ways = into(id);
       if (
-        ways.length === 0 ||
-        ways.some((edge) => ran.has(edge.source) && takes(edge.source, edge.label))
+        begins(id) ||
+        into(id).some((edge) => ran.has(edge.source) && takes(edge.source, edge.label))
       )
         ran.add(id);
     }

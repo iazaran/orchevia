@@ -511,21 +511,23 @@ fn a_new_receiver_of_the_messages_asks_again() {
     let went = b.begin(&[], false);
     let passed = crate::standing::pass(&b.db, &went, "ask").unwrap().0;
     let note = serde_json::to_string(&passed.unwrap()).unwrap();
-    let approved = |about: &str| {
-        let row = NewNodeResult::simple(&went, "ask", "approved", Some(0), None);
+    let approved = |node: &str, about: &str| {
+        let row = NewNodeResult::simple(&went, node, "approved", Some(0), None);
         b.db.record_node_result(NewNodeResult {
             structured_json: about,
             ..row
         })
         .unwrap();
     };
-    approved(&note);
+    approved("ask", &note);
     let same = |to: &str| crate::standing::same_receivers(&b.db, &went, to).unwrap();
     assert!(same(""));
     set(&b, team(json!(null), "Team"), phone(true));
     assert!(!same("") && same("inbox"));
-    // The person said yes since then.
-    approved("{}");
+    // The person said yes since then, at first to something else.
+    approved("other", "{}");
+    assert!(!same(""));
+    approved("ask", "{}");
     assert!(same(""));
     assert_eq!(b.look(&[]), None);
     let run = b.question(&[]);

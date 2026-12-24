@@ -801,6 +801,8 @@ fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&
                         Err(_) => break,
                     }
                 }
+            } else if !TIMES_TELL && now.link.is_none() {
+                now.hash = hash_of(&path, &mut budget).ok();
             }
             if now.hash.is_some() {
                 copies += now.size;

@@ -24,3 +24,39 @@ it('sees that a workflow has another name when a step hands it on', () => {
   expect(other('{{workflow.name}}', 'Mails')).toBe(true);
   expect(other('plain', 'Mails')).toBe(false);
 });
+
+it('sees that a condition gives another answer', () => {
+  const child = createEmptyWorkflow('Child');
+  const calls = (name: string, topic: string, right = 'Letters'): Workflow => {
+    const workflow = createEmptyWorkflow(name);
+    const position = { x: 0, y: 0 };
+    workflow.nodes.push(
+      {
+        id: 'check',
+        type: 'condition',
+        position,
+        config: {
+          condition: {
+            logic: 'and',
+            clauses: [{ left: 'workflow.name', op: 'equals', right }],
+          },
+        },
+      },
+      {
+        id: 'call',
+        type: 'workflow',
+        position,
+        config: { workflowId: child.id, workflowInputs: { topic } },
+      },
+    );
+    return workflow;
+  };
+  const other = (topic: string, next: Workflow): boolean =>
+    getsOtherValues([calls('Letters', topic), child], [next, child], 'call');
+  const answer = '{{node.check.output}}';
+  expect(other(answer, calls('Letters', answer))).toBe(false);
+  expect(other(answer, calls('Mails', answer))).toBe(true);
+  expect(other(answer, calls('Letters', answer, 'Mails'))).toBe(true);
+  // Nobody hands its answer on.
+  expect(other('plain', calls('Mails', 'plain'))).toBe(false);
+});

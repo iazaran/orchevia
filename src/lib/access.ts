@@ -1,3 +1,4 @@
+import { capital } from './capital';
 import commands from './access-levels.json';
 
 /** What a paired browser may do on this computer. Mirrors `members.rs`. */
@@ -126,5 +127,5 @@ export function activityLabel(action: string): string {
   const done = DONE.get(verb);
   if (done !== undefined && item !== '') return `${done}: ${item}`;
   const text = action.replaceAll('_', ' ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capital(text);
 }

@@ -282,6 +282,26 @@ describe('a new step already uses what came before', () => {
     );
   });
 
+  it('does not take a step that nothing leads to', () => {
+    const wf = build(['wait', 'sum-up']);
+    const [wait, sumUp] = ['wait', 'agent'].map((type) =>
+      wf.nodes.find((n) => n.type === type),
+    );
+    const end = wf.nodes.find((n) => n.type === 'end');
+    if (wait === undefined || sumUp === undefined || end === undefined)
+      throw new Error('fixture');
+    // Both lead to the pause, but only the first one is ever reached.
+    wf.edges = wf.edges.filter((e) => e.target !== sumUp.id && e.source !== sumUp.id);
+    const next = { ...wait, id: 'next' };
+    wf.nodes.push(next);
+    wf.edges.push(
+      { id: 'a', source: wait.id, target: 'next', label: 'done' },
+      { id: 'b', source: sumUp.id, target: 'next' },
+      { id: 'c', source: 'next', target: end.id },
+    );
+    expect(materialAt(wf, placeOf(wf, 'next')).text).toBe('');
+  });
+
   it('needs only what a person must decide', () => {
     // What is still open is a place, an address or a name, never a connection.
     const wf = build(['entries', 'only-new', 'sum-up', 'ask-me', 'save', 'tell']);

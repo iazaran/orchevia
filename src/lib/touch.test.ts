@@ -331,6 +331,32 @@ describe('what a workflow can touch', () => {
       expect(where(waiting, { lookup })).toEqual(['a.test', 'c.test']);
     });
 
+    it('knows that a run can fail after the yes, before it asks again', () => {
+      const below = chain('b', ['ask', 'approval'], tell('a', 'a.test'), [
+        'again',
+        'approval',
+      ]);
+      const top = chain('t', ['call', 'workflow', { workflowId: 'b' }]);
+      const failed = chain('x', tell('f', 'failed.test')).nodes.slice(1, 2);
+      top.nodes.push(...failed);
+      const waiting = [
+        { workflow: below, after: 'ask' },
+        { workflow: top, after: 'call' },
+      ];
+      expect(where(waiting)).toEqual(['a.test']);
+      top.edges.push({ id: 'f', source: 'call', target: 'f', label: 'on error' });
+      expect(where(waiting)).toEqual(['a.test', 'failed.test']);
+      // Without a way of its own it fails too, and so does the one above.
+      const middle = chain('m', ['down', 'workflow', { workflowId: 'b' }]);
+      expect(
+        where([
+          { workflow: below, after: 'ask' },
+          { workflow: middle, after: 'down' },
+          { workflow: top, after: 'call' },
+        ]),
+      ).toEqual(['a.test', 'failed.test']);
+    });
+
     it('counts other ways that only wait for the answer', () => {
       const workflow = chain('w', ['ask', 'approval'], tell('b', 'b.test'));
       workflow.nodes.push(...chain('x', tell('side', 'side.test')).nodes.slice(1, 2));

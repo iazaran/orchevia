@@ -3,6 +3,7 @@
  * interface says about them, and what this computer lacks for one.
  */
 
+import { capital } from './capital';
 import type { AlertChannel } from './alerts';
 import type { DataChange, DataOp } from './data-change';
 import type { KeyInfo } from './keys';
@@ -76,5 +77,5 @@ const CHANGE_TEXT: Record<DataOp['op'], string> = {
 export function dataChangeText(change: DataChange | undefined): string {
   const parts = (change?.changes ?? []).map((op) => CHANGE_TEXT[op.op]);
   const text = parts.length === 0 ? 'works on a list' : parts.join(', ');
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capital(text);
 }

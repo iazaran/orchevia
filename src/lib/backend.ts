@@ -435,7 +435,7 @@ import {
   parseBudget,
   type BudgetStatus,
 } from './budget';
-import { localDay, type RunStamp } from './dashboard';
+import { localDay, localMinute, type RunStamp } from './dashboard';
 import {
   fileList,
   filePath,
@@ -7452,21 +7452,22 @@ class MockBackend implements Backend {
     );
     // The run's own copy of the project, or of the one that a run above works
     // in, also for a whole path into it.
-    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) {
-      let copy = path;
-      for (let at: StoredRun | undefined = run; at !== undefined && copy === path;) {
-        copy = moved(at.execution?.worktree ?? {}, path) ?? path;
+    const inCopy = (whole: string): string => {
+      let copy = whole;
+      for (let at: StoredRun | undefined = run; at !== undefined && copy === whole;) {
+        copy = moved(at.execution?.worktree ?? {}, whole) ?? whole;
         const above: string | undefined = at.execution?.nested?.parentRunId;
         at = this.runs.find((one) => one.id === above);
       }
       return copy;
-    }
+    };
+    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return inCopy(path);
     const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
     if (folder === null)
       throw new Error('This step has no folder. Write the whole path of the file.');
     const root = folder.replace(/[\\/]+$/, '');
     const inside = path.replace(/^(?:\.[\\/]+)+/, '');
-    return inside === '.' || inside === '' ? root : `${root}/${inside}`;
+    return inCopy(inside === '.' || inside === '' ? root : `${root}/${inside}`);
   }
 
   /** The files that the simulated runs wrote stand for the disk, each one as it
@@ -7517,7 +7518,7 @@ class MockBackend implements Backend {
         .map(({ relPath, modifiedAt, size, path: whole }) => ({
           name: relPath,
           path: whole,
-          changed: `${localDay(Date.parse(modifiedAt))} ${modifiedAt.slice(11, 16)}`,
+          changed: localMinute(Date.parse(modifiedAt)),
           size,
         }));
       const { text, note } = fileList(items, inside.length);

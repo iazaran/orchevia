@@ -764,6 +764,23 @@ async fn a_file_step_works_in_the_copy_also_with_a_whole_path() {
     );
     bench.assert_project_untouched();
 
+    // A link in the project that leads elsewhere is only a name that is taken.
+    #[cfg(unix)]
+    {
+        let elsewhere = tempfile::tempdir().unwrap();
+        let link = bench.project.path().join("report.md");
+        std::fs::write(elsewhere.path().join("report.md"), "theirs").unwrap();
+        std::os::unix::fs::symlink(elsewhere.path().join("report.md"), &link).unwrap();
+        let save = json!({"action": "save", "path": link, "text": "mine"});
+        let wf = bench.workflow(&[("save", "file", file(save))]);
+        bench.run(&wf, "linked").await;
+        let copy = bench.worktree("linked").path;
+        assert_eq!(bench.stdout("linked", "save"), format!("{copy}/report.md"));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "theirs");
+        std::fs::remove_file(&link).unwrap();
+        bench.assert_project_untouched();
+    }
+
     // What Git does not have is not in the copy. The step says so.
     std::fs::write(bench.project.path().join(".env"), "KEY=1").unwrap();
     let path = format!("{}/.env", bench.dir().replace('\\', "/"));
