@@ -26,14 +26,16 @@ const asAddress = (text: string): string | null => {
 };
 
 export function ServicePicker({
+  initialQuery = '',
   onClose,
   onPick,
 }: {
+  initialQuery?: string;
   onClose: () => void;
   onPick: (form: ActionForm) => void | Promise<void>;
 }): React.JSX.Element {
   const id = useId();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery);
   const [services, setServices] = useState<ServiceInfo[] | null>(null);
   const [source, setSource] = useState<string | null>(null);
   const [found, setFound] = useState<FoundActions | null>(null);

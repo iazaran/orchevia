@@ -439,6 +439,24 @@ Continue with [execution](./execution.md), [agents](./agents.md),
 [workflow JSON](./workflow-schema.md), [memory](./memory.md), or
 [development and releases](./development.md).
 
+## Add a step
+
+Press **+ Add a step** above the workflow, or the **+** on the selected step. Orchevia asks
+what should happen next. Choose an outcome, such as **Sum it up**, **Ask me before it goes on**
+or **Add a row to a table**, or type what you want. When no ready step fits, **Let AI do this**
+makes an AI step of your own words.
+
+The new step connects itself and already uses the result of the step before it. **Where?**
+puts it in another place:
+
+- after any other step, or on one way of a decision (**if yes**, **if no**),
+- **when something goes wrong**: what happens when a step does not work, for example a message
+  to you,
+- **on its own**, when you want to connect it yourself.
+
+A decision gets both ways at once: **yes** goes on as before and **no** goes to the end, until
+you add steps there.
+
 ## Undo changes and go back to an earlier version
 
 ### Undo a change

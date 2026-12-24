@@ -7,7 +7,8 @@ import { useAppStore } from '../store';
 import { WorkflowCanvas } from './WorkflowCanvas';
 import type { Node, NodeChange } from '@xyflow/react';
 import { getViewportForBounds } from '@xyflow/react';
-const { fit, viewport, screenPoint, flow } = vi.hoisted(() => ({
+const { fit, viewport, center, screenPoint, flow } = vi.hoisted(() => ({
+  center: vi.fn().mockResolvedValue(true),
   screenPoint: vi.fn((point: { x: number; y: number }) => point),
   fit: vi.fn().mockResolvedValue(true),
   viewport: vi.fn().mockResolvedValue(true),
@@ -29,6 +30,8 @@ vi.mock('@xyflow/react', async (importOriginal) => {
       fitView: typeof fit;
       setViewport: typeof viewport;
       screenToFlowPosition: typeof screenPoint;
+      getViewport: () => { x: number; y: number; zoom: number };
+      setCenter: typeof center;
     }) => void;
     nodes: Node[];
     onNodesChange: (changes: NodeChange[]) => void;
@@ -41,6 +44,8 @@ vi.mock('@xyflow/react', async (importOriginal) => {
           fitView: fit,
           setViewport: viewport,
           screenToFlowPosition: screenPoint,
+          getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+          setCenter: center,
         }),
       [onInit],
     );
@@ -392,13 +397,14 @@ it('offers compact tools only on editable workflows', async () => {
   const view = render(<WorkflowCanvas workflow={workflow} compact={compact} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Workflow tools' }));
-  expect(screen.getByRole('button', { name: '+ AI Agent' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: '⤢ Arrange' })).toBeEnabled();
   expect(screen.getByLabelText('Arrange direction')).toBeEnabled();
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Add a step' })).toBeEnabled();
   view.rerender(<WorkflowCanvas workflow={workflow} compact={compact} readOnly />);
   expect(screen.queryByRole('button', { name: 'Workflow tools' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '+ AI Agent' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Add a step' })).toBeNull();
 });
 
 it('uses screen coordinates when adding a step to an offset canvas', async () => {
@@ -407,7 +413,10 @@ it('uses screen coordinates when adding a step to an offset canvas', async () =>
   );
   useAppStore.setState({ updateActiveWorkflow: vi.fn() });
   render(<WorkflowCanvas workflow={createEmptyWorkflow('Position')} />);
-  await userEvent.setup().click(screen.getByRole('button', { name: '+ CLI / Command' }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '+ Add a step' }));
+  await user.selectOptions(screen.getByLabelText('Where?'), '');
+  await user.click(screen.getByRole('button', { name: /^Run a program/ }));
   const point = screenPoint.mock.calls[0]![0];
   expect(point.x).toBeGreaterThanOrEqual(470 + 400);
   expect(point.y).toBeGreaterThanOrEqual(160 + 300);

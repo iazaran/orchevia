@@ -1,0 +1,313 @@
+/**
+ * Adding a step where it belongs: it is connected by itself, and what followed
+ * now follows the new step (v1.2.0).
+ */
+import {
+  classifyEdgeLabel,
+  newId,
+  NODE_KIND_META,
+  type NodeConfig,
+  type NodeKind,
+  type Position,
+  type Workflow,
+  type WorkflowEdge,
+  type WorkflowNode,
+} from './workflow';
+
+/** One place where a step can go. */
+export interface StepPlace {
+  id: string;
+  text: string;
+  /** The step before it. */
+  after: string;
+  /** The connections that go on from the new step instead. */
+  moves: string[];
+  /** The label of the connection into the new step. */
+  label?: string;
+}
+
+export interface NewStep {
+  kind: NodeKind;
+  label: string;
+  config: NodeConfig;
+}
+
+const nameOf = (node: WorkflowNode): string =>
+  node.label?.trim() || NODE_KIND_META[node.type].label;
+
+/** Kinds that go on or stop, but do not fail by themselves. */
+const NO_FAILURE = new Set<NodeKind>(['start', 'end', 'condition', 'wait']);
+
+/** Places from the first step to the last, as the canvas shows them. */
+export function stepPlaces(workflow: Workflow): StepPlace[] {
+  const nodes = workflow.nodes
+    .filter((node) => node.type !== 'end')
+    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  const out = (id: string, of: (label?: string) => boolean): string[] =>
+    workflow.edges.filter((e) => e.source === id && of(e.label)).map((e) => e.id);
+  const next = nodes.flatMap((node): StepPlace[] => {
+    const name = nameOf(node);
+    if (node.type === 'condition')
+      return (['true', 'false'] as const).map((branch) => ({
+        id: `${node.id}:${branch}`,
+        text: `After “${name}”, if ${branch === 'true' ? 'yes' : 'no'}`,
+        after: node.id,
+        moves: out(node.id, (label) => classifyEdgeLabel(label) === branch),
+        label: branch,
+      }));
+    return [
+      {
+        id: node.id,
+        text: node.type === 'start' ? 'At the start' : `After “${name}”`,
+        after: node.id,
+        moves: out(node.id, (label) => classifyEdgeLabel(label) !== 'failure'),
+      },
+    ];
+  });
+  const failed = nodes
+    .filter((node) => !NO_FAILURE.has(node.type))
+    .map((node): StepPlace => ({
+      id: `${node.id}:failure`,
+      text: `If “${nameOf(node)}” ${node.type === 'approval' ? 'gets a no' : 'does not work'}`,
+      after: node.id,
+      moves: out(node.id, (label) => classifyEdgeLabel(label) === 'failure'),
+      label: 'failure',
+    }));
+  return [...next, ...failed];
+}
+
+/** Between the two steps of one connection. */
+export function placeOnEdge(workflow: Workflow, edgeId: string): StepPlace | null {
+  const edge = workflow.edges.find((e) => e.id === edgeId);
+  const from = workflow.nodes.find((n) => n.id === edge?.source);
+  const to = workflow.nodes.find((n) => n.id === edge?.target);
+  if (edge === undefined || from === undefined || to === undefined) return null;
+  return {
+    id: `edge:${edge.id}`,
+    text: `Between “${nameOf(from)}” and “${nameOf(to)}”`,
+    after: from.id,
+    moves: [edge.id],
+    ...(edge.label !== undefined && { label: edge.label }),
+  };
+}
+
+/**
+ * Where a step goes when nobody says so: after the selected step, else as the
+ * last one before the end.
+ */
+export function usualPlace(
+  workflow: Workflow,
+  places: StepPlace[],
+  selected: string | null,
+): StepPlace | null {
+  const free = (id: string): StepPlace | undefined => {
+    const own = places.filter((p) => p.after === id && !p.id.endsWith(':failure'));
+    return own.find((p) => p.moves.length === 0) ?? own[0];
+  };
+  const chosen = workflow.nodes.find((n) => n.id === selected);
+  if (chosen !== undefined && chosen.type !== 'end') return free(chosen.id) ?? null;
+  const ends = new Set(workflow.nodes.filter((n) => n.type === 'end').map((n) => n.id));
+  const last = workflow.edges
+    .filter((e) => ends.has(e.target))
+    .map((e) => places.find((p) => p.moves.includes(e.id)))
+    .filter((p) => p !== undefined);
+  const y = (place: StepPlace): number =>
+    workflow.nodes.find((n) => n.id === place.after)?.position.y ?? 0;
+  const lowest = last.sort((a, b) => y(b) - y(a))[0];
+  if (lowest !== undefined) return lowest;
+  // Nothing reaches the end: the last step that leads nowhere.
+  return (
+    places
+      .filter((p) => p.moves.length === 0 && !p.id.endsWith(':failure'))
+      .sort((a, b) => y(b) - y(a))[0] ??
+    places[0] ??
+    null
+  );
+}
+
+/** An AI step that answers with one word for a condition: no text to go on with. */
+export const givesVerdict = (node: WorkflowNode): boolean =>
+  node.type === 'agent' && /\bPASS\b[\s\S]*\bFAIL\b/.test(node.config.prompt ?? '');
+
+/** Steps whose result a following step can use. */
+const givesResult = (node: WorkflowNode): boolean =>
+  ['agent', 'http', 'data', 'command', 'mcp', 'git', 'github', 'ticket'].includes(
+    node.type,
+  ) ||
+  node.type === 'workflow' ||
+  (node.type === 'file' &&
+    (node.config.file?.action === 'read' || node.config.file?.action === 'list'));
+
+/** The nearest step before this place that has a result, or one that passes `fits`. */
+export function resultBefore(
+  workflow: Workflow,
+  place: StepPlace | null,
+  fits: (node: WorkflowNode) => boolean = (node) => !givesVerdict(node),
+): WorkflowNode | null {
+  if (place === null) return null;
+  const seen = new Set<string>();
+  // A step that did not work has no result: look before it.
+  let row = [place.after];
+  let skip = place.id.endsWith(':failure');
+  while (row.length > 0) {
+    const nodes = row
+      .filter((id) => !seen.has(id))
+      .map((id) => workflow.nodes.find((n) => n.id === id))
+      .filter((n) => n !== undefined);
+    const found = skip ? undefined : nodes.find((n) => givesResult(n) && fits(n));
+    if (found !== undefined) return found;
+    skip = false;
+    for (const node of nodes) seen.add(node.id);
+    row = workflow.edges
+      .filter((e) => nodes.some((n) => n.id === e.target))
+      .map((e) => e.source);
+  }
+  return null;
+}
+
+const WIDE = 230;
+const HIGH = 100;
+const DOWN = 160;
+const ACROSS = 280;
+
+const overlaps = (a: Position, b: Position): boolean =>
+  Math.abs(a.x - b.x) < WIDE && Math.abs(a.y - b.y) < HIGH;
+
+/**
+ * Room for the new step below the step before it (beside it in a sideways
+ * drawing). Steps in the way and everything after them move on.
+ */
+function makeRoom(
+  nodes: WorkflowNode[],
+  before: WorkflowNode,
+  targets: WorkflowNode[],
+  sideways: boolean,
+  beside: boolean,
+): { at: Position; nodes: WorkflowNode[] } {
+  const main = sideways ? 'x' : 'y';
+  const other = sideways ? 'y' : 'x';
+  const step = sideways ? ACROSS : DOWN;
+  const from = before.position;
+  const following = targets.filter((t) => t.position[main] > from[main]);
+  const only = following.length === 1 ? following[0] : undefined;
+  const at: Position = { x: 0, y: 0 };
+  at[main] = from[main] + step;
+  at[other] =
+    only !== undefined
+      ? only.position[other]
+      : from[other] + (beside ? (sideways ? DOWN : ACROSS) : 0);
+  let placed = nodes;
+  if (following.length > 0) {
+    const first = Math.min(...following.map((t) => t.position[main]));
+    const move = Math.max(0, at[main] + step - first);
+    if (move > 0)
+      placed = nodes.map((n) =>
+        n.id === before.id || n.position[main] < first
+          ? n
+          : { ...n, position: { ...n.position, [main]: n.position[main] + move } },
+      );
+  }
+  while (placed.some((n) => overlaps(n.position, at)))
+    at[other] += sideways ? DOWN : ACROSS;
+  return { at, nodes: placed };
+}
+
+/** A name that people recognise where a text uses the result of the step. */
+function idFor(workflow: Workflow, step: NewStep): string {
+  const words = step.label
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word !== '');
+  let name = '';
+  for (const word of words) {
+    const longer = name === '' ? word.slice(0, 28) : `${name}-${word}`;
+    if (longer.length > 28) break;
+    name = longer;
+  }
+  if (name === '') name = step.kind;
+  const taken = new Set(workflow.nodes.map((n) => n.id));
+  let id = name;
+  for (let count = 2; taken.has(id); count += 1) id = `${name}-${String(count)}`;
+  return id;
+}
+
+/**
+ * The workflow with the step in its place. Without a place it stands alone at
+ * `free`. The definition is the only thing that changes: nothing runs.
+ */
+export function insertStep(
+  workflow: Workflow,
+  step: NewStep,
+  place: StepPlace | null,
+  free: Position,
+  sideways = false,
+): { workflow: Workflow; id: string } {
+  const id = idFor(workflow, step);
+  const node = (position: Position): WorkflowNode => ({
+    id,
+    type: step.kind,
+    label: step.label,
+    position: { x: Math.round(position.x), y: Math.round(position.y) },
+    config: step.config,
+  });
+  const before = workflow.nodes.find((n) => n.id === place?.after);
+  if (place === null || before === undefined)
+    return { workflow: { ...workflow, nodes: [...workflow.nodes, node(free)] }, id };
+
+  const moves = new Set(place.moves);
+  const inward: WorkflowEdge = {
+    id: newId('edge'),
+    source: before.id,
+    target: id,
+    ...(place.label !== undefined && { label: place.label }),
+  };
+  const isCondition = step.kind === 'condition';
+  const onward = (edge: WorkflowEdge): WorkflowEdge => ({
+    id: edge.id,
+    source: id,
+    target: edge.target,
+    ...(isCondition && { label: 'true' }),
+  });
+  const targets: WorkflowNode[] = [];
+  const edges: WorkflowEdge[] = [];
+  for (const edge of workflow.edges) {
+    if (!moves.has(edge.id)) {
+      edges.push(edge);
+      continue;
+    }
+    if (!edges.includes(inward)) edges.push(inward);
+    edges.push(onward(edge));
+    const target = workflow.nodes.find((n) => n.id === edge.target);
+    if (target !== undefined) targets.push(target);
+  }
+  if (!edges.includes(inward)) edges.push(inward);
+
+  // A step that nothing follows goes on to the end, so the run ends well.
+  const end = workflow.nodes.find((n) => n.type === 'end');
+  if (end !== undefined && step.kind !== 'end') {
+    if (targets.length === 0)
+      edges.push(onward({ id: newId('edge'), source: id, target: end.id }));
+    if (isCondition)
+      edges.push({ id: newId('edge'), source: id, target: end.id, label: 'false' });
+  }
+  const goesTo = targets.length > 0 || end === undefined ? targets : [end];
+  const branch = classifyEdgeLabel(place.label);
+  const beside =
+    targets.length === 0 &&
+    branch !== 'success' &&
+    workflow.edges.some((e) => e.source === before.id);
+  const room = makeRoom(
+    workflow.nodes,
+    before,
+    // The end stays where it is when it only waits for this branch too.
+    beside ? [] : goesTo,
+    sideways,
+    beside,
+  );
+  return {
+    workflow: { ...workflow, nodes: [...room.nodes, node(room.at)], edges },
+    id,
+  };
+}

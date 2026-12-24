@@ -1,0 +1,124 @@
+/* As high as the full list, so that the search does not move while typing. */
+.modal-card.step-picker {
+  min-height: min(76vh, 660px);
+}
+.step-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 0 24px 14px;
+}
+.step-picker-bar input {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.step-picker-bar select {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+.step-picker-bar > label:not(.sr-only) {
+  color: var(--text-1);
+  font-size: 13px;
+}
+.step-group + .step-group {
+  margin-top: 18px;
+}
+.step-group h4 {
+  margin: 0 0 8px;
+}
+.step-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step-choices > li {
+  display: flex;
+}
+.step-choice {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
+  color: var(--text-0);
+  text-align: left;
+  cursor: pointer;
+}
+.step-choice:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-1));
+}
+.step-choice .node-kind-icon {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  font-size: 16px;
+}
+.step-choice > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.step-choice strong {
+  font-size: 13.5px;
+}
+.step-choice > span:last-child > span {
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+@media (max-width: 640px) {
+  .step-picker-bar {
+    flex-wrap: wrap;
+    padding-inline: 16px;
+  }
+  .step-picker-bar input {
+    flex-basis: 100%;
+  }
+  .step-picker-bar select {
+    flex: 1;
+  }
+}
+
+/* The "+" on the selected step. */
+.add-after {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: -42px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg-1);
+  color: var(--accent);
+  cursor: pointer;
+}
+.add-after:hover {
+  background: var(--accent);
+  color: var(--bg-0);
+}
+/* Next to the "yes" and "no" of a condition. */
+.add-after.is-decision {
+  left: calc(50% + 58px);
+  bottom: -36px;
+}
+.add-after.is-beside {
+  left: auto;
+  right: -40px;
+  bottom: 50%;
+  transform: translateY(50%);
+}

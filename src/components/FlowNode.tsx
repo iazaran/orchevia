@@ -1,5 +1,7 @@
-import { memo } from 'react';
+import { createContext, memo, useContext } from 'react';
 import { Handle, Position as FlowPosition, type NodeProps } from '@xyflow/react';
+import { KIND_ICONS } from '../lib/node-icons';
+import { Icon } from './Icon';
 import { NODE_KIND_META, type NodeKind } from '../lib/workflow';
 
 export interface CanvasNodeData extends Record<string, unknown> {
@@ -14,27 +16,12 @@ export interface CanvasNodeData extends Record<string, unknown> {
   issueSeverity?: 'error' | 'warning' | undefined;
 }
 
-const KIND_ICONS: Record<NodeKind, string> = {
-  start: '●',
-  command: '▸',
-  approval: '⏸',
-  agent: '✦',
-  condition: '◆',
-  git: '⑂',
-  github: '⌾',
-  ticket: '▤',
-  mcp: '⬡',
-  workflow: '⧉',
-  http: '◍',
-  data: '≡',
-  wait: '◷',
-  message: '✉',
-  file: '▥',
-  end: '■',
-};
+/** Opens the picker for a step after this one. Absent where nothing changes. */
+export const AddAfter = createContext<((nodeId: string) => void) | null>(null);
 
-function FlowNode({ data }: NodeProps): React.JSX.Element {
+function FlowNode({ id, data }: NodeProps): React.JSX.Element {
   const node = data as unknown as CanvasNodeData;
+  const addAfter = useContext(AddAfter);
   const meta = NODE_KIND_META[node.kind];
   return (
     <div
@@ -66,6 +53,20 @@ function FlowNode({ data }: NodeProps): React.JSX.Element {
           node.direction === 'horizontal' ? FlowPosition.Right : FlowPosition.Bottom
         }
       />
+      {addAfter !== null && node.selected && node.kind !== 'end' && (
+        <button
+          type="button"
+          className={`add-after nodrag nopan${node.kind === 'condition' ? ' is-decision' : ''}${node.direction === 'horizontal' ? ' is-beside' : ''}`}
+          aria-label={`Add a step after ${node.label}`}
+          title="Add a step here"
+          onClick={(event) => {
+            event.stopPropagation();
+            addAfter(id);
+          }}
+        >
+          <Icon name="plus" size={16} />
+        </button>
+      )}
     </div>
   );
 }

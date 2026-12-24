@@ -9844,9 +9844,15 @@ textarea.textarea,
 }
 .compact-tools > .btn {
   position: absolute;
+  padding-inline: 12px;
+}
+.compact-more {
+  left: 0;
+  top: 0;
+}
+.compact-add {
   right: 0;
   bottom: 0;
-  padding-inline: 10px;
 }
 .compact-tools .setup-status {
   position: absolute;
@@ -9868,7 +9874,7 @@ textarea.textarea,
 }
 .workflow-tools-grid .select {
   grid-column: 1 / -1;
-  grid-row: 5;
+  grid-row: 2;
   min-width: 0;
 }
 .workflow-tools-grid .tool-chip {

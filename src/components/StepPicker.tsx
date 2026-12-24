@@ -1,0 +1,273 @@
+// "What should happen next?": a new step by its outcome (v1.2.0).
+import { useId, useMemo, useState } from 'react';
+import {
+  placeOnEdge,
+  resultBefore,
+  stepPlaces,
+  usualPlace,
+  type NewStep,
+  type StepPlace,
+} from '../lib/add-step';
+import { KIND_ICONS } from '../lib/node-icons';
+import { newRequest } from '../lib/services';
+import {
+  CHOICE_GROUPS,
+  findChoices,
+  materialAt,
+  ownWords,
+  stepOf,
+  type StepChoice,
+} from '../lib/step-choices';
+import { NODE_KIND_META, type Workflow } from '../lib/workflow';
+import { Modal } from './Modal';
+import { ServicePicker } from './ServicePicker';
+import './StepPicker.css';
+
+/** What the picker opens for: a step, a connection, or neither. */
+export interface StepPickerStart {
+  nodeId?: string | null;
+  edgeId?: string | null;
+}
+
+function Sign({ kind }: { kind: StepChoice['kind'] }): React.JSX.Element {
+  return (
+    <span
+      className="node-kind-icon"
+      aria-hidden="true"
+      style={{ ['--node-accent' as string]: NODE_KIND_META[kind].accent }}
+    >
+      {KIND_ICONS[kind]}
+    </span>
+  );
+}
+
+export function StepPicker({
+  workflow,
+  start,
+  profileId,
+  onAdd,
+  onClose,
+}: {
+  workflow: Workflow;
+  start: StepPickerStart;
+  /** The AI agent that a new AI step gets. */
+  profileId: string | null;
+  onAdd: (step: NewStep, place: StepPlace | null) => void;
+  onClose: () => void;
+}): React.JSX.Element {
+  const id = useId();
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState<'all' | 'words' | 'service'>('all');
+  const [wish, setWish] = useState('');
+  const [service, setService] = useState<StepChoice | null>(null);
+  const [searched, setSearched] = useState('');
+  const { after, failed, usual } = useMemo(() => {
+    const places = stepPlaces(workflow);
+    const edge = start.edgeId ? placeOnEdge(workflow, start.edgeId) : null;
+    const next = places.filter((place) => !place.id.endsWith(':failure'));
+    return {
+      after: edge === null ? next : [edge, ...next],
+      failed: places.filter((place) => place.id.endsWith(':failure')),
+      usual: edge ?? usualPlace(workflow, places, start.nodeId ?? null),
+    };
+  }, [workflow, start]);
+  const [placeId, setPlaceId] = useState(usual?.id ?? '');
+  const place = [...after, ...failed].find((item) => item.id === placeId) ?? null;
+  const material = materialAt(workflow, place);
+  const source = resultBefore(workflow, place);
+  const sourceName =
+    source === null ? null : source.label?.trim() || NODE_KIND_META[source.type].label;
+
+  const { choices, known } = findChoices(query);
+  const typed = query.trim();
+  const pick = (choice: StepChoice): void => {
+    if (choice.service) {
+      setSearched('');
+      setService(choice);
+      setView('service');
+    } else if (choice.asks) setView('words');
+    else onAdd(stepOf(choice, material, profileId), place);
+  };
+  const sayIt = (text: string): void => onAdd(ownWords(text, material, profileId), place);
+
+  if (view === 'service')
+    return (
+      <ServicePicker
+        initialQuery={searched}
+        onClose={() => setView('all')}
+        onPick={(form) =>
+          onAdd(
+            {
+              kind: 'http',
+              label: form.action.name || service?.label || 'Ask an online service',
+              config: { http: newRequest(form, { url: '' }) },
+            },
+            place,
+          )
+        }
+      />
+    );
+
+  const tile = (choice: StepChoice): React.JSX.Element => (
+    <li key={choice.id}>
+      <button type="button" className="step-choice" onClick={() => pick(choice)}>
+        <Sign kind={choice.kind} />
+        <span>
+          <strong>{choice.title}</strong>
+          <span>{choice.help}</span>
+        </span>
+      </button>
+    </li>
+  );
+  const own = typed !== '' && (
+    <li key="own">
+      <button type="button" className="step-choice" onClick={() => sayIt(typed)}>
+        <Sign kind="agent" />
+        <span>
+          <strong>Let AI do this: “{typed}”</strong>
+          <span>Adds an AI step with your words. You can change them afterwards.</span>
+        </span>
+      </button>
+    </li>
+  );
+
+  return (
+    <Modal
+      label="Add a step"
+      onClose={onClose}
+      closeLabel="Close"
+      maxWidth={860}
+      className="step-picker"
+    >
+      <h3 className="modal-title">
+        {view === 'words' ? 'What should the AI do?' : 'What should happen next?'}
+      </h3>
+      {view === 'all' && (
+        <form
+          className="step-picker-bar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (typed === '') return;
+            const first = choices[0];
+            if (known && first !== undefined) pick(first);
+            else sayIt(typed);
+          }}
+        >
+          <label className="sr-only" htmlFor={`${id}-what`}>
+            What should happen?
+          </label>
+          <input
+            id={`${id}-what`}
+            className="input"
+            type="search"
+            autoFocus
+            placeholder="Send an email, translate, save as a file… or say it in your own words"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <label htmlFor={`${id}-where`}>Where?</label>
+          <select
+            id={`${id}-where`}
+            className="input"
+            value={placeId}
+            onChange={(event) => setPlaceId(event.target.value)}
+          >
+            <optgroup label="In the normal way">
+              {after.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.text}
+                </option>
+              ))}
+            </optgroup>
+            {failed.length > 0 && (
+              <optgroup label="When something goes wrong">
+                {failed.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.text}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <option value="">On its own, I connect it later</option>
+          </select>
+        </form>
+      )}
+      {view === 'words' ? (
+        <>
+          <div className="modal-body">
+            <label className="field-label" htmlFor={`${id}-wish`}>
+              Say it as you would to a colleague
+            </label>
+            <textarea
+              id={`${id}-wish`}
+              className="textarea"
+              rows={5}
+              autoFocus
+              placeholder="Compare this with last week and tell me what changed. Write it for my customers."
+              value={wish}
+              onChange={(event) => setWish(event.target.value)}
+            />
+            <p className="field-hint">
+              {sourceName !== null
+                ? `It gets the result of “${sourceName}” by itself.`
+                : material.text !== ''
+                  ? 'It gets what the workflow is started with by itself.'
+                  : 'Nothing comes before this step, so say everything it needs to know.'}
+            </p>
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="btn" onClick={() => setView('all')}>
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={wish.trim() === ''}
+              onClick={() => sayIt(wish)}
+            >
+              Add this step
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="modal-body">
+          {typed === '' ? (
+            CHOICE_GROUPS.map((group) => (
+              <section key={group.id} aria-label={group.title} className="step-group">
+                <h4 className="field-label">{group.title}</h4>
+                <ul className="step-choices">
+                  {choices.filter((choice) => choice.group === group.id).map(tile)}
+                </ul>
+              </section>
+            ))
+          ) : (
+            <ul className="step-choices" aria-label="Steps that fit">
+              {!known && own}
+              {choices.map(tile)}
+              {known && own}
+              {typed.split(/\s+/).length <= 3 && (
+                <li>
+                  <button
+                    type="button"
+                    className="step-choice"
+                    onClick={() => {
+                      setSearched(typed);
+                      setService(null);
+                      setView('service');
+                    }}
+                  >
+                    <Sign kind="http" />
+                    <span>
+                      <strong>Look for a service called “{typed}”</strong>
+                      <span>Among thousands of online services.</span>
+                    </span>
+                  </button>
+                </li>
+              )}
+            </ul>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}

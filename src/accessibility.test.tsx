@@ -20,6 +20,7 @@ import { WorkflowsView } from './components/WorkflowsView';
 import { createDefaultProfile } from './lib/agents';
 import { __setMockBackendForTests } from './lib/backend';
 import type { Notification } from './lib/scheduler';
+import { STEP_CHOICES } from './lib/step-choices';
 import { emptyUsageCoverage, emptyUsageSummary, type UsageSummary } from './lib/usage';
 import { createEmptyWorkflow, type RunStatus, type Workflow } from './lib/workflow';
 import { useAppStore } from './store';
@@ -57,6 +58,13 @@ async function settle(): Promise<void> {
 }
 
 /** Renders a view the way App does: inside <main>, beside the message and confirmation hosts. */
+async function addStep(user: User, title: string): Promise<void> {
+  await user.click(screen.getByRole('button', { name: '+ Add a step' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Add a step' }));
+  await user.click(dialog.getByText(title, { selector: 'strong' }));
+  await settle();
+}
+
 async function renderView(view: React.JSX.Element): Promise<User> {
   const user = userEvent.setup();
   render(
@@ -409,11 +417,21 @@ describe('Workflows view', () => {
       expect(card).toHaveAttribute('aria-current', 'true');
       await expectNoAxeViolations();
 
-      const adders = within(screen.getByRole('group', { name: 'Add nodes' }))
-        .getAllByRole('button')
-        .filter((button) => button.textContent.startsWith('+ '));
-      expect(adders.length).toBeGreaterThan(5);
-      for (const adder of adders) await user.click(adder);
+      const kinds = new Map(
+        STEP_CHOICES.filter((c) => c.service !== true && c.asks !== true).map((c) => [
+          c.kind,
+          c.title,
+        ]),
+      );
+      expect(kinds.size).toBeGreaterThan(12);
+      for (const title of kinds.values()) await addStep(user, title);
+      await user.click(screen.getByRole('button', { name: '+ Add a step' }));
+      await expectNoAxeViolations();
+      await user.click(
+        screen.getByRole('button', { name: /^Anything you can describe/ }),
+      );
+      await expectNoAxeViolations();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
       await settle();
       const definition = useAppStore
         .getState()
@@ -458,9 +476,8 @@ describe('Workflows view', () => {
   it('ties visible field labels to their inputs', async () => {
     const { workflowId } = await populatedBackend();
     const user = await renderView(<WorkflowsView />);
-    const group = screen.getByRole('group', { name: 'Add nodes' });
-    await user.click(within(group).getByRole('button', { name: '+ Git' }));
-    await user.click(within(group).getByRole('button', { name: '+ MCP Tool' }));
+    await addStep(user, 'Look at or change a Git folder');
+    await addStep(user, 'Use a connected app');
     const nodes =
       useAppStore.getState().workflows.find((w) => w.id === workflowId)?.definition
         .nodes ?? [];

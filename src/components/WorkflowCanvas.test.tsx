@@ -83,7 +83,7 @@ it('disables graph mutations while inspecting a run snapshot', () => {
   );
   render(<WorkflowCanvas workflow={createEmptyWorkflow('Snapshot')} readOnly />);
   expect(screen.getByRole('button', { name: '⤢ Arrange' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: '+ CLI / Command' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '+ Add a step' })).toBeDisabled();
   expect(screen.getByLabelText('Arrange direction')).toBeDisabled();
 });
 
@@ -274,7 +274,9 @@ it('adds a step that runs a workflow, and names the chosen one on the step', asy
   });
   render(<WorkflowCanvas workflow={wf} />);
   expect(screen.getByText('Leaf · for each item')).toBeInTheDocument();
-  await userEvent.setup().click(screen.getByRole('button', { name: '+ Run a workflow' }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '+ Add a step' }));
+  await user.click(screen.getByRole('button', { name: /^Run another workflow/ }));
   const changed = update.mock.calls[0]?.[0] as typeof wf;
   expect(changed.nodes.at(-1)).toMatchObject({ type: 'workflow', config: {} });
 });

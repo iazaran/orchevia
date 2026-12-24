@@ -32,6 +32,10 @@ All notable changes are recorded here, following
   pages, apps, or only answer.
 - One agent is enough to start: **General purpose** now does every kind of work that has no
   agent of its own.
+- **Add a step** asks what should happen next, in everyday words: read a page, sum it up, ask me
+  first, add a row to a table. Type what you want, also in your own words. The new step connects
+  itself, already uses the result before it, and you can say what happens when a step does not
+  work. A **+** on the selected step does the same.
 - **30 more app setups** (123), all run by the companies themselves: Wix, Typeform, Jotform,
   Buffer, beehiiv, Evernote, Basecamp, PayPal, trivago, IFTTT and more.
 - **Search the public registry of apps (MCP)** from **New MCP server**, with thousands more.
