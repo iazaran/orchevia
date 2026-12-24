@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { locale } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { unfinished } from '../lib/dashboard';
 import { MAX_FOUND_RUNS, runMatches, type RunFilter } from '../lib/run-search';
@@ -212,8 +213,8 @@ export function RunSearchFooter({ search }: { search: RunSearch }): React.JSX.El
       )}
       {search.capped && (
         <p className="field-hint">
-          These are the newest {MAX_FOUND_RUNS.toLocaleString()} matches. Narrow the
-          search to see older runs.
+          These are the newest {MAX_FOUND_RUNS.toLocaleString(locale())} matches. Narrow
+          the search to see older runs.
         </p>
       )}
       {search.recentOnly && (

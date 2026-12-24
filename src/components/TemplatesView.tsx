@@ -42,6 +42,8 @@ import {
   templateNeedsRepository,
   templateRoleSteps,
 } from '../lib/templates';
+import { shown as translated } from '../lib/language';
+import { inYourWords } from '../lib/your-words';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { useSimple } from '../lib/ui-mode';
 import { DirPicker } from './DirPicker';
@@ -92,6 +94,10 @@ const sentTo = (workflow: Workflow, to: string): Workflow => ({
     return { ...node, config: to === '' ? config : { ...config, sendTo: to } };
   }),
 });
+
+/** A built-in template has a name of the app, the others have one of the person. */
+const nameOf = (template: WorkflowTemplate, builtin: boolean): string =>
+  builtin ? translated(template.name) : template.name;
 
 function categoryTone(category: string): string {
   switch (category) {
@@ -362,7 +368,7 @@ export function TemplatesView(): React.JSX.Element {
         );
         const workflow = sentTo(
           setWorkflowDefaults(
-            preview.workflow,
+            builtin ? inYourWords(preview.workflow) : preview.workflow,
             repoDir,
             preview.workflow.defaults?.branch ?? '',
           ),
@@ -444,10 +450,10 @@ export function TemplatesView(): React.JSX.Element {
         if (setupItems.length > 0)
           useAppStore.getState().pushUiNotice({
             variant: 'warn',
-            text: `Setup needed for ${template.name}: ${setupItems.join(' ')}`,
+            text: `Setup needed for ${nameOf(template, builtin)}: ${setupItems.join(' ')}`,
             content: (
               <>
-                <strong>Setup needed for {template.name}:</strong>
+                <strong>Setup needed for {nameOf(template, builtin)}:</strong>
                 <ul>
                   {setupItems.map((item) => (
                     <li key={item}>{item}</li>
@@ -507,7 +513,7 @@ export function TemplatesView(): React.JSX.Element {
         setExportFormat('orchevia');
         setIoModal({
           mode: 'export',
-          name: template.name,
+          name: nameOf(template, builtin),
           json,
           workflow: template.workflow,
         });
@@ -588,7 +594,7 @@ export function TemplatesView(): React.JSX.Element {
         />
       )}
       <div className="template-card-head" style={{ paddingRight: builtin ? 0 : 36 }}>
-        <h3>{template.name}</h3>
+        <h3>{nameOf(template, builtin)}</h3>
         <div className="template-tags">
           <span
             className={`tag tag-${categoryTone(template.category)}`}
@@ -778,7 +784,7 @@ export function TemplatesView(): React.JSX.Element {
                 >
                   <Icon name={icon} size={18} />
                   <span>
-                    <strong>{template.name}</strong>
+                    <strong>{nameOf(template, true)}</strong>
                     <small>{hint}</small>
                   </span>
                   <Icon name="arrowRight" size={16} />
@@ -890,15 +896,18 @@ export function TemplatesView(): React.JSX.Element {
       </div>
       {useTarget !== null && (
         <Modal
-          label={`Use template ${useTarget.template.name}`}
+          label={`Use template ${nameOf(useTarget.template, useTarget.builtin)}`}
           onClose={closeUse}
           closeDisabled={creating}
           closeLabel="Close template setup"
           onBackdrop={closeUse}
           className="template-setup"
         >
-          <h3 className="modal-title" title={useTarget.template.name}>
-            Use “{useTarget.template.name}”
+          <h3
+            className="modal-title"
+            title={nameOf(useTarget.template, useTarget.builtin)}
+          >
+            Use “{nameOf(useTarget.template, useTarget.builtin)}”
           </h3>
           <div className="modal-body">
             <fieldset disabled={creating}>

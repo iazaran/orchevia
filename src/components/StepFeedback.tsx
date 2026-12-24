@@ -146,8 +146,14 @@ export function FeedbackList({
               {item.carriedFrom !== undefined && ' · carried over from the failed run'}
             </span>
           </div>
-          <blockquote className="feedback-text">{item.text}</blockquote>
-          {item.decision !== '' && <p className="feedback-decision">{item.decision}</p>}
+          <blockquote dir="auto" className="feedback-text">
+            {item.text}
+          </blockquote>
+          {item.decision !== '' && (
+            <p dir="auto" className="feedback-decision">
+              {item.decision}
+            </p>
+          )}
           {(item.targetNodeId !== undefined && item.targetNodeId !== item.nodeId) ||
           item.checkResultId !== undefined ||
           item.correctionResultIds.length > 0 ? (
@@ -244,8 +250,12 @@ export function FeedbackPauseDialog({
         <ul className="feedback-list">
           {attention.map((item) => (
             <li key={item.id} className="feedback-item">
-              <blockquote className="feedback-text">{item.text}</blockquote>
-              <p className="feedback-decision">{item.decision}</p>
+              <blockquote dir="auto" className="feedback-text">
+                {item.text}
+              </blockquote>
+              <p dir="auto" className="feedback-decision">
+                {item.decision}
+              </p>
             </li>
           ))}
         </ul>

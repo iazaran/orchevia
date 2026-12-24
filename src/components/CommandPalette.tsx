@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from 'react';
+import { findable, shown, t } from '../lib/language';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
 import { statusWords } from '../lib/run-status';
@@ -13,6 +14,8 @@ import { Modal } from './Modal';
 export interface PaletteCommand {
   id: string;
   label: string;
+  /** The label is a name that somebody gave, so it is shown as it is. */
+  given?: boolean;
   /** Group shown on the right: Go to, Workflow, Template, Run, Action. */
   group: string;
   icon: IconName;
@@ -61,8 +64,10 @@ const VIEW_KEYWORDS: Partial<Record<View, string>> = {
 /** Every word of the query appears in the label, group or keywords. */
 export function paletteMatches(command: PaletteCommand, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const text =
-    `${command.label} ${command.group} ${command.keywords ?? ''}`.toLowerCase();
+  const text = [command.label, command.group, command.keywords ?? '']
+    .map(findable)
+    .join(' ')
+    .toLowerCase();
   return words.every((word) => text.includes(word));
 }
 
@@ -199,6 +204,7 @@ export function CommandPalette({
         {
           id: `open-${workflow.id}`,
           label: workflow.name,
+          given: true,
           group: 'Workflow',
           icon: 'workflows' as const,
           keywords: 'open edit',
@@ -209,10 +215,11 @@ export function CommandPalette({
         },
         mayRun() && {
           id: `run-${workflow.id}`,
-          label: `Run ${workflow.name}`,
+          label: t('Run {0}', [workflow.name]),
+          given: true,
           group: 'Workflow',
           icon: 'play' as const,
-          keywords: 'start',
+          keywords: 'run\nstart',
           run: () => {
             store().selectWorkflow(workflow.id);
             store().setPendingIntent({ kind: 'run' });
@@ -223,9 +230,10 @@ export function CommandPalette({
       ...(mayEdit() ? [...builtinTemplates, ...userTemplates] : []).map((template) => ({
         id: `template-${template.id}`,
         label: template.name,
+        given: userTemplates.includes(template),
         group: 'Template',
         icon: 'templates' as const,
-        keywords: `${template.category} ${template.description}`,
+        keywords: `${template.category}\n${template.description}`,
         run: () => {
           store().setTemplateDomain('all');
           store().setTemplateQuery(template.name);
@@ -240,7 +248,14 @@ export function CommandPalette({
         .sort((a, b) => runPriority(b) - runPriority(a))
         .map((run) => ({
           id: `past-run-${run.id}`,
-          label: `${names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : statusWords(run.status)} · ${formatTime(run.startedAt)}`,
+          label: [
+            names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId,
+            shown(
+              !runsCurrent && unfinished(run) ? 'unconfirmed' : statusWords(run.status),
+            ),
+            formatTime(run.startedAt),
+          ].join(' · '),
+          given: true,
           group: 'Run',
           icon: 'runs' as const,
           keywords: 'history result',
@@ -386,7 +401,13 @@ export function CommandPalette({
             <span className="palette-item-icon" aria-hidden="true">
               <Icon name={command.icon} size={16} />
             </span>
-            <span className="palette-item-label">{command.label}</span>
+            {command.given === true ? (
+              <span className="palette-item-label" dir="auto">
+                {command.label}
+              </span>
+            ) : (
+              <span className="palette-item-label">{command.label}</span>
+            )}
             <span className="palette-item-group">{command.group}</span>
           </li>
         ))}

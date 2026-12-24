@@ -14,6 +14,7 @@ import {
   ReactFlow,
   useEdgesState,
   useNodesState,
+  type AriaLabelConfig,
   type Connection,
   type FitViewOptions,
   type Edge,
@@ -24,6 +25,7 @@ import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
 import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
+import { shown, useLanguage, type Language } from '../lib/language';
 import { withDraftInputs } from '../lib/outlook';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
@@ -42,6 +44,7 @@ import {
   type WorkflowNode,
 } from '../lib/workflow';
 import { stepDetail } from '../lib/step-detail';
+import { stepInYourWords } from '../lib/your-words';
 import { usualProfile } from '../lib/step-choices';
 import type { WorkflowLook } from '../lib/ui-mode';
 import { useAppStore } from '../store';
@@ -197,6 +200,19 @@ function writeWorkflowViewport(workflowId: string, viewport: SavedViewport): voi
 
 export type WorkflowPanel = WorkflowLook | 'details';
 
+/** What the library of the canvas says to a screen reader, when not in English. */
+const canvasWords = (language: Language): Partial<AriaLabelConfig> =>
+  language === 'en'
+    ? {}
+    : {
+        'controls.ariaLabel': shown('Control Panel'),
+        'controls.zoomIn.ariaLabel': shown('Zoom In'),
+        'controls.zoomOut.ariaLabel': shown('Zoom Out'),
+        'controls.fitView.ariaLabel': shown('Fit View'),
+        'controls.interactive.ariaLabel': shown('Toggle Interactivity'),
+        'handle.ariaLabel': shown('Handle'),
+      };
+
 export function WorkflowCanvas({
   workflow,
   readOnly = false,
@@ -255,6 +271,8 @@ export function WorkflowCanvas({
   // its directly incoming and outgoing edges. Cleared on exit, deletion and
   // workflow switch (remount); composed with selection and run-status styles.
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
+  const { language } = useLanguage();
+  const ariaLabels = useMemo(() => canvasWords(language), [language]);
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null);
   const highlightedNodeId = hoveredNodeId ?? focusedNodeId;
   const connectedEdgeIds = useMemo(() => {
@@ -570,7 +588,7 @@ export function WorkflowCanvas({
     (step: NewStep, place: StepPlace | null) => {
       const inserted = insertStep(
         workflow,
-        step,
+        stepInYourWords(step),
         place,
         middle(),
         appliedDirection === 'horizontal',
@@ -858,6 +876,7 @@ export function WorkflowCanvas({
         <AddAfter.Provider value={readOnly || narrow ? null : addAfter}>
           <ReactFlow
             key={narrow ? 'compact' : 'wide'}
+            ariaLabelConfig={ariaLabels}
             inert={asSteps || compact?.panel === 'details'}
             nodes={nodes}
             edges={edges}

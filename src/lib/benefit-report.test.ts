@@ -88,7 +88,7 @@ test('a pilot that did not help says so first', () => {
   const report = pilotReport(result, 'The workflow', FILE);
   expect(report.split('\n\n').slice(0, 3)).toEqual([
     '# Pilot: The workflow',
-    expect.stringMatching(/^From \d+ December 2026 to 2 January 2027\. Planned were /),
+    expect.stringMatching(/^From December \d+, 2026 to January 2, 2027\. Planned were /),
     '**It did not help. On average people needed no less time for a piece of work than before.**',
   ]);
   expect(report).toContain('**Not reached.**');

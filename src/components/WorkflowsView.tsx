@@ -47,6 +47,7 @@ import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import { statusWords, stepsText } from '../lib/run-status';
 import { runFoldersLeaving } from '../lib/leaving-folders';
+import { shown } from '../lib/language';
 import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
   DRAFTER_STORAGE_KEY,
@@ -710,7 +711,7 @@ export function WorkflowsView(): React.JSX.Element {
   const requestLength = useMemo(() => Array.from(request).length, [request]);
 
   const createWorkflow = (): void => {
-    const wf = createEmptyWorkflow(`Untitled ${String(workflows.length + 1)}`);
+    const wf = createEmptyWorkflow(shown(`Untitled ${String(workflows.length + 1)}`));
     updateActiveWorkflowAfterCreate(wf);
   };
 
@@ -3064,6 +3065,7 @@ export function WorkflowsView(): React.JSX.Element {
                 ref={reviewTitle}
                 tabIndex={-1}
                 title={preview.proposalName}
+                dir="auto"
               >
                 Draft: {preview.proposalName}
               </h2>
@@ -3078,14 +3080,14 @@ export function WorkflowsView(): React.JSX.Element {
                     <span>{preview.workflow.nodes.length} steps</span>
                     <span>{preview.riskyNodes.length} can change something</span>
                   </div>
-                  <p className="preview-summary">
+                  <p className="preview-summary" dir="auto">
                     {summarizeGenerationExplanation(preview.explanation) ||
                       'Look at the steps and what is still missing before you use it.'}
                   </p>
                   {preview.explanation.length > 220 && (
                     <details className="preview-details">
                       <summary>Read all that the AI said</summary>
-                      <p>{preview.explanation}</p>
+                      <p dir="auto">{preview.explanation}</p>
                     </details>
                   )}
                 </div>

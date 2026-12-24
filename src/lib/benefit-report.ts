@@ -4,6 +4,7 @@
  * work, no names of people and no accounts. Its checksum stands in the report,
  * so that a reader sees that both belong together.
  */
+import { locale } from './language';
 import type { Benefit, Piece } from './benefit';
 import {
   COUNTED,
@@ -144,7 +145,7 @@ const DATE: Intl.DateTimeFormatOptions = {
   timeZone: 'UTC',
 };
 export const dayInWords = (time: string | number): string =>
-  new Date(time).toLocaleDateString('en-GB', DATE);
+  new Date(time).toLocaleDateString(locale(), DATE);
 
 /** What the person typed, in one line. Only what would make code, a link or a
  * mark of the text is taken apart. */

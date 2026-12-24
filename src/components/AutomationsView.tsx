@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import { capital } from '../lib/capital';
 import { errorMessage } from '../lib/errors';
+import { shown } from '../lib/language';
 import {
   KEEP_AWAKE_CHOICES,
   KEEP_AWAKE_SETTING,
@@ -50,7 +51,7 @@ function emptyWatcher(
 ): Watcher {
   return {
     id: newScheduleId('watch'),
-    name: KINDS[known.kind].name,
+    name: shown(KINDS[known.kind].name),
     workflowId,
     repoDir: '',
     enabled: true,

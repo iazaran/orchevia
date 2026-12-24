@@ -3,6 +3,7 @@
  * and those that they often start by hand. What starts by itself needs no
  * shortcut, so it is only here when somebody chose it.
  */
+import { locale } from './language';
 import type { RunStamp } from './dashboard';
 import type { StoredWorkflow } from './workflow';
 
@@ -98,7 +99,7 @@ export function shortcutsOf({
         b.use.times - a.use.times ||
         b.use.last - a.use.last,
     );
-  const weekday = today.toLocaleDateString([], { weekday: 'long' });
+  const weekday = today.toLocaleDateString(locale(), { weekday: 'long' });
   return [
     ...kept.map((workflow) => ({ workflow, isChosen: true, why: 'You keep it here' })),
     ...often.map(({ workflow, use }) => ({

@@ -9,3 +9,5 @@ src-tauri/gen
 .claude/worktrees
 # Preserve third-party source formatting; local backport notes are checked.
 vendor/glib
+# One line for each text, written by scripts/languages.mjs.
+src/languages/*.json

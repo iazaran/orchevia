@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { decimals, locale } from '../lib/language';
 import { BudgetSection } from './BudgetSection';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
@@ -142,14 +143,14 @@ function isoDay(offsetDays: number): string {
 
 /** Thousands separators for counts; never invents precision. */
 function formatCount(value: number): string {
-  return value.toLocaleString('en-US');
+  return value.toLocaleString(locale());
 }
 
 /** "13× your estimated cost": how much API value the plans bought. */
 function valueMultiple(apiValue: number, costUsd: number): string {
   const ratio = apiValue / costUsd;
   if (!Number.isFinite(ratio)) return '';
-  return `${ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(1)}× your estimated cost`;
+  return `${decimals(ratio, ratio >= 10 ? 0 : 1)}× your estimated cost`;
 }
 
 function isDayString(value: string): boolean {

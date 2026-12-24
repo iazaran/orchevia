@@ -4,6 +4,7 @@
  * `Backend.runStamps` (every run in the window), never the store's capped
  * recent list.
  */
+import { locale } from './language';
 import { heldBy } from './nested';
 import type { Notification, Schedule, Watcher } from './scheduler';
 import { watcherNextCheck } from './scheduler';
@@ -191,7 +192,10 @@ export function upcomingAutomations(
     });
   }
   return items
-    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.name.localeCompare(b.name))
+    .sort(
+      (a, b) =>
+        Date.parse(a.at) - Date.parse(b.at) || a.name.localeCompare(b.name, locale()),
+    )
     .slice(0, limit);
 }
 

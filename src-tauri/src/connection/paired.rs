@@ -425,7 +425,7 @@ fn no_longer_asked(
     let gone = run
         .inputs
         .keys()
-        .find(|name| then.is_none_or(|then| asks(then, name)) && !asks(now, name));
+        .find(|name| then.map_or(true, |then| asks(then, name)) && !asks(now, name));
     match gone {
         Some(name) => Err(format!(
             "The workflow does not ask for '{name}' any more, and this run was started with it. Go on from the computer instead."

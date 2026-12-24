@@ -1,5 +1,6 @@
 /** What a person reads about the entries of a table that wait. */
 
+import { shown } from './language';
 import { OUTCOME_NAMES } from './record-presets';
 import type { RecordDo, RecordEntry, RecordState } from './record-review';
 import type { RecordCounts, RecordOutcome } from './records';
@@ -86,7 +87,7 @@ export const effectWords = (
   before: RecordOutcome,
   after: RecordOutcome,
 ): string =>
-  `“${title}” changes from “${OUTCOME_NAMES[before].label}” to “${OUTCOME_NAMES[after].label}”.`;
+  `“${title}” changes from “${shown(OUTCOME_NAMES[before].label)}” to “${shown(OUTCOME_NAMES[after].label)}”.`;
 
 /** What the source says about where the entry comes from. */
 export const sourceOf = (entry: RecordEntry): string =>

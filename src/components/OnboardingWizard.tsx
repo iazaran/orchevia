@@ -57,8 +57,11 @@ import { DirPicker } from './DirPicker';
 import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { completeOnboarding } from '../lib/onboarding';
+import { findable, locale, shown } from '../lib/language';
+import { inYourWords, madeFrom } from '../lib/your-words';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
+import { LanguageSelect } from './LanguageSelect';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { SetupCheckPanel } from './SetupCheck';
@@ -100,7 +103,7 @@ type OnMessage = (text: string, variant?: 'info' | 'error') => void;
 
 /** Render `code` spans inside help strings. */
 function rich(text: string): React.ReactNode {
-  const parts = text.split('`');
+  const parts = shown(text).split('`');
   return parts.map((part, i) =>
     i % 2 === 1 ? <code key={i}>{part}</code> : <span key={i}>{part}</span>,
   );
@@ -249,7 +252,7 @@ function WorkStep({
                 <p className="field-hint">
                   Read{' '}
                   {found
-                    .map((s) => `${s.items.toLocaleString()} from ${s.name}`)
+                    .map((s) => `${s.items.toLocaleString(locale())} from ${s.name}`)
                     .join(', ')}
                   .{' '}
                   {topics.length > 0
@@ -497,7 +500,7 @@ function AiStep({
         sub.adapter,
         sub.preset,
         cli.toolId,
-        sub.plans,
+        findable(sub.plans),
         sub.adapter ? ADAPTERS[sub.adapter].executable : undefined,
       ].some((v) => v?.toLowerCase().includes(search));
     return (
@@ -864,20 +867,18 @@ function SetupStep({
       const problems: string[] = [];
       // Pressing again (or after an error) never adds a second copy.
       const existing = await backend.listWorkflows();
-      const have = new Set(existing.map((w) => w.name));
       // A template that works on a repository gets the folder the person
       // chose here; without one it lists it as a setup item.
       const repo = repoDir.trim();
       const addedHere = new Set(result?.workflows.map((w) => w.id) ?? []);
       let foldersSet = 0;
       for (const template of picked) {
-        if (have.has(template.name)) {
+        const stored = madeFrom(template, existing);
+        if (stored !== undefined) {
           // Set up again after choosing the folder: give it to the code
           // workflows this setup added without one.
-          const stored = existing.find((w) => w.name === template.name);
           if (
             repo !== '' &&
-            stored !== undefined &&
             addedHere.has(stored.id) &&
             templateNeedsRepository(template) &&
             (stored.definition.defaults?.repoDir ?? '').trim() === ''
@@ -889,7 +890,7 @@ function SetupStep({
               });
               foldersSet += 1;
             } catch (err) {
-              problems.push(`${template.name}: ${errorMessage(err)}`);
+              problems.push(`${shown(template.name)}: ${errorMessage(err)}`);
             }
           }
           continue;
@@ -903,10 +904,10 @@ function SetupStep({
                   defaults: { ...preview.workflow.defaults, repoDir: repo },
                 }
               : preview.workflow;
-          const stored = await backend.saveWorkflow(wf);
+          const stored = await backend.saveWorkflow(inYourWords(wf));
           workflows.push({ id: stored.id, name: stored.name });
         } catch (err) {
-          problems.push(`${template.name}: ${errorMessage(err)}`);
+          problems.push(`${shown(template.name)}: ${errorMessage(err)}`);
         }
       }
       await backend.setSetting(
@@ -1096,7 +1097,7 @@ function SetupStep({
                   }}
                 />
                 <span>
-                  <strong>{template.name}</strong>
+                  <strong>{shown(template.name)}</strong>
                   <span className="field-hint">
                     {template.description}
                     {templateNeedsRepository(template) &&
@@ -1538,7 +1539,7 @@ function ReadyStep({
     void (async () => {
       try {
         const preview = await getBackend().instantiateTemplate('first-workflow', true);
-        const stored = await getBackend().saveWorkflow(preview.workflow);
+        const stored = await getBackend().saveWorkflow(inYourWords(preview.workflow));
         await refreshWorkflows();
         if (!(await onDone())) return;
         selectWorkflow(stored.id);
@@ -1785,13 +1786,12 @@ export function OnboardingWizard({
   const recs = useMemo(() => recommendFor(profile, textOnly), [profile, textOnly]);
   const [textTemplates, setTextTemplates] = useState<string[] | null>(null);
   const [textIdeas, setTextIdeas] = useState<string[] | null>(null);
-  const names = new Set(workflows.map((w) => w.name));
   const templates =
     (textOnly ? textTemplates : pickedTemplates) ??
     recs.templates
       .filter((id) => {
         const template = builtinTemplates.find((t) => t.id === id);
-        return template !== undefined && !names.has(template.name);
+        return template !== undefined && madeFrom(template, workflows) === undefined;
       })
       .slice(0, 4);
   const ideas = (textOnly ? textIdeas : pickedIdeas) ?? recs.ideas;
@@ -2036,6 +2036,11 @@ export function OnboardingWizard({
           <div className="modal-body" key={current}>
             {current === 'Welcome' && (
               <>
+                <LanguageSelect
+                  onError={(error) => {
+                    setMessage(errorMessage(error), 'error');
+                  }}
+                />
                 <p className="wizard-lead">
                   Turn a task you repeat into a workflow you can run again. Start with a
                   local example or choose AI helpers for your work.

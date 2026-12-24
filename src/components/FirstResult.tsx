@@ -19,6 +19,7 @@ import {
 } from '../lib/personal';
 import { isFullPath } from '../lib/paths';
 import { reportResult, runProgress } from '../lib/run-report';
+import { inYourWords } from '../lib/your-words';
 import type {
   StoredNodeResult,
   StoredRun,
@@ -255,7 +256,7 @@ function ChooseSample({
             )
           ).workflow;
         const workflow = await backend.saveWorkflow(
-          prepareSample(definition, sample, target, readerId),
+          inYourWords(prepareSample(definition, sample, target, readerId)),
           before?.updatedAt,
         );
         made.set(sample, workflow);
@@ -619,7 +620,7 @@ function SampleRun({
         {!finished && status !== 'paused' && (
           <div className="first-result-progress">
             <p>
-              <strong>{progress.running[0] ?? definition.name}</strong>{' '}
+              <strong dir="auto">{progress.running[0] ?? definition.name}</strong>{' '}
               <span className="field-hint">{formatSpan(now - startedAt)}</span>
             </p>
             <div

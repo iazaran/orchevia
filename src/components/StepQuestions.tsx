@@ -45,7 +45,9 @@ function IntroText({ text }: { text: string }): React.JSX.Element {
   return isMarkdown(text) ? (
     <MarkdownText text={text} />
   ) : (
-    <p className="questions-intro-text">{text}</p>
+    <p dir="auto" className="questions-intro-text">
+      {text}
+    </p>
   );
 }
 
@@ -238,7 +240,9 @@ export function QuestionsPanel({
         >
           <div className="question-card-top">
             {question.header !== undefined && question.header !== '' && (
-              <span className="question-chip">{question.header}</span>
+              <span dir="auto" className="question-chip">
+                {question.header}
+              </span>
             )}
             <span className="field-hint">
               Question {index + 1} of {items.length}
@@ -248,7 +252,7 @@ export function QuestionsPanel({
                   : ' · pick one')}
             </span>
           </div>
-          <p className="question-text" id={`${baseId}-q`}>
+          <p dir="auto" className="question-text" id={`${baseId}-q`}>
             {question.question}
           </p>
           {(question.options ?? []).length > 0 && (
@@ -271,9 +275,13 @@ export function QuestionsPanel({
                       onChange={() => toggle(question, option.label)}
                     />
                     <span className="question-option-body">
-                      <span className="question-option-label">{option.label}</span>
+                      <span dir="auto" className="question-option-label">
+                        {option.label}
+                      </span>
                       {option.description !== undefined && (
-                        <span className="question-option-desc">{option.description}</span>
+                        <span dir="auto" className="question-option-desc">
+                          {option.description}
+                        </span>
                       )}
                     </span>
                     {i < 9 && (
@@ -374,7 +382,7 @@ export function QuestionsPanel({
                   </div>
                   <div className="question-review-a">
                     {isAnswered(answer) ? (
-                      <span>{answerText(answer)}</span>
+                      <span dir="auto">{answerText(answer)}</span>
                     ) : (
                       <span className="field-hint">The AI decides</span>
                     )}
@@ -452,7 +460,7 @@ export function AskedQuestions({
               ) : (
                 <div className="question-review-a">
                   {answer !== undefined && !isSkippedAnswer(answer) ? (
-                    <span>{answerText(answer)}</span>
+                    <span dir="auto">{answerText(answer)}</span>
                   ) : (
                     <span className="field-hint">Left to the AI</span>
                   )}

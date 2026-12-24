@@ -33,6 +33,12 @@ cargo check -p orchevia
   CI (`desktop` job) and on contributor machines with system deps. Keep business
   logic in core so it stays covered regardless.
 
+## Texts
+
+Write them in English, in the component or in the core, then run
+`node scripts/languages.mjs collect`. [Languages](./languages.md) explains how they are
+translated.
+
 ## Shared fixtures between the core and the UI
 
 Several JSON files under `src/test/` are read by both `cargo test` and vitest, so

@@ -8,6 +8,7 @@
  * - usage hints the CLI itself printed (tokens/cost/duration patterns).
  */
 
+import { decimals, locale } from './language';
 import { BUDGET_SETTING, parseBudget } from './budget';
 import {
   ADAPTER_KINDS,
@@ -607,14 +608,14 @@ export function planCostGap(cost: PlanCost): string | null {
     .reduce((sum, line) => sum + line.agentAttempts, 0);
   if (unattributed > 0)
     gaps.push(
-      `${unattributed.toLocaleString('en-US')} attempt${unattributed === 1 ? '' : 's'} with no attributable plan`,
+      `${unattributed.toLocaleString(locale())} attempt${unattributed === 1 ? '' : 's'} with no attributable plan`,
     );
   const unreported = cost.lines
     .filter((line) => line.plan?.billing === 'api')
     .reduce((sum, line) => sum + line.unknownUsdAttempts, 0);
   if (unreported > 0)
     gaps.push(
-      `${unreported.toLocaleString('en-US')} pay-per-use attempt${unreported === 1 ? '' : 's'} reported no dollar figure`,
+      `${unreported.toLocaleString(locale())} pay-per-use attempt${unreported === 1 ? '' : 's'} reported no dollar figure`,
     );
   return gaps.length === 0 ? null : gaps.join(' · ');
 }
@@ -625,7 +626,7 @@ export function planCostGap(cost: PlanCost): string | null {
  */
 export function formatUsd(value: number): string {
   if (value > 0 && value < 0.005) return '< USD 0.01';
-  return `USD ${value.toFixed(2)}`;
+  return `USD ${decimals(value, 2)}`;
 }
 
 /** Exact reported precision for tooltips and detail rows. */

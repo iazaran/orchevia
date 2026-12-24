@@ -34,7 +34,7 @@ export function WebsiteTable({
         <thead>
           <tr>
             {columns.map((name, at) => (
-              <th key={at} className={look(at)}>
+              <th key={at} className={look(at)} dir="auto">
                 {name}
               </th>
             ))}
@@ -44,7 +44,7 @@ export function WebsiteTable({
           {rows.map((row, line) => (
             <tr key={line}>
               {columns.map((_, at) => (
-                <td key={at} className={look(at)} title={row[at]}>
+                <td dir="auto" key={at} className={look(at)} title={row[at]}>
                   {row[at]}
                 </td>
               ))}

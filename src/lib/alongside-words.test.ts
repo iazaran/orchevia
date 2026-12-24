@@ -46,8 +46,8 @@ describe('what the app says about a comparison', () => {
       'tomorrow',
       'yesterday',
       'Friday',
-      '11 January',
-      '1 January',
+      'January 11',
+      'January 1',
     ]);
   });
 
@@ -57,7 +57,7 @@ describe('what the app says about a comparison', () => {
       'It worked alongside you until yesterday.',
     );
     expect(stageLine(glance('stopped', { endedAt: day(-3) }), NOW)).toBe(
-      'It stopped on 1 January.',
+      'It stopped on January 1.',
     );
     expect(stageLine(glance('stopped', { endedAt: day(0) }), NOW)).toBe(
       'It stopped today.',
@@ -104,7 +104,7 @@ describe('what the app says about a comparison', () => {
       '2 days',
     ]);
     const plan = { days: 7 } as Parameters<typeof endLine>[0];
-    expect(endLine(plan, NOW)).toMatch(/after a week, on Monday,? 11 January\./);
+    expect(endLine(plan, NOW)).toMatch(/after a week, on Monday,? January 11\./);
   });
 
   it('says when the workflow was saved after the comparison', () => {

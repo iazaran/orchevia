@@ -18,10 +18,12 @@ mod routines;
 mod services;
 mod start_problem;
 mod terminal;
+mod tray;
 mod web_export;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
+use orchevia_core::language::say;
 use orchevia_core::ownership;
 use std::sync::Arc;
 use tauri::Manager;
@@ -46,8 +48,8 @@ fn this_app(db_path: &std::path::Path) -> Option<Arc<ownership::Process>> {
         Err(error @ ownership::LockError::AppOpen) => {
             eprintln!("{error}");
             orchevia_core::notify::dispatch_os(
-                "Orchevia is already open",
-                "It runs in another session of this account. Close it there first.",
+                &say("Orchevia is already open"),
+                &say("It runs in another session of this account. Close it there first."),
             );
             std::process::exit(1);
         }
@@ -123,30 +125,6 @@ fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
         return false;
     }
     true
-}
-
-/// The menu bar of macOS. Its standard Quit (⌘Q) ends the app at once and
-/// nothing can hold it, so Orchevia has its own, which works like Quit in the
-/// tray. Both have the id `quit`.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn menu_bar(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
-    use tauri::menu::{Menu, MenuItem, MenuItemKind};
-    let menu = Menu::default(app)?;
-    if let Some(MenuItemKind::Submenu(own)) = menu.items()?.first() {
-        // The standard one is the last of the app's own menu.
-        if let Some(last) = own.items()?.len().checked_sub(1) {
-            own.remove_at(last)?;
-        }
-        let keys = Some("CmdOrCtrl+Q");
-        own.append(&MenuItem::with_id(
-            app,
-            "quit",
-            "Quit Orchevia",
-            true,
-            keys,
-        )?)?;
-    }
-    Ok(menu)
 }
 
 /// Quit in the tray or the menu bar: ask first while runs are running.
@@ -241,6 +219,7 @@ fn open_app() {
                 let _ = db.push_notification("update", "Backup", &note, None);
             }
             let db = Arc::new(db);
+            orchevia_core::language::configure(orchevia_core::language::Language::of(&db));
             // First-run onboarding: seed a safe sample workflow so a fresh
             // install opens with something runnable (uname/echo only).
             if let Ok(existing) = db.list_workflows() {
@@ -348,26 +327,11 @@ fn open_app() {
             // opted into background mode in Settings.
             let handle = app.handle();
             #[cfg(target_os = "macos")]
-            app.set_menu(menu_bar(handle)?)?;
-            let show = tauri::menu::MenuItem::with_id(
-                handle,
-                "show",
-                "Show Orchevia",
-                true,
-                None::<&str>,
-            )?;
-            let quit = tauri::menu::MenuItem::with_id(
-                handle,
-                "quit",
-                "Quit Orchevia",
-                true,
-                None::<&str>,
-            )?;
-            let menu = tauri::menu::Menu::with_items(handle, &[&show, &quit])?;
-            let tray = tauri::tray::TrayIconBuilder::new()
+            app.set_menu(tray::menu_bar(handle)?)?;
+            let tray = tauri::tray::TrayIconBuilder::with_id(tray::ID)
                 .icon(tray_icon())
-                .tooltip("Orchevia — local workflow automation")
-                .menu(&menu)
+                .tooltip(tray::tooltip())
+                .menu(&tray::menu(handle)?)
                 .show_menu_on_left_click(true)
                 // Gets the choices in the menu bar of macOS too.
                 .on_menu_event(|app_handle, event| match event.id.as_ref() {
@@ -425,8 +389,8 @@ fn open_app() {
                     {
                         std::thread::spawn(|| {
                             orchevia_core::notify::dispatch_os(
-                                "Orchevia is still running",
-                                "Schedules and watchers keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode.",
+                                &say("Orchevia is still running"),
+                                &say("Schedules and watchers keep running. Open Orchevia from your app menu to show it again; quit from Automations → Background mode."),
                             );
                         });
                     }

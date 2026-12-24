@@ -84,6 +84,7 @@ fn prepare(db: &Arc<SqliteDb>) {
     orchevia_core::tools::refresh_search_environment();
     orchevia_core::tools::prefer_installed_agents();
     commands::keep_awake_as_chosen(db);
+    orchevia_core::language::configure(orchevia_core::language::Language::of(db));
 }
 
 /// Ctrl+C, a closed terminal and a request to end all cancel the run.

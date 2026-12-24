@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { decimals } from '../lib/language';
 import {
   NODE_KIND_META,
   type StoredNodeResult,
@@ -177,7 +178,7 @@ export function RunTimeline({
           <p className="field-hint">{CLI_COST_EXPLANATION}</p>
           <p className="field-hint">
             {spend.reportedAttempts > 0
-              ? `API value: USD ${spend.reportedUsd.toFixed(4)}`
+              ? `API value: USD ${decimals(spend.reportedUsd, 4)}`
               : 'The AI gave no value'}{' '}
             · {spend.reportedAttempts} reported attempt
             {spend.reportedAttempts === 1 ? '' : 's'} · {spend.unknownAttempts} attempt

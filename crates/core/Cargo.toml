@@ -67,5 +67,10 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
+# Packs the texts of the core in each language (`build.rs`). The app has both already.
+[build-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+
 [dev-dependencies]
 tempfile = "3"

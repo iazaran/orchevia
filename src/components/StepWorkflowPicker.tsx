@@ -1,3 +1,4 @@
+import { locale } from '../lib/language';
 import { workflowsNamed } from '../lib/generation';
 import { checkNested } from '../lib/nested';
 import type { StoredWorkflow, Workflow, WorkflowNode } from '../lib/workflow';
@@ -35,7 +36,7 @@ export function StepWorkflowPicker({
   const chosen = node.config.workflowId ?? '';
   const choices = saved
     .filter((w) => w.id !== draft.id)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name, locale()));
   const problem =
     chosen === ''
       ? undefined

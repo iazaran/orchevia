@@ -7,6 +7,7 @@
  * rule that works for all lessons (`pick.ts`). A part that no rule finds is
  * named, never guessed.
  */
+import { locale } from './language';
 import { fitsShape, pickValues, plainForm, wordsOf } from './pick';
 import type { FieldOf, Pick, Picks, Place, Shape, Writing } from './pick';
 import { alike, dayOrderOf, decimalsOf, quoted, type ValueStyle } from './values';
@@ -602,7 +603,7 @@ export function learn(lessons: readonly Lesson[], answers: Answers = {}): Learni
   );
   if (long)
     return {
-      missing: `Use texts of at most ${MAX_LESSON.toLocaleString('en')} characters.`,
+      missing: `Use texts of at most ${MAX_LESSON.toLocaleString(locale())} characters.`,
     };
   const texts = told.map(({ input }) => input);
   if (same(texts.map(alike)))

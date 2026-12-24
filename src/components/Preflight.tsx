@@ -436,7 +436,8 @@ function Connections({
     <section className="preflight-group" aria-label="Connections">
       <h4>Connections</h4>
       <p>
-        Orchevia can ask whether these answer: <strong>{contacts.join(', ')}</strong>.
+        Orchevia can ask whether these answer:{' '}
+        <strong dir="auto">{contacts.join(', ')}</strong>.
       </p>
       <p className="field-hint">
         It only happens when you press the button. No key, message or text of the workflow

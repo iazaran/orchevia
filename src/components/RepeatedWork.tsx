@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { locale } from '../lib/language';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -245,7 +246,9 @@ export function RepeatedWorkDialog({
                 <p className="field-hint">
                   Compared{' '}
                   {looked
-                    .map((s) => `${s.items.toLocaleString()} questions to ${s.name}`)
+                    .map(
+                      (s) => `${s.items.toLocaleString(locale())} questions to ${s.name}`,
+                    )
                     .join(' and ')}
                   , here on this computer.
                 </p>
@@ -265,7 +268,7 @@ export function RepeatedWorkDialog({
               <ul className="repeated-work-list">
                 {repeats.map((one) => (
                   <li key={one.id}>
-                    <p className="repeated-work-text" title={one.text}>
+                    <p dir="auto" className="repeated-work-text" title={one.text}>
                       {one.text}
                     </p>
                     <p className="field-hint">

@@ -2,6 +2,7 @@
  * The ready actions of business apps by the words that people use, such as
  * “draft invoice odoo” (v1.2.0).
  */
+import { findable } from './language';
 import type { NewStep } from './add-step';
 import {
   appActionTitle,
@@ -49,7 +50,7 @@ export function findAppChoices(
   );
   const ranked = rankByWords(query, all, ({ title, app, deed }) => ({
     title,
-    words: `${deed.words} ${app.words} ${app.name}`,
+    words: `${findable(deed.words)} ${findable(app.words)} ${app.name}`,
     help: deed.help,
   }));
   const has = ({ app }: AppChoice): boolean => isConnected(app, connections);

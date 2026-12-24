@@ -1,0 +1,785 @@
+{
+ "'{0}' starts {1} on this computer, not {2}. Write '{3}' or '{4}' as the executable of this profile in Settings → AI agents, for the one you want.": [
+  1
+ ],
+ "<1>Go on in your browser.</1> The page of {0} is open there. Sign in, agree, and come back here.": [
+  0
+ ],
+ "<1>{0}</1> does it now, {1}.": [
+  0
+ ],
+ "<1>{0}</1> in “{1}”<2>{2} {3} in 30 days.</2>": [
+  0
+ ],
+ "<1>{0}</1> · Version {1}": [
+  0
+ ],
+ "<1>{0}</1>: the AIs do not agree": [
+  0
+ ],
+ "<1>{0}</1>{1}{2} of {3}": [
+  0
+ ],
+ "Add a step after {0}": [
+  0
+ ],
+ "Add an AI node of {0} with {1} and this prompt:\n\n{2}": [
+  0
+ ],
+ "Alongside you: <1>{0}</1>": [
+  0
+ ],
+ "Alongside you: {0}": [
+  0
+ ],
+ "Anything left after {0}?": [
+  0
+ ],
+ "Approval before {0}": [
+  0
+ ],
+ "Artifacts downloaded to {0}": [
+  0
+ ],
+ "Ask {0} at {1}. It can only write its answer.": [
+  1
+ ],
+ "Asking {0}…": [
+  0
+ ],
+ "Browse for {0}": [
+  0
+ ],
+ "Cannot read the folder {0}: {1}": [
+  0
+ ],
+ "Cannot resolve script file {0}: {1}": [
+  0
+ ],
+ "Changed {0}": [
+  0
+ ],
+ "Changes to {0}": [
+  0
+ ],
+ "Check of {0}": [
+  0
+ ],
+ "Checking {0} failed: {1}": [
+  0
+ ],
+ "Choose a saved workflow for {0} or leave it for later.": [
+  0
+ ],
+ "Choose an available app for {0} or leave it for later.": [
+  0
+ ],
+ "Choose the company of the connection “{0}” to {1} in Settings under Apps.": [
+  1
+ ],
+ "Choose the connection to {0} before you run this.": [
+  0
+ ],
+ "Choose the connection to {0} in the step.": [
+  0
+ ],
+ "Choose the folder again. In n8n it was {0}, on the computer of n8n.": [
+  0
+ ],
+ "Choose what to do in {0}. If this workflow comes from a newer Orchevia, update Orchevia first.": [
+  0
+ ],
+ "Compare: {0}": [
+  0
+ ],
+ "Connect an app once. Your workflows can then look something up in it or prepare something there, such as a draft invoice, without AI. You can connect {0}. Excel, OneDrive, SharePoint, the calendar and To Do use your Microsoft account under Mailboxes.": [
+  0
+ ],
+ "Connection to {0}": [
+  0
+ ],
+ "Correction round {0}: {1} runs again with the feedback, then {2} step that uses its work.": [
+  1
+ ],
+ "Correction round {0}: {1} runs again with the feedback, then {2} steps that use its work.": [
+  1
+ ],
+ "Could not check {0}. {1}": [
+  0
+ ],
+ "Could not create the workspace folder {0}: {1}": [
+  0
+ ],
+ "Could not mark the worktree at {0}: {1}": [
+  0
+ ],
+ "Could not open {0}: {1}": [
+  0
+ ],
+ "Could not read {0}: {1}": [
+  0
+ ],
+ "Could not remove {0}: {1}. Delete this file to stop starting Orchevia.": [
+  0
+ ],
+ "Could not write {0}: {1}": [
+  0
+ ],
+ "Could not write {0}: {1}. Check that you can change this folder.": [
+  0
+ ],
+ "Create the worktree {0}": [
+  0
+ ],
+ "Decide about {0}": [
+  0
+ ],
+ "Delete the key {0}?": [
+  0
+ ],
+ "Delete {0}": [
+  0
+ ],
+ "Delete {0}?": [
+  0
+ ],
+ "Download {0}": [
+  0
+ ],
+ "Draft with {0}. You can change it before generating.": [
+  0
+ ],
+ "Edit {0}": [
+  0
+ ],
+ "Editing {0}": [
+  0
+ ],
+ "Enter this address in the form that opens: {0}": [
+  0
+ ],
+ "Export: {0}": [
+  0
+ ],
+ "Feedback on {0}": [
+  0
+ ],
+ "File {0}": [
+  0
+ ],
+ "For a while, “<1>{0}</1>” prepares in private what it would do. You go on working as always, and then you compare. It sends and changes nothing.": [
+  0
+ ],
+ "Git made no worktree at {0}.": [
+  0
+ ],
+ "Handled by {0}.": [
+  0
+ ],
+ "Install the tool for {0} on Your AI, then choose Check again.": [
+  0
+ ],
+ "It has changes that are not committed: {0}.": [
+  0
+ ],
+ "It has files that Git ignores, so they exist only there: {0}.": [
+  0
+ ],
+ "It only reads: {0} cannot change your files in this step. What it reads goes to your AI provider.": [
+  0
+ ],
+ "It stays in this computer’s own password store and goes only to {0}. Orchevia does not show it again and does not put it in workflows, results or backups.": [
+  0
+ ],
+ "Less room for {0}": [
+  0
+ ],
+ "Let steps use {0}": [
+  0
+ ],
+ "Listing tools for {0} failed: {1}": [
+  0
+ ],
+ "Make the branch {0}": [
+  0
+ ],
+ "Memory: {0}": [
+  0
+ ],
+ "More for {0}": [
+  0
+ ],
+ "More room for {0}": [
+  0
+ ],
+ "Moved {0}": [
+  0
+ ],
+ "New and changed files in the folder {0}, to see what you made yourself.": [
+  0
+ ],
+ "New and changed files{0} in the folder {1}.": [
+  1
+ ],
+ "Next check: {0}, {1}": [
+  0
+ ],
+ "Next run: {0}, {1}": [
+  0
+ ],
+ "Not a git repository: {0}": [
+  0
+ ],
+ "Not read here: {0}. Files and mails are read when the workflow runs. Nothing is sent or saved here.": [
+  0
+ ],
+ "Open the newest run that came to {0}": [
+  0
+ ],
+ "Open the page in {0}": [
+  0
+ ],
+ "Open the {0} settings": [
+  0
+ ],
+ "Orchevia may not write in the folder {0}.": [
+  0
+ ],
+ "Preview {0}": [
+  0
+ ],
+ "Provide a value for {0} before scheduling.": [
+  0
+ ],
+ "Questions from {0}": [
+  0
+ ],
+ "Quit Orchevia, open {0} and drag Orchevia into Applications, replacing the old copy. If macOS blocks the first launch, close the warning and choose Open Anyway in System Settings → Privacy & Security (System Preferences → Security & Privacy on macOS 12 and earlier).": [
+  0
+ ],
+ "Quit Orchevia, replace your current AppImage with {0} and make it executable (chmod +x).": [
+  0
+ ],
+ "Quit Orchevia, then install it over the current version: sudo apt install ~/Downloads/{0}": [
+  0
+ ],
+ "Quit Orchevia, then open {0} and follow it. If Windows shows “Windows protected your PC”, choose More info, then Run anyway.": [
+  0
+ ],
+ "Read the help of {0}": [
+  0
+ ],
+ "Read {0} now": [
+  0
+ ],
+ "Recheck {0}": [
+  0
+ ],
+ "Refine: {0}": [
+  0
+ ],
+ "Remove the worktree {0}": [
+  0
+ ],
+ "Remove {0}?": [
+  0
+ ],
+ "Removed {0}": [
+  0
+ ],
+ "Rename {0}": [
+  0
+ ],
+ "Repair: {0}": [
+  0
+ ],
+ "Repository directory does not exist: {0}": [
+  0
+ ],
+ "Review {0}": [
+  0
+ ],
+ "Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run. {0} may not use: {1}.": [
+  0
+ ],
+ "Run inputs ({0}) become fields on a \"{1}\" node after the trigger.": [
+  0
+ ],
+ "Run {0}": [
+  0
+ ],
+ "Runs of {0}": [
+  0
+ ],
+ "Saved as {0}": [
+  0
+ ],
+ "Saved the copy to {0}.": [
+  0
+ ],
+ "Saved the file to {0}.": [
+  0
+ ],
+ "Saved to {0}": [
+  0
+ ],
+ "Saved to {0}, without the unsaved edits in {1}.": [
+  0
+ ],
+ "Saved to {0}.": [
+  0
+ ],
+ "Send a test to {0}": [
+  0
+ ],
+ "Send alerts to {0}": [
+  0
+ ],
+ "Send feedback on {0}, step {1}": [
+  0
+ ],
+ "Sent a test to {0}.": [
+  0
+ ],
+ "Setup needed for {0}:": [
+  0
+ ],
+ "Setup needed for {0}: {1}": [
+  0
+ ],
+ "Show {0} again": [
+  0
+ ],
+ "Sign in again for {0}": [
+  0
+ ],
+ "Started by a step of another run, item {0} of {1}: {2}": [
+  2
+ ],
+ "Started by “{0}”, item {1} of {2}: {3}": [
+  3
+ ],
+ "Take back your assumption: {0}, {1}": [
+  1
+ ],
+ "Take the correction of {0}": [
+  0
+ ],
+ "Text for {0}": [
+  0
+ ],
+ "The AI '{0}' sends its texts to {1}, and here nothing may leave this computer. Choose an AI on this computer, such as Ollama or LM Studio.": [
+  1
+ ],
+ "The AI '{0}' sends its texts to {1}, outside this computer.": [
+  1
+ ],
+ "The AI '{0}', which checks the answer, sends its texts to {1}, outside this computer.": [
+  1
+ ],
+ "The answer of {0} cannot be read. Check the address of the connection “{1}”.": [
+  0
+ ],
+ "The answer of {0} is not a list, as its documentation says.": [
+  0
+ ],
+ "The answer of {0} is too long.": [
+  0
+ ],
+ "The connection and its key are removed from this computer. {0} still knows the key; delete it there too if you no longer need it.": [
+  0
+ ],
+ "The connection “{0}” to {1} is not on this computer. Choose another one in the step, or connect it again.": [
+  1
+ ],
+ "The connection “{0}” to {1} is on this computer.": [
+  1
+ ],
+ "The connection “{0}” was made for {1}, but its key now opens {2}. Nothing was changed. Choose “Check” in Settings under Apps if this is right.": [
+  1
+ ],
+ "The entries have none of the fields of this table: {0}.": [
+  0
+ ],
+ "The folder {0} cannot be made: {1}": [
+  0
+ ],
+ "The folder {0} cannot be opened: {1}": [
+  0
+ ],
+ "The folder {0} does not answer. Check the drive that it is on.": [
+  0
+ ],
+ "The folder {0} is not a Git project.": [
+  0
+ ],
+ "The folder {0} is not there. Choose the folder with your results again.": [
+  0
+ ],
+ "The names of new and changed files{0} in the folder {1}.": [
+  1
+ ],
+ "The notes from {0} ({1}) leave this memory. The run itself stays in Runs.": [
+  0
+ ],
+ "The text holds no entries. It must be JSON, or a table whose first line has the names of the fields: {0}.": [
+  0
+ ],
+ "The two numbers below are now those of {0}.": [
+  0
+ ],
+ "The worktree of this run is missing or was replaced: {0}. Nothing more was done there. Start a new run.": [
+  0
+ ],
+ "These stop working until you choose another connection: {0}. The key is removed from this computer. Delete it in {1} too if you no longer need it.": [
+  1
+ ],
+ "This is what became of “<1>{0}</1>”, imported on {1}. Nothing starts by itself, and no account or key came along.": [
+  0
+ ],
+ "This step changes something in {0}, so it is not tried from here. A rehearsal reads your real data and shows what the step would do, without doing it.": [
+  0
+ ],
+ "This step runs {0}. Open that file from the project folder too, or choose another workflow.": [
+  0
+ ],
+ "To compare it, run `Get-FileHash {0}` in Windows PowerShell, `shasum -a 256 {1}` on a Mac or `sha256sum {2}` on Linux. When you see other digits, this is not the table of this report, or somebody changed it. Do this before you open and save the table in another program.": [
+  0,
+  1,
+  2
+ ],
+ "Took the {0} branch": [
+  0
+ ],
+ "Type your own number: {0}, {1}": [
+  1
+ ],
+ "Use template {0}": [
+  0
+ ],
+ "Use the usual answer for {0}": [
+  0
+ ],
+ "Use {0}": [
+  0
+ ],
+ "Use {0} (turned off)": [
+  0
+ ],
+ "Use {0} on this computer, free": [
+  0
+ ],
+ "View run for {0} · unconfirmed": [
+  0
+ ],
+ "View run for {0} · {1}": [
+  0
+ ],
+ "What if “<1>{0}</1>” were different?": [
+  0
+ ],
+ "What should it do in {0}?": [
+  0
+ ],
+ "Which company in {0}?": [
+  0
+ ],
+ "Workflow '{0}' run {1}: {2}\n{3}": [
+  3
+ ],
+ "Workflow name · <1>{0}</1>": [
+  0
+ ],
+ "Working directory does not exist: {0}": [
+  0
+ ],
+ "Worktree path already exists: {0}": [
+  0
+ ],
+ "You already have a connection to {0} with this name. Choose another name.": [
+  0
+ ],
+ "Your edits to the {0} playbook are not saved. Switching repositories drops them.": [
+  0
+ ],
+ "the account that {0} is connected with": [
+  0
+ ],
+ "{0} (app)": [
+  0
+ ],
+ "{0} (required) · comes from what starts it": [
+  0
+ ],
+ "{0} (template)": [
+  0
+ ],
+ "{0} (watcher)": [
+  0
+ ],
+ "{0} already exists.": [
+  0
+ ],
+ "{0} always works in its own folder, {1}. You can change that under Settings, AI agents.": [
+  0
+ ],
+ "{0} always works in the folder that Orchevia started in. You can change that under Settings, AI agents.": [
+  0
+ ],
+ "{0} by {1}": [
+  0
+ ],
+ "{0} checks again {1}.": [
+  0
+ ],
+ "{0} could not be looked at.": [
+  0
+ ],
+ "{0} could not be read.": [
+  0
+ ],
+ "{0} did not give the file (error {1}).": [
+  0
+ ],
+ "{0} did not say which company this key belongs to.": [
+  0
+ ],
+ "{0} does it with your own plan, if you are signed in there. It gets this text and cannot change anything on your computer.": [
+  0
+ ],
+ "{0} does it with your own plan. It gets this text and cannot change anything on your computer.": [
+  0
+ ],
+ "{0} failed {1}": [
+  0
+ ],
+ "{0} follow this choice too.": [
+  0
+ ],
+ "{0} follows this choice too.": [
+  0
+ ],
+ "{0} for {1}": [
+  0,
+  1
+ ],
+ "{0} found nothing.": [
+  0
+ ],
+ "{0} from {1}": [
+  1
+ ],
+ "{0} has a matching tool. Choose it for a step below.": [
+  0
+ ],
+ "{0} has a question for you": [
+  0
+ ],
+ "{0} has more. A run reads more of them.": [
+  0
+ ],
+ "{0} has more. These are the first {1}.": [
+  0
+ ],
+ "{0} has no matching tools for these steps.": [
+  0
+ ],
+ "{0} has {1} questions for you": [
+  0
+ ],
+ "{0} has {1} that fit.": [
+  0
+ ],
+ "{0} holds more than {1} files and folders. Watch a smaller folder.": [
+  0
+ ],
+ "{0} holds more than {1} files to watch. Watch a smaller folder or add a name pattern.": [
+  0
+ ],
+ "{0} in {1}": [
+  1
+ ],
+ "{0} is a link or a file. Orchevia only uses a real folder there.": [
+  0
+ ],
+ "{0} is a link. Give the path of the file itself.": [
+  0
+ ],
+ "{0} is already in this folder. Choose another name, or use Open from a project folder.": [
+  0
+ ],
+ "{0} is connected by signing in.": [
+  0
+ ],
+ "{0} is not a Claude Code profile, so it has no allowed-tools list.": [
+  0
+ ],
+ "{0} is not a folder.": [
+  0
+ ],
+ "{0} is not a regular file.": [
+  0
+ ],
+ "{0} is not there for Orchevia": [
+  0
+ ],
+ "{0} is right as often and needs {1} less time.": [
+  0
+ ],
+ "{0} is right as often and uses {1} less API value: {2} in place of {3} for 100 runs.": [
+  0
+ ],
+ "{0} is right {1} times out of {2}, the AI of today {3} times.": [
+  0
+ ],
+ "{0} is saved. Press “Read now” to try it.": [
+  0
+ ],
+ "{0} is switched off. Switch it on in Settings under Alerts.": [
+  0
+ ],
+ "{0} is there (Orchevia never shows it)": [
+  0
+ ],
+ "{0} just changed: {1}. If that is right, choose Do it now once more.": [
+  0
+ ],
+ "{0} may do this now. Choose Go on from this step above.": [
+  0
+ ],
+ "{0} may not use {1} yet.": [
+  0,
+  1
+ ],
+ "{0} may not use {1} yet. Open the step and choose “Sign in to allow it”.": [
+  0,
+  1
+ ],
+ "{0} may read {1} before a single producer has created it.": [
+  1
+ ],
+ "{0} named another address for the next page.": [
+  0
+ ],
+ "{0} needs an AI. Choose another one.": [
+  0
+ ],
+ "{0} needs an existing {1} {2} · {3}": [
+  2
+ ],
+ "{0} needs an existing {1} {2} · {3} (inferred)": [
+  2
+ ],
+ "{0} needs an existing {1} {2} · {3} · verify this local export is current": [
+  2
+ ],
+ "{0} needs an existing {1} {2} · {3} · verify this local export is current (inferred)": [
+  2
+ ],
+ "{0} needs {1} with {2}": [
+  2
+ ],
+ "{0} needs {1} · {2}": [
+  1
+ ],
+ "{0} needs {1} · {2} (inferred)": [
+  1
+ ],
+ "{0} needs {1} · {2} · verify this local export is current": [
+  1
+ ],
+ "{0} needs {1} · {2} · verify this local export is current (inferred)": [
+  1
+ ],
+ "{0} on {1} (clean)": [
+  1
+ ],
+ "{0} on {1} (dirty)": [
+  1
+ ],
+ "{0} on {1}.": [
+  1
+ ],
+ "{0} opens files by itself, and Orchevia cannot hide anything in them.": [
+  0
+ ],
+ "{0} opens files by itself, and Orchevia cannot hide personal data in them. Choose an AI service or an AI on this computer, or allow it under “What may leave this computer”.": [
+  0
+ ],
+ "{0} opens files by itself. Personal data in them is not hidden.": [
+  0
+ ],
+ "{0} progress": [
+  0
+ ],
+ "{0} questions to {1}": [
+  1
+ ],
+ "{0} reads {1} from {2}.": [
+  1
+ ],
+ "{0} renamed to {1}": [
+  0,
+  1
+ ],
+ "{0} sets permissions in its extra argument '{1}'. Edit the profile in Settings → AI agents: move those rules into Allowed tools and remove the argument, then add these rules.": [
+  0
+ ],
+ "{0} stands {1} times in {2} of the file, and nothing says which one counts.": [
+  2
+ ],
+ "{0} starts {1}.": [
+  0
+ ],
+ "{0} succeeded {1}": [
+  0
+ ],
+ "{0} wasn’t found. Choose another helper on the draft screen or go back to Your AI to install it.": [
+  0
+ ],
+ "{0} would do": [
+  0
+ ],
+ "{0} {1} has the change, so it is not done again.": [
+  1
+ ],
+ "{0} · comes from what starts it": [
+  0
+ ],
+ "{0}, item {1}:": [
+  0
+ ],
+ "{0}, one AI step. It uses your own plan, with the limits and charges of your provider.": [
+  0
+ ],
+ "{0}, which checks the answer, can open files by itself, and Orchevia cannot hide anything in them.": [
+  0
+ ],
+ "{0}: waiting…": [
+  0
+ ],
+ "{0}: {1} (its saved list {2} applies too)": [
+  0
+ ],
+ "{0}: {1} (its saved list {2} applies too) (keeps what Environment allows for workflow steps: {3})": [
+  0
+ ],
+ "{0}: {1} (keeps what Environment allows for workflow steps: {2})": [
+  0
+ ],
+ "{0}: {1} has no {2} with exactly the name “{3}”.": [
+  1
+ ],
+ "{0}: {1} has no {2} with exactly the name “{3}”. It has {4}.": [
+  1
+ ],
+ "{0}: “{1}” is number {2} in {3}.": [
+  3
+ ],
+ "{0}: “{1}” is there {2} times in {3}: {4}. Write the number of the right one instead.": [
+  3
+ ],
+ "“{0}” has no value {1}.": [
+  1
+ ]
+}

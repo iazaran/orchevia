@@ -3,6 +3,7 @@
  * `crates/core/src/outputs.rs` and `crates/core/src/workspace.rs`.
  */
 
+import { decimals } from './language';
 import { isFullPath, joinPath } from './paths';
 
 export type RunFileKind =
@@ -486,7 +487,7 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit] ?? 'GB'}`;
+  return `${decimals(value, value >= 10 ? 0 : 1)} ${units[unit] ?? 'GB'}`;
 }
 
 /** A `data:` URL for previewed media, or null when there is no content. */

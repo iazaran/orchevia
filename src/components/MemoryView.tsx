@@ -1,3 +1,4 @@
+import { decimals } from '../lib/language';
 import { PROJECT_FIELDS, projectKey, type DetectedCommand } from '../lib/memory';
 import {
   WELL_KNOWN_ROLES,
@@ -882,9 +883,11 @@ export function MemoryView(): React.JSX.Element {
             <div key={p.key} className="tool-card" style={{ marginBottom: 8 }}>
               <h3>{preferenceLabel(p)}</h3>
               <div className="tool-version">
-                {String(p.value)} · {scopeLabel(p.scope)}
+                <span dir="auto">{String(p.value)}</span> · {scopeLabel(p.scope)}
               </div>
-              <p className="field-hint">{p.note}</p>
+              <p dir="auto" className="field-hint">
+                {p.note}
+              </p>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn btn-primary" onClick={() => accept(p)}>
                   Accept
@@ -912,7 +915,7 @@ export function MemoryView(): React.JSX.Element {
               <span className="pref-text">
                 <span className="pref-title">{preferenceLabel(p)}</span>
                 <span className="wf-card-meta">
-                  {String(p.value)} · {scopeLabel(p.scope)}
+                  <span dir="auto">{String(p.value)}</span> · {scopeLabel(p.scope)}
                   {p.note !== '' ? ` · ${p.note}` : ''}
                 </span>
               </span>
@@ -1078,7 +1081,7 @@ function generationPill(status: string): string {
 }
 
 function formatSize(chars: number): string {
-  return chars < 1024 ? `${String(chars)} chars` : `${(chars / 1024).toFixed(1)} KB`;
+  return chars < 1024 ? `${String(chars)} chars` : `${decimals(chars / 1024, 1)} KB`;
 }
 
 const FIELD_PLACEHOLDERS: Record<string, string> = {

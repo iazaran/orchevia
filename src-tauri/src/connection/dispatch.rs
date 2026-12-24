@@ -440,7 +440,12 @@ pub(super) async fn dispatch(
             arg!("models"),
         )?),
         "get_setting" => encode(commands::get_setting(state, arg!("key"))?),
-        "set_setting" => encode(commands::set_setting(state, arg!("key"), arg!("value"))?),
+        "set_setting" => encode(commands::set_setting(
+            app.clone(),
+            state,
+            arg!("key"),
+            arg!("value"),
+        )?),
         "list_runs" => encode(commands::list_runs(state, arg!("limit"))?),
         "list_active_runs" => encode(commands::list_active_runs(state)?),
         "search_runs" => encode(commands::search_runs(state, arg!("filter"))?),

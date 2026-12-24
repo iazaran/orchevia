@@ -7,6 +7,7 @@ import {
 } from '@xyflow/react';
 import { statusWords } from '../lib/run-status';
 import { KIND_ICONS } from '../lib/node-icons';
+import { useLanguage } from '../lib/language';
 import { Icon } from './Icon';
 import { NODE_KIND_META, type NodeKind } from '../lib/workflow';
 
@@ -32,6 +33,8 @@ function FlowNode({ id, data }: NodeProps): React.JSX.Element {
   const addAfter = useContext(AddAfter);
   const meta = NODE_KIND_META[node.kind];
   const measureAgain = useUpdateNodeInternals();
+  // Nothing else draws this again when the language changes.
+  useLanguage();
   // The connections start and end where the dots are, and a new direction
   // moves those.
   const direction = node.direction ?? 'vertical';
@@ -61,7 +64,9 @@ function FlowNode({ id, data }: NodeProps): React.JSX.Element {
           </span>
         )}
       </div>
-      <div className="orchevia-node-title">{node.label}</div>
+      <div className="orchevia-node-title" dir="auto">
+        {node.label}
+      </div>
       {node.detail !== undefined && node.detail !== '' && (
         <div className="orchevia-node-detail" title={node.detail}>
           {node.detail}

@@ -12,6 +12,7 @@ import type { RunExecution } from './run-controls';
 import { referencedVariables, renderPromptStrict, WELL_KNOWN_ROLES } from './agents';
 import { clauseOp, isVerdict } from './conditions';
 import { errorMessage } from './errors';
+import { shown } from './language';
 import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
 import { trimLikeRust } from './trim';
@@ -982,9 +983,15 @@ export function createEmptyWorkflow(name: string): Workflow {
         type: 'start',
         position: { x: 80, y: 80 },
         config: {},
-        label: 'Start',
+        label: shown('Start'),
       },
-      { id: endId, type: 'end', position: { x: 80, y: 320 }, config: {}, label: 'End' },
+      {
+        id: endId,
+        type: 'end',
+        position: { x: 80, y: 320 },
+        config: {},
+        label: shown('End'),
+      },
     ],
     edges: [{ id: newId('edge'), source: startId, target: endId }],
   };

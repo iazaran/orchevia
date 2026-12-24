@@ -46,6 +46,7 @@ pub mod imports;
 #[cfg(test)]
 pub(crate) mod invented;
 pub mod keys;
+pub mod language;
 pub mod login_start;
 pub mod lookout;
 pub mod mailbox;

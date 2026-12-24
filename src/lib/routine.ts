@@ -3,6 +3,7 @@
  * (mirror of `orchevia-core` `routine.rs`). The core makes, reads and tests the
  * file; here are only the words for it.
  */
+import { locale } from './language';
 import { appActionTitle } from './business-apps';
 import type { Outcome, TrialCase } from './examples';
 import type { FoundKind } from './share-copy';
@@ -288,5 +289,5 @@ export function dayText(day: string): string {
   const date = new Date(`${day}T12:00:00Z`);
   return Number.isNaN(date.getTime())
     ? day
-    : date.toLocaleDateString(undefined, { dateStyle: 'long', timeZone: 'UTC' });
+    : date.toLocaleDateString(locale(), { dateStyle: 'long', timeZone: 'UTC' });
 }

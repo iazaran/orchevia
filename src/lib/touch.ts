@@ -18,6 +18,7 @@ import type { AlertChannel } from './alerts';
 import { knownAction } from './business-apps';
 import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
+import { shown, t } from './language';
 import { draftPlace, type OutlookAccount } from './outlook';
 import { nestedBelow, nestedSteps, type WorkflowLookup } from './nested';
 import { readableText } from './plain-condition';
@@ -92,13 +93,15 @@ export interface Waiting {
 
 /** The end of a path is enough to know the folder. */
 const folderName = (path: string): string => {
-  if (path.includes('{{')) return 'a folder that you choose';
+  if (path.includes('{{')) return shown('a folder that you choose');
   return path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
 };
 
 /** A path as it is, with its folder when it goes on from there. */
 const placeOf = (path: string, folder: string): string =>
-  /^(?:~|\/|[A-Za-z]:[\\/]|\\\\|\{\{|file:)/.test(path) ? path : `${path} in ${folder}`;
+  /^(?:~|\/|[A-Za-z]:[\\/]|\\\\|\{\{|file:)/.test(path)
+    ? path
+    : t('{0} in {1}', [path, folder]);
 
 type Add = (group: TouchGroup, what: string, where?: string) => void;
 
@@ -126,7 +129,7 @@ function agentTouches(
     id !== '' ? p.id === id : role !== undefined && p.role === role,
   );
   if (found.length === 0) {
-    add('thinks', 'Asks an AI', 'the one you choose');
+    add('thinks', 'Asks an AI', shown('the one you choose'));
     add('changes', 'Can change files in', own);
   }
   for (const saved of found) {
@@ -141,12 +144,12 @@ function agentTouches(
         ? own
         : profile.workingDirMode === 'profile' && profile.workingDir?.trim()
           ? folderName(profile.workingDir.trim())
-          : 'the folder that Orchevia started in';
+          : shown('the folder that Orchevia started in');
     const { connection } = profile;
     const who = whoIs(profile);
     thinks(profile, add);
     if (hasFullAccess(profile))
-      add('changes', 'Can do anything on this computer', `through ${who}`);
+      add('changes', 'Can do anything on this computer', t('through {0}', [who]));
     else if (connection?.files === 'read') add('reads', 'Reads files in', folder);
     else if (connection?.files !== 'none') add('changes', 'Can change files in', folder);
     if (usesBrowser(profile))
@@ -169,7 +172,8 @@ function agentTouches(
 }
 
 const appName = (id: string | undefined, names: TouchNames): string =>
-  names.servers?.find((server) => server.id === id)?.name ?? 'an app that you choose';
+  names.servers?.find((server) => server.id === id)?.name ??
+  shown('an app that you choose');
 
 /** It goes to the person's own mailbox, and no further without them. */
 const DRAFTS = 'Writes reply drafts, which only you can send, into';
@@ -204,13 +208,17 @@ function stepTouches(
         'sends',
         'Sends messages to',
         channel ??
-          (to === '' ? 'where you get your alerts' : 'a service that you choose'),
+          (to === ''
+            ? shown('where you get your alerts')
+            : shown('a service that you choose')),
       );
     }
     case 'file': {
       const { action = 'read', path = '', replace } = config.file ?? {};
       const where =
-        path.trim() === '' ? 'a file that you choose' : placeOf(path.trim(), folder);
+        path.trim() === ''
+          ? shown('a file that you choose')
+          : placeOf(path.trim(), folder);
       if (action === 'list') return add('reads', 'Lists the files of', where);
       if (action === 'read') return add('reads', 'Reads the file', where);
       if (action === 'invoice') {
@@ -240,23 +248,23 @@ function stepTouches(
           add(
             'reads',
             'Reads the file',
-            path === '' ? 'a file that you choose' : placeOf(path, folder),
+            path === '' ? shown('a file that you choose') : placeOf(path, folder),
           );
         if (from === 'folder')
           add(
             'reads',
             'Reads the files of',
-            path === '' ? 'a folder that you choose' : placeOf(path, folder),
+            path === '' ? shown('a folder that you choose') : placeOf(path, folder),
           );
         if (from === 'mail')
-          add('reads', 'Reads mails in', 'the mailbox that starts this workflow');
+          add('reads', 'Reads mails in', shown('the mailbox that starts this workflow'));
       }
       return;
     }
     case 'http': {
       if (config.appAction !== undefined) {
         const known = knownAction(config.appAction);
-        const app = known?.app.name ?? 'an app that you choose';
+        const app = known?.app.name ?? shown('an app that you choose');
         if (known?.deed.file !== undefined)
           add(
             'changes',
@@ -269,14 +277,14 @@ function stepTouches(
       }
       if (config.website !== undefined) {
         const name = config.website.name.trim();
-        const which = name === '' ? 'an export that you choose' : `“${name}”`;
+        const which = name === '' ? shown('an export that you choose') : `“${name}”`;
         return add('reads', 'Reads the website you showed as', which);
       }
       const invoice = (config.http?.invoice ?? '').trim();
       if (invoice !== '') add('reads', 'Reads the file', placeOf(invoice, folder));
       // The address itself, never the name of a service that a file can claim.
       const place = siteOf(config.http?.url ?? '');
-      const where = place === '' ? 'an address that you enter' : place;
+      const where = place === '' ? shown('an address that you enter') : place;
       if (!harmless)
         return add(
           'sends',
@@ -290,13 +298,18 @@ function stepTouches(
         GIVEN.test((url ?? '').trim()) &&
         !JSON.stringify([query, headers]).includes('{{')
       )
-        return add('reads', 'Reads from the web', 'the address it is started with');
+        return add(
+          'reads',
+          'Reads from the web',
+          shown('the address it is started with'),
+        );
       return JSON.stringify([url, query, headers]).includes('{{')
         ? add('sends', 'Opens, with texts of this run in it,', where)
         : add('reads', 'Reads from the web', where);
     }
     case 'command': {
-      const program = programName(config.executable ?? '') || 'a program that you choose';
+      const program =
+        programName(config.executable ?? '') || shown('a program that you choose');
       if (harmless) return add('reads', 'Looks things up with', program);
       add(
         'changes',
@@ -435,7 +448,7 @@ class Collector {
     const all = reach(one, first, () => null);
     const below = new Map(nestedSteps(one).map(({ node, id }) => [node.id, id]));
     const root = one.defaults?.repoDir?.trim() ?? '';
-    const folder = root === '' ? 'the folder of the run' : folderName(root);
+    const folder = root === '' ? shown('the folder of the run') : folderName(root);
     const over: Over = { done: false, failed: false };
     for (const node of one.nodes) {
       const isFree = free.has(node.id);
@@ -457,7 +470,7 @@ class Collector {
       if (id !== undefined && ![...above, one.id].includes(id)) {
         const next = this.names.lookup(id);
         if (next === undefined)
-          add('sends', 'Can do anything through', 'a workflow that is not here');
+          add('sends', 'Can do anything through', shown('a workflow that is not here'));
         else this.walk(next, startOf(next), only, false, asks, [...above, one.id]);
       }
       if (isFree && goesOn && isLast(one, node)) over.done = true;
@@ -598,16 +611,17 @@ export function touchLine({ touches }: TouchLabel): string {
     ...(of('changes').length > 0 ? ['changes something on this computer'] : []),
     ...(of('thinks').length > 0
       ? [
-          `${of('thinks')
-            .flatMap((one) => one.where)
-            .join(', ')} reads along`,
+          t('{0} reads along', [
+            of('thinks')
+              .flatMap((one) => one.where)
+              .join(', '),
+          ]),
         ]
       : []),
   ];
   if (parts.length === 0)
     return of('reads').length > 0 ? 'It only reads' : 'It touches nothing';
-  const text = parts.join(' · ');
-  return capital(text);
+  return capital(parts.map((part) => shown(part)).join(' · '));
 }
 
 /** What it does, in one sentence: `Sends messages to Team, then runs …`. */
@@ -615,10 +629,13 @@ export function touchSentence(label: TouchLabel): string {
   const acts = label.touches.filter(
     ({ group }) => group === 'sends' || group === 'changes',
   );
-  const shown = acts.length > 0 ? acts : label.touches;
-  if (shown.length === 0) return 'the run goes on. Nothing is sent or changed.';
-  const parts = shown.map(({ what, where }) =>
-    [what.charAt(0).toLowerCase() + what.slice(1), where.join(', ')].join(' ').trim(),
-  );
+  const listed = acts.length > 0 ? acts : label.touches;
+  if (listed.length === 0) return 'the run goes on. Nothing is sent or changed.';
+  const parts = listed.map(({ what, where }) => {
+    const words = shown(what);
+    return [words.charAt(0).toLowerCase() + words.slice(1), where.join(', ')]
+      .join(' ')
+      .trim();
+  });
   return `${parts.join('; ')}.`;
 }

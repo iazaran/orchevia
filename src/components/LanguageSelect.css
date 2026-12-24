@@ -1,0 +1,18 @@
+.language-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-block: 0 12px;
+}
+.language-select .select {
+  flex: 0 1 240px;
+  width: auto;
+}
+
+@media (max-width: 640px) {
+  .language-select .select {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}

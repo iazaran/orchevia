@@ -34,6 +34,8 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, viewAllowed, type View } from './store';
 import { mergeActiveRuns } from './lib/dashboard';
+import { useLanguage } from './lib/language';
+import { syncLanguage } from './lib/language-choice';
 import { isNestedRun } from './lib/nested';
 import { errorMessage } from './lib/errors';
 import { onboardingCompleted } from './lib/onboarding';
@@ -84,6 +86,11 @@ export function App(): React.JSX.Element {
   const runningCount = runsCurrent ? running.length : 0;
   const { theme, setTheme } = useTheme();
   const phone = useMedia(PHONE);
+  const { ready: speaks } = useLanguage();
+  useEffect(() => {
+    // Without the saved choice, the one of this window stays.
+    void syncLanguage().catch(() => undefined);
+  }, []);
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const wizardOpen = useAppStore((s) => s.wizardOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
@@ -341,7 +348,7 @@ export function App(): React.JSX.Element {
     return () => clearInterval(timer);
   }, []);
 
-  if (opening) return <WorkspaceLoader opening />;
+  if (opening || !speaks) return <WorkspaceLoader opening />;
   return (
     <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <a className="skip-link" href="#main-content">

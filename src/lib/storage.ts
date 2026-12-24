@@ -9,8 +9,10 @@ const session = new Map<string, string>();
 export function scopeStorage(prefix: string): void {
   scope = prefix + ':';
 }
-export function readLocal(key: string): string | null {
+/** `shared`: one value for this browser, whichever computer it is paired with. */
+export function readLocal(key: string, shared = false): string | null {
   try {
+    if (shared) return localStorage.getItem(key);
     if (scope && key === 'orchevia.genRepo.v1') return session.get(scope + key) ?? null;
     return localStorage.getItem(scope + key);
   } catch {
@@ -18,8 +20,12 @@ export function readLocal(key: string): string | null {
   }
 }
 
-export function writeLocal(key: string, value: string): void {
+export function writeLocal(key: string, value: string, shared = false): void {
   try {
+    if (shared) {
+      localStorage.setItem(key, value);
+      return;
+    }
     if (scope && key === 'orchevia.genRepo.v1') {
       session.set(scope + key, value);
       return;

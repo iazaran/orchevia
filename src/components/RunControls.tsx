@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { decimals, shown, t } from '../lib/language';
 import { Modal } from './Modal';
 import { MoreSettings } from './MoreSettings';
 import { Notice } from './Notice';
@@ -177,7 +178,7 @@ export function StartRunDialog({
         : [],
     [rehearsing, workflow, workflows, profiles],
   );
-  const title = `${mode?.title ?? 'Start run'} · ${workflowName}`;
+  const title = t('{0} · {1}', [shown(mode?.title ?? 'Start run'), workflowName]);
   const [fixtures, setFixtures] = useState(() =>
     JSON.stringify(
       Object.fromEntries(
@@ -1071,8 +1072,8 @@ export function SpendContinueDialog({
       <h2 className="modal-title">Go on after the limit</h2>
       <div className="modal-body">
         <p className="field-hint">
-          The AI steps reached an API value of USD {pause.reportedUsd.toFixed(4)}. This is
-          an estimate of the AI and not the bill of your plan.
+          The AI steps reached an API value of USD {decimals(pause.reportedUsd, 4)}. This
+          is an estimate of the AI and not the bill of your plan.
           {nested && ABOVE_GETS_MORE}
         </p>
         <div className="field">

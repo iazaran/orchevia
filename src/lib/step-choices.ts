@@ -2,6 +2,7 @@
  * What a new step can do, named by its outcome (v1.2.0). Each choice makes one
  * step that already uses the result of the step before it.
  */
+import { findable, shown } from './language';
 import { presetFields } from './record-presets';
 import {
   givesVerdict,
@@ -70,9 +71,12 @@ export interface StepChoice {
 const isFiles = (text: string): boolean =>
   /^\{\{input\.(filePaths?|mailFiles)\}\}$/.test(text);
 
-const ask = (instructions: string, { text }: Material): NodeConfig => ({
+const askOwn = (instructions: string, { text }: Material): NodeConfig => ({
   prompt: text === '' ? instructions : `${instructions}\n\n${text}`,
 });
+/** An AI answers in the language of its task, so the task is in the one of the person. */
+const ask = (instructions: string, material: Material): NodeConfig =>
+  askOwn(shown(instructions), material);
 
 /** The reply that a condition reads as yes or no. */
 const VERDICT = 'PASS when everything is right, FAIL when something is wrong';
@@ -595,18 +599,17 @@ const plain = (text: string): string =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 /** Words that say nothing about the outcome, so that "send me a mail" works. */
-const SMALL_WORDS = new Set(
-  'a an the it me my to of for in on and or with i want please this that is from'.split(
-    ' ',
-  ),
-);
+/** In another language: its own words of this kind. */
+const SMALL_WORDS =
+  'a an the it me my to of for in on and or with i want please this that is from';
 
 /** The words of a question that say something about the outcome. */
 function wantedWords(query: string): string[] {
   const words = plain(query)
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word.length > 0);
-  const said = words.filter((word) => !SMALL_WORDS.has(word));
+  const small = plain(findable(SMALL_WORDS)).split(' ');
+  const said = words.filter((word) => !small.includes(word));
   return said.length > 0 ? said : words;
 }
 
@@ -637,7 +640,13 @@ export function rankByWords<T>(
       );
   const scored = all
     .map((one, order) => {
-      const { title, words, help } = about(one);
+      const texts = about(one);
+      // In the language of the app, and in English.
+      const [title, words, help] = [
+        findable(texts.title),
+        findable(texts.words),
+        findable(texts.help),
+      ];
       let points = 0;
       let found = 0;
       for (const word of wanted) {
@@ -764,7 +773,7 @@ export function ownWords(
     label: name.charAt(0).toUpperCase() + name.slice(1),
     config: {
       ...(profileId !== null && { agentProfileId: profileId }),
-      ...ask(wish, material),
+      ...askOwn(wish, material),
     },
   };
 }

@@ -85,7 +85,9 @@ export function NestedRuns({
                   </button>
                 )}
                 {result.error !== undefined && result.error !== '' && (
-                  <span className="nested-run-error">{result.error}</span>
+                  <span dir="auto" className="nested-run-error">
+                    {result.error}
+                  </span>
                 )}
               </li>
             );
@@ -122,15 +124,17 @@ export function StartedBy({
       alive = false;
     };
   }, [parentRunId, nodeId]);
-  const item =
-    origin.item === undefined
-      ? ''
-      : `, item ${String(origin.index + 1)} of ${String(origin.total)}: ${origin.item}`;
+  const { item, index, total } = origin;
   return (
     <p className="field-hint started-by">
       <span>
-        Started by {parent === null ? 'a step of another run' : `“${parent.step}”`}
-        {item}
+        {item === undefined
+          ? parent === null
+            ? 'Started by a step of another run'
+            : `Started by “${parent.step}”`
+          : parent === null
+            ? `Started by a step of another run, item ${String(index + 1)} of ${String(total)}: ${item}`
+            : `Started by “${parent.step}”, item ${String(index + 1)} of ${String(total)}: ${item}`}
       </span>{' '}
       <button className="btn btn-ghost btn-inline" onClick={() => onOpen(parentRunId)}>
         Open {parent === null ? 'that run' : `the run of “${parent.name}”`}

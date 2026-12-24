@@ -1974,6 +1974,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     "background.mode",
     orchevia_core::awake::KEEP_AWAKE_SETTING,
     "notifications.os",
+    orchevia_core::language::SETTING,
     "ui.theme",
     "ui.sidebarCollapsed",
     "updates.check",
@@ -2067,8 +2068,17 @@ fn get_setting_for_db(db: &SqliteDb, key: &str) -> Result<Option<String>, String
 }
 
 #[tauri::command]
-pub fn set_setting(state: State<AppState>, key: String, value: String) -> Result<(), String> {
+pub fn set_setting(
+    app: tauri::AppHandle,
+    state: State<AppState>,
+    key: String,
+    value: String,
+) -> Result<(), String> {
     set_setting_for_db(&state.db, &key, &value)?;
+    if key == orchevia_core::language::SETTING {
+        orchevia_core::language::configure(orchevia_core::language::Language::parse(&value)?);
+        crate::tray::say_again(&app);
+    }
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::configure(orchevia_core::awake::KeepAwake::parse(&value)?);
     }
@@ -2105,6 +2115,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::undo::SETTING && value != "0" && value != "1" {
         return Err("Copies for undoing are on ('1') or off ('0').".to_string());
+    }
+    if key == orchevia_core::language::SETTING {
+        orchevia_core::language::Language::parse(value)?;
     }
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::KeepAwake::parse(value)?;
@@ -3893,6 +3906,27 @@ mod tests {
             .unwrap_err()
             .contains("another workflow"));
         assert!(super::schedule_to_fire(&db, "none", None).is_err());
+    }
+
+    #[test]
+    fn the_language_is_one_of_five_or_the_one_of_the_computer() {
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let key = orchevia_core::language::SETTING;
+        assert_eq!(key, "ui.language");
+        for value in ["en", "de", "system:fr"] {
+            super::set_setting_for_db(&db, key, value).unwrap();
+        }
+        for value in ["", "it", "DE", "system", "system:it"] {
+            assert!(
+                super::set_setting_for_db(&db, key, value).is_err(),
+                "{value}"
+            );
+        }
+        assert_eq!(db.get_setting(key).unwrap().as_deref(), Some("system:fr"));
+        assert_eq!(
+            orchevia_core::language::Language::of(&db),
+            orchevia_core::language::Language::French
+        );
     }
 
     #[test]

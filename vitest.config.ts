@@ -1,9 +1,10 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { languages } from './scripts/languages/plugin.mjs';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [languages(), react()],
   test: {
     environment: 'jsdom',
     globals: true,

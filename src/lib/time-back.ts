@@ -3,6 +3,7 @@
  * hand, times the runs that worked. The minutes are a setting of this computer
  * (Rust `by_hand.rs`), not a part of the workflow.
  */
+import { locale } from './language';
 import { localDayStart, type RunStamp } from './dashboard';
 
 export const BY_HAND_SETTING = 'time.byHand';
@@ -76,6 +77,6 @@ export function minutesText(minutes: number): string {
   const rest = minutes % 60;
   if (hours === 0) return `${String(rest)} min`;
   return rest === 0
-    ? `${hours.toLocaleString()} h`
-    : `${hours.toLocaleString()} h ${String(rest)} min`;
+    ? `${hours.toLocaleString(locale())} h`
+    : `${hours.toLocaleString(locale())} h ${String(rest)} min`;
 }

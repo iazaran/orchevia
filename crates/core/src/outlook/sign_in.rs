@@ -549,13 +549,16 @@ async fn asked_for(stream: &mut TcpStream) -> Option<String> {
 
 /// A plain page. Nothing in it comes from the address.
 async fn show(mut stream: TcpStream, status: u16, (title, text): (&str, &str)) {
+    let language = crate::language::now();
+    let (title, text) = (language.say(title), language.say(text));
     let word = match status {
         200 => "OK",
         404 => "Not Found",
         _ => "Bad Request",
     };
     let body = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title} – Orchevia</title><style>:root{{color-scheme:light dark}}body{{font:18px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 1.5em}}</style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>"
+        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title} – Orchevia</title><style>:root{{color-scheme:light dark}}body{{font:18px/1.5 system-ui,sans-serif;max-width:32em;margin:15vh auto;padding:0 1.5em}}</style></head><body><main><h1>{title}</h1><p>{text}</p></main></body></html>",
+        language.code()
     );
     let answer = format!(
         "HTTP/1.1 {status} {word}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n{body}",

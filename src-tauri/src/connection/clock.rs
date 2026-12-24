@@ -52,15 +52,21 @@ pub(super) fn ahead() -> i64 {
 /// For example "about 5 minutes ahead".
 pub(super) fn describe(ahead: i64) -> String {
     let seconds = ahead.unsigned_abs().div_ceil(1000);
-    let (count, unit) = match seconds {
-        0..=89 => (seconds, "second"),
-        90..=3569 => ((seconds + 30) / 60, "minute"),
-        3570..=129_599 => ((seconds + 1800) / 3600, "hour"),
-        _ => ((seconds + 43_200) / 86_400, "day"),
+    // Whole words, because each language has its own for one and for many.
+    let count = |half: u64, unit: u64| (seconds + half) / unit;
+    let time = match seconds {
+        1 => "1 second".to_owned(),
+        0..=89 => format!("{seconds} seconds"),
+        90..=3569 => format!("{} minutes", count(30, 60)),
+        3570..=5399 => "1 hour".to_owned(),
+        5400..=129_599 => format!("{} hours", count(1800, 3600)),
+        _ => format!("{} days", count(43_200, 86_400)),
     };
-    let plural = if count == 1 { "" } else { "s" };
-    let side = if ahead > 0 { "ahead" } else { "behind" };
-    format!("about {count} {unit}{plural} {side}")
+    if ahead > 0 {
+        format!("about {time} ahead")
+    } else {
+        format!("about {time} behind")
+    }
 }
 /// A message for this computer when its clock is far enough off that browsers
 /// refuse to work with it.
@@ -104,7 +110,11 @@ mod tests {
             (1_000, "about 1 second ahead"),
             (-45_000, "about 45 seconds behind"),
             (300_000, "about 5 minutes ahead"),
+            (89_000, "about 89 seconds ahead"),
+            (90_000, "about 2 minutes ahead"),
             (-3_600_000, "about 1 hour behind"),
+            (5_399_000, "about 1 hour ahead"),
+            (5_400_000, "about 2 hours ahead"),
             (7_200_000, "about 2 hours ahead"),
             (-31_536_000_000, "about 365 days behind"),
         ] {

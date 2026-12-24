@@ -1,4 +1,5 @@
 /** What the app says about a comparison (`alongside.ts`). */
+import { locale } from './language';
 import {
   compared,
   needsYou,
@@ -15,8 +16,7 @@ import type { IconName } from '../components/Icon';
 
 const DAY = 86_400_000;
 
-/** `Friday`, or `8 January` when it is a week away or more. The sentences
- * around it are English too. */
+/** `Friday`, or `8 January` when it is a week away or more. */
 export function dayName(iso: string, now: number = Date.now()): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
@@ -26,8 +26,8 @@ export function dayName(iso: string, now: number = Date.now()): string {
   if (days === 1) return 'tomorrow';
   if (days === -1) return 'yesterday';
   return days > 1 && days < 7
-    ? at.toLocaleDateString('en-GB', { weekday: 'long' })
-    : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+    ? at.toLocaleDateString(locale(), { weekday: 'long' })
+    : at.toLocaleDateString(locale(), { day: 'numeric', month: 'long' });
 }
 
 /** Where the comparison stands, in one sentence. */
@@ -202,7 +202,7 @@ export const hoursText = (hours: number): string =>
 /** When it ends, before it began. */
 export function endLine(plan: AlongsidePlan, now: number = Date.now()): string {
   const until = new Date(now + plan.days * DAY).toISOString();
-  const day = new Date(until).toLocaleDateString('en-GB', {
+  const day = new Date(until).toLocaleDateString(locale(), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',

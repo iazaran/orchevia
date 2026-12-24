@@ -1,12 +1,13 @@
 // Numbers that are not exact, in words. Two digits say enough: more would
 // look as if somebody knew it exactly.
+import { locale } from './language';
 import type { Range } from './what-if';
 
 type Ends = Pick<Range, 'low' | 'high'>;
 
-const digits = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 2 });
 /** “42”, “0.35”, “1,200”. */
-export const roughNumber = (value: number): string => digits.format(value);
+export const roughNumber = (value: number): string =>
+  new Intl.NumberFormat(locale(), { maximumSignificantDigits: 2 }).format(value);
 
 const TIMES = [
   { most: 90, seconds: 1, one: 'second', many: 'seconds' },

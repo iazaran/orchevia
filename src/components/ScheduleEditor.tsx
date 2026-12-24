@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { locale } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { nestedBelow } from '../lib/nested';
@@ -308,7 +309,7 @@ function NextStarts({
 }
 
 const startTime = (iso: string): string =>
-  new Date(iso).toLocaleString([], {
+  new Date(iso).toLocaleString(locale(), {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -522,7 +523,7 @@ const MINUTES = Array.from({ length: 60 }, (_, minute) => minute);
 /** "8 AM" or "08", as this computer writes hours. */
 const hourText = (hour: number): string =>
   /[ap]\.?\s?m/i.test(clockText({ hour, minute: 0 }))
-    ? new Date(2026, 0, 1, hour).toLocaleTimeString([], { hour: 'numeric' })
+    ? new Date(2026, 0, 1, hour).toLocaleTimeString(locale(), { hour: 'numeric' })
     : String(hour).padStart(2, '0');
 
 function TimeFields({
