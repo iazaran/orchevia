@@ -313,6 +313,7 @@ import {
 } from './workflow-history';
 import { KEEP_AWAKE_SETTING, parseKeepAwake } from './keep-awake';
 import type { BackupSummary } from './backup';
+import type { StartProblem } from './start-problem';
 import {
   MockProjectFiles,
   type MockProjectData,
@@ -894,6 +895,14 @@ export interface Backend {
   discardBackup(): Promise<void>;
   /** Restart with the chosen backup. */
   restoreBackup(): Promise<void>;
+  /** Why the database could not be opened; null in an app that has started. The
+   * three below work only while there is such a problem. */
+  startProblem(): Promise<StartProblem | null>;
+  /** Check a copy from `StartProblem.copies`. Changes nothing yet. */
+  chooseAutomaticCopy(name: string): Promise<BackupSummary>;
+  startAgain(): Promise<void>;
+  /** Set the damaged file aside and restart without workflows. */
+  startEmpty(): Promise<void>;
   diagnosticsBundle(): Promise<string>;
   roleMapDefault(): Promise<Record<string, string>>;
   listTemplates(): Promise<{ builtin: WorkflowTemplate[]; user: WorkflowTemplate[] }>;
@@ -1720,6 +1729,18 @@ class TauriBackend implements Backend {
   }
   restoreBackup(): Promise<void> {
     return this.invoke('restore_backup');
+  }
+  startProblem(): Promise<StartProblem | null> {
+    return this.invoke('start_problem');
+  }
+  chooseAutomaticCopy(name: string): Promise<BackupSummary> {
+    return this.invoke('choose_automatic_copy', { name });
+  }
+  startAgain(): Promise<void> {
+    return this.invoke('start_again');
+  }
+  startEmpty(): Promise<void> {
+    return this.invoke('start_empty');
   }
   installUpdate(version: string): Promise<void> {
     return this.invoke('install_update', { version });
@@ -8289,6 +8310,23 @@ class MockBackend implements Backend {
 
   async restoreBackup(): Promise<void> {
     throw new Error('Backups are available in the desktop app.');
+  }
+
+  // The preview has started, so all of this answers as such an app does.
+  async startProblem(): Promise<StartProblem | null> {
+    return null;
+  }
+
+  async chooseAutomaticCopy(_name: string): Promise<BackupSummary> {
+    throw new Error('Orchevia has started. Use Backup in Settings.');
+  }
+
+  async startAgain(): Promise<void> {
+    throw new Error('Orchevia has started. Use Backup in Settings.');
+  }
+
+  async startEmpty(): Promise<void> {
+    throw new Error('Orchevia has started. Use Backup in Settings.');
   }
 
   async installUpdate(_version: string): Promise<void> {

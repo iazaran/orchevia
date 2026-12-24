@@ -1523,11 +1523,10 @@ pub async fn save_backup(app: tauri::AppHandle) -> Result<Option<String>, String
 #[tauri::command]
 pub async fn choose_backup(
     app: tauri::AppHandle,
-    state: State<'_, AppState>,
     automatic: bool,
 ) -> Result<Option<orchevia_core::backup::BackupSummary>, String> {
     use tauri_plugin_dialog::DialogExt;
-    restore_allowed(&state)?;
+    restore_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut dialog = app.dialog().file().add_filter("Orchevia backup", &["db"]);
         if automatic {
@@ -1566,15 +1565,22 @@ pub fn discard_backup(app: tauri::AppHandle) {
 
 /// Restart with the file from `choose_backup`.
 #[tauri::command]
-pub fn restore_backup(app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
-    let _hold = state.cancel.hold_admission();
-    restore_allowed(&state)?;
+pub fn restore_backup(app: tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let state = app.try_state::<AppState>();
+    let _hold = state.as_ref().map(|state| state.cancel.hold_admission());
+    restore_allowed(&app)?;
     orchevia_core::backup::confirm(&crate::default_db_path(&app))?;
     app.restart()
 }
 
-fn restore_allowed(state: &State<'_, AppState>) -> Result<(), String> {
-    no_running_runs(state)?;
+fn restore_allowed(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    // Without a database that could be opened, there is nothing to protect.
+    let Some(state) = app.try_state::<AppState>() else {
+        return Ok(());
+    };
+    no_running_runs(&state)?;
     // The web would keep a computer that can no longer answer.
     if orchevia_core::connected::State::device_id_for_cleanup(&state.db).is_some() {
         return Err(

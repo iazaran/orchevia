@@ -8,6 +8,8 @@
 
 export const REPOSITORY_URL = 'https://github.com/iazaran/orchevia';
 export const RELEASES_URL = `${REPOSITORY_URL}/releases/latest`;
+/** How to update, go back, restore, and what to do when Orchevia does not start. */
+export const RECOVERY_URL = `${REPOSITORY_URL}/blob/main/docs/install-and-recover.md`;
 /** Settings → About: the README (what it does, install, first steps). */
 export const GUIDE_URL = `${REPOSITORY_URL}#readme`;
 /** Settings → About: where problems and ideas go. */

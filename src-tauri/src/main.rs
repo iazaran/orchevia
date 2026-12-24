@@ -10,6 +10,7 @@ mod keys;
 mod outlook;
 mod push;
 mod services;
+mod start_problem;
 mod terminal;
 
 use commands::AppState;
@@ -89,7 +90,10 @@ fn background_mode(db: &SqliteDb) -> bool {
 /// while it asks goes through.
 fn ask_before_quitting(app: &tauri::AppHandle) -> bool {
     use tauri::Emitter;
-    let state = app.state::<AppState>();
+    // Without a database nothing runs.
+    let Some(state) = app.try_state::<AppState>() else {
+        return false;
+    };
     let running = commands::running_run_count(&state.db);
     if running == 0
         || state
@@ -216,10 +220,15 @@ fn open_app() {
             // that a command in a terminal still works on goes on.
             let version = orchevia_core::updates::current_version();
             let opened = ownership::open_for_app(&db_path, this_app(&db_path), version, LOCK_WAIT);
-            let (db, notes) = opened.unwrap_or_else(|e| {
-                eprintln!("Failed to open database at {}: {e}", db_path.display());
-                std::process::exit(1);
-            });
+            let (db, notes) = match opened {
+                Ok(opened) => opened,
+                Err(e) => {
+                    eprintln!("Failed to open database at {}: {e}", db_path.display());
+                    let problem =
+                        orchevia_core::start_problem::StartProblem::new(&db_path, &e, version);
+                    return Ok(start_problem::show(app, problem)?);
+                }
+            };
             for note in notes {
                 eprintln!("[backup] {note}");
                 let _ = db.push_notification("update", "Backup", &note, None);
@@ -337,7 +346,7 @@ fn open_app() {
                 None::<&str>,
             )?;
             let menu = tauri::menu::Menu::with_items(handle, &[&show, &quit])?;
-            let _tray = tauri::tray::TrayIconBuilder::new()
+            let tray = tauri::tray::TrayIconBuilder::new()
                 .icon(tray_icon())
                 .tooltip("Orchevia — local workflow automation")
                 .menu(&menu)
@@ -348,7 +357,11 @@ fn open_app() {
                     "quit" => request_quit(app_handle),
                     _ => {}
                 })
-                .build(app)?;
+                .build(app);
+            // The app works without it, and a person must not lose the app over it.
+            if let Err(error) = tray {
+                eprintln!("[orchevia] no tray icon: {error}");
+            }
             // Last, so that a window never opens on a workspace that failed to
             // load, and never flashes when Orchevia starts without one.
             let args: Vec<String> = std::env::args_os()
@@ -367,7 +380,9 @@ fn open_app() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let state = window.state::<AppState>();
+                let Some(state) = window.try_state::<AppState>() else {
+                    return;
+                };
                 if background_mode(&state.db) {
                     // Background mode: hide instead of quitting so
                     // schedules/watchers keep running. Quit via the tray menu
@@ -520,6 +535,10 @@ fn open_app() {
             commands::choose_backup,
             commands::discard_backup,
             commands::restore_backup,
+            start_problem::start_problem,
+            start_problem::choose_automatic_copy,
+            start_problem::start_again,
+            start_problem::start_empty,
             commands::latest_release,
             commands::record_update_notice,
             commands::list_watchers,

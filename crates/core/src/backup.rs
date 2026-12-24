@@ -23,6 +23,8 @@ const BACKUP_CREATED: &str = "backup.createdAt";
 const KEEP: usize = 2;
 const BEFORE_UPDATE: &str = "before-update-";
 const BEFORE_RESTORE: &str = "before-restore-";
+/// Never removed: it may be all that is left of the person's work.
+const DAMAGED: &str = "damaged-";
 /// A confirmed restore is for the restart that follows. Later, the current
 /// database may hold newer work.
 const CONFIRMED_FOR: std::time::Duration = std::time::Duration::from_secs(3600);
@@ -440,7 +442,13 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
     if prepared_by.is_some_and(|by| crate::updates::is_newer(&by, version)) {
         return Err("A newer version of Orchevia prepared it. Update Orchevia first.".into());
     }
-    let old = automatic_copy(db_path, BEFORE_RESTORE)?;
+    set_aside(db_path, BEFORE_RESTORE, Some(next)).map(|_| ())
+}
+
+/// Move the database to the folder of the copies, and `next` into its place. All
+/// of it or nothing. Returns where the old one is now.
+fn set_aside(db_path: &Path, kind: &str, next: Option<&Path>) -> Result<PathBuf, String> {
+    let old = automatic_copy(db_path, kind)?;
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     // The main file goes last. After a crash in between, no recent changes of the
     // old database lie next to the restored one, where they would be read into it.
@@ -457,7 +465,7 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
                 moved.push((from, to));
                 Ok(())
             })
-            .and_then(|()| std::fs::rename(next, db_path))
+            .and_then(|()| next.map_or(Ok(()), |next| std::fs::rename(next, db_path)))
             .map_err(|e: std::io::Error| e.to_string()),
         Err(Some(error)) => Err(error),
     };
@@ -466,7 +474,67 @@ fn replace(db_path: &Path, next: &Path, version: &str) -> Result<(), String> {
             let _ = std::fs::rename(to, from);
         }
     }
-    result
+    result.map(|()| old)
+}
+
+/// A copy that Orchevia made itself, for the person to choose from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomaticCopy {
+    /// The name of the file in [`folder`].
+    pub name: String,
+    pub made_at: chrono::DateTime<chrono::Utc>,
+    /// Made before a restore, so it holds what the restore replaced. Else it was
+    /// made before an update.
+    pub before_restore: bool,
+}
+
+/// The copies that Orchevia made itself, the newest first.
+pub fn automatic_copies(db_path: &Path) -> Vec<AutomaticCopy> {
+    let Ok(entries) = std::fs::read_dir(folder(db_path)) else {
+        return Vec::new();
+    };
+    let mut copies: Vec<AutomaticCopy> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let kind = [BEFORE_UPDATE, BEFORE_RESTORE]
+                .into_iter()
+                .find(|kind| automatic_name(&name, kind))?;
+            let stamp = name.get(kind.len()..kind.len() + 15)?;
+            let made_at = chrono::NaiveDateTime::parse_from_str(stamp, "%Y%m%d-%H%M%S").ok()?;
+            Some(AutomaticCopy {
+                made_at: made_at.and_utc(),
+                before_restore: kind == BEFORE_RESTORE,
+                name,
+            })
+        })
+        .collect();
+    copies.sort_by(|a, b| b.made_at.cmp(&a.made_at).then_with(|| b.name.cmp(&a.name)));
+    copies
+}
+
+/// [`prepare`] for one of [`automatic_copies`].
+pub fn prepare_automatic(
+    db_path: &Path,
+    name: &str,
+    version: &str,
+) -> Result<BackupSummary, String> {
+    if !automatic_copies(db_path)
+        .iter()
+        .any(|copy| copy.name == name)
+    {
+        return Err("This copy is not there any more. Choose another one.".into());
+    }
+    prepare(db_path, &folder(db_path).join(name), version)
+}
+
+/// Set a database that cannot be opened aside, so that the next start makes a new
+/// one. Returns where it is now. It is never removed automatically.
+pub fn start_empty(db_path: &Path) -> Result<PathBuf, String> {
+    discard(db_path);
+    set_aside(db_path, DAMAGED, None)
+        .map_err(|e| format!("The file could not be set aside, so nothing changed: {e}"))
 }
 
 /// Bring the recent changes into the main file, so that one rename moves

@@ -3,6 +3,7 @@ import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { formatTime } from '../lib/time';
 import {
+  RECOVERY_URL,
   RELEASES_URL,
   UPDATE_CHECK_INTERVAL_MS,
   UPDATE_CHECK_SETTING,
@@ -282,6 +283,14 @@ export function UpdatesSection(): React.JSX.Element {
           }}
         >
           {available === null || lacking ? 'All releases' : "What's new"}
+        </button>
+        <button
+          className="btn btn-ghost"
+          onClick={() => {
+            open(RECOVERY_URL);
+          }}
+        >
+          Update and recovery help
         </button>
       </div>
     </section>

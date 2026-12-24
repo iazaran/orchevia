@@ -68,6 +68,7 @@ pub mod services;
 pub mod setup_check;
 pub mod shared_reports;
 pub mod standing;
+pub mod start_problem;
 pub mod templates;
 pub mod terminal;
 pub mod ticket;
