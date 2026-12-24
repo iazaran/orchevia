@@ -3,6 +3,7 @@
 // No console window beside the app. A development build keeps it for messages.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod advisor;
 mod alerts;
 mod alongside;
 mod business;
@@ -494,6 +495,15 @@ fn open_app() {
             routines::routine_file,
             routines::example_words,
             routines::make_up_example,
+            advisor::get_advice,
+            advisor::advisor_evidence,
+            advisor::look_with_advisor,
+            advisor::stop_advisor,
+            advisor::change_advice,
+            advisor::forget_advice,
+            advisor::split_process,
+            advisor::read_process_document,
+            advisor::split_process_with_ai,
             alongside::alongside_terms,
             alongside::start_alongside,
             alongside::list_alongside,

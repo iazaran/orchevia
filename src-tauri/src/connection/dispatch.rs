@@ -1,6 +1,7 @@
 //! Explicit native allowlist. Browser messages never enter the IPC router.
 //! Parameter types, application state, validation and execution are shared
 //! with the registered desktop commands.
+use crate::advisor;
 use crate::alongside;
 use crate::commands::{self, AppState};
 use crate::lookout;
@@ -15,13 +16,28 @@ use tauri::Manager;
 /// A browser sees the names in the same folders that it may browse.
 fn may_look(app: &tauri::AppHandle, state: &AppState, args: &Value) -> Result<()> {
     if args["kind"] == "folder" {
-        let home = app.path().home_dir();
-        let home = home.map_err(|_| "Home folder unavailable.")?;
-        let root = orchevia_core::workspace::root(&state.db);
-        let folder = args["place"].as_str().unwrap_or_default().trim();
-        visible(&home, root.as_deref(), std::path::Path::new(folder))?;
+        may_see(app, state, &args["place"])?;
     }
     Ok(())
+}
+
+fn may_see(app: &tauri::AppHandle, state: &AppState, path: &Value) -> Result<()> {
+    let home = app.path().home_dir();
+    let home = home.map_err(|_| "Home folder unavailable.")?;
+    let root = orchevia_core::workspace::root(&state.db);
+    let path = path.as_str().unwrap_or_default().trim();
+    visible(&home, root.as_deref(), std::path::Path::new(path))?;
+    Ok(())
+}
+
+/// The same for a look of the advisor. AI conversations stay on the computer,
+/// as everywhere else.
+fn may_advise(app: &tauri::AppHandle, state: &AppState, place: &Value) -> Result<()> {
+    match place["source"].as_str() {
+        Some("folder" | "table") => may_see(app, state, &place["path"]),
+        Some("ai") => Err("Look into your AI conversations on the computer itself.".into()),
+        _ => Ok(()),
+    }
 }
 
 fn encode(data: impl serde::Serialize) -> Result<Value> {
@@ -222,6 +238,23 @@ pub(super) async fn dispatch(
             crate::routines::make_up_example(state, arg!("id"), arg!("name"), arg!("words"))
                 .await?,
         ),
+        "get_advice" => encode(advisor::get_advice(state).await?),
+        "advisor_evidence" => encode(advisor::advisor_evidence(state, arg!("task"))?),
+        "look_with_advisor" => {
+            may_advise(app, &state, &args["place"])?;
+            encode(advisor::look_with_advisor(state, arg!("place"), arg!("keep")).await?)
+        }
+        "stop_advisor" => encode(advisor::stop_advisor(state)),
+        "change_advice" => encode(advisor::change_advice(state, arg!("change")).await?),
+        "forget_advice" => encode(advisor::forget_advice(state).await?),
+        "split_process" => encode(advisor::split_process(arg!("text"))?),
+        "read_process_document" => {
+            may_see(app, &state, &args["path"])?;
+            encode(advisor::read_process_document(arg!("path")).await?)
+        }
+        "split_process_with_ai" => {
+            encode(advisor::split_process_with_ai(state, arg!("ask")).await?)
+        }
         "alongside_terms" => encode(alongside::alongside_terms(state, arg!("plan")).await?),
         "start_alongside" => encode(
             alongside::start_alongside(state, arg!("plan"), arg!("fingerprint"), arg!("keep"))
