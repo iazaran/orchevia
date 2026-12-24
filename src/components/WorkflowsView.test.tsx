@@ -1937,11 +1937,11 @@ it('labels live workflows by ID even with matching names and removes a stale bad
   render(<WorkflowsView />);
   const list = within(screen.getByLabelText('Workflow list'));
   expect(list.getByRole('button', { name: /Same name Running \+1/ })).toBeInTheDocument();
-  expect(list.getByRole('button', { name: /Same name Paused/ })).toBeInTheDocument();
+  expect(list.getByRole('button', { name: /Same name Waiting/ })).toBeInTheDocument();
   act(() => {
     useAppStore.setState({ activeRuns: [], runs: [] });
   });
-  expect(list.queryByText(/Running|Paused/)).toBeNull();
+  expect(list.queryByText(/Running|Waiting/)).toBeNull();
 });
 
 it('starts an input-free workflow once with one click and keeps options in More', async () => {

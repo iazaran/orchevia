@@ -969,7 +969,6 @@ button.setup-issue:focus-visible {
 }
 
 .orchevia-node-detail {
-  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-1);
   margin-top: 6px;
@@ -10240,4 +10239,55 @@ textarea.textarea,
 }
 .undo-name {
   overflow-wrap: anywhere;
+}
+
+/* Rarely used settings behind one line, and conditions as a sentence (v1.2.0). */
+.more-settings {
+  margin: 14px 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border-soft);
+}
+.more-settings > summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.more-settings > summary .field-hint {
+  display: inline;
+  font-weight: 400;
+}
+.more-settings[open] > summary {
+  margin-bottom: 10px;
+}
+.more-settings .check-row {
+  align-items: flex-start;
+  margin: 4px 0 8px;
+}
+/* Words for a person, not code. */
+.textarea.prose {
+  font-family: inherit;
+}
+.sub-fields {
+  margin-top: 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-soft);
+}
+.clause {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.clause-value {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clause-value > .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.clause-logic {
+  width: auto;
+  justify-self: start;
 }

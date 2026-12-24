@@ -165,7 +165,7 @@ describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level
         });
         // The settings of a step are there to read.
         expect(
-          await screen.findByLabelText('Label', {}, { timeout: 10_000 }),
+          await screen.findByLabelText('Name', {}, { timeout: 10_000 }),
         ).toBeDisabled();
       }
       if (view === 'automations')

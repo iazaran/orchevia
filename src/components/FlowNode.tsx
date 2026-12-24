@@ -1,5 +1,6 @@
 import { createContext, memo, useContext } from 'react';
 import { Handle, Position as FlowPosition, type NodeProps } from '@xyflow/react';
+import { statusWords } from '../lib/run-status';
 import { KIND_ICONS } from '../lib/node-icons';
 import { Icon } from './Icon';
 import { NODE_KIND_META, type NodeKind } from '../lib/workflow';
@@ -38,7 +39,9 @@ function FlowNode({ id, data }: NodeProps): React.JSX.Element {
         </span>
         {meta.label}
         {node.runStatus !== undefined && (
-          <span className={`node-status status-${node.runStatus}`}>{node.runStatus}</span>
+          <span className={`node-status status-${node.runStatus}`}>
+            {statusWords(node.runStatus)}
+          </span>
         )}
       </div>
       <div className="orchevia-node-title">{node.label}</div>

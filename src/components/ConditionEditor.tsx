@@ -1,0 +1,281 @@
+// The form of a condition, as a sentence that a person reads (v1.2.0).
+import { useId, useState } from 'react';
+import {
+  parseCondition,
+  renderCondition,
+  type ConditionClause,
+  type ConditionConfig,
+} from '../lib/conditions';
+import { errorMessage } from '../lib/errors';
+import {
+  PLAIN_OPS,
+  VERDICTS,
+  conditionValues,
+  plainOp,
+  usualAnswers,
+  valueName,
+  withPlainOp,
+  type PlainOp,
+} from '../lib/plain-condition';
+import type { Workflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { CloseButton } from './CloseButton';
+
+const textOf = (condition: ConditionConfig): string => {
+  try {
+    return renderCondition(condition);
+  } catch {
+    return '';
+  }
+};
+
+export function ConditionEditor({
+  workflow,
+  nodeId,
+}: {
+  workflow: Workflow;
+  nodeId: string;
+}): React.JSX.Element {
+  const id = useId();
+  const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
+  // “is exactly” with nothing typed yet is stored like “is empty”. Until the
+  // person types, the form keeps the words that were chosen.
+  const [chosen, setChosen] = useState<{ index: number; op: PlainOp } | null>(null);
+  const [text, setText] = useState<{
+    condition: string;
+    typed: string;
+    error: string | null;
+    /** A half-typed text is no error yet: it shows once the field is left. */
+    left: boolean;
+  } | null>(null);
+  const node = workflow.nodes.find((n) => n.id === nodeId);
+  if (node === undefined) return <></>;
+  const condition = node.config.condition ?? { logic: 'or' as const, clauses: [] };
+  const groups = conditionValues(workflow, nodeId);
+
+  const save = (next: ConditionConfig): void => {
+    updateActiveWorkflow({
+      ...workflow,
+      nodes: workflow.nodes.map((n) =>
+        n.id === nodeId ? { ...n, config: { ...n.config, condition: next } } : n,
+      ),
+    });
+  };
+  const change = (index: number, clause: ConditionClause): void => {
+    save({
+      ...condition,
+      clauses: condition.clauses.map((old, i) => (i === index ? clause : old)),
+    });
+  };
+  // What was typed as text counts only while it still belongs to this condition.
+  const typed = text?.condition === JSON.stringify(condition) ? text : null;
+  const problem = typed?.left === true ? typed.error : null;
+
+  return (
+    <>
+      <div className="field" role="group" aria-labelledby={`${id}-title`}>
+        <span className="field-label" id={`${id}-title`}>
+          The answer is yes when
+        </span>
+        {condition.clauses.map((clause, index) => {
+          const op =
+            chosen?.index === index && clause.right === '' ? chosen.op : plainOp(clause);
+          const which = condition.clauses.length > 1 ? ` ${String(index + 1)}` : '';
+          const answers = usualAnswers(clause.left);
+          const known = groups.some((group) =>
+            group.values.some(({ value }) => value === clause.left),
+          );
+          return (
+            <div key={index} className="clause">
+              {index > 0 && (
+                <select
+                  className="input clause-logic"
+                  aria-label={`And or or, before check${which}`}
+                  value={condition.logic}
+                  onChange={(e) =>
+                    save({ ...condition, logic: e.target.value === 'or' ? 'or' : 'and' })
+                  }
+                >
+                  <option value="and">and</option>
+                  <option value="or">or</option>
+                </select>
+              )}
+              <div className="clause-value">
+                <select
+                  className="input"
+                  aria-label={`What to look at${which}`}
+                  value={clause.left}
+                  onChange={(e) => change(index, { ...clause, left: e.target.value })}
+                >
+                  {clause.left === '' && <option value="">Choose what to look at</option>}
+                  {clause.left !== '' && !known && (
+                    <option value={clause.left}>
+                      {valueName(workflow, clause.left)}
+                    </option>
+                  )}
+                  {groups.map((group) => (
+                    <optgroup key={group.title} label={group.title}>
+                      {group.values.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </select>
+                {condition.clauses.length > 1 && (
+                  <CloseButton
+                    variant="ghost"
+                    label={`Remove check${which}`}
+                    title="Remove this check"
+                    onClose={() => {
+                      setChosen(null);
+                      save({
+                        ...condition,
+                        clauses: condition.clauses.filter((_, i) => i !== index),
+                      });
+                    }}
+                  />
+                )}
+              </div>
+              <select
+                className="input"
+                aria-label={`How to compare${which}`}
+                value={op}
+                onChange={(e) => {
+                  const next = e.target.value as PlainOp;
+                  setChosen({ index, op: next });
+                  change(index, withPlainOp(clause, next));
+                }}
+              >
+                {PLAIN_OPS.map((one) => (
+                  <option key={one.value} value={one.value}>
+                    {one.label}
+                  </option>
+                ))}
+              </select>
+              {op === 'verdictIs' ? (
+                <>
+                  <select
+                    className="input"
+                    aria-label={`Answer${which}`}
+                    aria-describedby={`${id}-verdict-${String(index)}`}
+                    value={clause.right}
+                    onChange={(e) => change(index, { ...clause, right: e.target.value })}
+                  >
+                    {VERDICTS.map(({ value, label }) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                    {!VERDICTS.some(({ value }) => value === clause.right) && (
+                      <option value={clause.right}>{clause.right}</option>
+                    )}
+                  </select>
+                  <span className="field-hint" id={`${id}-verdict-${String(index)}`}>
+                    Ask the AI step to reply with only PASS or FAIL. Any other reply stops
+                    this step, so that a wrong answer never picks a way.
+                  </span>
+                </>
+              ) : (
+                op !== 'isEmpty' &&
+                op !== 'isNotEmpty' && (
+                  <>
+                    <input
+                      className="input"
+                      aria-label={`Text or number${which}`}
+                      placeholder={answers[0] ?? 'A word or a number'}
+                      list={
+                        answers.length > 0 ? `${id}-usual-${String(index)}` : undefined
+                      }
+                      value={clause.right}
+                      onChange={(e) =>
+                        change(index, { ...clause, right: e.target.value })
+                      }
+                    />
+                    {answers.length > 0 && (
+                      <datalist id={`${id}-usual-${String(index)}`}>
+                        {answers.map((answer) => (
+                          <option key={answer} value={answer} />
+                        ))}
+                      </datalist>
+                    )}
+                  </>
+                )
+              )}
+            </div>
+          );
+        })}
+        <button
+          type="button"
+          className="btn btn-ghost clause-add"
+          onClick={() => {
+            setChosen(null);
+            save({
+              ...condition,
+              clauses: [
+                ...condition.clauses,
+                {
+                  left: condition.clauses.at(-1)?.left ?? '',
+                  op: 'contains',
+                  right: '',
+                },
+              ],
+            });
+          }}
+        >
+          + Check something else too
+        </button>
+        <span className="field-hint">
+          Yes goes on along <strong>yes</strong>, everything else along{' '}
+          <strong>no</strong>. Upper and lower case count.
+        </span>
+      </div>
+      <details className="more-settings">
+        <summary>Write it as text</summary>
+        <label className="field-label" htmlFor={`${id}-text`}>
+          Condition as text
+        </label>
+        <textarea
+          id={`${id}-text`}
+          className="textarea"
+          rows={2}
+          value={typed?.typed ?? textOf(condition)}
+          aria-invalid={problem !== null}
+          aria-describedby={problem === null ? undefined : `${id}-problem`}
+          onBlur={() => setText((now) => (now === null ? null : { ...now, left: true }))}
+          onChange={(e) => {
+            const value = e.target.value;
+            setChosen(null);
+            try {
+              const next = parseCondition(value);
+              setText({
+                condition: JSON.stringify(next),
+                typed: value,
+                error: null,
+                left: false,
+              });
+              save(next);
+            } catch (error) {
+              setText({
+                condition: JSON.stringify(condition),
+                typed: value,
+                error: errorMessage(error),
+                left: false,
+              });
+            }
+          }}
+        />
+        {problem !== null && (
+          <p className="form-error" role="alert" id={`${id}-problem`}>
+            {problem}
+          </p>
+        )}
+        <span className="field-hint">
+          For example{' '}
+          <code>{'node.review.severity == P0 or input.kind contains "new"'}</code>
+        </span>
+      </details>
+    </>
+  );
+}

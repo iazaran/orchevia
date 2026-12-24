@@ -239,10 +239,10 @@ it('keeps a loaded final report visible offline without persisting new step data
   await state().selectRun(finished.id);
   render(<RunsView />);
   const details = screen.getByRole('region', { name: 'Run details' });
-  await within(details).findByText('succeeded');
+  await within(details).findByText('Succeeded');
   results.mockClear();
   act(() => state().setPairedConnection(false, seen));
-  expect(within(details).getByText('succeeded')).toBeVisible();
+  expect(within(details).getByText('Succeeded')).toBeVisible();
   expect(results).not.toHaveBeenCalled();
   cleanup();
   render(<RunsView />);

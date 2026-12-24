@@ -118,7 +118,7 @@ finds its run, waits for it, and with **Download artifacts to** saves its
 artifacts into a folder of the repository (`gh run download`). Use it for builds
 that need CI machines (mobile app builds, signed bundles), releases and store
 uploads that run in Actions. The step publishes by default, so feedback is handled
-first; put a Human Approval before it when it releases anything. A failed run
+first; put a Approval before it when it releases anything. A failed run
 fails the step with its failed jobs and log end as output. Stopping the Orchevia
 run stops waiting; the GitHub run keeps going.
 
@@ -153,7 +153,7 @@ Shortcut's own server is hosted (`https://mcp.shortcut.com/mcp`) and signs in wi
 OAuth, so the **Shortcut** setup runs it through `mcp-remote`: the first connection
 opens Shortcut sign-in in the browser, and the token is kept by `mcp-remote` (in
 `~/.mcp-auth`), not by Orchevia. Run **Check server** once to sign in before a run
-needs the server. MCP Tool steps on the same server can comment on a story
+needs the server. App tool steps on the same server can comment on a story
 (`stories-create-comment`) or move it (`stories-update`).
 
 No Jira credentials live in Orchevia: authenticate inside your MCP server setup.
@@ -227,7 +227,7 @@ server. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
 Save the server, choose **Check server**, then select the server and one of its
-tools in an **MCP Tool** step. Jira and Shortcut also work in a **Ticket** step.
+tools in an **App tool** step. Jira and Shortcut also work in a **Ticket** step.
 
 ![Saved MCP servers including Microsoft Learn and OpenAI Docs](./images/settings-apps.webp)
 
@@ -259,7 +259,7 @@ you decide:
 Apps that need unusual rights on the computer, have no fixed version, want a secret in their
 arguments, or have an address in your own network are left out. Add such an app by hand from a blank server.
 
-These servers are Orchevia's own, for MCP Tool and Ticket steps. Agent steps also
+These servers are Orchevia's own, for App tool and Ticket steps. Agent steps also
 reach the connectors and MCP servers set up in Claude Code or Codex; see
 [Abilities from your own setup](agents.md#abilities-from-your-own-setup).
 
@@ -421,7 +421,7 @@ setup; servers you already saved keep working. Notion's local server
 (`@notionhq/notion-mcp-server` with `NOTION_TOKEN`) is no longer maintained, so the
 Notion setup uses Notion's hosted server since 0.5.2; a server saved from the old
 setup offers **Review the update**. MarkItDown turns a document of almost any kind
-into Markdown for an MCP Tool step: pass the file as a `file:///…` URI. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
+into Markdown for an App tool step: pass the file as a `file:///…` URI. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
 docs,drive,gmail` still works as a blank server.
 
 Use the provider's own setup for agent-managed MCP, such as the [Slack MCP
@@ -444,7 +444,7 @@ Build, test and ship from workflows with the pieces above:
   (Google Play, with a service-account JSON key), `fastlane pilot upload` or
   `fastlane deliver` (TestFlight and the App Store, with an App Store Connect API
   key file), `eas submit`, `firebase deploy`, `netlify deploy`. They count as
-  publishing steps; put a Human Approval before them. Keys stay in files or
+  publishing steps; put a Approval before them. Keys stay in files or
   environment variables your tools read: Orchevia never stores them, and steps
   launched from the desktop see the variables of your desktop session (use
   `bash -lc '…'` to load a login shell's profile).

@@ -1962,8 +1962,8 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   await waitFor(() => expect(stepCards()).toHaveLength(2));
   const [asked, decision] = stepCards();
   expect(asked).toHaveClass('step-waited');
-  expect(within(asked!).getByText('waited')).toBeInTheDocument();
-  expect(decision).toHaveTextContent('approved');
+  expect(within(asked!).getByText('Waited')).toBeInTheDocument();
+  expect(decision).toHaveTextContent('Approved');
 });
 
 it('keeps an approval note with the run it was typed for', async () => {
@@ -2611,7 +2611,7 @@ it('keeps opening an older run while updates arrive', async () => {
   const user = userEvent.setup();
   await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'failed');
   const history = screen.getByRole('region', { name: 'Run history' });
-  await user.click(await within(history).findByRole('button', { name: /failed/ }));
+  await user.click(await within(history).findByRole('button', { name: /Failed/ }));
   results.mockClear();
   // The next update comes before the older run has loaded.
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -2659,10 +2659,10 @@ it('updates unfinished runs outside the recent list and names a deleted workflow
     const box = screen.getByRole('combobox', { name: 'Workflow' });
     await user.selectOptions(box, 'wf-a');
     const history = screen.getByRole('region', { name: 'Run history' });
-    await waitFor(() => expect(history).toHaveTextContent('paused'));
+    await waitFor(() => expect(history).toHaveTextContent('Waiting'));
     search.mockResolvedValue([{ ...older, status: 'succeeded' }]);
     await act(() => vi.advanceTimersByTimeAsync(6_000));
-    await waitFor(() => expect(history).toHaveTextContent('succeeded'));
+    await waitFor(() => expect(history).toHaveTextContent('Succeeded'));
     const calls = search.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(search).toHaveBeenCalledTimes(calls);

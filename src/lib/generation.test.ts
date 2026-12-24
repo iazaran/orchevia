@@ -387,20 +387,20 @@ describe('assistanceChanges', () => {
       nodes: [
         {
           ...step,
-          label: 'AI Agent',
+          label: 'AI step',
           config: { workingDir: '/project', agentProfileId: 'writer', prompt: 'Write' },
         },
       ],
     };
     expect(assistanceChanges(base, proposed)).toEqual({
       summary: [],
-      details: [{ field: 'work.label', before: null, after: 'AI Agent' }],
+      details: [{ field: 'work.label', before: null, after: 'AI step' }],
     });
     const config = { workingDir: '/project', prompt: 'Review', agentProfileId: 'writer' };
     Reflect.set(config, 'timeoutSecs', undefined);
     expect(
       assistanceChanges(base, { ...base, nodes: [{ ...step, config }] }).summary,
-    ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI Agent”' }]);
+    ).toEqual([{ field: 'work.config', text: 'Change the prompt for “AI step”' }]);
   });
 
   it('names changed usage limits', () => {
@@ -509,8 +509,8 @@ describe('assistanceChanges', () => {
       'Rename “Draft” to “Write note”',
       'Change the prompt for “Write note”',
       'Change the command for “Check”',
-      'Add “Review” (Human Approval)',
-      'Add CLI / Command',
+      'Add “Review” (Approval)',
+      'Add Command',
       'Change step connections',
       'Move 2 steps on the canvas',
     ]);

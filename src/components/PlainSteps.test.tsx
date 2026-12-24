@@ -202,8 +202,8 @@ it('waits for a time in the unit a person thinks in', async () => {
   const user = userEvent.setup();
   const stored = open('wait', { waitSecs: 7200 });
   expect(screen.getByLabelText('How long')).toHaveValue(2);
-  expect(screen.getByLabelText('Unit')).toHaveValue('hours');
-  await user.selectOptions(screen.getByLabelText('Unit'), 'minutes');
+  expect(screen.getByLabelText('How long: unit')).toHaveValue('hours');
+  await user.selectOptions(screen.getByLabelText('How long: unit'), 'minutes');
   expect(stored.now.waitSecs).toBe(120);
 });
 

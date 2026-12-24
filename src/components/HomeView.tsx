@@ -14,6 +14,7 @@ import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
 import { runProgress, type RunProgress } from '../lib/run-report';
+import { statusWords, stepsText } from '../lib/run-status';
 import {
   activityByDay,
   attentionItems,
@@ -248,15 +249,6 @@ function runDuration(run: StoredRun, now: number): string | null {
   if (!Number.isFinite(started) || !Number.isFinite(ended)) return null;
   return formatSpan(Math.max(0, ended - started));
 }
-
-const STATUS_LABEL: Record<string, string> = {
-  running: 'Running',
-  paused: 'Waiting',
-  succeeded: 'Succeeded',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-  pending: 'Pending',
-};
 
 // Project the vertical canvas onto a wide card, keeping branches visible.
 function WorkflowPreview({ workflow }: { workflow: Workflow }): React.JSX.Element | null {
@@ -1441,13 +1433,13 @@ export function HomeView(): React.JSX.Element {
                       {!runsCurrent && unfinished(run) ? (
                         <span
                           className="status-pill"
-                          title={'Last known status · ' + run.status}
+                          title={'Last known: ' + statusWords(run.status)}
                         >
                           Unconfirmed
                         </span>
                       ) : (
                         <span className={`status-pill status-${run.status}`}>
-                          {STATUS_LABEL[run.status] ?? run.status}
+                          {statusWords(run.status)}
                         </span>
                       )}
                       <button
@@ -1603,9 +1595,6 @@ export function HomeView(): React.JSX.Element {
                 const highlight = highlights.get(workflow.id);
                 const last = highlight?.run;
                 const stale = !runsCurrent && last !== undefined && unfinished(last);
-                const stepCount = workflow.definition.nodes.filter(
-                  (n) => n.type !== 'start' && n.type !== 'end',
-                ).length;
                 return (
                   <li
                     key={workflow.id}
@@ -1624,14 +1613,14 @@ export function HomeView(): React.JSX.Element {
                       <span className="home-workflow-name">{workflow.name}</span>
                     </button>
                     <span className="field-hint">
-                      {String(stepCount)} step{stepCount === 1 ? '' : 's'}
+                      {stepsText(workflow.definition.nodes)}
                       {last === undefined ? ' · never run' : ''}
                     </span>
                     {last !== undefined && (
                       <button
                         type="button"
                         className="home-link home-workflow-last"
-                        aria-label={`View run for ${workflow.name} · ${stale ? 'unconfirmed' : last.status}`}
+                        aria-label={`View run for ${workflow.name} · ${stale ? 'unconfirmed' : statusWords(last.status)}`}
                         onClick={() => openRun(last.id)}
                         title={formatTime(last.startedAt)}
                       >
@@ -1642,10 +1631,7 @@ export function HomeView(): React.JSX.Element {
                           aria-hidden="true"
                         />
                         <span className="field-hint" title={formatTime(last.startedAt)}>
-                          {stale
-                            ? 'Unconfirmed'
-                            : (STATUS_LABEL[last.status] ?? last.status)}{' '}
-                          ·{' '}
+                          {stale ? 'Unconfirmed' : statusWords(last.status)} ·{' '}
                           {!stale && runPriority(last) > 0
                             ? (runDuration(last, now) ?? '—')
                             : formatRelative(last.startedAt, now)}

@@ -443,7 +443,7 @@ describe('Workflows view', () => {
         });
         await settle();
         expect(
-          screen.getByRole('complementary', { name: 'Node inspector' }),
+          screen.getByRole('complementary', { name: 'Step settings' }),
         ).toBeVisible();
         if (node.type === 'git' || node.type === 'github') {
           const operation = screen.getByRole('combobox', { name: 'Operation' });
@@ -467,7 +467,7 @@ describe('Workflows view', () => {
         useAppStore.getState().selectEdge(edge.id);
       });
       await settle();
-      expect(screen.getByRole('complementary', { name: 'Edge inspector' })).toBeVisible();
+      expect(screen.getByRole('complementary', { name: 'Connection' })).toBeVisible();
       await expectNoAxeViolations();
     },
     SLOW,

@@ -35,6 +35,7 @@ import {
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
+import { DurationField } from './DurationField';
 import { InsertValue } from './InsertValue';
 import { KeyPicker } from './KeyPicker';
 import { Notice } from './Notice';
@@ -1284,61 +1285,15 @@ export function ListStepEditor({
   );
 }
 
-const UNITS = [
-  { value: 'hours', seconds: 3600 },
-  { value: 'minutes', seconds: 60 },
-  { value: 'seconds', seconds: 1 },
-] as const;
-
 export function WaitStepEditor({ node, onChange }: EditorProps): React.JSX.Element {
-  const id = useId();
-  const secs = node.config.waitSecs ?? 0;
-  const [unit, setUnit] = useState(
-    () => UNITS.find((u) => secs > 0 && secs % u.seconds === 0) ?? UNITS[1],
-  );
-  const count = secs / unit.seconds;
-  const save = (value: number, per: number): void => {
-    onChange({ ...node.config, waitSecs: Math.round(value * per) });
-  };
   return (
-    <div className="field">
-      <label className="field-label" htmlFor={`${id}-count`}>
-        How long
-      </label>
-      <div className="step-row">
-        <input
-          id={`${id}-count`}
-          className="input"
-          type="number"
-          min={1}
-          value={secs === 0 ? '' : Number(count.toFixed(2))}
-          onChange={(e) => {
-            const value = Number(e.target.value);
-            if (Number.isFinite(value) && value >= 0) save(value, unit.seconds);
-          }}
-        />
-        <select
-          className="input"
-          aria-label="Unit"
-          value={unit.value}
-          onChange={(e) => {
-            const next = UNITS.find((u) => u.value === e.target.value) ?? unit;
-            save(count, next.seconds);
-            setUnit(next);
-          }}
-        >
-          {UNITS.map((u) => (
-            <option key={u.value} value={u.value}>
-              {u.value}
-            </option>
-          ))}
-        </select>
-      </div>
-      <span className="field-hint">
-        Up to 12 hours. The computer must stay on. To start at a certain time or day, use
-        Automations.
-      </span>
-    </div>
+    <DurationField
+      label="How long"
+      secs={node.config.waitSecs}
+      max={43_200}
+      onChange={(secs) => onChange({ ...node.config, waitSecs: secs ?? 0 })}
+      hint="Up to 12 hours. The computer must stay on. To start at a certain time or day, use Automations."
+    />
   );
 }
 

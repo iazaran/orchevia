@@ -24,7 +24,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
 import { getBackend } from '../lib/backend';
-import { renderCondition } from '../lib/conditions';
+import { conditionText, readableText } from '../lib/plain-condition';
 import { dataChangeText, waitText, webRequestText } from '../lib/plain-steps';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
@@ -42,6 +42,7 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from '../lib/workflow';
+import { statusWords } from '../lib/run-status';
 import { usualProfile } from '../lib/step-choices';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -52,19 +53,19 @@ import { StepPicker, type StepPickerStart } from './StepPicker';
 
 const nodeTypes = { orchevia: OrcheviaFlowNode };
 
-function nodeDetail(n: WorkflowNode): string {
+function nodeDetail(workflow: Workflow, n: WorkflowNode): string {
+  return readableText(workflow, detailOf(workflow, n));
+}
+
+function detailOf(workflow: Workflow, n: WorkflowNode): string {
   if (n.type === 'command') return commandArgv(n.config).join(' ').trim();
-  if (n.type === 'approval') return n.config.message ?? 'Approval required';
+  if (n.type === 'approval') return n.config.message ?? 'Waits for your yes';
   if (n.type === 'agent') {
     const prompt = (n.config.prompt ?? '').split('\n')[0] ?? '';
     return prompt.length > 80 ? `${prompt.slice(0, 80)}…` : prompt;
   }
   if (n.type === 'condition' && n.config.condition !== undefined) {
-    try {
-      return renderCondition(n.config.condition);
-    } catch {
-      return 'Invalid condition';
-    }
+    return conditionText(workflow, n.config.condition);
   }
   if (n.type === 'git') return describeGitOp(n.config.gitOp);
   if (n.type === 'github') return describeGitHubOp(n.config.githubOp);
@@ -167,7 +168,7 @@ function toFlowNodes(
     data: {
       label: n.label ?? NODE_KIND_META[n.type].label,
       kind: n.type,
-      detail: nodeDetail(n),
+      detail: nodeDetail(wf, n),
       selected: n.id === selectedId,
       runStatus: overlay[n.id],
       issueSeverity: issues[n.id],
@@ -484,7 +485,7 @@ export function WorkflowCanvas({
             direction: appliedDirection,
             label: def.label ?? NODE_KIND_META[def.type].label,
             kind: def.type,
-            detail: nodeDetail(def),
+            detail: nodeDetail(workflow, def),
             // Highlighted exactly when Delete would remove it.
             selected,
             runStatus: overlay[def.id],
@@ -717,7 +718,7 @@ export function WorkflowCanvas({
         data: {
           label: copy.label ?? '',
           kind: copy.type,
-          detail: nodeDetail(copy),
+          detail: nodeDetail(workflow, copy),
           selected: true,
         },
       },
@@ -831,7 +832,7 @@ export function WorkflowCanvas({
                 >
                   <span className="wf-card-meta">
                     {meta.label}
-                    {status && ' · ' + status}
+                    {status && ' · ' + statusWords(status)}
                   </span>
                   <strong>{node.label || meta.label}</strong>
                   <Icon name="target" size={18} />

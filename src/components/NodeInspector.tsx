@@ -1,4 +1,3 @@
-import { FileStepEditor } from './FileStepEditor';
 import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
@@ -7,16 +6,9 @@ import {
   effortLabel,
   profileOptionLabel,
   profilesForRole,
-  referencedVariables,
 } from '../lib/agents';
 import {
-  clauseOp,
-  parseCondition,
-  renderCondition,
-  withClauseOp,
-  type ClauseOp,
-} from '../lib/conditions';
-import {
+  MAX_TIMEOUT_SECS,
   NODE_KIND_META,
   commandArgv,
   commandWorkingFolder,
@@ -38,8 +30,15 @@ import {
   type WorkflowInput,
 } from '../lib/workflow';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
+import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
+import { ConditionEditor } from './ConditionEditor';
 import { DirPicker } from './DirPicker';
+import { DurationField } from './DurationField';
+import { FileStepEditor } from './FileStepEditor';
+import { InsertValue } from './InsertValue';
+import { MoreSettings } from './MoreSettings';
+import { RetryEditor } from './RetryEditor';
 import { BranchPicker } from './BranchPicker';
 import { ToolRulesField } from './ToolRulesField';
 import {
@@ -91,19 +90,14 @@ function withoutPublishes(config: NodeConfig): NodeConfig {
   return copy;
 }
 
-const CONDITION_OPS: { value: ClauseOp; label: string }[] = [
-  { value: 'equals', label: '== equals' },
-  { value: 'verdictIs', label: 'is exactly PASS or FAIL' },
-  { value: 'notEquals', label: '!= not equals' },
-  { value: 'contains', label: 'contains' },
-  { value: 'notContains', label: 'not contains' },
-  { value: 'greater', label: '> greater than' },
-  { value: 'less', label: '< less than' },
-  { value: 'greaterOrEqual', label: '>= at least' },
-  { value: 'lessOrEqual', label: '<= at most' },
+/** The ways a connection can be taken, in the words that the canvas shows. */
+const EDGE_WAYS: { label: string; words: string; only: 'condition' | 'other' }[] = [
+  { label: '', words: 'When the step worked', only: 'other' },
+  { label: 'success', words: 'When the step worked (success)', only: 'other' },
+  { label: 'failure', words: 'If the step fails', only: 'other' },
+  { label: 'true', words: 'When the answer is yes', only: 'condition' },
+  { label: 'false', words: 'When the answer is no', only: 'condition' },
 ];
-
-const EDGE_LABELS = ['', 'success', 'failure', 'true', 'false'];
 
 /**
  * A typed whole number ≥ 0, or null for anything else. Steps store these
@@ -803,318 +797,6 @@ export function McpNodeEditor({
   );
 }
 
-export function ConditionEditor({
-  workflow,
-  nodeId,
-}: {
-  workflow: Workflow;
-  nodeId: string;
-}): React.JSX.Element {
-  const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
-  const [textError, setTextError] = useState<string | null>(null);
-  // A half-typed expression is not an error yet: it shows once the field is left.
-  const [textErrorShown, setTextErrorShown] = useState(false);
-  const [textDraft, setTextDraft] = useState<{
-    condition: string;
-    text: string;
-  } | null>(null);
-  const node = workflow.nodes.find((n) => n.id === nodeId);
-  if (node === undefined) return <></>;
-  const condition = node.config.condition ?? { logic: 'or' as const, clauses: [] };
-
-  const setCondition = (next: typeof condition): void => {
-    updateActiveWorkflow({
-      ...workflow,
-      nodes: workflow.nodes.map((n) =>
-        n.id === nodeId ? { ...n, config: { ...n.config, condition: next } } : n,
-      ),
-    });
-  };
-
-  const setRight = (index: number, right: string): void => {
-    setCondition({
-      ...condition,
-      clauses: condition.clauses.map((c, i) => (i === index ? { ...c, right } : c)),
-    });
-  };
-
-  return (
-    <>
-      {condition.clauses.map((clause, index) => (
-        <div key={index} className="field" style={{ display: 'grid', gap: 6 }}>
-          <span className="field-label">
-            Clause {index + 1}
-            {index > 0 ? ` (${condition.logic})` : ''}
-          </span>
-          <input
-            className="input"
-            aria-label={`Clause ${String(index + 1)} variable`}
-            placeholder="node.review1.severity"
-            value={clause.left}
-            onChange={(e) => {
-              const clauses = condition.clauses.map((c, i) =>
-                i === index ? { ...c, left: e.target.value } : c,
-              );
-              setCondition({ ...condition, clauses });
-            }}
-          />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-            <select
-              className="input"
-              aria-label={`Clause ${String(index + 1)} operator`}
-              value={clauseOp(clause)}
-              onChange={(e) => {
-                const clauses = condition.clauses.map((c, i) =>
-                  i === index ? withClauseOp(c, e.target.value as ClauseOp) : c,
-                );
-                setCondition({ ...condition, clauses });
-              }}
-            >
-              {CONDITION_OPS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-            {clauseOp(clause) === 'verdictIs' ? (
-              <select
-                className="input"
-                aria-label={`Clause ${String(index + 1)} value`}
-                aria-describedby={`clause-verdict-${String(index)}`}
-                value={clause.right}
-                onChange={(e) => {
-                  setRight(index, e.target.value);
-                }}
-              >
-                {['PASS', 'FAIL', clause.right]
-                  .filter((value, i, all) => all.indexOf(value) === i)
-                  .map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-              </select>
-            ) : (
-              <input
-                className="input"
-                aria-label={`Clause ${String(index + 1)} value`}
-                placeholder="P0"
-                value={clause.right}
-                onChange={(e) => {
-                  setRight(index, e.target.value);
-                }}
-              />
-            )}
-          </div>
-          {clauseOp(clause) === 'verdictIs' && (
-            <span className="field-hint" id={`clause-verdict-${String(index)}`}>
-              Any other reply fails this step instead of picking a branch.
-            </span>
-          )}
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              setCondition({
-                ...condition,
-                clauses: condition.clauses.filter((_, i) => i !== index),
-              });
-            }}
-          >
-            Remove clause
-          </button>
-        </div>
-      ))}
-      <div className="field">
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              setCondition({
-                ...condition,
-                clauses: [...condition.clauses, { left: '', op: 'contains', right: '' }],
-              });
-            }}
-          >
-            + Add clause
-          </button>
-          <select
-            className="input"
-            aria-label="Clause logic"
-            value={condition.logic}
-            style={{ width: 'auto' }}
-            onChange={(e) => {
-              setCondition({
-                ...condition,
-                logic: e.target.value === 'or' ? 'or' : 'and',
-              });
-            }}
-          >
-            <option value="and">and</option>
-            <option value="or">or</option>
-          </select>
-        </div>
-        <span className="field-hint">
-          Left side is always a variable (node./input./workflow.); right side a literal.
-          No scripting — comparisons only.
-        </span>
-      </div>
-      <div className="field">
-        <label className="field-label" htmlFor={`cond-text-${nodeId}`}>
-          Text form (advanced)
-        </label>
-        <textarea
-          id={`cond-text-${nodeId}`}
-          className="textarea"
-          rows={2}
-          value={
-            textDraft?.condition === JSON.stringify(condition)
-              ? textDraft.text
-              : (() => {
-                  try {
-                    return renderCondition(condition);
-                  } catch {
-                    return '';
-                  }
-                })()
-          }
-          aria-invalid={
-            textErrorShown &&
-            textError !== null &&
-            textDraft?.condition === JSON.stringify(condition)
-          }
-          aria-describedby={
-            textErrorShown &&
-            textError !== null &&
-            textDraft?.condition === JSON.stringify(condition)
-              ? `cond-text-error-${nodeId}`
-              : undefined
-          }
-          onBlur={() => setTextErrorShown(true)}
-          onChange={(e) => {
-            const text = e.target.value;
-            setTextErrorShown(false);
-            try {
-              const next = parseCondition(text);
-              setTextDraft({ condition: JSON.stringify(next), text });
-              setCondition(next);
-              setTextError(null);
-            } catch (err) {
-              setTextDraft({ condition: JSON.stringify(condition), text });
-              setTextError(errorMessage(err));
-            }
-          }}
-        />
-        {textErrorShown &&
-          textError !== null &&
-          textDraft?.condition === JSON.stringify(condition) && (
-            <p className="form-error" role="alert" id={`cond-text-error-${nodeId}`}>
-              {textError}
-            </p>
-          )}
-        <span className="field-hint">
-          Outgoing edges need <code>true</code> and <code>false</code> labels — click an
-          edge on the canvas to set them.
-        </span>
-      </div>
-    </>
-  );
-}
-
-export function RetryEditor({
-  workflow,
-  nodeId,
-}: {
-  workflow: Workflow;
-  nodeId: string;
-}): React.JSX.Element {
-  const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
-  const node = workflow.nodes.find((n) => n.id === nodeId);
-  if (node === undefined) return <></>;
-  const retry = node.config.retry;
-  const setRetry = (next: typeof retry): void => {
-    const config = { ...node.config };
-    if (next === undefined) {
-      delete config.retry;
-    } else {
-      config.retry = next;
-    }
-    updateActiveWorkflow({
-      ...workflow,
-      nodes: workflow.nodes.map((n) => (n.id === nodeId ? { ...n, config } : n)),
-    });
-  };
-  if (retry === undefined) {
-    return (
-      <div className="field">
-        <button
-          className="btn btn-ghost"
-          onClick={() => {
-            setRetry({ maxAttempts: 3, delayMs: 1000, backoff: true });
-          }}
-        >
-          + Add retry policy
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="field">
-      <span className="field-label">Retry policy (bounded)</span>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        <label className="field-hint">
-          Max attempts (1–10)
-          <input
-            className="input"
-            type="number"
-            min={1}
-            max={10}
-            value={retry.maxAttempts}
-            onChange={(e) => {
-              const maxAttempts =
-                e.target.value.trim() === '' ? 0 : wholeNumber(e.target.value);
-              if (maxAttempts !== null) setRetry({ ...retry, maxAttempts });
-            }}
-          />
-        </label>
-        <label className="field-hint">
-          Delay ms (≤60000)
-          <input
-            className="input"
-            type="number"
-            min={0}
-            max={60000}
-            value={retry.delayMs ?? 0}
-            onChange={(e) => {
-              const delayMs =
-                e.target.value.trim() === '' ? 0 : wholeNumber(e.target.value);
-              if (delayMs !== null) setRetry({ ...retry, delayMs });
-            }}
-          />
-        </label>
-      </div>
-      <label className="field-hint" style={{ display: 'flex', gap: 6, marginTop: 6 }}>
-        <input
-          type="checkbox"
-          checked={retry.backoff ?? false}
-          onChange={(e) => {
-            setRetry({ ...retry, backoff: e.target.checked });
-          }}
-        />
-        Exponential backoff (×2 per attempt)
-      </label>
-      <button
-        className="btn btn-ghost"
-        style={{ marginTop: 6 }}
-        onClick={() => {
-          setRetry(undefined);
-        }}
-      >
-        Remove retry policy
-      </button>
-    </div>
-  );
-}
-
 export function NodeInspector(): React.JSX.Element | null {
   const workflows = useAppStore((s) => s.workflows);
   const activeWorkflowId = useAppStore((s) => s.activeWorkflowId);
@@ -1181,15 +863,21 @@ export function NodeInspector(): React.JSX.Element | null {
 
   if (edge !== null && workflow !== null) {
     const sourceKind = workflow.nodes.find((n) => n.id === edge.source)?.type;
+    const nameOf = (id: string): string => {
+      const step = workflow.nodes.find((n) => n.id === id);
+      return step === undefined
+        ? id
+        : step.label?.trim() || NODE_KIND_META[step.type].label;
+    };
     return (
-      <aside className="inspector" aria-label="Edge inspector">
+      <aside className="inspector" aria-label="Connection">
         <h2 style={{ marginTop: 0, fontSize: '1.17em' }}>Connection</h2>
         <p className="field-hint">
-          {edge.source} → {edge.target}
+          From “{nameOf(edge.source)}” to “{nameOf(edge.target)}”
         </p>
         <div className="field">
           <label className="field-label" htmlFor="edge-label">
-            Label (routing)
+            When does it go this way?
           </label>
           <select
             id="edge-label"
@@ -1212,26 +900,47 @@ export function NodeInspector(): React.JSX.Element | null {
               });
             }}
           >
-            {EDGE_LABELS.map((l) => (
-              <option key={l} value={l}>
-                {l === '' ? '— none (success path)' : l}
+            {EDGE_WAYS.filter(
+              ({ label, only }) =>
+                label === (edge.label ?? '') ||
+                (label !== 'success' &&
+                  (only === 'condition') === (sourceKind === 'condition')),
+            ).map(({ label, words }) => (
+              <option key={label} value={label}>
+                {label === '' && sourceKind === 'condition' ? 'Not chosen yet' : words}
               </option>
             ))}
           </select>
           <span className="field-hint">
             {sourceKind === 'condition'
-              ? 'Condition outputs need true/false labels to branch.'
-              : 'Use failure to route errors to recovery; true/false only fit Condition outputs.'}
+              ? 'A question needs one connection for yes and one for no.'
+              : 'Without a connection for a failure, the run stops when this step fails.'}
           </span>
         </div>
-        <button
-          className="btn btn-ghost"
-          onClick={() => {
-            selectEdge(null);
-          }}
-        >
-          Done
-        </button>
+        <div className="step-row">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              selectEdge(null);
+            }}
+          >
+            Done
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => {
+              selectEdge(null);
+              updateActiveWorkflow({
+                ...workflow,
+                edges: workflow.edges.filter((x) => x.id !== edge.id),
+              });
+            }}
+          >
+            Remove this connection
+          </button>
+        </div>
       </aside>
     );
   }
@@ -1262,19 +971,12 @@ export function NodeInspector(): React.JSX.Element | null {
           />
         </div>
         <p className="field-hint">
-          Select a node on the canvas to edit its configuration. Changes save
-          automatically as you edit, including graph changes. Save confirmations appear in
-          the bottom-left message stack. If saving fails, use Retry save in the toolbar.
+          Select a step to change it. Everything is saved while you work.
         </p>
         <div className="field">
-          <span className="field-label">Project folder</span>
-          <span className="field-hint" style={{ marginBottom: 8 }}>
-            A repository for code work, or any folder for documents and media. Steps
-            without a folder of their own run here; a step’s own folder always wins.
-          </span>
           <DirPicker
             id="wf-default-repo"
-            label="Project or repository folder"
+            label="Folder it works in (optional)"
             value={workflow.defaults?.repoDir ?? ''}
             placeholder={`${examplePath('project', system)} (optional)`}
             onChange={(v) => {
@@ -1285,7 +987,7 @@ export function NodeInspector(): React.JSX.Element | null {
           />
           {(workflow.defaults?.repoDir ?? '').trim() === '' && (
             <span className="field-hint" data-testid="workspace-hint">
-              Blank: commands and agents run in this workflow’s workspace folder
+              A folder with your files or a code project. Empty: a folder of its own
               {workspaceRoot === null ? (
                 '.'
               ) : (
@@ -1294,101 +996,14 @@ export function NodeInspector(): React.JSX.Element | null {
                   <code>
                     {workspaceFolder(workspaceRoot, workflow.name, workflow.id)}
                   </code>{' '}
-                  (created on the first run). Git and GitHub steps need a repository.
+                  (made at the first run).
                 </>
               )}
             </span>
           )}
-
-          {branchDetectMsg !== null && (
-            <Notice variant="warn" eventId={branchDetectMsgEvent}>
-              {branchDetectMsg}
-            </Notice>
-          )}
-          <BranchPicker
-            id="wf-default-branch"
-            label="Branch (optional)"
-            repoDir={workflow.defaults?.repoDir ?? ''}
-            value={workflow.defaults?.branch ?? ''}
-            placeholder="feature/my-work (optional)"
-            onChange={(v) => {
-              updateActiveWorkflow(
-                setWorkflowDefaults(workflow, workflow.defaults?.repoDir ?? '', v),
-              );
-            }}
-            action={
-              <button
-                className="btn btn-ghost"
-                disabled={
-                  detectingBranch || (workflow.defaults?.repoDir ?? '').trim() === ''
-                }
-                title="Fill in the current branch of the repository above"
-                onClick={() => {
-                  detectBranch(workflow.defaults?.repoDir ?? '');
-                }}
-              >
-                {detectingBranch ? 'Detecting…' : 'Detect current'}
-              </button>
-            }
-          />
-        </div>
-        {((workflow.defaults?.repoDir ?? '').trim() !== '' ||
-          workflow.defaults?.worktree === true) && (
-          <div className="field">
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={workflow.defaults?.worktree === true}
-                aria-describedby="wf-worktree-hint"
-                onChange={(e) => {
-                  updateActiveWorkflow(setWorkflowWorktree(workflow, e.target.checked));
-                }}
-              />
-              Give each run its own Git worktree
-            </label>
-            <span className="field-hint" id="wf-worktree-hint">
-              A run works in a separate folder with the last commit, so your own checkout
-              stays as it is. Changes you have not committed and files Git ignores, such
-              as installed packages, are not in that folder. Orchevia removes it after the
-              run once Git has all of the work.
-            </span>
-          </div>
-        )}
-        <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
-        <div className="field">
-          <span className="field-label">Nodes</span>
-          <span className="field-hint">
-            {workflow.nodes.length} nodes · {workflow.edges.length} connections
-          </span>
         </div>
         <div className="field">
-          <span className="field-label">Usage limits</span>
-          <span className="field-hint" style={{ marginBottom: 8 }}>
-            {workflow.limits === undefined ||
-            Object.values(workflow.limits).every((v) => v === undefined)
-              ? 'No saved limits — runs execute ordinarily. '
-              : `Saved: ${[
-                  workflow.limits.maxAgentAttempts !== undefined
-                    ? `${String(workflow.limits.maxAgentAttempts)} attempts (enforced)`
-                    : null,
-                  workflow.limits.maxToolCalls !== undefined
-                    ? `${String(workflow.limits.maxToolCalls)} tools (advisory)`
-                    : null,
-                  workflow.limits.maxSubagents !== undefined
-                    ? `${String(workflow.limits.maxSubagents)} subagents (advisory)`
-                    : null,
-                  workflow.limits.spendLimitUsd !== undefined
-                    ? `USD ${String(workflow.limits.spendLimitUsd)} (estimated API value)`
-                    : null,
-                ]
-                  .filter((part) => part !== null)
-                  .join(' · ')}. `}
-            Edit them with the Usage limits toolbar button; the start form shows the
-            effective values per run.
-          </span>
-        </div>
-        <div className="field">
-          <span className="field-label">Workflow inputs (as {'{{input.name}}'})</span>
+          <span className="field-label">What it asks you at the start</span>
           {/* Rows go by position: a name changes while it is typed and two
               rows may briefly share one. */}
           {(workflow.inputs ?? []).map((input, index) => {
@@ -1418,29 +1033,21 @@ export function NodeInspector(): React.JSX.Element | null {
                 <div style={{ display: 'flex', gap: 6 }}>
                   <input
                     className="input"
-                    value={input.name}
-                    aria-label="Input name"
+                    value={input.label ?? ''}
+                    placeholder={input.name}
+                    aria-label="Question"
                     onChange={(e) => {
-                      setInput({ ...input, name: e.target.value });
+                      setInput(text('label', e.target.value));
                     }}
-                  />
-                  <input
-                    className="input"
-                    value={input.default ?? ''}
-                    placeholder="default"
-                    aria-label="Input default"
-                    onChange={(e) => {
-                      setInput(
-                        e.target.value === ''
-                          ? without('default')
-                          : { ...input, default: e.target.value },
-                      );
+                    onBlur={() => {
+                      const named = nameForQuestion(workflow, input);
+                      if (named !== input.name) setInput({ ...input, name: named });
                     }}
                   />
                   <CloseButton
                     variant="ghost"
-                    label={`Remove input ${input.name}`}
-                    title={`Remove input ${input.name}`}
+                    label={`Remove ${input.label?.trim() || input.name}`}
+                    title={`Remove ${input.label?.trim() || input.name}`}
                     onClose={() => {
                       const removing = input.name;
                       const settings =
@@ -1450,10 +1057,10 @@ export function NodeInspector(): React.JSX.Element | null {
                       void (
                         settings
                           ? confirmDialog({
-                              title: `Remove the input '${removing}'?`,
+                              title: `Remove “${input.label?.trim() || removing}”?`,
                               message:
-                                'Its default, choices and help text go with it. Steps that use it ask for a value that is no longer there.',
-                              confirmLabel: 'Remove input',
+                                'Its usual answer, choices and help text go with it. Steps that use the answer will miss it.',
+                              confirmLabel: 'Remove',
                               danger: true,
                             })
                           : Promise.resolve(true)
@@ -1484,16 +1091,23 @@ export function NodeInspector(): React.JSX.Element | null {
                     {input.kind !== undefined ? ` · ${input.kind.trim()}` : ''}
                     {input.required === true ? ' · required' : ''}
                   </summary>
-                  <label className="field-label" htmlFor={`input-label-${String(index)}`}>
-                    Label in the start form
+                  <label
+                    className="field-label"
+                    htmlFor={`input-default-${String(index)}`}
+                  >
+                    Usual answer
                   </label>
                   <input
-                    id={`input-label-${String(index)}`}
+                    id={`input-default-${String(index)}`}
                     className="input"
-                    value={input.label ?? ''}
-                    placeholder={input.name}
+                    value={input.default ?? ''}
+                    placeholder="Filled in already; you can change it"
                     onChange={(e) => {
-                      setInput(text('label', e.target.value));
+                      setInput(
+                        e.target.value === ''
+                          ? without('default')
+                          : { ...input, default: e.target.value },
+                      );
                     }}
                   />
                   <label className="field-label" htmlFor={`input-help-${String(index)}`}>
@@ -1520,10 +1134,10 @@ export function NodeInspector(): React.JSX.Element | null {
                         );
                       }}
                     />
-                    Required
+                    Needs an answer
                   </label>
                   <label className="field-label" htmlFor={`input-value-${String(index)}`}>
-                    Asks for
+                    Kind of answer
                   </label>
                   <select
                     id={`input-value-${String(index)}`}
@@ -1565,7 +1179,7 @@ export function NodeInspector(): React.JSX.Element | null {
                     className="field-label"
                     htmlFor={`input-options-${String(index)}`}
                   >
-                    Choices (one per line; blank allows any value)
+                    Choices, one per line (empty: any answer)
                   </label>
                   <LinesTextarea
                     id={`input-options-${String(index)}`}
@@ -1584,6 +1198,20 @@ export function NodeInspector(): React.JSX.Element | null {
                       );
                     }}
                   />
+                  <label className="field-label" htmlFor={`input-name-${String(index)}`}>
+                    Short name
+                  </label>
+                  <input
+                    id={`input-name-${String(index)}`}
+                    className="input"
+                    value={input.name}
+                    onChange={(e) => {
+                      setInput({ ...input, name: e.target.value });
+                    }}
+                  />
+                  <span className="field-hint">
+                    Steps use the answer as <code>{`{{input.${input.name}}}`}</code>
+                  </span>
                 </details>
               </div>
             );
@@ -1601,14 +1229,97 @@ export function NodeInspector(): React.JSX.Element | null {
               });
             }}
           >
-            + Add input
+            + Ask for something
           </button>
           <span className="field-hint">
-            The start form asks for these at ▶ Run time: a choice list for inputs with
-            choices, a text area for long text, a Browse button for a file or folder, and
-            your help text under each field.
+            You answer these when you press Run. Use an answer in a step with “Insert a
+            result or an answer”.
           </span>
         </div>
+        <MoreSettings changed={workflowSettings(workflow)}>
+          <div className="field">
+            {branchDetectMsg !== null && (
+              <Notice variant="warn" eventId={branchDetectMsgEvent}>
+                {branchDetectMsg}
+              </Notice>
+            )}
+            <BranchPicker
+              id="wf-default-branch"
+              label="Branch (optional)"
+              repoDir={workflow.defaults?.repoDir ?? ''}
+              value={workflow.defaults?.branch ?? ''}
+              placeholder="feature/my-work (optional)"
+              onChange={(v) => {
+                updateActiveWorkflow(
+                  setWorkflowDefaults(workflow, workflow.defaults?.repoDir ?? '', v),
+                );
+              }}
+              action={
+                <button
+                  className="btn btn-ghost"
+                  disabled={
+                    detectingBranch || (workflow.defaults?.repoDir ?? '').trim() === ''
+                  }
+                  title="Fill in the current branch of the repository above"
+                  onClick={() => {
+                    detectBranch(workflow.defaults?.repoDir ?? '');
+                  }}
+                >
+                  {detectingBranch ? 'Detecting…' : 'Detect current'}
+                </button>
+              }
+            />
+          </div>
+          {((workflow.defaults?.repoDir ?? '').trim() !== '' ||
+            workflow.defaults?.worktree === true) && (
+            <div className="field">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={workflow.defaults?.worktree === true}
+                  aria-describedby="wf-worktree-hint"
+                  onChange={(e) => {
+                    updateActiveWorkflow(setWorkflowWorktree(workflow, e.target.checked));
+                  }}
+                />
+                Let each run work in its own copy
+              </label>
+              <span className="field-hint" id="wf-worktree-hint">
+                For a Git repository: a run gets a folder of its own with the last commit
+                (a worktree), so your files stay as they are. What you did not commit and
+                what Git ignores, such as installed packages, is not in it. Orchevia
+                removes the folder once Git has all of the work.
+              </span>
+            </div>
+          )}
+          <WorkflowMemoryField workflow={workflow} onChange={updateActiveWorkflow} />
+          <div className="field">
+            <span className="field-label">Limits for its runs</span>
+            <span className="field-hint" style={{ marginBottom: 8 }}>
+              {workflow.limits === undefined ||
+              Object.values(workflow.limits).every((v) => v === undefined)
+                ? 'None. '
+                : `Saved: ${[
+                    workflow.limits.maxAgentAttempts !== undefined
+                      ? `${String(workflow.limits.maxAgentAttempts)} AI attempts`
+                      : null,
+                    workflow.limits.maxToolCalls !== undefined
+                      ? `${String(workflow.limits.maxToolCalls)} tool calls (a wish)`
+                      : null,
+                    workflow.limits.maxSubagents !== undefined
+                      ? `${String(workflow.limits.maxSubagents)} helpers (a wish)`
+                      : null,
+                    workflow.limits.spendLimitUsd !== undefined
+                      ? `USD ${String(workflow.limits.spendLimitUsd)} (estimated)`
+                      : null,
+                  ]
+                    .filter((part) => part !== null)
+                    .join(' · ')}. `}
+              Change them with “Usage limits” above the canvas, or for one run in its
+              start form.
+            </span>
+          </div>
+        </MoreSettings>
       </aside>
     );
   }
@@ -1685,7 +1396,7 @@ export function NodeInspector(): React.JSX.Element | null {
   };
 
   return (
-    <aside className="inspector" aria-label="Node inspector">
+    <aside className="inspector" aria-label="Step settings">
       <h2 style={{ marginTop: 0, fontSize: '1.17em' }}>{meta.label}</h2>
       <p className="field-hint">{meta.description}</p>
       {nodeIssues.length > 0 && (
@@ -1701,7 +1412,7 @@ export function NodeInspector(): React.JSX.Element | null {
 
       <div className="field">
         <label className="field-label" htmlFor="node-label">
-          Label
+          Name
         </label>
         <input
           id="node-label"
@@ -1803,7 +1514,7 @@ export function NodeInspector(): React.JSX.Element | null {
           ) : (
             <div className="field">
               <label className="field-label" htmlFor="node-exe">
-                Executable
+                Program
               </label>
               <input
                 id="node-exe"
@@ -1821,8 +1532,8 @@ export function NodeInspector(): React.JSX.Element | null {
                 }}
               />
               <span className="field-hint">
-                Executable and arguments are passed separately — no shell is involved.
-                Long shell scripts read better as a Script file.
+                Only its name or path. What follows it goes below, line by line, and no
+                shell reads it. For a longer script, choose Script file.
               </span>
             </div>
           )}
@@ -1850,7 +1561,7 @@ export function NodeInspector(): React.JSX.Element | null {
           </div>
           <DirPicker
             id="node-cwd"
-            label="Working directory (optional)"
+            label="Folder it works in (optional)"
             value={node.config.workingDir ?? ''}
             placeholder={
               workflow.defaults?.repoDir ??
@@ -1873,65 +1584,53 @@ export function NodeInspector(): React.JSX.Element | null {
             <div className="field">
               <span className="field-label">Command preview</span>
               <div className="log-block">{shownPreview}</div>
-              <span className="field-hint">
-                Display only — execution never goes through a shell.
-              </span>
+              <span className="field-hint">Only to read. It runs without a shell.</span>
             </div>
           )}
-          <div className="field">
-            <label className="field-label" htmlFor="node-cmd-timeout">
-              Timeout in seconds (1–43200, blank = 600)
-            </label>
-            <input
-              id="node-cmd-timeout"
-              className="input"
-              type="number"
-              min={1}
-              max={43200}
-              placeholder="600"
-              value={node.config.timeoutSecs ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (e.target.value === '') {
-                  delete config.timeoutSecs;
-                } else {
-                  const value = wholeNumber(e.target.value);
-                  if (value === null) return;
-                  config.timeoutSecs = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <label
-              className="field-hint"
-              style={{ display: 'flex', gap: 8, marginTop: 6 }}
-            >
-              <input
-                type="checkbox"
-                checked={node.config.extendOnOutput === true}
-                onChange={(e) => {
-                  const config = { ...node.config };
-                  if (e.target.checked) {
-                    config.extendOnOutput = true;
-                  } else {
-                    delete config.extendOnOutput;
-                  }
-                  patch(config, node.label);
-                }}
-              />
-              Keep running while output flows — the countdown restarts on every output
-              chunk (up to 12 h total). For long AI implementations.
-            </label>
-          </div>
-          <RetryEditor workflow={workflow} nodeId={node.id} />
         </>
       )}
 
       {node.type === 'agent' && (
         <>
           <div className="field">
+            <label className="field-label" htmlFor="node-prompt">
+              What should the AI do?
+            </label>
+            <textarea
+              id="node-prompt"
+              className="textarea prose"
+              rows={6}
+              placeholder={
+                'For example: Write a short, friendly post about this article. End with a question.'
+              }
+              value={node.config.prompt ?? ''}
+              onChange={(e) => {
+                patch({ ...node.config, prompt: e.target.value }, node.label);
+              }}
+            />
+            <InsertValue
+              workflow={workflow}
+              nodeId={node.id}
+              label="Insert a result or an answer…"
+              onPick={(value) => {
+                const before = node.config.prompt ?? '';
+                patch(
+                  {
+                    ...node.config,
+                    prompt: `${before}${before === '' || /\s$/.test(before) ? '' : '\n\n'}${value}`,
+                  },
+                  node.label,
+                );
+              }}
+            />
+            <span className="field-hint">
+              Write it as to a person. The names in {'{{…}}'} become the real texts when
+              it runs. Files that you ask for appear on the run page.
+            </span>
+          </div>
+          <div className="field">
             <label className="field-label" htmlFor="node-profile">
-              Agent Profile
+              Which AI does it?
             </label>
             <select
               id="node-profile"
@@ -1947,13 +1646,13 @@ export function NodeInspector(): React.JSX.Element | null {
             >
               <option value="">
                 {node.config.agentRole
-                  ? `— Unresolved role: ${node.config.agentRole} —`
-                  : '— Select a profile —'}
+                  ? `Choose one for the role: ${node.config.agentRole}`
+                  : 'Choose an AI agent'}
               </option>
               {node.config.agentProfileId &&
                 !profiles.some((p) => p.id === node.config.agentProfileId) && (
                   <option value={node.config.agentProfileId}>
-                    Missing profile: {node.config.agentProfileId}
+                    No longer there: {node.config.agentProfileId}
                   </option>
                 )}
               {profilesForRole(
@@ -1970,120 +1669,15 @@ export function NodeInspector(): React.JSX.Element | null {
               {(() => {
                 const profile = profiles.find((p) => p.id === node.config.agentProfileId);
                 if (profile)
-                  return `Uses ${profile.name} · ${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'CLI default'} · effort: ${effortLabel(profile)}.`;
+                  return `${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'its usual one'} · effort: ${profile.effort ? effortLabel(profile) : 'as usual'}. When it runs, the task and the files it reads go to the provider of this AI.`;
                 if (node.config.agentProfileId)
-                  return 'The selected profile is missing. Choose an existing profile before running.';
+                  return 'This AI agent is no longer there. Choose another one.';
                 if (node.config.agentRole)
-                  return `Role '${node.config.agentRole}' is unresolved. Select an Agent Profile before running; no default is active.`;
+                  return `This step needs an AI agent for the role '${node.config.agentRole}'. Choose one.`;
                 return profiles.length === 0
-                  ? 'No profile selected — create one in Settings → AI agents before running.'
-                  : 'No profile selected. Choose an Agent Profile before running; no default is active.';
+                  ? 'First add an AI agent in Settings → AI agents.'
+                  : 'Choose who does this step.';
               })()}
-            </span>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="node-prompt">
-              Prompt / instruction
-            </label>
-            <textarea
-              id="node-prompt"
-              className="textarea"
-              rows={6}
-              placeholder={
-                'e.g. Implement {{workflow.name}}\n\nPlan output:\n{{node.<plan-node-id>.output}}'
-              }
-              value={node.config.prompt ?? ''}
-              onChange={(e) => {
-                patch({ ...node.config, prompt: e.target.value }, node.label);
-              }}
-            />
-            <span className="field-hint">
-              Variables: {'{{workflow.name}}'}, {'{{workflow.id}}'}, {'{{node.<id>}}'} and{' '}
-              {'{{node.<id>.output}}'}. Missing variables fail the run with a clear
-              message.
-              {(() => {
-                const refs = referencedVariables(node.config.prompt ?? '');
-                return refs.length > 0 ? ` Referenced: ${refs.join(', ')}.` : '';
-              })()}
-            </span>
-            <span className="field-hint">
-              Put requested files in <code>{'outputs/{{run.id}}/'}</code> or print{' '}
-              <code>Output: path/to/file</code> on its own line.
-            </span>
-          </div>
-          <ToolRulesField
-            key={`required-tools-${node.id}`}
-            id="node-required-tools"
-            label="Required tools (optional)"
-            value={node.config.requiredTools ?? []}
-            placeholder={'mcp__jira\nBash(git status *)'}
-            onChange={(rules) => {
-              const config = { ...node.config };
-              if (rules.length === 0) delete config.requiredTools;
-              else config.requiredTools = rules;
-              patch(config, node.label);
-            }}
-            hint={(() => {
-              const profile = profiles.find((p) => p.id === node.config.agentProfileId);
-              const missing =
-                profile?.adapter === 'claude'
-                  ? (node.config.requiredTools ?? []).filter(
-                      (rule) => !profileGrants(profile, rule, appDefault, abilities),
-                    )
-                  : [];
-              return `Claude Code allow rules this step needs, one per line. Exports and templates carry them; import and run start offer to add missing ones to the chosen profile.${missing.length > 0 && profile !== undefined ? ` ${profile.name} does not grant: ${missing.join(', ')}.` : ''}`;
-            })()}
-          />
-          <div className="field">
-            <label className="field-label" htmlFor="node-session-group">
-              Session group
-            </label>
-            <input
-              id="node-session-group"
-              className="input"
-              placeholder="Blank = fresh; e.g. implement-{{input.ticket}}"
-              value={node.config.sessionGroup ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (!e.target.value.trim()) {
-                  delete config.sessionGroup;
-                  delete config.sessionMaxTurns;
-                } else config.sessionGroup = e.target.value;
-                patch(config, node.label);
-              }}
-            />
-            <span className="field-hint">
-              Reuse context within one run, with the same profile and directory. Use
-              separate groups for independent reviewers and an item key in loops.
-            </span>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="node-session-turns">
-              Maximum turns per session
-            </label>
-            <input
-              id="node-session-turns"
-              className="input"
-              type="number"
-              min={1}
-              max={20}
-              placeholder="4"
-              disabled={!node.config.sessionGroup}
-              value={node.config.sessionMaxTurns ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (!e.target.value) delete config.sessionMaxTurns;
-                else {
-                  const value = wholeNumber(e.target.value);
-                  if (value === null) return;
-                  config.sessionMaxTurns = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <span className="field-hint">
-              Starts fresh after this many successful turns (default 4). Longer histories
-              can increase cost.
             </span>
           </div>
           <label className="field-hint inspector-check">
@@ -2103,14 +1697,13 @@ export function NodeInspector(): React.JSX.Element | null {
             Ask me questions before starting
           </label>
           <span className="field-hint">
-            For skills and plugins that interview you first. The step asks in Runs, waits
-            for your answers, then continues with them. Questions you leave open, it
-            decides and says what it assumed.
+            It asks in Runs what it needs to know, waits for you and goes on with your
+            answers. What you leave open, it decides itself and tells you.
           </span>
           {node.config.askQuestions === true && (
             <div className="field">
               <label className="field-label" htmlFor="node-question-rounds">
-                Question rounds
+                How often it may ask
               </label>
               <input
                 id="node-question-rounds"
@@ -2132,285 +1725,20 @@ export function NodeInspector(): React.JSX.Element | null {
                 }}
               />
               <span className="field-hint">
-                How many times it may come back with more questions (default{' '}
-                {DEFAULT_QUESTION_ROUNDS}, at most {MAX_QUESTION_ROUNDS}). After the last
-                round it decides on its own.
+                Usually {DEFAULT_QUESTION_ROUNDS} times, at most {MAX_QUESTION_ROUNDS}.
+                After that it decides on its own.
               </span>
             </div>
           )}
-          <label className="field-hint inspector-check">
-            <input
-              type="checkbox"
-              checked={node.config.includeMemory !== false}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (e.target.checked) delete config.includeMemory;
-                else config.includeMemory = false;
-                patch(config, node.label);
-              }}
-            />{' '}
-            Include the run’s memory
-          </label>
-          <span className="field-hint">
-            When a run continues a memory, this step’s prompt ends with what earlier runs
-            did. Turn it off for steps that do not need it, such as a quick check.
-          </span>
-          <details>
-            <summary>
-              Context from completed nodes ({String(node.config.contextRefs?.length ?? 0)}{' '}
-              selected)
-            </summary>
-            <div style={{ maxHeight: 200, overflowY: 'auto' }}>
-              {workflow.nodes
-                .filter((other) => other.id !== node.id)
-                .map((other) => (
-                  <label
-                    key={other.id}
-                    className="field-hint"
-                    style={{ display: 'block', margin: '8px 0' }}
-                  >
-                    <input
-                      type="checkbox"
-                      aria-label={`Context from ${other.label ?? other.id}`}
-                      checked={node.config.contextRefs?.includes(other.id) ?? false}
-                      disabled={
-                        !node.config.contextRefs?.includes(other.id) &&
-                        (node.config.contextRefs?.length ?? 0) >= 16
-                      }
-                      onChange={(e) => {
-                        const config = { ...node.config };
-                        const refs = config.contextRefs ?? [];
-                        config.contextRefs = e.target.checked
-                          ? [...refs, other.id]
-                          : refs.filter((id) => id !== other.id);
-                        if (!config.contextRefs.length) {
-                          delete config.contextRefs;
-                          delete config.contextMaxChars;
-                        }
-                        patch(config, node.label);
-                      }}
-                    />{' '}
-                    {other.label ?? other.id}
-                  </label>
-                ))}
-            </div>
-            <span className="field-hint">
-              Select relevant predecessors (up to 16). They must have completed when this
-              node runs. Avoid also inlining their outputs in the prompt.
-            </span>
-          </details>
-          <div className="field">
-            <label className="field-label" htmlFor="node-context-budget">
-              Context character budget
-            </label>
-            <input
-              id="node-context-budget"
-              className="input"
-              type="number"
-              min={256}
-              max={64000}
-              placeholder="12000"
-              disabled={!node.config.contextRefs?.length}
-              value={node.config.contextMaxChars ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (!e.target.value) delete config.contextMaxChars;
-                else {
-                  const value = wholeNumber(e.target.value);
-                  if (value === null) return;
-                  config.contextMaxChars = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <span className="field-hint">
-              Combined excerpt characters, excluding headers (default 12000). Longer
-              outputs keep a marked beginning and end; full output stays in run logs.
-            </span>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="node-max-tools">
-              Advisory tool-call allowance
-            </label>
-            <input
-              id="node-max-tools"
-              className="input"
-              type="number"
-              min={1}
-              max={100000}
-              placeholder="Blank = workflow default"
-              value={node.config.maxToolCalls ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (!e.target.value) delete config.maxToolCalls;
-                else {
-                  const value = wholeNumber(e.target.value);
-                  if (value === null) return;
-                  config.maxToolCalls = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <span className="field-hint">
-              This step's share of tool calls, not the whole workflow budget. Advisory
-              guidance inside the prompt plus observed counts — the CLI owns its tool loop
-              and this never hard-stops work.
-            </span>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="node-max-subagents">
-              Advisory subagent allowance
-            </label>
-            <input
-              id="node-max-subagents"
-              className="input"
-              type="number"
-              min={1}
-              max={1000}
-              placeholder="Blank = workflow default"
-              value={node.config.maxSubagents ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (!e.target.value) delete config.maxSubagents;
-                else {
-                  const value = wholeNumber(e.target.value);
-                  if (value === null) return;
-                  config.maxSubagents = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <span className="field-hint">
-              Blank inherits the workflow allowance. Spawning still requires explicit
-              permission in the task. This allowance is advisory; only the run-wide
-              attempt budget is enforced.
-            </span>
-          </div>
-          <div className="field">
-            <DirPicker
-              id="node-agent-cwd"
-              label="Working directory (optional, overrides profile)"
-              value={node.config.workingDir ?? ''}
-              placeholder={
-                workflow.defaults?.repoDir ??
-                (workspaceRoot === null
-                  ? examplePath('project', system)
-                  : workspaceFolder(workspaceRoot, workflow.name, workflow.id))
-              }
-              onChange={(v) => {
-                const value = v.trim();
-                const config = { ...node.config };
-                if (value === '') {
-                  delete config.workingDir;
-                } else {
-                  config.workingDir = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <span className="field-hint">
-              Must exist before execution. Changes happen here. Blank uses the workflow’s
-              project folder, else its workspace folder, unless the profile sets its own
-              folder.
-            </span>
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="node-timeout">
-              Timeout in seconds (1–43200, blank = profile default)
-            </label>
-            <input
-              id="node-timeout"
-              className="input"
-              type="number"
-              min={1}
-              max={43200}
-              placeholder="Profile default"
-              value={node.config.timeoutSecs ?? ''}
-              onChange={(e) => {
-                const config = { ...node.config };
-                if (e.target.value === '') {
-                  delete config.timeoutSecs;
-                } else {
-                  const value = wholeNumber(e.target.value);
-                  if (value === null) return;
-                  config.timeoutSecs = value;
-                }
-                patch(config, node.label);
-              }}
-            />
-            <label
-              className="field-hint"
-              style={{ display: 'flex', gap: 8, marginTop: 6 }}
-            >
-              <input
-                type="checkbox"
-                checked={node.config.extendOnOutput === true}
-                onChange={(e) => {
-                  const config = { ...node.config };
-                  if (e.target.checked) {
-                    config.extendOnOutput = true;
-                  } else {
-                    delete config.extendOnOutput;
-                  }
-                  patch(config, node.label);
-                }}
-              />
-              Keep running while output flows — the countdown restarts on every output
-              chunk (up to 12 h total). For long AI implementations.
-            </label>
-          </div>
-          <RetryEditor workflow={workflow} nodeId={node.id} />
-          <div className="field">
-            <button
-              className="btn"
-              onClick={() => {
-                const profileId = node.config.agentProfileId ?? '';
-                if (profileId === '') {
-                  setAgentPreview('Select a profile first.');
-                  return;
-                }
-                const key = previewKey;
-                void getBackend()
-                  .previewAgentCommand(
-                    profileId,
-                    node.config.prompt ?? '',
-                    node.config.workingDir ?? workflow.defaults?.repoDir,
-                  )
-                  .then((p) => {
-                    setAgentPreview(p.preview, key);
-                  })
-                  .catch((err: unknown) => {
-                    setAgentPreview(null, key);
-                    useAppStore
-                      .getState()
-                      .pushUiNotice({ content: errorMessage(err), variant: 'error' });
-                  });
-              }}
-            >
-              Preview agent command
-            </button>
-            {shownAgentPreview !== null && shownAgentPreview !== '' && (
-              <>
-                <div className="log-block" style={{ marginTop: 8 }}>
-                  {shownAgentPreview}
-                </div>
-                <span className="field-hint">
-                  Shows the fresh profile command. Session IDs and selected handoff
-                  excerpts are resolved during execution. Execution re-validates the
-                  profile.
-                </span>
-              </>
-            )}
-          </div>
-          <Notice inline>
-            This node runs a third-party AI CLI that may send prompt and repository
-            content to its own provider. Nothing runs until you press ▶ Run.
-          </Notice>
         </>
       )}
 
       {node.type === 'condition' && (
-        <ConditionEditor key={node.id} workflow={workflow} nodeId={node.id} />
+        <ConditionEditor
+          key={`${workflow.id} ${node.id}`}
+          workflow={workflow}
+          nodeId={node.id}
+        />
       )}
 
       {node.type === 'git' && <GitEditor workflow={workflow} nodeId={node.id} />}
@@ -2434,105 +1762,498 @@ export function NodeInspector(): React.JSX.Element | null {
         />
       )}
 
-      {WORKING_KINDS.has(node.type) && (
-        <div className="field">
-          <label className="field-hint" style={{ display: 'flex', gap: 8 }}>
-            <input
-              type="checkbox"
-              checked={isPublicationStep(node)}
-              onChange={(e) => {
-                const config = withoutPublishes(node.config);
-                // GitHub pull requests and comments, and steps that run a
-                // workflow, publish unless turned off.
-                const byDefault = isPublicationStep({ ...node, config });
-                if (e.target.checked !== byDefault) config.publishes = e.target.checked;
-                patch(config, node.label);
-              }}
-            />
-            <span>
-              <strong>Publishes</strong> — this step pushes, opens a pull request,
-              comments or releases
-              {node.type === 'workflow' ? ', or the workflow it runs does' : ''}. Feedback
-              you send during a run is handled before the first publishing step starts.
-            </span>
-          </label>
-        </div>
-      )}
-
-      {mayOnlyRead(node) && (
-        <div className="field">
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={node.config.onlyReads === true}
-              onChange={(e) => {
-                const { onlyReads: _was, ...config } = node.config;
-                patch(
-                  e.target.checked ? { ...config, onlyReads: true } : config,
-                  node.label,
-                );
-              }}
-            />
-            <span>
-              <strong>This step only reads</strong> — it changes and sends nothing, so a
-              rehearsal really does it. Tick it again after you change what the step does.
-            </span>
-          </label>
-        </div>
-      )}
-
-      <div className="field">
-        <label className="field-label" htmlFor="node-maxvisits">
-          Max visits (loop bound, default 1)
-        </label>
-        <input
-          id="node-maxvisits"
-          className="input"
-          type="number"
-          min={1}
-          max={100}
-          placeholder="1"
-          value={node.config.maxVisits ?? ''}
-          onChange={(e) => {
-            const config = { ...node.config };
-            if (e.target.value === '') {
-              delete config.maxVisits;
-            } else {
-              const value = wholeNumber(e.target.value);
-              if (value === null) return;
-              config.maxVisits = value;
-            }
-            patch(config, node.label);
-          }}
-        />
-        <span className="field-hint">
-          Nodes on a review/fix cycle must set this ≥ 2; cycles without a Condition guard
-          or bound fail validation.
-        </span>
-      </div>
-
       {node.type === 'approval' && (
         <div className="field">
           <label className="field-label" htmlFor="node-msg">
-            Approval prompt
+            What do you want to see before you say yes?
           </label>
           <textarea
             id="node-msg"
-            className="textarea"
+            className="textarea prose"
             rows={3}
-            placeholder="What should the reviewer confirm?"
+            placeholder="For example: Can this post go out?"
             aria-describedby="node-msg-hint"
             value={node.config.message ?? ''}
             onChange={(e) => {
               patch({ ...node.config, message: e.target.value }, node.label);
             }}
           />
+          <InsertValue
+            workflow={workflow}
+            nodeId={node.id}
+            label="Show a result or an answer…"
+            onPick={(value) => {
+              const before = node.config.message ?? '';
+              patch(
+                {
+                  ...node.config,
+                  message: `${before}${before === '' || /\s$/.test(before) ? '' : '\n\n'}${value}`,
+                },
+                node.label,
+              );
+            }}
+          />
           <span id="node-msg-hint" className="field-hint">
-            Show what the decision is about with variables, such as{' '}
-            <code>{'{{input.name}}'}</code> or <code>{'{{node.id.output}}'}</code>.
+            The run waits here until you, or someone on a paired phone, answers.
           </span>
           <StandingNote key={node.id} workflowId={workflow.id} nodeId={node.id} />
         </div>
+      )}
+
+      {node.type !== 'start' && node.type !== 'end' && (
+        <MoreSettings changed={changedSettings(node)}>
+          {node.type === 'command' && (
+            <>
+              <DurationField
+                key={`limit-${node.id}`}
+                label="Stop it after"
+                secs={node.config.timeoutSecs}
+                max={MAX_TIMEOUT_SECS}
+                usual={600}
+                onChange={(secs) => {
+                  const { timeoutSecs: _was, ...config } = node.config;
+                  patch(
+                    secs === undefined ? config : { ...config, timeoutSecs: secs },
+                    node.label,
+                  );
+                }}
+                hint="Empty: 10 minutes."
+              />
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={node.config.extendOnOutput === true}
+                  onChange={(e) => {
+                    const { extendOnOutput: _was, ...config } = node.config;
+                    patch(
+                      e.target.checked ? { ...config, extendOnOutput: true } : config,
+                      node.label,
+                    );
+                  }}
+                />
+                <span>
+                  <strong>Not while it still works</strong>. The time starts again with
+                  everything it prints, up to 12 hours in all. For long work.
+                </span>
+              </label>
+              <RetryEditor key={node.id} workflow={workflow} nodeId={node.id} />
+            </>
+          )}
+          {node.type === 'agent' && (
+            <>
+              <DurationField
+                key={`limit-${node.id}`}
+                label="Stop it after"
+                secs={node.config.timeoutSecs}
+                max={MAX_TIMEOUT_SECS}
+                usual={
+                  profiles.find((p) => p.id === node.config.agentProfileId)
+                    ?.defaultTimeoutSecs ?? 3600
+                }
+                onChange={(secs) => {
+                  const { timeoutSecs: _was, ...config } = node.config;
+                  patch(
+                    secs === undefined ? config : { ...config, timeoutSecs: secs },
+                    node.label,
+                  );
+                }}
+                hint="Empty: the time set for this AI agent."
+              />
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={node.config.extendOnOutput === true}
+                  onChange={(e) => {
+                    const { extendOnOutput: _was, ...config } = node.config;
+                    patch(
+                      e.target.checked ? { ...config, extendOnOutput: true } : config,
+                      node.label,
+                    );
+                  }}
+                />
+                <span>
+                  <strong>Not while it still works</strong>. The time starts again with
+                  everything it prints, up to 12 hours in all. For long work.
+                </span>
+              </label>
+              <RetryEditor key={node.id} workflow={workflow} nodeId={node.id} />
+              <div className="field">
+                <DirPicker
+                  id="node-agent-cwd"
+                  label="Folder it works in (optional)"
+                  value={node.config.workingDir ?? ''}
+                  placeholder={
+                    workflow.defaults?.repoDir ??
+                    (workspaceRoot === null
+                      ? examplePath('project', system)
+                      : workspaceFolder(workspaceRoot, workflow.name, workflow.id))
+                  }
+                  onChange={(v) => {
+                    const value = v.trim();
+                    const config = { ...node.config };
+                    if (value === '') {
+                      delete config.workingDir;
+                    } else {
+                      config.workingDir = value;
+                    }
+                    patch(config, node.label);
+                  }}
+                />
+                <span className="field-hint">
+                  Files are read and changed here. Empty: the folder of the AI agent if it
+                  has one, else the project folder of the workflow, else its workspace
+                  folder.
+                </span>
+              </div>
+              <label className="field-hint inspector-check">
+                <input
+                  type="checkbox"
+                  checked={node.config.includeMemory !== false}
+                  onChange={(e) => {
+                    const config = { ...node.config };
+                    if (e.target.checked) delete config.includeMemory;
+                    else config.includeMemory = false;
+                    patch(config, node.label);
+                  }}
+                />{' '}
+                Tell it what earlier runs did
+              </label>
+              <span className="field-hint">
+                Only for a workflow with a memory. Turn it off for a step that does not
+                need it, such as a quick check.
+              </span>
+              <details>
+                <summary>
+                  Also give it the results of other steps (
+                  {String(node.config.contextRefs?.length ?? 0)})
+                </summary>
+                <div style={{ maxHeight: 200, overflowY: 'auto' }}>
+                  {workflow.nodes
+                    .filter((other) => other.id !== node.id)
+                    .map((other) => (
+                      <label
+                        key={other.id}
+                        className="field-hint"
+                        style={{ display: 'block', margin: '8px 0' }}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label={`Result of ${other.label ?? other.id}`}
+                          checked={node.config.contextRefs?.includes(other.id) ?? false}
+                          disabled={
+                            !node.config.contextRefs?.includes(other.id) &&
+                            (node.config.contextRefs?.length ?? 0) >= 16
+                          }
+                          onChange={(e) => {
+                            const config = { ...node.config };
+                            const refs = config.contextRefs ?? [];
+                            config.contextRefs = e.target.checked
+                              ? [...refs, other.id]
+                              : refs.filter((id) => id !== other.id);
+                            if (!config.contextRefs.length) {
+                              delete config.contextRefs;
+                              delete config.contextMaxChars;
+                            }
+                            patch(config, node.label);
+                          }}
+                        />{' '}
+                        {other.label ?? other.id}
+                      </label>
+                    ))}
+                </div>
+                <span className="field-hint">
+                  Up to 16 steps that are done before this one. You do not need this for
+                  results that are in the task already.
+                </span>
+              </details>
+              {(node.config.contextRefs?.length ?? 0) > 0 && (
+                <div className="field">
+                  <label className="field-label" htmlFor="node-context-budget">
+                    How much of these results, in characters
+                  </label>
+                  <input
+                    id="node-context-budget"
+                    className="input"
+                    type="number"
+                    min={256}
+                    max={64000}
+                    placeholder="12000"
+                    disabled={!node.config.contextRefs?.length}
+                    value={node.config.contextMaxChars ?? ''}
+                    onChange={(e) => {
+                      const config = { ...node.config };
+                      if (!e.target.value) delete config.contextMaxChars;
+                      else {
+                        const value = wholeNumber(e.target.value);
+                        if (value === null) return;
+                        config.contextMaxChars = value;
+                      }
+                      patch(config, node.label);
+                    }}
+                  />
+                  <span className="field-hint">
+                    Usually 12000 for all of them together. Of a longer result, the AI
+                    gets the beginning and the end.
+                  </span>
+                </div>
+              )}
+              <div className="field">
+                <label className="field-label" htmlFor="node-session-group">
+                  Keep one conversation (optional)
+                </label>
+                <input
+                  id="node-session-group"
+                  className="input"
+                  placeholder="A name, such as writer"
+                  value={node.config.sessionGroup ?? ''}
+                  onChange={(e) => {
+                    const config = { ...node.config };
+                    if (!e.target.value.trim()) {
+                      delete config.sessionGroup;
+                      delete config.sessionMaxTurns;
+                    } else config.sessionGroup = e.target.value;
+                    patch(config, node.label);
+                  }}
+                />
+                <span className="field-hint">
+                  Steps with the same name here, the same AI agent and the same folder go
+                  on in one conversation. Leave it empty for a fresh look, for example for
+                  a review.
+                </span>
+              </div>
+              {node.config.sessionGroup !== undefined && (
+                <div className="field">
+                  <label className="field-label" htmlFor="node-session-turns">
+                    Start fresh after
+                  </label>
+                  <input
+                    id="node-session-turns"
+                    className="input"
+                    type="number"
+                    min={1}
+                    max={20}
+                    placeholder="4"
+                    disabled={!node.config.sessionGroup}
+                    value={node.config.sessionMaxTurns ?? ''}
+                    onChange={(e) => {
+                      const config = { ...node.config };
+                      if (!e.target.value) delete config.sessionMaxTurns;
+                      else {
+                        const value = wholeNumber(e.target.value);
+                        if (value === null) return;
+                        config.sessionMaxTurns = value;
+                      }
+                      patch(config, node.label);
+                    }}
+                  />
+                  <span className="field-hint">
+                    Steps in one conversation, usually 4. A long conversation costs more.
+                  </span>
+                </div>
+              )}
+              <ToolRulesField
+                key={`required-tools-${node.id}`}
+                id="node-required-tools"
+                label="Tools it needs (optional)"
+                value={node.config.requiredTools ?? []}
+                placeholder={'mcp__jira\nBash(git status *)'}
+                onChange={(rules) => {
+                  const config = { ...node.config };
+                  if (rules.length === 0) delete config.requiredTools;
+                  else config.requiredTools = rules;
+                  patch(config, node.label);
+                }}
+                hint={(() => {
+                  const profile = profiles.find(
+                    (p) => p.id === node.config.agentProfileId,
+                  );
+                  const missing =
+                    profile?.adapter === 'claude'
+                      ? (node.config.requiredTools ?? []).filter(
+                          (rule) => !profileGrants(profile, rule, appDefault, abilities),
+                        )
+                      : [];
+                  return `Rules of Claude Code, one per line. When the AI agent may not use one of them, Orchevia asks you before the run.${missing.length > 0 && profile !== undefined ? ` ${profile.name} may not use: ${missing.join(', ')}.` : ''}`;
+                })()}
+              />
+              <div className="field">
+                <label className="field-label" htmlFor="node-max-tools">
+                  Tool calls it should not exceed
+                </label>
+                <input
+                  id="node-max-tools"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  placeholder="Blank = workflow default"
+                  value={node.config.maxToolCalls ?? ''}
+                  onChange={(e) => {
+                    const config = { ...node.config };
+                    if (!e.target.value) delete config.maxToolCalls;
+                    else {
+                      const value = wholeNumber(e.target.value);
+                      if (value === null) return;
+                      config.maxToolCalls = value;
+                    }
+                    patch(config, node.label);
+                  }}
+                />
+                <span className="field-hint">
+                  A wish that the AI reads, and that the run page compares with what it
+                  did. It does not stop the step.
+                </span>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="node-max-subagents">
+                  Helpers it may start
+                </label>
+                <input
+                  id="node-max-subagents"
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  placeholder="Blank = workflow default"
+                  value={node.config.maxSubagents ?? ''}
+                  onChange={(e) => {
+                    const config = { ...node.config };
+                    if (!e.target.value) delete config.maxSubagents;
+                    else {
+                      const value = wholeNumber(e.target.value);
+                      if (value === null) return;
+                      config.maxSubagents = value;
+                    }
+                    patch(config, node.label);
+                  }}
+                />
+                <span className="field-hint">
+                  Also a wish. An AI only starts helpers (subagents) when the task says
+                  so.
+                </span>
+              </div>
+              <div className="field">
+                <button
+                  className="btn"
+                  onClick={() => {
+                    const profileId = node.config.agentProfileId ?? '';
+                    if (profileId === '') {
+                      setAgentPreview('Choose an AI agent first.');
+                      return;
+                    }
+                    const key = previewKey;
+                    void getBackend()
+                      .previewAgentCommand(
+                        profileId,
+                        node.config.prompt ?? '',
+                        node.config.workingDir ?? workflow.defaults?.repoDir,
+                      )
+                      .then((p) => {
+                        setAgentPreview(p.preview, key);
+                      })
+                      .catch((err: unknown) => {
+                        setAgentPreview(null, key);
+                        useAppStore
+                          .getState()
+                          .pushUiNotice({ content: errorMessage(err), variant: 'error' });
+                      });
+                  }}
+                >
+                  Show the exact command
+                </button>
+                {shownAgentPreview !== null && shownAgentPreview !== '' && (
+                  <>
+                    <div className="log-block" style={{ marginTop: 8 }}>
+                      {shownAgentPreview}
+                    </div>
+                    <span className="field-hint">
+                      For the first try. The names in {'{{…}}'} are filled in when it
+                      runs.
+                    </span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+          {WORKING_KINDS.has(node.type) && (
+            <div className="field">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={isPublicationStep(node)}
+                  onChange={(e) => {
+                    const config = withoutPublishes(node.config);
+                    // GitHub pull requests and comments, and steps that run a
+                    // workflow, publish unless turned off.
+                    const byDefault = isPublicationStep({ ...node, config });
+                    if (e.target.checked !== byDefault)
+                      config.publishes = e.target.checked;
+                    patch(config, node.label);
+                  }}
+                />
+                <span>
+                  <strong>This step publishes</strong>. Others can see what it does, such
+                  as a post, a mail or a pull request
+                  {node.type === 'workflow' ? ', or the workflow it runs does so' : ''}.
+                  What you write to a run is handled before the first step that publishes.
+                </span>
+              </label>
+            </div>
+          )}
+
+          {mayOnlyRead(node) && (
+            <div className="field">
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={node.config.onlyReads === true}
+                  onChange={(e) => {
+                    const { onlyReads: _was, ...config } = node.config;
+                    patch(
+                      e.target.checked ? { ...config, onlyReads: true } : config,
+                      node.label,
+                    );
+                  }}
+                />
+                <span>
+                  <strong>This step only reads</strong>. It changes and sends nothing, so
+                  a rehearsal really does it. Tick it again after you change what the step
+                  does.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <div className="field">
+            <label className="field-label" htmlFor="node-maxvisits">
+              How often it may run in one run
+            </label>
+            <input
+              id="node-maxvisits"
+              className="input"
+              type="number"
+              min={1}
+              max={100}
+              placeholder="1"
+              value={node.config.maxVisits ?? ''}
+              onChange={(e) => {
+                const config = { ...node.config };
+                if (e.target.value === '') {
+                  delete config.maxVisits;
+                } else {
+                  const value = wholeNumber(e.target.value);
+                  if (value === null) return;
+                  config.maxVisits = value;
+                }
+                patch(config, node.label);
+              }}
+            />
+            <span className="field-hint">
+              Usually once. In a circle such as “review, improve, review again”, choose 2
+              or more: after that many times, the run goes on or stops.
+            </span>
+          </div>
+        </MoreSettings>
       )}
     </aside>
   );

@@ -657,7 +657,7 @@ it('keeps active workflows visible and opens their exact run without starting an
   render(<HomeView />);
   const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
   const link = await cards.findByRole('button', {
-    name: 'View run for Weekly report · running',
+    name: 'View run for Weekly report · Running',
   });
   expect(cards.getAllByRole('listitem')[0]).toContainElement(link);
   fireEvent.click(link);
@@ -681,9 +681,9 @@ it('finds older active runs and distinguishes repeated runs by start time in the
   render(<CommandPalette onClose={() => {}} onOpenWizard={() => {}} />);
   fireEvent.change(screen.getByRole('combobox'), { target: { value: 'Weekly report' } });
   expect(
-    screen.getByRole('option', { name: /Weekly report · running/ }),
+    screen.getByRole('option', { name: /Weekly report · Running/ }),
   ).toBeInTheDocument();
-  const entries = screen.getAllByRole('option', { name: /Weekly report · succeeded/ });
+  const entries = screen.getAllByRole('option', { name: /Weekly report · Succeeded/ });
   expect(entries.length).toBeGreaterThan(1);
   expect(entries[0]?.textContent).not.toBe(entries[1]?.textContent);
 });

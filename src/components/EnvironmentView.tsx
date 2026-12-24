@@ -227,7 +227,7 @@ const POPULAR_APPS = [
 ];
 
 /**
- * Settings → Apps (MCP): the MCP servers MCP Tool and Ticket steps call, each
+ * Settings → Apps (MCP): the MCP servers App tool and Ticket steps call, each
  * with its brand, and popular setups one click away.
  */
 export function AppsView(): React.JSX.Element {
@@ -329,7 +329,7 @@ export function AppsView(): React.JSX.Element {
           </Notice>
         )}
         <p className="field-hint section-hint">
-          Orchevia’s own servers for MCP Tool and Ticket steps. Start from{' '}
+          Orchevia’s own servers for App tool and Ticket steps. Start from{' '}
           {String(MCP_PRESETS.length)} ready-made setups such as Google Workspace, GitHub,
           Slack, Jira, Notion and Microsoft 365; credentials stay in your shell. Agent
           steps also reach the connectors set up in Claude Code or Codex (AI agents →
@@ -1110,7 +1110,7 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
       )}
       {preset.tools.length > 0 && (
         <details className="mcp-guide-tools">
-          <summary>Tools to call from an MCP Tool step</summary>
+          <summary>Tools to call from an App tool step</summary>
           <ul>
             {preset.tools.map((tool) => (
               <li key={tool.name}>

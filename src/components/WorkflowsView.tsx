@@ -43,6 +43,7 @@ import type { Imported } from './importWorkflow';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
 import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
+import { statusWords, stepsText } from '../lib/run-status';
 import { runFoldersLeaving } from '../lib/leaving-folders';
 import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
@@ -1823,16 +1824,11 @@ export function WorkflowsView(): React.JSX.Element {
                   className={'home-dot status-' + highlight.run.status}
                   aria-hidden="true"
                 />
-                {highlight.run.status === 'running' ? 'Running' : 'Paused'}
+                {statusWords(highlight.run.status)}
                 {highlight.activeCount > 1 && ` +${String(highlight.activeCount - 1)}`}
               </span>
             )}
-            <div className="wf-card-meta">
-              {w.definition.nodes.length}{' '}
-              {w.definition.nodes.length === 1 ? 'node' : 'nodes'} ·{' '}
-              {w.definition.edges.length}{' '}
-              {w.definition.edges.length === 1 ? 'edge' : 'edges'}
-            </div>
+            <div className="wf-card-meta">{stepsText(w.definition.nodes)}</div>
           </button>
         );
       })}
@@ -3208,12 +3204,12 @@ export function WorkflowsView(): React.JSX.Element {
         )}
         {overlayWorkflow !== null ? (
           <aside className="inspector">
-            <h2>Run node</h2>
+            <h2>This run</h2>
             <p className="field-hint">
-              Saved configuration and output; this view is read-only.
+              What this step was set to and what it gave. Nothing can be changed here.
             </p>
             {selectedNodeId === null ? (
-              <p>Select a node to inspect its result.</p>
+              <p>Select a step to see its result.</p>
             ) : (
               <>
                 <h3>
@@ -3221,7 +3217,7 @@ export function WorkflowsView(): React.JSX.Element {
                     selectedNodeId}
                 </h3>
                 <details>
-                  <summary>Configuration</summary>
+                  <summary>Its settings</summary>
                   <JsonView
                     value={
                       overlayWorkflow.nodes.find((n) => n.id === selectedNodeId)
@@ -3233,7 +3229,7 @@ export function WorkflowsView(): React.JSX.Element {
                   .filter((r) => r.nodeId === selectedNodeId)
                   .map((r) => (
                     <details key={r.id} open>
-                      <summary>{r.status}</summary>
+                      <summary>{statusWords(r.status)}</summary>
                       <pre
                         className="log-block"
                         style={{ maxHeight: 300, overflow: 'auto' }}

@@ -338,8 +338,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 
 ## What you get
 
-- **Visual workflow canvas.** Start, Command, Human Approval, AI Agent, Condition, Git,
-  GitHub, Ticket (Jira or Shortcut via MCP), MCP Tool, Run a workflow and End nodes; validation badges, run overlays,
+- **Visual workflow canvas.** Start, Command, Approval, AI step, Condition, Git,
+  GitHub, Ticket (Jira or Shortcut via MCP), App tool, Run a workflow and End nodes; validation badges, run overlays,
   dependency-aware layout, and Simple/Advanced JSON.
 - **Real control flow.** Constrained conditions (no scripting), parallel branches with
   joins, failure edges, bounded retries with backoff, guarded review/fix loops, per-node
@@ -434,17 +434,17 @@ passing test never merges anything unless you add that write step.
 
 ## Choose the right node
 
-| Work                                              | Node                       | Configuration                        |
-| ------------------------------------------------- | -------------------------- | ------------------------------------ |
-| Implement, plan, or review code                   | AI Agent                   | Profile, prompt, repository, timeout |
-| Inspect a repository or manage branches/worktrees | Git                        | Supported operation and repository   |
-| Inspect a PR, create a draft PR, or add a comment | GitHub                     | Operation through authenticated `gh` |
-| Wait for CI, run an Actions workflow, read issues | GitHub                     | Operation through authenticated `gh` |
-| Read a Jira issue or a Shortcut story             | Ticket                     | Enabled MCP server and ticket key    |
-| Call another integration operation                | MCP Tool                   | Discovered tool and JSON arguments   |
-| Run tests, Docker, or unsupported CLI operations  | Command                    | Executable and separate arguments    |
-| Run another workflow, once or for each list item  | Run a workflow             | Workflow, its inputs, optional list  |
-| Choose a path or pause for a decision             | Condition / Human Approval | Condition or approval message        |
+| Work                                              | Node                 | Configuration                        |
+| ------------------------------------------------- | -------------------- | ------------------------------------ |
+| Implement, plan, or review code                   | AI step              | Profile, prompt, repository, timeout |
+| Inspect a repository or manage branches/worktrees | Git                  | Supported operation and repository   |
+| Inspect a PR, create a draft PR, or add a comment | GitHub               | Operation through authenticated `gh` |
+| Wait for CI, run an Actions workflow, read issues | GitHub               | Operation through authenticated `gh` |
+| Read a Jira issue or a Shortcut story             | Ticket               | Enabled MCP server and ticket key    |
+| Call another integration operation                | App tool             | Discovered tool and JSON arguments   |
+| Run tests, Docker, or unsupported CLI operations  | Command              | Executable and separate arguments    |
+| Run another workflow, once or for each list item  | Run a workflow       | Workflow, its inputs, optional list  |
+| Choose a path or pause for a decision             | Condition / Approval | Condition or approval message        |
 
 More: [the Windows preview](docs/windows.md),
 [running from the terminal](docs/command-line.md),

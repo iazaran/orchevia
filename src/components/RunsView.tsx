@@ -87,6 +87,7 @@ import { ShareReportDialog } from './SharedReports';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { isOnce } from '../lib/do-once';
+import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
 import { endingOf } from '../lib/failure-help';
 import { countAgentAttempts, reportedSpend } from '../lib/run-controls';
@@ -1558,10 +1559,12 @@ export function RunsView(): React.JSX.Element {
                     <span className="run-row-title">{runWorkflowName(run)}</span>
                     <span className="run-row-badges">
                       {stale(run) ? (
-                        <span className="status-pill">Last known · {run.status}</span>
+                        <span className="status-pill">
+                          Last known: {statusWords(run.status)}
+                        </span>
                       ) : (
                         <span className={`status-pill status-${run.status}`}>
-                          {run.status}
+                          {statusWords(run.status)}
                         </span>
                       )}
                       <PracticePill run={run} />
@@ -1610,7 +1613,7 @@ export function RunsView(): React.JSX.Element {
                         : isNestedRun(run)
                           ? 'It is deleted with the run that started it'
                           : run.status === 'running' || run.status === 'paused'
-                            ? `Cannot delete while ${run.status} — cancel first`
+                            ? 'Stop it before you delete it'
                             : `Delete run '${run.id}'`
                     }
                     disabled={
@@ -1692,7 +1695,7 @@ export function RunsView(): React.JSX.Element {
                   <div className="run-header-title">
                     <h2>{workflowName}</h2>
                     <span className={`status-pill status-${activeRun.status}`}>
-                      {activeRun.status}
+                      {statusWords(activeRun.status)}
                     </span>
                     {!unconfirmed &&
                       (activeRun.status === 'running' ||
@@ -2443,7 +2446,7 @@ export function RunsView(): React.JSX.Element {
                                 : undefined
                             }
                           >
-                            {practised === null ? shownStatus : 'only shown'}
+                            {practised === null ? statusWords(shownStatus) : 'only shown'}
                           </span>
                           {denied !== null && (
                             <span
@@ -2455,7 +2458,7 @@ export function RunsView(): React.JSX.Element {
                           )}
                           {node !== null && (
                             <span className="step-kind" title={nodeMeta?.label}>
-                              {node.type}
+                              {nodeMeta?.label}
                             </span>
                           )}
                           {summary.labels.map((label) => (

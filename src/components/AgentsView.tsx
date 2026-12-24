@@ -61,6 +61,7 @@ import {
 import { ProfilePlan } from './ProfilePlan';
 import { profilesToCreate } from '../lib/personal';
 import { DirPicker } from './DirPicker';
+import { DurationField } from './DurationField';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
 import { SettingsHeader } from './SettingsView';
@@ -68,7 +69,7 @@ import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { Segmented } from './Segmented';
 import { isPlanProvider, planSectionId, profilePlanProvider } from '../lib/usage';
-import type { ToolStatus } from '../lib/workflow';
+import { MAX_TIMEOUT_SECS, type ToolStatus } from '../lib/workflow';
 import { AgentRulesSection } from './EnvironmentView';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
@@ -2021,22 +2022,16 @@ function ProfileEditor({
             }}
           />
         </div>
-        <div className="field">
-          <label className="field-label" htmlFor="prof-timeout">
-            Default timeout in seconds (1–43200, default 3600 = 1 h)
-          </label>
-          <input
-            id="prof-timeout"
-            className="input"
-            type="number"
-            min={1}
-            max={43200}
-            value={form.defaultTimeoutSecs}
-            onChange={(e) => {
-              set({ defaultTimeoutSecs: Number(e.target.value) });
-            }}
-          />
-        </div>
+        <DurationField
+          label="Stop a step after"
+          secs={form.defaultTimeoutSecs}
+          max={MAX_TIMEOUT_SECS}
+          usual={3600}
+          onChange={(secs) => {
+            set({ defaultTimeoutSecs: secs ?? 3600 });
+          }}
+          hint="Usually 1 hour. A step can have a time of its own."
+        />
       </div>
     </div>
   );

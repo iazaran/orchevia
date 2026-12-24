@@ -249,7 +249,7 @@ before saving. Existing workflows retain their saved bindings.
    profile's executable to a full path to bypass lookup.
 2. In **Settings → AI agents**, pick a CLI and choose **+ New profile**.
    You can set a model, speed, working directory mode and timeout.
-3. Add an **AI Agent** node in a workflow, pick the profile, write the prompt, and
+3. Add an **AI step** in a workflow, pick the profile, write the prompt, and
    run explicitly with ▶ Run. Use **Preview agent command** to see the exact argv.
 
 Command shapes (built by the adapter, never by the engine or UI):
@@ -547,7 +547,7 @@ Writer, Researcher, Analyst and Designer) the Maker or General purpose profile. 
 other; a kind of step with no profile at all waits for your choice instead of
 silently choosing another CLI.
 
-The creation notification lists the selected profiles. Select an AI Agent node to
+The creation notification lists the selected profiles. Select an AI step to
 see its effective profile, CLI, model and effort in the inspector. A blank model
 or effort means the CLI default for that setting. A missing profile or unresolved
 role is shown explicitly; there is no hidden runtime profile fallback. Selecting a

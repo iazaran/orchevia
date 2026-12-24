@@ -264,7 +264,7 @@ an external action as confirmed. A successful process exit alone cannot prove it
 
 **Timing** links to the numbered step cards. Numbers,
 card edges and timing bars use the node colors from the workflow snapshot.
-For example, an AI Agent stays pink and a Command stays blue through retries.
+For example, an AI step stays pink and a Command stays blue through retries.
 Read the status label for the outcome. The **LIVE** badge marks a running
 or paused run. Each card also shows available actions such as saving a
 command to the project playbook.

@@ -335,7 +335,7 @@ Choose **More → Samples… → Plan → Implement → Review**. Assign profile
 repository directory, and read every prompt before running. Use a sequence such as:
 
 ```text
-Start → Plan → Human Approval → Implement → Command: project tests → Review → End
+Start → Plan → Approval → Implement → Command: project tests → Review → End
 ```
 
 Use the repository's actual test command. A Command node takes an executable

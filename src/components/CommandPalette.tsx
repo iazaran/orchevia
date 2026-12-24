@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { mergeActiveRuns, runPriority, unfinished } from '../lib/dashboard';
 import { formatTime } from '../lib/time';
+import { statusWords } from '../lib/run-status';
 import { errorMessage } from '../lib/errors';
 import { mayEdit, mayRun } from '../lib/backend';
 import { useAppStore, viewAllowed, type View } from '../store';
@@ -181,7 +182,7 @@ export function CommandPalette({
         .sort((a, b) => runPriority(b) - runPriority(a))
         .map((run) => ({
           id: `past-run-${run.id}`,
-          label: `${names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : run.status} · ${formatTime(run.startedAt)}`,
+          label: `${names.get(run.workflowId) ?? run.execution?.file?.name ?? run.workflowId} · ${!runsCurrent && unfinished(run) ? 'unconfirmed' : statusWords(run.status)} · ${formatTime(run.startedAt)}`,
           group: 'Run',
           icon: 'runs' as const,
           keywords: 'history result',

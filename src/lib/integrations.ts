@@ -73,7 +73,7 @@ export interface McpPreset {
   /** What must be installed first. */
   needs: string;
   steps: string[];
-  /** Example tools for MCP Tool steps, with their main arguments. */
+  /** Example tools for App tool steps, with their main arguments. */
   tools: { name: string; args: string }[];
   /** An argument you must replace before saving. */
   placeholder?: string;
@@ -500,7 +500,7 @@ export const MCP_PRESETS: McpPreset[] = [
         name: 'Notion',
         command: 'npx',
         args: ['-y', '@notionhq/notion-mcp-server'],
-        note: 'The hosted server names its tools differently (notion-search, notion-fetch), so MCP Tool steps that call API-post-search or another API-… tool need their tool chosen again. Its sign-in can reach every page your Notion account can in the workspace you connect, not only the pages shared with your integration.',
+        note: 'The hosted server names its tools differently (notion-search, notion-fetch), so App tool steps that call API-post-search or another API-… tool need their tool chosen again. Its sign-in can reach every page your Notion account can in the workspace you connect, not only the pages shared with your integration.',
       },
     ],
   },
@@ -882,7 +882,7 @@ export const MCP_PRESETS: McpPreset[] = [
     steps: [
       'The first connection opens Shortcut sign-in in your browser; run Check once to sign in before a run needs it.',
       'Ticket steps call stories-get-by-id on this server: give them a story number, sc-123 or a story link.',
-      'Shortcut grants what your account can do. MCP Tool steps can also comment (stories-create-comment) or move a story (stories-update).',
+      'Shortcut grants what your account can do. App tool steps can also comment (stories-create-comment) or move a story (stories-update).',
     ],
     tools: [
       { name: 'stories-get-by-id', args: 'storyPublicId' },
@@ -1523,7 +1523,7 @@ export const MCP_PRESETS: McpPreset[] = [
     needs: 'Node.js 22+',
     steps: [
       'Sign in once with npx netlify login, or export NETLIFY_PERSONAL_ACCESS_TOKEN for unattended runs.',
-      'Deploying is publishing: put a Human Approval before the step that deploys.',
+      'Deploying is publishing: put a Approval before the step that deploys.',
     ],
     tools: [
       {
@@ -1548,7 +1548,7 @@ export const MCP_PRESETS: McpPreset[] = [
     needs: 'Node.js',
     steps: [
       'The first connection opens Webflow sign-in in your browser; choose the sites it may use.',
-      'Put a Human Approval before any step that publishes a site.',
+      'Put a Approval before any step that publishes a site.',
     ],
     tools: [
       { name: 'data_sites_tool', args: 'actions' },

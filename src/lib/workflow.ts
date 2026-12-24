@@ -2607,47 +2607,47 @@ export const NODE_KIND_META: Record<
 > = {
   start: {
     label: 'Start',
-    description: 'Entry point of the workflow.',
+    description: 'The workflow begins here.',
     accent: '#34d399',
   },
   command: {
-    label: 'CLI / Command',
-    description: 'Run a local executable with arguments.',
+    label: 'Command',
+    description: 'Runs a program on this computer.',
     accent: '#60a5fa',
   },
   approval: {
-    label: 'Human Approval',
-    description: 'Pause until a person approves or rejects.',
+    label: 'Approval',
+    description: 'Waits until a person says yes or no.',
     accent: '#fbbf24',
   },
   agent: {
-    label: 'AI Agent',
-    description: 'Run a local AI CLI via an Agent Profile.',
+    label: 'AI step',
+    description: 'An AI does what you write here.',
     accent: '#f472b6',
   },
   condition: {
     label: 'Condition',
-    description: 'Branch on a constrained expression (no scripting).',
+    description: 'Goes one way for yes and another way for no.',
     accent: '#22d3ee',
   },
   git: {
     label: 'Git',
-    description: 'Inspect or safely mutate a local repository.',
+    description: 'Looks at or changes a code project on this computer.',
     accent: '#f97316',
   },
   github: {
     label: 'GitHub',
-    description: 'PRs, checks, and comments via your gh CLI.',
+    description: 'Pull requests, checks and comments on GitHub.',
     accent: '#a78bfa',
   },
   ticket: {
     label: 'Ticket',
-    description: 'Load a Jira ticket via MCP into prompt variables.',
+    description: 'Loads a Jira or Shortcut ticket for the next steps.',
     accent: '#a3e635',
   },
   mcp: {
-    label: 'MCP Tool',
-    description: 'Invoke one tool on a configured MCP server.',
+    label: 'App tool',
+    description: 'Uses one tool of an app you connected (MCP).',
     accent: '#2dd4bf',
   },
   workflow: {
@@ -2682,7 +2682,7 @@ export const NODE_KIND_META: Record<
   },
   end: {
     label: 'End',
-    description: 'Terminal node of a flow.',
+    description: 'The workflow ends here.',
     accent: '#94a3b8',
   },
 };

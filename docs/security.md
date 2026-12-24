@@ -189,7 +189,7 @@ can read the configuration, including any embedded secrets.
    out of inputs, prompts and command arguments.
 2. **Informed approval.** The node inspector shows which CLI/profile will execute, the
    prompt template with referenced variables, and a shell-escaped argv preview.
-   The first run of a repo-mutating profile should pass through a Human Approval gate
+   The first run of a repo-mutating profile should pass through a Approval gate
    (the demo workflow does: plan → approve → implement → review).
 3. **No secrets in profiles or workflows.** Profiles store configuration only — no tokens,
    keys, or environment dumps. [Saved keys](./steps-without-ai.md#keys) live in the credential

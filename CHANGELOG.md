@@ -107,6 +107,13 @@ All notable changes are recorded here, following
   starts, and allow once what the workflow may do. New schedules start switched on at 8:00 and catch
   up once when the computer was off. Cards say “Every weekday at 8:00 AM”.
 - What an AI agent may do is asked in plain words, and the smaller permission comes first.
+- **The panel of a step shows what matters**: its name, the task and which AI does it. Everything else
+  is under **More settings**, with a line that names what is set there. Times have a unit you choose.
+- **Conditions are sentences**: “Result of “Open the page” has the text “sold out””. Choose from
+  lists; there is no name to type. **Write it as text** still takes the short form.
+- The canvas shows the names of your steps and questions instead of `{{node.…}}`, and every screen
+  uses the same words for a state: Running, Waiting, Succeeded.
+- What a workflow asks at its start is made from the question. Its short name comes from the words.
 - Automations shows what starts by itself first, and the settings below.
 
 ## [1.1.1] - 2026-12-23

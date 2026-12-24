@@ -16,8 +16,8 @@ locally installed CLI and authentication. It does not call a model provider itse
 
 ## Reuse related work within a run
 
-In the Agent inspector, give an implementer and its later fix nodes the same
-**Session group**, such as `implementation-{{input.ticket}}`. They must use the
+In the panel of an AI step, under **More settings**, give an implementer and its later fix nodes the same
+name in **Keep one conversation**, such as `implementation-{{input.ticket}}`. They must use the
 same complete profile configuration and effective working directory. The desktop
 engine canonicalizes directories, serializes members of the group, and resumes
 only the explicit successful session ID returned by the CLI. Unrelated groups
@@ -33,7 +33,7 @@ Use documented namespaces (`workflow.*`, `input.*`, `ticket.*`, `node.<id>.outpu
 or other supported node fields). Bare `{{nodeId}}` group variables are rejected;
 write `{{node.nodeId.output}}` so validation, rendering and reference remapping agree.
 
-**Maximum turns per session** defaults to 4 (range 1–20). The next node starts a
+**Start fresh after** is 4 steps by default (range 1–20). The next node starts a
 fresh session when this limit is reached. Editing any profile setting or changing
 the directory also starts fresh. Successful metadata survives an approval pause.
 Failed, timed out, cancelled, malformed or incomplete turns are not reusable.
@@ -52,7 +52,7 @@ extra arguments set the output format (then they use text output and report no u
 
 ## Pass only relevant outputs between agents
 
-Select **Context from completed nodes** in the inspector. `contextRefs` accepts
+Open **Also give it the results of other steps** under **More settings**. `contextRefs` accepts
 up to 16 unique other node IDs (readable keys in Simple JSON). Every selected node
 must already have completed when this Agent starts; make that dependency explicit
 with graph edges. The latest completed result supplies stdout and available stderr.
