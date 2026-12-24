@@ -59,6 +59,7 @@ mod motif;
 pub mod nested;
 pub mod notify;
 pub mod once;
+pub mod other_ais;
 pub mod outlook;
 pub mod outputs;
 pub mod outside;

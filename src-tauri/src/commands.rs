@@ -330,6 +330,11 @@ pub(crate) async fn save_change(
         .db
         .save_workflow_version(&workflow, expected_updated_at, change)
         .map_err(|e| e.to_string())?;
+    // It may do more now than what the person allows other AIs. Every start
+    // checks that too, so here it is only about saying it soon.
+    if let Err(e) = orchevia_core::other_ais::settle(&state.db) {
+        eprintln!("[other AIs] {e}");
+    }
     state.connector.after_save(&state.db).await;
     Ok(saved)
 }
@@ -490,6 +495,23 @@ pub(crate) fn start_saved(
         None => engine.start_run_with_options(&workflow, &run_id, &inputs, &options),
     }
     .map_err(|e| e.to_string())?;
+    Ok(execute_started(state, workflow, run_id))
+}
+
+/// Start a run that another AI asked for (`orchevia_core::other_ais`).
+pub(crate) fn start_for_ai(
+    state: &AppState,
+    workflow: Workflow,
+    inputs: &std::collections::HashMap<String, String>,
+    by: &orchevia_core::other_ais::StartedBy,
+) -> Result<RunStarted, String> {
+    let run_id = format!("run-{}", Uuid::new_v4().simple());
+    let started = state.engine.start_for_ai(&workflow, &run_id, inputs, by);
+    started.map_err(|e| e.to_string())?;
+    Ok(execute_started(state, workflow, run_id))
+}
+
+fn execute_started(state: &AppState, workflow: Workflow, run_id: String) -> RunStarted {
     // Clone what the background task needs; the command returns immediately.
     let engine_db = Arc::clone(&state.db);
     let cancel = state.cancel.clone();
@@ -498,7 +520,7 @@ pub(crate) fn start_saved(
         let engine = Engine::new(engine_db, cancel);
         engine.execute(workflow, run_id_clone).await;
     });
-    Ok(RunStarted { run_id })
+    RunStarted { run_id }
 }
 
 #[tauri::command]

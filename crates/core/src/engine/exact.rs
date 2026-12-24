@@ -883,10 +883,10 @@ pub(super) fn task_of(
         inputs: run.inputs.clone(),
         final_step: false,
         corrected: false,
-        origins: Arc::new(crate::outside::Origins::of_run(
+        origins: Arc::new(crate::outside::Origins::of_start(
             workflow,
             &run.inputs,
-            run.execution.nested.as_ref(),
+            &run.execution,
         )),
     })
 }

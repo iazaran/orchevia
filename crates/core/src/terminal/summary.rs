@@ -80,6 +80,30 @@ pub fn step_name(workflow: &Workflow, node_id: &str) -> String {
         .to_string()
 }
 
+/// The names of the steps that do something, in the order of the workflow.
+pub fn steps(workflow: &Workflow) -> Vec<String> {
+    let ids = workflow.nodes.iter().map(|node| node.id.as_str());
+    ids.filter(|id| is_shown(workflow, id))
+        .map(|id| step_name(workflow, id))
+        .collect()
+}
+
+/// The names of the steps that work now.
+pub fn at_work(db: &SqliteDb, run_id: &str, workflow: &Workflow) -> Vec<String> {
+    // A busy database is asked again in a moment.
+    let states = db.list_step_states(run_id).unwrap_or_default();
+    let mut names = Vec::new();
+    for state in &states {
+        if state.status == "running" && is_shown(workflow, &state.node_id) {
+            let name = step_name(workflow, &state.node_id);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    names
+}
+
 fn waits_for(run: &StoredRun) -> Option<WaitsFor> {
     if run.status != RunStatus::Paused {
         return None;

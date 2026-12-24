@@ -6,6 +6,7 @@ use crate::alongside;
 use crate::assistants;
 use crate::commands::{self, AppState};
 use crate::lookout;
+use crate::other_ais;
 use crate::preflight;
 use crate::private_mode;
 use orchevia_core::browser_inputs::{hidden, visible, PLACES};
@@ -468,6 +469,13 @@ pub(super) async fn dispatch(
             preflight::preflight_connect(state, arg!("workflow"), arg!("by"), arg!("seen")).await?,
         ),
         "start_warnings" => encode(preflight::start_warnings(state)?),
+        "other_ais" => encode(other_ais::other_ais(state).await?),
+        "switch_other_ai" => {
+            encode(other_ais::switch_other_ai(state, arg!("workflowId"), arg!("on")).await?)
+        }
+        "save_other_ai_limit" => {
+            encode(other_ais::save_other_ai_limit(state, arg!("perDay")).await?)
+        }
         "privacy_settings" => encode(private_mode::privacy_settings(state)),
         "save_privacy_default" => {
             encode(private_mode::save_privacy_default(state, arg!("privacy"))?)

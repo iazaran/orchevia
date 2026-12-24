@@ -12,6 +12,7 @@ mod commands;
 mod connection;
 mod keys;
 mod lookout;
+mod other_ais;
 mod outlook;
 mod preflight;
 mod private_mode;
@@ -171,8 +172,12 @@ fn main() {
     match args::parse(&given) {
         Ok(args::Invocation::Open) => open_app(),
         Ok(invocation) => {
+            // Another program talks to `mcp` through pipes, and a console
+            // would take their place.
             #[cfg(windows)]
-            terminal::use_console();
+            if invocation != args::Invocation::Mcp {
+                terminal::use_console();
+            }
             std::process::exit(terminal::execute(invocation))
         }
         Err(problem) => {
@@ -599,6 +604,9 @@ fn open_app() {
             preflight::preflight_saved,
             preflight::preflight_connect,
             preflight::start_warnings,
+            other_ais::other_ais,
+            other_ais::switch_other_ai,
+            other_ais::save_other_ai_limit,
             private_mode::privacy_settings,
             private_mode::save_privacy_default,
             private_mode::own_hidden_words,

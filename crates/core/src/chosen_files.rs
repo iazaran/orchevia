@@ -257,6 +257,9 @@ mod tests {
         };
         let own = ["/home/me/a.txt", "/home/me/b.txt", "/home/me/diary.txt"];
         assert_eq!(chosen(&inputs), own);
+        // What another AI writes when it starts the workflow is not a choice.
+        let by_an_ai = Origins::of_ai(&workflow, &["files".to_string()]);
+        assert_eq!(of_run(&workflow, &inputs, &by_an_ai), own[2..]);
         // The same words out of a mail are somebody else's.
         inputs.insert("watcherKind".into(), "NewMail".into());
         assert_eq!(chosen(&inputs), own[..2]);

@@ -9,6 +9,7 @@ import type {
   WorkflowEdge,
 } from './workflow';
 import type { FeedbackState } from './feedback';
+import type { StartedByAi } from './other-ais';
 import type { RunMemory } from './run-memory';
 import type { ChildPause, NestedOrigin } from './nested';
 import { openQuestions } from './questions';
@@ -105,6 +106,8 @@ export interface RunExecution {
   nested?: NestedOrigin;
   /** Paused because a run that a step started waits for the person (v1.1.0). */
   childPause?: ChildPause;
+  /** Another AI started it (v1.2.0). */
+  startedBy?: StartedByAi;
   /**
    * The file this run was started from, when its workflow is not saved in
    * Orchevia, or a task that is done once (`isOnce` in `do-once.ts`).

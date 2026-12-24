@@ -7,7 +7,8 @@ import { UnsureActions, WaitingRuns } from './WaitingRuns';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import { heldBy } from '../lib/nested';
-import { getBackend, mayRun } from '../lib/backend';
+import { getBackend, mayEdit, mayRun } from '../lib/backend';
+import { OTHER_AIS_KIND } from '../lib/other-ais';
 import { formatRelative, formatTime } from '../lib/time';
 import { START_CHECK } from '../lib/preflight';
 import { useAppStore } from '../store';
@@ -215,6 +216,11 @@ export function InboxView(): React.JSX.Element {
                       Compare
                     </button>
                   )}
+                  {n.kind === OTHER_AIS_KIND && mayEdit() && (
+                    <button className="btn" onClick={() => setView('apps')}>
+                      Open Apps
+                    </button>
+                  )}
                   {hasRun && (
                     <button
                       className="btn"
@@ -268,6 +274,8 @@ function notificationWords(kind: string): string {
       return 'Your devices';
     case 'alongside':
       return 'Alongside you';
+    case OTHER_AIS_KIND:
+      return 'Other AIs';
     case 'update':
       return 'Orchevia';
     case START_CHECK:

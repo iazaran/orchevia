@@ -126,7 +126,8 @@ async fn a_list_goes_into_a_list_step_a_table_and_a_message() {
     let text = std::fs::read_to_string(&table).unwrap();
     let text: Vec<&str> = text.trim_start_matches('\u{feff}').lines().collect();
     assert_eq!(text.len(), 5, "{text:?}");
-    assert!(text[1].ends_with("F-2026-1,120.00,2026-12-21"), "{text:?}");
+    let first = format!("F-2026-1,120.00,{}", apps::today_plus(-3));
+    assert!(text[1].ends_with(&first), "{text:?}");
     let note = bench.db.list_notifications(10, false).unwrap().remove(0);
     assert_eq!(note.title, "5 open invoices");
     assert!(note.body.contains("Still to pay: 120.00"), "{}", note.body);

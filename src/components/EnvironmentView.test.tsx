@@ -344,6 +344,7 @@ it('keeps page actions in the Settings header and the setup guide in the hint', 
     'Mailboxes',
     'Apps for your AI (0)',
     'Popular apps for your AI',
+    'Let other AIs use your workflows',
   ]);
 });
 

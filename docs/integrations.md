@@ -11,6 +11,9 @@ authenticated — never through Orchevia-owned credentials.
 3. Direct provider APIs: not used. If a future integration needs one, it gets
    an explicit design review first.
 
+The other way around, Claude Desktop, Codex, Cursor and other apps can start your workflows:
+[Use your workflows from other AIs](./use-from-other-ais.md).
+
 ## Git (`git` node)
 
 Operations: status, diff summary, branch create/checkout, stage explicit

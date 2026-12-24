@@ -1311,5 +1311,312 @@
       ],
       "keys": []
     }
+  },
+  {
+    "about": "the AIs that are saved here and the workflows that a step runs",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "weekly",
+      "name": "Weekly",
+      "inputs": [],
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "write",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {
+            "agentProfileId": "writer",
+            "prompt": "Go",
+            "workingDir": "/home/me/letters"
+          }
+        },
+        {
+          "id": "look",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {
+            "agentProfileId": "looker",
+            "prompt": "Go"
+          }
+        },
+        {
+          "id": "free",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {
+            "agentRole": "coder",
+            "prompt": "Go"
+          }
+        },
+        {
+          "id": "own",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {
+            "agentProfileId": "service",
+            "prompt": "Go",
+            "secondOpinion": {
+              "by": ["writer", "gone"]
+            }
+          }
+        },
+        {
+          "id": "ask",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "send",
+          "type": "workflow",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {
+            "workflowId": "sender"
+          }
+        },
+        {
+          "id": "gone",
+          "type": "workflow",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {
+            "workflowId": "gone"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-write",
+          "source": "start",
+          "target": "write"
+        },
+        {
+          "id": "write-look",
+          "source": "write",
+          "target": "look"
+        },
+        {
+          "id": "look-free",
+          "source": "look",
+          "target": "free"
+        },
+        {
+          "id": "free-own",
+          "source": "free",
+          "target": "own"
+        },
+        {
+          "id": "own-ask",
+          "source": "own",
+          "target": "ask"
+        },
+        {
+          "id": "ask-send",
+          "source": "ask",
+          "target": "send"
+        },
+        {
+          "id": "send-gone",
+          "source": "send",
+          "target": "gone"
+        }
+      ]
+    },
+    "apps": {
+      "notes": "Notes"
+    },
+    "services": {
+      "team": "Team chat"
+    },
+    "ais": [
+      {
+        "id": "writer",
+        "name": "writer",
+        "adapter": "claude",
+        "extraArgs": [],
+        "workingDirMode": "node",
+        "defaultTimeoutSecs": 3600,
+        "permissionLevel": "cliSettings"
+      },
+      {
+        "id": "looker",
+        "name": "looker",
+        "adapter": "claude",
+        "extraArgs": [],
+        "workingDirMode": "profile",
+        "defaultTimeoutSecs": 3600,
+        "permissionLevel": "allowedTools",
+        "allowedTools": ["mcp__shop_desk__list", "Edit"],
+        "workingDir": "/home/me/desk"
+      },
+      {
+        "id": "coder",
+        "name": "coder",
+        "adapter": "codex",
+        "extraArgs": [],
+        "workingDirMode": "node",
+        "defaultTimeoutSecs": 3600,
+        "role": "coder",
+        "permissionLevel": "fullAccess"
+      },
+      {
+        "id": "service",
+        "name": "service",
+        "adapter": "direct",
+        "extraArgs": [],
+        "workingDirMode": "node",
+        "defaultTimeoutSecs": 3600,
+        "permissionLevel": "cliSettings",
+        "model": "m",
+        "connection": {
+          "service": "mistral",
+          "files": "read",
+          "web": true,
+          "apps": ["notes", "lost"]
+        }
+      }
+    ],
+    "below": {
+      "sender": {
+        "schemaVersion": 6,
+        "id": "sender",
+        "name": "Sender",
+        "inputs": [],
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {}
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {
+              "sendTo": "team",
+              "message": "Hi"
+            }
+          },
+          {
+            "id": "back",
+            "type": "workflow",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "config": {
+              "workflowId": "weekly"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "start-tell",
+            "source": "start",
+            "target": "tell"
+          },
+          {
+            "id": "tell-back",
+            "source": "tell",
+            "target": "back"
+          }
+        ]
+      }
+    },
+    "reach": {
+      "touches": [
+        {
+          "group": "sends",
+          "what": "Can use your apps",
+          "where": ["shop desk", "Notes", "an app that you choose"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Sends messages to",
+          "where": ["Team chat"],
+          "asks": true
+        },
+        {
+          "group": "sends",
+          "what": "Can do anything through",
+          "where": ["a workflow that is not here"],
+          "asks": true
+        },
+        {
+          "group": "changes",
+          "what": "Can change files in",
+          "where": ["letters", "desk"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Can do anything on this computer",
+          "where": ["through Codex"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads files in",
+          "where": ["the folder of the run"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Searches and reads the web",
+          "where": ["Mistral"],
+          "asks": false
+        },
+        {
+          "group": "thinks",
+          "what": "Gives texts to an AI",
+          "where": ["Claude Code", "Codex", "Mistral"],
+          "asks": false
+        },
+        {
+          "group": "thinks",
+          "what": "Asks an AI",
+          "where": ["the one you choose"],
+          "asks": false
+        }
+      ],
+      "keys": []
+    }
   }
 ]

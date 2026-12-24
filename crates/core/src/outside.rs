@@ -117,6 +117,40 @@ impl Origins {
         origins
     }
 
+    /// The same for a run as it was started.
+    pub fn of_start(
+        workflow: &Workflow,
+        inputs: &HashMap<String, String>,
+        execution: &crate::run_controls::RunExecution,
+    ) -> Self {
+        match (&execution.nested, &execution.started_by) {
+            (None, Some(by)) => Self::of_ai(workflow, &by.given),
+            (nested, _) => Self::of_run(workflow, inputs, nested.as_ref()),
+        }
+    }
+
+    /// For a run that another AI starts with these inputs. A step may follow
+    /// its words, as those of an AI step, but they are never code. A choice of
+    /// the workflow has only the words that the person wrote.
+    pub fn of_ai(workflow: &Workflow, given: &[String]) -> Self {
+        let told = workflow
+            .inputs
+            .iter()
+            .filter(|input| input.options.is_empty() && given.contains(&input.name))
+            .map(|input| {
+                let known = (OUTSIDE_INPUTS.iter()).find(|(name, _)| *name == input.name);
+                let kind = match known {
+                    Some((_, Outside::Text | Outside::Link)) => Outside::Text,
+                    _ => Outside::Told,
+                };
+                (input.name.clone(), kind)
+            })
+            .collect();
+        let mut origins = Self::new(workflow, &told);
+        origins.made = given.iter().cloned().collect();
+        origins
+    }
+
     /// The same for a watcher that has not found anything yet.
     pub fn of_watcher(workflow: &Workflow, kind: crate::schedule::WatcherKind) -> Self {
         Self::new(workflow, &supplied(&format!("{kind:?}")))

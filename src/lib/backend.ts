@@ -24,7 +24,9 @@ import {
   type LocalAi,
 } from './ai-services';
 import type { DraftResource, ResourceState } from './draft-review';
+import { MockOtherAis } from './mock-other-ais';
 import { MockPrivacy } from './mock-private';
+import { OTHER_AIS_KIND, type OtherAis } from './other-ais';
 import {
   conflictsIn,
   providerOf,
@@ -1142,6 +1144,12 @@ export interface Backend {
   preflightConnect(workflow: Workflow, by: Starter, seen: string[]): Promise<Finding[]>;
   /** The problems of schedules and watchers that are in the Inbox. */
   startWarnings(): Promise<StartWarning[]>;
+  /** Which workflows other AIs may start, and how another app finds them. */
+  otherAis(): Promise<OtherAis>;
+  /** Let other AIs start a workflow, or no longer. */
+  switchOtherAi(workflowId: string, on: boolean): Promise<OtherAis>;
+  /** How many runs other AIs may start in a day. */
+  saveOtherAiLimit(perDay: number): Promise<OtherAis>;
   /** What may leave this computer for every workflow without its own choice. */
   privacySettings(): Promise<PrivacySettings>;
   savePrivacyDefault(privacy: Privacy): Promise<void>;
@@ -2216,6 +2224,15 @@ class TauriBackend implements Backend {
   }
   startWarnings(): Promise<StartWarning[]> {
     return this.invoke('start_warnings', {});
+  }
+  otherAis(): Promise<OtherAis> {
+    return this.invoke('other_ais');
+  }
+  switchOtherAi(workflowId: string, on: boolean): Promise<OtherAis> {
+    return this.invoke('switch_other_ai', { workflowId, on });
+  }
+  saveOtherAiLimit(perDay: number): Promise<OtherAis> {
+    return this.invoke('save_other_ai_limit', { perDay });
   }
   privacySettings(): Promise<PrivacySettings> {
     return this.invoke('privacy_settings');
@@ -3294,6 +3311,7 @@ class MockBackend implements Backend {
     }
     this.workflows.set(workflow.id, stored);
     this.persist();
+    await this.others.settle();
     return stored;
   }
 
@@ -8925,6 +8943,36 @@ class MockBackend implements Backend {
   ): Promise<PreflightReport> {
     void _programs;
     return this.lookAhead(workflow, by);
+  }
+
+  private readonly others = new MockOtherAis({
+    settings: this.settings,
+    workflows: () => [...this.workflows.values()],
+    names: async () => ({
+      profiles: this.effectiveProfiles(),
+      servers: [...this.mcpServers.values()],
+      channels: await this.listAlertChannels(),
+      mailboxes: await this.listOutlookAccounts(),
+      permissionDefault: this.permissionDefault(),
+      abilities: this.abilities(),
+      lookup: this.savedWorkflow,
+    }),
+    privacy: () => this.privacy.forAll(),
+    tell: (title, body) => {
+      this.tellInbox(OTHER_AIS_KIND, title, body);
+    },
+    persist: () => {
+      this.persist();
+    },
+  });
+  async otherAis(): Promise<OtherAis> {
+    return this.others.overview();
+  }
+  async switchOtherAi(workflowId: string, on: boolean): Promise<OtherAis> {
+    return this.others.switch(workflowId, on);
+  }
+  async saveOtherAiLimit(perDay: number): Promise<OtherAis> {
+    return this.others.setPerDay(perDay);
   }
 
   async privacySettings(): Promise<PrivacySettings> {

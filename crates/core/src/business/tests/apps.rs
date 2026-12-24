@@ -11,7 +11,7 @@ pub(crate) fn rows(all: Vec<Value>) -> Rows {
     Arc::new(Mutex::new(all))
 }
 
-fn today_plus(days: i64) -> String {
+pub(crate) fn today_plus(days: i64) -> String {
     let day = chrono::Local::now().date_naive() + chrono::Duration::days(days);
     day.format("%Y-%m-%d").to_string()
 }

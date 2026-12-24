@@ -97,6 +97,7 @@ pub fn names(workflow: &Workflow) -> Names {
             .filter(|id| id != "inbox")
             .map(|id| (id.clone(), id))
             .collect(),
+        ..Names::default()
     }
 }
 

@@ -262,6 +262,18 @@ function RunFacts({
         <dt>Started</dt>
         <dd title={run.startedAt}>{formatTime(run.startedAt)}</dd>
       </div>
+      {run.execution?.startedBy !== undefined && (
+        <div>
+          <dt>Started by</dt>
+          <dd
+            dir="auto"
+            style={{ overflowWrap: 'anywhere' }}
+            title="Another AI started it. The app gave this name itself."
+          >
+            {run.execution.startedBy.app}
+          </dd>
+        </div>
+      )}
       {elapsed !== '' && (
         <div>
           <dt>{live ? 'Running for' : 'Took'}</dt>

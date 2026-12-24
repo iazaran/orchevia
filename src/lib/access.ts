@@ -136,6 +136,8 @@ const ACTIONS = new Map(
     verify_agent_speed: 'Checked an agent',
     check_agent_setup: 'Checked an agent',
     detect_agent_abilities: 'Checked an agent',
+    switch_other_ai: 'Changed what other AIs may start',
+    save_other_ai_limit: 'Changed how often other AIs may start a workflow',
     set_setting: 'Changed a setting',
     set_notification_prefs: 'Changed notifications',
     save_browser_alerts: 'Changed its own alerts',

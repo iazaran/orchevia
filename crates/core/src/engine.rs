@@ -753,6 +753,8 @@ struct Start<'a> {
     rehearsal: Option<&'a str>,
     /// The event of a watcher.
     event: Option<&'a run_controls::StartEvent>,
+    /// The other AI that asked for it.
+    by: Option<&'a crate::other_ais::StartedBy>,
     /// The test on an example that it belongs to, and what the workflow
     /// remembered of earlier runs then.
     trial: Option<(
@@ -1176,6 +1178,8 @@ impl Engine {
             // knew. Its own entry is added when it ends.
             memory: source.execution.memory.clone(),
             event: None,
+            // What it filled in is still not the person's own choice.
+            started_by: source.execution.started_by.clone(),
             options: source.execution.options.clone(),
             recovered_from: Some(source.id.clone()),
             recovery_choices: choices.clone(),
@@ -1711,6 +1715,21 @@ impl Engine {
         self.start(workflow, run_id, inputs, &RunOptions::default(), start)
     }
 
+    /// Start a run that another AI asked for, see [`crate::other_ais`].
+    pub fn start_for_ai(
+        &self,
+        workflow: &Workflow,
+        run_id: &str,
+        inputs: &HashMap<String, String>,
+        by: &crate::other_ais::StartedBy,
+    ) -> Result<(), EngineError> {
+        let start = Start {
+            by: Some(by),
+            ..Start::default()
+        };
+        self.start(workflow, run_id, inputs, &RunOptions::default(), start)
+    }
+
     /// Start a run for a step of another one, within the limits it has left.
     pub(crate) fn start_nested(
         &self,
@@ -1904,6 +1923,7 @@ impl Engine {
             from,
             rehearsal,
             event,
+            by,
             trial,
             alongside,
         }: Start<'_>,
@@ -2008,6 +2028,10 @@ impl Engine {
                 path,
             });
         let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
+        if let Some(by) = by {
+            crate::other_ais::admit(&self.db, workflow, run_id, by)
+                .map_err(EngineError::Validation)?;
+        }
         self.db.create_run_with_nested(
             run_id,
             workflow,
@@ -2025,6 +2049,7 @@ impl Engine {
                 memory,
                 nested,
                 event: event.cloned(),
+                started_by: by.cloned(),
                 file,
                 trial: trial.map(|(trial, _)| trial.clone()),
                 alongside,
@@ -2048,6 +2073,11 @@ impl Engine {
     /// Execute (or resume) a run to a terminal state. Durable + cancellable.
     ///
     pub async fn execute(&self, workflow: Workflow, run_id: String) {
+        let run = run_id.clone();
+        crate::other_ais::mark::works(run, self.execute_run(workflow, run_id)).await;
+    }
+
+    async fn execute_run(&self, workflow: Workflow, run_id: String) {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
         let flag = self.cancel.flag_for(&run_id);
@@ -2343,10 +2373,10 @@ impl Engine {
                 final_steps.clear();
             }
         }
-        let origins = Arc::new(crate::outside::Origins::of_run(
+        let origins = Arc::new(crate::outside::Origins::of_start(
             workflow,
             &run.inputs,
-            run.execution.nested.as_ref(),
+            &run.execution,
         ));
         let motif = crate::motif::enabled(workflow);
         let mut state = RunState::default();
@@ -2975,10 +3005,13 @@ impl Engine {
                             ..run.execution.clone()
                         },
                     };
-                    set.spawn(async move {
-                        let outcome = execute_node_task(db, owned, task_flag).await;
-                        (id_owned, outcome)
-                    });
+                    set.spawn(crate::other_ais::mark::works(
+                        run_id.to_string(),
+                        async move {
+                            let outcome = execute_node_task(db, owned, task_flag).await;
+                            (id_owned, outcome)
+                        },
+                    ));
                     // Only budget-consuming dispatches reserve capacity;
                     // dry runs, skips and reuses never charge the budget.
                     if kind == Some(NodeKind::Agent)
@@ -4145,10 +4178,10 @@ impl Engine {
         };
         let task = TaskInput {
             approved: None,
-            origins: Arc::new(crate::outside::Origins::of_run(
+            origins: Arc::new(crate::outside::Origins::of_start(
                 workflow,
                 &run.inputs,
-                run.execution.nested.as_ref(),
+                &run.execution,
             )),
             cancel: self.cancel.clone(),
             motif: crate::motif::enabled(workflow),
@@ -7813,7 +7846,7 @@ async fn execute_ticket_task(
     let timeout = integration_timeout(task);
     let flag_clone = Arc::clone(flag);
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || {
+    let load = crate::other_ais::mark::carry(move || {
         let source = crate::ticket::JiraMcpSource {
             server,
             tool_name: crate::ticket::DEFAULT_TICKET_TOOL.to_string(),
@@ -7822,8 +7855,8 @@ async fn execute_ticket_task(
             max_context_chars: 8000,
         };
         source.load_ticket_with_tool(rendered_key.trim())
-    })
-    .await;
+    });
+    let blocking = tokio::task::spawn_blocking(load).await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     // A cancel interrupts the call; one that finished first keeps its result.
     if flag.load(Ordering::SeqCst) && !matches!(blocking, Ok(Ok(_))) {
@@ -7990,7 +8023,7 @@ async fn execute_mcp_task(
     let timeout = integration_timeout(task);
     let flag_clone = Arc::clone(flag);
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || {
+    let call = crate::other_ais::mark::carry(move || {
         crate::mcp::call_tool_and_tell(
             &server,
             tool.trim(),
@@ -7999,8 +8032,8 @@ async fn execute_mcp_task(
             &flag_clone,
             &told,
         )
-    })
-    .await;
+    });
+    let blocking = tokio::task::spawn_blocking(call).await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     if let Some(id) = line {
         let answer = blocking.as_ref().map_err(|error| error.to_string());

@@ -190,11 +190,39 @@ function toldBy(node: WorkflowNode, origins: Origins): Outside | undefined {
   return read.includes('text') || !read.includes('told') ? 'text' : 'told';
 }
 
-/** Follow the texts from step to step. Mirrors `Origins::new`. */
+/** What the inputs of a start hold. */
 export function originsOf(
   workflow: Workflow,
   inputs: readonly string[],
   made: readonly string[] = [],
+): Origins {
+  return follow(
+    workflow,
+    inputs.flatMap((name) => {
+      const kind = OUTSIDE_INPUTS[name];
+      return kind === undefined ? [] : [[name, kind] as const];
+    }),
+    made,
+  );
+}
+
+/** For a run that another AI starts with these inputs. A choice has only the
+ * words that the person wrote. Mirrors `Origins::of_ai`. */
+export function originsOfAi(workflow: Workflow, given: readonly string[]): Origins {
+  const told = (workflow.inputs ?? [])
+    .filter(({ name, options = [] }) => options.length === 0 && given.includes(name))
+    .map(({ name }) => {
+      const known = OUTSIDE_INPUTS[name];
+      return [name, known === 'text' || known === 'link' ? 'text' : 'told'] as const;
+    });
+  return follow(workflow, told, given);
+}
+
+/** Follow the texts from step to step. Mirrors `Origins::new`. */
+function follow(
+  workflow: Workflow,
+  inputs: ReadonlyArray<readonly [string, Outside]>,
+  made: readonly string[],
 ): Origins {
   const places = new Set(
     workflow.nodes
@@ -211,10 +239,7 @@ export function originsOf(
     get: kindOf,
     has: (name) => kindOf(name) !== undefined,
   };
-  for (const name of inputs) {
-    const kind = OUTSIDE_INPUTS[name];
-    if (kind !== undefined) kinds.set(`input.${name}`, kind);
-  }
+  for (const [name, kind] of inputs) kinds.set(`input.${name}`, kind);
   // They quote what was checked and what it was compared with.
   for (const node of workflow.nodes.filter(checksFacts))
     for (const part of ['report', 'claims']) kinds.set(`node.${node.id}.${part}`, 'text');

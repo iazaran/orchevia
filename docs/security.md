@@ -362,6 +362,40 @@ itself when a computer with an older version uses it too.
 A paired browser sees the choice. Only one with full control can change it or see the texts that an AI
 got, and none sees the words behind the stand-ins.
 
+## Workflows that other AIs may start (v1.2.0)
+
+`orchevia mcp` gives another app the workflows that the person switched on in **Settings → Apps**.
+[How to use it](./use-from-other-ais.md).
+
+- **No port.** The other app starts the command and talks to it over its input and output. Nothing
+  listens, and nothing is sent to a service of Orchevia.
+- **Off until the person says so.** The switch is stored by the id of the workflow in the local
+  database. It is not part of the workflow file, and a backup does not restore it. It goes off when
+  the workflow can send or change something that it could not when the person agreed. Rust compares
+  this before every start, and once more in the moment in which the run is created.
+- **Only starting and asking.** There is no way to approve, to answer a question, to change a
+  workflow, or to read another run, a key or a setting. For a workflow that is off, the answer is the
+  same as for one that does not exist. An app can ask only about runs that it started.
+- **What it writes is from outside.** Its inputs reach AI steps as marked data. A workflow that would
+  put them into a script cannot be switched on, and the run refuses it too. An approval that goes on
+  by itself never counts for such a run.
+- **What it gets.** The first 20,000 characters of the result, without text that looks like a key, and
+  with stand-ins when personal data is hidden. A workflow of which nothing may leave this computer cannot be switched on.
+- **Limits.** A number of starts in a day, 2 runs at the same time, no workflow inside itself and at
+  most 3 runs inside each other.
+
+What this does not do:
+
+- The name of the app is what the app says. Another program can use the same name, and could then
+  ask how the runs of that app are doing.
+- An AI that can already run programs on this computer, such as Claude Code or Codex with that
+  permission, can do what the person can do, also `orchevia run` or a change in the database. The
+  switch is for apps that have only these tools, and against mistakes.
+- The mark for runs inside each other is a variable that the programs of a run get. On Linux and
+  macOS Orchevia also looks at the programs above the command, on Windows only at the variable. An
+  app that removes it is still held by the other limits.
+- What the other app does with a result is up to that app and its provider.
+
 ## Integrations (Milestone 4)
 
 - **Repository mutation.** Git nodes refuse lossy states (no `--force`, no

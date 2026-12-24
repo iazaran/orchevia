@@ -43,6 +43,7 @@ import { CloseButton } from './CloseButton';
 import { MailboxSection } from './Mailboxes';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
+import { OtherAisSection } from './OtherAis';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { errorMessage } from '../lib/errors';
 import { LinesTextarea } from './DraftText';
@@ -433,6 +434,8 @@ export function AppsView(): React.JSX.Element {
             </div>
           </section>
         )}
+
+        <OtherAisSection />
 
         {editing !== null && (
           <Modal

@@ -15,8 +15,10 @@ use crate::db::{DbResult, SqliteDb, StoredWorkflow};
 use crate::project_files::{FileRun, Helpers};
 use crate::workflow::Workflow;
 
-/// Raised when an older app could misread a request.
+/// Raised when an older app could misread a request. An app that does not know
+/// that another AI asks would run it as one of the person.
 const VERSION: u32 = 1;
+const FROM_AN_AI: u32 = 2;
 
 pub(crate) const TABLE: &str = "CREATE TABLE IF NOT EXISTS run_requests (
    id TEXT PRIMARY KEY,
@@ -94,6 +96,9 @@ pub struct RunRequest {
     pub target: RunTarget,
     #[serde(default)]
     pub inputs: HashMap<String, String>,
+    /// Another AI asks (v1.2.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<crate::other_ais::StartedBy>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -123,7 +128,10 @@ impl SqliteDb {
     pub fn ask_for_run(&self, request: &RunRequest, patience: Duration) -> DbResult<String> {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let body = serde_json::to_string(&Body {
-            version: VERSION,
+            version: match request.started_by {
+                Some(_) => FROM_AN_AI,
+                None => VERSION,
+            },
             request: serde_json::to_value(request)?,
         })?;
         let conn = self.connection()?;
@@ -191,7 +199,7 @@ impl SqliteDb {
         Ok(taken.map(|(id, body)| {
             let request = serde_json::from_str::<Body>(&body)
                 .ok()
-                .filter(|body| body.version == VERSION)
+                .filter(|body| [VERSION, FROM_AN_AI].contains(&body.version))
                 .and_then(|body| serde_json::from_value(body.request).ok())
                 .ok_or_else(|| {
                     "The open Orchevia is another version than this command. Restart Orchevia, then try again."
@@ -228,6 +236,7 @@ mod tests {
                 updated_at: DateTime::UNIX_EPOCH,
             },
             inputs: HashMap::from([("name".into(), "value".into())]),
+            started_by: None,
         }
     }
 
@@ -281,13 +290,41 @@ mod tests {
     }
 
     #[test]
+    fn an_older_app_does_not_take_a_request_of_another_ai_for_one_of_the_person() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let mut asked = request();
+        let body = |db: &SqliteDb| -> String {
+            let conn = db.connection().unwrap();
+            conn.query_row(
+                "SELECT body FROM run_requests ORDER BY rowid DESC",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        db.ask_for_run(&asked, SOON).unwrap();
+        // As before, so that an app of 1.1 takes what a person asks for.
+        assert!(body(&db).starts_with("{\"version\":1,"));
+        assert!(!body(&db).contains("startedBy"));
+        db.take_run_request().unwrap();
+        asked.started_by = Some(crate::other_ais::StartedBy {
+            app: "Claude Desktop".into(),
+            ..Default::default()
+        });
+        db.ask_for_run(&asked, SOON).unwrap();
+        assert!(body(&db).starts_with("{\"version\":2,"));
+        let (_, taken) = db.take_run_request().unwrap().unwrap();
+        assert_eq!(taken, Ok(asked));
+    }
+
+    #[test]
     fn a_request_of_a_newer_command_is_refused_with_advice() {
         let db = SqliteDb::open_in_memory().unwrap();
         let id = db.ask_for_run(&request(), SOON).unwrap();
         db.connection()
             .unwrap()
             .execute(
-                "UPDATE run_requests SET body = replace(body, '\"version\":1', '\"version\":2')",
+                "UPDATE run_requests SET body = replace(body, '\"version\":1', '\"version\":3')",
                 [],
             )
             .unwrap();

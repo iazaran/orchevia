@@ -4,7 +4,9 @@
 //! Orchevia's environment and gets the saved keys that its variables name;
 //! no secret is stored with the server. Orchevia speaks minimal JSON-RPC
 //! over stdio: `initialize` → `notifications/initialized` → `tools/list` →
-//! `tools/call`, one request at a time. Timeouts and cancellation kill the
+//! `tools/call`, one request at a time. A server that knows only the versions
+//! without a handshake (2026-07-28 on) gets `server/discover` instead, and
+//! every request names the version. Timeouts and cancellation kill the
 //! child; every invocation records server/tool provenance in run history.
 //!
 //! Imported workflows never auto-invoke MCP tools: execution is explicit, and
@@ -473,6 +475,7 @@ fn spawn_server(
             stdin,
             stdout: BufReader::new(stdout),
             next_id: 1,
+            stateless: false,
             secrets,
         },
         stderr_log,
@@ -543,7 +546,7 @@ impl Session {
         let (result, pipes) = run_bounded(child, group, pipes, timeout, &self.cancel, f);
         self.pipes = pipes;
         // The answer of a service that refuses is not the end of the server.
-        result.map_err(|e| match e.starts_with("MCP error:") {
+        result.map_err(|e| match e.starts_with(REFUSED) {
             true => e,
             false => format!(
                 "'{name}': {e} Server stderr: {}",
@@ -647,10 +650,23 @@ fn shutdown(mut child: Child, mut group: ProcessGroup) {
     group.release();
 }
 
+/// The first version without a handshake.
+const STATELESS_VERSION: &str = "2026-07-28";
+
+/// How an error begins that the server itself answered.
+const REFUSED: &str = "MCP error:";
+
+fn client_info() -> serde_json::Value {
+    serde_json::json!({"name": "orchevia", "version": env!("CARGO_PKG_VERSION")})
+}
+
 struct McpPipes {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next_id: i64,
+    /// The server speaks a version without a handshake: every request says
+    /// which one, and who asks.
+    stateless: bool,
     /// Values of saved keys, kept out of answers and errors.
     secrets: Vec<String>,
 }
@@ -683,10 +699,17 @@ impl McpPipes {
     fn request(
         &mut self,
         method: &str,
-        params: serde_json::Value,
+        mut params: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
         let id = self.next_id;
         self.next_id += 1;
+        if self.stateless {
+            params["_meta"] = serde_json::json!({
+                "io.modelcontextprotocol/protocolVersion": STATELESS_VERSION,
+                "io.modelcontextprotocol/clientCapabilities": {},
+                "io.modelcontextprotocol/clientInfo": client_info(),
+            });
+        }
         self.send(&serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
@@ -702,7 +725,7 @@ impl McpPipes {
                     part.map(|part| crate::keys::hide_json(part, &self.secrets))
                 };
                 if let Some(error) = part("error") {
-                    return Err(format!("MCP error: {error}"));
+                    return Err(format!("{REFUSED} {error}"));
                 }
                 let mut result = part("result").ok_or("MCP response has no result.")?;
                 // Whether a tool failed must not depend on the words in a key.
@@ -715,20 +738,57 @@ impl McpPipes {
         }
     }
 
+    /// Older versions begin with a handshake, 2026-07-28 has none. The
+    /// handshake comes first: some older servers stop when anything else
+    /// does, and a newer one has to refuse it with an error.
     fn initialize(&mut self) -> Result<(), String> {
-        let _ = self.request(
+        let greeted = self.request(
             "initialize",
             serde_json::json!({
                 "protocolVersion": "2024-11-05",
                 "capabilities": {},
-                "clientInfo": {"name": "orchevia", "version": env!("CARGO_PKG_VERSION")},
+                "clientInfo": client_info(),
             }),
-        )?;
-        self.send(&serde_json::json!({
-            "jsonrpc": "2.0",
-            "method": "notifications/initialized",
-        }))?;
-        Ok(())
+        );
+        match greeted {
+            Ok(_) => self.send(&serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized",
+            })),
+            Err(refused) if refused.starts_with(REFUSED) => self.discover(refused),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// `refused` is what the server said to the handshake. It is the answer
+    /// too when the server does not know this question either.
+    fn discover(&mut self, refused: String) -> Result<(), String> {
+        self.stateless = true;
+        let found = match self.request("server/discover", serde_json::json!({})) {
+            Ok(found) => found,
+            Err(e) if e.starts_with(REFUSED) => {
+                return Err(match e.contains("-32022") {
+                    true => format!(
+                        "The server speaks a version of MCP that Orchevia does not know. {e}"
+                    ),
+                    false => refused,
+                });
+            }
+            Err(e) => return Err(e),
+        };
+        let versions: Vec<&str> = found["supportedVersions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        if versions.contains(&STATELESS_VERSION) {
+            return Ok(());
+        }
+        Err(format!(
+            "The server speaks a version of MCP that Orchevia does not know: {}.",
+            versions.join(", ")
+        ))
     }
 
     fn list_tools(&mut self) -> Result<Vec<McpToolInfo>, String> {
@@ -782,6 +842,11 @@ impl McpPipes {
             "tools/call",
             serde_json::json!({"name": tool, "arguments": arguments}),
         )?;
+        // A newer server can ask back before it does something. Orchevia
+        // says with every request that it cannot answer.
+        if result["resultType"] == "input_required" {
+            return Err("The app asks for more before it does this, and a step cannot answer. Give the step what it needs, or use another tool.".into());
+        }
         let is_error = result
             .get("isError")
             .and_then(|v| v.as_bool())
@@ -1282,6 +1347,81 @@ done"#,
         .expect("fallback");
         assert_eq!(fallback.tool, "jira_get_issue");
         assert_eq!(fallback.text, "called");
+    }
+
+    /// A server of 2026-07-28 or later: no handshake, and every request has to
+    /// name the version.
+    fn stateless_config(dir: &tempfile::TempDir, versions: &str) -> McpServerConfig {
+        script_config(
+            dir,
+            "stateless",
+            &r#"while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$0.log"
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$n" ;;
+    *'"io.modelcontextprotocol/protocolVersion":"2026-07-28"'*)
+      case "$line" in
+        *'"method":"server/discover"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","supportedVersions":[VERSIONS],"capabilities":{"tools":{}},"ttlMs":0,"cacheScope":"private"}}\n' "$n" ;;
+        *'"method":"tools/list"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","tools":[{"name":"look_up","inputSchema":{"type":"object"}},{"name":"ask_back","inputSchema":{"type":"object"}}]}}\n' "$n" ;;
+        *'"name":"ask_back"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"input_required","inputRequests":{}}}\n' "$n" ;;
+        *'"method":"tools/call"'*) printf '{"jsonrpc":"2.0","id":%s,"result":{"resultType":"complete","content":[{"type":"text","text":"found"}]}}\n' "$n" ;;
+      esac ;;
+    *) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32602,"message":"No version"}}\n' "$n" ;;
+  esac
+done"#
+                .replace("VERSIONS", versions),
+        )
+    }
+
+    #[test]
+    fn a_server_without_a_handshake_works_too() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = stateless_config(&dir, r#""2026-07-28""#);
+        let wait = Duration::from_secs(10);
+        let report = check_server(&config, &["look_up".into()], wait, &cancel_flag());
+        assert_eq!(report.status, "passed", "{report:#?}");
+        let none = serde_json::json!({});
+        let found = call_tool(&config, "look_up", &none, wait, &cancel_flag()).expect("call");
+        assert_eq!((found.is_error, found.text.as_str()), (false, "found"));
+        // The handshake comes first, as some older servers stop without it.
+        let log = std::fs::read_to_string(format!("{}.log", config.command)).expect("log");
+        let methods: Vec<String> = log
+            .lines()
+            .take(3)
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("json"))
+            .map(|request| request["method"].as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(methods, ["initialize", "server/discover", "tools/list"]);
+        // A tool that asks back did not do anything: that is not an empty answer.
+        let asks = call_tool(&config, "ask_back", &none, wait, &cancel_flag());
+        assert!(asks.expect_err("asks").contains("asks for more"));
+    }
+
+    #[test]
+    fn a_server_of_an_unknown_version_says_which_it_speaks() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let config = stateless_config(&dir, r#""2031-01-01""#);
+        let wait = Duration::from_secs(10);
+        let error = list_tools(&config, wait, &cancel_flag()).expect_err("unknown");
+        assert!(
+            error.contains("that Orchevia does not know: 2031-01-01."),
+            "{error}"
+        );
+        // An older server that refuses for its own reason is quoted with it.
+        let refuses = script_config(
+            &dir,
+            "refuses",
+            r#"while IFS= read -r line; do
+  n=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Sign in first"}}\n' "$n" ;;
+    *) printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"Method not found"}}\n' "$n" ;;
+  esac
+done"#,
+        );
+        let error = list_tools(&refuses, wait, &cancel_flag()).expect_err("refused");
+        assert!(error.contains("Sign in first"), "{error}");
     }
 
     #[test]

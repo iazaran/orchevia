@@ -86,19 +86,22 @@ pub const TERMINATE_GRACE: Duration = Duration::from_secs(2);
 static LIVE_GROUPS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
 /// A command for the program at `exe` (see [`crate::tools::require_executable`])
-/// with the `PATH` that every child gets. Each argument arrives as it is.
+/// with the `PATH` that every child gets, and a note of the run that it works
+/// for. Each argument arrives as it is.
 pub fn command(exe: &str, args: &[String]) -> std::process::Command {
     #[cfg(windows)]
-    {
-        launch::command(exe, args)
-    }
+    let mut cmd = launch::command(exe, args);
     #[cfg(not(windows))]
-    {
+    let mut cmd = {
         let mut cmd = std::process::Command::new(exe);
         cmd.args(args);
         cmd.env("PATH", crate::tools::child_path());
         cmd
+    };
+    if let Some(runs) = crate::other_ais::mark::value() {
+        cmd.env(crate::other_ais::mark::VARIABLE, runs);
     }
+    cmd
 }
 
 /// Why `cmd` did not start, in words that help.

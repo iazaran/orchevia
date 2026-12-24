@@ -15,8 +15,8 @@ export const PAGES = [
 /** The line under the title: the name itself is on every page, in the tabs. */
 export const SECTIONS = [
   ['AI agents', 'the job of each one, and what they may do'],
-  ['Apps (MCP)', 'Apps your workflows read and act in'],
-  ['Keys', 'Keys of online services and your mailboxes, kept safely'],
+  ['Apps', 'What your workflows can open'],
+  ['Keys', 'Keys of online services, kept safely on this computer'],
   ['Websites', 'Lists on websites that you showed once'],
   ['Tools & folders', 'media tools and where runs keep their files'],
   ['Playbooks', 'What Orchevia knows about each of your projects'],
@@ -89,7 +89,12 @@ export async function walk(open, log = console.log) {
 
   try {
     app = await open();
-    await sees('See a first result', 'first start', 60);
+    await sees('Welcome. What do you do?', 'first start', 60);
+    // This kind of work starts with everything in view, also what few people need.
+    await press('Developer');
+    await press('Show me what it can do');
+    await sees('Try it with a real task', 'the first task');
+    await press('Look at a folder or this computer');
     await press('Check this computer');
     await sees('Your first result', 'first result', 60);
     await press('Open in Runs');

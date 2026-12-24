@@ -1,0 +1,73 @@
+.other-ai-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.other-ai {
+  display: grid;
+  gap: 8px;
+}
+.other-ai-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.other-ai-head .card-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.other-ai-text {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.other-ai-warning {
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--warning);
+}
+.other-ai-limit,
+.other-ai-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 16px 0;
+}
+.other-ai-limit .input {
+  width: 100px;
+}
+.other-ai-choice .input {
+  width: auto;
+}
+.other-ai-setup p {
+  overflow-wrap: anywhere;
+}
+.other-ai-text-box {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.other-ai-text-box pre {
+  width: 100%;
+  margin: 0;
+  padding: 12px;
+  box-sizing: border-box;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+}
+@media (max-width: 640px) {
+  .other-ai .touch-details summary,
+  .other-ai .other-ai-head .switch,
+  .other-ai-setup .other-ai-text-box .btn,
+  .other-ai-limit .input,
+  .other-ai-choice .input {
+    min-height: 44px;
+  }
+}

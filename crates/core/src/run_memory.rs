@@ -449,8 +449,7 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
         .filter(|(_, value)| !value.trim().is_empty())
         .collect();
     inputs.sort_by(|a, b| a.0.cmp(b.0));
-    let origins =
-        crate::outside::Origins::of_run(workflow, &run.inputs, run.execution.nested.as_ref());
+    let origins = crate::outside::Origins::of_start(workflow, &run.inputs, &run.execution);
     if !inputs.is_empty() {
         let list = inputs
             .iter()

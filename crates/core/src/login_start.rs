@@ -111,6 +111,11 @@ fn own_program() -> Option<PathBuf> {
     Some(replaced(&exe).unwrap_or(exe))
 }
 
+/// The same path for a text that the person copies.
+pub(crate) fn program_path() -> Option<String> {
+    own_program()?.into_os_string().into_string().ok()
+}
+
 fn replaced(exe: &Path) -> Option<PathBuf> {
     let path = PathBuf::from(exe.to_str()?.strip_suffix(" (deleted)")?);
     path.exists().then_some(path)

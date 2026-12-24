@@ -36,6 +36,9 @@ On Windows, see [Use it in a terminal](./windows.md#use-it-in-a-terminal).
   [trust the file first](./project-workflows.md#run-a-file-without-importing-it).
 - `orchevia list` shows your workflows with their ids and inputs.
 - `orchevia status <run id>` shows how a run is doing.
+- `orchevia mcp` lets other AIs start the workflows that you switched on for them. You do not
+  type it yourself: another app starts it. See
+  [Use your workflows from other AIs](./use-from-other-ais.md).
 - `orchevia --help` and `orchevia --version`.
 
 Options for `run`:

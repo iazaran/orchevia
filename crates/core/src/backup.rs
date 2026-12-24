@@ -127,7 +127,12 @@ const ONLY_HERE: [&str; 6] = [
 /// What commands asked for, and the files the person trusted on this computer.
 /// A file from somebody else must not start a run or bring its own approvals,
 /// so these are also taken out of a backup that comes in.
-const NEVER_RESTORED: [&str; 2] = ["run_requests", "approved_files"];
+const NEVER_RESTORED: [&str; 4] = [
+    "run_requests",
+    "approved_files",
+    "other_ai_tools",
+    "other_ai_starts",
+];
 
 /// They come back empty when the database is opened.
 fn drop_tables(conn: &Connection, tables: &[&str]) -> Result<(), String> {
@@ -835,6 +840,7 @@ mod tests {
                 code: String::new(),
             },
             inputs: Default::default(),
+            started_by: None,
         };
         db.ask_for_run(&request, CONFIRMED_FOR).unwrap();
         let approve = "INSERT INTO approved_files VALUES ('key', '2026-01-01')";

@@ -1,6 +1,7 @@
 use super::*;
 use crate::ownership::Process;
 
+mod for_ais;
 mod nested;
 
 use serde_json::{json, Value};
@@ -142,10 +143,11 @@ fn serve(db: Arc<SqliteDb>) -> tokio::task::JoinHandle<()> {
                 };
                 let run_id = format!("run-app-{id}");
                 let engine = Engine::new(Arc::clone(&db), registry.clone());
-                let answer = engine
-                    .start_run(&workflow, &run_id, &request.inputs)
-                    .map(|_| run_id.clone())
-                    .map_err(|e| e.to_string());
+                let started = match &request.started_by {
+                    Some(by) => engine.start_for_ai(&workflow, &run_id, &request.inputs, by),
+                    None => engine.start_run(&workflow, &run_id, &request.inputs),
+                };
+                let answer = started.map(|_| run_id.clone()).map_err(|e| e.to_string());
                 db.answer_run_request(&id, &answer).unwrap();
                 if answer.is_ok() {
                     tokio::spawn(async move { engine.execute(workflow, run_id).await });
@@ -815,6 +817,7 @@ async fn the_open_app_checks_the_trust_itself() {
                 code,
             },
             inputs: HashMap::new(),
+            started_by: None,
         };
         let id = home
             .db_as_command()

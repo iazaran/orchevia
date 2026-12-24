@@ -261,6 +261,24 @@ database, and every run has exactly one owner (`ownership.rs`):
 
 Only the app has a scheduler, and `app.lock` allows one app per database.
 
+## Workflows that other AIs start (v1.2.0)
+
+[How to use it](use-from-other-ais.md) · [What protects the person](security.md#workflows-that-other-ais-may-start-v120)
+
+- `terminal/for_ais.rs` is the MCP server behind `orchevia mcp`, on standard input and output. It answers
+  the version 2026-07-28, which has no handshake, and older ones with `initialize`. It opens the database
+  only while a call needs it, because the other app keeps the command alive for days.
+- `other_ais.rs` has the rules. `other_ai_tools` holds the workflows that are on, with what each could
+  send and change when the person agreed. `other_ai_starts` holds each start, written before it happens.
+  `claim` checks the switch and the limits in one transaction, and `Engine::start_for_ai` asks `admit`
+  again when it creates the run. `settle` switches off what can do more by now.
+- `other_ais/mark.rs` gives the programs of a run the variable `ORCHEVIA_RUN` with the runs above them, and
+  `other_ais/names.rs` makes the names of tools and shortens the name of an app.
+- A run keeps who started it in `execution.startedBy`. The inputs that the other AI gave count as text from
+  outside (`Origins::of_ai`).
+- `src/lib/mock-other-ais.ts` is the twin for the browser preview. `src-tauri/tests/other_ais.rs` talks to the
+  real program over pipes.
+
 ## Workflows with examples in one file (v1.2.0)
 
 `routine.rs` reads the file of [Share with examples](share-a-routine.md). `src/lib/mock-routines.ts` is its
@@ -309,6 +327,7 @@ export of Simple JSON.
   (`~/.local/share/dev.orchevia.app/orchevia.db` on Linux).
 - Tables: `workflows(id, name, definition JSON, created_at, updated_at)`,
   `workflow_files`, `approved_files`, `run_requests`,
+  `other_ai_tools`, `other_ai_starts`,
   `runs(id, workflow_id, status, started_at, finished_at, inputs JSON)`,
   `node_results(run_id, node_id, status, exit_code, stdout, stderr, error,
 attempt, duration_ms, structured_json, …)`,

@@ -10,6 +10,7 @@ import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
 import { PreflightDialog } from './Preflight';
+import { OtherAiDialog } from './OtherAis';
 import { TouchDetails, TouchDialog } from './TouchLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -398,6 +399,7 @@ export function WorkflowsView(): React.JSX.Element {
   });
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [touchOpen, setTouchOpen] = useState(false);
+  const [otherAisOpen, setOtherAisOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   /** A file from somebody else, and the workflow that was made of it. */
   const [routine, setRoutine] = useState<{
@@ -2432,6 +2434,15 @@ export function WorkflowsView(): React.JSX.Element {
                     },
                   ]),
               {
+                id: 'other-ais',
+                rare: true,
+                label: 'Let other AIs use it',
+                icon: 'agents',
+                title: 'Claude Desktop, Codex, Cursor and others can start it then',
+                disabled: active === null,
+                onSelect: () => setOtherAisOpen(true),
+              },
+              {
                 id: 'share-routine',
                 label: 'Share with examples',
                 icon: 'users',
@@ -2604,6 +2615,9 @@ export function WorkflowsView(): React.JSX.Element {
           }}
           onClose={() => imports.setOpen(false)}
         />
+      )}
+      {otherAisOpen && active !== null && (
+        <OtherAiDialog workflow={active} onClose={() => setOtherAisOpen(false)} />
       )}
       {touchOpen && active !== null && (
         <TouchDialog workflow={active.definition} onClose={() => setTouchOpen(false)} />

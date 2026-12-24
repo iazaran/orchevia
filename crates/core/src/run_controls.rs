@@ -122,6 +122,10 @@ pub struct RunExecution {
     /// The event of a watcher that started this run (v1.2.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<StartEvent>,
+    /// Another AI started this run (v1.2.0). One that goes on after a failure
+    /// keeps it: its inputs are still from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<crate::other_ais::StartedBy>,
     /// Paused because a run this one started waits for the person. It goes on
     /// by itself after that; approving or answering here cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]

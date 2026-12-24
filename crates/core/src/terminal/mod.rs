@@ -1,4 +1,4 @@
-//! `orchevia run`, `list` and `status`: Orchevia without a window.
+//! `orchevia run`, `list`, `status` and `mcp`: Orchevia without a window.
 //!
 //! While the app is open, `run` asks it to do the run and only watches the
 //! database, so the app stays the one place that starts work. Without the app,
@@ -6,6 +6,7 @@
 //! has one owner (see [`crate::ownership`]).
 
 pub mod args;
+pub mod for_ais;
 pub(crate) mod summary;
 
 use std::collections::{HashMap, HashSet};
@@ -156,8 +157,8 @@ impl Terminal<'_> {
     pub async fn execute(&mut self, invocation: Invocation) -> i32 {
         let json = invocation.json();
         let result = match invocation {
-            // The app itself is opened by the caller.
-            Invocation::Open => Ok(SUCCEEDED),
+            // The caller opens the app itself, and answers other AIs.
+            Invocation::Open | Invocation::Mcp => Ok(SUCCEEDED),
             Invocation::Help => {
                 self.print(args::HELP.trim_end());
                 Ok(SUCCEEDED)
@@ -286,8 +287,9 @@ impl Terminal<'_> {
             let request = RunRequest {
                 target: target.clone(),
                 inputs: inputs.clone(),
+                started_by: None,
             };
-            match self.ask_the_app(&db, &request).await? {
+            match ask_the_app(&self.db_path, &db, &request, &mut self.stop).await? {
                 Asked::Started(run_id) if args.wait => {
                     return self.watch(&db, &run_id, deadline, args.json).await;
                 }
@@ -322,7 +324,7 @@ impl Terminal<'_> {
         let checked = target.workflow(&db)?;
         // A run that a stopped process left behind may block its workflow.
         ownership::close_stopped_runs(&db);
-        self.not_interrupted()?;
+        not_interrupted(&mut self.stop)?;
 
         let cancel = CancellationRegistry::default();
         let run_id = format!("run-{}", uuid::Uuid::new_v4().simple());
@@ -347,14 +349,6 @@ impl Terminal<'_> {
             biased;
             Some(()) = self.stop.recv() => Err(nothing_started()),
             _ = work => Ok(()),
-        }
-    }
-
-    /// Whether Ctrl+C came while nothing was waiting for it.
-    fn not_interrupted(&mut self) -> Result<(), Failure> {
-        match self.stop.try_recv() {
-            Ok(()) => Err(nothing_started()),
-            Err(_) => Ok(()),
         }
     }
 
@@ -395,65 +389,6 @@ impl Terminal<'_> {
             code,
         };
         Ok((target, run.workflow))
-    }
-
-    /// Hand the run to the open app.
-    async fn ask_the_app(&mut self, db: &SqliteDb, request: &RunRequest) -> Result<Asked, Failure> {
-        self.not_interrupted()?;
-        let id = db.ask_for_run(request, APP_TAKES)?;
-        let asked = Instant::now();
-        let mut stopped = false;
-        loop {
-            tokio::select! {
-                () = tokio::time::sleep(POLL) => {}
-                Some(()) = self.stop.recv() => {
-                    if db.withdraw_run_request(&id)? {
-                        return Err(nothing_started());
-                    }
-                    // Too late: wait for the id, to tell where the run is.
-                    stopped = true;
-                }
-            }
-            let open = ownership::app_is_open(&self.db_path);
-            match db.run_request_state(&id)? {
-                RequestState::Started(run_id) => {
-                    db.forget_run_request(&id)?;
-                    return Ok(if stopped {
-                        Asked::Left(run_id)
-                    } else {
-                        Asked::Started(run_id)
-                    });
-                }
-                RequestState::Refused(reason) => {
-                    db.forget_run_request(&id)?;
-                    let reason = reason
-                        .strip_prefix("validation failed: ")
-                        .unwrap_or(&reason);
-                    return Ok(Asked::Refused(reason.to_string()));
-                }
-                RequestState::Waiting if !open || asked.elapsed() > APP_TAKES => {
-                    // Only a request that is certainly gone may run here.
-                    if !db.withdraw_run_request(&id)? {
-                        continue;
-                    }
-                    if open {
-                        return Err(Failure::from(
-                            "Orchevia is open but does not answer. Restart it, then try again."
-                                .to_string(),
-                        ));
-                    }
-                    return Ok(Asked::NoAnswer);
-                }
-                RequestState::Waiting => {}
-                RequestState::Taken if open && asked.elapsed() < APP_STARTS => {}
-                RequestState::Taken | RequestState::Gone => {
-                    return Err(Failure::from(
-                        "Orchevia did not say whether the run started. Open it and look in Runs."
-                            .to_string(),
-                    ));
-                }
-            }
-        }
     }
 
     /// Follow a run of the app until it ends or waits for a person.
@@ -634,6 +569,78 @@ impl Terminal<'_> {
             self.print(result);
         }
         Ok(code)
+    }
+}
+
+/// Whether Ctrl+C came while nothing was waiting for it.
+fn not_interrupted(stop: &mut UnboundedReceiver<()>) -> Result<(), Failure> {
+    match stop.try_recv() {
+        Ok(()) => Err(nothing_started()),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Hand the run to the open app.
+async fn ask_the_app(
+    db_path: &Path,
+    db: &SqliteDb,
+    request: &RunRequest,
+    stop: &mut UnboundedReceiver<()>,
+) -> Result<Asked, Failure> {
+    not_interrupted(stop)?;
+    let id = db.ask_for_run(request, APP_TAKES)?;
+    let asked = Instant::now();
+    let mut stopped = false;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep(POLL) => {}
+            Some(()) = stop.recv() => {
+                if db.withdraw_run_request(&id)? {
+                    return Err(nothing_started());
+                }
+                // Too late: wait for the id, to tell where the run is.
+                stopped = true;
+            }
+        }
+        let open = ownership::app_is_open(db_path);
+        match db.run_request_state(&id)? {
+            RequestState::Started(run_id) => {
+                db.forget_run_request(&id)?;
+                return Ok(if stopped {
+                    Asked::Left(run_id)
+                } else {
+                    Asked::Started(run_id)
+                });
+            }
+            RequestState::Refused(reason) => {
+                db.forget_run_request(&id)?;
+                let reason = reason
+                    .strip_prefix("validation failed: ")
+                    .unwrap_or(&reason);
+                return Ok(Asked::Refused(reason.to_string()));
+            }
+            RequestState::Waiting if !open || asked.elapsed() > APP_TAKES => {
+                // Only a request that is certainly gone may run here.
+                if !db.withdraw_run_request(&id)? {
+                    continue;
+                }
+                if open {
+                    return Err(Failure::from(
+                        "Orchevia is open but does not answer. Restart it, then try again."
+                            .to_string(),
+                    ));
+                }
+                return Ok(Asked::NoAnswer);
+            }
+            RequestState::Waiting => {}
+            RequestState::Taken if open && asked.elapsed() < APP_STARTS => {}
+            RequestState::Taken | RequestState::Gone => {
+                return Err(Failure::from(
+                    "Orchevia did not say whether the run started. Open it and look in Runs."
+                        .to_string(),
+                ));
+            }
+        }
     }
 }
 

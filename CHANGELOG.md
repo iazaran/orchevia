@@ -46,6 +46,11 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   that you made in Dify, n8n, Flowise, Langflow or Mistral, or any agent that speaks A2A. Orchevia
   cannot see what it does there, so each task stands under **Sent and changed**, is never repeated
   without your yes, and is only shown in a rehearsal.
+- **Use your workflows from other AIs** ([guide](./docs/use-from-other-ais.md)). Claude Desktop, Claude
+  Code, Codex, Cursor, VS Code, Gemini CLI and other apps can start the workflows that you switch on
+  for them, and get the result. You still approve every step that asks you, and you set how many runs
+  they may start in a day. **Settings → Apps** shows the text to paste for each app.
+- **Newer apps for your AI.** Orchevia can now use apps that speak only the newest version of MCP.
 
 **Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
 

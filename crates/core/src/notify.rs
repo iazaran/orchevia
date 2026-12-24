@@ -7,6 +7,7 @@
 
 use crate::language::say;
 use serde::{Deserialize, Serialize};
+use std::sync::PoisonError;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -348,11 +349,18 @@ pub enum Received {
 pub type Delivery =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Delivered, String>> + Send>>;
 type Messenger = Box<dyn Fn(Message) -> Delivery + Send + Sync>;
-static MESSENGER: std::sync::OnceLock<Messenger> = std::sync::OnceLock::new();
+static MESSENGER: std::sync::RwLock<Option<Messenger>> = std::sync::RwLock::new(None);
 
 /// The app delivers messages, as it does alerts. Only the first call counts.
 pub fn set_messenger(send: impl Fn(Message) -> Delivery + Send + Sync + 'static) {
-    let _ = MESSENGER.set(Box::new(send));
+    let mut messenger = MESSENGER.write().unwrap_or_else(PoisonError::into_inner);
+    messenger.get_or_insert_with(|| Box::new(send));
+}
+
+/// Let go of all that delivers messages, with the database that it reads.
+pub(crate) fn forget_messenger() {
+    let mut messenger = MESSENGER.write().unwrap_or_else(PoisonError::into_inner);
+    *messenger = None;
 }
 
 #[cfg(test)]
@@ -375,7 +383,8 @@ pub(crate) fn deliver(message: Message) -> Delivery {
             return Box::pin(async { Ok(done) });
         }
     }
-    match MESSENGER.get() {
+    let messenger = MESSENGER.read().unwrap_or_else(PoisonError::into_inner);
+    match messenger.as_ref() {
         Some(send) => send(message),
         // A command in a terminal without the app's services.
         None if message.to.is_none() => Box::pin(async { Ok(Delivered::default()) }),

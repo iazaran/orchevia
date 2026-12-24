@@ -319,6 +319,10 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         want: 'Let an AI use an app',
         how: 'Apps for your AI gives an agent tools, such as a calendar or a search. You choose which agent gets them.',
       },
+      {
+        want: 'Start a workflow from another AI',
+        how: 'Switch it on under Let other AIs use your workflows. The same place shows the text that adds Orchevia to Claude Desktop, Codex, Cursor or another app.',
+      },
     ],
     guide: 'business-apps.md',
   },

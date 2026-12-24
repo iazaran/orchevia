@@ -167,6 +167,10 @@ fn asked_now(db: &SqliteDb, run_id: &str) -> DbResult<Option<(Asked, Receivers)>
         // As it was then: the watcher can look for something else by now.
         inputs.retain(|name, _| !event.brought.iter().any(|one| one == name));
         start = event.scope.as_str().into();
+    } else if run.execution.started_by.is_some() {
+        // Nobody was there who chose this start, so no habit covers it: every
+        // run of another AI is one of its own.
+        start = serde_json::json!(["another AI", run.id]);
     }
     let does = serde_json::json!([all().map(plain).collect::<Vec<_>>(), inputs, start]);
     let rights = rights(db, all())?;
