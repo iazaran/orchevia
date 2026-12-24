@@ -632,7 +632,10 @@ impl Step {
             for turn in talk.take_broken() {
                 // Without its numbers it says nothing about those of the others.
                 if turn.used.known {
+                    let known = self.cost;
                     self.count(line.service, &job.model, &turn);
+                    // What is known about the others stays known.
+                    self.cost = self.cost.or(known);
                 }
                 self.report(&turn);
             }

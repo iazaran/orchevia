@@ -238,7 +238,7 @@ impl Line {
         let said = self.lower(text);
         let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
         match status {
-            _ if has(DECLINED) => None,
+            _ if has(DECLINED) || has(&["context_length"]) => None,
             _ if status == 402 || has(NO_CREDIT) => Some(Why::NoCredit),
             401 => Some(Why::NoKey),
             _ if has(NO_KEY) => Some(Why::NoKey),
@@ -1164,6 +1164,9 @@ impl Reader {
             if event["type"] == "response.failed" {
                 self.closing(&event["response"]);
             }
+            if self.protocol == Protocol::Chat {
+                self.count_chat(&event["usage"]);
+            }
             let inside = event
                 .get("response")
                 .filter(|inside| !inside["error"].is_null());
@@ -1276,6 +1279,19 @@ impl Reader {
         };
     }
 
+    fn count_chat(&mut self, usage: &Value) {
+        if !usage.is_object() {
+            return;
+        }
+        let cached = &usage["prompt_tokens_details"]["cached_tokens"];
+        let cached = match cached.is_u64() {
+            true => cached,
+            false => &usage["prompt_cache_hit_tokens"],
+        };
+        let (input, output) = (&usage["prompt_tokens"], &usage["completion_tokens"]);
+        self.count_all(input, cached, output, &usage["cost"]);
+    }
+
     fn responses(&mut self, event: &Value) {
         match event["type"].as_str().unwrap_or_default() {
             "response.output_item.done" => {
@@ -1299,8 +1315,10 @@ impl Reader {
 
     /// What `responses` says at the end about the whole answer.
     fn closing(&mut self, response: &Value) {
-        if let Some(items) = response["output"].as_array().filter(|all| !all.is_empty()) {
-            self.looking = false;
+        // An answer that failed can say less here than it did before.
+        let items = response["output"].as_array();
+        if let Some(items) = items.filter(|all| !all.is_empty() && all.len() >= self.items.len()) {
+            self.looking &= !items.iter().any(|item| item["type"] == "web_search_call");
             self.items.clone_from(items);
         }
         if let Some(model) = response["model"].as_str() {
@@ -1318,21 +1336,7 @@ impl Reader {
         if let Some(model) = event["model"].as_str() {
             self.model = model.into();
         }
-        let usage = &event["usage"];
-        if usage.is_object() {
-            let cached = &usage["prompt_tokens_details"]["cached_tokens"];
-            let cached = match cached.is_u64() {
-                true => cached,
-                false => &usage["prompt_cache_hit_tokens"],
-            };
-            let cost = &usage["cost"];
-            self.count_all(
-                &usage["prompt_tokens"],
-                cached,
-                &usage["completion_tokens"],
-                cost,
-            );
-        }
+        self.count_chat(&event["usage"]);
         let choice = &event["choices"][0];
         if !choice["error"].is_null() {
             return Err(choice.clone());

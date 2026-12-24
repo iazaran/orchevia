@@ -1328,7 +1328,8 @@ impl AgentOutput {
 /// Whether a line that cannot be read was once an event: its start or its end is
 /// there, or a name with its value.
 fn is_part_of_an_event(line: &str) -> bool {
-    line.starts_with('{') || line.ends_with('}') || line.contains("\":")
+    let named = |rest: &str| rest.trim_start().starts_with(':');
+    line.starts_with('{') || line.ends_with('}') || line.split('"').skip(1).any(named)
 }
 
 #[cfg(test)]

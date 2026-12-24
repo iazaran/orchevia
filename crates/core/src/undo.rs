@@ -1297,9 +1297,7 @@ impl Glance {
         let mut now = look(&self.folder, None, None, None);
         read_fresh(&mut now, Some(was));
         let sure = was.whole && now.whole && !was.unread && !now.unread;
-        let names = was.dirs != now.dirs
-            || was.skipped != now.skipped
-            || !was.files.keys().eq(now.files.keys());
+        let names = was.dirs != now.dirs || !was.files.keys().eq(now.files.keys());
         let git = git_of(&self.folder).map(|git| made_with(&self.folder, &git));
         let moved = matches!((self.git, git), (Some(Some(was)), Some(Some(now))) if was != now);
         if head(&self.folder) != self.head || moved || (sure && names) {
@@ -1341,6 +1339,10 @@ fn made_with(folder: &Path, git: &Path) -> Option<[u64; 2]> {
         20,
     )
     .ok()?;
+    // A longer list was cut, and what is behind the cut could be different.
+    if staged.len() >= crate::process::MAX_STREAM_BYTES {
+        return None;
+    }
     let made = std::fs::metadata(git.join("logs").join("HEAD")).ok();
     let made = made.map(|made| (made.len(), change_times(&made)));
     Some([number_of(&staged), number_of(&made)])
@@ -1348,12 +1350,11 @@ fn made_with(folder: &Path, git: &Path) -> Option<[u64; 2]> {
 
 /// What only reading leaves behind: Git writes down the times of the files that
 /// it looked at, and that it asked for news.
-fn is_only_a_note(path: &Path) -> bool {
+/// `git` belongs to the folder itself, and [`made_with`] looks at the rest of it.
+fn is_only_a_note(path: &Path, git: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let inside = path
-        .parent()
-        .is_some_and(|above| above.join("HEAD").is_file() && above.join("logs").is_dir());
-    inside && (name == "index" || name == "FETCH_HEAD" || name.ends_with(".lock"))
+    path.parent() == Some(git)
+        && (name == "index" || name == "FETCH_HEAD" || name.ends_with(".lock"))
 }
 
 /// One number for all that a look leaves out, such as the packages of a project
@@ -1363,16 +1364,18 @@ fn sum_of(folder: &Path, look: &Look) -> Option<u64> {
     let end = Instant::now() + COMPARE_TIME;
     let mut next: Vec<PathBuf> = look.skipped.iter().map(PathBuf::from).collect();
     // Git can keep its own things outside the folder.
-    if let Some(git) = git_of(folder) {
+    let git = git_of(folder);
+    if let Some(git) = &git {
         let shared = small_text(&git.join("commondir"));
         next.extend(shared.map(|shared| git.join(shared.trim())));
-        next.push(git);
+        next.push(git.clone());
     }
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut sum = 0u64;
     while let Some(path) = next.pop() {
         let known = !seen.insert(path.clone());
-        if known || crate::paths::names_a_device(&path) || is_only_a_note(&path) {
+        let note = (git.as_deref()).is_some_and(|git| is_only_a_note(&path, git));
+        if known || note || crate::paths::names_a_device(&path) {
             continue;
         }
         if seen.len() > MAX_SUMMED || Instant::now() > end {

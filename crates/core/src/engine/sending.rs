@@ -622,7 +622,7 @@ pub(super) fn program_ended(
     let end = match outcome {
         TaskOutcome::Succeeded => confirmed(),
         TaskOutcome::Asking => failed("The AI asked you something first."),
-        TaskOutcome::UsageExhausted => failed("The AI attempts ran out."),
+        TaskOutcome::UsageExhausted => failed("The run reached one of its limits."),
         TaskOutcome::Failed => {
             let rows = db.list_node_results(&task.run_id).unwrap_or_default();
             let last = rows.iter().rev().find(|row| row.node_id == task.node.id);

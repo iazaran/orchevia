@@ -1366,6 +1366,14 @@ fn a_glance_tells_work_from_what_reading_leaves_behind() {
     assert_eq!(after(&|| git(&["tag", "one"])), None);
     let packages = || bench.write("node_modules/pan/index.js", "22");
     assert_eq!(after(&packages), None);
+    let cache = || std::fs::create_dir(bench.path(".cache")).unwrap();
+    assert_eq!(after(&cache), None);
+    // A repository inside this one has its own list.
+    bench.write("inside/plan.txt", "1");
+    let inside = bench.path("inside");
+    git(&["-C", &inside, "init", "-q"]);
+    let staged = || git(&["-C", &inside, "add", "plan.txt"]);
+    assert_eq!(after(&staged), None);
     assert_eq!(after(&|| bench.write("menu.txt", "Rice")), Some(true));
 
     // The other copy of a repository keeps this outside its folder.

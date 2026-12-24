@@ -332,6 +332,7 @@ fn the_code_of_an_error_counts_before_its_number() {
         (400, with("content_policy_violation"), None),
         (429, with("insufficient_quota"), Some(Why::NoCredit)),
         (400, with("context_length_exceeded"), None),
+        (401, with("context_length_exceeded"), None),
         (400, with("invalid_api_key"), Some(Why::NoKey)),
         (403, with("model_not_found"), Some(Why::NoModel)),
         (400, with("model_not_found"), Some(Why::NoModel)),
@@ -418,6 +419,21 @@ async fn what_a_service_did_before_its_answer_broke_off_still_counts() {
     assert_eq!(found.searches, ["soup"]);
     let used = found.used;
     assert_eq!((used.known, used.input, used.output), (true, 70, 3));
+    // It never forgets a search that it told before.
+    let search = json!({"type": "response.output_item.done", "item":
+        {"type": "web_search_call", "action": {"type": "search", "query": "bread"}}});
+    let begun = json!({"type": "response.output_item.done", "item": {"type": "reasoning"}});
+    let failed = json!({"type": "response.failed", "response": {
+        "error": {"code": "server_error"}, "output": [{"type": "message", "content": []}]}});
+    let mut reader = read(Protocol::Responses, &[search, begun]);
+    reader.event(&failed).unwrap_err();
+    assert_eq!(reader.so_far().unwrap().searches, ["bread"]);
+    // The numbers can stand beside an error.
+    let failed = json!({"error": {"message": "Down"},
+        "usage": {"prompt_tokens": 8, "completion_tokens": 2}});
+    let mut reader = Reader::new(Protocol::Chat);
+    reader.event(&failed).unwrap_err();
+    assert_eq!(reader.so_far().unwrap().used.input, 8);
     // Numbers without a word are something too.
     let numbers = json!({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 1}});
     let found = read(Protocol::Chat, &[numbers]).so_far().unwrap();

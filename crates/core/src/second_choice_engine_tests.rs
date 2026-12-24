@@ -660,31 +660,42 @@ async fn every_try_of_a_silent_program_has_to_leave_the_files_alone() {
 
 #[tokio::test]
 async fn work_before_a_pause_counts_also_with_other_settings() {
-    let busy = "echo soup > menu.txt\necho '503 Service Unavailable' >&2\nexit 1".to_string();
-    let bench = Bench::new();
-    let folder = tempfile::tempdir().unwrap();
-    // It only prints its answer, so nobody hears what it did.
-    let more = json!({"secondChoice": "second", "extraArgs": ["--output-format", "text"]});
-    let first = Program::new(&bench.db, "first", "claude", more, &[busy, fails(LIMIT)]);
-    let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
-    let config = json!({
-        "workingDir": folder.path(), "retry": {"maxAttempts": 2, "delayMs": 0},
-    });
-    let workflow = menu(&bench.db, config);
-    let ended = go(&bench, &workflow, json!({"maxAgentAttempts": 1})).await;
-    assert_eq!(ended, RunStatus::Paused, "{:#?}", rows(&bench.db, "r1"));
-    // While the run waits, it becomes one that says what it does.
-    let mut profile = bench.db.get_agent_profile("first").unwrap().unwrap();
-    profile.extra_args.clear();
-    bench.db.upsert_agent_profile(&profile).unwrap();
-    let execution = bench.db.get_run("r1").unwrap().unwrap().execution;
-    let engine = bench.engine();
-    let pause = execution.usage_pause.unwrap().id;
-    let run = engine.continue_usage_run("r1", pause, Some(10));
-    run.await.unwrap();
-    assert_eq!((first.asked().len(), second.asked().len()), (2, 0));
-    let told = error(&bench.db, "r1");
-    assert!(told.ends_with("First had already changed files."), "{told}");
+    let busy = "echo soup > menu.txt\necho '503 Service Unavailable' >&2\nexit 1";
+    for (chosen, because) in [
+        (Some("second"), "First had already changed files."),
+        // Nobody looked, because there was no second one yet.
+        (
+            None,
+            "Nobody can see whether First had already done something.",
+        ),
+    ] {
+        let bench = Bench::new();
+        let folder = tempfile::tempdir().unwrap();
+        // It only prints its answer, so nobody hears what it did.
+        let more = json!({"secondChoice": chosen, "extraArgs": ["--output-format", "text"]});
+        let does = [busy.to_string(), fails(LIMIT)];
+        let first = Program::new(&bench.db, "first", "claude", more, &does);
+        let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
+        let config = json!({
+            "workingDir": folder.path(), "retry": {"maxAttempts": 2, "delayMs": 0},
+        });
+        let workflow = menu(&bench.db, config);
+        let ended = go(&bench, &workflow, json!({"maxAgentAttempts": 1})).await;
+        assert_eq!(ended, RunStatus::Paused, "{:#?}", rows(&bench.db, "r1"));
+        // While the run waits, it becomes one that says what it does.
+        let mut profile = bench.db.get_agent_profile("first").unwrap().unwrap();
+        profile.extra_args.clear();
+        profile.second_choice = Some("second".into());
+        bench.db.upsert_agent_profile(&profile).unwrap();
+        let execution = bench.db.get_run("r1").unwrap().unwrap().execution;
+        let engine = bench.engine();
+        let pause = execution.usage_pause.unwrap().id;
+        let run = engine.continue_usage_run("r1", pause, Some(10));
+        run.await.unwrap();
+        assert_eq!((first.asked().len(), second.asked().len()), (2, 0));
+        let told = error(&bench.db, "r1");
+        assert!(told.ends_with(because), "{told}");
+    }
 }
 
 #[tokio::test]

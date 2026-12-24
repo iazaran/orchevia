@@ -245,17 +245,17 @@ pub(super) struct Before {
 impl Before {
     pub(super) async fn look(request: &RetryRequest<'_>) -> Option<Self> {
         let says_nothing = request.decode.is_none() && request.agent.is_none();
-        let policy = request
-            .policy
-            .as_ref()
-            .filter(|_| request.second && says_nothing)?;
+        let policy = request.policy.as_ref().filter(|_| says_nothing)?;
         // One of them names each tool in what it writes, which is read.
         let anywhere = match policy.profile.adapter {
             AdapterKind::OpenCode => false,
             AdapterKind::Custom => true,
             _ => policy.profile.has_full_access(),
         };
-        let folder = request.working_dir.map(str::to_string);
+        // Without a second one, nobody needs to know it now. It can get one
+        // while the run waits, so the note then says that nobody looked.
+        let folder = request.working_dir.filter(|_| request.second);
+        let folder = folder.map(str::to_string);
         let look = move || crate::undo::Glance::of(&folder?);
         let folder = tokio::task::spawn_blocking(look).await.ok().flatten();
         let rows = request.db.list_node_results(request.run_id).ok()?;
@@ -276,7 +276,8 @@ impl Before {
         };
         let rows = db.list_node_results(run_id).unwrap_or_default();
         for row in rows {
-            if row.node_id == node_id && !self.rows.contains(&row.id) {
+            let new = row.node_id == node_id && !self.rows.contains(&row.id);
+            if new && row.status != "succeeded" {
                 let _ = db.merge_result_metadata(row.id, FOLDER, &json!(how));
             }
         }
