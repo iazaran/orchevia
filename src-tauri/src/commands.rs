@@ -1457,13 +1457,19 @@ pub async fn install_update(
     // is already recorded; the hold lifts if this returns early.
     let _hold = state.cancel.hold_admission();
     no_running_runs(&state)?;
-    update
-        .install(bytes)
-        .map_err(|e| format!("Could not install the update: {e}"))?;
-    // This copy may have been started without a window.
-    let _ = state
-        .db
-        .set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, "1");
+    // This copy may have been started without a window. Said before: on Windows
+    // the installer ends this program and opens the new one, so `install` only
+    // comes back when it failed.
+    let show_window = |value| {
+        state
+            .db
+            .set_setting(orchevia_core::login_start::SHOW_WINDOW_ONCE, value)
+    };
+    let _ = show_window("1");
+    if let Err(e) = update.install(bytes) {
+        let _ = show_window("0");
+        return Err(format!("Could not install the update: {e}"));
+    }
     app.restart()
 }
 

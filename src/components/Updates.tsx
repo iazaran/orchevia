@@ -172,7 +172,7 @@ export function UpdatesSection(): React.JSX.Element {
     const ok = await confirmDialog({
       title: `Install Orchevia ${target}?`,
       message:
-        'Orchevia downloads the update, checks its signature, replaces this copy and restarts. Workflows, history and settings are kept. Running workflows must finish first.',
+        'Orchevia downloads the update, checks its signature, replaces this copy and restarts. Workflows, history and settings are kept, and runs that wait for you still wait afterwards. Running workflows must finish first.',
       confirmLabel: 'Install and restart',
     });
     if (!ok) return;

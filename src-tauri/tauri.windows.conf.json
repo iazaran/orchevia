@@ -14,5 +14,15 @@
         "installMode": "currentUser"
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/iazaran/orchevia/releases/latest/download/latest-windows.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

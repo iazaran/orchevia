@@ -239,5 +239,18 @@ describe('latest release', () => {
     expect(canInstallInPlace(parsed, capable)).toBe(false);
     expect(canInstallInPlace(signed, { ...capable, inPlaceUpdates: false })).toBe(false);
     expect(canInstallInPlace(signed, null)).toBe(false);
+    // The Windows files join a release on their own, with a list of their own.
+    const own = { ...windows, inPlaceUpdates: true };
+    const list = {
+      name: 'latest-windows.json',
+      url: `${parsed.url}/latest-windows.json`,
+    };
+    expect(canInstallInPlace(signed, own)).toBe(false);
+    const both = { ...signed, assets: [...signed.assets, setup, list] };
+    expect(canInstallInPlace(both, own)).toBe(true);
+    expect(canInstallInPlace(both, capable)).toBe(true);
+    expect(canInstallInPlace({ ...parsed, assets: [setup, list] }, capable)).toBe(false);
+    // Versions before 1.2 say they cannot, so they keep offering the installer.
+    expect(canInstallInPlace(both, windows)).toBe(false);
   });
 });

@@ -187,6 +187,42 @@ it('offers Windows only a release that has its installer', async () => {
   expect(await screen.findByRole('button', { name: `Download ${setup}` })).toBeVisible();
 });
 
+it('installs on Windows when the release has the signed update for it', async () => {
+  const backend = __setMockBackendForTests();
+  backend.desktopInfo = () =>
+    Promise.resolve({
+      platform: 'windows',
+      arch: 'x86_64',
+      installKind: 'setup',
+      inPlaceUpdates: true,
+    });
+  const link = 'https://github.com/iazaran/orchevia/releases/download/v0.2.0';
+  const asset = (name: string): { name: string; url: string } => ({
+    name,
+    url: `${link}/${name}`,
+  });
+  const setup = asset('Orchevia-windows-x86_64-setup.exe');
+  const release = (...assets: { name: string; url: string }[]): void => {
+    useAppStore.setState({
+      updateCheck: { ...newer, latest: { ...newer.latest, assets } },
+    });
+  };
+  // The list of the other systems says nothing about Windows.
+  release(asset('latest.json'), setup);
+  const view = render(<UpdatesSection />);
+  expect(await screen.findByText(/Quit Orchevia, then open/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Install and restart' })).toBeNull();
+  view.unmount();
+
+  release(asset('latest.json'), setup, asset('latest-windows.json'));
+  render(<UpdatesSection />);
+  expect(
+    await screen.findByRole('button', { name: 'Install and restart' }),
+  ).toBeVisible();
+  expect(screen.queryByText(/Quit Orchevia, then open/)).toBeNull();
+  expect(screen.getByRole('button', { name: `Download ${setup.name}` })).toBeVisible();
+});
+
 it('opens Settings → General at its Updates section from the banner', async () => {
   __setMockBackendForTests();
   useAppStore.setState({
