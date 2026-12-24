@@ -29,6 +29,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'runs', label: 'Runs', icon: 'runs' },
   { id: 'automations', label: 'Automations', icon: 'automations' },
   { id: 'inbox', label: 'Inbox', icon: 'inbox' },
+  { id: 'sent', label: 'Sent and changed', icon: 'inbox' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
   { id: 'agents', label: 'AI agents', icon: 'agents' },
   { id: 'apps', label: 'Apps (MCP)', icon: 'plug' },
@@ -41,6 +42,7 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
 
 /** Old page names people may still type. */
 const VIEW_KEYWORDS: Partial<Record<View, string>> = {
+  sent: 'messages comments files record log history outside actions twice',
   agents: 'agents profiles settings cli permissions abilities setup check',
   apps: 'connections environment mcp servers integrations settings',
   keys: 'api key token secret password credentials services settings',

@@ -2,6 +2,7 @@
  * Adding a step where it belongs: it is connected by itself, and what followed
  * now follows the new step (v1.2.0).
  */
+import { markExact, showsExactly } from './exact-steps';
 import {
   classifyEdgeLabel,
   findLoopEdges,
@@ -388,8 +389,10 @@ export function insertStep(
     sideways,
     beside,
   );
+  const added = { ...workflow, nodes: [...room.nodes, node(room.at)], edges };
   return {
-    workflow: { ...workflow, nodes: [...room.nodes, node(room.at)], edges },
+    // An approval shows what it is asked for, when it first can.
+    workflow: markExact(added, (one) => one.id === id || !showsExactly(workflow, one.id)),
     id,
   };
 }

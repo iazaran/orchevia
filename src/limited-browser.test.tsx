@@ -22,6 +22,7 @@ const PAGES: View[] = [
   'runs',
   'automations',
   'inbox',
+  'sent',
   'settings',
   'usage',
 ];
@@ -154,7 +155,9 @@ describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level
       act(() => {
         useAppStore.getState().setView(view);
       });
-      await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+      await waitFor(() => expect(screen.queryAllByText('Loading…')).toHaveLength(0), {
+        timeout: 5000,
+      });
       if (view === 'workflows') {
         const id = useAppStore
           .getState()

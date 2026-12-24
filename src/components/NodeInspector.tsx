@@ -1,3 +1,4 @@
+import { showsExactly } from '../lib/exact-steps';
 import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
@@ -1836,7 +1837,26 @@ export function NodeInspector(): React.JSX.Element | null {
           <span id="node-msg-hint" className="field-hint">
             The run waits here until you, or someone on a paired phone, answers.
           </span>
-          <StandingNote key={node.id} workflowId={workflow.id} nodeId={node.id} />
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={node.config.exact === true}
+              onChange={(event) => {
+                patch({ ...node.config, exact: event.target.checked }, node.label);
+              }}
+            />
+            <span>
+              Show exactly what will be sent
+              <span className="field-hint">
+                {node.config.exact === true && !showsExactly(workflow, node.id)
+                  ? 'Nothing after this step can be shown yet. Put the step that sends, posts or saves after it, with no AI in between.'
+                  : 'You see the finished text and where it goes, and can change it. When something is different by then, nothing is sent and you are asked again.'}
+              </span>
+            </span>
+          </label>
+          {node.config.exact !== true && (
+            <StandingNote key={node.id} workflowId={workflow.id} nodeId={node.id} />
+          )}
         </div>
       )}
 

@@ -1,0 +1,139 @@
+.exact {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+.exact h3,
+.exact h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.exact h4 {
+  font-size: 14px;
+}
+.exact-actions,
+.exact-sources,
+.exact-later {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.exact-action {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.exact-action > .field,
+.exact-action > p {
+  margin: 0;
+}
+.exact-action-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.exact-action-head h4 {
+  overflow-wrap: anywhere;
+}
+.exact-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  font-size: 14px;
+}
+.exact-facts > div {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+.exact-facts dt {
+  flex: none;
+  color: var(--text-2);
+}
+.exact-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.exact-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.exact-text {
+  max-height: 24em;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-s);
+  background: var(--bg-2);
+  color: var(--text-0);
+  font: inherit;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.exact-field {
+  display: grid;
+  gap: 4px;
+}
+.exact-field-name {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.exact-part {
+  display: grid;
+  gap: 8px;
+}
+.exact-sources li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.exact-later li {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.exact-notice {
+  margin-bottom: 12px;
+}
+.exact-problem {
+  color: var(--danger);
+  font-size: 14px;
+}
+.approval-looks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+.approval-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.approval-note {
+  max-width: 560px;
+}
+@media (max-width: 640px) {
+  .approval-buttons > .btn,
+  .exact-action-buttons > .btn {
+    flex: 1 1 100%;
+    width: 100%;
+    min-height: 44px;
+  }
+}

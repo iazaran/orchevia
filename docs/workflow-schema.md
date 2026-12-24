@@ -495,6 +495,9 @@ New commands remain thin Backend → Tauri → core calls: `previewRecovery`,
 
 ## Publishing steps (v0.2.0)
 
+`config.exact` (optional boolean, only on `approval`) shows the finished words and places of the
+steps after it, and sends only those. See [execution.md](./execution.md#approve-the-exact-words).
+
 `config.onlyReads` (optional boolean, schema stays 6) is the person's word that a Command, Web
 page, Ticket or MCP step changes nothing, so a rehearsal really does it. A file cannot say so about
 itself: an import, a template, a project file, Advanced JSON and an AI draft keep it only for a step

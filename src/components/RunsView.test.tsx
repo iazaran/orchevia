@@ -1955,9 +1955,7 @@ it('reads a paused run as still going and its approval prompt as a prompt', asyn
   );
   // Between the question and its answer is only what a yes does.
   expect(question?.nextElementSibling).toHaveTextContent(/^After your yes:/);
-  expect(question?.nextElementSibling?.nextElementSibling).toBe(
-    document.getElementById('run-actions'),
-  );
+  expect(document.getElementById('run-actions')).toContainElement(question!);
   expect(message).toHaveLength(1);
   expect(message[0]?.closest('[role="alert"]')).toBeNull();
   expect(screen.getByRole('button', { name: /All runs/ })).toBeInTheDocument();

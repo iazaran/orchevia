@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react';
 import { Notice } from './Notice';
+import { UnsureActions, WaitingRuns } from './WaitingRuns';
+import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
+import { heldBy } from '../lib/nested';
 import { getBackend, mayRun } from '../lib/backend';
 import { formatRelative, formatTime } from '../lib/time';
 import { useAppStore } from '../store';
@@ -16,7 +19,23 @@ export function InboxView(): React.JSX.Element {
   const [markingAll, setMarkingAll] = useState(false);
   // Synchronous guard: duplicate clicks in the same tick must not both fire.
   const busyRef = useRef(new Set<number>());
-  const visible = notifications.filter((n) => showRead || !n.read);
+  const runs = useAppStore((s) => s.runs);
+  const activeRuns = useAppStore((s) => s.activeRuns);
+  // Those stand above with their question.
+  const asking = new Set(
+    mergeActiveRuns(runs, activeRuns)
+      .filter((run) => run.status === 'paused' && heldBy(run) === null)
+      .map((run) => run.id),
+  );
+  const visible = notifications.filter(
+    (n) =>
+      (showRead || !n.read) &&
+      !(
+        !showRead &&
+        ['approval', 'feedback'].includes(n.kind) &&
+        asking.has(n.runId ?? '')
+      ),
+  );
 
   const track = (id: number, busy: boolean): void => {
     if (busy) busyRef.current.add(id);
@@ -64,6 +83,11 @@ export function InboxView(): React.JSX.Element {
     })();
   };
 
+  const openWaiting = (runId: string): void => {
+    setMessage(null);
+    openRunInRuns(runId).catch((err: unknown) => setMessage(errorMessage(err)));
+  };
+
   const unread = notifications.filter((n) => !n.read).length;
 
   const markAllRead = (): void => {
@@ -103,19 +127,16 @@ export function InboxView(): React.JSX.Element {
               {markingAll ? 'Marking…' : 'Mark all read'}
             </button>
           )}
-          <button
-            className="btn btn-ghost"
-            onClick={() => {
-              setView('automations');
-            }}
-          >
-            Automations <span aria-hidden="true">→</span>
+          <button className="btn btn-ghost" onClick={() => setView('sent')}>
+            Sent and changed <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>
       <div className="view">
         {message !== null && <Notice variant="error">{message}</Notice>}
-        {visible.length === 0 && (
+        <WaitingRuns onOpenRun={openWaiting} />
+        <UnsureActions onOpenRun={openWaiting} />
+        {visible.length === 0 && asking.size === 0 && (
           <div className="empty-state">
             <h2>All caught up</h2>
             <p>

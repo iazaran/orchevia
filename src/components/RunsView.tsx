@@ -101,7 +101,9 @@ import {
   roundOf,
 } from '../lib/questions';
 import { AskedQuestions, QuestionsPanel } from './StepQuestions';
-import { AfterYes, ApprovalOffer, StandingNote } from './ApprovalOffer';
+import { ApprovalDecision } from './ApprovalDecision';
+import { RunSent } from './SentActions';
+import { StandingNote } from './ApprovalOffer';
 import { standingOf } from '../lib/standing';
 import type { StoredNodeResult, StoredRun } from '../lib/workflow';
 
@@ -1103,12 +1105,6 @@ export function RunsView(): React.JSX.Element {
     void actOnRun(runId, 'cancel', () => getBackend().cancelRun(runId));
   };
 
-  // The approval note belongs to the run it was typed for.
-  const [noteDraft, setNoteDraft] = useState<{ runId: string | null; text: string }>({
-    runId: null,
-    text: '',
-  });
-  const note = noteDraft.runId === activeRunId ? noteDraft.text : '';
   const [expandedOutputState, setExpandedOutputState] = useState<{
     runId: string | null;
     values: Record<string, boolean>;
@@ -1233,30 +1229,6 @@ export function RunsView(): React.JSX.Element {
     if (activeRunId === null || selectedResults === undefined) return;
     loadFeedback(activeRunId);
   }, [activeRunId, selectedResults, loadFeedback]);
-
-  // The approval whose next ones go on by themselves, by its row.
-  const [goOnFor, setGoOnFor] = useState<number | null>(null);
-  const approve = (runId: string, approved: boolean): void => {
-    if (pendingApproval === undefined) return;
-    void actOnRun(runId, 'decision', async () => {
-      await getBackend().approveRun(
-        runId,
-        approved,
-        note === '' ? undefined : note,
-        pendingApproval.id,
-      );
-      setNoteDraft((draft) => (draft.runId === runId ? { runId, text: '' } : draft));
-      if (approved && goOnFor === pendingApproval.id && note === '')
-        await getBackend()
-          .letApprovalPass(runId, pendingApproval.nodeId)
-          .catch((err: unknown) =>
-            setMessage(
-              `Approved. The next run asks again, as this could not be saved: ${errorMessage(err)}`,
-              'warn',
-            ),
-          );
-    });
-  };
 
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
@@ -1798,170 +1770,124 @@ export function RunsView(): React.JSX.Element {
                     );
                   })}
                 </div>
-                {/* The question belongs next to its answer, not only in the step below. */}
-                {approvalWaits && !!pendingApproval?.error && (
-                  <p className="approval-question">{pendingApproval.error}</p>
-                )}
-                {approvalWaits && pendingApproval !== undefined && (
-                  <>
-                    <AfterYes run={activeRun} nodeId={pendingApproval.nodeId} />
-                    <ApprovalOffer
-                      key={`offer-${activeRun.id}-${String(pendingApproval.id)}`}
-                      runId={activeRun.id}
-                      noted={note !== ''}
-                      checked={goOnFor === pendingApproval.id}
-                      onChange={(on) => setGoOnFor(on ? pendingApproval.id : null)}
-                    />
-                  </>
-                )}
-                <div id="run-actions" tabIndex={-1} className="run-actions">
-                  {mayRun() && approvalWaits && (
-                    <>
-                      <button
-                        className="btn btn-primary"
-                        disabled={
-                          pendingApproval === undefined ||
-                          pendingRuns.includes(`decision:${activeRun.id}`)
-                        }
-                        onClick={() => void approve(activeRun.id, true)}
-                      >
-                        Approve & continue
-                      </button>
-                      <button
-                        className="btn btn-danger"
-                        disabled={
-                          pendingApproval === undefined ||
-                          pendingRuns.includes(`decision:${activeRun.id}`)
-                        }
-                        onClick={() => void approve(activeRun.id, false)}
-                      >
-                        Reject
-                      </button>
-                    </>
-                  )}
-                  {activeRun.execution?.childPause !== undefined &&
-                    activeRun.status === 'paused' && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const below = activeRun.execution?.childPause?.runId;
-                          if (below !== undefined) openRelated(below);
-                        }}
-                      >
-                        Open the waiting run
-                      </button>
-                    )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.spendPause && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const pause = activeRun.execution?.spendPause;
-                          if (pause) setSpendDecision({ runId: activeRun.id, pause });
-                        }}
-                      >
-                        Decide about the limit
-                      </button>
-                    )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.feedback?.pause && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => setFeedbackPauseOpen(true)}
-                      >
-                        Decide about the corrections
-                      </button>
-                    )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.usagePause && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const pause = activeRun.execution?.usagePause;
-                          if (pause) setUsageDecision({ runId: activeRun.id, pause });
-                        }}
-                      >
-                        Decide about the usage limit
-                      </button>
-                    )}
-                  {mayRun() && activeRun.status === 'paused' && questionsPaused && (
-                    <button
-                      className="btn btn-primary"
-                      disabled={waitingQuestions.length === 0}
-                      onClick={() => {
-                        const first = waitingQuestions[0];
-                        if (first === undefined) return;
-                        const panel = document.getElementById(
-                          `questions-${String(first.resultId)}`,
-                        );
-                        panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-                        panel?.querySelector<HTMLElement>('.question-card')?.focus();
-                      }}
-                    >
-                      Answer questions
-                    </button>
-                  )}
-                  {!isOnce(activeRun) && (
-                    <button
-                      className="btn btn-ghost"
-                      onClick={() => {
-                        void showRunOverlay(activeRun.id).catch((err: unknown) =>
-                          setActionError(errorMessage(err)),
-                        );
-                      }}
-                    >
-                      Show on canvas
-                    </button>
-                  )}
-                  {mayEdit() && (
-                    <RememberRunButton
+                <div id="run-actions" tabIndex={-1}>
+                  {approvalWaits && pendingApproval !== undefined && (
+                    <ApprovalDecision
+                      key={`${activeRun.id}-${String(pendingApproval.id)}`}
                       run={activeRun}
-                      onMessage={(text, variant) => {
-                        setMessage(text, variant);
-                      }}
+                      row={pendingApproval}
+                      busy={pendingRuns.includes(`decision:${activeRun.id}`)}
+                      decide={(work) => void actOnRun(activeRun.id, 'decision', work)}
+                      onChecked={() => void refreshRunData()}
                     />
                   )}
-                  {mayRun() &&
-                    (activeRun.status === 'running' || activeRun.status === 'paused') && (
+                  <div className="run-actions">
+                    {activeRun.execution?.childPause !== undefined &&
+                      activeRun.status === 'paused' && (
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const below = activeRun.execution?.childPause?.runId;
+                            if (below !== undefined) openRelated(below);
+                          }}
+                        >
+                          Open the waiting run
+                        </button>
+                      )}
+                    {mayRun() &&
+                      activeRun.status === 'paused' &&
+                      activeRun.execution?.spendPause && (
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const pause = activeRun.execution?.spendPause;
+                            if (pause) setSpendDecision({ runId: activeRun.id, pause });
+                          }}
+                        >
+                          Decide about the limit
+                        </button>
+                      )}
+                    {mayRun() &&
+                      activeRun.status === 'paused' &&
+                      activeRun.execution?.feedback?.pause && (
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => setFeedbackPauseOpen(true)}
+                        >
+                          Decide about the corrections
+                        </button>
+                      )}
+                    {mayRun() &&
+                      activeRun.status === 'paused' &&
+                      activeRun.execution?.usagePause && (
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const pause = activeRun.execution?.usagePause;
+                            if (pause) setUsageDecision({ runId: activeRun.id, pause });
+                          }}
+                        >
+                          Decide about the usage limit
+                        </button>
+                      )}
+                    {mayRun() && activeRun.status === 'paused' && questionsPaused && (
+                      <button
+                        className="btn btn-primary"
+                        disabled={waitingQuestions.length === 0}
+                        onClick={() => {
+                          const first = waitingQuestions[0];
+                          if (first === undefined) return;
+                          const panel = document.getElementById(
+                            `questions-${String(first.resultId)}`,
+                          );
+                          panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                          panel?.querySelector<HTMLElement>('.question-card')?.focus();
+                        }}
+                      >
+                        Answer questions
+                      </button>
+                    )}
+                    {!isOnce(activeRun) && (
                       <button
                         className="btn btn-ghost"
-                        disabled={
-                          pendingRuns.includes(`cancel:${activeRun.id}`) ||
-                          (activeRun.status === 'paused' &&
-                            pendingRuns.includes(`decision:${activeRun.id}`))
-                        }
-                        onClick={() => void cancel(activeRun.id)}
+                        onClick={() => {
+                          void showRunOverlay(activeRun.id).catch((err: unknown) =>
+                            setActionError(errorMessage(err)),
+                          );
+                        }}
                       >
-                        Cancel run
+                        Show on canvas
                       </button>
                     )}
-                </div>
-                {mayRun() &&
-                  activeRun.status === 'paused' &&
-                  activeRun.execution?.spendPause === undefined &&
-                  activeRun.execution?.usagePause === undefined &&
-                  activeRun.execution?.feedback?.pause === undefined &&
-                  heldByRun === null &&
-                  !questionsPaused && (
-                    <div className="field" style={{ maxWidth: 560 }}>
-                      <label className="field-label" htmlFor="approve-note">
-                        Note (optional, kept with your answer)
-                      </label>
-                      <textarea
-                        id="approve-note"
-                        className="textarea"
-                        rows={2}
-                        placeholder="Looks good, but change the title first."
-                        value={note}
-                        onChange={(e) => {
-                          setNoteDraft({ runId: activeRunId, text: e.target.value });
+                    {mayEdit() && (
+                      <RememberRunButton
+                        run={activeRun}
+                        onMessage={(text, variant) => {
+                          setMessage(text, variant);
                         }}
                       />
-                    </div>
-                  )}
+                    )}
+                    {mayRun() &&
+                      (activeRun.status === 'running' ||
+                        activeRun.status === 'paused') && (
+                        <button
+                          className="btn btn-ghost"
+                          disabled={
+                            pendingRuns.includes(`cancel:${activeRun.id}`) ||
+                            (activeRun.status === 'paused' &&
+                              pendingRuns.includes(`decision:${activeRun.id}`))
+                          }
+                          onClick={() => void cancel(activeRun.id)}
+                        >
+                          Cancel run
+                        </button>
+                      )}
+                  </div>
+                </div>
+                <RunSent
+                  runId={activeRun.id}
+                  version={`${activeRun.status} ${String(results.at(-1)?.id ?? 0)} ${results.at(-1)?.status ?? ''}`}
+                />
                 {rehearsal && (
                   <RehearsalSummary
                     workflow={runWorkflow}

@@ -102,6 +102,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **What it can touch** ([guide](./docs/execution.md#what-a-workflow-can-touch)). Before a run, an
   automation or a new template you read, by name, which services get something from you, which folders
   can change, which AI reads along and which keys are used, and what waits for your yes first.
+- **Approve the exact words** ([guide](./docs/execution.md#approve-the-exact-words)). Before a comment,
+  a message or a file goes out you read the finished text, where it goes and what it was made from,
+  and you can change it. Your yes sends that text and nothing else. When there is a new commit, or
+  anything else is different by then, nothing is sent and you are asked again.
+- **Nothing is sent twice** ([guide](./docs/execution.md#sent-and-changed)). Orchevia keeps a line for
+  everything that goes out. When an answer gets lost it looks there, or asks you, before it does
+  anything again. **Sent and changed** in the Inbox shows it all.
+- **Decide from the Inbox**, also on your phone: the question, the exact text and the buttons are in
+  one place.
 - **Approvals that learn** ([guide](./docs/execution.md#approvals-that-learn)). You read what follows
   your yes. After three in a row, the same approval can answer itself the next 10 times. It asks again
   after that, and at once when the workflow changes or a run goes wrong.

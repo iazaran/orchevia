@@ -1,3 +1,8 @@
+import { stepLabel } from './run-report';
+import type { OutsideAction, OutsideKind, WhichActions } from './actions';
+import { exactIn, type ExactApproval, type PlannedAction, type Reviewed } from './exact';
+import { outsideKind } from './exact-steps';
+import { mockDecide, mockExact } from './mock-exact';
 import {
   aiService,
   connectionAddress,
@@ -625,7 +630,17 @@ export interface Backend {
     approved: boolean,
     note?: string,
     expectedApprovalId?: number,
+    /** For an approval that shows the exact text: what the person saw. */
+    reviewed?: Reviewed,
   ): Promise<void>;
+  /** Compare what an exact approval shows with how everything is now. */
+  lookAgain(runId: string, approvalId: number): Promise<ExactApproval>;
+  /** Run the steps again whose source changed, then ask again. */
+  checkNewVersion(runId: string, approvalId: number): Promise<void>;
+  /** What steps sent or changed outside Orchevia, newest first. */
+  listOutsideActions(which: WhichActions): Promise<OutsideAction[]>;
+  /** The person looked, and says whether it is there. */
+  settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction>;
   /** What the person did before with the approval that a run waits for. */
   approvalHabit(runId: string): Promise<ApprovalHabit | null>;
   /** After a yes: let this approval go on by itself the next times. */
@@ -1240,13 +1255,28 @@ class TauriBackend implements Backend {
     approved: boolean,
     note?: string,
     expectedApprovalId?: number,
+    reviewed?: Reviewed,
   ): Promise<void> {
     return this.invoke('approve_run', {
       runId,
       approved,
       note: note ?? null,
       expectedApprovalId: expectedApprovalId ?? null,
+      // A desktop before 1.2.0 knows no such value.
+      ...(reviewed !== undefined && { reviewed }),
     });
+  }
+  lookAgain(runId: string, approvalId: number): Promise<ExactApproval> {
+    return this.invoke('look_again', { runId, approvalId });
+  }
+  checkNewVersion(runId: string, approvalId: number): Promise<void> {
+    return this.invoke('check_new_version', { runId, approvalId });
+  }
+  listOutsideActions(which: WhichActions): Promise<OutsideAction[]> {
+    return this.invoke('list_outside_actions', { which });
+  }
+  settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction> {
+    return this.invoke('settle_outside_action', { id, happened });
   }
   getRun(runId: string): Promise<StoredRun | null> {
     return this.invoke('get_run', { runId });
@@ -1962,6 +1992,8 @@ class MockBackend implements Backend {
   private memoryEntryCounter = 1;
   /** What "Only new items" let through, by workflow and step. */
   private seen = new Map<string, { item: string; runId: string }[]>();
+  /** What the simulated steps sent or changed (`actions.rs`). */
+  private outside: OutsideAction[] = [];
   private counter = 1;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -2098,6 +2130,7 @@ class MockBackend implements Backend {
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
         seen?: [string, { item: string; runId: string }[]][];
+        outside?: OutsideAction[];
         projectFiles?: MockProjectData;
       };
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
@@ -2157,6 +2190,7 @@ class MockBackend implements Backend {
       this.memoryEntries = new Map(data.memoryEntries ?? []);
       this.memoryEntryCounter = data.memoryEntryCounter ?? 1;
       this.seen = new Map(data.seen ?? []);
+      this.outside = data.outside ?? [];
       // Runs a reload stopped still add their notes (as the engine at start).
       for (const id of interrupted) this.recordMockRunMemory(id);
     } catch {
@@ -2212,6 +2246,7 @@ class MockBackend implements Backend {
                 memoryEntryCounter: this.memoryEntryCounter,
               }),
           ...(this.seen.size === 0 ? {} : { seen: [...this.seen.entries()] }),
+          ...(this.outside.length === 0 ? {} : { outside: this.outside }),
           projectFiles: this.projectFiles.data(),
         }),
       );
@@ -3636,7 +3671,7 @@ class MockBackend implements Backend {
           }
         }
         const standing =
-          superseded || execution?.options.dryRun === true
+          superseded || execution?.options.dryRun === true || node.config.exact === true
             ? null
             : this.standingPass(run, nodeId);
         if (standing !== null) {
@@ -3648,7 +3683,11 @@ class MockBackend implements Backend {
         run.status = 'paused';
         // Like the core: the approval's message is the paused row's error.
         const paused = this.pushResult(runId, nodeId, 'paused', '');
-        if (!isPractice(run))
+        if (node.config.exact === true)
+          paused.structuredJson = JSON.stringify({
+            exact: this.exactNow(workflow, run, nodeId),
+          });
+        else if (!isPractice(run))
           paused.structuredJson = JSON.stringify({ asked: this.askedNow(run) });
         const vars = mockVariables(workflow, runId, results, run.inputs ?? {});
         paused.error = approvalText(node.config.message ?? '', vars);
@@ -3827,6 +3866,7 @@ class MockBackend implements Backend {
           }
           const number = String(value);
           if (op.op === 'commentIssue') {
+            this.mockOutsideWork(workflow, run, node);
             this.pushResult(
               runId,
               nodeId,
@@ -3854,6 +3894,7 @@ class MockBackend implements Backend {
             },
           });
         } else {
+          if (node.type === 'github') this.mockOutsideWork(workflow, run, node);
           this.pushResult(
             runId,
             nodeId,
@@ -5627,6 +5668,7 @@ class MockBackend implements Backend {
     approved: boolean,
     note?: string,
     expectedApprovalId?: number,
+    reviewed?: Reviewed,
   ): Promise<void> {
     const run = this.runs.find((r) => r.id === runId);
     if (
@@ -5647,6 +5689,8 @@ class MockBackend implements Backend {
       throw new Error('Approval changed. Refresh the run before deciding.');
     }
     const asked = askedIn(paused);
+    const shown = exactIn(paused);
+    const exact = shown === null || !approved ? null : mockDecide(shown, reviewed);
     const decision = this.pushResult(
       runId,
       paused.nodeId,
@@ -5654,7 +5698,8 @@ class MockBackend implements Backend {
       note ?? '',
     );
     // What the yes stands for goes on with it.
-    if (asked !== null) decision.structuredJson = JSON.stringify({ asked });
+    if (exact !== null) decision.structuredJson = JSON.stringify({ exact });
+    else if (asked !== null) decision.structuredJson = JSON.stringify({ asked });
     if (!approved) {
       run.status = 'failed';
       run.finishedAt = new Date().toISOString();
@@ -5673,6 +5718,147 @@ class MockBackend implements Backend {
     if (workflow === undefined) throw new Error('Workflow no longer exists.');
     void this.simulate(workflow, runId);
     this.resumeWaitingParents();
+  }
+
+  /** What waits for a yes, with the words that go out (`engine/exact.rs`). */
+  private exactNow(workflow: Workflow, run: StoredRun, nodeId: string): ExactApproval {
+    const vars = mockVariables(
+      workflow,
+      run.id,
+      this.results.get(run.id) ?? [],
+      run.inputs ?? {},
+    );
+    return mockExact(
+      workflow,
+      nodeId,
+      vars,
+      (node) =>
+        node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '',
+      (node) => this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
+    );
+  }
+
+  private waitsExactly(
+    runId: string,
+    approvalId: number,
+  ): { run: StoredRun; workflow: Workflow; row: StoredNodeResult } {
+    const run = this.runs.find((r) => r.id === runId);
+    const row = this.results.get(runId)?.at(-1);
+    const workflow = this.runWorkflows.get(runId);
+    if (
+      run?.status !== 'paused' ||
+      workflow === undefined ||
+      row?.id !== approvalId ||
+      exactIn(row) === null
+    )
+      throw new Error('This was decided meanwhile. Load it again.');
+    return { run, workflow, row };
+  }
+
+  async lookAgain(runId: string, approvalId: number): Promise<ExactApproval> {
+    const { run, workflow, row } = this.waitsExactly(runId, approvalId);
+    const shown = exactIn(row);
+    // The preview has no GitHub, so what was read stays as it is.
+    const now =
+      shown?.sources === undefined ? this.exactNow(workflow, run, row.nodeId) : shown;
+    row.structuredJson = JSON.stringify({ exact: now });
+    this.persist();
+    return now;
+  }
+
+  async checkNewVersion(runId: string, approvalId: number): Promise<void> {
+    const { run, workflow, row } = this.waitsExactly(runId, approvalId);
+    const shown = exactIn(row);
+    if (shown?.again === undefined)
+      throw new Error('This run cannot check the new version. Start it again.');
+    row.structuredJson = JSON.stringify({
+      exact: this.exactNow(workflow, run, row.nodeId),
+    });
+    this.persist();
+  }
+
+  async listOutsideActions({
+    runId,
+    uncertain,
+    before,
+    limit,
+  }: WhichActions): Promise<OutsideAction[]> {
+    return this.outside
+      .filter(
+        (one) =>
+          (runId === undefined || one.runId === runId) &&
+          (uncertain !== true || one.state === 'uncertain') &&
+          (before === undefined || one.id < before),
+      )
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit ?? 100)
+      .map((one) => ({
+        ...one,
+        workflowName: this.workflows.get(one.workflowId)?.name ?? '',
+      }));
+  }
+
+  async settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction> {
+    const line = this.outside.find((one) => one.id === id);
+    if (line?.state !== 'uncertain')
+      throw new Error(
+        'This is settled already. Load the page again to see it as it is now.',
+      );
+    line.state = happened ? 'confirmed' : 'failed';
+    line.proof = 'person';
+    line.problem = happened ? '' : 'You looked, and it did not happen.';
+    line.updatedAt = new Date().toISOString();
+    this.persist();
+    return line;
+  }
+
+  /** The words that a person said yes to for this step (`exact::standing`). */
+  private approvedWords(runId: string, nodeId: string): PlannedAction | null {
+    const rows = this.results.get(runId) ?? [];
+    const row = [...rows]
+      .reverse()
+      .find(
+        (one) =>
+          one.status === 'approved' &&
+          exactIn(one)?.actions.some((action) => action.nodeId === nodeId) === true,
+      );
+    if (row === undefined) return null;
+    if (rows.some((one) => one.nodeId === nodeId && one.id > row.id)) return null;
+    return exactIn(row)?.actions.find((action) => action.nodeId === nodeId) ?? null;
+  }
+
+  /** The line of the record for a simulated step (`actions.rs`). */
+  private wentOut(
+    run: StoredRun,
+    node: WorkflowNode,
+    kind: OutsideKind,
+    about: Pick<OutsideAction, 'target' | 'content'> & Partial<OutsideAction>,
+  ): void {
+    if (isPractice(run)) return;
+    const now = new Date().toISOString();
+    this.outside.push({
+      runId: run.id,
+      workflowId: run.workflowId,
+      workflowName: '',
+      nodeId: node.id,
+      step: stepLabel(node.id, node.label),
+      visit: 1,
+      part: '',
+      account: '',
+      title: '',
+      revision: '',
+      state: 'confirmed',
+      proof: 'answer',
+      externalId: '',
+      url: '',
+      problem: '',
+      approvalId: null,
+      createdAt: now,
+      updatedAt: now,
+      ...about,
+      kind,
+      id: Math.max(0, ...this.outside.map((one) => one.id)) + 1,
+    });
   }
 
   /** The approvals that go on by themselves, and those that did. */
@@ -7526,6 +7712,25 @@ class MockBackend implements Backend {
     return disk;
   }
 
+  /** What a step would have sent to GitHub or a web address. */
+  private mockOutsideWork(workflow: Workflow, run: StoredRun, node: WorkflowNode): void {
+    const kind = outsideKind(node);
+    if (kind === null) return;
+    const vars = mockVariables(
+      workflow,
+      run.id,
+      this.results.get(run.id) ?? [],
+      run.inputs ?? {},
+    );
+    const words = this.approvedWords(run.id, node.id);
+    const { what, text } = mockShownStep(workflow, node, 'sends', vars, { command: '' })
+      .about.rehearsed;
+    this.wentOut(run, node, kind, {
+      target: words?.target ?? what,
+      content: words?.content ?? text,
+    });
+  }
+
   private mockFileStep(
     workflow: Workflow,
     run: StoredRun,
@@ -7571,7 +7776,9 @@ class MockBackend implements Backend {
     }
     const rendered = renderPromptStrict(work.text ?? '', vars);
     if ('error' in rendered) throw new Error(rendered.error);
-    const text = rendered.rendered.trimEnd();
+    const text = (
+      this.approvedWords(run.id, node.id)?.content ?? rendered.rendered
+    ).trimEnd();
     if (text.trim() === '')
       throw new Error('The text is empty, so there is nothing to write.');
     const guard = needsCare(work, this.mockOrigins(workflow, run));
@@ -7604,6 +7811,7 @@ class MockBackend implements Backend {
         text: content,
       },
     ]);
+    this.wentOut(run, node, 'file', { target, content: text });
     const row = this.pushResult(run.id, node.id, 'succeeded', target);
     if (rows !== null && rows.leftOut.length > 0)
       row.stderr = `Left out, because the table has no such column: ${rows.leftOut.join(', ')}.`;
@@ -7638,6 +7846,7 @@ class MockBackend implements Backend {
     try {
       if (node.type === 'http') {
         const answer = mockWebAnswer(node.config.http ?? { url: '' }, vars);
+        if (outsideKind(node) !== null) this.mockOutsideWork(workflow, run, node);
         this.pushResult(run.id, node.id, 'succeeded', answer.text).structuredJson =
           JSON.stringify({
             http: {
@@ -7687,7 +7896,10 @@ class MockBackend implements Backend {
       } else if (node.type === 'file') {
         this.mockFileStep(workflow, run, node, vars);
       } else {
-        const { title, body } = mockMessage(node.config, vars, workflow.name);
+        const made = mockMessage(node.config, vars, workflow.name);
+        const words = this.approvedWords(run.id, node.id);
+        const [title, body] = [words?.title ?? made.title, words?.content ?? made.body];
+        this.wentOut(run, node, 'message', { target: 'Inbox', title, content: body });
         this.notifications = [
           ...this.notifications,
           {

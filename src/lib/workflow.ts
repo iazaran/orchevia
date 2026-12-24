@@ -2883,6 +2883,7 @@ export function createReviewWorkflow(profileIds: {
       config: {
         message:
           'The reviews found P0/P1 problems. Approve to post a note on the PR; reject to stop without posting.',
+        exact: true,
       },
       label: 'Post findings?',
     },

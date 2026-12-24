@@ -1,0 +1,138 @@
+.sent-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sent-line {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.sent-line.is-uncertain {
+  border-color: var(--warning);
+}
+.sent-line p {
+  margin: 0;
+}
+.sent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.sent-head strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sent-kind,
+.sent-about,
+.sent-proof {
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.sent-run {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.sent-text summary {
+  color: var(--text-1);
+  font-size: 13px;
+  cursor: pointer;
+}
+.sent-text[open] summary {
+  margin-bottom: 8px;
+}
+.sent-ask {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+}
+.sent-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.run-sent {
+  margin: 0 0 14px;
+}
+.run-sent > summary {
+  cursor: pointer;
+}
+.run-sent > summary .field-hint {
+  margin-inline-start: 8px;
+}
+.run-sent[open] > summary {
+  margin-bottom: 10px;
+}
+.run-sent > .btn,
+.sent-more {
+  margin-top: 10px;
+}
+.sent-filter {
+  margin-bottom: 14px;
+}
+.waiting-list {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.waiting-list h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.waiting-run {
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.waiting-run > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  cursor: pointer;
+}
+.waiting-run > summary strong {
+  overflow-wrap: anywhere;
+}
+.waiting-run[open] > summary {
+  margin-bottom: 12px;
+}
+.waiting-run .btn-open {
+  margin-bottom: 12px;
+}
+.waiting-other {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.waiting-other > span {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .sent-buttons > .btn {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+}

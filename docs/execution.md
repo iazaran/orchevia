@@ -312,6 +312,55 @@ that exits without reading it does not delay the node. Children receive the sear
 - `retrying` rows are intermediate: a restart during a retry delay re-runs the
   node from attempt 1 (prior attempts stay visible in history).
 
+### Approve the exact words
+
+With **Show exactly what will be sent** on, an approval prepares what the steps after it are
+about to do, before it asks. It is on for new approvals in front of a step that sends, posts or
+saves. You read, on the run page, in the Inbox and on a paired phone:
+
+- each comment, message, request, app call and file, with where it goes and as whom, and the
+  finished text;
+- what it was made from: the commit of a pull request, or a file, and whether that is still the
+  same;
+- which steps after it cannot be shown, such as an AI that has not written anything yet.
+
+You can change the words. Your yes stands for this text and nothing else: the step sends it as it
+is, and no AI is asked again.
+
+Right before it sends, Orchevia looks once more. It sends nothing and asks you again when
+
+- the pull request got a new commit, was closed or merged, or a file it read was changed;
+- it would now go to somebody else, or run as somebody else;
+- the text in the workflow is a different one, or your yes is older than 24 hours.
+
+**Check the new version** runs only the steps again whose source changed, and those that build on
+them, and then asks again. A service cannot promise more than it offers: GitHub accepts a comment
+without checking the commit it is about, so between that last look and the comment there is a
+moment that nobody can close. The card says so.
+
+These approvals never answer themselves, and a browser that shows an older version of Orchevia can
+only reject them. An ordinary approval, and feedback for a finished step, work as before.
+
+### Sent and changed
+
+Before a step sends, posts or writes something outside, Orchevia writes a line for it, and closes
+the line with the answer. **Inbox → Sent and changed** lists all of them, and each run shows its
+own.
+
+When an answer gets lost, because the line, the program or the power was gone, the line says
+**Please look**. Whoever goes on with the run, on any device, meets the same line:
+
+- When Orchevia can look there itself, as for a comment, a pull request or a file, it does. What it
+  finds is not done again.
+- Otherwise the step stops and you say **It is there** or **It is not there**. It is never sent
+  again on a guess.
+- What an earlier try confirmed is not repeated, also after a restart, a second tap or a press on
+  another device.
+
+A program or an AI that publishes by itself is written down as well, but nobody except the program
+can say what it did. After putting back a backup, runs from before it are treated as unsure, because
+the backup does not know what was sent since.
+
 ### Approvals that learn
 
 A waiting approval says what follows a yes: **After your yes: sends data to api.example.com**.

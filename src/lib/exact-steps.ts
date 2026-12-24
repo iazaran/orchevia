@@ -1,0 +1,63 @@
+import type { OutsideKind } from './actions';
+import { shownReason } from './rehearsal';
+import type { Workflow, WorkflowNode } from './workflow';
+
+/** What such a step does outside, or null (`sending.rs` `kind_of`). */
+export function outsideKind(node: WorkflowNode): OutsideKind | null {
+  if (shownReason(node, undefined) === null) return null;
+  switch (node.type) {
+    case 'message':
+      return 'message';
+    case 'file':
+      return 'file';
+    case 'http':
+      return 'web';
+    case 'mcp':
+      return 'app';
+    case 'github':
+      return node.config.githubOp?.op === 'createPr'
+        ? 'pullRequest'
+        : node.config.githubOp?.op === 'runWorkflow'
+          ? 'job'
+          : 'comment';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Whether this approval can show the words of a step after it. One behind which
+ * an AI still writes the text cannot (`mark_exact`).
+ */
+export function showsExactly(workflow: Workflow, approval: string): boolean {
+  const open = [approval];
+  const known = new Set(open);
+  for (let id = open.pop(); id !== undefined; id = open.pop())
+    for (const edge of workflow.edges) {
+      const next = workflow.nodes.find((node) => node.id === edge.target);
+      if (edge.source !== id || next === undefined || known.has(next.id)) continue;
+      known.add(next.id);
+      if (outsideKind(next) !== null) return true;
+      if (!['agent', 'approval', 'workflow'].includes(next.type)) open.push(next.id);
+    }
+  return false;
+}
+
+/** Let these approvals show the exact words, where they can and nobody said no. */
+export function markExact(
+  workflow: Workflow,
+  only: (node: WorkflowNode) => boolean = () => true,
+): Workflow {
+  const marks = (node: WorkflowNode): boolean =>
+    node.type === 'approval' &&
+    node.config.exact === undefined &&
+    only(node) &&
+    showsExactly(workflow, node.id);
+  if (!workflow.nodes.some(marks)) return workflow;
+  return {
+    ...workflow,
+    nodes: workflow.nodes.map((node) =>
+      marks(node) ? { ...node, config: { ...node.config, exact: true } } : node,
+    ),
+  };
+}

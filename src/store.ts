@@ -84,6 +84,7 @@ export type View =
   | 'workflows'
   | 'runs'
   | 'inbox'
+  | 'sent'
   | 'apps'
   | 'keys'
   | 'tools'
@@ -1280,6 +1281,7 @@ const SHOWN: readonly View[] = [
   'runs',
   'automations',
   'inbox',
+  'sent',
   'settings',
   'usage',
 ];
