@@ -335,6 +335,14 @@ fn a_link_is_followed_only_when_the_person_named_it() {
     save(&typed(&link), "three", true, false, nobody).unwrap();
     assert_eq!(text(&real), "three\n");
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    // The file behind the link is the one that is written.
+    let report = dir.path().join("report.pdf");
+    std::fs::write(&report, "%PDF\n").unwrap();
+    let other = dir.path().join("report.txt");
+    std::os::unix::fs::symlink(&report, &other).unwrap();
+    add(&typed(&other), "two", false, nobody).unwrap_err();
+    save(&typed(&other), "three", true, false, nobody).unwrap_err();
+    assert_eq!(text(&report), "%PDF\n");
     // Somebody else chose the name, so no link on the way counts.
     let folder = dir.path().join("folder");
     std::os::unix::fs::symlink("/", &folder).unwrap();

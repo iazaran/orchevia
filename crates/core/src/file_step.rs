@@ -626,9 +626,9 @@ pub(crate) fn list(folder: &Path) -> Result<Done, String> {
     })
 }
 
-/// Where a link of the person leads, or the file itself. Behind a name that is
-/// not theirs, [`Place::no_links`] has just looked, and nothing follows one that
-/// came since.
+/// Where a link of the person leads, or the file itself, to write there. Behind
+/// a name that is not theirs, [`Place::no_links`] has just looked, and nothing
+/// follows one that came since.
 fn target(place: &Place) -> Result<PathBuf, String> {
     match std::fs::symlink_metadata(&place.path) {
         Ok(meta) if meta.is_dir() => Err(format!(
@@ -636,7 +636,12 @@ fn target(place: &Place) -> Result<PathBuf, String> {
             shown(&place.path)
         )),
         Ok(meta) if meta.file_type().is_symlink() && place.within.is_none() => {
-            crate::paths::real(&place.path).map_err(|error| why(&place.path, &error))
+            let real = crate::paths::real(&place.path).map_err(|error| why(&place.path, &error))?;
+            // A link can have another ending than the file behind it.
+            match wrong_name(&crate::paths::with_slashes(&real)) {
+                Some(problem) => Err(problem),
+                None => Ok(real),
+            }
         }
         _ => Ok(place.path.clone()),
     }

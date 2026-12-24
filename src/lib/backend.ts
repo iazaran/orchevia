@@ -7502,13 +7502,16 @@ class MockBackend implements Backend {
       }
       return copy;
     };
-    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return inCopy(path);
+    // `/a/b/../c` is the file `/a/c`.
+    const straight = (whole: string): string =>
+      whole.startsWith('/') ? mockDirectory(whole) : whole;
+    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return inCopy(straight(path));
     const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
     if (folder === null)
       throw new Error('This step has no folder. Write the whole path of the file.');
     const root = folder.replace(/[\\/]+$/, '');
     const inside = path.replace(/^(?:\.[\\/]+)+/, '');
-    return inCopy(inside === '.' || inside === '' ? root : `${root}/${inside}`);
+    return inCopy(inside === '.' || inside === '' ? root : straight(`${root}/${inside}`));
   }
 
   /** The files that the simulated runs wrote stand for the disk, each one as it

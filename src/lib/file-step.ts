@@ -178,13 +178,13 @@ export function filePath(
   vars: Readonly<Record<string, string>>,
 ): string {
   const filled = { ...vars };
-  const names = referencedVariables(work.path).filter((name) =>
-    onlyAName(work, origins, name),
-  );
+  const free = (path: string): string[] =>
+    referencedVariables(path).filter((name) => onlyAName(work, origins, name));
   // The person's own part is read first: with a text of others in it, `file://`
-  // would mean something else.
+  // would mean something else. That can bring out more names.
   const template =
-    names.length > 0 ? normalizePathInput(work.path) : trimLikeRust(work.path);
+    free(work.path).length > 0 ? normalizePathInput(work.path) : trimLikeRust(work.path);
+  const names = free(template);
   for (const name of names) {
     const value = vars[name];
     if (value === undefined) continue;

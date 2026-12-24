@@ -29,7 +29,8 @@
     ["file:///work/%2E%2E/{{node.ai.output}}.md", false],
     ["in/{{node.ai.output}}/../b.md", true],
     ["in/{{ node.ai.output }}/../b.md", true],
-    ["file:///work/{{node.ai.output}}/%2E%2E/report.md", true]
+    ["file:///work/{{node.ai.output}}/%2E%2E/report.md", true],
+    ["file:///work/%7B%7Bnode.ai.output%7D%7D/../{{node.ai.output}}.md", true]
   ],
   "rows": [
     {
