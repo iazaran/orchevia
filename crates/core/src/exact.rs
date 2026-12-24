@@ -14,6 +14,7 @@
 
 use crate::actions::{digest, Kind};
 use crate::db::StoredNodeResult;
+use crate::fact_check::{Allow, Allowed, Evidence, NotReady, TextCheck};
 use crate::workflow::{Node, NodeKind, Workflow};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,8 @@ use std::path::Path;
 pub const VALID_HOURS: i64 = 24;
 /// The longest text that a person can put in.
 const MAX_TEXT: usize = 100_000;
+/// The longest reason for letting something through.
+const MAX_NOTE: usize = 2_000;
 /// A larger file is only recognised by its size and time.
 const MAX_READ: u64 = 32 * 1024 * 1024;
 
@@ -88,6 +91,9 @@ pub struct Planned {
     /// An earlier try did it already, so it is not done again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+    /// The facts in these words, compared with the sources (`fact_check.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<TextCheck>,
 }
 
 impl Planned {
@@ -114,7 +120,27 @@ impl Planned {
             limits: Vec::new(),
             only_if: None,
             done: false,
+            checks: Vec::new(),
         }
+    }
+
+    /// Everything that somebody will read, as one text. A value that is only a
+    /// number or a word needs its name to mean something. Mirrored by
+    /// `outgoingParts` in `src/lib/fact-check.ts`.
+    pub(crate) fn outgoing(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        parts.extend(self.title.clone().filter(|title| !title.trim().is_empty()));
+        if self.fields.is_empty() {
+            let values = self.json.then(|| serde_json::from_str(&self.content).ok());
+            match values.flatten() {
+                Some(value) => values_in("", &value, &mut parts),
+                None => parts.push(self.content.clone()),
+            }
+        }
+        for field in &self.fields {
+            parts.push(with_name(&field.name, &field.value));
+        }
+        parts.join("\n\n")
     }
 
     /// The words as one text: the content, or every value with its name.
@@ -135,6 +161,31 @@ impl Planned {
         } else {
             self.was.clone()
         }
+    }
+}
+
+fn with_name(name: &str, value: &str) -> String {
+    if name.is_empty() || value.trim().contains(char::is_whitespace) {
+        value.to_string()
+    } else {
+        format!("{name}: {value}")
+    }
+}
+
+/// The texts and numbers in JSON, as a person reads them.
+fn values_in(name: &str, value: &serde_json::Value, into: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(text) => into.push(with_name(name, text)),
+        serde_json::Value::Number(number) => into.push(with_name(name, &number.to_string())),
+        serde_json::Value::Array(items) => {
+            items.iter().for_each(|item| values_in(name, item, into));
+        }
+        serde_json::Value::Object(items) => {
+            items
+                .iter()
+                .for_each(|(name, item)| values_in(name, item, into));
+        }
+        _ => {}
     }
 }
 
@@ -217,6 +268,9 @@ pub struct Exact {
     /// Why an earlier yes did not count any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
+    /// Why this cannot go out as it is, for the lists of what waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_ready: Option<NotReady>,
     /// A name for all of it, so that a yes is for what the person saw.
     pub seen: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +298,9 @@ pub struct Reviewed {
     pub seen: String,
     #[serde(default)]
     pub edits: Vec<Edit>,
+    /// What they let through although no source says it.
+    #[serde(default)]
+    pub allow: Vec<Allow>,
 }
 
 /// Whether this approval shows the exact actions.
@@ -262,8 +319,42 @@ impl Exact {
         plain.seen = String::new();
         plain.notice = None;
         plain.again = None;
+        // A new file that changes no answer is no news.
+        for check in plain.actions.iter_mut().flat_map(|one| &mut one.checks) {
+            check.evidence = String::new();
+        }
         self.seen = digest(&[&serde_json::to_string(&plain).unwrap_or_default()]);
         self
+    }
+
+    fn checks(&self) -> impl Iterator<Item = &TextCheck> {
+        self.actions.iter().flat_map(|action| &action.checks)
+    }
+
+    /// The source that takes back what a text says, when nobody allowed it.
+    pub(crate) fn taken_back(&self) -> Option<&crate::claims::TakenBack> {
+        self.checks().find_map(|check| {
+            let back = check.report.taken_back.as_ref()?;
+            let open = check.open();
+            open.iter().any(|one| one.key == back.key).then_some(back)
+        })
+    }
+
+    pub(crate) fn why_not_ready(&self) -> Option<NotReady> {
+        if let Some(back) = self.taken_back() {
+            return Some(NotReady {
+                why: back.why.clone(),
+                passage: Some(back.passage.clone()),
+            });
+        }
+        if let Some(why) = &self.blocked {
+            return Some(NotReady {
+                why: why.clone(),
+                passage: None,
+            });
+        }
+        self.checks()
+            .find_map(|check| crate::fact_check::why_not(&check.report, &check.open()))
     }
 
     pub(crate) fn changed_source(&self) -> Option<&Checked> {
@@ -300,6 +391,7 @@ pub(crate) fn decide(
     mut exact: Exact,
     reviewed: Option<&Reviewed>,
     now: DateTime<Utc>,
+    kept: Kept,
 ) -> Result<Exact, String> {
     let Some(reviewed) = reviewed else {
         return Err("This approval shows the exact text that is sent, and this version of the page cannot show it. Update Orchevia here, or decide on the computer.".into());
@@ -319,15 +411,74 @@ pub(crate) fn decide(
             .iter_mut()
             .find(|action| action.node_id == edit.node_id && !action.done)
             .ok_or("One of the changed texts belongs to no action of this approval.")?;
-        change(action, edit)?;
+        if change(action, edit)? {
+            check_again(action, kept)?;
+        }
+    }
+    for allow in &reviewed.allow {
+        let known = |action: &&mut Planned| action.node_id == allow.node_id && !action.done;
+        let action = exact.actions.iter_mut().find(known);
+        let mut checks = action.into_iter().flat_map(|action| &mut action.checks);
+        let found = checks.find_map(|check| {
+            let mut open = check.open().into_iter();
+            Some((open.find(|one| one.key == allow.key)?, check))
+        });
+        let (problem, check) =
+            found.ok_or("You allowed something that this text does not say. Look at it again.")?;
+        let note = allow.note.trim();
+        if note.is_empty() {
+            return Err(format!(
+                "Write why “{}” may go out although it is not supported.",
+                problem.words
+            ));
+        }
+        check.allowed.push(Allowed {
+            key: problem.key,
+            words: problem.words,
+            why: problem.why,
+            note: note.chars().take(MAX_NOTE).collect(),
+        });
+    }
+    let open = exact.actions.iter().find_map(|action| {
+        let checks = action.checks.iter();
+        let mut open =
+            checks.filter_map(|check| crate::fact_check::why_not(&check.report, &check.open()));
+        Some((action, open.next()?))
+    });
+    if let Some((action, open)) = open {
+        return Err(format!(
+            "The text for “{}” is not ready. {} Change the words, or allow it this one time and write why.",
+            action.step, open.why
+        ));
     }
     exact.notice = None;
     exact.again = None;
+    exact.not_ready = None;
     exact.decided_at = Some(now);
     Ok(exact)
 }
 
-fn change(action: &mut Planned, edit: &Edit) -> Result<(), String> {
+/// Gives back what a check compared its text with, by the step and the name.
+pub(crate) type Kept<'a> = &'a dyn Fn(&TextCheck) -> Option<Evidence>;
+
+/// Compare the changed words with the same sources that the person sees.
+pub(crate) fn check_again(action: &mut Planned, kept: Kept) -> Result<(), String> {
+    let words = action.outgoing();
+    for check in &mut action.checks {
+        let evidence = kept(check).ok_or_else(|| {
+            format!(
+                "The sources of “{}” are not kept any more. Look again, then decide.",
+                check.step
+            )
+        })?;
+        check.report = evidence.check(&words);
+        check.allowed.clear();
+    }
+    Ok(())
+}
+
+/// Put in the words of the person. Whether that changed anything.
+pub(crate) fn change(action: &mut Planned, edit: &Edit) -> Result<bool, String> {
     let before = action.clone();
     let most = before.most.unwrap_or(MAX_TEXT).min(MAX_TEXT);
     let too_long = |text: &str| {
@@ -392,8 +543,9 @@ fn change(action: &mut Planned, edit: &Edit) -> Result<(), String> {
         }
         action.edited = true;
         action.was = before.made();
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 /// An action that the person said yes to.

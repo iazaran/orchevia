@@ -480,7 +480,7 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
 }
 
 /// Where a File step works and what it writes there.
-fn file_place(
+pub(super) fn file_place(
     db: &SqliteDb,
     task: &TaskInput,
     vars: &HashMap<String, String>,

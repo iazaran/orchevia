@@ -2,6 +2,7 @@ import { referencedVariables } from './agents';
 import { givesPlace, keepsRecords, writesFile } from './file-step';
 import type { WatcherKind } from './scheduler';
 import {
+  checksFacts,
   programName,
   shellScriptHolds,
   type Workflow,
@@ -136,6 +137,8 @@ const STRENGTH: readonly Outside[] = ['file', 'link', 'told', 'text'];
 
 /** What the result of a step is made of. Mirrors `Origins::result_of`. */
 function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
+  // `PASS` or `FAIL`.
+  if (checksFacts(node)) return undefined;
   if (node.type === 'http') return 'text';
   // Records are the entries that the step got, like changed data.
   if (node.type === 'file' && !keepsRecords(node)) {
@@ -180,6 +183,9 @@ export function originsOf(
     const kind = OUTSIDE_INPUTS[name];
     if (kind !== undefined) found.set(`input.${name}`, kind);
   }
+  // They quote what was checked and what it was compared with.
+  for (const node of workflow.nodes.filter(checksFacts))
+    for (const part of ['report', 'claims']) found.set(`node.${node.id}.${part}`, 'text');
   for (let changed = true; changed;) {
     changed = false;
     for (const node of workflow.nodes) {

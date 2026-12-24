@@ -1,8 +1,17 @@
 import { stepLabel } from './run-report';
 import type { OutsideAction, OutsideKind, WhichActions } from './actions';
-import { exactIn, type ExactApproval, type PlannedAction, type Reviewed } from './exact';
+import {
+  exactIn,
+  type ExactApproval,
+  type ExactEdit,
+  type PlannedAction,
+  type Reviewed,
+} from './exact';
+import { factParts, type Evidence, type ReadSource, type TextCheck } from './fact-check';
+import { isAbout } from './claims';
+import { textHash } from './text-hash';
 import { outsideKind } from './exact-steps';
-import { mockDecide, mockExact } from './mock-exact';
+import { mockChange, mockDecide, mockExact, type MockKnown } from './mock-exact';
 import {
   aiService,
   connectionAddress,
@@ -330,7 +339,13 @@ import {
   type BrowserActivity,
 } from './access';
 import type { AlertAddress, AlertChannel } from './alerts';
-import { HANDLED_SINCE, MAX_SEEN_ITEMS, runDataChange } from './data-change';
+import {
+  checkFacts,
+  factVerdict,
+  HANDLED_SINCE,
+  MAX_SEEN_ITEMS,
+  runDataChange,
+} from './data-change';
 import {
   isOutlookMailbox,
   mailboxProblems,
@@ -471,11 +486,13 @@ import type {
   Workflow,
 } from './workflow';
 import {
+  checksFacts,
   commandArgv,
   commandWorkingFolder,
   createSampleWorkflow,
   validateWorkflowLocal,
   MAX_ATTEMPTS_LIMIT,
+  reachableFrom,
 } from './workflow';
 import type { UsageFilter, UsageProviderDay, UsageSummary } from './usage';
 import {
@@ -680,6 +697,8 @@ export interface Backend {
   ): Promise<void>;
   /** Compare what an exact approval shows with how everything is now. */
   lookAgain(runId: string, approvalId: number): Promise<ExactApproval>;
+  /** Compare changed words of one action with the sources of its checks. */
+  checkWords(runId: string, approvalId: number, edit: ExactEdit): Promise<TextCheck[]>;
   /** Run the steps again whose source changed, then ask again. */
   checkNewVersion(runId: string, approvalId: number): Promise<void>;
   /** What steps sent or changed outside Orchevia, newest first. */
@@ -1424,6 +1443,9 @@ class TauriBackend implements Backend {
   }
   lookAgain(runId: string, approvalId: number): Promise<ExactApproval> {
     return this.invoke('look_again', { runId, approvalId });
+  }
+  checkWords(runId: string, approvalId: number, edit: ExactEdit): Promise<TextCheck[]> {
+    return this.invoke('check_words', { runId, approvalId, edit });
   }
   checkNewVersion(runId: string, approvalId: number): Promise<void> {
     return this.invoke('check_new_version', { runId, approvalId });
@@ -6062,7 +6084,8 @@ class MockBackend implements Backend {
     }
     const asked = askedIn(paused);
     const shown = exactIn(paused);
-    const exact = shown === null || !approved ? null : mockDecide(shown, reviewed);
+    const exact =
+      shown === null || !approved ? null : mockDecide(shown, reviewed, this.keptEvidence);
     const decision = this.pushResult(
       runId,
       paused.nodeId,
@@ -6109,6 +6132,7 @@ class MockBackend implements Backend {
       (node) => this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
       this.outlook.accounts(),
       [],
+      this.checksBefore(workflow, run, nodeId, vars),
       (node) => {
         if (!keepsRecords(node)) return undefined;
         const { text = '', records } = node.config.file ?? {};
@@ -6118,6 +6142,91 @@ class MockBackend implements Backend {
         return this.records.preview(place, records ?? { fields: [] }, rendered.rendered);
       },
     );
+  }
+
+  /** What texts were compared with, by its name (`fact_sources`). */
+  private readonly evidence = new Map<string, Evidence>();
+  private readonly keptEvidence = (check: TextCheck): Evidence | undefined =>
+    this.evidence.get(check.evidence ?? '');
+
+  private keepEvidence(evidence: Evidence): string {
+    const name = textHash(JSON.stringify(evidence));
+    this.evidence.set(name, evidence);
+    return name;
+  }
+
+  /** The checks before an approval, made again (`Facts::before`). */
+  private checksBefore(
+    workflow: Workflow,
+    run: StoredRun,
+    approval: string,
+    vars: Record<string, string>,
+  ): MockKnown[] {
+    return workflow.nodes.flatMap((node) => {
+      const change = node.config.data;
+      const row = [...(this.results.get(run.id) ?? [])]
+        .reverse()
+        .find((one) => one.nodeId === node.id);
+      if (
+        change === undefined ||
+        !checksFacts(node) ||
+        row?.status !== 'succeeded' ||
+        !reachableFrom(workflow, node.id).has(approval)
+      )
+        return [];
+      const read = this.mockSources(workflow, run, node, vars);
+      const { text, evidence } = checkFacts(change, vars, read);
+      return [
+        {
+          nodeId: node.id,
+          step: stepLabel(node.id, node.label),
+          draft: text,
+          source: change.source,
+          passed: row.stdout === 'PASS',
+          evidence,
+          name: this.keepEvidence(evidence),
+        },
+      ];
+    });
+  }
+
+  /** Files that the preview made itself. It reads no real ones, and no mails. */
+  private mockSources(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    vars: Record<string, string>,
+  ): ReadSource {
+    return (source, about) => {
+      const cannot = (why: string): Error =>
+        new Error(`The source '${source.name}' cannot be read: ${why}`);
+      if (source.from === 'mail') throw cannot('The preview has no mailbox.');
+      if (source.from === 'folder' && about.trim() === '')
+        throw new Error(
+          `It is not known whom the text is about, so nothing was looked up in '${source.name}'.`,
+        );
+      const file = { action: 'read' as const, path: source.text ?? '' };
+      const place = this.mockFilePlace(
+        workflow,
+        run,
+        { ...node, type: 'file', config: { ...node.config, file } },
+        vars,
+      );
+      const files = [...this.mockDisk().values()].filter((one) =>
+        source.from === 'folder'
+          ? one.folder === place && isAbout(`${one.relPath} ${one.text ?? ''}`, about)
+          : one.path === place,
+      );
+      if (files.length === 0 && source.from === 'file')
+        throw cannot('The preview cannot read the files of this computer.');
+      return files.map((one) => ({
+        name: source.from === 'folder' ? `${source.name}: ${one.relPath}` : source.name,
+        text: one.text ?? '',
+        at: one.modifiedAt,
+        saved: true,
+        ...(source.theirs === true && { theirs: true }),
+      }));
+    };
   }
 
   private waitsExactly(
@@ -6146,6 +6255,18 @@ class MockBackend implements Backend {
     row.structuredJson = JSON.stringify({ exact: now });
     this.persist();
     return now;
+  }
+
+  async checkWords(
+    runId: string,
+    approvalId: number,
+    edit: ExactEdit,
+  ): Promise<TextCheck[]> {
+    const { row } = this.waitsExactly(runId, approvalId);
+    const action = exactIn(row)?.actions.find((one) => one.nodeId === edit.nodeId);
+    if (action === undefined)
+      throw new Error('This text belongs to no action of this approval.');
+    return mockChange(action, edit, this.keptEvidence).checks ?? [];
   }
 
   async checkNewVersion(runId: string, approvalId: number): Promise<void> {
@@ -6465,7 +6586,10 @@ class MockBackend implements Backend {
   }
 
   async getRun(runId: string): Promise<StoredRun | null> {
-    return structuredClone(this.runs.find((r) => r.id === runId) ?? null);
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) return null;
+    const { notReady } = this.listed(run);
+    return structuredClone({ ...run, ...(notReady !== undefined && { notReady }) });
   }
   async runDefinitions(runId: string): Promise<Workflow[]> {
     const run = this.runs.find((r) => r.id === runId);
@@ -6482,18 +6606,25 @@ class MockBackend implements Backend {
         null,
     );
   }
+  /** A run of a list, with why its text is not ready (`NOT_READY`). */
+  private listed(run: StoredRun): StoredRun {
+    const waits = run.status === 'paused' ? this.results.get(run.id)?.at(-1) : undefined;
+    const notReady = exactIn(waits)?.notReady;
+    return { ...withoutMemoryText(run), ...(notReady !== undefined && { notReady }) };
+  }
+
   async listRuns(limit = 50): Promise<StoredRun[]> {
     return this.runs
       .filter((run) => !isNestedRun(run) && run.execution?.trial === undefined)
       .slice(0, limit)
-      .map(withoutMemoryText);
+      .map((run) => this.listed(run));
   }
 
   async listActiveRuns(): Promise<StoredRun[]> {
     return this.runs
       .filter((run) => ['pending', 'running', 'paused'].includes(run.status))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
-      .map(withoutMemoryText);
+      .map((run) => this.listed(run));
   }
 
   async searchRuns(filter: RunFilter): Promise<StoredRun[]> {
@@ -6507,7 +6638,7 @@ class MockBackend implements Backend {
       )
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
       .slice(0, Math.min(Math.max(filter.limit, 1), MAX_FOUND_RUNS))
-      .map(withoutMemoryText);
+      .map((run) => this.listed(run));
   }
 
   async getRunResults(runId: string): Promise<StoredNodeResult[]> {
@@ -8690,6 +8821,20 @@ class MockBackend implements Backend {
           });
       } else if (node.type === 'data') {
         const change = node.config.data ?? { source: '', changes: [] };
+        if (checksFacts(node)) {
+          const read = this.mockSources(workflow, run, node, vars);
+          const { text, evidence, report } = checkFacts(change, vars, read);
+          if (text.trim() === '') throw new Error('The text to check is empty.');
+          this.pushResult(
+            run.id,
+            node.id,
+            'succeeded',
+            factVerdict(report),
+          ).structuredJson = JSON.stringify({
+            facts: { report, evidence: this.keepEvidence(evidence) },
+          });
+          return;
+        }
         const seen = this.seenBefore(workflow.id, node.id, run.id);
         const changed = runDataChange(change, vars, (item) => seen.has(item));
         if (!practice && changed.fresh.length > MAX_SEEN_ITEMS)
@@ -9499,6 +9644,8 @@ function mockVariables(
     vars[`node.${r.nodeId}.output`] = r.stdout;
     vars[`node.${r.nodeId}.status`] = r.status;
     if (r.exitCode !== undefined) vars[`node.${r.nodeId}.exitCode`] = String(r.exitCode);
+    for (const [part, text] of factParts(r.structuredJson))
+      vars[`node.${r.nodeId}.${part}`] = text;
     if (['succeeded', 'failed', 'approved', 'rejected'].includes(r.status))
       visits.set(r.nodeId, (visits.get(r.nodeId) ?? 0) + 1);
     try {

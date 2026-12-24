@@ -589,11 +589,15 @@ impl Scheduler {
         // With a full queue the others stay on the server, where none is lost.
         let room = state.waiting.len() < MAX_QUEUE;
         if first || (room && (state.behind || Self::look_now(watcher, state.read_at, now))) {
+            let known = state.waiting.len();
             let session = self
                 .read_heads(watcher, &mailbox, &mut state, first)
                 .await?;
             state.read_at = Some(now);
             self.save_watch_state(watcher, &state)?;
+            if state.waiting.len() > known {
+                starter.look_at_waiting(&watcher.workflow_id);
+            }
             if first && state.waiting.is_empty() {
                 session.end().await;
                 return quiet("first check done. The next new mail starts a run");

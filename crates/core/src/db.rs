@@ -143,6 +143,21 @@ pub struct StoredRun {
     /// Workflow input values used for this run (merged over defaults).
     #[serde(default)]
     pub inputs: std::collections::HashMap<String, String>,
+    /// Why the text that it waits with cannot go out as it is
+    /// (`fact_check.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_ready: Option<crate::fact_check::NotReady>,
+}
+
+/// The last question of a run that waits, for [`StoredRun::not_ready`]. The
+/// table of runs is `runs` in the query.
+const NOT_READY: &str = "CASE WHEN runs.status = 'paused' THEN (
+    SELECT CASE WHEN json_valid(n.structured_json)
+                THEN json_extract(n.structured_json, '$.exact.notReady') END
+    FROM node_results n WHERE n.run_id = runs.id ORDER BY n.id DESC LIMIT 1) END";
+
+fn not_ready(found: Option<String>) -> Option<crate::fact_check::NotReady> {
+    serde_json::from_str(&found?).ok()
 }
 
 /// The most runs one search returns. Filters reach the older ones.
@@ -526,6 +541,7 @@ impl SqliteDb {
         conn.execute_batch(crate::actions::TABLE)?;
         conn.execute_batch(crate::examples::TABLES)?;
         conn.execute_batch(crate::record_review::TABLE)?;
+        conn.execute_batch(crate::fact_check::TABLE)?;
         conn.execute_batch(crate::project_files::TABLES)?;
         conn.execute_batch(crate::browser_activity::TABLES)?;
         conn.execute_batch(crate::web_export::TABLE)?;
@@ -1556,6 +1572,7 @@ impl SqliteDb {
             started_at: now,
             finished_at: None,
             inputs: inputs.clone(),
+            not_ready: None,
         })
     }
 
@@ -1731,7 +1748,13 @@ impl SqliteDb {
         }
         if let Some(exact) = crate::exact::exact_in(&question) {
             let exact = if approved {
-                crate::exact::decide(exact, reviewed, Utc::now()).map_err(DbError::Refused)?
+                let kept = |check: &crate::fact_check::TextCheck| {
+                    crate::fact_check::kept_in(&tx, id, &check.node_id, &check.evidence)
+                        .ok()
+                        .flatten()
+                };
+                crate::exact::decide(exact, reviewed, Utc::now(), &kept)
+                    .map_err(DbError::Refused)?
             } else {
                 exact
             };
@@ -1867,18 +1890,19 @@ impl SqliteDb {
         let words: Vec<&str> = text.split_whitespace().collect();
         let conn = self.connection()?;
         // SQLite's LIKE ignores case for ASCII only, so text is compared here.
-        let mut stmt = conn.prepare(
-            "SELECT r.id, r.workflow_id, r.status, r.started_at, r.finished_at, r.inputs,
-                    r.execution_json, w.name,
-                    CASE WHEN ?4 AND json_valid(r.workflow_definition)
-                         THEN json_extract(r.workflow_definition, '$.name') END
-             FROM runs r LEFT JOIN workflows w ON w.id = r.workflow_id
-             WHERE r.trial_id IS NULL AND (?1 = '' OR r.workflow_id = ?1)
-               AND (?2 = '' OR r.status = ?2
-                    OR (?2 = 'active' AND r.status IN ('pending', 'running', 'paused')))
-               AND (r.parent_run_id IS NULL OR ?4 OR ?1 != '' OR ?2 != '')
-             ORDER BY r.started_at DESC, r.rowid DESC LIMIT ?3",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT runs.id, runs.workflow_id, runs.status, runs.started_at, runs.finished_at, runs.inputs,
+                    runs.execution_json, w.name,
+                    CASE WHEN ?4 AND json_valid(runs.workflow_definition)
+                         THEN json_extract(runs.workflow_definition, '$.name') END,
+                    {NOT_READY}
+             FROM runs LEFT JOIN workflows w ON w.id = runs.workflow_id
+             WHERE runs.trial_id IS NULL AND (?1 = '' OR runs.workflow_id = ?1)
+               AND (?2 = '' OR runs.status = ?2
+                    OR (?2 = 'active' AND runs.status IN ('pending', 'running', 'paused')))
+               AND (runs.parent_run_id IS NULL OR ?4 OR ?1 != '' OR ?2 != '')
+             ORDER BY runs.started_at DESC, runs.rowid DESC LIMIT ?3",
+        ))?;
         let searching = !words.is_empty();
         let mut rows = stmt.query(params![
             filter.workflow_id,
@@ -1930,6 +1954,7 @@ impl SqliteDb {
                     .get::<_, Option<String>>(4)?
                     .and_then(|s| s.parse().ok()),
                 inputs,
+                not_ready: not_ready(row.get(9)?),
             });
             if out.len() as i64 == limit {
                 break;
@@ -2111,7 +2136,7 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let mut stmt = conn.prepare(&format!(
-            "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json FROM runs WHERE ({condition}) AND (?2 IS NULL OR workflow_id = ?2) ORDER BY started_at DESC LIMIT ?1",
+            "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json, {NOT_READY} FROM runs WHERE ({condition}) AND (?2 IS NULL OR workflow_id = ?2) ORDER BY started_at DESC LIMIT ?1",
         ))?;
         let rows = stmt.query_map(params![limit, workflow_id], |row| {
             Ok((
@@ -2122,11 +2147,12 @@ impl SqliteDb {
                 row.get::<_, Option<String>>(4)?,
                 row.get::<_, Option<String>>(5)?,
                 row.get::<_, String>(6)?,
+                row.get::<_, Option<String>>(7)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (id, workflow_id, status, started_at, finished_at, inputs, execution) = row?;
+            let (id, workflow_id, status, started_at, finished_at, inputs, execution, open) = row?;
             let mut execution: RunExecution = serde_json::from_str(&execution)?;
             // Lists show which memory a run continued, never its text (up to
             // 32,000 characters a run): `get_run` and the engine keep it.
@@ -2143,6 +2169,7 @@ impl SqliteDb {
                 inputs: inputs
                     .and_then(|s| serde_json::from_str(&s).ok())
                     .unwrap_or_default(),
+                not_ready: not_ready(open),
             });
         }
         Ok(out)
@@ -2158,6 +2185,7 @@ impl SqliteDb {
             Option<String>,
             Option<String>,
             String,
+            Option<String>,
         );
         let conn = self
             .conn
@@ -2165,7 +2193,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let row: Option<RunRow> = conn
             .query_row(
-                "SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json FROM runs WHERE id = ?1",
+                &format!("SELECT id, workflow_id, status, started_at, finished_at, inputs, execution_json, {NOT_READY} FROM runs WHERE id = ?1"),
                 params![id],
                 |row| {
                     Ok((
@@ -2176,12 +2204,13 @@ impl SqliteDb {
                         row.get(4)?,
                         row.get(5)?,
                         row.get(6)?,
+                        row.get(7)?,
                     ))
                 },
             )
             .optional()?;
         row.map(
-            |(id, workflow_id, status, started_at, finished_at, inputs, execution)| -> DbResult<StoredRun> { Ok(StoredRun {
+            |(id, workflow_id, status, started_at, finished_at, inputs, execution, open)| -> DbResult<StoredRun> { Ok(StoredRun {
                 execution: serde_json::from_str(&execution)?,
                 id,
                 workflow_id,
@@ -2191,6 +2220,7 @@ impl SqliteDb {
                 inputs: inputs
                     .and_then(|s| serde_json::from_str(&s).ok())
                     .unwrap_or_default(),
+                not_ready: not_ready(open),
             }) },
         ).transpose()
     }

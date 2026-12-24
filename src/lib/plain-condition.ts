@@ -64,6 +64,8 @@ const STEP_PARTS: Record<string, (step: string) => string> = {
   summary: (step) => `What ${step} did, in one sentence`,
   added: (step) => `How many records ${step} added`,
   toReview: (step) => `How many entries of ${step} need a look`,
+  report: (step) => `What ${step} found, in words`,
+  claims: (step) => `What ${step} found, as a list`,
 };
 
 /** `node.a.output` as “Result of “Write the news””. Unknown names stay as they are. */

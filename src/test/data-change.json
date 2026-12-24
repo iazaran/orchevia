@@ -1,5 +1,5 @@
 {
-  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10'.",
+  "about": "Shared by data::run and data::problems (crates/core/src/data.rs) and runDataChange and dataChangeProblems (src/lib/data-change.ts). input is the output of the step before; input.limit is '10' and input.mailText is 'Booking confirmed, Noor, 20 % off'.",
   "cases": [
     {
       "name": "a duplicate is remembered with the item that stays for it",
@@ -262,6 +262,97 @@
         ]
       },
       "output": "0"
+    },
+    {
+      "name": "the facts in a text stand in a source",
+      "input": "Welcome, Noor. Check-in starts at 15:00.",
+      "change": {
+        "changes": [
+          {
+            "op": "check",
+            "sources": [
+              { "name": "Booking", "text": "Confirmed, Noor, 11 May, check-in 15:00" }
+            ]
+          }
+        ]
+      },
+      "output": "PASS"
+    },
+    {
+      "name": "a fact that no source has",
+      "input": "Welcome, Noor. You can arrive at 10:00.",
+      "change": {
+        "changes": [
+          {
+            "op": "check",
+            "sources": [
+              { "name": "Booking", "text": "Confirmed, Noor, 11 May, check-in 15:00" }
+            ]
+          }
+        ]
+      },
+      "output": "FAIL"
+    },
+    {
+      "name": "only a part of the data is checked",
+      "input": "{\"reply\":\"Welcome, Noor. Check-in starts at 15:00.\",\"note\":\"20 % off\"}",
+      "change": {
+        "changes": [
+          { "op": "take", "path": "reply" },
+          {
+            "op": "check",
+            "about": "Noor",
+            "sources": [
+              { "name": "Booking", "text": "Confirmed, Noor, 11 May, check-in 15:00" }
+            ]
+          }
+        ]
+      },
+      "output": "PASS"
+    },
+    {
+      "name": "a verdict that the person lets pass",
+      "input": "Dear Noor, breakfast costs 12 euros.",
+      "change": {
+        "changes": [
+          {
+            "op": "check",
+            "sources": [
+              {
+                "name": "Booking",
+                "from": "text",
+                "text": "Confirmed, Noor, 11 May, check-in 15:00"
+              }
+            ],
+            "pass": ["notSupported"]
+          }
+        ]
+      },
+      "output": "PASS"
+    },
+    {
+      "name": "a source that needs a run",
+      "input": "Welcome, Noor.",
+      "change": {
+        "changes": [
+          {
+            "op": "check",
+            "about": "Noor",
+            "sources": [{ "name": "Mails", "from": "mail" }]
+          }
+        ]
+      },
+      "error": "The source 'Mails' is only read while the workflow runs."
+    },
+    {
+      "name": "the mail that started the run confirms nothing",
+      "input": "Dear Noor, you get 20 % off.",
+      "change": {
+        "changes": [
+          { "op": "check", "sources": [{ "name": "Mail", "text": "{{input.mailText}}" }] }
+        ]
+      },
+      "output": "FAIL"
     }
   ],
   "problems": [
@@ -302,6 +393,64 @@
         "Change 5: 'a[x]' is not a path. Write field names with dots, such as 'data.items[0].name'.",
         "Use 'Keep only new items' once in a step."
       ]
+    ],
+    [
+      { "source": "x", "changes": [{ "op": "check", "sources": [] }] },
+      ["Change 1: add at least one source to compare with."]
+    ],
+    [
+      {
+        "source": "x",
+        "write": "csv",
+        "changes": [
+          {
+            "op": "check",
+            "sources": [
+              { "name": "", "text": "a" },
+              { "name": "A", "text": " " },
+              { "name": "A", "from": "file" },
+              { "name": "B", "from": "folder" },
+              { "name": "C", "from": "folder", "text": "/notes" },
+              { "name": "D", "from": "mail" }
+            ],
+            "rules": [
+              { "says": " ", "never": "discount" },
+              { "says": "No slang", "never": "words", "words": [" "] },
+              {
+                "says": "No discounts",
+                "never": "discount",
+                "exceptConfirmed": true,
+                "source": "E"
+              }
+            ]
+          },
+          { "op": "first", "count": 1 }
+        ]
+      },
+      [
+        "Change 1: give every source a name.",
+        "Change 1: choose the text of 'A'.",
+        "Change 1: two sources have the name 'A'.",
+        "Change 1: choose the file of 'A'.",
+        "Change 1: choose the folder of 'B'.",
+        "Change 1: write whom the text is about, so that the right files of 'C' are found.",
+        "Change 1: write whom the text is about, so that the right mails of 'D' are found.",
+        "Change 1: write every rule in your own words.",
+        "Change 1: write the words that 'No slang' does not allow.",
+        "Change 1: 'No discounts' names a source that is not there.",
+        "Change 1: check the facts last.",
+        "Change 1: its result is PASS or FAIL, so it cannot be written another way."
+      ]
+    ],
+    [
+      {
+        "source": "x",
+        "changes": [
+          { "op": "first", "count": 1 },
+          { "op": "check", "sources": [{ "name": "A", "text": "a" }] }
+        ]
+      },
+      ["Change 2: only 'Take a part' can stand before it."]
     ]
   ]
 }

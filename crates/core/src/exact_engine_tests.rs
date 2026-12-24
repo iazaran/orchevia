@@ -191,6 +191,7 @@ impl Bench {
         let reviewed = Reviewed {
             seen: exact.seen,
             edits: Vec::new(),
+            allow: Vec::new(),
         };
         self.decide(run, id, true, Some(reviewed)).await.unwrap();
     }
@@ -250,6 +251,7 @@ async fn only_the_words_that_the_person_approved_are_posted() {
     let reviewed = Reviewed {
         seen: exact.seen,
         edits: edit(EDITED),
+        allow: Vec::new(),
     };
     bench.decide("one", id, true, Some(reviewed)).await.unwrap();
     assert_eq!(bench.status("one"), RunStatus::Succeeded);
@@ -298,6 +300,7 @@ async fn a_new_commit_after_the_yes_stops_the_comment_and_is_checked_first() {
     let reviewed = Reviewed {
         seen: exact.seen.clone(),
         edits: Vec::new(),
+        allow: Vec::new(),
     };
     let refused = bench.decide("one", id, true, Some(reviewed)).await;
     assert!(refused.unwrap_err().to_string().contains("new commit"));
@@ -327,6 +330,7 @@ async fn looking_again_sees_the_new_commit_before_the_yes() {
     let reviewed = Reviewed {
         seen: before.seen,
         edits: Vec::new(),
+        allow: Vec::new(),
     };
     let refused = bench.decide("one", id, true, Some(reviewed)).await;
     assert!(refused.unwrap_err().to_string().contains("changed since"));
@@ -358,6 +362,7 @@ async fn a_run_that_goes_on_after_a_lost_answer_finds_the_comment() {
     let reviewed = Reviewed {
         seen: exact.seen,
         edits: edit(EDITED),
+        allow: Vec::new(),
     };
     bench.decide("one", id, true, Some(reviewed)).await.unwrap();
     assert_eq!(bench.status("one"), RunStatus::Failed);
@@ -403,10 +408,12 @@ async fn two_devices_decide_once() {
     let phone = Reviewed {
         seen: exact.seen.clone(),
         edits: edit(EDITED),
+        allow: Vec::new(),
     };
     let desk = Reviewed {
         seen: exact.seen,
         edits: Vec::new(),
+        allow: Vec::new(),
     };
     let (first, second) = tokio::join!(
         bench.decide("one", id, true, Some(phone)),

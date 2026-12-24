@@ -176,6 +176,9 @@ pub(super) async fn dispatch(
         "look_again" => {
             encode(commands::look_again(state, arg!("runId"), arg!("approvalId")).await?)
         }
+        "check_words" => encode(
+            commands::check_words(state, arg!("runId"), arg!("approvalId"), arg!("edit")).await?,
+        ),
         "check_new_version" => {
             encode(commands::check_new_version(state, arg!("runId"), arg!("approvalId")).await?)
         }

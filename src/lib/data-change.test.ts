@@ -26,7 +26,11 @@ describe('Change data', () => {
   for (const test of fixture.cases as unknown as Case[]) {
     it(test.name, () => {
       const change = { ...test.change, source: '{{node.a.output}}' };
-      const vars = { 'node.a.output': test.input, 'input.limit': '10' };
+      const vars = {
+        'node.a.output': test.input,
+        'input.limit': '10',
+        'input.mailText': 'Booking confirmed, Noor, 20 % off',
+      };
       const run = (): ReturnType<typeof runDataChange> =>
         runDataChange(change, vars, (key) => (test.seen ?? []).includes(key));
       expect(dataChangeProblems(change)).toEqual([]);

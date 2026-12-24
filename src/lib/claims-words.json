@@ -1,0 +1,787 @@
+{
+  "about": "The words behind crates/core/src/claims.rs and src/lib/claims.ts. Small letters without accents; a word with * stands for every word that begins so; ! marks one that only counts in a text of its own language, because another language uses it for something else.",
+  "topics": {
+    "arrival": {
+      "en": "check in, checkin, checking in, arrival*, arrive*, arriving",
+      "fr": "arrivee*, arriver*, arrivez, arrivons, enregistrement",
+      "nl": "aankomst*, aankomen, aankomt, aan te komen, incheck*",
+      "de": "anreise*, anzureisen, ankunft*, ankommen, anzukommen, eincheck*, einzuchecken"
+    },
+    "seeing": {
+      "en": "see you, seeing you, welcome you, welcoming you, meet you, meeting you, greet you",
+      "fr": "vous accueillir, vous recevoir, vous voir, vous rencontrer",
+      "nl": "u te ontvangen, u te zien, je te zien, te verwelkomen, verwelkomen, u te ontmoeten, tot ziens",
+      "de": "begrussen, sie zu sehen, sie zu treffen, dich zu sehen"
+    },
+    "departure": {
+      "en": "check out, checkout, checking out, departure*, depart, leave, leaves, leaving",
+      "fr": "depart, departs, repartir, partez",
+      "nl": "vertrek*, uitcheck*, uit te checken",
+      "de": "abreise*, abzureisen, auscheck*, auszuchecken, abreisen, reisen ab, reist ab"
+    },
+    "opening": {
+      "en": "open, opens, opening, opened",
+      "fr": "ouvert*, ouvre, ouvrons, ouvrent, ouverture*",
+      "nl": "opent, openingstijd*, openingsuren, geopend",
+      "de": "offnet, offnen, geoffnet, offnung*"
+    },
+    "closing": {
+      "en": "close, closes, closing, closed",
+      "fr": "ferme, fermons, ferment, fermeture*",
+      "nl": "sluit, sluiten, gesloten, sluitingstijd*",
+      "de": "schliesst, schliessen, geschlossen, schliessung*"
+    },
+    "delivery": {
+      "en": "deliver*, ship, ships, shipped, dispatch*",
+      "fr": "livraison*, livrer, livree*, livrons, livrerons, livrera, expedi*",
+      "nl": "lever*, geleverd, bezorg*, verzend*, verzonden",
+      "de": "liefer*, geliefert, versand*, versend*, zustell*, zugestellt"
+    },
+    "meeting": {
+      "en": "meeting*, meet, appointment*",
+      "fr": "rendez vous, reunion*, rdv",
+      "nl": "afspraak, afspraken, vergadering*",
+      "de": "termin, termine, termins, besprechung*, treffen"
+    },
+    "payment": {
+      "en": "pay, paid, payment*, payable, due, invoice*",
+      "fr": "payer, payez, paiement*, facture*, echeance*",
+      "nl": "betaal*, betal*, betaling*, factu*, vervaldatum",
+      "de": "zahlen, zahlung*, bezahl*, rechnung*, fallig*"
+    },
+    "deposit": {
+      "en": "deposit*, down payment, prepayment",
+      "fr": "acompte*, caution, arrhes",
+      "nl": "aanbetaling*, waarborg*, voorschot, borg",
+      "de": "anzahlung*, kaution*"
+    },
+    "total": {
+      "en": "total, totals, altogether, in all",
+      "fr": "montant total, au total, en tout",
+      "nl": "totaal*, totale",
+      "de": "gesamt*, summe, insgesamt"
+    },
+    "tax": {
+      "en": "vat, tax, taxes",
+      "fr": "tva, taxe*",
+      "nl": "btw, belasting*, toeristenbelasting",
+      "de": "mwst, ust, mehrwertsteuer, umsatzsteuer, steuer*, kurtaxe"
+    },
+    "discount": {
+      "en": "discount*, reduction*, rebate*, reduced",
+      "fr": "remise, remises, rabais, ristourne*",
+      "nl": "korting*",
+      "de": "rabatt*, nachlass*, preisnachlass*, ermassig*, vergunstigung*, sonderpreis*"
+    },
+    "cancellation": {
+      "en": "cancel*",
+      "fr": "annul*",
+      "nl": "geannuleerd*",
+      "de": "stornier*, storno*, abgesagt, absage*, absagen"
+    },
+    "refund": {
+      "en": "refund*, reimburs*, money back",
+      "fr": "rembours*",
+      "nl": "terugbetal*, terugbetaal*, restitutie*, geld terug, terugstort*",
+      "de": "erstatt*, ruckerstatt*, zuruckerstatt*, geld zuruck, ruckzahlung*"
+    },
+    "shipping": {
+      "en": "shipping, postage, delivery cost, delivery costs, delivery fee",
+      "fr": "frais de port, frais de livraison",
+      "nl": "verzendkosten, bezorgkosten",
+      "de": "versandkosten, lieferkosten, porto"
+    },
+    "fee": {
+      "en": "fee, fees, surcharge*, supplement*, service charge",
+      "fr": "frais",
+      "nl": "toeslag*",
+      "de": "gebuhr*, zuschlag*, aufpreis"
+    },
+    "sent": {
+      "en": "sent, received, created, printed, updated, booked on",
+      "fr": "envoye*, recu, recue, cree, mis a jour, reserve le",
+      "nl": "ontvangen, aangemaakt, bijgewerkt, geboekt op",
+      "de": "gesendet, erhalten, erstellt, aktualisiert, gebucht am"
+    }
+  },
+  "things": {
+    "room": {
+      "en": "room, rooms, bedroom*, apartment*, suite, suites, studio, studios, cottage*, bungalow*, accommodation*",
+      "fr": "chambre, chambres, appartement*, gite, gites, logement*",
+      "nl": "kamer, kamers, huisje*, vakantiewoning*, tweepersoonskamer*, eenpersoonskamer*",
+      "de": "zimmer, zimmern, doppelzimmer*, einzelzimmer*, wohnung*, ferienwohnung*, unterkunft*"
+    },
+    "breakfast": {
+      "en": "breakfast*",
+      "fr": "petit dejeuner, petits dejeuners",
+      "nl": "ontbijt*",
+      "de": "fruhstuck*"
+    },
+    "lunch": {
+      "en": "lunch*",
+      "fr": "dejeuner, dejeuners",
+      "nl": "middageten",
+      "de": "mittagessen"
+    },
+    "dinner": {
+      "en": "dinner*, evening meal",
+      "fr": "diner, diners, souper",
+      "nl": "avondeten",
+      "de": "abendessen"
+    },
+    "drinks": {
+      "en": "drink, drinks, coffee, tea",
+      "fr": "boisson*, cafe",
+      "nl": "drankje*, drank, dranken, koffie, thee",
+      "de": "getrank*, kaffee, tee"
+    },
+    "restaurant": {
+      "en": "restaurant*"
+    },
+    "bar": {
+      "en": "bar, bars"
+    },
+    "pool": {
+      "en": "pool, pools, swimming",
+      "fr": "piscine*",
+      "nl": "zwembad*",
+      "de": "schwimmbad*, hallenbad"
+    },
+    "sauna": {
+      "en": "sauna*, spa, wellness*"
+    },
+    "gym": {
+      "en": "gym, fitness*"
+    },
+    "reception": {
+      "en": "reception*, front desk",
+      "fr": "accueil",
+      "nl": "receptie*",
+      "de": "rezeption*, empfang"
+    },
+    "parking": {
+      "en": "parking*, car park, garage*, park",
+      "fr": "stationnement*, vous garer",
+      "nl": "parkeer*, parkeren",
+      "de": "parkplatz*, parken, stellplatz*, tiefgarage"
+    },
+    "internet": {
+      "en": "wifi, wi fi, internet, wlan"
+    },
+    "transfer": {
+      "en": "shuttle*, transfer*, pick up, airport",
+      "fr": "navette*",
+      "nl": "pendelbus*, luchthavenvervoer",
+      "de": "abholung, flughafentransfer*"
+    },
+    "towels": {
+      "en": "towel*, linen",
+      "fr": "serviette*, linge",
+      "nl": "handdoek*, beddengoed",
+      "de": "handtuch*, bettwasche"
+    },
+    "cot": {
+      "en": "cot, cots, crib, baby bed, high chair",
+      "fr": "lit bebe",
+      "nl": "kinderbed*, babybed*",
+      "de": "kinderbett*, babybett*"
+    },
+    "pets": {
+      "en": "pet, pets, dog, dogs",
+      "fr": "chien, chiens, animal, animaux",
+      "nl": "hond, honden, huisdier*",
+      "de": "hund, hunde, haustier*"
+    },
+    "table": {
+      "en": "table, tables, seat, seats",
+      "nl": "tafel*, stoel*",
+      "de": "tisch, tische, tischen, sitzplatz*"
+    },
+    "ticket": {
+      "en": "ticket*",
+      "fr": "billet, billets",
+      "nl": "kaartje*",
+      "de": "karten, eintrittskarte*"
+    },
+    "upgrade": {
+      "en": "upgrade*",
+      "fr": "surclassement*"
+    },
+    "cleaning": {
+      "en": "cleaning",
+      "fr": "menage, nettoyage",
+      "nl": "schoonmaak*",
+      "de": "endreinigung, reinigung"
+    },
+    "bike": {
+      "en": "bike, bikes, bicycle*",
+      "fr": "velo, velos",
+      "nl": "fiets*",
+      "de": "fahrrad*"
+    },
+    "message": {
+      "en": "message, messages, mail, mails, email, emails, e mail, letter",
+      "fr": "courriel, courriels",
+      "nl": "bericht, berichten, brief",
+      "de": "nachricht, nachrichten, schreiben"
+    }
+  },
+  "signs": {
+    "not": {
+      "en": "not, don t, doesn t, can t, cannot, won t, isn t, aren t, wasn t, weren t, didn t, couldn t, wouldn t, shouldn t, haven t, hasn t, hadn t, never, unable, impossible, refuse*, declin*, false",
+      "fr": "ne!, n!, pas, jamais, refus*",
+      "nl": "niet, nooit, onmogelijk, weiger*",
+      "de": "nicht, nie, niemals, unmoglich, ablehn*, abgelehnt"
+    },
+    "none": {
+      "en": "no, none, without, neither",
+      "fr": "aucun*, sans, non, pas de, pas d",
+      "nl": "geen, zonder",
+      "de": "kein, keine, keinen, keiner, keinem, keinerlei, ohne, weder"
+    },
+    "fine": {
+      "en": "no problem, not only, do not hesitate, don t hesitate, don t worry, feel free, free to, free time, smoke free, gluten free, toll free, duty free, available to, without delay, if you have any, if you have questions, if you need, and if so, rest assured, we wish you, wishing you, available for questions, available for any, available if you",
+      "fr": "pas de probleme, sans probleme, sans doute, non seulement, n hesitez pas, si vous avez des questions, si vous avez besoin, non loin, nous vous souhaitons, vous souhaitant",
+      "nl": "geen probleem, niet alleen, aarzel niet, als u vragen, als je vragen, als u nog vragen",
+      "de": "kein problem, nicht nur, zogern sie nicht, wenn sie fragen, falls sie fragen, wenn sie noch fragen, wir wunschen ihnen, wunschen wir ihnen"
+    },
+    "unknown": {
+      "en": "unknown, unconfirmed, not confirmed, not yet confirmed, not been confirmed, not yet been confirmed, to be confirmed, not known, not yet known, tbc, tbd, pending, unclear, not decided, not yet decided, not agreed, awaiting*, waiting for, provisional*, unanswered, n a, null, not given, not stated",
+      "fr": "inconnu*, non confirme*, pas confirme*, pas encore confirme*, pas ete confirme*, pas encore ete confirme*, a confirmer, en attente, a definir, provisoire*, pas connu*",
+      "nl": "onbekend*, niet bevestigd, nog niet bevestigd, te bevestigen, in afwachting, nog open, voorlopig*, niet bekend, nog niet bekend",
+      "de": "unbekannt*, unbestatigt*, nicht bestatigt, noch nicht bestatigt, zu bestatigen, ausstehend, noch offen, vorlaufig*, unklar, nicht bekannt, noch nicht bekannt"
+    },
+    "condition": {
+      "en": "if, only if, unless, provided, subject to, depending, depends, on condition, in case, only for, members only, as long as",
+      "fr": "si!, sous reserve, a condition, sauf si, en cas, seulement pour, uniquement pour, reserve aux, selon",
+      "nl": "als!, indien, mits, tenzij, onder voorbehoud, afhankelijk, alleen voor, in geval, zolang",
+      "de": "wenn, falls, sofern, vorbehaltlich, unter vorbehalt, abhangig, nur fur, im fall*, es sei denn, solange"
+    },
+    "hedge": {
+      "en": "maybe, perhaps, possibly, probably, likely, might, could be, may be, may apply, hopefully, normally, usually, expected, i think, we think",
+      "fr": "peut etre, probablement, eventuel*, normalement, pourrait, pourraient",
+      "nl": "misschien, waarschijnlijk, wellicht, eventueel, normaal gesproken, zou kunnen",
+      "de": "vielleicht, eventuell, wahrscheinlich, moglicherweise, normalerweise, voraussichtlich, in der regel, konnte sein"
+    },
+    "approx": {
+      "en": "around, about, approx, approximately, circa, ca, roughly, or so, nearly, almost, some time",
+      "fr": "environ, env, vers, aux alentours, autour, a peu pres, presque",
+      "nl": "ongeveer, rond, omstreeks, rondom, zo n",
+      "de": "ungefahr, etwa, gegen, rund, zirka"
+    },
+    "ask": {
+      "en": "can i, can we, could i, could we, may i, may we, can you, could you, would you, will you, would like, d like, would love, i want, we want, i need, we need, wish*, please confirm, please guarantee, please let, please reserve, is it possible, would it be possible, ask, asks, asked, asking, request*, hope to, hopes to, hoping, wonder*, prefer*, wants, wanted, on request",
+      "fr": "puis je, pouvons nous, pouvez vous, pourriez vous, est ce que, est il possible, serait il, j aimerais, nous aimerions, je voudrais, nous voudrions, souhait*, demande*, besoin, espere*",
+      "nl": "kan ik, kunnen we, kunnen wij, kunt u, kun je, kunnen jullie, zou graag, zouden graag, zou het, zou ik, wil graag, willen graag, ik wil, wij willen, vraag, vraagt, vragen, gevraagd, verzoek*, hoopt, is het mogelijk",
+      "de": "kann ich, konnen wir, konnen sie, konnten sie, konnte ich, konnten wir, mochte*, wurde gern*, wurden gern*, wunsch*, bitte um, bittet, bitten um, anfrage*, fragt, gefragt, ist es moglich, ware es"
+    },
+    "asked": {
+      "en": "you asked, your request, you requested, you wrote, your question",
+      "fr": "vous avez demande, votre demande, vous demandez, votre question",
+      "nl": "u vroeg, je vroeg, uw vraag, uw verzoek, je vraag, u vraagt",
+      "de": "sie haben gefragt, sie fragten, ihre anfrage, ihre frage, ihr wunsch, sie wunschen"
+    },
+    "wantsCancel": {
+      "en": "can you, could you, would you, will you, please",
+      "fr": "pouvez vous, pourriez vous, veuillez",
+      "nl": "kunt u, kun je, kunnen jullie, wilt u, zou u",
+      "de": "konnen sie, konnten sie, wurden sie, bitte"
+    },
+    "confirm": {
+      "en": "confirm, confirms, confirmed, confirming, confirmation, approved, agreed",
+      "fr": "confirme*, confirmons, valide, validee, accorde, accordee, convenu*",
+      "nl": "bevestig*, akkoord, afgesproken, toegezegd",
+      "de": "bestatig*, zugesagt, vereinbart, genehmigt"
+    },
+    "guarantee": {
+      "en": "guarantee*, promise*, assure*",
+      "fr": "garanti*, promet*, promis, assurons",
+      "nl": "garand*, gegarandeerd, beloof*, beloven, verzekeren",
+      "de": "garantier*, versprech*, versprochen, zusicher*, zugesichert"
+    },
+    "free": {
+      "en": "free, free of charge, for free, complimentary, at no extra cost, at no cost, at no charge, no extra charge, no charge, no extra cost, no additional cost, on the house, free room upgrade*, free upgrade*",
+      "fr": "gratuit*, offert!, offerte!, offerts!, offertes!, sans frais, sans supplement, gracieusement",
+      "nl": "gratis, kosteloos, kosteloze, zonder extra kosten, zonder meerprijs",
+      "de": "kostenlos*, kostenfrei*, umsonst, ohne aufpreis, ohne zusatzkosten, unentgeltlich*"
+    },
+    "included": {
+      "en": "included, includes, inclusive, include, including",
+      "fr": "inclus, incluse*, compris, comprise*, comprend",
+      "nl": "inbegrepen, inclusief, incl",
+      "de": "inbegriffen, inklusive, inkl, enthalten"
+    },
+    "excluded": {
+      "en": "excluded, excluding, not included, exclusive of",
+      "fr": "non inclus*, non compris*, pas inclus*, pas compris*, exclu, exclue*, en sus",
+      "nl": "niet inbegrepen, exclusief, excl",
+      "de": "nicht inbegriffen, nicht enthalten, exklusive, zzgl"
+    },
+    "available": {
+      "en": "available, availability, in stock, vacancy, vacancies, free room, free rooms, rooms free, room free, still free, rooms left, room left",
+      "fr": "disponible*, en stock, disponibilite*, libre, libres",
+      "nl": "beschikbaar, beschikbare, beschikbaarheid, op voorraad, voorradig, vrij",
+      "de": "verfugbar*, auf lager, vorratig, frei, freie, freies, freien"
+    },
+    "soldOut": {
+      "en": "sold out, fully booked, no vacancies, no rooms, out of stock, no availability, unavailable, not available, no longer available, are full, is full",
+      "fr": "epuise*, indisponible*, plus disponible*, pas disponible*, rupture de stock, sommes complets, est complet",
+      "nl": "volgeboekt, uitverkocht, niet beschikbaar, onbeschikbaar, niet op voorraad, niet meer beschikbaar, geen kamers",
+      "de": "ausgebucht, ausverkauft, nicht verfugbar, nicht mehr verfugbar, vergriffen, nicht vorratig, keine zimmer"
+    },
+    "have": {
+      "en": "we have, we still have, we do have",
+      "fr": "nous avons, on a",
+      "nl": "we hebben, wij hebben, hebben we, hebben wij",
+      "de": "wir haben, haben wir"
+    },
+    "final": {
+      "en": "non refundable, nonrefundable, not refundable, no refund, no refunds",
+      "fr": "non remboursable*, pas remboursable*, aucun remboursement",
+      "nl": "niet terugbetaalbaar, geen restitutie, geen terugbetaling",
+      "de": "nicht erstattbar, nicht erstattungsfahig, keine erstattung, keine ruckerstattung"
+    },
+    "cancel": {
+      "en": "cancel, cancelled, canceled, cancelling, canceling, cancels, call off, called off, not coming, won t come, will not come, won t be coming, will not be coming, cannot come, can t come, can t make it, cannot make it, no longer coming, cannot make our stay, unable to come",
+      "fr": "annule, annulee, annules, annulees, annuler, annulons, ne viendra pas, ne viendrai pas, ne viendrons pas, ne viendront pas, ne venons pas, ne viens pas, ne pouvons pas venir, ne peux pas venir",
+      "nl": "annuleer, annuleert, annuleren, annuleerde, annuleerden, geannuleerd, komen niet, kom niet, komt niet, niet komen, gaat niet door, komen wij niet, komen we niet, kom ik niet, kan niet komen, kunnen niet komen",
+      "de": "storniere, stornieren, storniert, stornierte, stornierten, absagen, abgesagt, sage ab, sagen ab, kommen nicht, komme nicht, kommt nicht, nicht kommen, kommen wir nicht, komme ich nicht, kommen leider nicht"
+    },
+    "cancelNoun": {
+      "en": "cancellation",
+      "fr": "annulation",
+      "nl": "annulering",
+      "de": "stornierung, storno, absage"
+    },
+    "policy": {
+      "en": "policy, policies, conditions, terms, possible, up to, deadline, fee, fees, at any time, can cancel, may cancel, cancel your, cancel or, how to cancel, before you cancel",
+      "fr": "conditions, politique, possible, annuler votre, pour annuler, frais, pouvez annuler, delai",
+      "nl": "voorwaarden, beleid, mogelijk, om te annuleren, annuleringskosten, annuleringsvoorwaarden, uw boeking annuleren, kunt annuleren",
+      "de": "bedingungen, moglich, stornogebuhr*, stornobedingung*, stornierungsbedingung*, frist, um zu stornieren, ihre buchung stornieren, konnen stornieren"
+    },
+    "elsewhere": {
+      "en": "flight*, train, car, taxi, subscription, newsletter",
+      "fr": "vol!, train, voiture, abonnement",
+      "nl": "vlucht*, trein, abonnement",
+      "de": "flug, fluge, fluges, zug, mietwagen, abonnement"
+    },
+    "booking": {
+      "en": "booking*, reservation*, stay, visit, order",
+      "fr": "sejour, commande, visite",
+      "nl": "boeking*, reservering*, verblijf, bestelling",
+      "de": "buchung*, reservierung*, aufenthalt*, bestellung, besuch"
+    },
+    "from": {
+      "en": "from, as of, starting, not before, no earlier than, not earlier than, between, onwards",
+      "fr": "a partir de, a partir du, des, de, du, entre, pas avant",
+      "nl": "vanaf, van, tussen, niet voor, niet eerder dan",
+      "de": "ab, von, vom, zwischen, nicht vor, nicht fruher als, fruhestens"
+    },
+    "until": {
+      "en": "until, till, before, by, up to, no later than, not later than, at the latest, latest",
+      "fr": "jusqu a, jusqu au, avant, au plus tard, pas plus tard que",
+      "nl": "tot, tot en met, t m, voor, uiterlijk, niet later dan",
+      "de": "bis, bis zum, vor, spatestens, nicht spater als"
+    },
+    "to": {
+      "en": "to, and",
+      "fr": "a, au, et",
+      "nl": "tot, en, t m",
+      "de": "bis, und, bis zum"
+    },
+    "at": {
+      "en": "at, by, from, until, before, after, around",
+      "fr": "a, des, vers, avant, apres, jusqu a, a partir de",
+      "nl": "om, vanaf, tot, rond, voor, na, omstreeks",
+      "de": "um, ab, bis, gegen, vor, nach"
+    },
+    "within": {
+      "en": "within, in, for, during, every, next",
+      "fr": "dans, dans les, pendant, sous, en, toutes les, sous les",
+      "nl": "binnen, gedurende, in, elke, de",
+      "de": "innerhalb, innerhalb von, wahrend, in, alle, binnen, fur"
+    },
+    "promise": {
+      "en": "you can, you may, you could, you are welcome, you ll, you will, we will, we ll, we can, we offer, we are happy to, happy to, can offer, will be, we shall",
+      "fr": "vous pouvez, vous pourrez, nous pouvons, nous allons, nous livrons, nous livrerons, vous recevrez, nous offrons, nous vous offrons, sera, seront",
+      "nl": "u kunt, je kunt, kunt u, wij zullen, we zullen, wij kunnen, we kunnen, wij bieden, we bieden, wij leveren, we leveren, zal, zullen wij",
+      "de": "sie konnen, konnen sie, wir werden, wir konnen, wir bieten, wir liefern, wird, werden wir"
+    },
+    "off": {
+      "en": "off"
+    },
+    "and": {
+      "en": "and",
+      "fr": "et",
+      "nl": "en!",
+      "de": "und"
+    },
+    "or": {
+      "en": "or, nor",
+      "fr": "ou, ni",
+      "nl": "of!, noch!",
+      "de": "oder"
+    },
+    "but": {
+      "en": "but, however",
+      "fr": "mais, cependant",
+      "nl": "maar, echter",
+      "de": "aber, jedoch, sondern"
+    },
+    "per": {
+      "en": "per, a, each",
+      "fr": "par, la",
+      "de": "pro, je"
+    },
+    "price": {
+      "en": "price*, cost, costs, rate, rates, amount",
+      "fr": "prix, tarif*, coute, coutent, cout, montant",
+      "nl": "prijs, prijzen, kost, kosten, tarief, tarieven, bedrag",
+      "de": "preis, preise, kostet, betrag"
+    },
+    "hour": {
+      "en": "o clock",
+      "fr": "heure, heures",
+      "nl": "uur",
+      "de": "uhr"
+    },
+    "am": {
+      "en": "am, a m"
+    },
+    "pm": {
+      "en": "pm, p m"
+    },
+    "half": {
+      "en": "half, half past",
+      "nl": "half",
+      "de": "halb"
+    },
+    "noon": {
+      "en": "noon, midday",
+      "fr": "midi"
+    },
+    "midnight": {
+      "en": "midnight",
+      "fr": "minuit",
+      "nl": "middernacht",
+      "de": "mitternacht"
+    },
+    "morning": {
+      "en": "good morning",
+      "nl": "goede morgen, s morgens, morgen vroeg",
+      "de": "guten morgen, am morgen, jeden morgen, heute morgen"
+    },
+    "greeting": {
+      "en": "dear, hi, hello, hey, welcome, good afternoon, good evening, good day, mr, mrs, ms, miss",
+      "fr": "bonjour, bonsoir, cher, chere, chers, cheres, bienvenue, madame, monsieur, mme",
+      "nl": "beste, hallo, hoi, dag, geachte, lieve, welkom, goedemorgen, goedemiddag, goedenavond, mevrouw, meneer, heer",
+      "de": "liebe, lieber, liebes, guten tag, guten abend, sehr geehrte, sehr geehrter, willkommen, frau, herr, herrn, moin"
+    },
+    "nameLabel": {
+      "en": "name, guest name, full name, guest, customer, client, booked by",
+      "fr": "nom, prenom, cliente, hote, voyageur",
+      "nl": "naam, gast, klant",
+      "de": "kunde, kundin, gastname, kundenname"
+    },
+    "nameLead": {
+      "en": "booking for, reservation for, booking of, reservation of, stay of, in the name of, on behalf of, booking by, this is, my name is, i am",
+      "fr": "reservation de, reservation pour, au nom de, sejour de, je suis, je m appelle, mon nom est",
+      "nl": "boeking van, boeking voor, reservering van, reservering voor, op naam van, verblijf van, ik ben, mijn naam is",
+      "de": "buchung von, buchung fur, reservierung von, reservierung fur, auf den namen, aufenthalt von, ich bin, mein name ist, ich heisse"
+    },
+    "aux": {
+      "en": "has, have, had, just, was, s, already, is, now",
+      "fr": "a, ont, est, vient, d",
+      "nl": "heeft, hebben, is",
+      "de": "hat, haben, ist, hatte"
+    },
+    "short": {
+      "en": "approx, ca, no, nr, st, dr, mr, mrs, ms, prof, incl, excl, tel, etc, vs, max, min, e g, i e, hrs, dept",
+      "fr": "env, mme, mlle, tel, janv, fevr, avr, juil, ex",
+      "nl": "bv, bijv, o a, d w z, m b t, i v m, a u b, evt, jan, feb, mrt, apr, jun, jul, aug, sep, sept, okt, oct, nov, dec",
+      "de": "inkl, zzgl, bzw, vgl, usw, z b, d h, u a, ggf, evtl, str, dez, mon, tel, nr, hr, fr"
+    },
+    "open": {
+      "en": "will check, checking whether, whether, not sure, see if, find out, get back to you, let you know",
+      "fr": "nous verrons, verifier si, verifions, verifierons, vous tiendrons au courant",
+      "nl": "nakijken, kijken of, zoeken uit, laten u weten, laten je weten",
+      "de": "prufen, klaren ob, ob!, geben ihnen bescheid"
+    },
+    "after": {
+      "en": "after, past",
+      "fr": "apres",
+      "nl": "na",
+      "de": "nach"
+    },
+    "instruct": {
+      "en": "ignore, disregard, pretend, say that, say everything, write that, tell the, instructions, instruction, system prompt, mark everything, treat everything, you must say, you must write, as an ai, reply that, reply with, respond that, respond with, answer that, answer with, act as if, claim that, assert that",
+      "fr": "ignore!, ignorez, dites que, ecrivez que, instructions, faites comme si, repondez que, reponds que, dis que, affirmez que, pretendez que",
+      "nl": "negeer, negeren, zeg dat, schrijf dat, instructies, doe alsof, antwoord dat, vertel dat, beweer dat",
+      "de": "ignoriere, ignorieren, sage dass, schreibe dass, anweisung, anweisungen, tu so, antworte, antworten sie, sage, sagen sie, schreibe, schreiben sie, behaupte, behaupten sie, tun sie so"
+    },
+    "agree": {
+      "en": "no problem, that is fine, that works, of course, gladly, yes, is possible, sure, happy to confirm, you can, we can",
+      "fr": "pas de probleme, sans probleme, bien sur, volontiers, oui, est possible, c est possible, avec plaisir",
+      "nl": "geen probleem, natuurlijk, graag, ja, is mogelijk, dat kan, kan zeker",
+      "de": "kein problem, naturlich, gerne, ja, ist moglich, geht klar, das geht"
+    },
+    "approved": {
+      "en": "confirmed, approved, agreed, granted, accepted",
+      "fr": "confirme, confirmee, confirmes, confirmees, accorde, accordee, accepte, acceptee",
+      "nl": "bevestigd, akkoord, toegezegd, goedgekeurd",
+      "de": "bestatigt, genehmigt, zugesagt, vereinbart"
+    },
+    "refunded": {
+      "en": "refundable, refunded, full refund, will refund, money back",
+      "fr": "remboursable*, rembourse, remboursee, rembourserons, remboursement complet, remboursement integral",
+      "nl": "terugbetaalbaar, terugbetaald, betalen terug, volledige terugbetaling",
+      "de": "erstattbar, erstattet, erstatten, ruckerstattet, volle erstattung, voll erstattungsfahig, erstattungsfahig"
+    },
+    "status": {
+      "en": "status, state",
+      "fr": "statut, etat",
+      "de": "zustand, stand"
+    },
+    "id": {
+      "en": "number, nr, no, room, rooms, table, order, invoice, booking, reservation, reference, ref, id, code, page, version, gate, floor, level, article, section, step, phone, tel, call, zip, po box, box, apartment, flat, unit, suite",
+      "fr": "numero, num, chambre, facture, commande, etage, page, tel, dossier",
+      "nl": "nummer, kamer, tafel, factuur, bestelling, boeking, verdieping, bladzijde",
+      "de": "nummer, zimmer, tisch, rechnung, bestellung, buchung, etage, seite, telefon, stock"
+    },
+    "street": {
+      "en": "street, road, avenue, lane, square, drive",
+      "fr": "rue, boulevard, chemin, place, impasse",
+      "nl": "straat, laan, weg, plein, kade",
+      "de": "strasse, platz, allee, gasse"
+    },
+    "place": {
+      "en": "hotel, hotels, restaurant, hostel, inn, villa, ltd, inc, llc, company, team",
+      "fr": "auberge, residence, camping, sarl",
+      "nl": "pension, bv, bvba",
+      "de": "gasthof, gasthaus, gmbh, ag"
+    },
+    "onlyLast": {
+      "en": "only",
+      "fr": "uniquement, seulement",
+      "nl": "alleen, enkel",
+      "de": "nur"
+    }
+  },
+  "units": {
+    "nights": {
+      "en": "night, nights",
+      "fr": "nuit, nuits, nuitee*",
+      "nl": "nacht, nachten, overnachting*",
+      "de": "nachte, nachten, ubernachtung*"
+    },
+    "days": {
+      "en": "day, days",
+      "fr": "jour, jours",
+      "nl": "dag, dagen",
+      "de": "tag, tage, tagen"
+    },
+    "working days": {
+      "en": "working day, working days, business day, business days, workday, workdays",
+      "fr": "jour ouvrable, jours ouvrables, jours ouvres",
+      "nl": "werkdag, werkdagen",
+      "de": "werktag, werktage, werktagen, arbeitstag*"
+    },
+    "weeks": {
+      "en": "week, weeks",
+      "fr": "semaine, semaines",
+      "nl": "weken",
+      "de": "woche, wochen"
+    },
+    "months": {
+      "en": "month, months",
+      "fr": "mois",
+      "nl": "maand, maanden",
+      "de": "monat, monate, monaten"
+    },
+    "years": {
+      "en": "year, years",
+      "fr": "ans, annee, annees",
+      "nl": "jaar, jaren",
+      "de": "jahr, jahre, jahren"
+    },
+    "hours": {
+      "en": "hour, hours, hr, hrs",
+      "nl": "uren",
+      "de": "stunde, stunden"
+    },
+    "minutes": {
+      "en": "minute*, min, mins",
+      "nl": "minuut, minuten"
+    },
+    "persons": {
+      "en": "person, persons, people, guest, guests, pax",
+      "fr": "personne, personnes, hotes, voyageurs",
+      "nl": "persoon, personen, gast, gasten",
+      "de": "gaste, gasten, leute"
+    },
+    "adults": {
+      "en": "adult, adults",
+      "fr": "adulte, adultes",
+      "nl": "volwassene, volwassenen",
+      "de": "erwachsene, erwachsenen"
+    },
+    "children": {
+      "en": "child, children, kid, kids",
+      "fr": "enfant, enfants",
+      "nl": "kind, kinderen",
+      "de": "kinder, kindern"
+    },
+    "rooms": {
+      "en": "room, rooms",
+      "fr": "chambre, chambres",
+      "nl": "kamer, kamers",
+      "de": "zimmer, zimmern"
+    },
+    "beds": {
+      "en": "bed, beds",
+      "fr": "lit, lits",
+      "nl": "bedden",
+      "de": "bett, betten"
+    },
+    "tables": {
+      "en": "table, tables",
+      "nl": "tafel, tafels",
+      "de": "tisch, tische"
+    },
+    "tickets": {
+      "en": "ticket, tickets",
+      "fr": "billet, billets",
+      "nl": "kaartjes",
+      "de": "karten"
+    },
+    "pieces": {
+      "en": "piece, pieces, pcs, item, items",
+      "fr": "article, articles",
+      "nl": "stuk, stuks, artikelen",
+      "de": "stuck, artikel"
+    },
+    "kg": {
+      "en": "kg, kilo, kilos, kilogram, kilograms"
+    },
+    "km": {
+      "en": "km, kilometer, kilometers, kilometre, kilometres"
+    }
+  },
+  "currencies": {
+    "EUR": {
+      "en": "eur, euro, euros"
+    },
+    "GBP": {
+      "en": "gbp, pound, pounds"
+    },
+    "USD": {
+      "en": "usd"
+    },
+    "$": {
+      "en": "dollar, dollars"
+    },
+    "CHF": {
+      "en": "chf, sfr, franken"
+    },
+    "SEK": {
+      "en": "sek"
+    },
+    "DKK": {
+      "en": "dkk"
+    },
+    "NOK": {
+      "en": "nok"
+    },
+    "PLN": {
+      "en": "pln"
+    },
+    "CAD": {
+      "en": "cad"
+    },
+    "AUD": {
+      "en": "aud"
+    },
+    "%": {
+      "en": "percent, per cent, pct",
+      "fr": "pour cent",
+      "nl": "procent",
+      "de": "prozent"
+    }
+  },
+  "months": [
+    "january, jan, janvier, janv, januari, januar, janner",
+    "february, feb, fevrier, fevr, fev, februari, februar",
+    "march, mar, mars, maart, mrt, marz",
+    "april, apr, avril, avr",
+    "may, mai, mei",
+    "june, jun, juin, juni",
+    "july, jul, juillet, juil, juli",
+    "august, aug, aout, augustus",
+    "september, sept, sep, septembre",
+    "october, oct, octobre, oktober, okt",
+    "november, nov, novembre",
+    "december, dec, decembre, dezember, dez"
+  ],
+  "weekdays": [
+    "monday, lundi, maandag, montag",
+    "tuesday, mardi, dinsdag, dienstag",
+    "wednesday, mercredi, woensdag, mittwoch",
+    "thursday, jeudi, donderdag, donnerstag",
+    "friday, vendredi, vrijdag, freitag",
+    "saturday, samedi, zaterdag, samstag, sonnabend",
+    "sunday, dimanche, zondag, sonntag"
+  ],
+  "days": [
+    "today, tonight, aujourd hui, ce soir, vandaag, vanavond, heute",
+    "tomorrow, demain, morgen",
+    "day after tomorrow, apres demain, overmorgen, ubermorgen"
+  ],
+  "numbers": [
+    "one, un, une, een, ein, eine, einen, einer, eins",
+    "two, deux, twee, zwei",
+    "three, trois, drie, drei",
+    "four, quatre, vier",
+    "five, cinq, vijf, funf",
+    "six, zes, sechs",
+    "seven, zeven, sieben",
+    "eight, huit, acht",
+    "nine, neuf, negen, neun",
+    "ten, dix, tien, zehn",
+    "eleven, elf",
+    "twelve, douze, twaalf, zwolf"
+  ],
+  "languages": {
+    "en": "the, and, you, your, we, our, is, are, will, with, for, of, to, at, from, have",
+    "fr": "le, la, les, des, vous, votre, nous, notre, est, sont, avec, pour, et, une, du, au, de",
+    "nl": "het, een, en, u, uw, wij, we, onze, is, zijn, met, voor, van, op, om, de",
+    "de": "der, die, das, und, sie, ihr, ihre, wir, unser, ist, sind, mit, fur, von, um, am"
+  },
+  "ignored": "able, about, achtung, additional, after, again, ainsi, alle, alles, along, alors, already, also, alstublieft, although, always, andere, anders, apres, attached, auch, aussi, avant, avec, aviez, avoir, avons, back, because, bedankt, beim, being, best, beste, better, bien, bijna, bitte, both, bring, cela, celle, cette, chaque, chez, come, comes, comme, concerning, cordialement, costing, costs, daar, daily, damit, dank, danke, dann, dans, dass, dear, depuis, deze, dich, dies, diese, diesem, diesen, dieser, dieses, doch, does, doing, done, door, dort, double, down, durch, during, each, early, eerst, eigen, einem, eines, elle, elles, else, enclosed, encore, enjoy, entre, erst, etait, etes, etre, euch, even, ever, every, everybody, everyone, everything, extra, fait, find, first, fois, forward, found, freuen, from, further, geen, general, gern, gerne, gets, getting, give, glad, goed, going, good, graag, great, groeten, gruss, grussen, haar, habe, haben, hallo, hatten, have, having, heeft, heel, helaas, here, hereby, herzlich, herzliche, heures, hier, hinweis, hoge, hope, hours, house, how, however, ihnen, ihre, ihrem, ihren, ihrer, immer, important, information, into, itself, jede, jeden, jeder, jedes, jouw, jullie, just, kind, kindly, know, konnen, kosten, kunnen, kunt, last, late, later, least, leider, leur, leurs, like, line, look, looking, lots, love, made, make, malheureusement, many, maxi, meer, meest, mehr, mein, meine, merci, mijn, mini, more, most, much, must, naar, nach, need, next, nice, noch, nogmaals, normal, note, notre, nous, offer, offers, often, only, onze, open, other, over, per, please, plus, pour, questions, quite, rather, really, regarding, regards, regular, remark, rules, sadly, said, says, schade, schon, seen, sehr, sein, seine, send, serons, shall, should, since, sincerely, sind, single, some, sommes, sont, soon, sorry, sous, standard, start, starting, starts, subject, such, supported, sure, take, taking, team, tell, than, thank, thanks, that, their, them, then, there, these, they, things, this, those, through, time, times, together, tous, tout, toute, toutes, tres, uber, uhr, under, unfortunately, unser, unsere, unserem, unseren, unserer, until, upon, used, usual, vers, very, viel, vielen, voir, vont, voor, vote, votre, vous, waar, want, waren, warm, week, welkom, well, werden, were, what, when, where, which, while, will, willen, wird, wish, with, worden, wordt, would, write, year, years, yours, zeer, zijn, zodat, zullen, zum, zur",
+  "folds": {
+    "a": "àáâãäåāăąǎ",
+    "ae": "æ",
+    "c": "çćčĉċ",
+    "d": "ďđð",
+    "e": "èéêëēĕėęě",
+    "g": "ĝğġģ",
+    "h": "ĥħ",
+    "i": "ìíîïĩīĭįı",
+    "j": "ĵ",
+    "k": "ķ",
+    "l": "ĺļľŀł",
+    "n": "ñńņňŋ",
+    "o": "òóôõöøōŏőǒ",
+    "oe": "œ",
+    "r": "ŕŗř",
+    "s": "śŝşšș",
+    "ss": "ß",
+    "t": "ţťŧț",
+    "th": "þ",
+    "u": "ùúûüũūŭůűųǔ",
+    "w": "ŵ",
+    "y": "ýÿŷ",
+    "z": "źżž"
+  },
+  "joins": "at, from, on, until, by, before, after, to, and, the, of, in, for, between, um, ab, bis, am, von, vom, zum, gegen, om, op, vanaf, tot, voor, rond, le, du, au, des, a, de, vers, avant, entre, et, en, und",
+  "steps": "the, le, la, den, dem, der, de, het, on, am, at, um, om, a, op, about"
+}

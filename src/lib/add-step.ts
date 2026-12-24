@@ -5,6 +5,7 @@
 import { markExact, showsExactly } from './exact-steps';
 import { givesPlace } from './file-step';
 import {
+  checksFacts,
   classifyEdgeLabel,
   findLoopEdges,
   newId,
@@ -133,9 +134,10 @@ export function usualPlace(
   );
 }
 
-/** An AI step that answers with one word for a condition: no text to go on with. */
+/** A step that answers with one word for a condition: no text to go on with. */
 export const givesVerdict = (node: WorkflowNode): boolean =>
-  node.type === 'agent' && /\bPASS\b[\s\S]*\bFAIL\b/.test(node.config.prompt ?? '');
+  checksFacts(node) ||
+  (node.type === 'agent' && /\bPASS\b[\s\S]*\bFAIL\b/.test(node.config.prompt ?? ''));
 
 /** Steps whose result a following step can use. */
 const givesResult = (node: WorkflowNode): boolean =>

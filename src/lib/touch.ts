@@ -15,6 +15,7 @@ import {
 } from './agents';
 import { connectionHost, staysHere } from './ai-services';
 import type { AlertChannel } from './alerts';
+import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { draftPlace, type OutlookAccount } from './outlook';
 import { nestedSteps, type WorkflowLookup } from './nested';
@@ -189,6 +190,27 @@ function stepTouches(
               : 'Saves a new file',
         where,
       );
+    }
+    case 'data': {
+      for (const { from = 'text', text = '' } of factCheckOf(config.data)?.sources ??
+        []) {
+        const path = text.trim();
+        if (from === 'file')
+          add(
+            'reads',
+            'Reads the file',
+            path === '' ? 'a file that you choose' : placeOf(path, folder),
+          );
+        if (from === 'folder')
+          add(
+            'reads',
+            'Reads the files of',
+            path === '' ? 'a folder that you choose' : placeOf(path, folder),
+          );
+        if (from === 'mail')
+          add('reads', 'Reads mails in', 'the mailbox that starts this workflow');
+      }
+      return;
     }
     case 'http': {
       if (config.website !== undefined) {
@@ -366,7 +388,9 @@ class Collector {
       const own = node.config.workingDir?.trim() ?? '';
       const add: Add = (group, what, where) => {
         // `Result {{run.date}}.md` as Result (date of the run).md
-        const place = node.type === 'file' ? readableText(one, where ?? '') : where;
+        const place = ['file', 'data'].includes(node.type)
+          ? readableText(one, where ?? '')
+          : where;
         this.add(group, what, place, asks);
       };
       stepTouches(node, own === '' ? folder : folderName(own), this.names, top, add);

@@ -164,6 +164,14 @@ fn is_kept(kind: NodeKind) -> bool {
     )
 }
 
+/// A step that changes data and also reads files or mails for it.
+fn reads_more(node: &Node) -> bool {
+    let check = node.config.data.as_ref().and_then(|change| change.check());
+    check.is_some_and(|check| {
+        (check.sources.iter()).any(|source| source.from != crate::fact_check::SourceFrom::Text)
+    })
+}
+
 /// The steps whose results this one uses, among `unknown`.
 fn uses(node: &Node, unknown: &HashSet<String>) -> bool {
     if node.kind != NodeKind::Agent {
@@ -236,7 +244,7 @@ pub(super) fn answer(
         USES_UNTESTED
     } else {
         match (node.kind, reason) {
-            (NodeKind::Data, _) => return None,
+            (NodeKind::Data, _) if !reads_more(node) => return None,
             (NodeKind::Workflow, _) => {
                 "It runs another workflow. Test that one with its own examples."
             }
@@ -679,18 +687,20 @@ impl Engine {
             return case;
         }
         let rows = self.db.list_node_results(&run.id).unwrap_or_default();
-        let kinds: HashMap<&str, NodeKind> = (both.now.nodes.iter())
-            .map(|node| (node.id.as_str(), node.kind))
+        let asks =
+            |node: &Node| is_kept(node.kind) && (node.kind != NodeKind::Data || reads_more(node));
+        let asking: HashSet<&str> = (both.now.nodes.iter())
+            .filter(|node| asks(node))
+            .map(|node| node.id.as_str())
             .collect();
         case.stored.clear();
         case.asked.clear();
         for row in &rows {
-            let kind = kinds.get(row.node_id.as_str()).copied();
             if about(row)["stored"] == true {
                 case.stored.push(row.node_id.clone());
             } else if is_answer(row)
                 && !about(row)["rehearsed"].is_object()
-                && kind.is_some_and(|kind| is_kept(kind) && kind != NodeKind::Data)
+                && asking.contains(row.node_id.as_str())
             {
                 case.asked.push(row.node_id.clone());
             }

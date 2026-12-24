@@ -1,6 +1,10 @@
 use super::*;
 use chrono::TimeZone;
 
+fn decide(exact: Exact, reviewed: Option<&Reviewed>, now: DateTime<Utc>) -> Result<Exact, String> {
+    super::decide(exact, reviewed, now, &|_| None)
+}
+
 fn time(hour: u32) -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 5, 4, hour, 0, 0).unwrap()
 }
@@ -31,6 +35,7 @@ fn yes(exact: &Exact, edits: Vec<Edit>) -> Reviewed {
     Reviewed {
         seen: exact.seen.clone(),
         edits,
+        allow: Vec::new(),
     }
 }
 

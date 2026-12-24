@@ -88,6 +88,7 @@ const CHANGE_TEXT: Record<DataOp['op'], string> = {
   new: 'keeps only new items',
   total: 'counts or adds up',
   text: 'writes a text for each',
+  check: 'checks the facts in a text',
 };
 
 /** One line about a list step: `Keeps only new items, sorts`. */

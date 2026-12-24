@@ -2,7 +2,7 @@
 //! mail stays unread.
 
 use super::*;
-use crate::mailbox::Mail;
+use crate::mailbox::{Head as MailHead, Mail};
 
 const PAGE: usize = 100;
 const MAX_FOLDERS: usize = 300;
@@ -130,6 +130,40 @@ fn folder_path(folder: &str) -> String {
         "/me/mailFolders/{}/messages",
         crate::web_request::percent(folder)
     )
+}
+
+/// The newest mails of a folder and their words, for a step that compares a
+/// text with them.
+pub(crate) struct Reading<'a> {
+    mailbox: Mailbox<'a>,
+    folder: String,
+}
+
+impl<'a> Reading<'a> {
+    pub fn open(db: &'a SqliteDb, chosen: &crate::mailbox::Mailbox) -> Result<Self, String> {
+        Ok(Self {
+            mailbox: Mailbox::open(db, chosen.account.trim())?,
+            folder: chosen.folder.trim().to_string(),
+        })
+    }
+
+    /// Newest first, each with its id.
+    pub async fn heads(&self, wanted: usize) -> Result<Vec<(String, MailHead)>, String> {
+        let found = newest(&self.mailbox, &self.folder, wanted).await?;
+        let plain = |head: Head| MailHead {
+            uid: 0,
+            from: head.from,
+            address: head.address,
+            subject: head.subject,
+            at: head.at,
+        };
+        let one = |head: Head| (head.id.clone(), plain(head));
+        Ok(found.heads.into_iter().map(one).collect())
+    }
+
+    pub async fn mail(&self, id: &str) -> Result<Option<Mail>, String> {
+        Ok(read(&self.mailbox, id, false).await?)
+    }
 }
 
 const NO_FOLDER: &str = "The folder of this mailbox is gone. Choose another one in the automation.";

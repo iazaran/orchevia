@@ -341,6 +341,25 @@ them, and then asks again. A service cannot promise more than it offers: GitHub 
 without checking the commit it is about, so between that last look and the comment there is a
 moment that nobody can close. The card says so.
 
+**When the facts were checked.** With a step that
+[checks the facts](steps-without-ai.md#check-the-facts-in-a-text) before the approval, the card
+says for each text "3 facts checked, 1 has no source", shows each fact with the words of its
+source, and marks in the text what has none.
+
+- Words that you change are compared again with the same sources. You can say yes when the result
+  for exactly these words is there.
+- Something without a source can go out this one time when you write why. Your reason stays with the
+  run. The next run asks again.
+- When a source takes the text back while it waits, such as a mail that cancels the booking, the
+  Inbox moves it from the texts that only need your yes to those that are not ready, and says why:
+  "Noor cancelled on 10 May at 14:12." An older window or another device cannot send it any more.
+- When a source cannot be read, nothing is sent, and the card says which one.
+
+Orchevia looks at the sources again when you open the card, right before it sends, and when a
+watcher of the same workflow finds a new mail or file. It does not look all the time. To hear of a
+cancellation while a text waits, let new mails or new files start the workflow. An ordinary approval
+shows no facts, but the step after it stops when a source changed them since the check.
+
 These approvals never answer themselves, and a browser that shows an older version of Orchevia can
 only reject them. An ordinary approval, and feedback for a finished step, work as before.
 
@@ -406,7 +425,7 @@ step that you changed. A backup does not restore it. A paired browser needs **Fu
 - **Leaves this computer**: services, websites and channels that get something, also as a part of
   a web address.
 - **Changes on this computer**: folders, files and programs, and which file a step replaces.
-- **Only reads**: websites, files and GitHub.
+- **Only reads**: websites, files, GitHub, and the mailbox that a check of facts reads.
 - **AI that reads along**: which AI gets the texts, and whether it runs on this computer.
 - **Keys it signs in with.**
 

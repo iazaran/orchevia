@@ -469,6 +469,7 @@ fn open_app() {
             commands::adapter_capabilities,
             commands::approve_run,
             commands::look_again,
+            commands::check_words,
             commands::check_new_version,
             commands::list_outside_actions,
             commands::settle_outside_action,

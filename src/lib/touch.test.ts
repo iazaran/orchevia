@@ -196,6 +196,36 @@ describe('what a workflow can touch', () => {
     ]);
   });
 
+  it('names the files and the mailbox that a check of facts reads', () => {
+    const workflow = chain('guests', [
+      'check',
+      'data',
+      {
+        data: {
+          source: 'Welcome, Noor.',
+          changes: [
+            {
+              op: 'check',
+              about: 'Noor',
+              sources: [
+                { name: 'Note', text: 'Noor, check-in 15:00' },
+                { name: 'Rules', from: 'file', text: '~/Hotel/rules.txt' },
+                { name: 'Bookings', from: 'folder', text: '~/Hotel/bookings' },
+                { name: 'Mails', from: 'mail' },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
+    const { touches } = touchLabel(workflow, names());
+    expect(touches.map(({ group, what, where }) => [group, what, where])).toEqual([
+      ['reads', 'Reads the file', ['~/Hotel/rules.txt']],
+      ['reads', 'Reads the files of', ['~/Hotel/bookings']],
+      ['reads', 'Reads mails in', ['the mailbox that starts this workflow']],
+    ]);
+  });
+
   it('believes the address, not the name in a file, and sees texts in an address', () => {
     const http = {
       url: 'https://other.example/?q={{node.a.output}}',

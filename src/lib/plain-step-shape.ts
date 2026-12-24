@@ -5,6 +5,8 @@
  * `DataChange` and `FileWork`.
  */
 
+import { NEVER, VERDICTS } from './claims';
+import { SOURCE_FROM } from './fact-check';
 import { FILE_ACTIONS } from './file-step';
 import { FIELD_TYPES } from './records';
 
@@ -72,6 +74,44 @@ function httpShape(http: Fields): void {
   }
 }
 
+function flag(of: Fields, name: string): void {
+  if (of[name] !== undefined && typeof of[name] !== 'boolean')
+    throw new Error(`Invalid ${name}: expected a boolean.`);
+}
+
+function texts(of: Fields, name: string, all?: readonly string[]): void {
+  const items = of[name];
+  if (items === undefined) return;
+  if (!Array.isArray(items)) throw new Error(`Invalid ${name}: expected a list.`);
+  for (const item of items as unknown[]) {
+    if (typeof item !== 'string')
+      throw new Error(`Invalid ${name}: expected a list of texts.`);
+    if (all !== undefined && !all.includes(item))
+      throw new Error(`Invalid ${name}: expected one of ${all.join(', ')}.`);
+  }
+}
+
+function checkShape(check: Fields): void {
+  if (check.about !== undefined) text(check, 'about');
+  if (check.sources === undefined) check.sources = [];
+  for (const source of list(check, 'sources', true)) {
+    text(source, 'name', '');
+    choice(source, 'from', SOURCE_FROM);
+    if (source.text !== undefined) text(source, 'text');
+    if (source.at !== undefined) text(source, 'at');
+    flag(source, 'theirs');
+  }
+  for (const rule of list(check, 'rules')) {
+    text(rule, 'says');
+    choice(rule, 'never', NEVER, true);
+    texts(rule, 'words');
+    flag(rule, 'exceptConfirmed');
+    if (rule.source === null) delete rule.source;
+    if (rule.source !== undefined) text(rule, 'source');
+  }
+  texts(check, 'pass', VERDICTS);
+}
+
 function dataShape(data: Fields): void {
   text(data, 'source', '');
   choice(data, 'read', ['auto', 'json', 'csv', 'lines']);
@@ -129,6 +169,9 @@ function dataShape(data: Fields): void {
         break;
       case 'text':
         text(change, 'template');
+        break;
+      case 'check':
+        checkShape(change);
         break;
       default:
         throw new Error('Unknown change of a list.');

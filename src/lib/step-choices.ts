@@ -277,6 +277,19 @@ export const STEP_CHOICES: StepChoice[] = [
     }),
   },
   {
+    id: 'check-facts',
+    group: 'list',
+    title: 'Check the facts in a text',
+    help: 'Prices, dates and promises: which ones have a source, and which do not.',
+    words:
+      'verify validate promise claim source proof evidence price date discount booking reply answer guest customer confirm true wrong mistake',
+    kind: 'data',
+    label: 'Check the facts',
+    config: ({ text }) => ({
+      data: { source: text, changes: [{ op: 'check', sources: [{ name: 'Source' }] }] },
+    }),
+  },
+  {
     id: 'each',
     group: 'list',
     title: 'Do the same for each one',

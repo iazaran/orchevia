@@ -1,9 +1,13 @@
 import type { ExactDraft } from './exact';
 
+export type FactNotes = Partial<Record<string, Partial<Record<string, string>>>>;
+
 /** What a person typed at a question and did not send yet. */
 export interface DecisionDraft {
   note: string;
   words: ExactDraft;
+  /** Why facts without a source may go out: by the step, then by the fact. */
+  allow?: FactNotes;
 }
 
 /** The most questions whose texts are kept, oldest first out. */
@@ -20,7 +24,12 @@ export const draftOf = (runId: string, rowId: number): DecisionDraft =>
 export function keepDraft(runId: string, rowId: number, draft: DecisionDraft): void {
   const key = keyOf(runId, rowId);
   drafts.delete(key);
-  if (draft.note !== '' || Object.keys(draft.words).length > 0) drafts.set(key, draft);
+  if (
+    draft.note !== '' ||
+    Object.keys(draft.words).length > 0 ||
+    Object.keys(draft.allow ?? {}).length > 0
+  )
+    drafts.set(key, draft);
   const [oldest] = drafts.keys();
   if (drafts.size > KEPT && oldest !== undefined) drafts.delete(oldest);
 }

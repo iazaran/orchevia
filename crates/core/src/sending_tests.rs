@@ -28,6 +28,7 @@ pub(crate) async fn approve(bench: &Bench, wf: &Workflow, run: &str, edits: Vec<
     let reviewed = Reviewed {
         seen: exact.seen,
         edits,
+        allow: Vec::new(),
     };
     let engine = bench.engine();
     let next = engine

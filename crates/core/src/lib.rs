@@ -16,6 +16,7 @@ pub mod browser_activity;
 pub mod browser_inputs;
 pub mod budget;
 pub mod by_hand;
+pub mod claims;
 pub mod conditions;
 pub mod connected;
 pub mod data;
@@ -27,6 +28,7 @@ mod earlier;
 pub mod engine;
 pub mod exact;
 pub mod examples;
+pub mod fact_check;
 pub mod feedback;
 pub mod file_step;
 pub mod generation;
@@ -108,6 +110,8 @@ pub mod workflow_document;
 mod cli_canary;
 #[cfg(all(test, unix))]
 mod exact_engine_tests;
+#[cfg(test)]
+mod fact_engine_tests;
 #[cfg(test)]
 mod feedback_engine_tests;
 #[cfg(test)]

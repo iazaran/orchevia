@@ -1,0 +1,263 @@
+import { beforeEach, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { __setMockBackendForTests, type Backend } from '../lib/backend';
+import { __forgetDecisionsForTests } from '../lib/decision-drafts';
+import { factCheckOf } from '../lib/data-change';
+import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { InboxView } from './InboxView';
+import { ListStepEditor } from './PlainStepEditors';
+
+const BOOKING = 'Confirmed, Noor, 11 May, check-in 15:00';
+const WELCOME = 'Welcome, Noor. Check-in starts at 15:00.';
+
+const node = (id: string, type: string, config: object, label = ''): WorkflowNode =>
+  ({ id, type, label, position: { x: 0, y: 0 }, config }) as WorkflowNode;
+
+/** Checks a text, and asks before it is sent. */
+const guests = {
+  schemaVersion: 6,
+  id: 'guests',
+  name: 'Answer guests',
+  description: '',
+  inputs: [
+    { name: 'draft', label: 'Draft', default: WELCOME },
+    { name: 'booking', label: 'Booking', default: BOOKING },
+  ],
+  nodes: [
+    node('start', 'start', {}),
+    node(
+      'check',
+      'data',
+      {
+        data: {
+          source: '{{input.draft}}',
+          changes: [
+            { op: 'check', sources: [{ name: 'Booking', text: '{{input.booking}}' }] },
+          ],
+        },
+      },
+      'Check the facts',
+    ),
+    node('ok', 'approval', { message: 'Send this?', exact: true }, 'Your yes'),
+    node(
+      'send',
+      'message',
+      { subject: 'Your stay', message: '{{input.draft}}', sendTo: 'inbox' },
+      'Send the answer',
+    ),
+    node('end', 'end', {}),
+  ],
+  edges: [
+    { id: 'a', source: 'start', target: 'check' },
+    { id: 'b', source: 'check', target: 'ok' },
+    { id: 'c', source: 'ok', target: 'send' },
+    { id: 'd', source: 'send', target: 'end' },
+  ],
+} as unknown as Workflow;
+
+let backend: Backend;
+
+beforeEach(() => {
+  localStorage.clear();
+  __forgetDecisionsForTests();
+  backend = __setMockBackendForTests();
+  useAppStore.setState({
+    runs: [],
+    activeRuns: [],
+    activeRunId: null,
+    runResults: {},
+    notifications: [],
+    uiNotices: [],
+    pairedConnection: null,
+    view: 'inbox',
+  });
+});
+
+async function run(inputs: Record<string, string>): Promise<string> {
+  await backend.saveWorkflow(guests);
+  const { runId } = await backend.runWorkflow('guests', inputs);
+  await waitFor(async () => expect((await backend.getRun(runId))?.status).toBe('paused'));
+  await useAppStore.getState().refreshAll();
+  await useAppStore.getState().refreshActiveRuns();
+  return runId;
+}
+
+const sent = async (runId: string): Promise<string[]> =>
+  (await backend.listOutsideActions({ runId })).map((one) => one.content);
+
+it('shows that every fact has a source, with its words', async () => {
+  const user = userEvent.setup();
+  const runId = await run({});
+  render(<InboxView />);
+  const facts = await screen.findByRole('group', { name: 'Facts in this text' });
+  expect(within(facts).getByText('1 fact checked, it has a source.')).toBeVisible();
+  await user.click(within(facts).getByText('Show the fact that has a source'));
+  expect(within(facts).getByText(BOOKING)).toBeVisible();
+  expect(screen.getByText('Needs you')).toBeVisible();
+  const approve = screen.getByRole('button', { name: 'Approve exactly this' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  await user.click(approve);
+  await waitFor(async () => expect(await sent(runId)).toEqual([WELCOME]));
+});
+
+it('compares changed words before they can go out', async () => {
+  const user = userEvent.setup();
+  const runId = await run({});
+  render(<InboxView />);
+  await user.click(await screen.findByRole('button', { name: 'Change the text' }));
+  const text = screen.getByRole('textbox', { name: 'Text' });
+  await user.clear(text);
+  await user.type(text, 'Welcome, Noor. Check-in starts at 14:00.');
+  // Not a moment in which unchecked words could be approved.
+  const approve = screen.getByRole('button', { name: 'Approve with my changes' });
+  expect(approve).toBeDisabled();
+  expect(await screen.findByText('“14:00”')).toBeVisible();
+  expect(screen.getByText('Does not match a source')).toBeVisible();
+  expect(approve).toBeDisabled();
+  expect(screen.getByText(/^One thing in the text still needs you/)).toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'Allow it this one time: 14:00' }));
+  expect(approve).toBeDisabled();
+  await user.type(
+    screen.getByRole('textbox', { name: /^Why may it go out/ }),
+    'The room is ready early.',
+  );
+  await waitFor(() => expect(approve).toBeEnabled());
+  await user.click(approve);
+  await waitFor(async () =>
+    expect(await sent(runId)).toEqual(['Welcome, Noor. Check-in starts at 14:00.']),
+  );
+  const rows = await backend.getRunResults(runId);
+  const kept = rows.find((row) => row.status === 'approved')?.structuredJson;
+  expect(kept).toContain('The room is ready early.');
+});
+
+it('keeps a text without a source out of the list that only needs a yes', async () => {
+  await run({ draft: 'Welcome, Noor. You get 20 % off.' });
+  render(<InboxView />);
+  expect(
+    await screen.findByRole('heading', { name: 'One text is not ready to go out' }),
+  ).toBeVisible();
+  expect(screen.queryByText('One run waits for your answer')).toBeNull();
+  expect(screen.getByText('Not ready')).toBeVisible();
+});
+
+it('marks what has no source in the text itself', async () => {
+  const user = userEvent.setup();
+  await run({ draft: 'Welcome, Noor. You get 20 % off.' });
+  render(<InboxView />);
+  await user.click(await screen.findByText('Answer guests'));
+  const mark = await waitFor(() => {
+    const found = document.querySelector('mark');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  expect(mark).toHaveTextContent('20 % (please look: No source says this.)');
+  expect(mark.closest('pre')).toHaveTextContent('Welcome, Noor.');
+});
+
+it('says when a cancellation took the text back', async () => {
+  const user = userEvent.setup();
+  await run({ booking: 'Cancelled, Noor, 11 May, check-in 15:00' });
+  render(<InboxView />);
+  expect(await screen.findByText(/^Noor cancelled\./)).toBeVisible();
+  await user.click(screen.getByText('Answer guests'));
+  expect(await screen.findByText('Not true any more')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Approve exactly this' })).toBeDisabled();
+});
+
+function Editor({ start }: { start: NodeConfig }): React.JSX.Element {
+  const [config, setConfig] = useState(start);
+  const check = node('check', 'data', config, 'Check the facts');
+  const workflow = {
+    ...guests,
+    nodes: guests.nodes.map((one) => (one.id === 'check' ? check : one)),
+  };
+  return (
+    <>
+      <ListStepEditor workflow={workflow} node={check} onChange={setConfig} />
+      <output data-testid="config">{JSON.stringify(factCheckOf(config.data))}</output>
+    </>
+  );
+}
+const saved = (): unknown => JSON.parse(screen.getByTestId('config').textContent);
+
+it('sets up a check with sources and rules', async () => {
+  const user = userEvent.setup();
+  render(
+    <Editor
+      start={{
+        data: { source: '{{input.draft}}', changes: [{ op: 'check', sources: [] }] },
+      }}
+    />,
+  );
+  expect(
+    screen.getByText('Still missing: add at least one source to compare with.'),
+  ).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Add a source' }));
+  await user.type(
+    screen.getByRole('textbox', { name: 'Name of this source' }),
+    'Booking',
+  );
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Which result or input' }),
+    '{{input.booking}}',
+  );
+  await user.click(screen.getByRole('button', { name: 'Add a rule' }));
+  await user.type(
+    screen.getByRole('textbox', { name: 'The rule in your words' }),
+    'No discounts',
+  );
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Which source can confirm it' }),
+    'Booking',
+  );
+  await user.click(screen.getByText('What else may pass'));
+  await user.click(screen.getByRole('checkbox', { name: 'Facts that are unclear' }));
+  expect(saved()).toEqual({
+    op: 'check',
+    sources: [{ name: 'Booking', text: '{{input.booking}}' }],
+    rules: [
+      {
+        says: 'No discounts',
+        never: 'discount',
+        exceptConfirmed: true,
+        source: 'Booking',
+      },
+    ],
+    pass: ['unclear'],
+  });
+  // A new name of the source goes into the rule.
+  await user.type(screen.getByRole('textbox', { name: 'Name of this source' }), 's');
+  expect(saved()).toMatchObject({ rules: [{ source: 'Bookings' }] });
+  expect(screen.queryByText(/^Still missing/)).toBeNull();
+});
+
+it('tries a pasted text right in the settings', async () => {
+  const user = userEvent.setup();
+  render(
+    <Editor
+      start={{
+        data: {
+          source: '{{input.draft}}',
+          changes: [{ op: 'check', sources: [{ name: 'Notes', from: 'mail' }] }],
+        },
+      }}
+    />,
+  );
+  const area = screen.getByRole('region', { name: 'Try it' });
+  expect(within(area).getByText(/^Not read here: Notes\./)).toBeVisible();
+  await user.type(
+    within(area).getByRole('textbox', { name: 'A text to check' }),
+    'Dear Noor, you get 20 % off.',
+  );
+  expect(await within(area).findByText('1 fact checked, 1 has no source.')).toBeVisible();
+  await user.type(
+    within(area).getByRole('textbox', { name: /^What to compare it with/ }),
+    'Noor, 20 % discount confirmed',
+  );
+  expect(await within(area).findByText('1 fact checked, it has a source.')).toBeVisible();
+});

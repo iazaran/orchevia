@@ -1,0 +1,58 @@
+{
+  "about": "Shared by Planned::outgoing (crates/core/src/exact.rs) and outgoingParts (src/lib/fact-check.ts).",
+  "outgoing": [
+    {
+      "name": "a message with its title",
+      "action": {
+        "title": "Your stay",
+        "content": "Welcome, Noor."
+      },
+      "text": "Your stay\n\nWelcome, Noor."
+    },
+    {
+      "name": "a text without a title",
+      "action": {
+        "title": " ",
+        "content": "Check-in: 15:00"
+      },
+      "text": "Check-in: 15:00"
+    },
+    {
+      "name": "values of an app",
+      "action": {
+        "content": "",
+        "fields": [
+          {
+            "name": "amount",
+            "value": "20%"
+          },
+          {
+            "name": "text",
+            "value": "You get 20 % off."
+          },
+          {
+            "name": "to",
+            "value": "noor@example.test"
+          }
+        ]
+      },
+      "text": "amount: 20%\n\nYou get 20 % off.\n\nto: noor@example.test"
+    },
+    {
+      "name": "the texts in JSON",
+      "action": {
+        "json": true,
+        "content": "{\"text\":\"Hello,\\nCheck-in at 15:00.\",\"price\":120,\"sent\":true,\"lines\":[\"one two\",\"three\"],\"in\":{\"day\":\"11 May\"}}"
+      },
+      "text": "11 May\n\none two\n\nlines: three\n\nprice: 120\n\nHello,\nCheck-in at 15:00."
+    },
+    {
+      "name": "JSON that is broken stays a text",
+      "action": {
+        "json": true,
+        "content": "{\"text\": \"15:00\""
+      },
+      "text": "{\"text\": \"15:00\""
+    }
+  ]
+}

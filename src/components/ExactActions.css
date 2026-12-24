@@ -69,6 +69,7 @@
   overflow-wrap: anywhere;
 }
 .exact-text {
+  position: relative;
   max-height: 24em;
   margin: 0;
   overflow: auto;
@@ -92,6 +93,13 @@
 .exact-part {
   display: grid;
   gap: 8px;
+}
+.exact-part > .field-hint {
+  margin: 0;
+}
+/* Stays there for screen readers, and takes no room while it says nothing. */
+.exact-part > .field-hint:empty {
+  position: absolute;
 }
 .exact-sources li {
   display: flex;

@@ -237,7 +237,7 @@ impl Microsoft {
         id
     }
 
-    fn change_mail(&self, id: &str, by: impl FnOnce(&mut Value)) {
+    pub(crate) fn change_mail(&self, id: &str, by: impl FnOnce(&mut Value)) {
         let mut world = self.world();
         by(world
             .mails

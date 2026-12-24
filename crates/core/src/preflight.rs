@@ -17,6 +17,7 @@ pub mod watch;
 
 use crate::agents::{AdapterKind, AgentProfile, WorkingDirMode};
 use crate::db::SqliteDb;
+use crate::fact_check::SourceFrom;
 use crate::file_step::FileAction;
 use crate::nested::Tree;
 use crate::outside::Origins;
@@ -777,6 +778,7 @@ impl<'a> Look<'a> {
                 NodeKind::Command => self.command(here, node),
                 NodeKind::Agent => self.agent(here, node, ready),
                 NodeKind::File => self.file(here, node, &known),
+                NodeKind::Data => self.sources(here, node, &known),
                 NodeKind::Git | NodeKind::GitHub => self.git(here, node),
                 NodeKind::Http => self.http(here, node, &known, ready),
                 NodeKind::Mcp | NodeKind::Ticket if ready => self.app(here, node),
@@ -1145,6 +1147,53 @@ impl<'a> Look<'a> {
             ),
         };
         self.say(Finding { code, ..finding }, severity, problem, fix);
+    }
+
+    /// What a step compares a text with: files, folders and mails.
+    fn sources(&mut self, here: Here<'_>, node: &Node, known: &Known) {
+        let change = node.config.data.as_ref();
+        for source in change
+            .and_then(|change| change.check())
+            .map_or(&[][..], |check| &check.sources)
+        {
+            let action = match source.from {
+                SourceFrom::Text => continue,
+                SourceFrom::File => FileAction::Read,
+                SourceFrom::Folder => FileAction::List,
+                SourceFrom::Mail => {
+                    let watchers = self.db.list_watchers().unwrap_or_default();
+                    let own = |watcher: &Watcher| {
+                        watcher.workflow_id == here.workflow.id && watcher.mailbox.is_some()
+                    };
+                    if !watchers.iter().any(own) {
+                        let finding = self.finding(
+                            here,
+                            "source-mailbox-missing",
+                            Kind::Mailbox,
+                            Place::Step,
+                        );
+                        self.say(
+                            finding,
+                            Self::fails(here),
+                            format!(
+                                "The source “{}” reads the mailbox that starts this workflow, and there is none.",
+                                source.name
+                            ),
+                            "Let a new mail start the workflow, or take this source out of the step.",
+                        );
+                    }
+                    continue;
+                }
+            };
+            let mut reads = node.clone();
+            reads.kind = NodeKind::File;
+            reads.config.file = Some(crate::file_step::FileWork {
+                action,
+                path: source.text.clone(),
+                ..Default::default()
+            });
+            self.file(here, &reads, known);
+        }
     }
 
     fn file(&mut self, here: Here<'_>, node: &Node, known: &Known) {

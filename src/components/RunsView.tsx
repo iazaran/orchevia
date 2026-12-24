@@ -12,6 +12,7 @@ import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { DoAgain } from './DoAgain';
+import { FactsChecked } from './FactsChecked';
 import { FailedRun } from './FailedRun';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import {
@@ -70,6 +71,7 @@ import {
   waitsBelow,
 } from '../lib/run-report';
 import { digestOf, summarizeStep, type StepSummary } from '../lib/step-summary';
+import { reportIn } from '../lib/fact-check';
 import type { RunFeedback } from '../lib/feedback';
 import {
   FeedbackComposer,
@@ -2300,6 +2302,7 @@ export function RunsView(): React.JSX.Element {
                         runWorkflow?.defaults?.repoDir || workflowNode?.config.workingDir,
                     });
                     const digest = digestOf(r);
+                    const factReport = reportIn(r.structuredJson);
                     const running = r.status === 'running';
                     // What the step produced stays in view: an agent's finished
                     // answer, an integration's result, a short command output.
@@ -2527,6 +2530,17 @@ export function RunsView(): React.JSX.Element {
                               runId={activeRun.id}
                               resultId={r.id}
                               draft={draft}
+                            />
+                          )}
+                          {factReport !== null && (
+                            <FactsChecked
+                              checks={[
+                                {
+                                  nodeId: r.nodeId,
+                                  step: stepLabel(r.nodeId, node?.label),
+                                  report: factReport,
+                                },
+                              ]}
                             />
                           )}
                           {outputInView && stdoutBlock}

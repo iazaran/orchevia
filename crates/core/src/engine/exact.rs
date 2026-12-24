@@ -92,6 +92,14 @@ impl<'a> Asking<'a> {
             notice,
             ..Exact::default()
         };
+        let facts = facts::Facts::before(
+            self.db,
+            self.run_id,
+            self.workflow,
+            self.rows,
+            &upstream(self.workflow, self.approval),
+            self.task,
+        );
         let mut unknown = HashSet::new();
         for Ahead { node, only_if } in self.ahead() {
             let task = (self.task)(node);
@@ -134,10 +142,18 @@ impl<'a> Asking<'a> {
                         step: &step,
                         kind,
                     };
+                    // The words of the person are still about the checked text.
+                    let checks = facts.on(node, &planned);
                     self.carry(&mut planned);
                     let intents = intents(self.db, &task, &planned);
                     planned.done = self.db.all_done(doing, &intents).unwrap_or(false);
                     planned.only_if = only_if;
+                    if !planned.done {
+                        facts.check(&checks, &mut planned);
+                        if let Some(why) = facts.unread(&checks) {
+                            exact.blocked.get_or_insert_with(|| why.clone());
+                        }
+                    }
                     exact.actions.push(planned);
                 }
                 Ok(None) => {}
@@ -157,6 +173,11 @@ impl<'a> Asking<'a> {
             }
         });
         self.block_old_sources(&mut exact);
+        let stopped = facts.changed(&exact.actions);
+        if exact.again.is_none() && !stopped.is_empty() {
+            exact.again = again(self.db, self.workflow, self.run_id, self.approval, &stopped);
+        }
+        exact.not_ready = exact.why_not_ready();
         exact.named()
     }
 
@@ -272,7 +293,11 @@ impl<'a> Asking<'a> {
             .collect();
         if let Some(source) = exact.changed_source() {
             let why = crate::exact::why_changed(source);
-            exact.blocked = Some(format!("{why} Nothing is sent for the older version."));
+            let back = exact.taken_back().map(|back| format!("{} ", back.why));
+            exact.blocked = Some(format!(
+                "{}{why} Nothing is sent for the older version.",
+                back.unwrap_or_default()
+            ));
             exact.again = again(self.db, self.workflow, self.run_id, self.approval, &old);
         } else if let Some(source) = exact.sources.iter().find(|one| one.now.is_none()) {
             exact.blocked.get_or_insert(format!(
@@ -322,7 +347,7 @@ fn unseen(db: &SqliteDb, node: &Node) -> Option<&'static str> {
 }
 
 /// Every step that leads to this one, without the ways back of loops.
-fn upstream(workflow: &Workflow, node_id: &str) -> HashSet<String> {
+pub(super) fn upstream(workflow: &Workflow, node_id: &str) -> HashSet<String> {
     let loops = crate::workflow::find_loop_edges(workflow);
     let pairs = crate::run_controls::dependency_pairs_except(workflow, &loops);
     let mut found: HashSet<String> = HashSet::new();
@@ -678,7 +703,17 @@ pub(super) fn still(
     let failed = |error: crate::db::DbError| Refused::Failed(error.to_string());
     let rows = db.list_node_results(&task.run_id).map_err(failed)?;
     let approved = match crate::exact::standing(&rows, &task.node.id) {
-        Standing::Free => return Ok(None),
+        Standing::Free => {
+            return match facts::new_problem(db, task, workflow, &rows) {
+                Ok(None) => Ok(None),
+                Ok(Some(why)) => Err(Refused::Failed(format!(
+                    "The facts in this text were checked, and something changed since. {why} Nothing was sent."
+                ))),
+                Err(problem) => Err(Refused::Failed(format!(
+                    "The facts in this text could not be checked again, so nothing was sent. {problem}"
+                ))),
+            }
+        }
         Standing::Used(approval) => {
             return Err(Refused::Ask {
                 approval,
@@ -721,6 +756,10 @@ pub(super) fn still(
     {
         then.action.revision.clone_from(&now.revision);
     }
+    let facts = facts::no_longer(db, workflow, &approved.action, &|node| task.for_node(node));
+    if let Ok(Some(why)) = facts {
+        return Err(ask(why));
+    }
     if let Some(one) = sources.iter().find(|one| one.now.is_none()) {
         return Err(cannot(format!(
             "{} could not be looked at.",
@@ -729,7 +768,10 @@ pub(super) fn still(
     }
     match crate::exact::no_longer(&then, &now, &sources, chrono::Utc::now()) {
         Some(why) => Err(ask(why)),
-        None => Ok(Some(approved)),
+        None => match facts {
+            Err(problem) => Err(cannot(problem)),
+            Ok(_) => Ok(Some(approved)),
+        },
     }
 }
 
@@ -869,8 +911,10 @@ pub(super) async fn compare(
         let rows = db
             .list_node_results(&task.run_id)
             .map_err(|error| Refused::Failed(error.to_string()))?;
-        // Most steps have no exact approval, and then nothing is looked at.
-        if crate::exact::standing(&rows, &task.node.id) == Standing::Free {
+        // Most steps have no exact approval and no check, and then nothing is
+        // looked at.
+        let checked = rows.iter().any(facts::is_check);
+        if !checked && crate::exact::standing(&rows, &task.node.id) == Standing::Free {
             return Ok(None);
         }
         let workflow = db.get_run_workflow(&task.run_id).ok().flatten();

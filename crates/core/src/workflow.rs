@@ -3077,6 +3077,14 @@ fn check_variable_ref(
                 {
                     Ok(())
                 }
+                Some("report" | "claims")
+                    if (wf.nodes.iter()).any(|node| {
+                        let change = node.config.data.as_ref();
+                        node.id == id && change.is_some_and(|change| change.check().is_some())
+                    }) =>
+                {
+                    Ok(())
+                }
                 Some(field) => Err(format!("'{name}': a step gives no '{field}'.")),
             },
             Some(id) => Err(format!("'{name}': there is no step '{id}'.")),

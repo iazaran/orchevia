@@ -3600,6 +3600,7 @@ done
                     crate::exact::Reviewed {
                         seen: exact.seen,
                         edits: Vec::new(),
+                        allow: Vec::new(),
                     }
                 });
                 let next = engine

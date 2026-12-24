@@ -123,6 +123,9 @@ pub enum DataOp {
     Text {
         template: String,
     },
+    /// Compare the facts and promises in a text with sources. The result is
+    /// `PASS` or `FAIL` (`fact_check.rs`).
+    Check(crate::fact_check::FactCheck),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -898,6 +901,41 @@ pub struct Changed {
     pub fresh: Vec<String>,
 }
 
+impl DataChange {
+    /// The settings of a step that checks facts.
+    pub fn check(&self) -> Option<&crate::fact_check::FactCheck> {
+        self.changes.iter().find_map(|op| match op {
+            DataOp::Check(check) => Some(check),
+            _ => None,
+        })
+    }
+}
+
+/// The text that a step checks: the source as it is, or a part of it.
+pub fn checked_text(change: &DataChange, vars: &HashMap<String, String>) -> Result<String, String> {
+    let source = crate::prompt::render_prompt_strict(&change.source, vars)?;
+    let (_, before) = change.changes.split_last().ok_or("Nothing is checked.")?;
+    if before.is_empty() {
+        return Ok(source);
+    }
+    let parts = DataChange {
+        source: change.source.clone(),
+        read: change.read,
+        changes: before.to_vec(),
+        write: WriteAs::Auto,
+    };
+    Ok(run(&parts, vars, &|_| false)?.text)
+}
+
+/// The result of a check, exactly as a condition reads it.
+pub(crate) fn verdict(report: &crate::claims::Report) -> &'static str {
+    if report.pass {
+        "PASS"
+    } else {
+        "FAIL"
+    }
+}
+
 /// Apply every change. `vars` are the run's variables and `seen` says whether
 /// an earlier run let an item through already.
 pub fn run(
@@ -905,6 +943,14 @@ pub fn run(
     vars: &HashMap<String, String>,
     seen: &dyn Fn(&str) -> bool,
 ) -> Result<Changed, String> {
+    if let Some(check) = change.check() {
+        let evidence = crate::fact_check::of_texts(check, vars)?;
+        let report = evidence.check(&checked_text(change, vars)?);
+        return Ok(Changed {
+            text: verdict(&report).into(),
+            ..Changed::default()
+        });
+    }
     let source = crate::prompt::render_prompt_strict(&change.source, vars)?;
     let (mut value, lines) = read(&source, change.read)?;
     let count = |value: &Value| match value {
@@ -1233,6 +1279,8 @@ fn apply(
                 )),
             }
         }
+        // `run` does it with the whole text.
+        DataOp::Check(_) => Err("check the facts last.".into()),
     }
 }
 
@@ -1360,6 +1408,22 @@ pub fn problems(change: &DataChange) -> Vec<String> {
                 }
                 vec![]
             }
+            DataOp::Check(check) => {
+                for problem in crate::fact_check::problems(check) {
+                    say(problem);
+                }
+                let (before, after) = change.changes.split_at(index);
+                if after.len() > 1 {
+                    say("check the facts last.".into());
+                }
+                if !(before.iter()).all(|op| matches!(op, DataOp::Take { .. })) {
+                    say("only 'Take a part' can stand before it.".into());
+                }
+                if change.write != WriteAs::Auto {
+                    say("its result is PASS or FAIL, so it cannot be written another way.".into());
+                }
+                vec![]
+            }
         };
         for problem in paths.into_iter().filter_map(path_problem) {
             say(problem);
@@ -1384,6 +1448,11 @@ pub fn referenced(change: &DataChange) -> Vec<String> {
                 crate::prompt::referenced_variables(template)
                     .into_iter()
                     .filter(|name| !is_item_reference(name)),
+            ),
+            DataOp::Check(check) => names.extend(
+                crate::fact_check::templates(check)
+                    .into_iter()
+                    .flat_map(crate::prompt::referenced_variables),
             ),
             _ => {}
         }
@@ -1430,6 +1499,10 @@ mod tests {
             let vars = HashMap::from([
                 ("node.a.output".to_string(), case.input),
                 ("input.limit".to_string(), "10".to_string()),
+                (
+                    "input.mailText".to_string(),
+                    "Booking confirmed, Noor, 20 % off".to_string(),
+                ),
             ]);
             let got = run(&change, &vars, &|key| case.seen.iter().any(|s| s == key));
             match (got, case.output, case.error) {

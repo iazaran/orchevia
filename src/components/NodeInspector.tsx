@@ -19,6 +19,7 @@ import {
   setWorkflowWorktree,
   setWorkflowMemory,
   memoryNameProblem,
+  checksFacts,
   classifyEdgeLabel,
   commandModeBlocker,
   inputPathKind,
@@ -1442,7 +1443,7 @@ export function NodeInspector(): React.JSX.Element | null {
   return (
     <aside className="inspector" aria-label="Step settings">
       <h2 style={{ marginTop: 0, fontSize: '1.17em' }}>{meta.label}</h2>
-      <p className="field-hint">{meta.description}</p>
+      {!checksFacts(node) && <p className="field-hint">{meta.description}</p>}
       {nodeIssues.length > 0 && (
         <Notice inline className="node-setup">
           <strong>To finish this step</strong>

@@ -34,6 +34,11 @@ pub trait RunStarter: Send + Sync {
     ) -> Result<String, String> {
         self.start_workflow_run(workflow_id, inputs)
     }
+
+    /// A watcher of this workflow found something new. Texts of it that wait
+    /// for a yes may be over now, so they are looked at again. This does not
+    /// hold up the watcher.
+    fn look_at_waiting(&self, _workflow_id: &str) {}
 }
 
 /// What a watcher poll decided.

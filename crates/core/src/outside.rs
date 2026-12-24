@@ -56,6 +56,11 @@ pub(crate) fn is_outside_input(name: &str) -> bool {
     OUTSIDE_INPUTS.iter().any(|(known, _)| *known == name)
 }
 
+fn checks_facts(node: &Node) -> bool {
+    node.kind == NodeKind::Data
+        && (node.config.data.as_ref()).is_some_and(|change| change.check().is_some())
+}
+
 const FILE_MARK: &str = "untrusted-file-path";
 const TEXT_MARK: &str = "untrusted-text";
 
@@ -138,6 +143,13 @@ impl Origins {
                 .collect(),
             made: BTreeSet::new(),
         };
+        // They quote what was checked and what it was compared with.
+        for node in workflow.nodes.iter().filter(|node| checks_facts(node)) {
+            for part in ["report", "claims"] {
+                let name = format!("node.{}.{part}", node.id);
+                found.found.insert(name, Outside::Text);
+            }
+        }
         // A loop can lead back to an earlier step. A kind only ever grows.
         loop {
             let mut changed = false;
@@ -164,6 +176,10 @@ impl Origins {
 
     /// What the result of a step is made of.
     fn result_of(&self, node: &Node) -> Option<Outside> {
+        // `PASS` or `FAIL`.
+        if checks_facts(node) {
+            return None;
+        }
         // Records are the entries that the step got, like changed data.
         let work = node.config.file.as_ref();
         let work = work.filter(|_| !crate::file_step::keeps_records(node));

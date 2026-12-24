@@ -40,6 +40,7 @@
   "cancel_run": "live",
   "approve_run": "live",
   "look_again": "read",
+  "check_words": "read",
   "check_new_version": "live",
   "list_outside_actions": "read",
   "settle_outside_action": "live",

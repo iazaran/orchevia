@@ -223,6 +223,46 @@ write `"op": "verdictIs"`. Versions before 1.1.0 ignore `strict` and compare the
 Generated workflows use it for new steps that compare a whole AI reply with `PASS` or
 `FAIL`. Conditions you already have do not change.
 
+### Checking facts (v1.2.0)
+
+`check` is the last change of a `data` step. Only `take` can stand before it, and `write` stays
+`auto`. The output is `PASS` or `FAIL`.
+
+```json
+{
+  "op": "check",
+  "about": "{{input.guest}}",
+  "sources": [
+    { "name": "Bookings", "text": "{{node.bookings.output}}", "at": "2027-05-01" },
+    { "name": "Rules of the house", "from": "file", "text": "~/Hotel/rules.txt" },
+    { "name": "Booking files", "from": "folder", "text": "~/Hotel/bookings" },
+    { "name": "Mails", "from": "mail" }
+  ],
+  "rules": [
+    {
+      "says": "Do not offer discounts",
+      "never": "discount",
+      "exceptConfirmed": true,
+      "source": "Bookings"
+    }
+  ],
+  "pass": ["unclear"]
+}
+```
+
+- `from` is `text` (default), `file`, `folder` or `mail`. `theirs: true` marks a text of the
+  customer, which confirms nothing. At most 20 sources and 50 rules.
+- `at` is a day, such as `2027-05-01`, or a time with its zone, such as
+  `2027-05-01T09:00:00+02:00`. A time without a zone is newer only when it is surely newer in every
+  zone.
+- `never` is `discount`, `free`, `refund`, `guarantee`, `availability`, `price`, `date`, `time` or
+  `words`, with the list `words`.
+- `pass` lists verdicts that pass besides `supported`: `contradicted`, `unclear`, `outdated`,
+  `notSupported`. A rule that is broken and a source that takes the whole matter back never pass.
+
+Each item of `claims` has `kind`, `words`, `start` and `end` in UTF-16 units, `value`, `verdict`,
+`key`, and when there are any `why` and `passages` with `source`, `words` and `at`.
+
 ### Script files
 
 A Command step can run a script file instead of a long `bash -c '…'` argument:
@@ -337,6 +377,9 @@ Templates support `{{dotted.path}}` placeholders (no expressions, no eval):
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
 - `{{node.<id>.status}}`, `{{node.<id>.exitCode}}`, `{{node.<id>.severity}}`,
   `{{node.<id>.visits}}` (completed visit count, useful for loop exits)
+
+- `{{node.<id>.report}}`, `{{node.<id>.claims}}`: what a step that checks facts found, in words and
+  as JSON (1.2.0)
 
 Missing variables fail the node with a clear message listing the names.
 `\{{` renders a literal `{{`. See [agents.md](./agents.md).

@@ -30,6 +30,7 @@ import {
   unknownAnswers,
   type ShownReason,
 } from './rehearsal';
+import { factCheckOf } from './data-change';
 import { reportResult, stepLabel } from './run-report';
 import { isRecord, reportedSpend } from './run-controls';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
@@ -165,6 +166,12 @@ function named(text: string): string {
   return `${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}-${String(text.length)}`;
 }
 
+/** A step that changes data and also reads files or mails for it. */
+const readsMore = (node: WorkflowNode): boolean =>
+  (factCheckOf(node.config.data)?.sources ?? []).some(
+    ({ from = 'text' }) => from !== 'text',
+  );
+
 function uses(node: WorkflowNode, unknown: ReadonlySet<string>): boolean {
   if (node.type !== 'agent') return dependsOnUnknown(node, unknown);
   const names = referencedVariables(node.config.prompt ?? '')
@@ -293,7 +300,7 @@ export class MockTrials {
     allowed: Allowed,
   ): string | null {
     if (uses(node, unknownAnswers(workflow, rows))) return USES_UNTESTED;
-    if (node.type === 'data') return null;
+    if (node.type === 'data' && !readsMore(node)) return null;
     if (node.type === 'workflow')
       return 'It runs another workflow. Test that one with its own examples.';
     if (node.type === 'agent') {
@@ -666,11 +673,11 @@ export class MockTrials {
     one.stored = rows.filter((row) => about(row).stored === true).map((r) => r.nodeId);
     one.asked = rows
       .filter((row) => {
-        const type = workflow.nodes.find(({ id }) => id === row.nodeId)?.type;
+        const node = workflow.nodes.find(({ id }) => id === row.nodeId);
         return (
-          type !== undefined &&
-          isKept(type) &&
-          type !== 'data' &&
+          node !== undefined &&
+          isKept(node.type) &&
+          (node.type !== 'data' || readsMore(node)) &&
           isAnswer(row) &&
           about(row).stored !== true &&
           held(row) === undefined

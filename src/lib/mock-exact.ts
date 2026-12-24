@@ -1,10 +1,21 @@
 import type { OutlookAccount } from './outlook';
+import { referencedVariables } from './agents';
 import { draftProblem, type ExactApproval, type Reviewed } from './exact';
 import type { OutsideKind } from './actions';
-import type { ExactSource, PlannedAction } from './exact';
+import type { ExactEdit, ExactSource, PlannedAction } from './exact';
 import { outsideKind } from './exact-steps';
 import type { RecordPreview } from './mock-records';
+import {
+  compareText,
+  openProblems,
+  outgoingText,
+  whyNot,
+  type Evidence,
+  type NotReady,
+  type TextCheck,
+} from './fact-check';
 import { mockShownStep } from './mock-rehearsal';
+import { templatesOf, variablesIn } from './outside';
 import { dependsOnUnknown, shownReason } from './rehearsal';
 import { stepLabel } from './run-report';
 import { textHash } from './text-hash';
@@ -49,6 +60,71 @@ function stepsAhead(
   return found;
 }
 
+/** A check of this run that came before (`engine/facts.rs` `Known`). */
+export interface MockKnown {
+  nodeId: string;
+  step: string;
+  /** The text that the step checked, and where it comes from. */
+  draft: string;
+  source: string;
+  passed: boolean;
+  evidence: Evidence;
+  name: string;
+}
+
+const plain = (text: string): string => text.trim().split(/\s+/).join(' ');
+const valueName = (name: string): string => name.replace(/\.output$/, '');
+
+/** The checks that looked at these words, made again (`Facts::on`, `check`). */
+function checked(
+  node: WorkflowNode,
+  action: PlannedAction,
+  known: readonly MockKnown[],
+): PlannedAction {
+  if (known.length === 0) return action;
+  const words = outgoingText(action);
+  const used = new Set(variablesIn(templatesOf(node)).map(valueName));
+  const on = known.filter(
+    (one) =>
+      (plain(one.draft) !== '' && plain(words).includes(plain(one.draft))) ||
+      referencedVariables(one.source).some((name) => used.has(valueName(name))),
+  );
+  const last = known.at(-1);
+  if (on.length === 0)
+    return words.trim() === '' || last === undefined
+      ? action
+      : {
+          ...action,
+          limits: [
+            ...(action.limits ?? []),
+            `“${last.step}” did not check these words, because they are not the text that it read.`,
+          ],
+        };
+  return {
+    ...action,
+    checks: on.map(({ nodeId, step, evidence, name }) => ({
+      nodeId,
+      step,
+      report: compareText(evidence, words),
+      ...(evidence.pass.length > 0 && { pass: evidence.pass }),
+      evidence: name,
+    })),
+  };
+}
+
+/** Why an approval is not ready (`Exact::why_not_ready`). */
+function whyNotReady(exact: ExactApproval): NotReady | null {
+  const checks = exact.actions.flatMap((action) => action.checks ?? []);
+  const reasons = checks.flatMap((check) => {
+    const why = whyNot(check.report, openProblems(check));
+    return why === null ? [] : [{ why, back: check.report.takenBack?.why === why.why }];
+  });
+  const back = reasons.find((one) => one.back);
+  if (back !== undefined) return back.why;
+  if (exact.blocked !== undefined) return { why: exact.blocked };
+  return reasons[0]?.why ?? null;
+}
+
 /** What the preview shows before a yes (`engine/exact.rs` `prepare`). */
 export function mockExact(
   workflow: Workflow,
@@ -58,6 +134,7 @@ export function mockExact(
   app: (node: WorkflowNode) => string | undefined,
   mailboxes: readonly OutlookAccount[] = [],
   sources: ExactSource[] = [],
+  known: readonly MockKnown[] = [],
   records?: (node: WorkflowNode) => RecordPreview | undefined,
 ): ExactApproval {
   const exact: ExactApproval = { actions: [], seen: '' };
@@ -92,7 +169,9 @@ export function mockExact(
           mailboxes,
           file: file(node),
         }).about.rehearsed;
-        exact.actions.push(planned(node, step, kind, what, text, onlyIf));
+        exact.actions.push(
+          checked(node, planned(node, step, kind, what, text, onlyIf), known),
+        );
       } catch (error) {
         say('It could not be prepared.');
         exact.blocked ??= `“${step}” cannot be prepared: ${
@@ -112,7 +191,27 @@ export function mockExact(
     all.blocked = `${name} has a new commit since it was read: ${version.slice(0, 7)} is now ${(now ?? '').slice(0, 7)}. Nothing is sent for the older version.`;
     all.again = { nodeIds: [old.nodeId], steps: [old.step], aiSteps: 0 };
   }
-  return { ...all, seen: textHash(JSON.stringify(all)) };
+  const stopped = known.filter(
+    (one) =>
+      one.passed &&
+      all.actions.some((action) =>
+        (action.checks ?? []).some(
+          (check) => check.nodeId === one.nodeId && openProblems(check).length > 0,
+        ),
+      ),
+  );
+  if (all.again === undefined && stopped.length > 0)
+    all.again = {
+      nodeIds: stopped.map((one) => one.nodeId),
+      steps: stopped.map((one) => one.step),
+      aiSteps: 0,
+    };
+  const notReady = whyNotReady(all);
+  if (notReady !== null) all.notReady = notReady;
+  const seen = JSON.stringify(all, (key, value: unknown) =>
+    key === 'evidence' || key === 'again' ? undefined : value,
+  );
+  return { ...all, seen: textHash(seen) };
 }
 
 /** The rows for a table. A value is corrected where the entries wait. */
@@ -196,10 +295,83 @@ function planned(
   };
 }
 
+/** Gives back what a check compared its text with. */
+export type KeptEvidence = (check: TextCheck) => Evidence | undefined;
+
+/** Put in the words of the person, and check them (`exact.rs` `change`). */
+export function mockChange(
+  action: PlannedAction,
+  edit: ExactEdit,
+  kept: KeptEvidence,
+): PlannedAction {
+  const typed = {
+    ...(edit.title !== undefined && { title: edit.title }),
+    ...(edit.content !== undefined && { content: edit.content }),
+    ...(edit.fields !== undefined && {
+      fields: Object.fromEntries(edit.fields.map(({ name, value }) => [name, value])),
+    }),
+  };
+  const problem = draftProblem(action, { [action.nodeId]: typed });
+  if (problem !== null) throw new Error(problem);
+  const now: PlannedAction = {
+    ...action,
+    ...(edit.title !== undefined && { title: edit.title }),
+    ...(edit.content !== undefined && { content: edit.content }),
+    ...(action.fields !== undefined && {
+      fields: action.fields.map(
+        (field) => edit.fields?.find((one) => one.name === field.name) ?? field,
+      ),
+    }),
+    edited: true,
+  };
+  if (action.checks === undefined) return now;
+  const words = outgoingText(now);
+  return {
+    ...now,
+    checks: action.checks.map((check) => {
+      const evidence = kept(check);
+      if (evidence === undefined)
+        throw new Error(
+          `The sources of “${check.step}” are not kept any more. Look again, then decide.`,
+        );
+      const { allowed: _allowed, ...rest } = check;
+      return { ...rest, report: compareText(evidence, words) };
+    }),
+  };
+}
+
+/** Let through what the person wrote a reason for. */
+function allowing(action: PlannedAction, reviewed: Reviewed): PlannedAction {
+  const checks = action.checks?.map((check) => ({
+    ...check,
+    allowed: openProblems(check).flatMap((problem) => {
+      const allow = (reviewed.allow ?? []).find(
+        (one) => one.nodeId === action.nodeId && one.key === problem.key,
+      );
+      if (allow === undefined) return [];
+      if (allow.note.trim() === '')
+        throw new Error(
+          `Write why “${problem.words}” may go out although it is not supported.`,
+        );
+      return [{ ...problem, note: allow.note.trim() }];
+    }),
+  }));
+  if (checks === undefined) return action;
+  for (const check of checks) {
+    const open = whyNot(check.report, openProblems(check));
+    if (open !== null)
+      throw new Error(
+        `The text for “${action.step}” is not ready. ${open.why} Change the words, or allow it this one time and write why.`,
+      );
+  }
+  return { ...action, checks };
+}
+
 /** The yes of the person, or why it does not count (`exact.rs` `decide`). */
 export function mockDecide(
   exact: ExactApproval,
   reviewed: Reviewed | undefined,
+  kept: KeptEvidence = () => undefined,
 ): ExactApproval {
   if (reviewed === undefined)
     throw new Error(
@@ -212,28 +384,18 @@ export function mockDecide(
   if (exact.blocked !== undefined) throw new Error(exact.blocked);
   const actions = exact.actions.map((action) => {
     const edit = reviewed.edits.find((one) => one.nodeId === action.nodeId);
-    if (edit === undefined) return action;
-    const typed = {
-      ...(edit.title !== undefined && { title: edit.title }),
-      ...(edit.content !== undefined && { content: edit.content }),
-      ...(edit.fields !== undefined && {
-        fields: Object.fromEntries(edit.fields.map(({ name, value }) => [name, value])),
-      }),
-    };
-    const problem = draftProblem(action, { [action.nodeId]: typed });
-    if (problem !== null) throw new Error(problem);
-    return {
-      ...action,
-      ...(edit.title !== undefined && { title: edit.title }),
-      ...(edit.content !== undefined && { content: edit.content }),
-      ...(action.fields !== undefined && {
-        fields: action.fields.map(
-          (field) => edit.fields?.find((one) => one.name === field.name) ?? field,
-        ),
-      }),
-      edited: true,
-    };
+    const now = edit === undefined ? action : mockChange(action, edit, kept);
+    return allowing(now, reviewed);
   });
-  const { notice: _notice, again: _again, ...kept } = exact;
-  return { ...kept, actions, decidedAt: new Date().toISOString() };
+  const known = actions.flatMap((action) =>
+    (action.checks ?? []).flatMap((check) =>
+      (check.allowed ?? []).map((one) => `${action.nodeId}\n${one.key}`),
+    ),
+  );
+  if ((reviewed.allow ?? []).some((one) => !known.includes(`${one.nodeId}\n${one.key}`)))
+    throw new Error(
+      'You allowed something that this text does not say. Look at it again.',
+    );
+  const { notice: _notice, again: _again, notReady: _notReady, ...rest } = exact;
+  return { ...rest, actions, decidedAt: new Date().toISOString() };
 }

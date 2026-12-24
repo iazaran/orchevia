@@ -64,6 +64,7 @@
     "cancel_run",
     "approve_run",
     "look_again",
+    "check_words",
     "check_new_version",
     "settle_outside_action",
     "check_record",

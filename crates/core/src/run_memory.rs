@@ -1889,6 +1889,7 @@ mod tests {
                 ("empty".to_string(), " ".to_string()),
             ]
             .into(),
+            not_ready: None,
         };
         let text = build_entry(&wf, &run, &rows);
         assert!(text.starts_with("Inputs: ticket = PAY-121\nSteps:\n"));
@@ -1927,6 +1928,7 @@ mod tests {
                 ("repo".to_string(), "https://me:tok@host/x".to_string()),
             ]
             .into(),
+            not_ready: None,
         };
         let text = build_entry(&wf, &run, &[]);
         assert!(text.contains("db_password = [redacted]"));
@@ -2013,6 +2015,7 @@ mod tests {
                 ("password".to_string(), "pw1".to_string()),
             ]
             .into(),
+            not_ready: None,
         };
         let row = StoredNodeResult {
             id: 1,

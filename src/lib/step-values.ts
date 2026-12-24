@@ -5,8 +5,9 @@
 
 import { getBackend } from './backend';
 import { localDay } from './dashboard';
+import { factParts } from './fact-check';
 import { keepsRecords } from './file-step';
-import { NODE_KIND_META, type Workflow } from './workflow';
+import { checksFacts, NODE_KIND_META, type Workflow } from './workflow';
 
 /** What the values of a step can use, with a name people know. */
 export function stepValues(
@@ -27,6 +28,9 @@ export function stepValues(
           { value: `{{node.${n.id}.output}}`, label: `Result: ${name}` },
           ...(keepsRecords(n)
             ? [{ value: `{{node.${n.id}.summary}}`, label: `In one sentence: ${name}` }]
+            : []),
+          ...(checksFacts(n)
+            ? [{ value: `{{node.${n.id}.report}}`, label: `What it found: ${name}` }]
             : []),
         ];
       }),
@@ -77,6 +81,8 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
           vars[`node.${row.nodeId}`] = row.stdout;
           vars[`node.${row.nodeId}.output`] = row.stdout;
           vars[`node.${row.nodeId}.status`] = row.status;
+          for (const [part, text] of factParts(row.structuredJson))
+            vars[`node.${row.nodeId}.${part}`] = text;
         }
     }
   } catch {

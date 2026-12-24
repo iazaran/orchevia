@@ -546,5 +546,56 @@
       "node.sum": "told"
     },
     "problems": []
+  },
+  {
+    "name": "a check says only PASS or FAIL, and its report quotes the texts",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "check",
+        "type": "data",
+        "label": "check",
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Mail",
+                    "text": "{{input.mailText}}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "fine",
+        "type": "command",
+        "label": "fine",
+        "config": {
+          "executable": "bash",
+          "args": ["-c", "echo {{node.check.output}}"]
+        }
+      },
+      {
+        "id": "code",
+        "type": "command",
+        "label": "code",
+        "config": {
+          "executable": "bash",
+          "args": ["-c", "echo {{node.check.report}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.check.report": "text",
+      "node.check.claims": "text",
+      "node.code": "text"
+    },
+    "problems": ["code"]
   }
 ]

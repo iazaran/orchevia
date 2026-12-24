@@ -39,6 +39,7 @@ use thiserror::Error;
 use tokio::task::JoinSet;
 
 mod exact;
+mod facts;
 mod recording;
 mod rehearse;
 mod reply_draft;
@@ -4194,6 +4195,71 @@ impl Engine {
             })
     }
 
+    /// The checks of an action of an exact approval, with the words that the
+    /// person is writing. They are compared with the sources that they see.
+    pub fn check_words(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+        edit: &crate::exact::Edit,
+    ) -> Result<Vec<crate::fact_check::TextCheck>, EngineError> {
+        let (_, _, exact) = self.waits_exactly(run_id, approval_id)?;
+        let mut actions = exact.actions.into_iter();
+        let mut action = actions
+            .find(|action| action.node_id == edit.node_id)
+            .ok_or_else(|| {
+                EngineError::Refused("This text belongs to no action of this approval.".into())
+            })?;
+        let kept = |check: &crate::fact_check::TextCheck| {
+            let found = self.db.evidence(run_id, &check.node_id, &check.evidence);
+            found.ok().flatten()
+        };
+        crate::exact::change(&mut action, edit)
+            .and_then(|_| crate::exact::check_again(&mut action, &kept))
+            .map_err(EngineError::Refused)?;
+        Ok(action.checks)
+    }
+
+    /// Look again at every checked text of a workflow that waits for its yes,
+    /// because a watcher found something new. A text that is not ready any
+    /// more is told once. It reads mails and files, so it is not for a thread
+    /// that others wait for.
+    pub fn look_at_waiting(&self, workflow_id: &str) -> Result<usize, EngineError> {
+        let runs = self.db.list_workflow_runs(workflow_id, i64::MAX)?;
+        let mut told = 0;
+        for run in runs.iter().filter(|run| run.status == RunStatus::Paused) {
+            let Some(approval) = self.db.pending_approval_id(&run.id)? else {
+                continue;
+            };
+            let Ok((_, _, before)) = self.waits_exactly(&run.id, approval) else {
+                continue;
+            };
+            if before.actions.iter().all(|action| action.checks.is_empty()) {
+                continue;
+            }
+            // Somebody can decide in the same moment.
+            let Ok(now) = self.look_again(&run.id, approval) else {
+                continue;
+            };
+            let changed = now.not_ready != before.not_ready;
+            let Some(problem) = now.not_ready.filter(|_| changed) else {
+                continue;
+            };
+            told += 1;
+            let title = "A text is not ready any more";
+            let body = format!("{} It is not sent.", problem.why);
+            let _ = (self.db).push_notification("approval", title, &body, Some(&run.id));
+            let prefs = self.db.get_notification_prefs().unwrap_or_default();
+            if prefs.on_approval {
+                // The reason names people, and this can go to other services.
+                let body =
+                    "Something changed for a text that waits for your yes. Look at it in Orchevia.";
+                crate::notify::announce(&self.db, "approval", title, body, Some(&run.id));
+            }
+        }
+        Ok(told)
+    }
+
     /// Let the steps that read an older version run again, and ask after that.
     /// Returns the workflow to go on with.
     pub fn check_new_version(
@@ -4768,7 +4834,14 @@ async fn execute_node_task(
             steps::website(&db, &task, &flag).await
         }
         NodeKind::Http => steps::web_request(&db, &task, &flag).await,
-        NodeKind::Data => steps::change_data(&db, &task).await,
+        NodeKind::Data => {
+            let change = task.node.config.data.as_ref();
+            if change.is_some_and(|change| change.check().is_some()) {
+                facts::check(&db, &task).await
+            } else {
+                steps::change_data(&db, &task).await
+            }
+        }
         NodeKind::Wait => steps::wait(&db, &task, &flag).await,
         NodeKind::Message => steps::message(&db, &task, &flag).await,
         NodeKind::File => steps::file(&db, &task, &flag).await,
@@ -8277,6 +8350,9 @@ fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
     );
     for (name, value) in recording::values_of(&row.structured_json) {
         vars.insert(format!("node.{}.{name}", row.node_id), value);
+    }
+    for (part, text) in facts::parts_of(row) {
+        vars.insert(format!("node.{}.{part}", row.node_id), text);
     }
 }
 

@@ -156,6 +156,23 @@ fn a_table_that_lacks_a_column_is_named_before() {
 }
 
 #[test]
+fn the_sources_of_a_fact_check_are_looked_at_too() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bookings.csv");
+    let check = json!({"op": "check", "sources": [
+        {"name": "Bookings", "from": "file", "text": path},
+        {"name": "Mails", "from": "mail", "text": "Noor"}]});
+    let check = json!({"data": {"source": "Welcome, Noor.", "changes": [check]}});
+    let wf = flow("w", vec![step("check", "data", check)]);
+    let missing = ("file-missing", Severity::Stops);
+    let mailbox = ("source-mailbox-missing", Severity::Stops);
+    assert_eq!(codes(&quiet(&bench.db, &wf)), [missing, mailbox]);
+    std::fs::write(&path, "Confirmed, Noor\n").unwrap();
+    assert_eq!(codes(&quiet(&bench.db, &wf)), [mailbox]);
+}
+
+#[test]
 fn what_an_earlier_step_can_make_only_may_stop_it() {
     let bench = Bench::new();
     let dir = tempfile::tempdir().unwrap();

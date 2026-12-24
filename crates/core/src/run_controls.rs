@@ -915,6 +915,7 @@ mod tests {
             started_at: chrono::Utc::now(),
             finished_at: None,
             inputs: HashMap::new(),
+            not_ready: None,
         };
         let plan = recovery_plan(&run, &wf, &rows);
         let node = |id: &str| {

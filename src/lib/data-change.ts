@@ -4,6 +4,16 @@
  * `src/test/data-change.json` pins both.
  */
 import { referencedVariables, renderPromptStrict } from './agents';
+import type { ClaimReport } from './claims';
+import {
+  compareText,
+  evidenceOf,
+  factCheckProblems,
+  factCheckTemplates,
+  type Evidence,
+  type FactCheck,
+  type ReadSource,
+} from './fact-check';
 
 export type ReadAs = 'auto' | 'json' | 'csv' | 'lines';
 export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
@@ -25,7 +35,8 @@ export type DataOp =
   | { op: 'unique'; field?: string }
   | { op: 'new'; field?: string }
   | { op: 'total'; what: Total; field?: string; by?: string }
-  | { op: 'text'; template: string };
+  | { op: 'text'; template: string }
+  | ({ op: 'check' } & FactCheck);
 
 export interface DataChange {
   source: string;
@@ -364,12 +375,53 @@ function strict(template: string, vars: Record<string, string>): string {
   return result.rendered;
 }
 
+/** The settings of a step that checks facts (`DataChange::check`). */
+export const factCheckOf = (change: DataChange | undefined): FactCheck | undefined =>
+  change?.changes.find((op) => op.op === 'check');
+
+/** The text that a step checks: the source as it is, or a part of it. */
+export function checkedText(change: DataChange, vars: Record<string, string>): string {
+  const before = change.changes.slice(0, -1);
+  if (before.length === 0) return strict(change.source, vars);
+  return runDataChange({ ...change, changes: before, write: 'auto' }, vars).text;
+}
+
+export interface FactsChecked {
+  text: string;
+  evidence: Evidence;
+  report: ClaimReport;
+}
+
+/** Compare the text of a step with its sources (`engine/facts.rs` `check`). */
+export function checkFacts(
+  change: DataChange,
+  vars: Record<string, string>,
+  read?: ReadSource,
+): FactsChecked {
+  const check = factCheckOf(change);
+  if (check === undefined) throw new Error('This step has nothing to check.');
+  const evidence = evidenceOf(check, vars, read);
+  const text = checkedText(change, vars);
+  return { text, evidence, report: compareText(evidence, text) };
+}
+
+/** The result of a check, exactly as a condition reads it. */
+export const factVerdict = (report: ClaimReport): 'PASS' | 'FAIL' =>
+  report.pass ? 'PASS' : 'FAIL';
+
 /** Apply every change. Throws an error with a message for the person. */
 export function runDataChange(
   change: DataChange,
   vars: Record<string, string>,
   seen: (key: string) => boolean = () => false,
 ): Changed {
+  if (factCheckOf(change) !== undefined)
+    return {
+      text: factVerdict(checkFacts(change, vars).report),
+      itemsIn: null,
+      itemsOut: null,
+      fresh: [],
+    };
   const source = read(strict(change.source, vars), change.read ?? 'auto');
   let value = source.value;
   const count = (v: Value): number | null => (Array.isArray(v) ? v.length : null);
@@ -516,6 +568,9 @@ function apply(
   }
   if (op.op === 'take' || op.op === 'total' || op.op === 'text') settle(handled);
   switch (op.op) {
+    // `runDataChange` does it with the whole text.
+    case 'check':
+      throw new Error('check the facts last.');
     case 'take': {
       const part = lookUp(value, op.path);
       if (part !== undefined) return part;
@@ -689,6 +744,14 @@ export function dataChangeProblems(change: DataChange): string[] {
       case 'text':
         if (op.template.trim() === '') say('write the text for each item.');
         break;
+      case 'check':
+        for (const problem of factCheckProblems(op)) say(problem);
+        if (index < change.changes.length - 1) say('check the facts last.');
+        if (change.changes.slice(0, index).some((one) => one.op !== 'take'))
+          say("only 'Take a part' can stand before it.");
+        if ((change.write ?? 'auto') !== 'auto')
+          say('its result is PASS or FAIL, so it cannot be written another way.');
+        break;
     }
     for (const path of paths) {
       const problem = pathProblem(path);
@@ -704,6 +767,9 @@ export function dataChangeProblems(change: DataChange): string[] {
 export function dataChangeReferences(change: DataChange): string[] {
   const names = new Set(referencedVariables(change.source));
   for (const op of change.changes) {
+    if (op.op === 'check')
+      for (const template of factCheckTemplates(op))
+        for (const name of referencedVariables(template)) names.add(name);
     const text =
       op.op === 'keep' && needsValue(op.test)
         ? (op.value ?? '')

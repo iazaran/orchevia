@@ -20,7 +20,13 @@ import { errorMessage } from './errors';
 import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
 import { trimLikeRust } from './trim';
-import { dataChangeProblems, dataChangeReferences, type DataChange } from './data-change';
+import {
+  dataChangeProblems,
+  dataChangeReferences,
+  factCheckOf,
+  type DataChange,
+} from './data-change';
+import type { NotReady } from './fact-check';
 import { websiteStepProblems, type WebsiteUse } from './web-export';
 import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
 import { plainStepShapes } from './plain-step-shape';
@@ -544,6 +550,8 @@ export interface StoredRun {
   startedAt: string;
   finishedAt?: string;
   inputs?: Record<string, string>;
+  /** Why the text that waits for a yes cannot go out as it is. */
+  notReady?: NotReady;
 }
 
 export interface StoredNodeResult {
@@ -1548,6 +1556,12 @@ const TICKET_FIELDS = [
   'url',
 ];
 const NODE_FIELDS = ['output', 'status', 'exitCode', 'severity', 'visits'];
+/** What a step that checks facts gives besides PASS or FAIL. */
+const CHECK_FIELDS = ['report', 'claims'];
+
+/** Whether a step compares a text with its sources. */
+export const checksFacts = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
+  node.type === 'data' && factCheckOf(node.config.data) !== undefined;
 
 /**
  * Check a `dotted.path` variable against workflow inputs, node ids and the
@@ -1581,7 +1595,9 @@ function variableRefProblem(
       return third === undefined ||
         NODE_FIELDS.includes(third) ||
         (RECORD_VALUES.includes(third) &&
-          wf.nodes.some((node) => node.id === second && keepsRecords(node)))
+          wf.nodes.some((node) => node.id === second && keepsRecords(node))) ||
+        (CHECK_FIELDS.includes(third) &&
+          wf.nodes.some((node) => node.id === second && checksFacts(node)))
         ? null
         : `'${name}': a step gives no '${third}'.`;
     default:

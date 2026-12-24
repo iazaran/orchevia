@@ -5,6 +5,7 @@ import { getBackend } from '../lib/backend';
 import {
   dataChangeProblems,
   dataFields,
+  factCheckOf,
   looksLikeTable,
   needsValue,
   runDataChange,
@@ -34,6 +35,7 @@ import {
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
+import { FactCheckEditor } from './FactCheckEditor';
 import { InsertValue } from './InsertValue';
 import { ReplyDraftFields } from './ReplyDraft';
 import { SendTo } from './SendTo';
@@ -769,6 +771,7 @@ const OP_NAMES: Record<DataOp['op'], string> = {
   total: 'Count or add up',
   text: 'Write a text for each item',
   take: 'Take one part of the data',
+  check: 'Check the facts in a text',
 };
 const READS: { value: ReadAs; label: string }[] = [
   { value: 'auto', label: 'As a list (one item for each line, or data)' },
@@ -831,13 +834,22 @@ function SeenItems({
   );
 }
 
-export function ListStepEditor({
+export function ListStepEditor(props: EditorProps): React.JSX.Element {
+  const vars = useSampleValues(props.workflow);
+  return factCheckOf(props.node.config.data) === undefined ? (
+    <ChangesEditor {...props} vars={vars} />
+  ) : (
+    <FactCheckEditor {...props} vars={vars} />
+  );
+}
+
+function ChangesEditor({
   workflow,
   node,
+  vars,
   onChange,
-}: EditorProps): React.JSX.Element {
+}: EditorProps & { vars: Record<string, string> }): React.JSX.Element {
   const id = useId();
-  const vars = useSampleValues(workflow);
   const change: DataChange = node.config.data ?? { source: '', changes: [] };
   const set = (patch: Partial<DataChange>): void => {
     onChange({ ...node.config, data: { ...change, ...patch } });
@@ -1164,6 +1176,9 @@ export function ListStepEditor({
           key,
           'items',
         );
+      // It has an editor of its own.
+      case 'check':
+        return null;
     }
   };
 

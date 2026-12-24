@@ -3,6 +3,7 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
+import { exactIn } from './exact';
 import { fileText } from './file-step';
 import { standingOf } from './standing';
 import { dataChangeText, waitText, webRequestText } from './plain-steps';
@@ -685,6 +686,17 @@ export function summarizeStep(
             : 'Rejected',
       tone: row.status === 'approved' ? 'ok' : 'bad',
     });
+    for (const { words, note } of (exactIn(row)?.actions ?? [])
+      .flatMap((action) => action.checks ?? [])
+      .flatMap((check) => check.allowed ?? []))
+      facts.push({
+        kind: 'outcome',
+        text:
+          words === ''
+            ? `Allowed without a check of every fact: ${note}`
+            : `Allowed “${words}” without a source: ${note}`,
+        tone: 'warn',
+      });
   }
   const check = metadata.feedbackCheck;
   if (isRecord(check)) {

@@ -71,7 +71,11 @@ function WaitingRun({
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>
-        <span className="status-pill status-paused">Needs you</span>
+        {run.notReady === undefined ? (
+          <span className="status-pill status-paused">Needs you</span>
+        ) : (
+          <span className="status-pill status-failed">Not ready</span>
+        )}
         <strong dir="auto">{name}</strong>
         <time
           className="field-hint"
@@ -80,6 +84,17 @@ function WaitingRun({
         >
           {formatRelative(run.finishedAt ?? run.startedAt)}
         </time>
+        {run.notReady !== undefined && (
+          <span className="waiting-why" dir="auto">
+            {run.notReady.why}
+            {run.notReady.passage !== undefined && (
+              <span className="field-hint">
+                {' '}
+                {run.notReady.passage.source}: “{run.notReady.passage.words}”
+              </span>
+            )}
+          </span>
+        )}
       </summary>
       {problem !== null && (
         <Notice inline variant="error" className="exact-notice">
@@ -189,21 +204,35 @@ export function WaitingRuns({
   if (waiting.length === 0) return null;
   const nameOf = (run: StoredRun): string =>
     workflows.find((one) => one.id === run.workflowId)?.name ?? run.workflowId;
-  const firstQuestion = waiting.find((run) => otherQuestion(run) === null)?.id;
+  // A text that is not true any more is not among those that only need a yes.
+  const ready = waiting.filter((run) => run.notReady === undefined);
+  const stopped = waiting.filter((run) => run.notReady !== undefined);
+  const firstQuestion = ready.find((run) => otherQuestion(run) === null)?.id;
   return (
     <section className="waiting-list" aria-label="Waiting for your answer">
-      <h2>
-        {waiting.length === 1
-          ? 'One run waits for your answer'
-          : `${String(waiting.length)} runs wait for your answer`}
-      </h2>
+      {ready.length > 0 && (
+        <h2>
+          {ready.length === 1
+            ? 'One run waits for your answer'
+            : `${String(ready.length)} runs wait for your answer`}
+        </h2>
+      )}
       {!runsCurrent && (
         <p className="field-hint" role="status">
           This is the last known state. It is brought up to date as soon as your computer
           answers.
         </p>
       )}
-      {waiting.map((run) => {
+      {/* One list, so that an open question stays open when it moves. */}
+      {[...ready, null, ...stopped].map((run) => {
+        if (run === null)
+          return stopped.length === 0 ? null : (
+            <h2 key="not-ready">
+              {stopped.length === 1
+                ? 'One text is not ready to go out'
+                : `${String(stopped.length)} texts are not ready to go out`}
+            </h2>
+          );
         const other = otherQuestion(run);
         return other === null ? (
           <WaitingRun

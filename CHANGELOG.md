@@ -127,6 +127,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
   like this now.
 
+- **Check the facts before you say yes**
+  ([guide](./docs/steps-without-ai.md#check-the-facts-in-a-text)). A new step compares the prices,
+  dates, times and promises in a text with your bookings, files and mails, on your computer and
+  without AI. You see the exact words of the source for each fact, and what has none is marked.
+- **Drafts that became wrong step back.** When a later mail or file cancels or changes something while
+  a text waits for your yes, it is no longer listed as ready, and you see why.
+- **Your own rules for texts**, such as "Do not offer discounts", with the exception that a booking
+  confirms one.
+
 - **Find the AI that does your work well enough**
   ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)). Up to four AIs do the same past
   work. You judge their answers without knowing who wrote them, then see results, time and cost side

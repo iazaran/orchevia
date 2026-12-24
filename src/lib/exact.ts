@@ -4,6 +4,7 @@
  * something is sent, the computer looks at everything once more.
  */
 import type { OutsideKind } from './actions';
+import type { Allow, NotReady, TextCheck } from './fact-check';
 import type { StoredNodeResult } from './workflow';
 
 /** How long a yes counts (`VALID_HOURS`). */
@@ -40,6 +41,8 @@ export interface PlannedAction {
   onlyIf?: string;
   /** An earlier try did it already, so it is not done again. */
   done?: boolean;
+  /** What is known about the facts in these words. */
+  checks?: TextCheck[];
 }
 
 export interface ExactSource {
@@ -64,6 +67,8 @@ export interface ExactApproval {
   blocked?: string;
   /** Why an earlier yes did not count any more. */
   notice?: string;
+  /** Why the words cannot go out as they are. */
+  notReady?: NotReady;
   /** A name for all of it, so that a yes is for what the person saw. */
   seen: string;
   decidedAt?: string;
@@ -80,6 +85,8 @@ export interface ExactEdit {
 export interface Reviewed {
   seen: string;
   edits: ExactEdit[];
+  /** Facts without a source that may go out this one time. */
+  allow?: Allow[];
 }
 
 /** What an approval row shows, or null for an ordinary question. */

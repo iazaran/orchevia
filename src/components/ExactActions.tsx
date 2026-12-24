@@ -10,6 +10,8 @@ import {
   type PlannedAction,
 } from '../lib/exact';
 import { kindWords } from '../lib/actions';
+import { outgoingParts, type OutgoingPart, type TextCheck } from '../lib/fact-check';
+import { FactsChecked, MarkedText } from './FactsChecked';
 import { openClickedLink } from './Markdown';
 import './ExactActions.css';
 
@@ -29,17 +31,30 @@ export const OutsideLink = ({
   </a>
 );
 
+/** What is known about the facts in the words of one action. */
+export interface ActionFacts {
+  /** Absent while changed words are compared with the sources. */
+  checks?: readonly TextCheck[];
+  /** Why the changed words could not be compared. */
+  problem?: string;
+  /** Why facts without a source may go out, by their key. */
+  notes: Readonly<Partial<Record<string, string>>>;
+  onNote?: (key: string, note: string | undefined) => void;
+}
+
 function OneAction({
   action,
   draft,
   onDraft,
   locked,
+  facts,
 }: {
   action: PlannedAction;
   draft: ExactDraft;
   /** Absent: this person can only look. */
   onDraft?: (draft: ExactDraft) => void;
   locked: boolean;
+  facts: ActionFacts;
 }): React.JSX.Element {
   const id = useId();
   const changed = draft[action.nodeId] !== undefined;
@@ -51,6 +66,19 @@ function OneAction({
   const type = (next: NonNullable<ExactDraft[string]>): void =>
     onDraft?.({ ...draft, [action.nodeId]: { ...draft[action.nodeId], ...next } });
   const fields = now.fields ?? [];
+  const parts = outgoingParts(now);
+  const marked = (
+    text: string,
+    where: OutgoingPart['in'],
+    name?: string,
+  ): React.ReactNode => {
+    const part = parts.find((one) => one.in === where && one.name === name);
+    return part === undefined || facts.checks === undefined ? (
+      text
+    ) : (
+      <MarkedText part={part} checks={facts.checks} />
+    );
+  };
   return (
     <li className="exact-action">
       <div className="exact-action-head">
@@ -107,7 +135,7 @@ function OneAction({
           </div>
         ) : (
           <p className="exact-title" dir="auto">
-            {now.title}
+            {marked(now.title, 'title')}
           </p>
         ))}
       {fields.map((field, index) =>
@@ -137,7 +165,7 @@ function OneAction({
           <div className="exact-field" key={field.name}>
             <span className="exact-field-name">{field.name}</span>
             <pre className="exact-text" dir="auto">
-              {field.value}
+              {marked(field.value, 'field', field.name)}
             </pre>
           </div>
         ),
@@ -163,7 +191,7 @@ function OneAction({
         ) : (
           now.content !== '' && (
             <pre className="exact-text" dir="auto">
-              {now.content}
+              {marked(now.content, 'content')}
             </pre>
           )
         ))}
@@ -197,6 +225,24 @@ function OneAction({
               {changed ? 'Take my changes back' : 'Stop changing'}
             </button>
           )}
+        </div>
+      )}
+      {action.checks !== undefined && (
+        <div className="exact-part" role="group" aria-label="Facts in this text">
+          {facts.checks !== undefined && (
+            <FactsChecked
+              checks={facts.checks}
+              notes={facts.notes}
+              locked={locked}
+              {...(facts.onNote && { onNote: facts.onNote })}
+            />
+          )}
+          <p className="field-hint" role="status">
+            {facts.problem ??
+              (facts.checks === undefined
+                ? 'Your words are compared with the sources…'
+                : '')}
+          </p>
         </div>
       )}
       {(action.limits ?? []).map((limit) => (
@@ -247,11 +293,13 @@ export function ExactActions({
   draft,
   onDraft,
   locked = false,
+  factsOf,
 }: {
   exact: ExactApproval;
   draft: ExactDraft;
   onDraft?: (draft: ExactDraft) => void;
   locked?: boolean;
+  factsOf: (action: PlannedAction) => ActionFacts;
 }): React.JSX.Element {
   const open = exact.actions.filter((action) => action.done !== true).length;
   const { sources = [], later = [] } = exact;
@@ -274,6 +322,7 @@ export function ExactActions({
               action={action}
               draft={draft}
               locked={locked}
+              facts={factsOf(action)}
               {...(onDraft && { onDraft })}
             />
           ))}

@@ -659,7 +659,7 @@ async fn an_exact_approval_shows_the_rows_and_asks_again_when_they_change() {
         let (id, exact) = asked();
         let reviewed = Reviewed {
             seen: exact.seen,
-            edits: Vec::new(),
+            ..Reviewed::default()
         };
         let engine = desk.bench.engine();
         let next = engine

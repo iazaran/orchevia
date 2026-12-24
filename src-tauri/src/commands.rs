@@ -767,6 +767,21 @@ pub async fn look_again(
         .map_err(|e| e.to_string())
 }
 
+/// Compare changed words of one action with the sources of its checks.
+#[tauri::command]
+pub async fn check_words(
+    state: State<'_, AppState>,
+    run_id: String,
+    approval_id: i64,
+    edit: orchevia_core::exact::Edit,
+) -> Result<Vec<orchevia_core::fact_check::TextCheck>, String> {
+    let engine = Engine::new(Arc::clone(&state.db), state.cancel.clone());
+    tokio::task::spawn_blocking(move || engine.check_words(&run_id, approval_id, &edit))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// Check the newer version of what an approval was made from, then ask again.
 #[tauri::command]
 pub async fn check_new_version(
@@ -1311,6 +1326,16 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
             .map_err(|e| e.to_string())?
             .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
         self.start_snapshot(stored.definition, inputs, true, Some(event))
+    }
+
+    fn look_at_waiting(&self, workflow_id: &str) {
+        let engine = Engine::new(Arc::clone(&self.db), self.cancel.clone());
+        let workflow_id = workflow_id.to_string();
+        // Not awaited: the watchers go on meanwhile, and what fails now is
+        // looked at again when somebody opens it or before it is sent.
+        drop(tokio::task::spawn_blocking(move || {
+            engine.look_at_waiting(&workflow_id)
+        }));
     }
 }
 impl EngineStarter {

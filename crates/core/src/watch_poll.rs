@@ -531,6 +531,12 @@ impl Scheduler {
             self.save_watch_state(watcher, &state)?;
         }
         self.save_looked_at(watcher, now)?;
+        // A new file, and once more when it is written to its end.
+        let news = |state: &FolderState| (state.waiting.len(), state.settled().len());
+        let ((new, whole), (known, before)) = (news(&state), news(&stored));
+        if new > known || whole > before {
+            starter.look_at_waiting(&watcher.workflow_id);
+        }
         if !notes.refused.is_empty() {
             let shown: Vec<&str> = notes.refused.iter().take(3).map(String::as_str).collect();
             self.notify(

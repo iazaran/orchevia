@@ -119,6 +119,12 @@
 .waiting-run .btn-open {
   margin-bottom: 12px;
 }
+.waiting-why {
+  flex: 1 1 100%;
+  min-width: 0;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
 .waiting-other {
   display: flex;
   flex-wrap: wrap;

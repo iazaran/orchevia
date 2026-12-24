@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getBackend, mayRun } from '../lib/backend';
+import { answerFacts, useCheckedWords } from '../lib/checked-words';
 import { draftOf, keepDraft, shouldLook } from '../lib/decision-drafts';
 import { errorMessage } from '../lib/errors';
 import {
@@ -45,18 +46,29 @@ export function ApprovalDecision({
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // A look replaces what the row says, until the row itself is newer.
+  const [looks, setLooks] = useState(0);
   const [looked, setLooked] = useState<{ exact: ExactApproval; of?: string } | null>(
     null,
   );
   const said = row.structuredJson;
   const exact = looked !== null && looked.of === said ? looked.exact : exactIn(row);
-  const { note, words } = kept;
+  const { note, words, allow: notes = {} } = kept;
   const keep = (next: Partial<typeof kept>): void => {
     const draft = { ...kept, ...next };
     setKept(draft);
     keepDraft(run.id, row.id, draft);
   };
 
+  const checked = useCheckedWords(run.id, row.id, exact, words, looks);
+  const facts = exact === null ? null : answerFacts(exact, checked, notes);
+  const setNote = (nodeId: string, key: string, text: string | undefined): void => {
+    const { [key]: _old, ...others } = notes[nodeId] ?? {};
+    const next = text === undefined ? others : { ...others, [key]: text };
+    const { [nodeId]: _node, ...rest } = notes;
+    keep({ allow: Object.keys(next).length === 0 ? rest : { ...rest, [nodeId]: next } });
+  };
+
+  const notReady = run.notReady?.why;
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -70,8 +82,16 @@ export function ApprovalDecision({
     getBackend()
       .lookAgain(run.id, row.id)
       .then((now) => {
-        if (alive.current)
+        if (alive.current) {
           setLooked({ exact: now, ...(said !== undefined && { of: said }) });
+          setLooks((n) => n + 1);
+        }
+        // The lists say whether a text is ready.
+        if (now.notReady?.why !== notReady)
+          void Promise.all([
+            useAppStore.getState().refreshRuns(),
+            useAppStore.getState().refreshActiveRuns(),
+          ]).catch(() => undefined);
       })
       .catch((err: unknown) => {
         if (alive.current) setProblem(errorMessage(err));
@@ -79,7 +99,7 @@ export function ApprovalDecision({
       .finally(() => {
         if (alive.current) setLooking(false);
       });
-  }, [run.id, row.id, said]);
+  }, [run.id, row.id, said, notReady]);
   const isExact = exact !== null;
   useEffect(() => {
     if (!isExact || offline || !mayRun()) return;
@@ -112,7 +132,15 @@ export function ApprovalDecision({
           approved,
           note === '' ? undefined : note,
           row.id,
-          ...(exact !== null && approved ? [{ seen: exact.seen, edits }] : []),
+          ...(exact !== null && approved
+            ? [
+                {
+                  seen: exact.seen,
+                  edits,
+                  ...(facts !== null && facts.allow.length > 0 && { allow: facts.allow }),
+                },
+              ]
+            : []),
         );
       } catch (err) {
         // Something may be new, so show how it is now.
@@ -189,6 +217,14 @@ export function ApprovalDecision({
             exact={exact}
             draft={words}
             locked={locked}
+            factsOf={(action) => ({
+              ...checked(action),
+              notes: notes[action.nodeId] ?? {},
+              ...(mayRun() &&
+                !blocked && {
+                  onNote: (key, text) => setNote(action.nodeId, key, text),
+                }),
+            })}
             {...(mayRun() && !blocked && { onDraft: (words) => keep({ words }) })}
           />
           {mayRun() && (
@@ -231,11 +267,24 @@ export function ApprovalDecision({
               onChange={(event) => keep({ note: event.target.value })}
             />
           </div>
+          {facts !== null && facts.open > 0 && !blocked && (
+            <p className="exact-problem" role="status">
+              {facts.open === 1
+                ? 'One thing in the text still needs you: change the words, or allow it and write why.'
+                : `${String(facts.open)} things in the text still need you: change the words, or allow them and write why.`}
+            </p>
+          )}
           <div className="approval-buttons">
             <button
               type="button"
               className="btn btn-primary"
-              disabled={locked || blocked || wrong === true || looking}
+              disabled={
+                locked ||
+                blocked ||
+                wrong === true ||
+                looking ||
+                (facts !== null && (facts.open > 0 || facts.waiting))
+              }
               onClick={() => answer(true)}
             >
               {exact === null
