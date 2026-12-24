@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,6 +19,7 @@ use std::time::Duration;
 const MAX_TEXT: usize = 60_000;
 const MAX_FILE: u64 = 5_000_000;
 const MAX_MEDIA: u64 = 20_000_000;
+const MAX_ALL_MEDIA: u64 = 40_000_000;
 const MAX_PAGE: usize = 5_000_000;
 const MAX_LINES: usize = 2000;
 const MAX_FOUND: usize = 300;
@@ -96,6 +97,9 @@ struct Files {
     protocol: Protocol,
     /// The step was stopped: nothing is changed any more.
     stop: Arc<AtomicBool>,
+    /// The size of the pictures and documents that the model saw. Each one is
+    /// sent again with every later question.
+    media: Arc<AtomicU64>,
 }
 
 pub struct Toolbox {
@@ -131,6 +135,7 @@ impl Toolbox {
                 access: files,
                 protocol,
                 stop: Arc::clone(stop),
+                media: Arc::default(),
             });
         let mut toolbox = Self {
             stop: Arc::clone(stop),
@@ -378,7 +383,15 @@ impl Files {
             if self.protocol == Protocol::Chat {
                 return Err("This AI service only reads text files here.".into());
             }
+            let size = about.len();
+            if self.media.load(Ordering::SeqCst) + size > MAX_ALL_MEDIA {
+                return Err(format!(
+                    "This step already looked at pictures and documents of nearly {} MB together, the most it can. Go on with what you saw.",
+                    MAX_ALL_MEDIA / 1_000_000
+                ));
+            }
             let bytes = load(&self.folder, &path, MAX_MEDIA)?;
+            self.media.fetch_add(bytes.len() as u64, Ordering::SeqCst);
             return Ok(Output {
                 media: Some(Media {
                     kind: kind.into(),
@@ -569,9 +582,9 @@ fn open(folder: &Path, path: &Path, options: &mut OpenOptions, what: &str) -> Re
     if !file.metadata().is_ok_and(|about| about.is_file()) {
         return Err("This is not a file.".into());
     }
-    if let Some(place) = crate::paths::of_open_file(&file) {
-        may_use(folder, &place)?;
-    }
+    let place = crate::paths::of_open_file(&file)
+        .ok_or("This computer does not say where this file is, so no AI step uses it.")?;
+    may_use(folder, &place)?;
     // Its other name can be `.env`, or a file outside of the folder.
     if crate::paths::names_of(&file).map_err(|e| failed(what, &e))? > 1 {
         return Err(
@@ -582,11 +595,38 @@ fn open(folder: &Path, path: &Path, options: &mut OpenOptions, what: &str) -> Re
     Ok(file)
 }
 
+fn go_on(stop: &AtomicBool) -> Result<(), String> {
+    match stop.load(Ordering::SeqCst) {
+        true => Err("This step was stopped.".into()),
+        false => Ok(()),
+    }
+}
+
+/// Make the folders of a new file, one at a time: another program can put a
+/// link in the place of one of them in the meantime.
+fn make_folders(folder: &Path, parent: &Path, stop: &AtomicBool) -> Result<(), String> {
+    let below = parent.strip_prefix(folder).map_err(|_| AWAY)?;
+    let mut path = folder.to_path_buf();
+    for name in below.components() {
+        go_on(stop)?;
+        path.push(name);
+        match std::fs::create_dir(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(failed("write", &error)),
+        }
+        let real = crate::paths::real(&path).map_err(|e| failed("write", &e))?;
+        may_use(folder, &real)?;
+        if real != path {
+            return Err(AWAY.into());
+        }
+    }
+    Ok(())
+}
+
 /// Write a whole file. Gives back whether it is a new one.
 fn save(folder: &Path, path: &Path, content: &str, stop: &AtomicBool) -> Result<bool, String> {
-    if stop.load(Ordering::SeqCst) {
-        return Err("This step was stopped.".into());
-    }
+    go_on(stop)?;
     let made = open(
         folder,
         path,
@@ -601,6 +641,14 @@ fn save(folder: &Path, path: &Path, content: &str, stop: &AtomicBool) -> Result<
         }
         Err(problem) => return Err(problem),
     };
+    // Opening a file can take a while, on a network drive for example.
+    if let Err(stopped) = go_on(stop) {
+        drop(file);
+        if created {
+            let _ = std::fs::remove_file(path);
+        }
+        return Err(stopped);
+    }
     file.set_len(0)
         .and_then(|()| file.rewind())
         .and_then(|()| file.write_all(content.as_bytes()))
@@ -776,7 +824,7 @@ fn write(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     let path = inside(folder, wanted(input, "file_path")?)?;
     let content = wanted(input, "content")?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| failed("write", &e))?;
+        make_folders(folder, parent, stop)?;
     }
     let created = save(folder, &path, content, stop)?;
     Ok(Output {

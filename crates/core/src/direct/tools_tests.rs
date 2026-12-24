@@ -8,6 +8,7 @@ fn files(access: FileAccess) -> (tempfile::TempDir, Files) {
         access,
         protocol: Protocol::Messages,
         stop: Arc::default(),
+        media: Arc::default(),
     };
     (dir, files)
 }
@@ -221,6 +222,24 @@ fn what_is_open_is_checked_and_not_only_its_name() {
     assert_eq!(kept, "secret");
 }
 
+#[cfg(unix)]
+#[test]
+fn new_folders_are_never_made_through_a_link() {
+    let (dir, files) = files(FileAccess::Write);
+    let outside = tempfile::tempdir().unwrap();
+    let stop = AtomicBool::new(false);
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("out")).unwrap();
+    // The link came after the look at the path.
+    let wanted = files.folder.join("out/deep/er");
+    assert_eq!(
+        make_folders(&files.folder, &wanted, &stop).unwrap_err(),
+        AWAY
+    );
+    assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+    make_folders(&files.folder, &files.folder.join("a/b"), &stop).unwrap();
+    assert!(dir.path().join("a/b").is_dir());
+}
+
 #[test]
 fn a_stopped_step_changes_nothing() {
     let (dir, files) = files(FileAccess::Write);
@@ -228,6 +247,7 @@ fn a_stopped_step_changes_nothing() {
     files.stop.store(true, Ordering::SeqCst);
     for (name, input) in [
         ("Write", json!({"file_path": "a.txt", "content": "new"})),
+        ("Write", json!({"file_path": "b/c.txt", "content": "new"})),
         (
             "Edit",
             json!({"file_path": "a.txt", "old_string": "old", "new_string": "new"}),
@@ -237,6 +257,7 @@ fn a_stopped_step_changes_nothing() {
     }
     let kept = std::fs::read_to_string(dir.path().join("a.txt")).unwrap();
     assert_eq!(kept, "old");
+    assert!(!dir.path().join("b").exists());
 }
 
 #[test]
@@ -277,6 +298,10 @@ fn pictures_go_to_services_that_can_see_them() {
     let picture = files.run("Read", &json!({"file_path": "a.PNG"})).unwrap();
     assert_eq!(picture.media.unwrap().kind, "image/png");
     assert!(files.run("Read", &json!({"file_path": "a.bin"})).is_err());
+    // Every later question sends all of them again.
+    files.media.store(MAX_ALL_MEDIA - 2, Ordering::SeqCst);
+    let full = files.run("Read", &json!({"file_path": "a.PNG"}));
+    assert!(full.unwrap_err().contains("40 MB"));
     files.protocol = Protocol::Chat;
     assert!(files.run("Read", &json!({"file_path": "a.PNG"})).is_err());
 }

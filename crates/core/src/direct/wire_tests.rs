@@ -310,4 +310,7 @@ fn a_person_reads_what_is_wrong_and_never_the_key() {
             .contains("longer than this model can read")
     );
     assert!(explain(503, "<html><h1>Down</h1></html>").contains("problem of its own"));
+    // Hidden before it is cut: half of a key is too much as well.
+    let long = format!("{}sk-secret-123456", "a ".repeat(147));
+    assert!(!explain(400, &error(&long)).contains("sk-"));
 }

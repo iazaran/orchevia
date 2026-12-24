@@ -373,7 +373,7 @@ pub(crate) async fn work(
         used: Used::default(),
         cost: Some(0.0),
         answered: false,
-        asked: false,
+        uncounted: false,
         key: None,
     };
     let done = step.run(&job, &prompt, folder, &stop).await;
@@ -395,9 +395,9 @@ struct Step {
     used: Used,
     /// `None` once a price is not known.
     cost: Option<f64>,
-    /// An answer came, and one that said how many tokens it took.
+    /// An answer came, and one that did not say how many tokens it took.
     answered: bool,
-    asked: bool,
+    uncounted: bool,
     key: Option<String>,
 }
 
@@ -406,7 +406,9 @@ impl Step {
         if self.text {
             return;
         }
-        let mut line = self.hide(&event.to_string()).into_bytes();
+        // The key is out of the texts already. Here it could be taken for one
+        // of the names in the event.
+        let mut line = event.to_string().into_bytes();
         line.push(b'\n');
         (self.listener)(Said::Out(&line));
     }
@@ -576,12 +578,12 @@ impl Step {
         self.used.read += used.read;
         self.used.created += used.created;
         self.answered = true;
-        self.asked |= used.known;
+        self.uncounted |= !used.known;
     }
 
     /// Tokens and cost of all answers so far.
     fn sum(&self, event: &mut Value) {
-        if self.asked {
+        if self.answered && !self.uncounted {
             event["usage"] = json!({
                 "input_tokens": self.used.input,
                 "output_tokens": self.used.output,
@@ -602,6 +604,7 @@ impl Step {
     fn report(&self, turn: &Turn) {
         let mut content = Vec::new();
         for query in &turn.searches {
+            let query = self.hide(query);
             content
                 .push(json!({"type": "tool_use", "name": "WebSearch", "input": {"query": query}}));
         }
@@ -611,8 +614,13 @@ impl Step {
         if turn.stop == Stop::Tools {
             for call in &turn.calls {
                 let input = call.input.clone().unwrap_or_else(|_| json!({}));
+                let input = match &self.key {
+                    Some(key) => crate::keys::hide_json(input, std::slice::from_ref(key)),
+                    None => input,
+                };
                 content.push(json!({
-                    "type": "tool_use", "id": call.id, "name": call.name, "input": input
+                    "type": "tool_use", "id": self.hide(&call.id),
+                    "name": self.hide(&call.name), "input": input
                 }));
             }
         }
@@ -627,7 +635,7 @@ impl Step {
         self.event(&json!({
             "type": "user",
             "message": {"content": [{
-                "type": "tool_result", "tool_use_id": output.id,
+                "type": "tool_result", "tool_use_id": self.hide(&output.id),
                 "is_error": output.failed, "content": short
             }]},
             "tool_use_result": {"type": if output.created { "create" } else { "" }}

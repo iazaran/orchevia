@@ -183,7 +183,7 @@ impl Line {
     /// Why a request did not work, from the status and the text of the answer.
     pub fn explain(&self, status: u16, text: &str, model: &str) -> String {
         let name = self.name();
-        let said = self.hide(&said(text));
+        let said = said(text, &|text| self.hide(text));
         let lower = said.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
         let quote = |text: String| match said.is_empty() {
@@ -220,7 +220,8 @@ impl Line {
 pub const FULL: &str = "The task is longer than this model can read. Shorten what the step gets, or choose a model that reads more.";
 
 /// The message inside the error of a service, or the start of the text.
-fn said(text: &str) -> String {
+/// `hide` takes the key out before anything is cut: a part of it would stay.
+fn said(text: &str, hide: &dyn Fn(&str) -> String) -> String {
     let value: Value = serde_json::from_str(text).unwrap_or_default();
     // Google puts it into a list.
     let value = value.get(0).cloned().unwrap_or(value);
@@ -235,7 +236,7 @@ fn said(text: &str) -> String {
     .find_map(|at| value.pointer(at)?.as_str())
     .map(str::to_string)
     .unwrap_or_else(|| crate::services::plain(text));
-    crate::services::shorten(found.trim(), 300)
+    crate::services::shorten(hide(&found).trim(), 300)
 }
 
 /// One conversation with a model.
@@ -947,6 +948,8 @@ struct Reader {
     stop: String,
     why: String,
     used: Used,
+    /// Whether the counts of what went in and what came out were there.
+    told: [bool; 2],
     model: String,
     container: Value,
     ended: bool,
@@ -966,6 +969,7 @@ impl Reader {
             stop: String::new(),
             why: String::new(),
             used: Used::default(),
+            told: [false; 2],
             model: String::new(),
             container: Value::Null,
             ended: false,
@@ -1075,9 +1079,11 @@ impl Reader {
         ] {
             if let Some(count) = usage[name].as_u64() {
                 *to = count;
-                self.used.known = true;
+                self.told[0] |= name == "input_tokens";
+                self.told[1] |= name == "output_tokens";
             }
         }
+        self.used.known = self.told == [true; 2];
         if let Some(count) = usage["server_tool_use"]["web_search_requests"].as_u64() {
             self.used.searches = count;
         }
@@ -1087,7 +1093,7 @@ impl Reader {
     fn count_all(&mut self, input: &Value, cached: &Value, output: &Value, cost: &Value) {
         let read = cached.as_u64().unwrap_or(0);
         self.used = Used {
-            known: input.is_u64() || output.is_u64(),
+            known: input.is_u64() && output.is_u64(),
             input: input.as_u64().unwrap_or(0).saturating_sub(read),
             output: output.as_u64().unwrap_or(0),
             read,

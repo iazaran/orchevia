@@ -501,6 +501,38 @@ async fn what_was_used_is_known_after_every_answer() {
 }
 
 #[tokio::test]
+async fn half_a_count_is_no_count() {
+    let half = json!({"choices": [{"delta": {"content": "Fine"}, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 50}});
+    let dir = tempfile::tempdir().unwrap();
+    let (base, _served) = serve(vec![
+        uses("Glob", &json!({"pattern": "*"})),
+        ("200 OK", stream(&[half]) + "data: [DONE]\n\n"),
+    ]);
+    let mut connection = local(&base);
+    connection.files = FileAccess::Read;
+    let (code, _, raw) = step(&connection, Some(dir.path())).await;
+    assert_eq!(code, 0, "{raw}");
+    let end: Value = serde_json::from_str(raw.lines().last().unwrap()).unwrap();
+    assert_eq!(end["usage"], Value::Null, "{raw}");
+}
+
+#[tokio::test]
+async fn a_key_named_like_a_part_of_the_events_breaks_nothing() {
+    let db = crate::db::SqliteDb::open_in_memory().unwrap();
+    let hosts = ["127.0.0.1".to_string()];
+    crate::keys::save(&db, "odd-test", Some("assistant"), &hosts).unwrap();
+    let (base, _served) = serve(vec![says("My assistant is here.")]);
+    let mut connection = local(&base);
+    connection.key = Some("odd-test".into());
+    let (code, output, raw) = step(&connection, None).await;
+    assert_eq!(code, 0, "{raw}");
+    assert!(output.success(), "{raw}");
+    let said = output.text.unwrap();
+    assert!(!said.contains("assistant"), "{said}");
+}
+
+#[tokio::test]
 async fn an_answer_that_is_cut_does_not_count_as_done() {
     let cut = json!({"choices": [{"delta": {"content": "Once upon"}, "finish_reason": "length"}]});
     let (base, _served) = serve(vec![("200 OK", stream(&[cut]))]);
