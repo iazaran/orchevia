@@ -2735,6 +2735,7 @@ pub fn save_workflow_as_template(
         category: category.unwrap_or_else(|| "general".to_string()),
         workflow: definition,
         start: None,
+        samples: Vec::new(),
     };
     state
         .db

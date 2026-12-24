@@ -418,6 +418,8 @@ export interface WorkflowTemplate {
   workflow: Workflow;
   /** How its workflow can start by itself. The person decides. */
   start?: TemplateStart;
+  /** The names of the made-up examples that come with a built-in one. */
+  samples?: string[];
 }
 
 export interface InstantiationPreview {

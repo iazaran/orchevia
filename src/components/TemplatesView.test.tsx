@@ -913,6 +913,35 @@ it('goes on with the form of the start, and only when the person wants it', asyn
   expect(useAppStore.getState().pendingAutomation).toBeNull();
 });
 
+it('brings made-up examples along and offers to test the workflow with them', async () => {
+  const { backend, user, open } = await templateSetup();
+  useAppStore.setState({ uiNotices: [] });
+  render(<TemplatesView />);
+  const dialog = within(await open('A Draft Reply for Every Mail'));
+  expect(dialog.getByText('It comes with made-up examples.')).toBeVisible();
+  expect(dialog.getByText('A discount that nobody confirmed')).toBeVisible();
+  const boxes = await dialog.findAllByRole('combobox');
+  for (const box of boxes)
+    if (within(box).queryByRole('option', { name: 'My Writer (Claude Code)' }) !== null)
+      await user.selectOptions(box, 'My Writer (Claude Code)');
+  const byItself = dialog.queryByRole('checkbox', { name: /Start by itself/ });
+  if (byItself !== null) await user.click(byItself);
+  await user.click(dialog.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const id = useAppStore.getState().activeWorkflowId ?? '';
+  expect(await backend.listExamples(id)).toHaveLength(4);
+
+  act(() => useAppStore.setState({ view: 'home' }));
+  expect(screen.getByText(/has 4 made-up examples/)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Test it' }));
+  expect(useAppStore.getState()).toMatchObject({
+    view: 'workflows',
+    activeWorkflowId: id,
+    pendingIntent: { kind: 'examples' },
+  });
+  useAppStore.setState({ pendingIntent: null, uiNotices: [] });
+});
+
 it('keeps drafts and invoices for the person, unless they choose a service', async () => {
   const { backend, user, open } = await templateSetup();
   const team = {

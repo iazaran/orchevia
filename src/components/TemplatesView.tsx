@@ -44,6 +44,7 @@ import {
 } from '../lib/templates';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { DirPicker } from './DirPicker';
+import { demoOf } from '../lib/catch-demos';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Segmented } from './Segmented';
@@ -113,8 +114,31 @@ function categoryTone(category: string): string {
   }
 }
 
+/** Says that a new workflow can be tested, with the way there. */
+function SamplesNotice(props: {
+  name: string;
+  count: number;
+  onTest: () => void;
+}): React.JSX.Element {
+  const { name, count, onTest } = props;
+  return (
+    <>
+      <span>
+        <strong dir="auto">{name}</strong>{' '}
+        {count === 1
+          ? 'has a made-up example. You can test it at once, for free.'
+          : `has ${String(count)} made-up examples. You can test it at once, for free.`}
+      </span>{' '}
+      <button type="button" className="btn btn-inline" onClick={onTest}>
+        Test it
+      </button>
+    </>
+  );
+}
+
 export function TemplatesView(): React.JSX.Element {
   const builtinTemplates = useAppStore((s) => s.builtinTemplates);
+  const setDemo = useAppStore((s) => s.setDemo);
   const domain = useAppStore((s) => s.templateDomain);
   const setDomain = useAppStore((s) => s.setTemplateDomain);
   const tools = useAppStore((s) => s.tools);
@@ -404,6 +428,11 @@ export function TemplatesView(): React.JSX.Element {
           .map((issue) => issueLine(workflow, issue));
         const setupItems = [...new Set(remaining)];
         const stored = await backend.saveWorkflow(workflow);
+        // The workflow is there, also when its examples cannot be added.
+        const samples =
+          builtin && (template.samples ?? []).length > 0
+            ? await backend.addTemplateSamples(stored.id, template.id).catch(() => 0)
+            : 0;
         session.current++;
         setUseTarget(null);
         // Shown app-wide: this page closes as the new workflow opens.
@@ -427,6 +456,21 @@ export function TemplatesView(): React.JSX.Element {
         const alone = preview.freshSessionSteps ?? [];
         if (alone.length > 0 && next === undefined)
           useAppStore.getState().pushUiNotice({ content: startsAloneText(alone) });
+        if (samples > 0)
+          useAppStore.getState().pushUiNotice({
+            text: `“${stored.name}” has ${String(samples)} made-up examples.`,
+            content: (
+              <SamplesNotice
+                name={stored.name}
+                count={samples}
+                onTest={() => {
+                  selectWorkflow(stored.id);
+                  setView('workflows');
+                  useAppStore.getState().setPendingIntent({ kind: 'examples' });
+                }}
+              />
+            ),
+          });
         try {
           await refreshWorkflows();
           if (useAppStore.getState().view === 'templates') {
@@ -868,6 +912,28 @@ export function TemplatesView(): React.JSX.Element {
                     </span>
                   </span>
                 </label>
+              )}
+              {(useTarget.template.samples ?? []).length > 0 && (
+                <div className="template-samples">
+                  <p>
+                    <strong>It comes with made-up examples.</strong> You can test it with
+                    them at once. No AI is asked, and nothing is sent.
+                  </p>
+                  <ul>
+                    {useTarget.template.samples?.map((name) => (
+                      <li key={name}>{name}</li>
+                    ))}
+                  </ul>
+                  {demoOf(useTarget.template.id) !== null && (
+                    <button
+                      type="button"
+                      className="btn btn-inline"
+                      onClick={() => setDemo(demoOf(useTarget.template.id))}
+                    >
+                      Watch it catch a mistake
+                    </button>
+                  )}
+                </div>
               )}
               {startFolder && (
                 <DirPicker

@@ -186,7 +186,7 @@ pub(super) fn neutral_outcome(workflow: &Workflow, places: &Places, outcome: &Ou
 }
 
 /// An example with the answers that still belong to its questions.
-async fn sample(
+pub(crate) async fn sample(
     engine: &Engine,
     real: &Workflow,
     plain: &Workflow,

@@ -1819,6 +1819,10 @@ impl Engine {
         let (merged, input_issues) =
             Self::resolve_run_inputs(workflow.inputs.iter(), inputs, no_look);
         let mut issues = validate_workflow(workflow);
+        if trial.is_some() && no_look {
+            // Its steps answer from the example and never look into the project.
+            issues.retain(|issue| issue.code != "git-dir-required");
+        }
         issues.extend(input_issues);
         // The workflows its steps run, checked and kept as they are now. A
         // run started by a step uses those its first run kept.

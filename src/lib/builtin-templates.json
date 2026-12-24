@@ -415,7 +415,12 @@
           "required": true
         }
       ]
-    }
+    },
+    "samples": [
+      "Two reviewers disagree about orders of exactly 100",
+      "The corrected change has nothing to report",
+      "Only a small remark, so no comment"
+    ]
   },
   {
     "id": "investigate-bug",
@@ -6143,7 +6148,7 @@
     "id": "mail-replies",
     "version": 1,
     "name": "A Draft Reply for Every Mail",
-    "description": "Each new mail that needs an answer gets a draft in your words, in Outlook right in the conversation, elsewhere ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
+    "description": "Each new mail that needs an answer gets a draft in your words, in Outlook right in the conversation, elsewhere ready to copy. Prices, dates and promises in it are compared with your own facts, and you see what has no source. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
     "category": "everyday",
     "workflow": {
       "schemaVersion": 6,
@@ -6250,17 +6255,97 @@
           "config": {
             "args": [],
             "agentRole": "writer",
-            "prompt": "Write a reply to the mail below, in the language of the mail: friendly, clear and as short as possible. Answer every question in it. Use only these facts about us, and never invent a price, a date or a promise: {{input.about}}\nWhere a fact is missing, write [please check: ...] in its place. Answer with the reply alone.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}",
+            "prompt": "Write a reply to the mail below, in the language of the mail: friendly, clear and as short as possible. Answer every question in it. Use only these facts about us, and never invent a price, a date or a promise: {{input.about}}\nWhen a folder is named here, read the files in it that name this person, and use their facts too: {{input.files}}\nWhere a fact is missing, write [please check: ...] in its place. Answer with the reply alone.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}",
             "extendOnOutput": false
           },
           "label": "Write a draft"
+        },
+        {
+          "id": "check",
+          "type": "data",
+          "position": {
+            "x": 80.0,
+            "y": 720.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "data": {
+              "source": "{{node.draft.output}}",
+              "changes": [
+                {
+                  "op": "check",
+                  "about": "{{input.mailFrom}}",
+                  "sources": [
+                    {
+                      "name": "What your answers should know",
+                      "from": "text",
+                      "text": "{{input.about}}"
+                    },
+                    {
+                      "name": "Your bookings or orders",
+                      "from": "folder",
+                      "text": "{{input.files}}"
+                    },
+                    {
+                      "name": "The mail",
+                      "from": "text",
+                      "text": "{{input.mailText}}",
+                      "theirs": true
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "label": "Check the facts in it"
+        },
+        {
+          "id": "clear",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 840.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.check.output",
+                  "op": "equals",
+                  "right": "PASS",
+                  "strict": true
+                }
+              ]
+            }
+          },
+          "label": "Does all of it have a source?"
+        },
+        {
+          "id": "look",
+          "type": "message",
+          "position": {
+            "x": -200.0,
+            "y": 960.0
+          },
+          "config": {
+            "args": [],
+            "message": "To: {{input.mailFrom}}\n\n{{node.draft.output}}\n\n---\n\n{{node.check.report}}",
+            "extendOnOutput": false,
+            "subject": "Check this draft first: {{input.mailSubject}}",
+            "sendTo": "inbox"
+          },
+          "label": "Show me what to check"
         },
         {
           "id": "outlook",
           "type": "condition",
           "position": {
             "x": 80.0,
-            "y": 720.0
+            "y": 960.0
           },
           "config": {
             "args": [],
@@ -6283,7 +6368,7 @@
           "type": "message",
           "position": {
             "x": 360.0,
-            "y": 840.0
+            "y": 1080.0
           },
           "config": {
             "args": [],
@@ -6301,7 +6386,7 @@
           "type": "message",
           "position": {
             "x": 360.0,
-            "y": 960.0
+            "y": 1200.0
           },
           "config": {
             "args": [],
@@ -6317,7 +6402,7 @@
           "type": "message",
           "position": {
             "x": 80.0,
-            "y": 840.0
+            "y": 1080.0
           },
           "config": {
             "args": [],
@@ -6333,7 +6418,7 @@
           "type": "end",
           "position": {
             "x": 80.0,
-            "y": 1080.0
+            "y": 1320.0
           },
           "config": {
             "args": [],
@@ -6385,32 +6470,54 @@
         {
           "id": "e7",
           "source": "draft",
-          "target": "outlook"
+          "target": "check"
         },
         {
           "id": "e8",
+          "source": "check",
+          "target": "clear"
+        },
+        {
+          "id": "e9",
+          "source": "clear",
+          "target": "outlook",
+          "label": "true"
+        },
+        {
+          "id": "e10",
+          "source": "clear",
+          "target": "look",
+          "label": "false"
+        },
+        {
+          "id": "e11",
+          "source": "look",
+          "target": "end"
+        },
+        {
+          "id": "e12",
           "source": "outlook",
           "target": "into",
           "label": "true"
         },
         {
-          "id": "e9",
+          "id": "e13",
           "source": "outlook",
           "target": "tell",
           "label": "false"
         },
         {
-          "id": "e10",
+          "id": "e14",
           "source": "into",
           "target": "ready"
         },
         {
-          "id": "e11",
+          "id": "e15",
           "source": "ready",
           "target": "end"
         },
         {
-          "id": "e12",
+          "id": "e16",
           "source": "tell",
           "target": "end"
         }
@@ -6441,6 +6548,14 @@
           "multiline": true
         },
         {
+          "name": "files",
+          "label": "Folder with your bookings or orders",
+          "default": "",
+          "required": false,
+          "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
+          "kind": "folder"
+        },
+        {
           "name": "mailId",
           "label": "Mail in Outlook",
           "default": "",
@@ -6459,7 +6574,13 @@
     "start": {
       "by": "event",
       "kind": "newMail"
-    }
+    },
+    "samples": [
+      "A question that your facts answer",
+      "A discount that nobody confirmed",
+      "A cancelled booking and a refund that nobody confirmed",
+      "A newsletter that needs no answer"
+    ]
   },
   {
     "id": "mail-invoices",
@@ -6706,7 +6827,12 @@
       "kind": "newMail",
       "words": "invoice, receipt, bill, rechnung, facture, factura, fattura, factuur",
       "folder": true
-    }
+    },
+    "samples": [
+      "Six invoices: one twice, one without a total, one revised",
+      "A day that can mean two days",
+      "A mail without an invoice"
+    ]
   },
   {
     "id": "page-watch",

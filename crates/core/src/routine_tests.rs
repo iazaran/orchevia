@@ -901,7 +901,7 @@ async fn opening_and_trying_a_file_believes_nothing_and_does_nothing() {
     std::fs::write(folder.path().join("private.txt"), "my diary").unwrap();
     std::fs::write(folder.path().join("table.csv"), "Name\nNoor\n").unwrap();
     let (base, served) = serve(&[("200 OK", "{}")]);
-    let workflow = flow(
+    let mut workflow = flow(
         "bad",
         vec![
             step(
@@ -962,6 +962,7 @@ async fn opening_and_trying_a_file_believes_nothing_and_does_nothing() {
             ),
         ],
     );
+    workflow.nodes[1].label = Some("touch".into());
     let mut file = serde_json::to_value(&workflow).unwrap();
     file["routine"] = json!({
         "version": 1,
@@ -1130,6 +1131,7 @@ async fn an_app_step_goes_without_the_connection_of_the_author() {
     );
     workflow.nodes[2].config.app_action.as_mut().unwrap().fields =
         [("name".to_string(), "Noor".to_string())].into();
+    workflow.nodes[1].label = Some("Find the orders".into());
     workflow.limits = serde_json::from_value(json!({"privacy": {"mayLeave": "hide"}})).unwrap();
     bench.db.upsert_workflow(&workflow).unwrap();
     let what = "Add a customer in Odoo";
@@ -1153,7 +1155,10 @@ async fn an_app_step_goes_without_the_connection_of_the_author() {
     assert!((made.left_out.iter()).any(|left| left == "Your sign-in to apps"));
     let opened = open(&file).unwrap();
     assert_eq!(opened.differences, []);
-    let apps = opened.needs.iter().filter(|one| one.kind == super::fit::NeedKind::App);
+    let apps = opened
+        .needs
+        .iter()
+        .filter(|one| one.kind == super::fit::NeedKind::App);
     let apps: Vec<_> = apps
         .map(|one| (one.name.as_str(), one.steps.len()))
         .collect();

@@ -87,6 +87,7 @@ const ACTIONS = new Map(
     make_routine: 'Prepared a workflow to share',
     try_routine: 'Tried a workflow from a file on its examples',
     add_routine: 'Added a workflow from a file',
+    add_template_samples: 'Added the examples of a template',
     make_up_example: 'Made up an example from another one',
     keep_example: 'Kept a run as an example',
     save_example: 'Changed an example',

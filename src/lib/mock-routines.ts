@@ -35,6 +35,8 @@ import type {
 } from './routine';
 import { stepLabel } from './run-report';
 import type { FoundKind } from './share-copy';
+import templateSamples from './template-samples.json';
+import { builtinTemplates } from './templates';
 import { touchLabel, type TouchLabel } from './touch';
 import { missingIn } from './unfinished';
 import {
@@ -622,6 +624,34 @@ export class MockRoutines {
     }
     this.host.persist();
     return stored;
+  }
+
+  /** The made-up examples of a template (`templates/samples.rs`). */
+  async addSamples(workflowId: string, templateId: string): Promise<number> {
+    const samples = (templateSamples as Record<string, RoutineSample[] | undefined>)[
+      templateId
+    ];
+    if (samples === undefined) return 0;
+    const workflow = this.host.workflow(workflowId);
+    if (workflow === undefined) throw new Error('This workflow was deleted.');
+    const steps = builtinTemplates().find(({ id }) => id === templateId)?.workflow.nodes;
+    if (
+      steps?.length !== workflow.nodes.length ||
+      steps.some(({ type }, index) => type !== workflow.nodes[index]?.type)
+    )
+      throw new Error('This workflow is not the one that the template made any more.');
+    const now = (id: string): string =>
+      workflow.nodes[steps.findIndex((step) => step.id === id)]?.id ?? id;
+    for (const sample of samples) {
+      const example = asExample(sample, workflowId);
+      for (const answer of example.answers ?? []) answer.nodeId = now(answer.nodeId);
+      for (const act of example.expected.actions) act.nodeId = now(act.nodeId);
+      const { answers, outcome } = await this.host.free(workflow, example, true);
+      const expected = (outcome.untested ?? []).length === 0 ? outcome : example.expected;
+      this.host.keep({ ...example, id: '', answers, expected });
+    }
+    this.host.persist();
+    return samples.length;
   }
 
   private real(id: string): Example {

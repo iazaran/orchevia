@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 mod everyday;
+pub mod samples;
 
 pub const TEMPLATE_SCHEMA_VERSION: u32 = 1;
 
@@ -35,6 +36,9 @@ pub struct Template {
     /// How its workflow can start by itself (v1.2.0). The person decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<TemplateStart>,
+    /// The names of the made-up examples that come with it (`samples.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<String>,
 }
 
 /// Mirrors `TemplateStart` in `src/lib/template-start.ts`.
@@ -220,8 +224,10 @@ pub fn export_template(template: &Template) -> Result<String, String> {
 }
 
 pub fn import_template(json: &str) -> Result<Template, String> {
-    let template: Template =
+    let mut template: Template =
         serde_json::from_str(json).map_err(|e| format!("Invalid template JSON: {e}"))?;
+    // Only a built-in one has them.
+    template.samples.clear();
     let errors = template.validate();
     if !errors.is_empty() {
         return Err(errors.join("; "));
@@ -630,6 +636,7 @@ fn template(
             edges,
         },
         start: None,
+        samples: Vec::new(),
     }
 }
 
@@ -679,6 +686,8 @@ pub fn builtin_templates() -> Vec<Template> {
     all.extend(everyday::all());
     for template in &mut all {
         crate::engine::mark_exact(&mut template.workflow, |_| true);
+        let samples = samples::of(&template.id);
+        template.samples = samples.iter().map(|one| one.name.clone()).collect();
     }
     all
 }
@@ -3087,9 +3096,12 @@ mod tests {
             for (a, b) in imported.workflow.nodes.iter().zip(&template.workflow.nodes) {
                 assert_eq!(a.config, b.config);
             }
+            // A file for others has no examples. “Share with examples” is for that.
+            let mut plain = template.clone();
+            plain.samples.clear();
             assert_eq!(
                 import_developer_template(&export_template(&template).unwrap(), &[]).unwrap(),
-                template
+                plain
             );
         }
     }
@@ -4559,12 +4571,14 @@ done
 
     #[test]
     fn export_import_round_trips_and_strips_nothing_secret() {
-        let template = builtin_templates()
+        let mut template = builtin_templates()
             .into_iter()
             .find(|t| t.id == "review-pr")
             .expect("template");
+        assert!(!template.samples.is_empty());
         let json = export_template(&template).expect("export");
         let back = import_template(&json).expect("import");
+        template.samples.clear();
         assert_eq!(back, template);
     }
 

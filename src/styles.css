@@ -6572,6 +6572,20 @@ details[open] > .gen-summary::after {
   min-width: 0;
   border: 0;
 }
+.template-samples {
+  margin-block: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.template-samples p {
+  margin: 0;
+}
+.template-samples ul {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  color: var(--text-2);
+}
 .template-setup .role-pick small {
   grid-column: 1/-1;
 }

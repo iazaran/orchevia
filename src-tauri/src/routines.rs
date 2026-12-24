@@ -52,6 +52,17 @@ pub async fn add_routine(state: State<'_, AppState>, file: String) -> Result<Sto
     Ok(stored)
 }
 
+/// Give a workflow that a template just made the made-up examples of it. No AI
+/// is asked for them, and nothing is sent.
+#[tauri::command]
+pub async fn add_template_samples(
+    state: State<'_, AppState>,
+    workflow_id: String,
+    template_id: String,
+) -> Result<usize> {
+    orchevia_core::templates::samples::add(&engine(&state), &workflow_id, &template_id).await
+}
+
 /// The file that a workflow came from.
 #[tauri::command]
 pub fn routine_file(state: State<AppState>, workflow_id: String) -> Result<Option<String>> {

@@ -1,0 +1,392 @@
+{
+  "mail-invoices": [
+    {
+      "name": "Six invoices: one twice, one without a total, one revised",
+      "day": "2026-12-14",
+      "inputs": {
+        "mailFiles": "[\"harbor-7.pdf\", \"harbor-7 (forwarded).pdf\", \"pine-7.pdf\", \"harbor-8.pdf\", \"pine-9.pdf\", \"harbor-7 (revised).pdf\"]",
+        "mailFrom": "Marta Lind <marta@blue-harbor.example>",
+        "mailSubject": "Invoices of December",
+        "mailText": "Hello, here are the invoices of this month. One of them is a corrected one. Marta"
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (forwarded).pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Pine Studio\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-7.pdf\"},\n {\"date\": \"2026-12-11\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-8\", \"amount\": \"\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"harbor-8.pdf\"},\n {\"date\": \"2026-12-12\", \"supplier\": \"Pine Studio\", \"number\": \"INV-9\", \"amount\": \"1.250,50\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-9.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"135.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (revised).pdf\"}\n]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"3 added, 1 was already there, 2 need a look.\",\n  \"table\": \"Invoices.csv\",\n  \"added\": 3,\n  \"alreadyThere\": 1,\n  \"toReview\": 2,\n  \"decidedBefore\": 0,\n  \"records\": [\n    {\n      \"Date\": \"2026-12-10\",\n      \"Supplier\": \"Blue Harbor\",\n      \"Number\": \"INV-7\",\n      \"Amount\": \"120.00\",\n      \"Currency\": \"EUR\",\n      \"Due\": \"2027-01-10\",\n      \"File\": \"harbor-7.pdf\"\n    },\n    {\n      \"Date\": \"2026-12-10\",\n      \"Supplier\": \"Pine Studio\",\n      \"Number\": \"INV-7\",\n      \"Amount\": \"120.00\",\n      \"Currency\": \"EUR\",\n      \"Due\": null,\n      \"File\": \"pine-7.pdf\"\n    },\n    {\n      \"Date\": \"2026-12-12\",\n      \"Supplier\": \"Pine Studio\",\n      \"Number\": \"INV-9\",\n      \"Amount\": \"1250.50\",\n      \"Currency\": \"EUR\",\n      \"Due\": null,\n      \"File\": \"pine-9.pdf\"\n    }\n  ],\n  \"review\": [\n    {\n      \"values\": {\n        \"Date\": \"2026-12-11\",\n        \"Supplier\": \"Blue Harbor\",\n        \"Number\": \"INV-8\",\n        \"Amount\": null,\n        \"Currency\": \"EUR\",\n        \"Due\": null,\n        \"File\": \"harbor-8.pdf\"\n      },\n      \"why\": \"“Amount” is missing.\"\n    },\n    {\n      \"values\": {\n        \"Date\": \"2026-12-10\",\n        \"Supplier\": \"Blue Harbor\",\n        \"Number\": \"INV-7\",\n        \"Amount\": \"135.00\",\n        \"Currency\": \"EUR\",\n        \"Due\": \"2027-01-10\",\n        \"File\": \"harbor-7 (revised).pdf\"\n      },\n      \"why\": \"The table has this record already, with something else in “Amount”.\"\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 3,
+              "alreadyThere": 1,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Invoices.csv",
+              "summary": "3 added, 1 was already there, 2 need a look.",
+              "toReview": 2
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1250.50 EUR",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Invoices.csv",
+            "text": "[\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (forwarded).pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Pine Studio\", \"number\": \"INV-7\", \"amount\": \"120.00\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-7.pdf\"},\n {\"date\": \"2026-12-11\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-8\", \"amount\": \"\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"harbor-8.pdf\"},\n {\"date\": \"2026-12-12\", \"supplier\": \"Pine Studio\", \"number\": \"INV-9\", \"amount\": \"1.250,50\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"pine-9.pdf\"},\n {\"date\": \"2026-12-10\", \"supplier\": \"Blue Harbor\", \"number\": \"INV-7\", \"amount\": \"135.00\", \"currency\": \"EUR\", \"due\": \"2027-01-10\", \"file\": \"harbor-7 (revised).pdf\"}\n]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Invoices from your mail” to your Inbox",
+            "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1250.50 EUR"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A day that can mean two days",
+      "day": "2026-12-14",
+      "inputs": {
+        "mailFiles": "[]",
+        "mailFrom": "Olive Press <office@olive-press.example>",
+        "mailSubject": "Invoice 2026-31",
+        "mailText": "Invoice 2026-31 of 03/04/2026: 86.40 EUR. Thank you for your order."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[{\"date\": \"03/04/2026\", \"supplier\": \"Olive Press\", \"number\": \"2026-31\", \"amount\": \"86.40\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"\"}]",
+          "exitCode": 0
+        },
+        {
+          "step": "add",
+          "text": "{\n  \"summary\": \"1 needs a look.\",\n  \"table\": \"Invoices.csv\",\n  \"added\": 0,\n  \"alreadyThere\": 0,\n  \"toReview\": 1,\n  \"decidedBefore\": 0,\n  \"records\": [],\n  \"review\": [\n    {\n      \"values\": {\n        \"Date\": \"03/04/2026\",\n        \"Supplier\": \"Olive Press\",\n        \"Number\": \"2026-31\",\n        \"Amount\": \"86.40\",\n        \"Currency\": \"EUR\",\n        \"Due\": null,\n        \"File\": null\n      },\n      \"why\": \"“03/04/2026” can mean 3 April 2026 or 4 March 2026.\"\n    }\n  ]\n}",
+          "exitCode": 0,
+          "more": {
+            "recordsKept": {
+              "added": 0,
+              "alreadyThere": 0,
+              "decidedBefore": 0,
+              "place": "the folder of the run/Invoices.csv",
+              "summary": "1 needs a look.",
+              "toReview": 1
+            }
+          }
+        }
+      ],
+      "expected": {
+        "text": "1 needs a look.",
+        "actions": [
+          {
+            "nodeId": "add",
+            "step": "Keep it in the table",
+            "what": "Keep records in the folder of the run/Invoices.csv",
+            "text": "[{\"date\": \"03/04/2026\", \"supplier\": \"Olive Press\", \"number\": \"2026-31\", \"amount\": \"86.40\", \"currency\": \"EUR\", \"due\": \"\", \"file\": \"\"}]"
+          },
+          {
+            "nodeId": "tell",
+            "step": "Tell me",
+            "what": "Send “Invoices from your mail” to your Inbox",
+            "text": "1 needs a look."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A mail without an invoice",
+      "day": "2026-12-14",
+      "inputs": {
+        "mailFiles": "[]",
+        "mailFrom": "Pine Studio <hello@pine-studio.example>",
+        "mailSubject": "Our invoice address changes",
+        "mailText": "From January on, please write to our new address: Mill Lane 4."
+      },
+      "answers": [
+        {
+          "step": "facts",
+          "text": "[]",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "[]",
+        "actions": []
+      }
+    }
+  ],
+  "mail-replies": [
+    {
+      "name": "A question that your facts answer",
+      "day": "2026-12-14",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Noor Haddad <noor@example.test>",
+        "mailId": "",
+        "mailSubject": "Parking and late arrival",
+        "mailText": "Hello, is parking free at your place, and how late can we check in? Noor"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "REPLY",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Noor Haddad <noor@example.test>\n\nDear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna",
+        "actions": [
+          {
+            "nodeId": "tell",
+            "step": "Send me the draft",
+            "what": "Send “Draft for: Parking and late arrival” to your Inbox",
+            "text": "To: Noor Haddad <noor@example.test>\n\nDear Noor,\n\nThank you for your message. Parking is free in front of the house, and you can check in until 11 pm.\n\nKind regards,\nAna"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A discount that nobody confirmed",
+      "day": "2026-12-14",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Tom Becker <tom@example.test>",
+        "mailId": "",
+        "mailSubject": "Family rooms in May",
+        "mailText": "Hi, we are two adults and three children. Is there a discount for families? Tom"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "REPLY",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Tom Becker <tom@example.test>\n\nDear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 1 has no source.\n- “20%”: has no source. This was only asked for. No source confirms it.\n  The mail: “Is there a discount for families?”\n- “parking is free”: has a source.\n  What your answers should know: “Parking is free in front of the house.”",
+        "actions": [
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: Family rooms in May” to your Inbox",
+            "text": "To: Tom Becker <tom@example.test>\n\nDear Tom,\n\nHow nice that you want to come with your family. Families get 20% off, and parking is free.\n\nKind regards,\nAna\n\n---\n\n2 facts checked, 1 has no source.\n- “20%”: has no source. This was only asked for. No source confirms it.\n  The mail: “Is there a discount for families?”\n- “parking is free”: has a source.\n  What your answers should know: “Parking is free in front of the house.”"
+          }
+        ]
+      }
+    },
+    {
+      "name": "A cancelled booking and a refund that nobody confirmed",
+      "day": "2026-12-14",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Lea Moreau <lea@example.test>",
+        "mailId": "",
+        "mailSubject": "Please cancel my booking",
+        "mailText": "Bonjour, I have to cancel my stay from 9 to 11 January. Do I get my money back? Lea Moreau"
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "URGENT",
+          "exitCode": 0
+        },
+        {
+          "step": "draft",
+          "text": "Dear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "To: Lea Moreau <lea@example.test>\n\nDear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna\n\n---\n\n1 fact checked, 1 has no source.\n- “You will get a full refund within 5 days”: has no source. No source says this.",
+        "actions": [
+          {
+            "nodeId": "ring",
+            "step": "Tell me at once",
+            "what": "Send “Urgent: Please cancel my booking” to your Inbox",
+            "text": "Lea Moreau <lea@example.test> waits for an answer. A draft is on its way."
+          },
+          {
+            "nodeId": "look",
+            "step": "Show me what to check",
+            "what": "Send “Check this draft first: Please cancel my booking” to your Inbox",
+            "text": "To: Lea Moreau <lea@example.test>\n\nDear Lea,\n\nWe are sorry that you cannot come. You will get a full refund within 5 days.\n\nKind regards,\nAna\n\n---\n\n1 fact checked, 1 has no source.\n- “You will get a full refund within 5 days”: has no source. No source says this."
+          }
+        ]
+      }
+    },
+    {
+      "name": "A newsletter that needs no answer",
+      "day": "2026-12-14",
+      "inputs": {
+        "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
+        "files": "",
+        "mailAccount": "",
+        "mailFrom": "Hotel News <news@hotel-news.example>",
+        "mailId": "",
+        "mailSubject": "Ten ideas for your breakfast room",
+        "mailText": "This week: fresh bread, better coffee and quieter chairs."
+      },
+      "answers": [
+        {
+          "step": "sort",
+          "text": "NOTHING",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "NOTHING",
+        "actions": []
+      }
+    }
+  ],
+  "review-pr": [
+    {
+      "name": "Two reviewers disagree about orders of exactly 100",
+      "day": "2026-12-14",
+      "inputs": {
+        "prNumber": "42"
+      },
+      "answers": [
+        {
+          "step": "details",
+          "text": "#42 Free shipping from 100 by ana (shipping → main)\nSHA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nhttps://github.com/acme/shop/pull/42\n",
+          "exitCode": 0
+        },
+        {
+          "step": "diff",
+          "text": "diff --git a/shipping.py b/shipping.py\n--- a/shipping.py\n+++ b/shipping.py\n@@ -1,4 +1,4 @@\n def shipping(total):\n     \"\"\"Orders of 100 or more ship for free.\"\"\"\n-    return 0 if total > 150 else 7.5\n+    return 0 if total > 100 else 7.5\n",
+          "exitCode": 0
+        },
+        {
+          "step": "revA",
+          "text": "I found nothing to report. The new limit is 100, as the text says.",
+          "exitCode": 0
+        },
+        {
+          "step": "revB",
+          "text": "```finding\nseverity: P1\nfile: shipping.py\nline: 3\ntitle: Orders of exactly 100 still pay for shipping\nexplanation: The text above says that orders of 100 or more ship for free, but `total > 100` leaves out 100. 99 pays, 100 pays, 101 is free.\nfix: Use `total >= 100` and test 99, 100 and 101.\n```",
+          "exitCode": 0,
+          "more": {
+            "severity": "P1"
+          }
+        },
+        {
+          "step": "note",
+          "text": "https://github.com/acme/shop/pull/42#issuecomment-1\n\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "https://github.com/acme/shop/pull/42#issuecomment-1\n\n",
+        "actions": [
+          {
+            "nodeId": "note",
+            "step": "Post comment",
+            "what": "Comment on pull request 42",
+            "text": "Review findings from Orchevia\n\n### Fast review\n\nI found nothing to report. The new limit is 100, as the text says.\n\n### Deep review\n\n```finding\nseverity: P1\nfile: shipping.py\nline: 3\ntitle: Orders of exactly 100 still pay for shipping\nexplanation: The text above says that orders of 100 or more ship for free, but `total > 100` leaves out 100. 99 pays, 100 pays, 101 is free.\nfix: Use `total >= 100` and test 99, 100 and 101.\n```"
+          }
+        ]
+      }
+    },
+    {
+      "name": "The corrected change has nothing to report",
+      "day": "2026-12-14",
+      "inputs": {
+        "prNumber": "42"
+      },
+      "answers": [
+        {
+          "step": "details",
+          "text": "#42 Free shipping from 100 by ana (shipping → main)\nSHA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nhttps://github.com/acme/shop/pull/42\n",
+          "exitCode": 0
+        },
+        {
+          "step": "diff",
+          "text": "diff --git a/shipping.py b/shipping.py\n--- a/shipping.py\n+++ b/shipping.py\n@@ -1,4 +1,4 @@\n def shipping(total):\n     \"\"\"Orders of 100 or more ship for free.\"\"\"\n-    return 0 if total > 150 else 7.5\n+    return 0 if total >= 100 else 7.5\n",
+          "exitCode": 0
+        },
+        {
+          "step": "revA",
+          "text": "I found nothing to report.",
+          "exitCode": 0
+        },
+        {
+          "step": "revB",
+          "text": "I found nothing to report. 99 pays for shipping, 100 and 101 are free, as the text says.",
+          "exitCode": 0
+        },
+        {
+          "step": "clean",
+          "text": "No P0/P1 findings in pull request 42.\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "No P0/P1 findings in pull request 42.\n",
+        "actions": []
+      }
+    },
+    {
+      "name": "Only a small remark, so no comment",
+      "day": "2026-12-14",
+      "inputs": {
+        "prNumber": "42"
+      },
+      "answers": [
+        {
+          "step": "details",
+          "text": "#42 Free shipping from 100 by ana (shipping → main)\nSHA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nhttps://github.com/acme/shop/pull/42\n",
+          "exitCode": 0
+        },
+        {
+          "step": "diff",
+          "text": "diff --git a/shipping.py b/shipping.py\n--- a/shipping.py\n+++ b/shipping.py\n@@ -1,4 +1,4 @@\n def shipping(total):\n     \"\"\"Orders of 100 or more ship for free.\"\"\"\n-    return 0 if total > 150 else 7.5\n+    return 0 if total >= 100 else 7.5\n",
+          "exitCode": 0
+        },
+        {
+          "step": "revA",
+          "text": "I found nothing to report.",
+          "exitCode": 0
+        },
+        {
+          "step": "revB",
+          "text": "```finding\nseverity: P3\nfile: shipping.py\nline: 3\ntitle: The price of shipping has no name\nexplanation: 7.5 stands in the middle of the line.\nfix: Give it a name at the top of the file.\n```",
+          "exitCode": 0,
+          "more": {
+            "severity": "P3"
+          }
+        },
+        {
+          "step": "clean",
+          "text": "No P0/P1 findings in pull request 42.\n",
+          "exitCode": 0
+        }
+      ],
+      "expected": {
+        "text": "No P0/P1 findings in pull request 42.\n",
+        "actions": []
+      }
+    }
+  ]
+}

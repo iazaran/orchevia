@@ -483,6 +483,7 @@ fn open_app() {
             routines::open_routine,
             routines::try_routine,
             routines::add_routine,
+            routines::add_template_samples,
             routines::routine_file,
             routines::example_words,
             routines::make_up_example,

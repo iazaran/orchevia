@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::data::{DataChange, DataOp, FieldPick};
+use crate::fact_check::{FactCheck, FactSource, SourceFrom};
 use crate::file_step::{FileAction, FileWork};
 use crate::records::{FieldType, RecordField, RecordWork};
 use crate::web_request::{Keep, WebRequest};
@@ -274,6 +275,15 @@ fn mail_replies() -> Template {
         Some(""),
         "Who you are, opening hours, prices, how you sign. For example: We are a small hotel in Porto. Check-in is from 3 pm. I sign with Ana.",
     ));
+    inputs.push(WorkflowInput {
+        kind: Some("folder".into()),
+        ..described(
+            "files",
+            "Folder with your bookings or orders",
+            Some(""),
+            "Optional. The files in it that name the customer are used for the draft and to check it.",
+        )
+    });
     let from_outlook = "Orchevia fills this in for a mail in Outlook. Leave it empty.";
     inputs.push(described(
         "mailId",
@@ -324,11 +334,55 @@ fn mail_replies() -> Template {
             row(5),
             "Write a draft",
             "writer",
-            &format!("Write a reply to the mail below, in the language of the mail: friendly, clear and as short as possible. Answer every question in it. Use only these facts about us, and never invent a price, a date or a promise: {{{{input.about}}}}\nWhere a fact is missing, write [please check: ...] in its place. Answer with the reply alone.\n\n{MAIL}"),
+            &format!("Write a reply to the mail below, in the language of the mail: friendly, clear and as short as possible. Answer every question in it. Use only these facts about us, and never invent a price, a date or a promise: {{{{input.about}}}}\nWhen a folder is named here, read the files in it that name this person, and use their facts too: {{{{input.files}}}}\nWhere a fact is missing, write [please check: ...] in its place. Answer with the reply alone.\n\n{MAIL}"),
+        ),
+        list(
+            "check",
+            row(6),
+            "Check the facts in it",
+            "{{node.draft.output}}",
+            vec![DataOp::Check(FactCheck {
+                about: "{{input.mailFrom}}".into(),
+                sources: vec![
+                    FactSource {
+                        name: "What your answers should know".into(),
+                        text: "{{input.about}}".into(),
+                        ..FactSource::default()
+                    },
+                    FactSource {
+                        name: "Your bookings or orders".into(),
+                        from: SourceFrom::Folder,
+                        text: "{{input.files}}".into(),
+                        ..FactSource::default()
+                    },
+                    FactSource {
+                        name: "The mail".into(),
+                        text: "{{input.mailText}}".into(),
+                        theirs: true,
+                        ..FactSource::default()
+                    },
+                ],
+                ..FactCheck::default()
+            })],
+        ),
+        question(
+            "clear",
+            row(7),
+            "Does all of it have a source?",
+            "node.check.output",
+            ConditionOp::VerdictIs,
+            "PASS",
+        ),
+        tell(
+            "look",
+            (LEFT, row(8)),
+            "Show me what to check",
+            "Check this draft first: {{input.mailSubject}}",
+            "To: {{input.mailFrom}}\n\n{{node.draft.output}}\n\n---\n\n{{node.check.report}}",
         ),
         question(
             "outlook",
-            row(6),
+            row(8),
             "Did it come from Outlook?",
             "input.mailId",
             ConditionOp::NotEquals,
@@ -338,7 +392,7 @@ fn mail_replies() -> Template {
             "into",
             NodeKind::Message,
             RIGHT,
-            row(7),
+            row(9),
             "Put the draft into Outlook",
             NodeConfig {
                 message: Some("{{node.draft.output}}".into()),
@@ -352,26 +406,26 @@ fn mail_replies() -> Template {
         ),
         tell(
             "ready",
-            (RIGHT, row(8)),
+            (RIGHT, row(10)),
             "Say that it waits there",
             "Draft in Outlook: {{input.mailSubject}}",
             "It waits in the conversation with {{input.mailFrom}}. Read it, then send it yourself.\n\n{{node.draft.output}}",
         ),
         tell(
             "tell",
-            (MAIN, row(7)),
+            (MAIN, row(9)),
             "Send me the draft",
             "Draft for: {{input.mailSubject}}",
             "To: {{input.mailFrom}}\n\n{{node.draft.output}}",
         ),
-        end(row(9)),
+        end(row(11)),
     ];
     starts_with(
         template(
             "mail-replies",
             "A Draft Reply for Every Mail",
             "everyday",
-            "Each new mail that needs an answer gets a draft in your words, in Outlook right in the conversation, elsewhere ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
+            "Each new mail that needs an answer gets a draft in your words, in Outlook right in the conversation, elsewhere ready to copy. Prices, dates and promises in it are compared with your own facts, and you see what has no source. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
             inputs,
             nodes,
             edges(&[
@@ -382,7 +436,11 @@ fn mail_replies() -> Template {
                 ("urgent", "ring", Some("true")),
                 ("urgent", "draft", Some("false")),
                 ("ring", "draft", None),
-                ("draft", "outlook", None),
+                ("draft", "check", None),
+                ("check", "clear", None),
+                ("clear", "outlook", Some("true")),
+                ("clear", "look", Some("false")),
+                ("look", "end", None),
                 ("outlook", "into", Some("true")),
                 ("outlook", "tell", Some("false")),
                 ("into", "ready", None),

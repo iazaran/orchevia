@@ -51,6 +51,7 @@
   "open_routine": "read",
   "try_routine": "live",
   "add_routine": "live",
+  "add_template_samples": "live",
   "routine_file": "read",
   "example_words": "read",
   "make_up_example": "live",

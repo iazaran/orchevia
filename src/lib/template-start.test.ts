@@ -51,7 +51,7 @@ it('asks only for what the start does not bring, and opens its form', () => {
   const replies = find('mail-replies');
   expect(
     askedWith(replies.start, replies.workflow.inputs ?? []).map(({ name }) => name),
-  ).toEqual(['about']);
+  ).toEqual(['about', 'files']);
   const invoices = find('mail-invoices');
   const open = (template: WorkflowTemplate): unknown =>
     startIntent(

@@ -792,6 +792,9 @@ export interface Backend {
   tryRoutine(file: string): Promise<RoutineProof>;
   /** Add its workflow, with nothing on and nothing chosen. */
   addRoutine(file: string): Promise<StoredWorkflow>;
+  /** Give a workflow that a template just made its made-up examples. Says how
+   * many there are. */
+  addTemplateSamples(workflowId: string, templateId: string): Promise<number>;
   /** The file that a workflow came from. */
   routineFile(workflowId: string): Promise<string | null>;
   /** The values of an example that look private, with a made-up one for each. */
@@ -1629,6 +1632,9 @@ class TauriBackend implements Backend {
   }
   addRoutine(file: string): Promise<StoredWorkflow> {
     return this.invoke('add_routine', { file });
+  }
+  addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
+    return this.invoke('add_template_samples', { workflowId, templateId });
   }
   routineFile(workflowId: string): Promise<string | null> {
     return this.invoke('routine_file', { workflowId });
@@ -3177,7 +3183,12 @@ class MockBackend implements Backend {
     const structural = [
       ...validateWorkflowLocal(workflow),
       ...(nested ? [] : checkNested(workflow, this.savedWorkflow)),
-    ].filter((i) => i.severity === 'error');
+    ].filter(
+      (i) =>
+        i.severity === 'error' &&
+        // A test answers from the example and never looks into the project.
+        !(trial && i.code === 'git-dir-required'),
+    );
     if (structural.length)
       throw new Error(structural.map((i) => issueLine(workflow, i)).join(' '));
     // A step of a test that is really done says itself what it lacks.
@@ -8927,6 +8938,9 @@ class MockBackend implements Backend {
   }
   async addRoutine(file: string): Promise<StoredWorkflow> {
     return this.routines.add(file);
+  }
+  async addTemplateSamples(workflowId: string, templateId: string): Promise<number> {
+    return this.routines.addSamples(workflowId, templateId);
   }
   async routineFile(workflowId: string): Promise<string | null> {
     return this.routines.files.get(workflowId) ?? null;
