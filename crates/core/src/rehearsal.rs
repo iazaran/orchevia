@@ -283,6 +283,8 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
         | NodeKind::Workflow => None,
         NodeKind::Approval => Some(Reason::Asks),
         NodeKind::Wait => Some(Reason::Waits),
+        // A draft leaves nothing, but it is a new mail in the mailbox.
+        NodeKind::Message if config.draft.is_some() => Some(Reason::Changes),
         NodeKind::Message => Some(Reason::Sends),
         NodeKind::File => (config.file.as_ref())
             .is_some_and(crate::file_step::FileWork::writes)

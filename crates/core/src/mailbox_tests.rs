@@ -59,7 +59,7 @@ impl Server {
             host,
             user: "me@example.com".into(),
             key,
-            folder: String::new(),
+            ..Mailbox::default()
         };
         (server, mailbox)
     }
@@ -308,8 +308,11 @@ fn a_mailbox_says_what_it_lacks() {
         user: " me@example.com".into(),
         key: "mail".into(),
         folder: "Inbox".into(),
+        folder_name: "Orders".into(),
+        ..Mailbox::default()
     };
     mailbox.normalize();
+    assert_eq!(mailbox.folder_name, "");
     assert_eq!(mailbox.host, "imap.example.com");
     assert_eq!(
         (mailbox.user.as_str(), mailbox.folder.as_str()),
@@ -322,6 +325,18 @@ fn a_mailbox_says_what_it_lacks() {
         mailbox.host = host.into();
         assert!(!mailbox.problems().is_empty(), "{host}");
     }
+    // A connected one needs none of that.
+    mailbox.account = "outlook-1".into();
+    mailbox.folder = "AAMk-_=".into();
+    mailbox.folder_name = " Orders ".into();
+    mailbox.normalize();
+    assert_eq!((&*mailbox.host, &*mailbox.key), ("", ""));
+    assert_eq!(mailbox.folder_name, "Orders");
+    assert!(mailbox.problems().is_empty());
+    mailbox.folder = "../../me".into();
+    assert_eq!(mailbox.problems().len(), 0);
+    mailbox.folder = "a b".into();
+    assert_eq!(mailbox.problems().len(), 1);
 }
 
 #[test]

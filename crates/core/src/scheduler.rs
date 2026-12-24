@@ -1401,7 +1401,11 @@ pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
                 &watcher.address,
                 &watcher.words,
                 watcher.mailbox.as_ref().map(|mailbox| (
-                    &mailbox.host,
+                    if mailbox.is_outlook() {
+                        &mailbox.account
+                    } else {
+                        &mailbox.host
+                    },
                     &mailbox.user,
                     &mailbox.folder
                 )),
@@ -1456,6 +1460,14 @@ pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'stat
         WatcherKind::NewEntry if workflow_consumes_input(workflow, "entries") => &["entries"],
         WatcherKind::NewEntry => &["entryTitle", "entryUrl", "entryText"],
         WatcherKind::PageChanged => &["pageUrl", "pageChanges"],
+        WatcherKind::NewMail if watcher.outlook_account().is_some() => &[
+            "mailFrom",
+            "mailSubject",
+            "mailText",
+            "mailFiles",
+            "mailId",
+            "mailThread",
+        ],
         WatcherKind::NewMail => &["mailFrom", "mailSubject", "mailText", "mailFiles"],
         WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
             &["endedWorkflow", "endedRunId", "endedResult"]
@@ -1501,6 +1513,10 @@ fn watcher_inputs(
             trigger.insert("branch".into(), branch.clone());
         }
         _ => {}
+    }
+    // The person's own choice: a step can write a reply draft there.
+    if let Some(account) = watcher.outlook_account() {
+        trigger.insert("mailAccount".into(), account.into());
     }
     let dynamic = brought_by_event(workflow, watcher);
     if let Some(event) = event {

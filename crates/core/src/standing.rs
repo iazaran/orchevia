@@ -296,7 +296,9 @@ fn rights<'a>(
         if let Some(auth) = config.http.as_ref().and_then(|http| http.auth.as_ref()) {
             keys.insert(auth.key().trim().to_string());
         }
-        if node.kind == NodeKind::Message {
+        if node.kind == NodeKind::Message && config.draft.is_some() {
+            found.insert("mailboxes".into(), crate::outlook::rights(db));
+        } else if node.kind == NodeKind::Message {
             let to = config.send_to.as_deref().unwrap_or("").trim();
             found.insert(format!("{TO}{to}"), receivers(db, to)?);
         }

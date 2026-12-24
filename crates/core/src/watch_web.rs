@@ -33,21 +33,21 @@ const MAX_LINES: usize = 10_000;
 /// How long a site or a mail server may take.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// A mail can bring large files.
-const MAIL_PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const MAIL_PATIENCE: Duration = Duration::from_secs(60);
 /// After so many changes in a row the page probably changes all the time.
 const RESTLESS: u32 = 5;
 /// A run that was started by a run that was started by …
 const MAX_CHAIN: usize = 20;
 /// What may wait for a free place. More stays where it is, or is said to be
 /// left out.
-const MAX_QUEUE: usize = 100;
+pub(crate) const MAX_QUEUE: usize = 100;
 /// Parts of a page's new text that may wait, each for its own run.
 const MAX_PARTS: usize = 5;
 /// Mails whose sender and subject are read together, and how often in one check.
 const MAIL_PAGE: usize = 50;
 const MAIL_PAGES: usize = 10;
 /// After so many runs that each led to the next mail, the watcher slows down.
-const MAX_IN_A_ROW: usize = 10;
+pub(crate) const MAX_IN_A_ROW: usize = 10;
 const RUNS_PAGE: usize = 200;
 
 // -- What is remembered ----------------------------------------------------------
@@ -112,7 +112,7 @@ struct RunState {
     waiting: Vec<String>,
 }
 
-fn mark(text: &str) -> String {
+pub(crate) fn mark(text: &str) -> String {
     let hash = Sha256::digest(text.as_bytes());
     hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
@@ -135,7 +135,7 @@ fn remember(known: &mut Vec<String>, now: impl Iterator<Item = String>, limit: u
     *known = all;
 }
 
-fn or<'a>(text: &'a str, other: &'a str) -> &'a str {
+pub(crate) fn or<'a>(text: &'a str, other: &'a str) -> &'a str {
     if text.trim().is_empty() {
         other
     } else {
@@ -221,13 +221,65 @@ async fn read_lines(address: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-async fn in_time<T>(
+pub(crate) async fn in_time<T>(
     host: &str,
     work: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
     tokio::time::timeout(MAIL_PATIENCE, work)
         .await
         .unwrap_or_else(|_| Err(format!("{host} did not answer in time.")))
+}
+
+/// Whether runs and mails follow each other so closely that the next one
+/// waits.
+pub(crate) fn goes_around(
+    in_a_row: usize,
+    started_at: Option<DateTime<Utc>>,
+    now: DateTime<Utc>,
+) -> bool {
+    in_a_row >= MAX_IN_A_ROW && started_at.is_some_and(|at| now - at < chrono::Duration::hours(1))
+}
+
+/// Save the files of a mail into the folder that the person chose, if any.
+pub(crate) async fn save_files(
+    folder: &str,
+    mail: &mut mailbox::Mail,
+) -> Result<mailbox::Saved, String> {
+    if folder.is_empty() {
+        return Ok(mailbox::Saved::default());
+    }
+    let files = std::mem::take(&mut mail.files);
+    let mut saved = mailbox::save_all(Path::new(folder), files).await?;
+    mail.left_out.append(&mut saved.left_out);
+    Ok(saved)
+}
+
+/// What a run gets from a mail.
+pub(crate) fn mail_event(
+    mail: &mailbox::Mail,
+    saved: &mailbox::Saved,
+) -> Result<HashMap<String, String>, String> {
+    let paths: Vec<String> = saved
+        .paths
+        .iter()
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .collect();
+    let files = serde_json::to_string(&paths).map_err(|e| e.to_string())?;
+    Ok(HashMap::from([
+        (
+            "mailFrom".to_string(),
+            or(&outside_text(&mail.from), "(unknown sender)").to_string(),
+        ),
+        (
+            "mailSubject".to_string(),
+            or(&outside_text(&mail.subject), "(no subject)").to_string(),
+        ),
+        (
+            "mailText".to_string(),
+            or(&outside_text(&mail.text), "(no text)").to_string(),
+        ),
+        ("mailFiles".to_string(), files),
+    ]))
 }
 
 impl Scheduler {
@@ -249,7 +301,11 @@ impl Scheduler {
     }
 
     /// Whether to look at the source again, or only at what waits.
-    fn look_now(watcher: &Watcher, read_at: Option<DateTime<Utc>>, now: DateTime<Utc>) -> bool {
+    pub(crate) fn look_now(
+        watcher: &Watcher,
+        read_at: Option<DateTime<Utc>>,
+        now: DateTime<Utc>,
+    ) -> bool {
         !watcher.more
             || read_at.is_none_or(|at| {
                 now.signed_duration_since(at).num_seconds()
@@ -476,6 +532,9 @@ impl Scheduler {
         budget: &mut usize,
     ) -> Outcome {
         let mailbox = watcher.mailbox.clone().unwrap_or_default();
+        if mailbox.is_outlook() {
+            return self.poll_outlook(starter, watcher, now, budget).await;
+        }
         let began = std::time::Instant::now();
         let stored = self.watch_state::<MailState>(watcher)?;
         let first = stored.is_none();
@@ -501,25 +560,16 @@ impl Scheduler {
             if began.elapsed() > MAIL_PATIENCE || !self.may_start(watcher, None, budget)? {
                 break;
             }
-            let in_a_row = self.led_to(watcher, &state)?;
-            if in_a_row >= MAX_IN_A_ROW
-                && state
-                    .started_at
-                    .is_some_and(|at| now - at < chrono::Duration::hours(1))
-            {
+            let next = state
+                .waiting
+                .first()
+                .map(|head| (&*head.address, &*head.at));
+            let in_a_row = self.led_to(watcher, &state.sender, state.in_a_row, next)?;
+            if goes_around(in_a_row, state.started_at, now) {
                 if !state.held {
                     state.held = true;
                     self.save_watch_state(watcher, &state)?;
-                    self.notify(
-                        "watcher-error",
-                        "Mails may go around in a circle",
-                        &format!(
-                            "Watcher '{}': {in_a_row} times in a row, a run was followed at once by the next mail from {}. If the workflow itself causes these mails, let it send them elsewhere, or add words that only the right mails have. Until then it starts one run an hour.",
-                            watcher.name,
-                            shown_name(&state.sender)
-                        ),
-                        None,
-                    );
+                    self.tell_circle(watcher, in_a_row, &state.sender);
                 }
                 break;
             }
@@ -553,35 +603,8 @@ impl Scheduler {
             if !self.watcher_current(watcher)? {
                 return Err(crate::watch_poll::CHANGED.into());
             }
-            let mut saved = mailbox::Saved::default();
-            if !folder.is_empty() {
-                let files = std::mem::take(&mut mail.files);
-                saved = mailbox::save_all(Path::new(folder), files).await?;
-                mail.left_out.append(&mut saved.left_out);
-            }
-            let paths: Vec<String> = saved
-                .paths
-                .iter()
-                .map(|path| path.to_string_lossy().replace('\\', "/"))
-                .collect();
-            let event = HashMap::from([
-                (
-                    "mailFrom".to_string(),
-                    or(&outside_text(&mail.from), "(unknown sender)").to_string(),
-                ),
-                (
-                    "mailSubject".to_string(),
-                    or(&outside_text(&mail.subject), "(no subject)").to_string(),
-                ),
-                (
-                    "mailText".to_string(),
-                    or(&outside_text(&mail.text), "(no text)").to_string(),
-                ),
-                (
-                    "mailFiles".to_string(),
-                    serde_json::to_string(&paths).map_err(|e| e.to_string())?,
-                ),
-            ]);
+            let saved = save_files(folder, &mut mail).await?;
+            let event = mail_event(&mail, &saved)?;
             claimed.held &= in_a_row >= MAX_IN_A_ROW;
             claimed.in_a_row = in_a_row;
             claimed.sender = head.address;
@@ -593,19 +616,8 @@ impl Scheduler {
                 "{} → {run}",
                 shown_name(or(&mail.subject, "a mail"))
             ));
-            if !mail.left_out.is_empty() && !folder.is_empty() {
-                mail.left_out.truncate(5);
-                self.notify(
-                    "watcher-error",
-                    "Files of a mail were not saved",
-                    &format!(
-                        "Watcher '{}', mail '{}': {}.",
-                        watcher.name,
-                        shown_name(&mail.subject),
-                        mail.left_out.join(", ")
-                    ),
-                    None,
-                );
+            if !folder.is_empty() {
+                self.tell_left_out(watcher, &mut mail);
             }
         }
         if let Some(session) = open {
@@ -685,12 +697,19 @@ impl Scheduler {
     }
 
     /// How many runs in a row were each followed at once by the next mail of
-    /// the same sender, with the mail that is next now.
-    fn led_to(&self, watcher: &Watcher, state: &MailState) -> Result<usize, String> {
-        let Some(head) = state.waiting.first() else {
+    /// the same `sender`, with the mail that is next now (its address and when
+    /// it came).
+    pub(crate) fn led_to(
+        &self,
+        watcher: &Watcher,
+        sender: &str,
+        in_a_row: usize,
+        next: Option<(&str, &str)>,
+    ) -> Result<usize, String> {
+        let Some((address, at)) = next else {
             return Ok(0);
         };
-        if head.address.is_empty() || head.address != state.sender {
+        if address.is_empty() || address != sender {
             return Ok(0);
         }
         let runs = self
@@ -705,10 +724,41 @@ impl Scheduler {
                 (run.started_at, end)
             })
             .collect();
-        Ok(match opened_during(&head.at, &spans) {
-            true => state.in_a_row + 1,
+        Ok(match opened_during(at, &spans) {
+            true => in_a_row + 1,
             false => 0,
         })
+    }
+
+    pub(crate) fn tell_circle(&self, watcher: &Watcher, in_a_row: usize, sender: &str) {
+        self.notify(
+            "watcher-error",
+            "Mails may go around in a circle",
+            &format!(
+                "Watcher '{}': {in_a_row} times in a row, a run was followed at once by the next mail from {}. If the workflow itself causes these mails, let it send them elsewhere, or add words that only the right mails have. Until then it starts one run an hour.",
+                watcher.name,
+                shown_name(sender)
+            ),
+            None,
+        );
+    }
+
+    pub(crate) fn tell_left_out(&self, watcher: &Watcher, mail: &mut mailbox::Mail) {
+        if mail.left_out.is_empty() {
+            return;
+        }
+        mail.left_out.truncate(5);
+        self.notify(
+            "watcher-error",
+            "Files of a mail were not saved",
+            &format!(
+                "Watcher '{}', mail '{}': {}.",
+                watcher.name,
+                shown_name(&mail.subject),
+                mail.left_out.join(", ")
+            ),
+            None,
+        );
     }
 
     // -- Other workflows -----------------------------------------------------------------
@@ -955,7 +1005,7 @@ pub struct Look {
 }
 
 /// Look once. Nothing is recorded and nothing starts.
-pub async fn look(watcher: &Watcher) -> Result<Look, String> {
+pub async fn look(db: &crate::db::SqliteDb, watcher: &Watcher) -> Result<Look, String> {
     let mut watcher = watcher.clone();
     watcher.normalize();
     let words = watcher.words.as_deref();
@@ -997,33 +1047,45 @@ pub async fn look(watcher: &Watcher) -> Result<Look, String> {
         }
         WatcherKind::NewMail => {
             let mailbox: Mailbox = watcher.mailbox.clone().unwrap_or_default();
+            if mailbox.is_outlook() {
+                let heads =
+                    in_time(crate::outlook::HOST, crate::outlook::look(db, &mailbox)).await?;
+                return Ok(look_at_mails(heads, words));
+            }
             in_time(&mailbox.host, async {
                 let (mut session, place) = mailbox::open(&mailbox).await?;
                 let numbers = session.newest(place, 20).await?;
-                let mut heads = session.heads(&numbers).await?;
+                let heads = session.heads(&numbers).await?;
                 session.end().await;
-                let all = heads.len();
-                heads.retain(|h| mentions(&format!("{}\n{}", h.from, h.subject), words));
-                Ok(Look {
-                    text: if words.is_some() && all > 0 {
-                        format!(
-                            "Signed in. {} of the newest {all} mails fit your words.",
-                            heads.len()
-                        )
-                    } else {
-                        "Signed in.".to_string()
-                    },
-                    items: heads
-                        .iter()
-                        .rev()
-                        .take(3)
-                        .map(|h| short(&format!("{}: {}", h.from, h.subject)))
-                        .collect(),
-                })
+                let heads = heads.into_iter().rev().map(|h| (h.from, h.subject));
+                Ok(look_at_mails(heads.collect(), words))
             })
             .await
         }
         _ => Err("There is nothing to try for this kind.".into()),
+    }
+}
+
+/// Sender and subject of the newest mails, newest first.
+fn look_at_mails(mut mails: Vec<(String, String)>, words: Option<&str>) -> Look {
+    let all = mails.len();
+    mails.retain(|(from, subject)| mentions(&format!("{from}\n{subject}"), words));
+    Look {
+        text: if words.is_some() && all > 0 {
+            format!(
+                "Signed in. {} of the newest {all} mails fit your words.",
+                mails.len()
+            )
+        } else {
+            "Signed in.".to_string()
+        },
+        items: mails
+            .iter()
+            .take(3)
+            .map(|(from, subject)| {
+                shown_name(&outside_text(&format!("{from}: {subject}")).replace('\n', " "))
+            })
+            .collect(),
     }
 }
 

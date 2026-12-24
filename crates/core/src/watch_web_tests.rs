@@ -747,22 +747,23 @@ async fn one_workflow_after_another_never_goes_in_circles() {
 #[tokio::test]
 async fn a_person_sees_first_what_a_watcher_sees() {
     let site = Site::new(feed(&["Two", "One"]));
-    let mut watcher = Bench::new(WatcherKind::NewEntry, "entryTitle", on(&site)).watcher();
-    let seen = look(&watcher).await.unwrap();
+    let bench = Bench::new(WatcherKind::NewEntry, "entryTitle", on(&site));
+    let (db, mut watcher) = (Arc::clone(&bench.db), bench.watcher());
+    let seen = look(&db, &watcher).await.unwrap();
     assert_eq!(
         (seen.text.as_str(), seen.items.len()),
         ("Found 2 entries.", 2)
     );
     watcher.words = Some("two".into());
-    let seen = look(&watcher).await.unwrap();
+    let seen = look(&db, &watcher).await.unwrap();
     assert_eq!(seen.text, "Found 2 entries, 1 with your words.");
     assert_eq!(seen.items, ["Two"]);
     watcher.address = Some("a.example".into());
-    assert!(look(&watcher).await.unwrap_err().contains("https://"));
+    assert!(look(&db, &watcher).await.unwrap_err().contains("https://"));
 
     let (server, bench) = mail_bench("look", "mailText", false);
     server.add(1, INVOICE);
-    let seen = look(&bench.watcher()).await.unwrap();
+    let seen = look(&bench.db, &bench.watcher()).await.unwrap();
     assert_eq!(seen.text, "Signed in.");
     assert_eq!(
         seen.items,

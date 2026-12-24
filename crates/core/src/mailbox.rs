@@ -18,7 +18,7 @@ const MAX_ANSWER: usize = 2 * 1024 * 1024;
 const PART: usize = 512 * 1024;
 /// The largest mail whose files are saved. Most services stop at 25 MB, which
 /// is a third more on its way.
-const MAX_MAIL: usize = 36 * 1024 * 1024;
+pub(crate) const MAX_MAIL: usize = 36 * 1024 * 1024;
 const MAX_FILES: usize = 20;
 const READ_STEP: usize = 16 * 1024;
 
@@ -181,9 +181,16 @@ pub struct Mailbox {
     pub host: String,
     pub user: String,
     pub key: String,
-    /// The folder in the mailbox; empty is the inbox.
+    /// The folder in the mailbox; empty is the inbox. For Outlook its id.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub folder: String,
+    /// A connected Outlook mailbox (`outlook.rs`) instead of a server, an
+    /// address and a password.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    /// How the person knows an Outlook folder.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub folder_name: String,
 }
 
 impl Mailbox {
@@ -193,8 +200,17 @@ impl Mailbox {
             &mut self.user,
             &mut self.key,
             &mut self.folder,
+            &mut self.account,
+            &mut self.folder_name,
         ] {
             *text = text.trim().to_string();
+        }
+        if self.is_outlook() {
+            for text in [&mut self.host, &mut self.user, &mut self.key] {
+                text.clear();
+            }
+        } else {
+            self.folder_name.clear();
         }
         if let Ok(host) = crate::keys::clean_host(&self.host) {
             self.host = host;
@@ -204,9 +220,21 @@ impl Mailbox {
         }
     }
 
+    /// Whether it is a connected Outlook mailbox.
+    pub fn is_outlook(&self) -> bool {
+        !self.account.trim().is_empty()
+    }
+
     /// Mirrors `mailboxProblems` in `src/lib/watch.ts`.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
+        if self.is_outlook() {
+            let id = |text: &str| text.is_empty() || crate::outlook::is_id(text);
+            if !id(self.account.trim()) || !id(self.folder.trim()) {
+                problems.push("Choose the mailbox and its folder again.".into());
+            }
+            return problems;
+        }
         let host = self.host.trim();
         if host.is_empty() {
             problems.push("Enter the server for incoming mail, such as imap.gmail.com.".into());
@@ -764,21 +792,29 @@ pub fn read(raw: &[u8]) -> Mail {
         let Some(name) = part.attachment_name().filter(|_| !pictured) else {
             continue;
         };
-        let name = file_name(name);
-        let ending = Path::new(&name)
-            .extension()
-            .map(|e| e.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if PROGRAMS.contains(&ending.as_str()) {
-            mail.left_out
-                .push(format!("{name} (it can start a program)"));
-        } else if mail.files.len() == MAX_FILES {
-            mail.left_out.push(format!("{name} (too many files)"));
-        } else {
-            mail.files.push((name, part.decoded().into_owned()));
+        match takes(name, mail.files.len()) {
+            Ok(name) => mail.files.push((name, part.decoded().into_owned())),
+            Err(problem) => mail.left_out.push(problem),
         }
     }
     mail
+}
+
+/// The safe name of a sent file, or why it is left out. `before` counts the
+/// files of this mail that were taken.
+pub(crate) fn takes(name: &str, before: usize) -> Result<String> {
+    let name = file_name(name);
+    let ending = Path::new(&name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    if PROGRAMS.contains(&ending.as_str()) {
+        Err(format!("{name} (it can start a program)"))
+    } else if before >= MAX_FILES {
+        Err(format!("{name} (too many files)"))
+    } else {
+        Ok(name)
+    }
 }
 
 /// The name of a sent file, safe for every system and as a workflow input.

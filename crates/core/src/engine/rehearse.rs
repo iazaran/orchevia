@@ -224,6 +224,11 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
             what: format!("Wait {}", steps::wait_text(config.wait_secs.unwrap_or(0))),
             text: String::new(),
         },
+        NodeKind::Message if config.draft.is_some() => {
+            let draft = config.draft.clone().unwrap_or_default();
+            let (what, text) = super::reply_draft::would(db, config, &draft, vars)?;
+            Would { what, text }
+        }
         NodeKind::Message => {
             let (title, text) = steps::composed(task, vars)?;
             let place = match config.send_to.as_deref().unwrap_or("").trim() {

@@ -1612,6 +1612,15 @@ impl Watcher {
         }
     }
 
+    /// The connected Outlook mailbox that it waits for, if it is one.
+    pub(crate) fn outlook_account(&self) -> Option<&str> {
+        let mailbox = self
+            .mailbox
+            .as_ref()
+            .filter(|_| self.kind == WatcherKind::NewMail)?;
+        mailbox.is_outlook().then(|| mailbox.account.trim())
+    }
+
     pub fn follows_runs(&self) -> bool {
         matches!(
             self.kind,

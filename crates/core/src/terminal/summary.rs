@@ -296,6 +296,9 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 "waits {}",
                 crate::engine::wait_text(config.wait_secs.unwrap_or(0))
             ),
+            NodeKind::Message if config.draft.is_some() => {
+                "writes a reply draft, without sending it".into()
+            }
             NodeKind::Message => "sends a message".into(),
             NodeKind::File => {
                 use crate::file_step::FileAction;

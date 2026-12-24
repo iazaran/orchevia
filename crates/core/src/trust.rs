@@ -81,6 +81,10 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
                     risks.insert(RiskCategory::RemoteWrite);
                 }
             }
+            // It stays in the person's own mailbox at Microsoft.
+            NodeKind::Message if node.config.draft.is_some() => {
+                risks.insert(RiskCategory::RemoteWrite);
+            }
             NodeKind::Message => {
                 risks.insert(RiskCategory::SendMessages);
             }

@@ -467,6 +467,10 @@ pub struct NodeConfig {
     /// Inbox and every service that is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_to: Option<String>,
+    /// The message becomes a reply draft in a mailbox. Nothing is sent, so
+    /// `subject` and `send_to` do not go with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<crate::outlook::ReplyDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<crate::file_step::FileWork>,
 }
@@ -857,7 +861,9 @@ pub(crate) fn templates_of(node: &Node) -> Vec<String> {
         NodeKind::Command => serde_json::to_value(&config.args),
         NodeKind::Agent => serde_json::to_value(&config.prompt),
         NodeKind::Approval => serde_json::to_value(&config.message),
-        NodeKind::Message => serde_json::to_value((&config.message, &config.subject)),
+        NodeKind::Message => {
+            serde_json::to_value((&config.message, &config.subject, &config.draft))
+        }
         NodeKind::Http => serde_json::to_value(&config.http),
         NodeKind::Data => serde_json::to_value(&config.data),
         NodeKind::File => {
@@ -2214,7 +2220,9 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             || own(NodeKind::File, node.config.file.is_some())
             || own(
                 NodeKind::Message,
-                node.config.send_to.is_some() || node.config.subject.is_some(),
+                node.config.send_to.is_some()
+                    || node.config.subject.is_some()
+                    || node.config.draft.is_some(),
             )
             || own(NodeKind::Approval, node.config.exact.is_some())
         {
@@ -2917,15 +2925,27 @@ fn validate_plain_step(
         }
         _ => {
             let text = config.message.as_deref().unwrap_or("");
+            let draft = config.draft.as_ref();
             if text.trim().is_empty() {
+                let message = match draft {
+                    Some(_) => "Write the text of the reply.",
+                    None => "Write the message to send.",
+                };
                 push_error(
                     issues,
                     "message-text-required",
-                    "Write the message to send.".to_string(),
+                    message.to_string(),
                     Some(node.id.clone()),
                 );
             }
-            for template in [text, config.subject.as_deref().unwrap_or("")] {
+            let mut templates = vec![text, config.subject.as_deref().unwrap_or("")];
+            if let Some(draft) = draft {
+                for message in draft.problems(config) {
+                    push_error(issues, "draft-invalid", message, Some(node.id.clone()));
+                }
+                templates.extend([draft.account.as_str(), draft.reply_to.as_str()]);
+            }
+            for template in templates {
                 names.extend(crate::prompt::referenced_variables(template));
             }
             names.sort();

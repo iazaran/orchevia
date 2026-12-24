@@ -159,6 +159,8 @@ pub struct ProposalNodeConfig {
     /// Where a message goes. A new draft does not know the services here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<crate::outlook::ReplyDraft>,
     #[serde(default)]
     pub file: Option<crate::file_step::FileWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1267,7 +1269,11 @@ fn compile_node_config(
         }
         NodeKind::Message => {
             out.message = config.message.clone();
-            if !saved {
+            if !saved && config.draft.is_some() {
+                repairs.push(format!(
+                    "'{label}': writes a reply draft into your mailbox. Choose the mailbox in the step's settings."
+                ));
+            } else if !saved {
                 repairs.push(format!(
                     "'{label}': sends a message. Choose where it goes in the step's settings."
                 ));
@@ -1292,6 +1298,7 @@ fn compile_node_config(
     out.file = config.file.clone();
     out.wait_secs = config.wait_secs;
     out.subject = config.subject.clone().filter(|v| !v.trim().is_empty());
+    out.draft = config.draft.clone();
     out.send_to = config.send_to.clone().filter(|to| saved || to == "inbox");
     if kind != NodeKind::Workflow {
         // Kept, never dropped: a step that should go through a list must not
@@ -1924,7 +1931,7 @@ Rules (violations are rejected, be precise):
 {free_services}  - "data" changes a list, table or JSON without AI. Config: "data" {{"source":"{{{{node.<key>.output}}}}","read":"auto|json|csv|lines","changes":[...],"write":"auto|csv|table|lines"}}. Changes run in order: {{"op":"take","path":"data.items"}}, {{"op":"keep","field":"price","test":"is|isNot|contains|notContains|greater|less|empty|notEmpty","value":"10"}}, {{"op":"fields","fields":[{{"from":"user.name","to":"name"}}]}}, {{"op":"sort","field":"date","descending":true}}, {{"op":"first","count":10}}, {{"op":"unique","field":"id"}}, {{"op":"new","field":"id"}} (only items that no earlier run let through; for scheduled runs that watch a list), {{"op":"total","what":"count|sum|average|smallest|largest","field":"price","by":"shop"}}, {{"op":"text","template":"- {{{{item.title}}}}: {{{{item.link}}}}"}}. Use it to shorten API answers before an Agent step reads them.
   - "wait" pauses the run. Config: "waitSecs" 1-43200.
   - "file" works with files on this computer, without AI. Config: "file" {{"action":"read|list|save|add","path":"~/News/{{{{run.date}}}}.md","text":"{{{{node.<key>.output}}}}","replace":false}}. "read" gives the text of a text or CSV file (an Agent step reads PDF, Word and pictures); "list" gives the files of a folder, newest first, as a JSON list of name, path, changed and size; "save" writes a new text file (with "replace":false it picks a free name when that one is taken); "add" adds a line to the end of a text file, or rows to a .csv table: a JSON object or list whose fields have the names of its columns, which also starts the table. "path" starts with ~/ or is relative to the workflow's folder; {{{{run.date}}}} is the day of the run. The result of "save" and "add" is the path of the file. Prefer this to a Command, and to an Agent step that only writes a text it was given.
-  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people.
+  - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people. To answer a new mail in Outlook, add "draft" {{"account":"{{{{input.mailAccount}}}}","replyTo":"{{{{input.mailId}}}}"}} and leave out "subject": then "message" becomes a reply draft in the thread of that mail, and nothing is sent. It needs the workflow inputs mailAccount and mailId, which an automation for new mails fills in.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}. Include required branches, number, and title for the chosen operation.
 - CI, builds and releases: after a push, a GitHub waitChecks step (number 0: the prNumber input, else the pushed commit) waits for CI and fails with the failed logs as its output; give it a failure edge to a fix step that reads {{{{node.<key>.output}}}}, then push and wait again in a bounded loop. A runWorkflow step starts a workflow_dispatch GitHub Actions workflow (a build, a mobile app build, a store upload), waits for it and can download its artifacts into a repository folder. GitHub issues work as tickets: issueDetails (number 0: the issueNumber input) fills {{{{ticket.key}}}}, {{{{ticket.title}}}} and {{{{ticket.description}}}}. Local release tools (fastlane, eas submit, firebase deploy, netlify deploy, npx cap build) are Command steps marked as publishing and placed after a Human Approval.

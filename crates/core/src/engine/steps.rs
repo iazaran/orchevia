@@ -27,6 +27,9 @@ pub(crate) fn missing_setup(db: &SqliteDb, node: &Node) -> Option<(&'static str,
             })
         }
         NodeKind::Message => {
+            if let Some(draft) = &node.config.draft {
+                return super::reply_draft::missing(db, draft);
+            }
             let to = node.config.send_to.as_deref().unwrap_or("").trim();
             let known = to.is_empty() || to == "inbox" || crate::notify::has_service(db, to);
             (!known).then(|| {
@@ -41,7 +44,7 @@ pub(crate) fn missing_setup(db: &SqliteDb, node: &Node) -> Option<(&'static str,
 }
 
 /// A row that shows the step at work, and the one place that closes it.
-struct Live<'a> {
+pub(super) struct Live<'a> {
     db: &'a SqliteDb,
     task: &'a TaskInput,
     id: Option<i64>,
@@ -49,7 +52,7 @@ struct Live<'a> {
 }
 
 impl<'a> Live<'a> {
-    fn start(db: &'a SqliteDb, task: &'a TaskInput) -> Self {
+    pub(super) fn start(db: &'a SqliteDb, task: &'a TaskInput) -> Self {
         Self {
             db,
             task,
@@ -64,7 +67,7 @@ impl<'a> Live<'a> {
         }
     }
 
-    fn finish(self, row: NewNodeResult<'_>) {
+    pub(super) fn finish(self, row: NewNodeResult<'_>) {
         let row = NewNodeResult {
             run_id: &self.task.run_id,
             node_id: &self.task.node.id,
@@ -94,18 +97,18 @@ impl<'a> Live<'a> {
         TaskOutcome::Succeeded
     }
 
-    fn fail(self, problem: &str) -> TaskOutcome {
+    pub(super) fn fail(self, problem: &str) -> TaskOutcome {
         self.finish(NewNodeResult::simple("", "", "failed", None, Some(problem)));
         TaskOutcome::Failed
     }
 
-    fn cancel(self) -> TaskOutcome {
+    pub(super) fn cancel(self) -> TaskOutcome {
         let note = Some("Cancelled by user.");
         self.finish(NewNodeResult::simple("", "", "cancelled", None, note));
         TaskOutcome::Cancelled
     }
 
-    fn vars(&self) -> Result<HashMap<String, String>, String> {
+    pub(super) fn vars(&self) -> Result<HashMap<String, String>, String> {
         let task = self.task;
         build_vars(
             self.db,
@@ -658,6 +661,9 @@ pub(super) async fn message(
     task: &TaskInput,
     flag: &Arc<AtomicBool>,
 ) -> TaskOutcome {
+    if let Some(draft) = &task.node.config.draft {
+        return super::reply_draft::write(db, task, draft, flag).await;
+    }
     if flag.load(Ordering::SeqCst) {
         return TaskOutcome::Cancelled;
     }
