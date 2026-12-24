@@ -663,6 +663,13 @@ impl<'a> One<'a> {
     }
 }
 
+/// How many checks of one run failed first and passed later. It reads only what
+/// the run wrote down.
+pub(crate) fn repaired(db: &SqliteDb, run_id: &str) -> DbResult<usize> {
+    let one = One::read(db, run_id, true)?;
+    Ok(one.as_ref().map_or(0, checks::repaired))
+}
+
 fn at(row: &StoredNodeResult) -> String {
     row.finished_at
         .map_or_else(|| row.started_at.to_rfc3339(), |at| at.to_rfc3339())

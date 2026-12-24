@@ -303,6 +303,7 @@ import type {
   WorkflowTemplate,
 } from './generation';
 import {
+  isGithubKind,
   oneTimeSpent,
   prepareScheduleSave,
   prepareWatcherSave,
@@ -445,6 +446,22 @@ import {
   type Trial,
   type TrialRun,
 } from './examples';
+import {
+  mockBenefit,
+  MockPilots,
+  type BenefitHost,
+  type MockPilotData,
+} from './mock-benefit';
+import type { Pilot, PilotChange, PilotResult } from './pilot';
+import {
+  MAX_WORK_VALUE_BYTES,
+  parseWorkValue,
+  WORK_VALUE_SETTING,
+  type Benefit,
+  type BenefitRequest,
+} from './benefit';
+import { lookAt } from './mock-what-if';
+import type { WhatIf, WhatIfRequest } from './what-if';
 import type {
   RecordCheck,
   RecordDecided,
@@ -872,6 +889,16 @@ export interface Backend {
   /** What is certain about a run, with the files as they are now. Asks no
    * service. */
   runEvidence(runId: string): Promise<RunEvidence>;
+  /** A workflow as a process, and what changes would do to it. */
+  whatIf(request: WhatIfRequest): Promise<WhatIf>;
+  /** What the work of a period brought, from the real runs. */
+  whatItBrought(request: BenefitRequest): Promise<Benefit>;
+  /** Newest first. */
+  listPilots(): Promise<Pilot[]>;
+  /** Where a pilot stands, or how it ended. */
+  pilotResult(id: string): Promise<PilotResult>;
+  /** Resolves to null when the pilot is deleted. */
+  changePilot(change: PilotChange): Promise<Pilot | null>;
   /** The same after asking GitHub whether its pull requests changed. */
   lookAtEvidenceAgain(runId: string): Promise<RunEvidence>;
   /** What a person may not want to show in a text, before they share it. */
@@ -1750,6 +1777,21 @@ class TauriBackend implements Backend {
   }
   runEvidence(runId: string): Promise<RunEvidence> {
     return this.invoke('run_evidence', { runId });
+  }
+  whatIf(request: WhatIfRequest): Promise<WhatIf> {
+    return this.invoke('what_if', { request });
+  }
+  whatItBrought(request: BenefitRequest): Promise<Benefit> {
+    return this.invoke('what_it_brought', { request });
+  }
+  listPilots(): Promise<Pilot[]> {
+    return this.invoke('list_pilots');
+  }
+  pilotResult(id: string): Promise<PilotResult> {
+    return this.invoke('pilot_result', { id });
+  }
+  changePilot(change: PilotChange): Promise<Pilot | null> {
+    return this.invoke('change_pilot', { change });
   }
   lookAtEvidenceAgain(runId: string): Promise<RunEvidence> {
     return this.invoke('look_at_evidence_again', { runId });
@@ -2793,7 +2835,9 @@ class MockBackend implements Backend {
         records?: StoredRecord[];
         projectFiles?: MockProjectData;
         lookouts?: MockLookoutData;
+        pilots?: MockPilotData;
       };
+      if (data.pilots) this.pilots.restore(data.pilots);
       if (data.lookouts) this.lookouts.restore(data.lookouts);
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.versions = new Map(data.versions ?? []);
@@ -2928,6 +2972,7 @@ class MockBackend implements Backend {
           ...(this.records.rows.length === 0 ? {} : { records: this.records.rows }),
           projectFiles: this.projectFiles.data(),
           lookouts: this.lookouts.data(),
+          pilots: this.pilots.data(),
         }),
       );
     } catch {
@@ -7412,6 +7457,78 @@ class MockBackend implements Backend {
     };
   }
 
+  async whatIf(request: WhatIfRequest): Promise<WhatIf> {
+    const automatic = [
+      ...this.schedules.values(),
+      // Runs for different pull requests go on beside each other.
+      ...[...this.watchers.values()].filter(
+        ({ kind }) => !isGithubKind(kind) || kind === 'newIssue',
+      ),
+    ].filter(({ enabled }) => enabled);
+    return lookAt(
+      {
+        workflow: (id) => this.workflows.get(id)?.definition,
+        runs: this.runs,
+        rows: (runId) => this.results.get(runId) ?? [],
+        definition: (runId) => this.runWorkflows.get(runId),
+        inTurn: (workflow) =>
+          workflow.nodes.some((node) => this.mockStepUsesWorkspace(workflow, node))
+            ? 'folder'
+            : automatic.some(({ workflowId }) => workflowId === workflow.id)
+              ? 'automation'
+              : undefined,
+        entries: (workflowId) =>
+          this.records.rows.filter((one) => one.workflowId === workflowId),
+      },
+      structuredClone(request),
+      new Date(),
+    );
+  }
+
+  private readonly benefitHost: BenefitHost = {
+    workflow: (id) => this.workflows.get(id)?.definition,
+    // The list of runs is another one after a restart.
+    runs: () => this.runs,
+    rows: (runId) => this.results.get(runId) ?? [],
+    definition: (runId) =>
+      this.runWorkflows.get(runId) ??
+      this.workflows.get(this.runs.find((run) => run.id === runId)?.workflowId ?? '')
+        ?.definition,
+    feedback: (runId) => this.feedback.get(runId) ?? [],
+    repaired: async (runId) => {
+      const { checks } = await this.runEvidence(runId);
+      const own = checks.filter(
+        ({ kind, byAi, repairedAt }) =>
+          byAi !== true &&
+          repairedAt !== undefined &&
+          ['tests', 'command', 'online', 'yours', 'invoices'].includes(kind),
+      );
+      return new Set(own.map(({ nodeId }) => nodeId)).size;
+    },
+    plans: () => parsePlans(this.settings.get('usage.plans') ?? null),
+    byHand: () => this.settings.get(BY_HAND_SETTING),
+    value: () => this.settings.get(WORK_VALUE_SETTING),
+  };
+  private readonly pilots = new MockPilots(this.benefitHost);
+
+  async whatItBrought(request: BenefitRequest): Promise<Benefit> {
+    return structuredClone(await mockBenefit(this.benefitHost, request));
+  }
+
+  async listPilots(): Promise<Pilot[]> {
+    return this.pilots.list();
+  }
+
+  pilotResult(id: string): Promise<PilotResult> {
+    return this.pilots.result(id, new Date());
+  }
+
+  async changePilot(change: PilotChange): Promise<Pilot | null> {
+    const changed = await this.pilots.change(structuredClone(change), new Date());
+    this.persist();
+    return changed;
+  }
+
   async runEvidence(runId: string): Promise<RunEvidence> {
     const run = this.runs.find((r) => r.id === runId);
     const workflow = await this.getRunWorkflow(runId);
@@ -8594,6 +8711,7 @@ class MockBackend implements Backend {
         PERSONAL_SETTING,
         UNDO_SETTING,
         BY_HAND_SETTING,
+        WORK_VALUE_SETTING,
         WHATS_NEW_SETTING,
       ].includes(key)
     )
@@ -8621,7 +8739,9 @@ class MockBackend implements Backend {
             ? MAX_PERSONAL_BYTES
             : key === BY_HAND_SETTING
               ? MAX_BY_HAND_BYTES
-              : 200;
+              : key === WORK_VALUE_SETTING
+                ? MAX_WORK_VALUE_BYTES
+                : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {
@@ -8630,6 +8750,7 @@ class MockBackend implements Backend {
     }
     if (key === PERSONAL_SETTING) validatePersonalSetting(value);
     if (key === BY_HAND_SETTING) readByHand(value);
+    if (key === WORK_VALUE_SETTING) parseWorkValue(value);
     validateUsageSetting(key, value);
     if (key === UNDO_SETTING && value !== (this.settings.get(key) ?? '1')) {
       // Off deletes the copies, and runs without copies never get any.
@@ -9643,7 +9764,9 @@ class MockBackend implements Backend {
       ? 'text/html'
       : suggestedName.endsWith('.json')
         ? 'application/json'
-        : 'text/markdown';
+        : suggestedName.endsWith('.csv')
+          ? 'text/csv'
+          : 'text/markdown';
     return this.downloadCopy(suggestedName, new Blob([text], { type }));
   }
 

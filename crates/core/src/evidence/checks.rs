@@ -374,11 +374,45 @@ fn yours(one: &One<'_>, node: &Node, row: &StoredNodeResult) -> Vec<Check> {
         .collect()
 }
 
-pub(super) fn of(one: &One<'_>) -> Vec<Check> {
-    let mut all: Vec<Check> = Vec::new();
-    let latest: HashMap<&str, i64> = (one.latest().into_iter())
+fn latest_ids<'a>(one: &'a One<'_>) -> HashMap<&'a str, i64> {
+    (one.latest().into_iter())
         .map(|(id, row)| (id, row.id))
+        .collect()
+}
+
+pub(super) fn of(one: &One<'_>) -> Vec<Check> {
+    let mut all = recorded(one);
+    compare(one, &mut all, &latest_ids(one));
+    all
+}
+
+/// How many checks of the workflow itself failed first and passed later. What
+/// an AI tried inside its step is its own work, and facts are counted apart.
+pub(super) fn repaired(one: &One<'_>) -> usize {
+    let own = |check: &&Check| {
+        !check.by_ai
+            && matches!(
+                check.kind,
+                CheckKind::Tests
+                    | CheckKind::Command
+                    | CheckKind::Online
+                    | CheckKind::Yours
+                    | CheckKind::Invoices
+            )
+    };
+    // Two failures before it passed are one problem.
+    let steps: HashSet<String> = (recorded(one).iter())
+        .filter(own)
+        .filter(|check| check.repaired_at.is_some())
+        .map(|check| check.node_id.clone())
         .collect();
+    steps.len()
+}
+
+/// The checks as the run wrote them down, without a look at the files.
+fn recorded(one: &One<'_>) -> Vec<Check> {
+    let mut all: Vec<Check> = Vec::new();
+    let latest = latest_ids(one);
     for row in one.rows.iter().filter(|row| one.is_result(row)) {
         let Some(node) = one.node(&row.node_id) else {
             continue;
@@ -417,7 +451,6 @@ pub(super) fn of(one: &One<'_>) -> Vec<Check> {
         }
     }
     settle(&mut all);
-    compare(one, &mut all, &latest);
     all
 }
 

@@ -106,6 +106,7 @@ import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { LessAi } from './LessAi';
+import { WhatIf } from './WhatIf';
 import { ImportReportDialog } from './ImportReport';
 import { WorkflowTransfer, type FromN8nFile } from './WorkflowTransfer';
 import { MenuButton, type MenuItem } from './Menu';
@@ -406,6 +407,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [intent] = useState(() => useAppStore.getState().pendingIntent);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [examplesOpen, setExamplesOpen] = useState(intent?.kind === 'examples');
+  const [whatIfOpen, setWhatIfOpen] = useState(intent?.kind === 'whatIf');
   const [lessAiStep, setLessAiStep] = useState(
     intent?.kind === 'lessAi' ? intent.stepId : null,
   );
@@ -1061,6 +1063,8 @@ export function WorkflowsView(): React.JSX.Element {
       setPanel('details');
     } else if (next.kind === 'repair') {
       repairAfter(next.workflowId, next.runId);
+    } else if (next.kind === 'whatIf') {
+      setWhatIfOpen(true);
     } else if (next.kind === 'lessAi') {
       selectNode(next.stepId);
       setLessAiStep(next.stepId);
@@ -2314,6 +2318,14 @@ export function WorkflowsView(): React.JSX.Element {
                 disabled: active === null,
                 onSelect: openExamples,
               },
+              {
+                id: 'what-if',
+                label: 'What if',
+                icon: 'gauge',
+                title: 'See where work waits, and what a change would do',
+                disabled: active === null,
+                onSelect: () => setWhatIfOpen(true),
+              },
               ...(importReport === null
                 ? []
                 : [
@@ -3514,6 +3526,20 @@ export function WorkflowsView(): React.JSX.Element {
           </EditOnly>
         )}
       </div>
+      {whatIfOpen && active !== null && (
+        <WhatIf
+          key={active.id}
+          workflow={active.definition}
+          onUse={async (changed) =>
+            (await saveActiveWorkflow(changed, undefined, 'whatIf')) !== undefined
+          }
+          onLessAi={(stepId) => {
+            selectNode(stepId);
+            setLessAiStep(stepId);
+          }}
+          onClose={() => setWhatIfOpen(false)}
+        />
+      )}
       {lessAiStep !== null && active !== null && (
         <LessAi
           key={`${active.id} ${lessAiStep}`}

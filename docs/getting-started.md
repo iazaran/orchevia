@@ -589,3 +589,9 @@ inspector, and in the Start dialog when you press Run.
 New AI samples and templates use bounded handoffs and implementation/fix session
 groups where useful. Inspect the Agent controls before running and keep independent
 reviewers fresh. Existing saved workflows opt in. See [workflow cost controls](workflow-costs.md).
+
+## See whether it helps
+
+After some real runs, **More → What if** in a workflow shows where work waits and what a change
+would do. **Settings → Usage & costs** shows what the work brought, and a pilot measures it. See
+[What if, and what it brought](what-if-and-benefit.md).

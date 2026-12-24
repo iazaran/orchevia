@@ -6,7 +6,7 @@ export const MAX_VERSION_BYTES = 5_000_000;
 export const EDITING_MINUTES = 10;
 
 /** Changes that always keep the version before them. */
-export type KeepingReason = 'restore' | 'refine' | 'json' | 'examples';
+export type KeepingReason = 'restore' | 'refine' | 'json' | 'examples' | 'whatIf';
 /** Why something is saved over what is there. */
 export type ReplaceReason =
   | KeepingReason
@@ -32,6 +32,7 @@ export const VERSION_REASONS: Record<VersionReason, string> = {
   refine: 'Before a refined draft was applied',
   json: 'Before a JSON edit or a newer project file',
   examples: 'Before a change that you compared on your examples',
+  whatIf: 'Before a change that you tried in “What if”',
   remote: 'Before a change from another device',
   run: 'Used by a run',
   edit: 'Before more edits',

@@ -49,6 +49,7 @@ mod recording;
 mod rehearse;
 mod reply_draft;
 mod sending;
+pub(crate) mod simulate;
 mod steps;
 pub(crate) mod trial;
 pub use asking::{preview, Preview};
@@ -3007,7 +3008,7 @@ impl Engine {
                 // take it any more. Resolve such waiting edges as untaken —
                 // skipping their targets, or releasing joins another branch
                 // already took — and keep scheduling.
-                if self.release_waiting_exits(&graph, &mut state, run_id, workflow)? {
+                if self.release_waiting_exits(&graph, &mut state, run_id, workflow, true)? {
                     continue 'schedule;
                 }
                 // Nothing ready, nothing flying, work remains: this cannot
@@ -3351,6 +3352,7 @@ impl Engine {
         state: &mut RunState,
         run_id: &str,
         workflow: &Workflow,
+        record: bool,
     ) -> Result<bool, EngineError> {
         let waiting: Vec<(String, Vec<String>)> = workflow
             .nodes
@@ -3375,16 +3377,16 @@ impl Engine {
             .collect();
         for (node_id, unresolved) in &waiting {
             for edge_id in unresolved {
-                self.settle_edge(graph, state, run_id, node_id, Some(edge_id), false, true)?;
+                self.settle_edge(graph, state, run_id, node_id, Some(edge_id), false, record)?;
             }
             // Anything still counted (should not happen) resolves as before.
             while !state.terminal.contains_key(node_id)
                 && state.pending.get(node_id).copied().unwrap_or(0) > 0
             {
-                self.settle_edge(graph, state, run_id, node_id, None, false, true)?;
+                self.settle_edge(graph, state, run_id, node_id, None, false, record)?;
             }
         }
-        self.release_settled_exits(graph, state, run_id, true)?;
+        self.release_settled_exits(graph, state, run_id, record)?;
         Ok(!waiting.is_empty())
     }
 

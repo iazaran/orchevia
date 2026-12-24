@@ -68,7 +68,7 @@ fn month(now: DateTime<Utc>) -> String {
 }
 
 /// Providers whose steps have no price of their own.
-fn covered(db: &SqliteDb) -> Vec<String> {
+pub(crate) fn covered(db: &SqliteDb) -> Vec<String> {
     let plans = db.get_setting("usage.plans").ok().flatten();
     let plans: serde_json::Map<String, serde_json::Value> = plans
         .and_then(|text| serde_json::from_str(&text).ok())

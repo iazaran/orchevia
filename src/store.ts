@@ -77,6 +77,8 @@ export type WorkflowIntent =
   | { kind: 'examples' }
   /** Whether this step needs its AI. */
   | { kind: 'lessAi'; stepId: string }
+  /** The workflow as a process, and what a change would do. */
+  | { kind: 'whatIf' }
   | { kind: 'new' };
 
 export type AutomationIntent =

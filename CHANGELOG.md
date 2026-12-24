@@ -176,6 +176,14 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   a text waits for your yes, it is no longer listed as ready, and you see why.
 - **Your own rules for texts**, such as "Do not offer discounts", with the exception that a booking
   confirms one.
+- **What if** ([guide](./docs/what-if-and-benefit.md)). See a workflow as a process: how long each
+  step takes, where work waits and what it costs, all from your own runs. Try a change, such as twice
+  the work, another AI or one approval less, and see what it would do before you use it.
+- **What it brought.** See what your workflows finished, how much time they saved, what they cost and
+  which problems were caught. Every number opens the runs behind it, and estimates are marked.
+- **Pilots.** Find out whether a workflow really helps. Time the work by hand first, write down what
+  counts as success, and get a plain answer at the end, also when it did not help. A report with a
+  data file, without private content, lets somebody else check every number.
 - **Find the AI that does your work well enough**
   ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)). Up to four AIs do the same past
   work. You judge their answers without knowing who wrote them, then see results, time and cost side

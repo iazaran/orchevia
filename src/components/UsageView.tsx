@@ -44,6 +44,7 @@ import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
 import { LessAiFinder } from './LessAi';
+import { WhatItBrought } from './WhatItBrought';
 import { useAppStore } from '../store';
 import { Segmented } from './Segmented';
 
@@ -454,6 +455,7 @@ export function UsageView(): React.JSX.Element {
   const [settingsLoadAttempt, setSettingsLoadAttempt] = useState(0);
   const [target, setTarget] = useState('');
   const refreshGeneration = useRef(0);
+  const [asked, setAsked] = useState(0);
   const [savedSnapshot, setSavedSnapshot] = useState<string | null>(null);
   const planProviders = new Map<string, string>();
   const addPlanProvider = (key: string, label = planProviderLabel(key)): void => {
@@ -660,7 +662,14 @@ export function UsageView(): React.JSX.Element {
             <button className="btn btn-ghost" onClick={() => setView('runs')}>
               Runs <span aria-hidden="true">→</span>
             </button>
-            <button className="btn" onClick={refresh} disabled={loading}>
+            <button
+              className="btn"
+              onClick={() => {
+                refresh();
+                setAsked((count) => count + 1);
+              }}
+              disabled={loading}
+            >
               {loading ? 'Loading…' : 'Refresh'}
             </button>
           </>
@@ -1443,6 +1452,7 @@ export function UsageView(): React.JSX.Element {
             </section>
           </>
         )}
+        <WhatItBrought from={from} to={to} workflowId={workflowId} asked={asked} />
         <EditOnly>
           <BudgetSection summary={summary} plans={savedPlans} />
           <section

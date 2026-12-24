@@ -1,0 +1,715 @@
+{
+  "about": "The changes of \"What if\" and the workflow after each. Rust (what_if/change.rs) and TypeScript (what-if/change.ts) give the same.",
+  "workflows": {
+    "line": {
+      "schemaVersion": 6,
+      "id": "line",
+      "name": "Invoices",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "read",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "agentProfileId": "big",
+            "prompt": "Read"
+          },
+          "label": "Read the invoice"
+        },
+        {
+          "id": "tidy",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "executable": "tidy"
+          }
+        },
+        {
+          "id": "use",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {
+            "executable": "use",
+            "args": ["{{node.read.output}}"]
+          },
+          "label": "Use it"
+        },
+        {
+          "id": "ok",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 400
+          },
+          "config": {
+            "message": "Fine?"
+          }
+        },
+        {
+          "id": "send",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 500
+          },
+          "config": {
+            "message": "Paid",
+            "channel": "inbox"
+          },
+          "label": "Send it"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 600
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-read",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "read-tidy",
+          "source": "read",
+          "target": "tidy"
+        },
+        {
+          "id": "tidy-use",
+          "source": "tidy",
+          "target": "use"
+        },
+        {
+          "id": "use-ok",
+          "source": "use",
+          "target": "ok"
+        },
+        {
+          "id": "ok-send",
+          "source": "ok",
+          "target": "send"
+        },
+        {
+          "id": "send-end",
+          "source": "send",
+          "target": "end"
+        }
+      ]
+    },
+    "loop": {
+      "schemaVersion": 6,
+      "id": "loop",
+      "name": "Round",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "work",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "executable": "work",
+            "maxVisits": 3
+          },
+          "label": "Work"
+        },
+        {
+          "id": "good",
+          "type": "condition",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "maxVisits": 3,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.work.exitCode",
+                  "op": "equals",
+                  "right": "0"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "ok",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {
+            "message": "Fine?"
+          }
+        },
+        {
+          "id": "note",
+          "type": "command",
+          "position": {
+            "x": 200,
+            "y": 400
+          },
+          "config": {
+            "executable": "note"
+          },
+          "label": "Note it"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 500
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-work",
+          "source": "start",
+          "target": "work"
+        },
+        {
+          "id": "work-good",
+          "source": "work",
+          "target": "good"
+        },
+        {
+          "id": "good-ok",
+          "source": "good",
+          "target": "ok",
+          "label": "true"
+        },
+        {
+          "id": "good-work",
+          "source": "good",
+          "target": "work",
+          "label": "false"
+        },
+        {
+          "id": "ok-end",
+          "source": "ok",
+          "target": "end"
+        },
+        {
+          "id": "ok-note",
+          "source": "ok",
+          "target": "note",
+          "label": "failure"
+        },
+        {
+          "id": "note-end",
+          "source": "note",
+          "target": "end"
+        }
+      ]
+    },
+    "uses": {
+      "schemaVersion": 6,
+      "id": "uses",
+      "name": "Invoices",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "read",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "agentProfileId": "big",
+            "prompt": "Read"
+          },
+          "label": "Read the invoice"
+        },
+        {
+          "id": "use",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 300
+          },
+          "config": {
+            "executable": "use",
+            "args": ["{{node.read.output}}"]
+          },
+          "label": "Use it"
+        },
+        {
+          "id": "ok",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 400
+          },
+          "config": {
+            "message": "Fine?"
+          }
+        },
+        {
+          "id": "send",
+          "type": "message",
+          "position": {
+            "x": 0,
+            "y": 500
+          },
+          "config": {
+            "message": "Paid",
+            "channel": "inbox"
+          },
+          "label": "Send it"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 600
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-read",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "read-use",
+          "source": "read",
+          "target": "use"
+        },
+        {
+          "id": "use-ok",
+          "source": "use",
+          "target": "ok"
+        },
+        {
+          "id": "ok-send",
+          "source": "ok",
+          "target": "send"
+        },
+        {
+          "id": "send-end",
+          "source": "send",
+          "target": "end"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "name": "more work changes nothing in the workflow",
+      "workflow": "line",
+      "change": {
+        "kind": "volume",
+        "perWeek": {
+          "low": 50,
+          "high": 60
+        }
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end"
+      ]
+    },
+    {
+      "name": "another AI",
+      "workflow": "line",
+      "change": {
+        "kind": "ai",
+        "stepId": "read",
+        "profileId": "small"
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end"
+      ],
+      "nodes": {
+        "read": {
+          "id": "read",
+          "type": "agent",
+          "position": {
+            "x": 0,
+            "y": 100
+          },
+          "config": {
+            "agentProfileId": "small",
+            "prompt": "Read"
+          },
+          "label": "Read the invoice"
+        }
+      }
+    },
+    {
+      "name": "another AI for a step without one",
+      "workflow": "line",
+      "change": {
+        "kind": "ai",
+        "stepId": "tidy",
+        "profileId": "small"
+      },
+      "error": "This step does not use an AI."
+    },
+    {
+      "name": "a rule is made in its own window",
+      "workflow": "line",
+      "change": {
+        "kind": "noAi",
+        "stepId": "read"
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end"
+      ]
+    },
+    {
+      "name": "a second approval",
+      "workflow": "line",
+      "change": {
+        "kind": "addApproval",
+        "before": "send"
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "approval", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok approval",
+        "send-end send end",
+        "approval-send approval send"
+      ],
+      "nodes": {
+        "approval": {
+          "id": "approval",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 450
+          },
+          "config": {
+            "message": "Please check the work before it goes on."
+          },
+          "label": "Approval before Send it"
+        }
+      }
+    },
+    {
+      "name": "an approval inside a loop asks each time",
+      "workflow": "loop",
+      "change": {
+        "kind": "addApproval",
+        "before": "work"
+      },
+      "ids": ["start", "approval", "work", "good", "ok", "note", "end"],
+      "edges": [
+        "start-work start approval",
+        "work-good work good",
+        "good-ok good ok true",
+        "good-work good approval false",
+        "ok-end ok end",
+        "ok-note ok note failure",
+        "note-end note end",
+        "approval-work approval work"
+      ],
+      "nodes": {
+        "approval": {
+          "id": "approval",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 50
+          },
+          "config": {
+            "message": "Please check the work before it goes on.",
+            "maxVisits": 3
+          },
+          "label": "Approval before Work"
+        }
+      }
+    },
+    {
+      "name": "no approval before the start",
+      "workflow": "line",
+      "change": {
+        "kind": "addApproval",
+        "before": "start"
+      },
+      "error": "An approval cannot stand before the start."
+    },
+    {
+      "name": "without the approval",
+      "workflow": "line",
+      "change": {
+        "kind": "removeApproval",
+        "stepId": "ok"
+      },
+      "ids": ["start", "read", "tidy", "use", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use send",
+        "send-end send end"
+      ]
+    },
+    {
+      "name": "without the approval the way for a no is gone",
+      "workflow": "loop",
+      "change": {
+        "kind": "removeApproval",
+        "stepId": "ok"
+      },
+      "ids": ["start", "work", "good", "note", "end"],
+      "edges": [
+        "start-work start work",
+        "work-good work good",
+        "good-ok good end true",
+        "good-work good work false",
+        "note-end note end"
+      ]
+    },
+    {
+      "name": "only an approval can be taken out",
+      "workflow": "line",
+      "change": {
+        "kind": "removeApproval",
+        "stepId": "read"
+      },
+      "error": "Only an approval can be taken out here."
+    },
+    {
+      "name": "a faster answer changes nothing in the workflow",
+      "workflow": "line",
+      "change": {
+        "kind": "answer",
+        "stepId": "ok",
+        "waitMs": {
+          "low": 1,
+          "high": 2
+        }
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end"
+      ]
+    },
+    {
+      "name": "a step that is gone",
+      "workflow": "line",
+      "change": {
+        "kind": "answer",
+        "stepId": "gone",
+        "waitMs": {
+          "low": 1,
+          "high": 2
+        }
+      },
+      "error": "This step is not in the workflow any more."
+    },
+    {
+      "name": "three tries",
+      "workflow": "line",
+      "change": {
+        "kind": "retries",
+        "stepId": "tidy",
+        "maxAttempts": 3
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end"
+      ],
+      "nodes": {
+        "tidy": {
+          "id": "tidy",
+          "type": "command",
+          "position": {
+            "x": 0,
+            "y": 200
+          },
+          "config": {
+            "executable": "tidy",
+            "args": [],
+            "extendOnOutput": false,
+            "retry": {
+              "maxAttempts": 3,
+              "delayMs": 1000,
+              "backoff": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a message is never tried again by itself",
+      "workflow": "line",
+      "change": {
+        "kind": "retries",
+        "stepId": "send",
+        "maxAttempts": 3
+      },
+      "error": "This step cannot be tried again by itself."
+    },
+    {
+      "name": "too many tries",
+      "workflow": "line",
+      "change": {
+        "kind": "retries",
+        "stepId": "tidy",
+        "maxAttempts": 11
+      },
+      "error": "A step is tried 1 to 10 times."
+    },
+    {
+      "name": "two steps at the same time",
+      "workflow": "line",
+      "change": {
+        "kind": "atOnce",
+        "first": "read",
+        "second": "tidy"
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "tidy-use tidy use",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end",
+        "start-read-tidy start tidy",
+        "tidy-use-read read use"
+      ]
+    },
+    {
+      "name": "a step that reads an earlier one goes beside the one between",
+      "workflow": "line",
+      "change": {
+        "kind": "atOnce",
+        "first": "tidy",
+        "second": "use"
+      },
+      "ids": ["start", "read", "tidy", "use", "ok", "send", "end"],
+      "edges": [
+        "start-read start read",
+        "read-tidy read tidy",
+        "use-ok use ok",
+        "ok-send ok send",
+        "send-end send end",
+        "read-tidy-use read use",
+        "use-ok-tidy tidy ok"
+      ]
+    },
+    {
+      "name": "not right after each other",
+      "workflow": "line",
+      "change": {
+        "kind": "atOnce",
+        "first": "read",
+        "second": "use"
+      },
+      "error": "\"Use it\" does not come right after \"Read the invoice\"."
+    },
+    {
+      "name": "an approval stays where it is",
+      "workflow": "line",
+      "change": {
+        "kind": "atOnce",
+        "first": "use",
+        "second": "ok"
+      },
+      "error": "Only two steps that do some work can go on at the same time."
+    },
+    {
+      "name": "a step that uses the result of the first one",
+      "workflow": "uses",
+      "change": {
+        "kind": "atOnce",
+        "first": "read",
+        "second": "use"
+      },
+      "error": "\"Use it\" uses the result of \"Read the invoice\", so it has to wait for it."
+    },
+    {
+      "name": "a step in a loop",
+      "workflow": "loop",
+      "change": {
+        "kind": "atOnce",
+        "first": "work",
+        "second": "note"
+      },
+      "error": "One of these steps is repeated in a loop, so they stay in this order."
+    }
+  ]
+}

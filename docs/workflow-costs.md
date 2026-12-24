@@ -255,6 +255,9 @@ model in every AI profile. CLIs that report no cost, such as Codex, give no rang
 
 ## Usage & costs page
 
+This part is about tokens and costs. What the work brought, what a change would do, and how to
+measure it with a pilot is in [What if, and what it brought](./what-if-and-benefit.md).
+
 **Settings → Usage & costs** aggregates run history in the backend over
 every stored run — never a capped recent list — with date presets and range,
 workflow, AI provider and model filters, a daily chart, and a tabbed Workflow, AI

@@ -1,0 +1,5416 @@
+{
+  "about": "Invented runs, and what Rust (what_if.rs) calculates from them. The browser copy (mock-what-if.ts) gets the same numbers. The ignored test in what_if/tests.rs writes the results again.",
+  "cases": [
+    {
+      "name": "as it is",
+      "request": {
+        "assumed": [],
+        "changes": [],
+        "minutes": { "high": 3, "low": 1 },
+        "workflowId": "main"
+      },
+      "result": {
+        "before": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 2.9705946691432277,
+            "low": 1.946401483804011,
+            "mid": 2.3893196593293604
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "personHours": {
+            "high": 0.26242521536582614,
+            "low": 0.10969587322734763,
+            "mid": 0.17510394351730355
+          },
+          "personMinutes": {
+            "high": 3.125693580877036,
+            "low": 1.458514156707097,
+            "mid": 2.2362688036519103
+          },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7756514.25383,
+            "low": 3360816.2414400014,
+            "mid": 4483620.756450001
+          },
+          "typicalMs": {
+            "high": 2813807.2628,
+            "low": 1482260.3439,
+            "mid": 2135354.7032500003
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2922467.8166739894,
+            "low": 1616534.394918505,
+            "mid": 2168248.570576134
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2621089.726332183,
+                "low": 1467694.3478867975,
+                "mid": 1967379.6556766666
+              },
+              "pieces": {
+                "high": 0.01975855919517196,
+                "low": 0.011765326381332673,
+                "mid": 0.01608716604720569
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32120685626,
+                "low": 73521.21995773695,
+                "mid": 114156.57979363206
+              },
+              "pieces": {
+                "high": 0.0019097322455357147,
+                "low": 0.0005382215427083333,
+                "mid": 0.0009963392137896823
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 174734.9210305944, "low": 0.0, "mid": 33863.95968678872 },
+              "pieces": {
+                "high": 0.0013992442065145507,
+                "low": 0.0,
+                "mid": 0.0002541423860780423
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969887001,
+            "low": 91765.94117679894,
+            "mid": 103404.76126125845
+          }
+        },
+        "notes": [],
+        "view": {
+          "days": 35,
+          "enough": true,
+          "failed": 3,
+          "finished": 23,
+          "inTurn": "folder",
+          "name": "Invoices",
+          "open": 0,
+          "pieces": 24,
+          "runs": 26,
+          "since": "2026-11-16T10:25:00Z",
+          "steps": [
+            {
+              "cost": { "count": 26, "slow": 0.11610000000000001, "typical": 0.0861 },
+              "fails": { "of": 29, "yes": 0 },
+              "kind": "agent",
+              "label": "Read the invoice",
+              "maxAttempts": 1,
+              "missing": ["cost"],
+              "older": 2,
+              "others": [
+                {
+                  "cost": { "count": 2, "slow": 0.00799, "typical": 0.00715 },
+                  "profileId": "small",
+                  "runs": 2,
+                  "tests": 0,
+                  "took": { "count": 2, "slow": 14700.0, "typical": 13500.0 }
+                }
+              ],
+              "profileId": "big",
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "read",
+              "took": { "count": 29, "slow": 81200.0, "typical": 62000.0 },
+              "unknownCosts": 3,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 31, "yes": 0 },
+              "kind": "condition",
+              "label": "Is it complete?",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "good",
+              "took": { "count": 31, "slow": 5.0, "typical": 5.0 },
+              "unknownCosts": 0,
+              "workflowId": "main",
+              "yes": { "of": 31, "yes": 26 }
+            },
+            {
+              "fails": { "of": 26, "yes": 4 },
+              "failsAgain": { "of": 4, "yes": 2 },
+              "kind": "command",
+              "label": "Book it",
+              "maxAttempts": 2,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "book",
+              "took": { "count": 24, "slow": 5135.0, "typical": 4675.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 26, "yes": 0 },
+              "kind": "command",
+              "label": "File it",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "file",
+              "took": { "count": 26, "slow": 1500.0, "typical": 1500.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 24, "yes": 0 },
+              "items": { "count": 24, "slow": 4.0, "typical": 3.0 },
+              "kind": "workflow",
+              "label": "Check each line",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "each",
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 24, "yes": 24 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "maxAttempts": 1,
+              "older": 0,
+              "rejected": { "of": 24, "yes": 1 },
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "wait": { "count": 24, "slow": 4364088.6, "typical": 1654808.0 },
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 23, "yes": 0 },
+              "kind": "message",
+              "label": "Tell the supplier",
+              "looked": true,
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 23,
+              "stepId": "send",
+              "took": { "count": 23, "slow": 400.0, "typical": 400.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "within": "One line",
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "main"
+        }
+      }
+    },
+    {
+      "name": "another AI, three tries and a second approval",
+      "request": {
+        "assumed": [],
+        "changes": [
+          { "kind": "ai", "profileId": "small", "stepId": "read" },
+          { "kind": "retries", "maxAttempts": 3, "stepId": "file" },
+          {
+            "before": "book",
+            "kind": "addApproval",
+            "waitMs": { "high": 120000, "low": 60000 }
+          }
+        ],
+        "workflowId": "main"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": false,
+          "costUsd": {
+            "high": 0.02429723036860227,
+            "low": 0.01459134308674807,
+            "mid": 0.018317360533765842
+          },
+          "decisions": { "high": 2.244, "low": 1.76, "mid": 2.04 },
+          "fails": { "high": 0.26, "low": 0.05800000000000001, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.0 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "Read the invoice",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.0 },
+              "stepId": "read",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.04200000000000003, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [],
+          "monthUsd": {
+            "high": 0.5024161162217923,
+            "low": 0.29179678332789594,
+            "mid": 0.37364913921908605
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "rejected": { "high": 0.04200000000000003, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7831107.208480001,
+            "low": 3185228.53285,
+            "mid": 4467873.550850001
+          },
+          "typicalMs": {
+            "high": 2646920.1721000005,
+            "low": 1480233.36045,
+            "mid": 2138006.054
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2998939.6144996965,
+            "low": 1622120.6189973403,
+            "mid": 2198614.8986659227
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.738, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2514298.6503844154,
+                "low": 1382326.9019497097,
+                "mid": 1925344.295647317
+              },
+              "pieces": {
+                "high": 0.01917741770787037,
+                "low": 0.010024920908432539,
+                "mid": 0.015352415139384918
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.1, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 67394.27984680852,
+                "mid": 111316.08853507653
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005237320027777777,
+                "mid": 0.0009109689487433862
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 0.878, "mid": 0.98 },
+              "kind": "approval",
+              "label": "Approval before Book it",
+              "ms": {
+                "high": 109344.1189965046,
+                "low": 63797.9893674239,
+                "mid": 87247.24934090913
+              },
+              "pieces": {
+                "high": 0.0009229297875992066,
+                "low": 0.00048423189277447084,
+                "mid": 0.0006560567757109788
+              },
+              "stepId": "approval",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 175428.87016188813, "low": 0.0, "mid": 27068.570354651165 },
+              "pieces": {
+                "high": 0.0014128163919808207,
+                "low": 0.0,
+                "mid": 0.00019891142708333335
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 56332.208687572864,
+            "low": 36605.11952567917,
+            "mid": 46090.85795777783
+          }
+        },
+        "before": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 2.9705946691432277,
+            "low": 1.946401483804011,
+            "mid": 2.3893196593293604
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7756514.254550001,
+            "low": 3360816.2414500015,
+            "mid": 4483620.75695
+          },
+          "typicalMs": {
+            "high": 2813807.2628,
+            "low": 1482260.3439,
+            "mid": 2135354.7029999997
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2922467.8167386954,
+            "low": 1616534.394726593,
+            "mid": 2168248.570547832
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2621089.726332183,
+                "low": 1467694.3476773857,
+                "mid": 1967379.6556342856
+              },
+              "pieces": {
+                "high": 0.01975855919249339,
+                "low": 0.011765326384093914,
+                "mid": 0.016087166048611115
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 73521.21997263057,
+                "mid": 114156.57979363206
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005382215428240741,
+                "mid": 0.0009963392137896823
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 174734.92103444057, "low": 0.0, "mid": 33863.95968678872 },
+              "pieces": {
+                "high": 0.0013992442065476195,
+                "low": 0.0,
+                "mid": 0.0002541423860780423
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969887001,
+            "low": 91765.94117679894,
+            "mid": 103404.76126125845
+          }
+        },
+        "difference": {
+          "costUsd": {
+            "high": -0.08623272809395023,
+            "low": -0.11365244835028097,
+            "mid": -0.09772464700842334,
+            "verdict": "less"
+          },
+          "decisions": {
+            "high": 1.0000000000000002,
+            "low": 0.8779999999999999,
+            "mid": 0.98,
+            "verdict": "more"
+          },
+          "fails": {
+            "high": 0.022000000000000044,
+            "low": 0.0,
+            "mid": 0.0,
+            "verdict": "unclear"
+          },
+          "monthUsd": {
+            "high": -1.6135397830768363,
+            "low": -2.569849843243831,
+            "mid": -2.0069402576073023,
+            "verdict": "less"
+          },
+          "slowMs": {
+            "high": 89421.19942000005,
+            "low": -18604.14026000024,
+            "mid": 46566.18805000023,
+            "verdict": "unclear"
+          },
+          "typicalMs": {
+            "high": 67963.46324999981,
+            "low": -140228.39184999975,
+            "mid": 42602.690500000026,
+            "verdict": "unclear"
+          },
+          "waitMs": {
+            "high": 112218.49422173931,
+            "low": -72879.19780961586,
+            "mid": 87778.48499999987,
+            "verdict": "unclear"
+          }
+        },
+        "notes": [
+          { "kind": "answersUnknown", "label": "Read the invoice", "stepId": "read" },
+          { "kind": "againUnknown", "label": "File it", "stepId": "file" },
+          { "kind": "approvalUnknown", "label": "Book it", "stepId": "book" }
+        ],
+        "view": {
+          "days": 35,
+          "enough": true,
+          "failed": 3,
+          "finished": 23,
+          "inTurn": "folder",
+          "name": "Invoices",
+          "open": 0,
+          "pieces": 24,
+          "runs": 26,
+          "since": "2026-11-16T10:25:00Z",
+          "steps": [
+            {
+              "cost": { "count": 26, "slow": 0.11610000000000001, "typical": 0.0861 },
+              "fails": { "of": 29, "yes": 0 },
+              "kind": "agent",
+              "label": "Read the invoice",
+              "maxAttempts": 1,
+              "missing": ["cost"],
+              "older": 2,
+              "others": [
+                {
+                  "cost": { "count": 2, "slow": 0.00799, "typical": 0.00715 },
+                  "profileId": "small",
+                  "runs": 2,
+                  "tests": 0,
+                  "took": { "count": 2, "slow": 14700.0, "typical": 13500.0 }
+                }
+              ],
+              "profileId": "big",
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "read",
+              "took": { "count": 29, "slow": 81200.0, "typical": 62000.0 },
+              "unknownCosts": 3,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 31, "yes": 0 },
+              "kind": "condition",
+              "label": "Is it complete?",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "good",
+              "took": { "count": 31, "slow": 5.0, "typical": 5.0 },
+              "unknownCosts": 0,
+              "workflowId": "main",
+              "yes": { "of": 31, "yes": 26 }
+            },
+            {
+              "fails": { "of": 26, "yes": 4 },
+              "failsAgain": { "of": 4, "yes": 2 },
+              "kind": "command",
+              "label": "Book it",
+              "maxAttempts": 2,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "book",
+              "took": { "count": 24, "slow": 5135.0, "typical": 4675.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 26, "yes": 0 },
+              "kind": "command",
+              "label": "File it",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "file",
+              "took": { "count": 26, "slow": 1500.0, "typical": 1500.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 24, "yes": 0 },
+              "items": { "count": 24, "slow": 4.0, "typical": 3.0 },
+              "kind": "workflow",
+              "label": "Check each line",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "each",
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 24, "yes": 24 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "maxAttempts": 1,
+              "older": 0,
+              "rejected": { "of": 24, "yes": 1 },
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "wait": { "count": 24, "slow": 4364088.6, "typical": 1654808.0 },
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 23, "yes": 0 },
+              "kind": "message",
+              "label": "Tell the supplier",
+              "looked": true,
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 23,
+              "stepId": "send",
+              "took": { "count": 23, "slow": 400.0, "typical": 400.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "within": "One line",
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "main"
+        }
+      }
+    },
+    {
+      "name": "a rule, no approval and faster answers",
+      "request": {
+        "assumed": [],
+        "changes": [
+          { "kind": "noAi", "stepId": "read" },
+          { "kind": "removeApproval", "stepId": "ok" }
+        ],
+        "workflowId": "main"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": false,
+          "costUsd": {
+            "high": 0.011944896814427461,
+            "low": 0.00853082033206977,
+            "mid": 0.009837512123564662
+          },
+          "decisions": { "high": 0.3460000000000001, "low": 0.138, "mid": 0.18 },
+          "fails": {
+            "high": 0.20400000000000007,
+            "low": 0.038000000000000006,
+            "mid": 0.11
+          },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            },
+            {
+              "label": "Tell the supplier",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": false,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [],
+          "monthUsd": {
+            "high": 0.2731354163619609,
+            "low": 0.1582260191211251,
+            "mid": 0.20055160420144827
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 742705.42529,
+            "low": 552184.6550400001,
+            "mid": 630731.60395
+          },
+          "typicalMs": {
+            "high": 49820.001150000004,
+            "low": 31170.3263,
+            "mid": 38134.12625
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 230195.32151839475,
+            "low": 73521.21997263057,
+            "mid": 114156.57979363206
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 73521.21997263057,
+                "mid": 114156.57979363206
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005382215428240741,
+                "mid": 0.0009963392137896823
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "pieces": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 34436.74189986451,
+            "low": 25408.904974748773,
+            "mid": 30631.87144316866
+          }
+        },
+        "before": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 2.9705946691432277,
+            "low": 1.946401483804011,
+            "mid": 2.3893196593293604
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7756514.254550001,
+            "low": 3360816.2414500015,
+            "mid": 4483620.75695
+          },
+          "typicalMs": {
+            "high": 2813807.2628,
+            "low": 1482260.3439,
+            "mid": 2135354.7029999997
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2922467.8167386954,
+            "low": 1616534.394726593,
+            "mid": 2168248.570547832
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2621089.726332183,
+                "low": 1467694.3476773857,
+                "mid": 1967379.6556342856
+              },
+              "pieces": {
+                "high": 0.01975855919249339,
+                "low": 0.011765326384093914,
+                "mid": 0.016087166048611115
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 73521.21997263057,
+                "mid": 114156.57979363206
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005382215428240741,
+                "mid": 0.0009963392137896823
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 174734.92103444057, "low": 0.0, "mid": 33863.95968678872 },
+              "pieces": {
+                "high": 0.0013992442065476195,
+                "low": 0.0,
+                "mid": 0.0002541423860780423
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969887001,
+            "low": 91765.94117679894,
+            "mid": 103404.76126125845
+          }
+        },
+        "difference": {
+          "costUsd": {
+            "high": -0.09279126239736252,
+            "low": -0.12106944494014615,
+            "mid": -0.10746440109128194,
+            "verdict": "less"
+          },
+          "decisions": {
+            "high": -0.74,
+            "low": -0.94,
+            "mid": -0.8600000000000001,
+            "verdict": "less"
+          },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "monthUsd": {
+            "high": -1.7323582310749155,
+            "low": -2.745403738866479,
+            "mid": -2.1977126501455277,
+            "verdict": "less"
+          },
+          "slowMs": {
+            "high": -2557409.1915700017,
+            "low": -7055289.166170001,
+            "mid": -3931645.1431,
+            "verdict": "less"
+          },
+          "typicalMs": {
+            "high": -1442969.69885,
+            "low": -2771097.8655,
+            "mid": -2062189.252,
+            "verdict": "less"
+          },
+          "waitMs": {
+            "high": -1524126.283092083,
+            "low": -2793825.949764221,
+            "mid": -2010738.9815937069,
+            "verdict": "less"
+          }
+        },
+        "notes": [
+          { "kind": "ruleUnknown", "label": "Read the invoice", "stepId": "read" },
+          { "kind": "nobodyLooks", "label": "Tell the supplier", "stepId": "send" }
+        ],
+        "view": {
+          "days": 35,
+          "enough": true,
+          "failed": 3,
+          "finished": 23,
+          "inTurn": "folder",
+          "name": "Invoices",
+          "open": 0,
+          "pieces": 24,
+          "runs": 26,
+          "since": "2026-11-16T10:25:00Z",
+          "steps": [
+            {
+              "cost": { "count": 26, "slow": 0.11610000000000001, "typical": 0.0861 },
+              "fails": { "of": 29, "yes": 0 },
+              "kind": "agent",
+              "label": "Read the invoice",
+              "maxAttempts": 1,
+              "missing": ["cost"],
+              "older": 2,
+              "others": [
+                {
+                  "cost": { "count": 2, "slow": 0.00799, "typical": 0.00715 },
+                  "profileId": "small",
+                  "runs": 2,
+                  "tests": 0,
+                  "took": { "count": 2, "slow": 14700.0, "typical": 13500.0 }
+                }
+              ],
+              "profileId": "big",
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "read",
+              "took": { "count": 29, "slow": 81200.0, "typical": 62000.0 },
+              "unknownCosts": 3,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 31, "yes": 0 },
+              "kind": "condition",
+              "label": "Is it complete?",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "good",
+              "took": { "count": 31, "slow": 5.0, "typical": 5.0 },
+              "unknownCosts": 0,
+              "workflowId": "main",
+              "yes": { "of": 31, "yes": 26 }
+            },
+            {
+              "fails": { "of": 26, "yes": 4 },
+              "failsAgain": { "of": 4, "yes": 2 },
+              "kind": "command",
+              "label": "Book it",
+              "maxAttempts": 2,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "book",
+              "took": { "count": 24, "slow": 5135.0, "typical": 4675.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 26, "yes": 0 },
+              "kind": "command",
+              "label": "File it",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "file",
+              "took": { "count": 26, "slow": 1500.0, "typical": 1500.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 24, "yes": 0 },
+              "items": { "count": 24, "slow": 4.0, "typical": 3.0 },
+              "kind": "workflow",
+              "label": "Check each line",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "each",
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 24, "yes": 24 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "maxAttempts": 1,
+              "older": 0,
+              "rejected": { "of": 24, "yes": 1 },
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "wait": { "count": 24, "slow": 4364088.6, "typical": 1654808.0 },
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 23, "yes": 0 },
+              "kind": "message",
+              "label": "Tell the supplier",
+              "looked": true,
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 23,
+              "stepId": "send",
+              "took": { "count": 23, "slow": 400.0, "typical": 400.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "within": "One line",
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "main"
+        }
+      }
+    },
+    {
+      "name": "much more work and one person",
+      "request": {
+        "assumed": [],
+        "changes": [
+          { "kind": "volume", "perWeek": { "high": 90, "low": 60 } },
+          { "kind": "answer", "waitMs": { "high": 1800000, "low": 600000 } }
+        ],
+        "minutes": { "high": 10, "low": 5 },
+        "workflowId": "main"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 49.39977636037742,
+            "low": 26.745006674312194,
+            "mid": 37.84782401669487
+          },
+          "perWeek": { "high": 93.575, "low": 55.475, "mid": 76.625 },
+          "personHours": {
+            "high": 13.630346238826354,
+            "low": 6.80112592533826,
+            "mid": 10.121687737361063
+          },
+          "personMinutes": {
+            "high": 10.51423395219259,
+            "low": 6.3653099850367285,
+            "mid": 8.364171155216173
+          },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 35493446.564040005,
+            "low": 11330038.919550002,
+            "mid": 17946020.11420001
+          },
+          "typicalMs": {
+            "high": 15906208.285700003,
+            "low": 6071663.5812,
+            "mid": 9031294.054
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 16817930.346556798,
+            "low": 6080945.016422163,
+            "mid": 9511596.059318278
+          },
+          "waiting": [
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": {
+                "high": 15436473.290177442,
+                "low": 5317683.617976467,
+                "mid": 8397719.689403286
+              },
+              "pieces": {
+                "high": 2.1031867701661726,
+                "low": 0.5858399480790758,
+                "mid": 1.1198772617036628
+              },
+              "stepId": "",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 1332174.8945177614,
+                "low": 596678.2673959321,
+                "mid": 952213.9092261516
+              },
+              "pieces": {
+                "high": 0.18247704999933834,
+                "low": 0.06929229158998851,
+                "mid": 0.10742773143353132
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 224506.31316328727,
+                "low": 71243.73982478728,
+                "mid": 120641.67016137514
+              },
+              "pieces": {
+                "high": 0.03415698321403771,
+                "low": 0.008807514482886908,
+                "mid": 0.015082901263020837
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969886997,
+            "low": 91765.94117679888,
+            "mid": 103404.76126125842
+          }
+        },
+        "before": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 2.9705946691432277,
+            "low": 1.946401483804011,
+            "mid": 2.3893196593293604
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "personHours": {
+            "high": 0.8786111998305228,
+            "low": 0.47462301640170235,
+            "mid": 0.641188926865958
+          },
+          "personMinutes": {
+            "high": 10.51423395219259,
+            "low": 6.3653099850367285,
+            "mid": 8.364171155216173
+          },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7756514.2559,
+            "low": 3360816.2415400012,
+            "mid": 4491808.67165
+          },
+          "typicalMs": {
+            "high": 2813807.26295,
+            "low": 1482260.3439,
+            "mid": 2135354.7025
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2922467.8162882756,
+            "low": 1638262.3378011025,
+            "mid": 2174071.410026978
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2621089.7265934073,
+                "low": 1478139.8341479735,
+                "mid": 1968263.1308857142
+              },
+              "pieces": {
+                "high": 0.019771893285185187,
+                "low": 0.011929846242311512,
+                "mid": 0.016115683300512572
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 77651.36088172148,
+                "mid": 114247.82091428574
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005682688642526456,
+                "mid": 0.0010097879742890208
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 174734.9209954546, "low": 0.0, "mid": 33863.95969742702 },
+              "pieces": {
+                "high": 0.0014055449754629635,
+                "low": 0.0,
+                "mid": 0.00025414238616071425
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969887001,
+            "low": 91765.94117679894,
+            "mid": 103404.76126125845
+          }
+        },
+        "difference": {
+          "costUsd": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "monthUsd": {
+            "high": 46.95848452308696,
+            "low": 24.93692420533407,
+            "mid": 35.7269518940645,
+            "verdict": "more"
+          },
+          "personHours": {
+            "high": 12.792538334074244,
+            "low": 6.240103299262683,
+            "mid": 9.41978590429196,
+            "verdict": "more"
+          },
+          "slowMs": {
+            "high": 27369024.709160008,
+            "low": 6587999.574950005,
+            "mid": 12672321.8113,
+            "verdict": "more"
+          },
+          "typicalMs": {
+            "high": 13787284.424150003,
+            "low": 3540264.0720500005,
+            "mid": 7269123.970999999,
+            "verdict": "more"
+          },
+          "waitMs": {
+            "high": 14697094.712556068,
+            "low": 3871272.849818472,
+            "mid": 7543701.719627856,
+            "verdict": "more"
+          }
+        },
+        "notes": [],
+        "view": {
+          "days": 35,
+          "enough": true,
+          "failed": 3,
+          "finished": 23,
+          "inTurn": "folder",
+          "name": "Invoices",
+          "open": 0,
+          "pieces": 24,
+          "runs": 26,
+          "since": "2026-11-16T10:25:00Z",
+          "steps": [
+            {
+              "cost": { "count": 26, "slow": 0.11610000000000001, "typical": 0.0861 },
+              "fails": { "of": 29, "yes": 0 },
+              "kind": "agent",
+              "label": "Read the invoice",
+              "maxAttempts": 1,
+              "missing": ["cost"],
+              "older": 2,
+              "others": [
+                {
+                  "cost": { "count": 2, "slow": 0.00799, "typical": 0.00715 },
+                  "profileId": "small",
+                  "runs": 2,
+                  "tests": 0,
+                  "took": { "count": 2, "slow": 14700.0, "typical": 13500.0 }
+                }
+              ],
+              "profileId": "big",
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "read",
+              "took": { "count": 29, "slow": 81200.0, "typical": 62000.0 },
+              "unknownCosts": 3,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 31, "yes": 0 },
+              "kind": "condition",
+              "label": "Is it complete?",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "good",
+              "took": { "count": 31, "slow": 5.0, "typical": 5.0 },
+              "unknownCosts": 0,
+              "workflowId": "main",
+              "yes": { "of": 31, "yes": 26 }
+            },
+            {
+              "fails": { "of": 26, "yes": 4 },
+              "failsAgain": { "of": 4, "yes": 2 },
+              "kind": "command",
+              "label": "Book it",
+              "maxAttempts": 2,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "book",
+              "took": { "count": 24, "slow": 5135.0, "typical": 4675.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 26, "yes": 0 },
+              "kind": "command",
+              "label": "File it",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "file",
+              "took": { "count": 26, "slow": 1500.0, "typical": 1500.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 24, "yes": 0 },
+              "items": { "count": 24, "slow": 4.0, "typical": 3.0 },
+              "kind": "workflow",
+              "label": "Check each line",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "each",
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 24, "yes": 24 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "maxAttempts": 1,
+              "older": 0,
+              "rejected": { "of": 24, "yes": 1 },
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "wait": { "count": 24, "slow": 4364088.6, "typical": 1654808.0 },
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 23, "yes": 0 },
+              "kind": "message",
+              "label": "Tell the supplier",
+              "looked": true,
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 23,
+              "stepId": "send",
+              "took": { "count": 23, "slow": 400.0, "typical": 400.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "within": "One line",
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "main"
+        }
+      }
+    },
+    {
+      "name": "what is in the editor",
+      "request": {
+        "assumed": [],
+        "changes": [],
+        "edited": {
+          "edges": [
+            { "id": "start-read", "source": "start", "target": "read" },
+            { "id": "read-good", "source": "read", "target": "good" },
+            {
+              "id": "good-book-true",
+              "label": "true",
+              "source": "good",
+              "target": "book"
+            },
+            {
+              "id": "good-read-false",
+              "label": "false",
+              "source": "good",
+              "target": "read"
+            },
+            {
+              "id": "good-file-true",
+              "label": "true",
+              "source": "good",
+              "target": "file"
+            },
+            { "id": "book-each", "source": "book", "target": "each" },
+            { "id": "file-each", "source": "file", "target": "each" },
+            { "id": "each-ok", "source": "each", "target": "ok" },
+            { "id": "ok-send", "source": "ok", "target": "send" },
+            { "id": "send-end", "source": "send", "target": "end" }
+          ],
+          "id": "main",
+          "inputs": [{ "name": "lines" }],
+          "name": "Invoices",
+          "nodes": [
+            {
+              "config": {},
+              "id": "start",
+              "position": { "x": 0, "y": 0 },
+              "type": "start"
+            },
+            {
+              "config": {
+                "agentProfileId": "big",
+                "maxVisits": 3,
+                "prompt": "Read it twice"
+              },
+              "id": "read",
+              "label": "Read the invoice",
+              "position": { "x": 0, "y": 0 },
+              "type": "agent"
+            },
+            {
+              "config": {
+                "condition": {
+                  "clauses": [
+                    { "left": "node.read.output", "op": "contains", "right": "total" }
+                  ],
+                  "logic": "and"
+                },
+                "maxVisits": 3
+              },
+              "id": "good",
+              "label": "Is it complete?",
+              "position": { "x": 0, "y": 0 },
+              "type": "condition"
+            },
+            {
+              "config": {
+                "executable": "book",
+                "retry": { "backoff": true, "delayMs": 2000, "maxAttempts": 2 }
+              },
+              "id": "book",
+              "label": "Book it",
+              "position": { "x": 0, "y": 0 },
+              "type": "command"
+            },
+            {
+              "config": { "executable": "file" },
+              "id": "file",
+              "label": "File it",
+              "position": { "x": 0, "y": 0 },
+              "type": "command"
+            },
+            {
+              "config": {
+                "forEach": "{{input.lines}}",
+                "onItemFailure": "continue",
+                "workflowId": "child"
+              },
+              "id": "each",
+              "label": "Check each line",
+              "position": { "x": 0, "y": 0 },
+              "type": "workflow"
+            },
+            {
+              "config": { "message": "Pay it?" },
+              "id": "ok",
+              "label": "May it be paid?",
+              "position": { "x": 0, "y": 0 },
+              "type": "approval"
+            },
+            {
+              "config": { "channel": "inbox", "message": "Paid" },
+              "id": "send",
+              "label": "Tell the supplier",
+              "position": { "x": 0, "y": 0 },
+              "type": "message"
+            },
+            { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+          ],
+          "schemaVersion": 6
+        },
+        "workflowId": "main"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 2.9705946691432277,
+            "low": 1.946401483804011,
+            "mid": 2.3893196593293604
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7756514.254550001,
+            "low": 3360816.2414500015,
+            "mid": 4483620.75695
+          },
+          "typicalMs": {
+            "high": 2813807.2628,
+            "low": 1482260.3439,
+            "mid": 2135354.7029999997
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2922467.8167386954,
+            "low": 1616534.394726593,
+            "mid": 2168248.570547832
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2621089.726332183,
+                "low": 1467694.3476773857,
+                "mid": 1967379.6556342856
+              },
+              "pieces": {
+                "high": 0.01975855919249339,
+                "low": 0.011765326384093914,
+                "mid": 0.016087166048611115
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 73521.21997263057,
+                "mid": 114156.57979363206
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005382215428240741,
+                "mid": 0.0009963392137896823
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 174734.92103444057, "low": 0.0, "mid": 33863.95968678872 },
+              "pieces": {
+                "high": 0.0013992442065476195,
+                "low": 0.0,
+                "mid": 0.0002541423860780423
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969887001,
+            "low": 91765.94117679894,
+            "mid": 103404.76126125845
+          }
+        },
+        "before": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.13209515353990237,
+            "low": 0.10182155149929599,
+            "mid": 0.1174280394659604
+          },
+          "decisions": { "high": 1.282, "low": 0.918, "mid": 1.08 },
+          "fails": { "high": 0.20400000000000007, "low": 0.04, "mid": 0.12 },
+          "failsAt": [
+            {
+              "label": "Book it",
+              "share": { "high": 0.18, "low": 0.02, "mid": 0.08 },
+              "stepId": "book",
+              "workflowId": "main"
+            },
+            {
+              "label": "Is it complete?",
+              "share": { "high": 0.06400000000000006, "low": 0.0, "mid": 0.01 },
+              "stepId": "good",
+              "workflowId": "main"
+            },
+            {
+              "label": "May it be paid?",
+              "share": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "label": "Look it up",
+              "share": { "high": 0.02, "low": 0.0, "mid": 0.0 },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "label": "File it",
+              "share": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "file",
+              "workflowId": "main"
+            }
+          ],
+          "goesOut": [
+            {
+              "label": "Tell the supplier",
+              "looked": true,
+              "stepId": "send",
+              "workflowId": "main"
+            }
+          ],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Read the invoice",
+              "stepId": "read",
+              "what": "cost",
+              "workflowId": "main"
+            }
+          ],
+          "monthUsd": {
+            "high": 2.9705946691432277,
+            "low": 1.946401483804011,
+            "mid": 2.3893196593293604
+          },
+          "perWeek": { "high": 5.21, "low": 4.090000000000001, "mid": 4.699999999999999 },
+          "rejected": { "high": 0.06, "low": 0.0, "mid": 0.02 },
+          "slowMs": {
+            "high": 7756514.254550001,
+            "low": 3360816.2414500015,
+            "mid": 4483620.75695
+          },
+          "typicalMs": {
+            "high": 2813807.2628,
+            "low": 1482260.3439,
+            "mid": 2135354.7029999997
+          },
+          "usesAi": true,
+          "waitMs": {
+            "high": 2922467.8167386954,
+            "low": 1616534.394726593,
+            "mid": 2168248.570547832
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.94, "low": 0.74, "mid": 0.86 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "ms": {
+                "high": 2621089.726332183,
+                "low": 1467694.3476773857,
+                "mid": 1967379.6556342856
+              },
+              "pieces": {
+                "high": 0.01975855919249339,
+                "low": 0.011765326384093914,
+                "mid": 0.016087166048611115
+              },
+              "stepId": "ok",
+              "workflowId": "main"
+            },
+            {
+              "come": { "high": 0.32200000000000006, "low": 0.138, "mid": 0.18 },
+              "kind": "answer",
+              "label": "Look it up",
+              "ms": {
+                "high": 230195.32151839475,
+                "low": 73521.21997263057,
+                "mid": 114156.57979363206
+              },
+              "pieces": {
+                "high": 0.0019097322458333339,
+                "low": 0.0005382215428240741,
+                "mid": 0.0009963392137896823
+              },
+              "stepId": "look",
+              "workflowId": "child"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Invoices",
+              "ms": { "high": 174734.92103444057, "low": 0.0, "mid": 33863.95968678872 },
+              "pieces": {
+                "high": 0.0013992442065476195,
+                "low": 0.0,
+                "mid": 0.0002541423860780423
+              },
+              "stepId": "",
+              "workflowId": "main"
+            }
+          ],
+          "workMs": {
+            "high": 115823.61969887001,
+            "low": 91765.94117679894,
+            "mid": 103404.76126125845
+          }
+        },
+        "difference": {
+          "costUsd": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "monthUsd": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "slowMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "typicalMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "waitMs": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" }
+        },
+        "notes": [{ "kind": "changed", "label": "Read the invoice", "stepId": "read" }],
+        "view": {
+          "days": 35,
+          "enough": true,
+          "failed": 3,
+          "finished": 23,
+          "inTurn": "folder",
+          "name": "Invoices",
+          "open": 0,
+          "pieces": 24,
+          "runs": 26,
+          "since": "2026-11-16T10:25:00Z",
+          "steps": [
+            {
+              "cost": { "count": 26, "slow": 0.11610000000000001, "typical": 0.0861 },
+              "fails": { "of": 29, "yes": 0 },
+              "kind": "agent",
+              "label": "Read the invoice",
+              "maxAttempts": 1,
+              "missing": ["cost"],
+              "older": 2,
+              "others": [
+                {
+                  "cost": { "count": 2, "slow": 0.00799, "typical": 0.00715 },
+                  "profileId": "small",
+                  "runs": 2,
+                  "tests": 0,
+                  "took": { "count": 2, "slow": 14700.0, "typical": 13500.0 }
+                }
+              ],
+              "profileId": "big",
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "read",
+              "took": { "count": 29, "slow": 81200.0, "typical": 62000.0 },
+              "unknownCosts": 3,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 31, "yes": 0 },
+              "kind": "condition",
+              "label": "Is it complete?",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "good",
+              "took": { "count": 31, "slow": 5.0, "typical": 5.0 },
+              "unknownCosts": 0,
+              "workflowId": "main",
+              "yes": { "of": 31, "yes": 26 }
+            },
+            {
+              "fails": { "of": 26, "yes": 4 },
+              "failsAgain": { "of": 4, "yes": 2 },
+              "kind": "command",
+              "label": "Book it",
+              "maxAttempts": 2,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "book",
+              "took": { "count": 24, "slow": 5135.0, "typical": 4675.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 26, "yes": 0 },
+              "kind": "command",
+              "label": "File it",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m24", "m23", "m21"],
+              "runs": 26,
+              "stepId": "file",
+              "took": { "count": 26, "slow": 1500.0, "typical": 1500.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 24, "yes": 0 },
+              "items": { "count": 24, "slow": 4.0, "typical": 3.0 },
+              "kind": "workflow",
+              "label": "Check each line",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "each",
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 24, "yes": 24 },
+              "kind": "approval",
+              "label": "May it be paid?",
+              "maxAttempts": 1,
+              "older": 0,
+              "rejected": { "of": 24, "yes": 1 },
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 24,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "wait": { "count": 24, "slow": 4364088.6, "typical": 1654808.0 },
+              "workflowId": "main"
+            },
+            {
+              "fails": { "of": 23, "yes": 0 },
+              "kind": "message",
+              "label": "Tell the supplier",
+              "looked": true,
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": ["m26", "m25", "m23", "m21", "m22"],
+              "runs": 23,
+              "stepId": "send",
+              "took": { "count": 23, "slow": 400.0, "typical": 400.0 },
+              "unknownCosts": 0,
+              "workflowId": "main"
+            },
+            {
+              "asked": { "of": 63, "yes": 6 },
+              "cost": { "count": 69, "slow": 0.00552, "typical": 0.0044 },
+              "fails": { "of": 63, "yes": 2 },
+              "kind": "agent",
+              "label": "Look it up",
+              "maxAttempts": 1,
+              "older": 0,
+              "profileId": "small",
+              "runIds": ["c26-1", "c26-0", "c25-2", "c25-1", "c25-0"],
+              "runs": 63,
+              "stepId": "look",
+              "took": { "count": 61, "slow": 14000.0, "typical": 10000.0 },
+              "unknownCosts": 0,
+              "wait": { "count": 6, "slow": 600000.0, "typical": 600000.0 },
+              "within": "One line",
+              "workflowId": "child"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "main"
+        }
+      }
+    },
+    {
+      "name": "nothing but what the person typed",
+      "request": {
+        "assumed": [
+          {
+            "high": 120000,
+            "low": 60000,
+            "stepId": "a",
+            "what": "took",
+            "workflowId": "new"
+          },
+          {
+            "high": 30000,
+            "low": 30000,
+            "stepId": "b",
+            "what": "took",
+            "workflowId": "new"
+          },
+          {
+            "high": 7200000,
+            "low": 3600000,
+            "stepId": "ok",
+            "what": "wait",
+            "workflowId": "new"
+          },
+          {
+            "high": 0.1,
+            "low": 0.05,
+            "stepId": "a",
+            "what": "fails",
+            "workflowId": "new"
+          }
+        ],
+        "changes": [{ "first": "a", "kind": "atOnce", "second": "b" }],
+        "minutes": { "high": 2, "low": 2 },
+        "perWeek": { "high": 20, "low": 10 },
+        "workflowId": "new"
+      },
+      "result": {
+        "after": {
+          "costAtLeast": false,
+          "decisions": { "high": 0.98, "low": 0.86, "mid": 0.94 },
+          "fails": { "high": 0.14, "low": 0.02, "mid": 0.06 },
+          "failsAt": [
+            {
+              "label": "a",
+              "share": { "high": 0.14, "low": 0.02, "mid": 0.06 },
+              "stepId": "a",
+              "workflowId": "new"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "perWeek": {
+            "high": 19.136481219902635,
+            "low": 11.58454131311737,
+            "mid": 16.157976848771796
+          },
+          "personHours": {
+            "high": 0.5938152890966739,
+            "low": 0.3714383864510649,
+            "mid": 0.5055421599532322
+          },
+          "personMinutes": { "high": 1.96, "low": 1.72, "mid": 1.88 },
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 21198597.253330003,
+            "low": 7388055.834740001,
+            "mid": 12607901.44655
+          },
+          "typicalMs": {
+            "high": 8871267.699800001,
+            "low": 4051437.42,
+            "mid": 5980339.4075
+          },
+          "usesAi": false,
+          "waitMs": {
+            "high": 11064349.711248433,
+            "low": 4656553.082570062,
+            "mid": 7690904.210071431
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.98, "low": 0.86, "mid": 0.94 },
+              "kind": "approval",
+              "label": "ok",
+              "ms": {
+                "high": 6283618.252729339,
+                "low": 3574070.722692185,
+                "mid": 5067143.238279009
+              },
+              "pieces": {
+                "high": 0.17648498637517754,
+                "low": 0.08326907077453437,
+                "mid": 0.12777323348400904
+              },
+              "stepId": "ok",
+              "workflowId": "new"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Never ran",
+              "ms": {
+                "high": 5313900.498199468,
+                "low": 980316.3803937502,
+                "mid": 2358593.3996057473
+              },
+              "pieces": {
+                "high": 0.15427076437374687,
+                "low": 0.021740615459108915,
+                "mid": 0.06140772994298607
+              },
+              "stepId": "",
+              "workflowId": "new"
+            }
+          ],
+          "workMs": {
+            "high": 112234.74343188107,
+            "low": 70226.92514874972,
+            "mid": 88153.13360737637
+          }
+        },
+        "before": {
+          "costAtLeast": false,
+          "decisions": { "high": 0.98, "low": 0.86, "mid": 0.94 },
+          "fails": { "high": 0.14, "low": 0.02, "mid": 0.06 },
+          "failsAt": [
+            {
+              "label": "a",
+              "share": { "high": 0.14, "low": 0.02, "mid": 0.06 },
+              "stepId": "a",
+              "workflowId": "new"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [],
+          "perWeek": {
+            "high": 19.136481219902635,
+            "low": 11.58454131311737,
+            "mid": 16.157976848771796
+          },
+          "personHours": {
+            "high": 0.5938152890966739,
+            "low": 0.3714383864510649,
+            "mid": 0.5055421599532322
+          },
+          "personMinutes": { "high": 1.96, "low": 1.72, "mid": 1.88 },
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": {
+            "high": 21324597.253330003,
+            "low": 7449759.14774,
+            "mid": 12676380.346950002
+          },
+          "typicalMs": {
+            "high": 8931267.699800001,
+            "low": 4082011.49595,
+            "mid": 6051348.413
+          },
+          "usesAi": false,
+          "waitMs": {
+            "high": 11109584.086248433,
+            "low": 4679931.454496536,
+            "mid": 7719014.599681821
+          },
+          "waiting": [
+            {
+              "come": { "high": 0.98, "low": 0.86, "mid": 0.94 },
+              "kind": "approval",
+              "label": "ok",
+              "ms": {
+                "high": 6283618.252729339,
+                "low": 3574070.722692185,
+                "mid": 5067143.238279009
+              },
+              "pieces": {
+                "high": 0.17648498637517754,
+                "low": 0.08326907077453437,
+                "mid": 0.12777323348400904
+              },
+              "stepId": "ok",
+              "workflowId": "new"
+            },
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Never ran",
+              "ms": {
+                "high": 5360912.589237874,
+                "low": 999550.75539375,
+                "mid": 2384453.7404009355
+              },
+              "pieces": {
+                "high": 0.1556358391704808,
+                "low": 0.022147567449952204,
+                "mid": 0.06221065784675947
+              },
+              "stepId": "",
+              "workflowId": "new"
+            }
+          ],
+          "workMs": {
+            "high": 140927.84403031692,
+            "low": 97927.98630986363,
+            "mid": 115153.13360737637
+          }
+        },
+        "difference": {
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "personHours": { "high": 0.0, "low": 0.0, "mid": 0.0, "verdict": "same" },
+          "slowMs": {
+            "high": -60000.0,
+            "low": -153000.0,
+            "mid": -91500.0,
+            "verdict": "less"
+          },
+          "typicalMs": {
+            "high": -30000.0,
+            "low": -92999.99999999999,
+            "mid": -30000.0,
+            "verdict": "less"
+          },
+          "waitMs": {
+            "high": -13204.756697648763,
+            "low": -46864.86486486495,
+            "mid": -29614.427860696334,
+            "verdict": "less"
+          }
+        },
+        "notes": [{ "kind": "sameFiles", "label": "b", "stepId": "b" }],
+        "view": {
+          "days": 0,
+          "enough": false,
+          "failed": 0,
+          "finished": 0,
+          "inTurn": "folder",
+          "name": "Never ran",
+          "open": 0,
+          "pieces": 0,
+          "runs": 0,
+          "steps": [
+            {
+              "kind": "command",
+              "label": "a",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "a",
+              "unknownCosts": 0,
+              "workflowId": "new"
+            },
+            {
+              "kind": "command",
+              "label": "b",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "b",
+              "unknownCosts": 0,
+              "workflowId": "new"
+            },
+            {
+              "kind": "approval",
+              "label": "ok",
+              "maxAttempts": 1,
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "workflowId": "new"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "new"
+        }
+      }
+    },
+    {
+      "name": "nothing known",
+      "request": { "assumed": [], "changes": [], "workflowId": "new" },
+      "result": {
+        "before": {
+          "costAtLeast": false,
+          "decisions": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+          "fails": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "failsAt": [],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [
+            { "label": "a", "stepId": "a", "what": "took", "workflowId": "new" },
+            { "label": "b", "stepId": "b", "what": "took", "workflowId": "new" },
+            { "label": "ok", "stepId": "ok", "what": "wait", "workflowId": "new" }
+          ],
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "usesAi": false,
+          "waiting": [
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "approval",
+              "label": "ok",
+              "ms": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "ok",
+              "workflowId": "new"
+            }
+          ]
+        },
+        "notes": [],
+        "view": {
+          "days": 0,
+          "enough": false,
+          "failed": 0,
+          "finished": 0,
+          "inTurn": "folder",
+          "name": "Never ran",
+          "open": 0,
+          "pieces": 0,
+          "runs": 0,
+          "steps": [
+            {
+              "kind": "command",
+              "label": "a",
+              "maxAttempts": 1,
+              "missing": ["took"],
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "a",
+              "unknownCosts": 0,
+              "workflowId": "new"
+            },
+            {
+              "kind": "command",
+              "label": "b",
+              "maxAttempts": 1,
+              "missing": ["took"],
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "b",
+              "unknownCosts": 0,
+              "workflowId": "new"
+            },
+            {
+              "kind": "approval",
+              "label": "ok",
+              "maxAttempts": 1,
+              "missing": ["wait"],
+              "older": 0,
+              "runIds": [],
+              "runs": 0,
+              "stepId": "ok",
+              "unknownCosts": 0,
+              "workflowId": "new"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "new"
+        }
+      }
+    }
+  ],
+  "inTurn": { "main": "folder", "new": "folder" },
+  "now": "2026-12-24T12:00:00Z",
+  "runs": [
+    {
+      "id": "m01",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          71000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0548 } }
+        ],
+        ["good", "succeeded", 71000, 71005, { "branch": "false" }],
+        [
+          "read",
+          "succeeded",
+          71005,
+          107005,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0866 } }
+        ],
+        ["good", "succeeded", 107005, 107010, { "branch": "true" }],
+        ["book", "succeeded", 107010, 111060, {}],
+        ["file", "succeeded", 107010, 108510, {}],
+        [
+          "each",
+          "succeeded",
+          111060,
+          127060,
+          {
+            "nested": {
+              "items": ["0", "1"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 127060, 127060, {}],
+        ["ok", "approved", 1031345, 1031345, {}],
+        ["send", "succeeded", 1031345, 1031745, {}]
+      ],
+      "startedAt": "2026-11-16T10:25:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m02",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          67000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0897 } }
+        ],
+        ["good", "succeeded", 67000, 67005, { "branch": "false" }],
+        [
+          "read",
+          "succeeded",
+          67005,
+          99005,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.1057 } }
+        ],
+        ["good", "succeeded", 99005, 99010, { "branch": "true" }],
+        ["book", "succeeded", 99010, 103110, {}],
+        ["file", "succeeded", 99010, 100510, {}],
+        [
+          "each",
+          "succeeded",
+          103110,
+          153110,
+          {
+            "nested": {
+              "items": ["0", "1", "2", "3"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 153110, 153110, {}],
+        ["ok", "approved", 1646209, 1646209, {}],
+        ["send", "succeeded", 1646209, 1646609, {}]
+      ],
+      "startedAt": "2026-11-18T08:36:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m03",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          64000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0928 } }
+        ],
+        ["good", "succeeded", 64000, 64005, { "branch": "true" }],
+        ["book", "succeeded", 64005, 68155, {}],
+        ["file", "succeeded", 64005, 65505, {}],
+        [
+          "each",
+          "succeeded",
+          68155,
+          102155,
+          {
+            "nested": {
+              "items": ["0", "1", "2", "3"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 102155, 102155, {}],
+        ["ok", "approved", 1077108, 1077108, {}],
+        ["send", "succeeded", 1077108, 1077508, {}]
+      ],
+      "startedAt": "2026-11-23T15:43:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m04",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          61000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0922 } }
+        ],
+        ["good", "succeeded", 61000, 61005, { "branch": "false" }],
+        [
+          "read",
+          "succeeded",
+          61005,
+          95005,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.1265 } }
+        ],
+        ["good", "succeeded", 95005, 95010, { "branch": "true" }],
+        ["book", "succeeded", 95010, 99210, {}],
+        ["file", "succeeded", 95010, 96510, {}],
+        [
+          "each",
+          "succeeded",
+          99210,
+          135210,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 135210, 135210, {}],
+        ["ok", "approved", 1253141, 1253141, {}],
+        ["send", "succeeded", 1253141, 1253541, {}]
+      ],
+      "startedAt": "2026-11-24T10:59:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m05",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          75000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0886 } }
+        ],
+        ["good", "succeeded", 75000, 75005, { "branch": "true" }],
+        ["book", "succeeded", 75005, 79255, {}],
+        ["file", "succeeded", 75005, 76505, {}],
+        [
+          "each",
+          "succeeded",
+          79255,
+          91255,
+          {
+            "nested": {
+              "items": ["0"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 91255, 91255, {}],
+        ["ok", "approved", 3333068, 3333068, {}],
+        ["send", "succeeded", 3333068, 3333468, {}]
+      ],
+      "startedAt": "2026-11-27T15:18:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m06",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          77000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0748 } }
+        ],
+        ["good", "succeeded", 77000, 77005, { "branch": "true" }],
+        ["book", "retrying", 77005, 80005, {}],
+        ["book", "succeeded", 82005, 86305, {}],
+        ["file", "succeeded", 77005, 78505, {}],
+        [
+          "each",
+          "succeeded",
+          86305,
+          725305,
+          {
+            "nested": {
+              "items": ["0", "1", "2", "3"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 725305, 725305, {}],
+        ["ok", "approved", 2152022, 2152022, {}],
+        ["send", "succeeded", 2152022, 2152422, {}]
+      ],
+      "startedAt": "2026-11-30T12:08:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m07",
+      "rows": [
+        ["read", "succeeded", 0, 39000, {}],
+        ["good", "succeeded", 39000, 39005, { "branch": "true" }],
+        ["book", "succeeded", 39005, 43355, {}],
+        ["file", "succeeded", 39005, 40505, {}],
+        [
+          "each",
+          "succeeded",
+          43355,
+          660355,
+          {
+            "nested": {
+              "items": ["0", "1"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 660355, 660355, {}],
+        ["ok", "approved", 2942785, 2942785, {}],
+        ["send", "succeeded", 2942785, 2943185, {}]
+      ],
+      "startedAt": "2026-12-01T14:14:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m08",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          39000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0919 } }
+        ],
+        ["good", "succeeded", 39000, 39005, { "branch": "true" }],
+        ["book", "succeeded", 39005, 43405, {}],
+        ["file", "succeeded", 39005, 40505, {}],
+        [
+          "each",
+          "succeeded",
+          43405,
+          682405,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 682405, 682405, {}],
+        ["ok", "approved", 5385727, 5385727, {}],
+        ["send", "succeeded", 5385727, 5386127, {}]
+      ],
+      "startedAt": "2026-12-02T12:00:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "definition": "small",
+      "id": "m09",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0082 } }
+        ],
+        ["good", "succeeded", 15000, 15005, { "branch": "true" }],
+        ["book", "succeeded", 15005, 19455, {}],
+        ["file", "succeeded", 15005, 16505, {}],
+        [
+          "each",
+          "succeeded",
+          19455,
+          27455,
+          {
+            "nested": {
+              "items": ["0"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 27455, 27455, {}],
+        ["ok", "approved", 655384, 655384, {}],
+        ["send", "succeeded", 655384, 655784, {}]
+      ],
+      "startedAt": "2026-12-03T14:06:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m10",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          66000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0651 } }
+        ],
+        ["good", "succeeded", 66000, 66005, { "branch": "true" }],
+        ["book", "succeeded", 66005, 70505, {}],
+        ["file", "succeeded", 66005, 67505, {}],
+        [
+          "each",
+          "succeeded",
+          70505,
+          99505,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 99505, 99505, {}],
+        ["ok", "approved", 2405167, 2405167, {}],
+        ["send", "succeeded", 2405167, 2405567, {}]
+      ],
+      "startedAt": "2026-12-03T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m11",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          60000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0812 } }
+        ],
+        ["good", "succeeded", 60000, 60005, { "branch": "true" }],
+        ["book", "succeeded", 60005, 64555, {}],
+        ["file", "succeeded", 60005, 61505, {}],
+        [
+          "each",
+          "succeeded",
+          64555,
+          88555,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 88555, 88555, {}],
+        ["ok", "approved", 2600134, 2600134, {}],
+        ["send", "succeeded", 2600134, 2600534, {}]
+      ],
+      "startedAt": "2026-12-04T15:30:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m12",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          63000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0798 } }
+        ],
+        ["good", "succeeded", 63000, 63005, { "branch": "true" }],
+        ["book", "retrying", 63005, 66005, {}],
+        ["book", "failed", 68005, 72605, {}],
+        ["file", "succeeded", 63005, 64505, {}]
+      ],
+      "startedAt": "2026-12-04T08:48:00Z",
+      "status": "failed",
+      "workflow": "main"
+    },
+    {
+      "id": "m13",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          40000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0856 } }
+        ],
+        ["good", "succeeded", 40000, 40005, { "branch": "true" }],
+        ["book", "succeeded", 40005, 44655, {}],
+        ["file", "succeeded", 40005, 41505, {}],
+        [
+          "each",
+          "succeeded",
+          44655,
+          78655,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 78655, 78655, {}],
+        ["ok", "approved", 1181599, 1181599, {}],
+        ["send", "succeeded", 1181599, 1181999, {}]
+      ],
+      "startedAt": "2026-12-08T13:58:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m14",
+      "rows": [
+        ["read", "succeeded", 0, 80000, {}],
+        ["good", "succeeded", 80000, 80005, { "branch": "true" }],
+        ["book", "succeeded", 80005, 84705, {}],
+        ["file", "succeeded", 80005, 81505, {}],
+        [
+          "each",
+          "succeeded",
+          84705,
+          716705,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 716705, 716705, {}],
+        ["ok", "rejected", 7129503, 7129503, {}]
+      ],
+      "startedAt": "2026-12-09T08:01:00Z",
+      "status": "failed",
+      "workflow": "main"
+    },
+    {
+      "id": "m15",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          60000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0697 } }
+        ],
+        ["good", "succeeded", 60000, 60005, { "branch": "true" }],
+        ["book", "succeeded", 60005, 64755, {}],
+        ["file", "succeeded", 60005, 61505, {}],
+        [
+          "each",
+          "succeeded",
+          64755,
+          76755,
+          {
+            "nested": {
+              "items": ["0"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 76755, 76755, {}],
+        ["ok", "approved", 1394020, 1394020, {}],
+        ["send", "succeeded", 1394020, 1394420, {}]
+      ],
+      "startedAt": "2026-12-10T09:14:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m16",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          86000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0679 } }
+        ],
+        ["good", "succeeded", 86000, 86005, { "branch": "false" }],
+        [
+          "read",
+          "succeeded",
+          86005,
+          137005,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0587 } }
+        ],
+        ["good", "succeeded", 137005, 137010, { "branch": "false" }],
+        [
+          "read",
+          "succeeded",
+          137010,
+          213010,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0896 } }
+        ],
+        ["good", "succeeded", 213010, 213015, { "branch": "true" }],
+        ["book", "succeeded", 213015, 217815, {}],
+        ["file", "succeeded", 213015, 214515, {}],
+        [
+          "each",
+          "succeeded",
+          217815,
+          828815,
+          {
+            "nested": {
+              "items": ["0"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 828815, 828815, {}],
+        ["ok", "approved", 2257374, 2257374, {}],
+        ["send", "succeeded", 2257374, 2257774, {}]
+      ],
+      "startedAt": "2026-12-14T11:30:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m17",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          87000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0965 } }
+        ],
+        ["good", "succeeded", 87000, 87005, { "branch": "true" }],
+        ["book", "succeeded", 87005, 91855, {}],
+        ["file", "succeeded", 87005, 88505, {}],
+        [
+          "each",
+          "succeeded",
+          91855,
+          135855,
+          {
+            "nested": {
+              "items": ["0", "1", "2", "3"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 135855, 135855, {}],
+        ["ok", "approved", 3708399, 3708399, {}],
+        ["send", "succeeded", 3708399, 3708799, {}]
+      ],
+      "startedAt": "2026-12-14T10:37:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "definition": "small",
+      "id": "m18",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          12000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0061 } }
+        ],
+        ["good", "succeeded", 12000, 12005, { "branch": "true" }],
+        ["book", "retrying", 12005, 15005, {}],
+        ["book", "succeeded", 17005, 21905, {}],
+        ["file", "succeeded", 12005, 13505, {}],
+        [
+          "each",
+          "succeeded",
+          21905,
+          47905,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 47905, 47905, {}],
+        ["ok", "approved", 8061139, 8061139, {}],
+        ["send", "succeeded", 8061139, 8061539, {}]
+      ],
+      "startedAt": "2026-12-15T11:01:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m19",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          39000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.1024 } }
+        ],
+        ["good", "succeeded", 39000, 39005, { "branch": "true" }],
+        ["book", "succeeded", 39005, 43955, {}],
+        ["file", "succeeded", 39005, 40505, {}],
+        [
+          "each",
+          "succeeded",
+          43955,
+          75955,
+          {
+            "nested": {
+              "items": ["0", "1", "2", "3"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 75955, 75955, {}],
+        ["ok", "approved", 1537684, 1537684, {}],
+        ["send", "succeeded", 1537684, 1538084, {}]
+      ],
+      "startedAt": "2026-12-16T10:34:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m20",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          79000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0606 } }
+        ],
+        ["good", "succeeded", 79000, 79005, { "branch": "true" }],
+        ["book", "succeeded", 79005, 84005, {}],
+        ["file", "succeeded", 79005, 80505, {}],
+        [
+          "each",
+          "succeeded",
+          84005,
+          98005,
+          {
+            "nested": {
+              "items": ["0", "1"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 98005, 98005, {}],
+        ["ok", "approved", 3513947, 3513947, {}],
+        ["send", "succeeded", 3513947, 3514347, {}]
+      ],
+      "startedAt": "2026-12-16T15:50:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m21",
+      "rows": [
+        ["read", "succeeded", 0, 62000, {}],
+        ["good", "succeeded", 62000, 62005, { "branch": "true" }],
+        ["book", "succeeded", 62005, 67055, {}],
+        ["file", "succeeded", 62005, 63505, {}],
+        [
+          "each",
+          "succeeded",
+          67055,
+          89055,
+          {
+            "nested": {
+              "items": ["0", "1"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 89055, 89055, {}],
+        ["ok", "approved", 2523234, 2523234, {}],
+        ["send", "succeeded", 2523234, 2523634, {}]
+      ],
+      "startedAt": "2026-12-18T13:39:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m22",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          65000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.1393 } }
+        ],
+        ["good", "succeeded", 65000, 65005, { "branch": "true" }],
+        ["book", "succeeded", 65005, 70105, {}],
+        ["file", "succeeded", 65005, 66505, {}],
+        [
+          "each",
+          "succeeded",
+          70105,
+          713105,
+          {
+            "nested": {
+              "items": ["0", "1", "2", "3"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 713105, 713105, {}],
+        ["ok", "approved", 1164634, 1164634, {}],
+        ["send", "succeeded", 1164634, 1165034, {}]
+      ],
+      "startedAt": "2026-12-18T12:59:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m23",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          86000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0637 } }
+        ],
+        ["good", "succeeded", 86000, 86005, { "branch": "true" }],
+        ["book", "succeeded", 86005, 91155, {}],
+        ["file", "succeeded", 86005, 87505, {}],
+        [
+          "each",
+          "succeeded",
+          91155,
+          102155,
+          {
+            "nested": {
+              "items": ["0"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 102155, 102155, {}],
+        ["ok", "approved", 698003, 698003, {}],
+        ["send", "succeeded", 698003, 698403, {}]
+      ],
+      "startedAt": "2026-12-21T10:16:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m24",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          57000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.1494 } }
+        ],
+        ["good", "succeeded", 57000, 57005, { "branch": "true" }],
+        ["book", "retrying", 57005, 60005, {}],
+        ["book", "failed", 62005, 67205, {}],
+        ["file", "succeeded", 57005, 58505, {}]
+      ],
+      "startedAt": "2026-12-22T10:45:00Z",
+      "status": "failed",
+      "workflow": "main"
+    },
+    {
+      "id": "m25",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          50000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0592 } }
+        ],
+        ["good", "succeeded", 50000, 50005, { "branch": "true" }],
+        ["book", "succeeded", 50005, 55255, {}],
+        ["file", "succeeded", 50005, 51505, {}],
+        [
+          "each",
+          "succeeded",
+          55255,
+          86255,
+          {
+            "nested": {
+              "items": ["0", "1", "2"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 86255, 86255, {}],
+        ["ok", "approved", 2529810, 2529810, {}],
+        ["send", "succeeded", 2529810, 2530210, {}]
+      ],
+      "startedAt": "2026-12-23T11:22:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "id": "m26",
+      "rows": [
+        [
+          "read",
+          "succeeded",
+          0,
+          36000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0584 } }
+        ],
+        ["good", "succeeded", 36000, 36005, { "branch": "true" }],
+        ["book", "succeeded", 36005, 41305, {}],
+        ["file", "succeeded", 36005, 37505, {}],
+        [
+          "each",
+          "succeeded",
+          41305,
+          61305,
+          {
+            "nested": {
+              "items": ["0", "1"],
+              "onItemFailure": "continue",
+              "results": [],
+              "workflowId": "child",
+              "workflowName": "One line"
+            }
+          }
+        ],
+        ["ok", "paused", 61305, 61305, {}],
+        ["ok", "approved", 1877822, 1877822, {}],
+        ["send", "succeeded", 1877822, 1878222, {}]
+      ],
+      "startedAt": "2026-12-23T11:56:00Z",
+      "status": "succeeded",
+      "workflow": "main"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m01",
+          "resultId": 1001,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c01-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          5000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0033 } }
+        ]
+      ],
+      "startedAt": "2026-11-16T10:26:51Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m01",
+          "resultId": 1001,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c01-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0032 } }
+        ]
+      ],
+      "startedAt": "2026-11-16T10:26:56Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m02",
+          "resultId": 1002,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c02-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0046 } }
+        ]
+      ],
+      "startedAt": "2026-11-18T08:37:43Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m02",
+          "resultId": 1002,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c02-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          14000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0039 } }
+        ]
+      ],
+      "startedAt": "2026-11-18T08:37:50Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m02",
+          "resultId": 1002,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c02-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0035 } }
+        ]
+      ],
+      "startedAt": "2026-11-18T08:38:04Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 3,
+          "nodeId": "each",
+          "parentRunId": "m02",
+          "resultId": 1002,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c02-3",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          14000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0047 } }
+        ]
+      ],
+      "startedAt": "2026-11-18T08:38:19Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m03",
+          "resultId": 1003,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c03-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          10000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0039 } }
+        ]
+      ],
+      "startedAt": "2026-11-23T15:44:08Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m03",
+          "resultId": 1003,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c03-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0051 } }
+        ]
+      ],
+      "startedAt": "2026-11-23T15:44:18Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m03",
+          "resultId": 1003,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c03-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0032 } }
+        ]
+      ],
+      "startedAt": "2026-11-23T15:44:25Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 3,
+          "nodeId": "each",
+          "parentRunId": "m03",
+          "resultId": 1003,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c03-3",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          9000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0046 } }
+        ]
+      ],
+      "startedAt": "2026-11-23T15:44:33Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m04",
+          "resultId": 1004,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c04-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          10000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0051 } }
+        ]
+      ],
+      "startedAt": "2026-11-24T11:00:39Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m04",
+          "resultId": 1004,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c04-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          14000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0045 } }
+        ]
+      ],
+      "startedAt": "2026-11-24T11:00:49Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m04",
+          "resultId": 1004,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c04-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          12000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0032 } }
+        ]
+      ],
+      "startedAt": "2026-11-24T11:01:03Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m05",
+          "resultId": 1005,
+          "total": 1
+        },
+        "options": {}
+      },
+      "id": "c05-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          12000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0041 } }
+        ]
+      ],
+      "startedAt": "2026-11-27T15:19:19Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m06",
+          "resultId": 1006,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c06-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          6000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0035 } }
+        ]
+      ],
+      "startedAt": "2026-11-30T12:09:26Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m06",
+          "resultId": 1006,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c06-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0046 } }
+        ]
+      ],
+      "startedAt": "2026-11-30T12:09:32Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m06",
+          "resultId": 1006,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c06-2",
+      "rows": [
+        [
+          "look",
+          "asking",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.004 } }
+        ],
+        ["look", "answered", 607000, 607000, {}],
+        [
+          "look",
+          "succeeded",
+          607000,
+          611000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.002 } }
+        ]
+      ],
+      "startedAt": "2026-11-30T12:09:43Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 3,
+          "nodeId": "each",
+          "parentRunId": "m06",
+          "resultId": 1006,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c06-3",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0056 } }
+        ]
+      ],
+      "startedAt": "2026-11-30T12:19:54Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m07",
+          "resultId": 1007,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c07-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.005 } }
+        ]
+      ],
+      "startedAt": "2026-12-01T14:14:43Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m07",
+          "resultId": 1007,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c07-1",
+      "rows": [
+        [
+          "look",
+          "asking",
+          0,
+          5000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.004 } }
+        ],
+        ["look", "answered", 605000, 605000, {}],
+        [
+          "look",
+          "succeeded",
+          605000,
+          609000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.002 } }
+        ]
+      ],
+      "startedAt": "2026-12-01T14:14:51Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m08",
+          "resultId": 1008,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c08-0",
+      "rows": [
+        [
+          "look",
+          "asking",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.004 } }
+        ],
+        ["look", "answered", 607000, 607000, {}],
+        [
+          "look",
+          "succeeded",
+          607000,
+          611000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.002 } }
+        ]
+      ],
+      "startedAt": "2026-12-02T12:00:43Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m08",
+          "resultId": 1008,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c08-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          13000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0059 } }
+        ]
+      ],
+      "startedAt": "2026-12-02T12:10:54Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m08",
+          "resultId": 1008,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c08-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.005 } }
+        ]
+      ],
+      "startedAt": "2026-12-02T12:11:07Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m09",
+          "resultId": 1009,
+          "total": 1
+        },
+        "options": {}
+      },
+      "id": "c09-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0043 } }
+        ]
+      ],
+      "startedAt": "2026-12-03T14:06:19Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m10",
+          "resultId": 1010,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c10-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          14000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0031 } }
+        ]
+      ],
+      "startedAt": "2026-12-03T09:01:10Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m10",
+          "resultId": 1010,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c10-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0048 } }
+        ]
+      ],
+      "startedAt": "2026-12-03T09:01:24Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m10",
+          "resultId": 1010,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c10-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0049 } }
+        ]
+      ],
+      "startedAt": "2026-12-03T09:01:32Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m11",
+          "resultId": 1011,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c11-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          9000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0044 } }
+        ]
+      ],
+      "startedAt": "2026-12-04T15:31:04Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m11",
+          "resultId": 1011,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c11-1",
+      "rows": [
+        [
+          "look",
+          "failed",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0045 } }
+        ]
+      ],
+      "startedAt": "2026-12-04T15:31:13Z",
+      "status": "failed",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m11",
+          "resultId": 1011,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c11-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0059 } }
+        ]
+      ],
+      "startedAt": "2026-12-04T15:31:20Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m13",
+          "resultId": 1013,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c13-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0037 } }
+        ]
+      ],
+      "startedAt": "2026-12-08T13:58:44Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m13",
+          "resultId": 1013,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c13-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0054 } }
+        ]
+      ],
+      "startedAt": "2026-12-08T13:58:59Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m13",
+          "resultId": 1013,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c13-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0052 } }
+        ]
+      ],
+      "startedAt": "2026-12-08T13:59:07Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m14",
+          "resultId": 1014,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c14-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0051 } }
+        ]
+      ],
+      "startedAt": "2026-12-09T08:02:24Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m14",
+          "resultId": 1014,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c14-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          10000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0043 } }
+        ]
+      ],
+      "startedAt": "2026-12-09T08:02:32Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m14",
+          "resultId": 1014,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c14-2",
+      "rows": [
+        [
+          "look",
+          "asking",
+          0,
+          10000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.004 } }
+        ],
+        ["look", "answered", 610000, 610000, {}],
+        [
+          "look",
+          "succeeded",
+          610000,
+          614000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.002 } }
+        ]
+      ],
+      "startedAt": "2026-12-09T08:02:42Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m15",
+          "resultId": 1015,
+          "total": 1
+        },
+        "options": {}
+      },
+      "id": "c15-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          12000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0057 } }
+        ]
+      ],
+      "startedAt": "2026-12-10T09:15:04Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m16",
+          "resultId": 1016,
+          "total": 1
+        },
+        "options": {}
+      },
+      "id": "c16-0",
+      "rows": [
+        [
+          "look",
+          "asking",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.004 } }
+        ],
+        ["look", "answered", 607000, 607000, {}],
+        [
+          "look",
+          "succeeded",
+          607000,
+          611000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.002 } }
+        ]
+      ],
+      "startedAt": "2026-12-14T11:33:37Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m17",
+          "resultId": 1017,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c17-0",
+      "rows": [
+        [
+          "look",
+          "failed",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0058 } }
+        ]
+      ],
+      "startedAt": "2026-12-14T10:38:31Z",
+      "status": "failed",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m17",
+          "resultId": 1017,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c17-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0046 } }
+        ]
+      ],
+      "startedAt": "2026-12-14T10:38:46Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m17",
+          "resultId": 1017,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c17-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0031 } }
+        ]
+      ],
+      "startedAt": "2026-12-14T10:38:53Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 3,
+          "nodeId": "each",
+          "parentRunId": "m17",
+          "resultId": 1017,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c17-3",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0033 } }
+        ]
+      ],
+      "startedAt": "2026-12-14T10:39:00Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m18",
+          "resultId": 1018,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c18-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          9000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0046 } }
+        ]
+      ],
+      "startedAt": "2026-12-15T11:01:21Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m18",
+          "resultId": 1018,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c18-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0032 } }
+        ]
+      ],
+      "startedAt": "2026-12-15T11:01:30Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m18",
+          "resultId": 1018,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c18-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          10000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0057 } }
+        ]
+      ],
+      "startedAt": "2026-12-15T11:01:37Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m19",
+          "resultId": 1019,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c19-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0048 } }
+        ]
+      ],
+      "startedAt": "2026-12-16T10:34:43Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m19",
+          "resultId": 1019,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c19-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0035 } }
+        ]
+      ],
+      "startedAt": "2026-12-16T10:34:50Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m19",
+          "resultId": 1019,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c19-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          12000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0049 } }
+        ]
+      ],
+      "startedAt": "2026-12-16T10:34:57Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 3,
+          "nodeId": "each",
+          "parentRunId": "m19",
+          "resultId": 1019,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c19-3",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          6000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0047 } }
+        ]
+      ],
+      "startedAt": "2026-12-16T10:35:09Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m20",
+          "resultId": 1020,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c20-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          8000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0038 } }
+        ]
+      ],
+      "startedAt": "2026-12-16T15:51:24Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m20",
+          "resultId": 1020,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c20-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          6000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0045 } }
+        ]
+      ],
+      "startedAt": "2026-12-16T15:51:32Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m21",
+          "resultId": 1021,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c21-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          9000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0044 } }
+        ]
+      ],
+      "startedAt": "2026-12-18T13:40:07Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m21",
+          "resultId": 1021,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c21-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          13000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0054 } }
+        ]
+      ],
+      "startedAt": "2026-12-18T13:40:16Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m22",
+          "resultId": 1022,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c22-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          7000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0042 } }
+        ]
+      ],
+      "startedAt": "2026-12-18T13:00:10Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m22",
+          "resultId": 1022,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c22-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0043 } }
+        ]
+      ],
+      "startedAt": "2026-12-18T13:00:17Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m22",
+          "resultId": 1022,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c22-2",
+      "rows": [
+        [
+          "look",
+          "asking",
+          0,
+          6000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.004 } }
+        ],
+        ["look", "answered", 606000, 606000, {}],
+        [
+          "look",
+          "succeeded",
+          606000,
+          610000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.002 } }
+        ]
+      ],
+      "startedAt": "2026-12-18T13:00:28Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 3,
+          "nodeId": "each",
+          "parentRunId": "m22",
+          "resultId": 1022,
+          "total": 4
+        },
+        "options": {}
+      },
+      "id": "c22-3",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          15000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0037 } }
+        ]
+      ],
+      "startedAt": "2026-12-18T13:10:38Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m23",
+          "resultId": 1023,
+          "total": 1
+        },
+        "options": {}
+      },
+      "id": "c23-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0057 } }
+        ]
+      ],
+      "startedAt": "2026-12-21T10:17:31Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m25",
+          "resultId": 1025,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c25-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          13000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0044 } }
+        ]
+      ],
+      "startedAt": "2026-12-23T11:22:55Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m25",
+          "resultId": 1025,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c25-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          5000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0042 } }
+        ]
+      ],
+      "startedAt": "2026-12-23T11:23:08Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 2,
+          "nodeId": "each",
+          "parentRunId": "m25",
+          "resultId": 1025,
+          "total": 3
+        },
+        "options": {}
+      },
+      "id": "c25-2",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          13000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0049 } }
+        ]
+      ],
+      "startedAt": "2026-12-23T11:23:13Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 0,
+          "nodeId": "each",
+          "parentRunId": "m26",
+          "resultId": 1026,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c26-0",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          9000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0053 } }
+        ]
+      ],
+      "startedAt": "2026-12-23T11:56:41Z",
+      "status": "succeeded",
+      "workflow": "child"
+    },
+    {
+      "execution": {
+        "nested": {
+          "index": 1,
+          "nodeId": "each",
+          "parentRunId": "m26",
+          "resultId": 1026,
+          "total": 2
+        },
+        "options": {}
+      },
+      "id": "c26-1",
+      "rows": [
+        [
+          "look",
+          "succeeded",
+          0,
+          11000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.0055 } }
+        ]
+      ],
+      "startedAt": "2026-12-23T11:56:50Z",
+      "status": "succeeded",
+      "workflow": "child"
+    }
+  ],
+  "workflows": {
+    "child": {
+      "edges": [
+        { "id": "start-look", "source": "start", "target": "look" },
+        { "id": "look-end", "source": "look", "target": "end" }
+      ],
+      "id": "child",
+      "name": "One line",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": { "agentProfileId": "small", "askQuestions": true, "prompt": "Look" },
+          "id": "look",
+          "label": "Look it up",
+          "position": { "x": 0, "y": 0 },
+          "type": "agent"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    },
+    "main": {
+      "edges": [
+        { "id": "start-read", "source": "start", "target": "read" },
+        { "id": "read-good", "source": "read", "target": "good" },
+        { "id": "good-book-true", "label": "true", "source": "good", "target": "book" },
+        { "id": "good-read-false", "label": "false", "source": "good", "target": "read" },
+        { "id": "good-file-true", "label": "true", "source": "good", "target": "file" },
+        { "id": "book-each", "source": "book", "target": "each" },
+        { "id": "file-each", "source": "file", "target": "each" },
+        { "id": "each-ok", "source": "each", "target": "ok" },
+        { "id": "ok-send", "source": "ok", "target": "send" },
+        { "id": "send-end", "source": "send", "target": "end" }
+      ],
+      "id": "main",
+      "inputs": [{ "name": "lines" }],
+      "name": "Invoices",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": { "agentProfileId": "big", "maxVisits": 3, "prompt": "Read" },
+          "id": "read",
+          "label": "Read the invoice",
+          "position": { "x": 0, "y": 0 },
+          "type": "agent"
+        },
+        {
+          "config": {
+            "condition": {
+              "clauses": [
+                { "left": "node.read.output", "op": "contains", "right": "total" }
+              ],
+              "logic": "and"
+            },
+            "maxVisits": 3
+          },
+          "id": "good",
+          "label": "Is it complete?",
+          "position": { "x": 0, "y": 0 },
+          "type": "condition"
+        },
+        {
+          "config": {
+            "executable": "book",
+            "retry": { "backoff": true, "delayMs": 2000, "maxAttempts": 2 }
+          },
+          "id": "book",
+          "label": "Book it",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
+        },
+        {
+          "config": { "executable": "file" },
+          "id": "file",
+          "label": "File it",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
+        },
+        {
+          "config": {
+            "forEach": "{{input.lines}}",
+            "onItemFailure": "continue",
+            "workflowId": "child"
+          },
+          "id": "each",
+          "label": "Check each line",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        {
+          "config": { "message": "Pay it?" },
+          "id": "ok",
+          "label": "May it be paid?",
+          "position": { "x": 0, "y": 0 },
+          "type": "approval"
+        },
+        {
+          "config": { "channel": "inbox", "message": "Paid" },
+          "id": "send",
+          "label": "Tell the supplier",
+          "position": { "x": 0, "y": 0 },
+          "type": "message"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    },
+    "new": {
+      "edges": [
+        { "id": "start-a", "source": "start", "target": "a" },
+        { "id": "a-b", "source": "a", "target": "b" },
+        { "id": "b-ok", "source": "b", "target": "ok" },
+        { "id": "ok-end", "source": "ok", "target": "end" }
+      ],
+      "id": "new",
+      "name": "Never ran",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": { "executable": "a" },
+          "id": "a",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
+        },
+        {
+          "config": { "executable": "b" },
+          "id": "b",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
+        },
+        {
+          "config": { "message": "Fine?" },
+          "id": "ok",
+          "position": { "x": 0, "y": 0 },
+          "type": "approval"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    },
+    "small": {
+      "edges": [
+        { "id": "start-read", "source": "start", "target": "read" },
+        { "id": "read-good", "source": "read", "target": "good" },
+        { "id": "good-book-true", "label": "true", "source": "good", "target": "book" },
+        { "id": "good-read-false", "label": "false", "source": "good", "target": "read" },
+        { "id": "good-file-true", "label": "true", "source": "good", "target": "file" },
+        { "id": "book-each", "source": "book", "target": "each" },
+        { "id": "file-each", "source": "file", "target": "each" },
+        { "id": "each-ok", "source": "each", "target": "ok" },
+        { "id": "ok-send", "source": "ok", "target": "send" },
+        { "id": "send-end", "source": "send", "target": "end" }
+      ],
+      "id": "main",
+      "inputs": [{ "name": "lines" }],
+      "name": "Invoices",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": { "agentProfileId": "small", "maxVisits": 3, "prompt": "Read" },
+          "id": "read",
+          "label": "Read the invoice",
+          "position": { "x": 0, "y": 0 },
+          "type": "agent"
+        },
+        {
+          "config": {
+            "condition": {
+              "clauses": [
+                { "left": "node.read.output", "op": "contains", "right": "total" }
+              ],
+              "logic": "and"
+            },
+            "maxVisits": 3
+          },
+          "id": "good",
+          "label": "Is it complete?",
+          "position": { "x": 0, "y": 0 },
+          "type": "condition"
+        },
+        {
+          "config": {
+            "executable": "book",
+            "retry": { "backoff": true, "delayMs": 2000, "maxAttempts": 2 }
+          },
+          "id": "book",
+          "label": "Book it",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
+        },
+        {
+          "config": { "executable": "file" },
+          "id": "file",
+          "label": "File it",
+          "position": { "x": 0, "y": 0 },
+          "type": "command"
+        },
+        {
+          "config": {
+            "forEach": "{{input.lines}}",
+            "onItemFailure": "continue",
+            "workflowId": "child"
+          },
+          "id": "each",
+          "label": "Check each line",
+          "position": { "x": 0, "y": 0 },
+          "type": "workflow"
+        },
+        {
+          "config": { "message": "Pay it?" },
+          "id": "ok",
+          "label": "May it be paid?",
+          "position": { "x": 0, "y": 0 },
+          "type": "approval"
+        },
+        {
+          "config": { "channel": "inbox", "message": "Paid" },
+          "id": "send",
+          "label": "Tell the supplier",
+          "position": { "x": 0, "y": 0 },
+          "type": "message"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    }
+  }
+}

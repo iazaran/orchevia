@@ -92,6 +92,7 @@ const ACTIONS = new Map(
     keep_example: 'Kept a run as an example',
     save_example: 'Changed an example',
     delete_example: 'Deleted an example',
+    change_pilot: 'Changed a pilot',
     start_trial: 'Tested a workflow on its examples',
     allow_trial: 'Let a test ask an AI or read again',
     stop_trial: 'Stopped a test',

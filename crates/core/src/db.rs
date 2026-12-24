@@ -552,6 +552,7 @@ impl SqliteDb {
         conn.execute_batch(crate::decided_from::TABLE)?;
         conn.execute_batch(crate::evidence::TABLE)?;
         conn.execute_batch(crate::private_mode::store::TABLES)?;
+        conn.execute_batch(crate::pilot::TABLE)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
         conn.execute_batch(workflow_history::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).

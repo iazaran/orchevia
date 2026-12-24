@@ -11,18 +11,20 @@ use orchevia_core::{
         build_agent_command, discover_agent_skills, preview_agent_command as format_agent_preview,
         AdapterInfo, AdapterKind, AgentProfile, AgentSkillInfo,
     },
+    benefit,
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
     draft_context,
     engine::{plainly, CancellationRegistry, Engine},
     evidence,
     mcp::McpServerConfig,
+    pilot,
     process::CommandSpec,
     project_files,
     prompt::referenced_variables,
     redact,
     run_requests::chosen_version,
     tools::{default_tools, discover_tools, ToolStatus},
-    undo,
+    undo, what_if,
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
     workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
 };
@@ -1974,6 +1976,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::work_signals::PERSONAL_SETTING,
     orchevia_core::undo::SETTING,
     orchevia_core::by_hand::SETTING,
+    benefit::SETTING,
     // The release whose What's new card on Home was closed.
     "whatsNew.seen",
 ];
@@ -2105,6 +2108,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::work_signals::MAX_PERSONAL_BYTES
     } else if key == orchevia_core::by_hand::SETTING {
         orchevia_core::by_hand::MAX_BYTES
+    } else if key == benefit::SETTING {
+        benefit::MAX_BYTES
     } else {
         200
     };
@@ -2125,6 +2130,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::by_hand::SETTING {
         orchevia_core::by_hand::validate(value)?;
+    }
+    if key == benefit::SETTING {
+        benefit::parse(value)?;
     }
     orchevia_core::usage::validate_usage_setting(key, value)?;
     db.set_setting(key, value).map_err(|e| e.to_string())
@@ -2248,6 +2256,61 @@ pub async fn run_evidence(
     tauri::async_runtime::spawn_blocking(move || evidence::of_run(&db, &run_id))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// A workflow as a process, and what changes would do to it. Starts, saves and
+/// sends nothing.
+#[tauri::command]
+pub async fn what_if(
+    state: State<'_, AppState>,
+    request: what_if::Request,
+) -> Result<what_if::WhatIf, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || what_if::look(&db, &request, chrono::Utc::now()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What the work of a period brought, from the real runs of this computer.
+#[tauri::command]
+pub async fn what_it_brought(
+    state: State<'_, AppState>,
+    request: benefit::Request,
+) -> Result<benefit::Benefit, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || benefit::what_it_brought(&db, &request))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command(async)]
+pub fn list_pilots(state: State<AppState>) -> Result<Vec<pilot::Pilot>, String> {
+    pilot::list(&state.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn pilot_result(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<pilot::PilotResult, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || pilot::result(&db, &id, chrono::Utc::now()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Set up, time, begin, change, end or delete a pilot. `None`: it is deleted.
+#[tauri::command]
+pub async fn change_pilot(
+    state: State<'_, AppState>,
+    change: pilot::Change,
+) -> Result<Option<pilot::Pilot>, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || pilot::change(&db, &change, chrono::Utc::now()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
 }
 
 /// The same after asking GitHub whether the pull requests of the run changed.
@@ -3746,6 +3809,11 @@ mod tests {
         let key = orchevia_core::by_hand::SETTING;
         super::set_setting_for_db(&db, key, r#"{"wf-a":15}"#).unwrap();
         assert!(super::set_setting_for_db(&db, key, r#"{"wf-a":0}"#).is_err());
+
+        let key = orchevia_core::benefit::SETTING;
+        super::set_setting_for_db(&db, key, r#"{"hourly":40,"currency":"EUR"}"#).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"hourly":40}"#).is_err());
+        assert!(super::set_setting_for_db(&db, key, &" ".repeat(401)).is_err());
     }
 
     #[test]
@@ -4112,6 +4180,8 @@ pub async fn save_text_as(
         ("Web page", "html")
     } else if name.ends_with(".orchevia.json") {
         ("Orchevia workflow", "json")
+    } else if name.to_ascii_lowercase().ends_with(".csv") {
+        ("Table", "csv")
     } else {
         if !name.to_ascii_lowercase().ends_with(".md") {
             name.push_str(".md");

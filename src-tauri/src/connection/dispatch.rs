@@ -433,6 +433,11 @@ pub(super) async fn dispatch(
         "list_changed_files" => encode(commands::list_changed_files(state, arg!("runId")).await?),
         "run_changes" => encode(commands::run_changes(state, arg!("runId")).await?),
         "run_evidence" => encode(commands::run_evidence(state, arg!("runId")).await?),
+        "what_if" => encode(commands::what_if(state, arg!("request")).await?),
+        "what_it_brought" => encode(commands::what_it_brought(state, arg!("request")).await?),
+        "list_pilots" => encode(commands::list_pilots(state)?),
+        "pilot_result" => encode(commands::pilot_result(state, arg!("id")).await?),
+        "change_pilot" => encode(commands::change_pilot(state, arg!("change")).await?),
         "look_at_evidence_again" => {
             encode(commands::look_at_evidence_again(state, arg!("runId")).await?)
         }

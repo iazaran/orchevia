@@ -43,6 +43,8 @@ pub enum VersionReason {
     Json,
     /// The person chose something that did well on the examples.
     Examples,
+    /// The person tried a change in the model of the process and used it.
+    WhatIf,
     /// A paired browser or an online version changed it.
     Remote,
     /// A run used it.
@@ -63,6 +65,7 @@ impl VersionReason {
             Self::Refine => "refine",
             Self::Json => "json",
             Self::Examples => "examples",
+            Self::WhatIf => "whatIf",
             Self::Remote => "remote",
             Self::Run => "run",
             Self::Once => "once",
@@ -166,6 +169,7 @@ pub(crate) fn keep(
             | VersionReason::Refine
             | VersionReason::Json
             | VersionReason::Examples
+            | VersionReason::WhatIf
     ) {
         change.reason
     } else if used_by_run(tx, &next.id, &saved_at, &content)? {
@@ -607,6 +611,7 @@ mod tests {
             (VersionReason::Refine, "refine"),
             (VersionReason::Json, "json"),
             (VersionReason::Examples, "examples"),
+            (VersionReason::WhatIf, "whatIf"),
             (VersionReason::Remote, "remote"),
             (VersionReason::Run, "run"),
             (VersionReason::Edit, "edit"),
