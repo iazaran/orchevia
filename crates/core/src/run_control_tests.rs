@@ -1146,3 +1146,76 @@ fn a_value_naming_a_choice_is_stored_as_that_choice() {
         Some("Formal")
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_failed_run_goes_on_with_a_repaired_workflow() {
+    let (db, engine, _) = setup();
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path().to_string_lossy().into_owned();
+    let step = |id: &str, script: &str| {
+        serde_json::json!({
+            "id": id, "type": "command", "position": {"x": 0, "y": 0},
+            "config": {"executable": "sh", "args": ["-c", script], "workingDir": folder}
+        })
+    };
+    let workflow = |a: &str, b: &str| -> Workflow {
+        serde_json::from_value(serde_json::json!({
+            "schemaVersion": crate::workflow::CURRENT_SCHEMA_VERSION,
+            "id": "repair", "name": "Repair",
+            "nodes": [
+                {"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "config": {}},
+                step("a", a), step("b", b), step("c", "echo c >> log"),
+                {"id": "e", "type": "end", "position": {"x": 0, "y": 0}, "config": {}}
+            ],
+            "edges": [
+                {"id": "1", "source": "s", "target": "a"}, {"id": "2", "source": "a", "target": "b"},
+                {"id": "3", "source": "b", "target": "c"}, {"id": "4", "source": "c", "target": "e"}
+            ]
+        }))
+        .unwrap()
+    };
+    let log = || std::fs::read_to_string(format!("{folder}/log")).unwrap();
+    let broken = workflow("echo a >> log", "echo b >> log; exit 3");
+    db.upsert_workflow(&broken).unwrap();
+    engine.start_run(&broken, "first", &HashMap::new()).unwrap();
+    engine.execute(broken.clone(), "first".into()).await;
+    assert_eq!(log(), "a\nb\n");
+
+    let go_on = async |from: &str, id: &str, changed: bool| {
+        assert_eq!(engine.go_on(from, id, changed, id).unwrap(), id);
+        let used = db.get_run_workflow(id).unwrap().unwrap();
+        engine.execute(used, id.into()).await;
+        db.get_run(id).unwrap().unwrap().status
+    };
+    // As it was: only the step that failed runs again, and fails again.
+    assert_eq!(go_on("first", "second", false).await, RunStatus::Failed);
+    assert_eq!(log(), "a\nb\nb\n");
+
+    // A name or a place is no change. The repaired step runs, and the next.
+    let mut repaired = workflow("echo a >> log", "echo fixed >> log");
+    repaired.nodes[1].label = Some("Another name".into());
+    repaired.nodes[1].position.x = 40.0;
+    db.upsert_workflow(&repaired).unwrap();
+    assert_eq!(go_on("first", "third", true).await, RunStatus::Succeeded);
+    assert_eq!(log(), "a\nb\nb\nfixed\nc\n");
+    let row = |run: &str, step: &str| {
+        let rows = db.list_node_results(run).unwrap();
+        rows.into_iter().find(|r| r.node_id == step).unwrap()
+    };
+    assert!(row("third", "a").structured_json.contains("reusedFrom"));
+
+    // An earlier step that is not as it was runs again too.
+    db.upsert_workflow(&workflow("echo new >> log", "echo fixed >> log"))
+        .unwrap();
+    assert_eq!(go_on("first", "fourth", true).await, RunStatus::Succeeded);
+    assert_eq!(log(), "a\nb\nb\nfixed\nc\nnew\nfixed\nc\n");
+
+    // It has to be a workflow that can start.
+    let mut wrong = workflow("echo a", "echo b");
+    wrong.nodes[2].config.executable = Some(String::new());
+    db.upsert_workflow(&wrong).unwrap();
+    assert!(engine.go_on("first", "fifth", true, "fifth").is_err());
+    assert!(db.get_run("fifth").unwrap().is_none());
+    assert!(engine.go_on("third", "sixth", false, "sixth").is_err());
+}

@@ -372,7 +372,11 @@ export function generationRequest(
   repair?: string | null,
 ): string {
   let request = goal.trim();
-  if (!request && mode !== null) {
+  if (mode === 'repair')
+    request = `Repair this workflow so that the failed run works next time.${
+      request === '' ? '' : `\n\nWhat the person knows about it: ${request}`
+    }`;
+  else if (!request && mode !== null) {
     request =
       mode === 'arrange'
         ? 'Arrange this workflow for readability.'
@@ -570,10 +574,12 @@ export function describeGeneratedStep(
   return '';
 }
 
-export type AssistanceMode = 'arrange' | 'optimize';
+export type AssistanceMode = 'arrange' | 'optimize' | 'repair';
 export interface WorkflowAssistance {
   workflowId: string;
   mode: AssistanceMode;
+  /** The failed run that a repair is for. */
+  runId?: string;
 }
 
 export function resolveAssistanceProfile(

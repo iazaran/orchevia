@@ -881,6 +881,28 @@ export function UsageContinueDialog({
   );
 }
 
+/** What happened to a step so far. */
+function recoveryState({
+  previousStatus,
+  affected,
+}: RecoveryPlan['nodes'][number]): string {
+  switch (previousStatus) {
+    case null:
+      return 'not started yet';
+    case 'succeeded':
+    case 'approved':
+      return affected ? 'done, but it uses a step that failed' : 'done';
+    case 'failed':
+      return 'failed';
+    case 'rejected':
+      return 'declined';
+    case 'cancelled':
+      return 'stopped';
+    default:
+      return previousStatus;
+  }
+}
+
 export function RecoveryDialog({
   runId,
   onRecovered,
@@ -900,7 +922,17 @@ export function RecoveryDialog({
     void getBackend()
       .previewRecovery(runId)
       .then((p) => {
-        if (active) setPlan(p);
+        if (!active) return;
+        setPlan(p);
+        // What the button beside this dialog does, to change from there.
+        setChoices(
+          Object.fromEntries(
+            p.nodes.map((node) => [
+              node.nodeId,
+              node.choices.includes('reuse') && !node.affected ? 'reuse' : 'replay',
+            ]),
+          ),
+        );
       })
       .catch((e: unknown) => {
         if (active) setError(errorMessage(e));
@@ -924,29 +956,27 @@ export function RecoveryDialog({
   };
   return (
     <Modal
-      label="Recover failed run"
+      label="Go on with this run"
       onClose={onClose}
       onBackdrop={() => {
         if (!busy) onClose();
       }}
     >
-      <h2 className="modal-title">Recover failed run</h2>
+      <h2 className="modal-title">Go on with this run</h2>
       <div className="modal-body">
         <p className="field-hint">
-          Uses this run's original workflow and inputs in a new linked run. Choose
-          deliberately for every tool step. Failed or cancelled tools may already have
-          written files, commits, pushes or remote changes. Replaying executes again;
-          skipping supplies no successful output. Reused agent output starts no provider
-          session.
+          A new run goes on with the same workflow and the same answers. Choose what each
+          step does. A step that is done again repeats all it does, also what it sends or
+          changes. A skipped step gives nothing to the steps after it.
         </p>
-        {!plan && !error && <p>Loading recovery plan…</p>}
+        {!plan && !error && <p>Loading the steps…</p>}
         {plan && (
           <div className="recovery-steps">
             {plan.nodes.map((node) => (
               <div className="field recovery-step" key={node.nodeId}>
                 <label className="field-label" htmlFor={`recovery-${node.nodeId}`}>
-                  {node.label} · {node.previousStatus ?? 'not attempted'}
-                  {node.affected ? ' · affected' : ''}
+                  {node.label}
+                  <span className="field-hint"> {recoveryState(node)}</span>
                 </label>
                 <select
                   id={`recovery-${node.nodeId}`}
@@ -958,16 +988,15 @@ export function RecoveryDialog({
                     })
                   }
                 >
-                  <option value="" disabled>
-                    Choose what this step should do
-                  </option>
                   {node.choices.map((choice) => (
                     <option key={choice} value={choice}>
                       {choice === 'reuse'
-                        ? 'Reuse successful output'
+                        ? 'Keep its result'
                         : choice === 'replay'
-                          ? 'Execute again'
-                          : 'Skip this step'}
+                          ? node.previousStatus === null
+                            ? 'Do it'
+                            : 'Do it again'
+                          : 'Skip it'}
                     </option>
                   ))}
                 </select>
@@ -992,7 +1021,7 @@ export function RecoveryDialog({
           }
           onClick={submit}
         >
-          {busy ? 'Starting…' : 'Start recovery'}
+          {busy ? 'Starting…' : 'Go on'}
         </button>
       </div>
     </Modal>

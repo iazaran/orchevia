@@ -59,6 +59,7 @@
     "continue_feedback_run",
     "preview_recovery",
     "recover_run",
+    "go_on_with_run",
     "fire_schedule_now",
     "mark_notification_read",
     "mark_all_notifications_read",

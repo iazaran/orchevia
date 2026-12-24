@@ -83,6 +83,10 @@ pub(super) async fn dispatch(
             encode(commands::inspect_agent_executable(arg!("adapter"), arg!("executable")).await?)
         }
         "preview_recovery" => encode(commands::preview_recovery(state, arg!("runId"))?),
+        "go_on_with_run" => encode(
+            commands::go_on_with_run(state, arg!("runId"), arg!("changed"), arg!("requestId"))
+                .await?,
+        ),
         "recover_run" => encode(
             commands::recover_run(
                 state,

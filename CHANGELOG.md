@@ -59,6 +59,11 @@ All notable changes are recorded here, following
   only some, and bring the changes back if you change your mind. It works in every folder, without
   Git.
 
+- **A failed run says what went wrong and goes on** ([guide](./docs/execution.md#when-a-run-fails)).
+  You read the cause in plain words, often with a fix for one click, such as **Give it 20 minutes and
+  go on**. Otherwise **Suggest a repair** lets an AI look at the failed step and propose the smallest
+  change. Finished steps are not done again, also after you changed the workflow.
+
 ### Changed
 
 - n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these

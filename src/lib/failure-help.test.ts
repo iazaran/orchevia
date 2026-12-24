@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultProfile } from './agents';
+import { endingOf, failureHelp, failureReason } from './failure-help';
+import {
+  createEmptyWorkflow,
+  type StoredNodeResult,
+  type WorkflowNode,
+} from './workflow';
+
+const row = (change: Partial<StoredNodeResult>): StoredNodeResult => ({
+  id: 1,
+  runId: 'r',
+  nodeId: 'n',
+  status: 'failed',
+  stdout: '',
+  stderr: '',
+  startedAt: '2026-12-24T08:00:00Z',
+  ...change,
+});
+const node = (
+  type: WorkflowNode['type'],
+  config: WorkflowNode['config'] = {},
+): WorkflowNode => ({ id: 'n', type, position: { x: 0, y: 0 }, config });
+const claude = { ...createDefaultProfile('claude'), name: 'Writer' };
+const help = (
+  type: WorkflowNode['type'],
+  change: Partial<StoredNodeResult>,
+  config?: WorkflowNode['config'],
+): ReturnType<typeof failureHelp> =>
+  failureHelp(
+    { row: row(change), reason: undefined },
+    node(type, config),
+    claude,
+    'linux',
+  );
+
+describe('why a step failed', () => {
+  it.each([
+    ['approval', { status: 'rejected' }, /declined/, true],
+    [
+      'agent',
+      { error: 'Not logged in · Please run /login' },
+      /Writer is signed out/,
+      true,
+    ],
+    ['agent', { stderr: "You've hit your usage limit" }, /limit of your AI plan/, true],
+    ['agent', { error: 'There is no credit left with OpenAI.' }, /no credit left/, true],
+    ['http', { error: 'api.test answered 401 Unauthorized.' }, /did not accept/, true],
+    ['http', { error: 'api.test answered 404 Not Found.' }, /nothing at this/, false],
+    ['http', { error: 'api.test answered 429 Too Many.' }, /too many requests/, true],
+    ['command', { error: 'Working directory does not exist: /a b' }, /folder/, true],
+    ['command', { stderr: 'sh: 1: jq: command not found' }, /program/, false],
+    ['command', { stderr: 'write: No space left on device' }, /disk/, true],
+    ['agent', { error: 'Missing variables: input.city' }, /not there/, false],
+    ['workflow', { error: 'Item 2 failed.' }, /started has failed/, false],
+    [
+      'agent',
+      { error: 'The AI stopped before its work was complete (error_max_turns).' },
+      /stopped before it was done/,
+      false,
+    ],
+    ['agent', { error: 'Something new' }, /AI did not finish/, false],
+    ['command', { error: 'Command exited with status 2.' }, /command ended/, false],
+  ] as const)(
+    'names the cause of a failed %s step: %o',
+    (type, change, title, outside) => {
+      const found = help(type, change);
+      expect(found.title).toMatch(title);
+      expect(found.outside).toBe(outside);
+    },
+  );
+
+  it('gives a step that ran out of time twice as much, up to the most there is', () => {
+    const stopped = (seconds: number): ReturnType<typeof failureHelp> =>
+      help('command', {
+        stderr: `half\nCommand timed out after ${String(seconds)}s and was killed.`,
+      });
+    expect(stopped(600)).toMatchObject({
+      advice:
+        'It was stopped after 10 minutes. Give it more time, or make its task smaller.',
+      fix: { label: 'Give it 20 minutes', config: { timeoutSecs: 1200 } },
+    });
+    expect(stopped(20).fix?.config).toEqual({ timeoutSecs: 300 });
+    expect(stopped(30_000).fix?.config).toEqual({ timeoutSecs: 43_200 });
+    expect(stopped(43_200).fix).toBeUndefined();
+  });
+
+  it('repeats by itself only what reads, and only when that was not chosen before', () => {
+    const lost = { error: 'news.test did not answer in time.' };
+    const get = { http: { url: 'https://news.test' } };
+    expect(help('http', lost, get).fix?.config).toEqual({
+      retry: { maxAttempts: 3, delayMs: 10_000 },
+    });
+    expect(
+      help('http', lost, { ...get, retry: { maxAttempts: 2, delayMs: 0 } }).fix,
+    ).toBeUndefined();
+    expect(
+      help('http', lost, { http: { url: 'https://news.test', method: 'post' } }).fix,
+    ).toBeUndefined();
+    expect(help('command', { stderr: 'connection refused' }).fix).toBeUndefined();
+  });
+
+  it('says that a run ended between two steps', () => {
+    const stopped = (reason?: string): string =>
+      failureHelp({ row: undefined, reason }, undefined, undefined, null).title;
+    expect(stopped()).toBe('The run stopped before it was done.');
+    expect(stopped('Orchevia closed while this run was in progress.')).toBe(stopped());
+    expect(
+      stopped('The terminal command that did this run stopped before it finished.'),
+    ).toBe(stopped());
+    expect(stopped('Worker task panicked: x')).toBe('The run could not go on.');
+    expect(stopped("Loop limit exceeded at 'fix' (max 3 visits).")).toMatch(/not good/);
+  });
+
+  it('finds the step behind the row that closes a run', () => {
+    const rows = (reason: string): StoredNodeResult[] => [
+      row({ id: 1, nodeId: 'test', error: 'x' }),
+      row({ id: 2, nodeId: '__feedback' }),
+      row({ id: 3, nodeId: 'run', error: reason }),
+    ];
+    const only = "Node 'Test' failed with no failure route.";
+    expect(endingOf(null, rows(only))).toMatchObject({ row: { id: 1 } });
+    expect(endingOf(null, rows(only)).reason).toBeUndefined();
+    expect(endingOf(null, rows('Loop limit.')).reason).toBe('Loop limit.');
+    // A step can have this name too.
+    const own = createEmptyWorkflow('Own');
+    own.nodes.push({ ...node('command'), id: 'run' });
+    expect(endingOf(own, rows('x'))).toMatchObject({ row: { id: 3 } });
+  });
+
+  it('does not take the work of a command for the state of an AI plan', () => {
+    expect(
+      help('command', { stdout: 'wrote docs about /login and rate limit' }).title,
+    ).toBe('The command ended with a problem.');
+  });
+
+  it('shows the last lines where the reason is only a number', () => {
+    expect(
+      failureReason(
+        row({ error: 'Command exited with status 2.', stderr: 'no such ticket' }),
+      ),
+    ).toBe('Command exited with status 2.\nno such ticket');
+    expect(failureReason(row({ error: 'The page is gone.', stdout: 'x' }))).toBe(
+      'The page is gone.',
+    );
+    expect(failureReason(row({ stdout: 'last words\n' }))).toBe('last words');
+  });
+});

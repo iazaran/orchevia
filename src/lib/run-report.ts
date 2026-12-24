@@ -470,6 +470,7 @@ const GUARD_LABELS: Record<string, string> = {
   __usage_guard: 'Usage guard',
   __feedback: 'Feedback round',
   __feedback_guard: 'Feedback pause',
+  run: 'End of the run',
 };
 
 /** A step's display name: its label, a guard's name, or the node id. */

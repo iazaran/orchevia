@@ -469,7 +469,7 @@ an optional `pause: {id, reason}` and `closed` once the run claimed its finish.
 Dry-run `fixtures` also accept `feedback:<AI step id>` keys for feedback checks. Existing SQLite databases migrate additively with
 ordinary execution defaults. Fixtures cannot set reserved execution metadata.
 New commands remain thin Backend → Tauri → core calls: `previewRecovery`,
-`recoverRun`, `continueSpendRun`, `continueUsageRun`, `usageSummary`,
+`recoverRun`, `goOnWithRun`, `continueSpendRun`, `continueUsageRun`, `usageSummary`,
 `adapterCapabilities`, and since v0.2.0 `submitStepFeedback`, `listRunFeedback` and
 `continueFeedbackRun` (see [Feedback during a run](execution.md#feedback-during-a-run-v020)).
 

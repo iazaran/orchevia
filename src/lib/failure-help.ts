@@ -1,0 +1,303 @@
+import { agentSignIn, type AgentProfile } from './agents';
+import { permissionDeniedFrom } from './permissions';
+import { waitText } from './plain-steps';
+import type { System } from './system';
+import {
+  MAX_TIMEOUT_SECS,
+  type NodeConfig,
+  type StoredNodeResult,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
+
+/** Why a step failed, in words that need no technical knowledge. */
+export interface FailureHelp {
+  /** What went wrong. */
+  title: string;
+  /** What to do about it. */
+  advice: string;
+  /** A change of the step that solves it, ready for one click. */
+  fix?: { label: string; config: Partial<NodeConfig> };
+  /** The page where the cause can be solved. */
+  open?: { label: string; view: 'keys' | 'agents' | 'tools' };
+  /**
+   * The cause is not in the workflow: a changed step cannot solve it, so no AI
+   * is asked for a repair.
+   */
+  outside: boolean;
+}
+
+/** What ended a failed run. */
+export interface Ending {
+  /** The step that failed last, if one did. */
+  row: StoredNodeResult | undefined;
+  /** Why the run ended, when that is not simply this failure. */
+  reason: string | undefined;
+}
+
+/**
+ * The engine closes a failed run with a row named `run`, which belongs to no
+ * step. It mostly repeats that a step failed.
+ */
+export function endingOf(
+  workflow: Workflow | null,
+  results: readonly StoredNodeResult[],
+): Ending {
+  const newest = [...results].reverse();
+  const closing = (r: StoredNodeResult): boolean =>
+    r.nodeId === 'run' && workflow?.nodes.some((n) => n.id === 'run') !== true;
+  const said = newest.find((r) => closing(r) && r.status === 'failed')?.error;
+  return {
+    // A rejected approval stops a run as surely as a failed step.
+    row: newest.find(
+      (r) =>
+        (r.status === 'failed' || r.status === 'rejected') &&
+        !r.nodeId.startsWith('__') &&
+        !closing(r),
+    ),
+    reason:
+      said === undefined ||
+      /failed with no failure route\.$|its failure route already ran\.$|^The AI stopped before its work/.test(said)
+        ? undefined
+        : said,
+  };
+}
+
+const end = (text: string, most: number): string => text.trim().slice(-most);
+
+/** What the step said about its failure, the reason first. */
+export function failureText(row: StoredNodeResult): string {
+  return [row.error ?? '', end(row.stderr, 2000), end(row.stdout, 500)]
+    .filter((text) => text !== '')
+    .join('\n');
+}
+
+/** What a person sees of it: the reason alone, or the last lines printed. */
+export function failureReason(row: StoredNodeResult): string {
+  const error = (row.error ?? '').trim();
+  // "exit status 2" says nothing that the last lines do not say better.
+  const printed = end(row.stderr, 600) || end(row.stdout, 600);
+  if (error === '') return printed;
+  return /^(exit status|command exited)/i.test(error) && printed !== ''
+    ? `${error}\n${printed}`
+    : error;
+}
+
+/**
+ * The first cause that fits, without asking an AI.
+ */
+export function failureHelp(
+  { row, reason }: Ending,
+  node: WorkflowNode | undefined,
+  profile: AgentProfile | undefined,
+  system: System | null,
+): FailureHelp {
+  if (
+    reason === undefined
+      ? row === undefined
+      : / (closed while|stopped before)/.test(reason)
+  )
+    return {
+      title: 'The run stopped before it was done.',
+      advice:
+        'This happens when Orchevia or the computer was closed in the middle. Go on where it stopped.',
+      outside: true,
+    };
+  const rounds = /^Loop limit exceeded at '.*' \(max (\d+) visits\)/.exec(
+    reason ?? '',
+  )?.[1];
+  if (rounds !== undefined)
+    return {
+      title: 'It was still not good enough after the last round.',
+      advice: `This workflow repeats a part until it is right, at most ${rounds} times. Go on to give it as many rounds again. If that does not help, say more clearly in the workflow what good enough means.`,
+      outside: false,
+    };
+  if (row === undefined || reason !== undefined)
+    return {
+      title: 'The run could not go on.',
+      advice:
+        'Read what it said. If that does not help, let an AI look at it and suggest a repair.',
+      outside: false,
+    };
+  if (row.status === 'rejected')
+    return {
+      title: 'The approval was declined, so the run stopped here.',
+      advice: 'Nothing is broken. Go on from this step to be asked again.',
+      outside: true,
+    };
+  if (permissionDeniedFrom(row.structuredJson) !== null)
+    return {
+      title: 'The AI was not allowed to do something it needed.',
+      advice:
+        'Open the step below: it lists what was refused, with a button to allow it. Then go on from this step.',
+      outside: true,
+    };
+  const text = failureText(row);
+  const has = (pattern: RegExp): boolean => pattern.test(text);
+  const type = node?.type;
+  const agent = type === 'agent';
+
+  if (
+    has(
+      /there is no credit left|credit balance is too low|insufficient[_ ](quota|balance)/i,
+    )
+  )
+    return {
+      title: 'There is no credit left for this AI.',
+      advice: 'Add some on its website, or choose another AI for this step. Then go on.',
+      open: { label: 'Open AI agents', view: 'agents' },
+      outside: true,
+    };
+  if (
+    has(/reached its limit for now|usage limit|rate limit|too many requests|\b429\b/i) &&
+    (agent || type === 'http')
+  )
+    return {
+      title: agent
+        ? 'The limit of your AI plan was reached.'
+        : 'The service got too many requests for now.',
+      advice: agent
+        ? 'Wait until it starts again, or choose another AI for this step. Then go on.'
+        : 'Wait a little, then go on from this step.',
+      ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
+      outside: true,
+    };
+  if (
+    has(/did not accept the key|needs a key/i) ||
+    (type === 'http' && has(/ answered 40[13]\b/))
+  )
+    return {
+      title: 'The service did not accept the sign-in.',
+      advice:
+        'Check that the key is right, still valid and allowed to do this. Then go on from this step.',
+      open: { label: 'Open Keys', view: 'keys' },
+      outside: true,
+    };
+  if (agent && has(/not logged in|\/login\b|not signed in|please (log|sign) in|\b401\b/i))
+    return {
+      title: `${profile?.name ?? 'The AI tool'} is signed out.`,
+      advice: `${
+        profile === undefined ||
+        profile.adapter === 'custom' ||
+        profile.adapter === 'direct'
+          ? 'Sign in to it again in a terminal.'
+          : agentSignIn(profile.adapter, system)
+      } Then go on from this step.`,
+      outside: true,
+    };
+  const timedOut = /timed out after (\d+)s and was killed/.exec(text);
+  if (timedOut?.[1] !== undefined) {
+    const had = Number(timedOut[1]);
+    // Twice as long, in whole minutes, and at least five of them.
+    const more = Math.min(
+      MAX_TIMEOUT_SECS,
+      Math.max(300, Math.ceil((had * 2) / 60) * 60),
+    );
+    return {
+      title: 'The step ran out of time.',
+      advice: `It was stopped after ${waitText(had)}.${
+        more > had
+          ? ' Give it more time, or make its task smaller.'
+          : ' Make its task smaller.'
+      }`,
+      ...(more > had && {
+        fix: { label: `Give it ${waitText(more)}`, config: { timeoutSecs: more } },
+      }),
+      outside: false,
+    };
+  }
+  const folder = /(?:working )?directory does not exist: (.+)/i.exec(text)?.[1]?.trim();
+  if (folder !== undefined || has(/working directory does not exist/i))
+    return {
+      title: 'The folder this step works in is not there.',
+      advice: `${
+        folder === undefined ? 'It' : `“${folder}”`
+      } was moved, renamed or deleted, or its disk is not connected. Put it back, or choose another folder in the workflow.`,
+      outside: true,
+    };
+  if (has(/no space left on device|ENOSPC|not enough space on the disk/i))
+    return {
+      title: 'The disk of this computer is full.',
+      advice: 'Free some space, then go on from this step.',
+      outside: true,
+    };
+  if (
+    has(
+      /was not found on PATH|command not found|is not recognized as an internal|\bENOENT\b/i,
+    )
+  )
+    return {
+      title: 'A program this step needs is not on this computer.',
+      advice: 'Install it, or change the step so that it does not need it. Then go on.',
+      ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
+      outside: false,
+    };
+  if (agent && has(/stopped before its work was complete|stopped before completing required work/i))
+    return {
+      title: 'The AI stopped before it was done.',
+      advice:
+        'It reached a limit of its own, for example how many turns it may take. Raise that limit for this agent, or give the step a smaller task.',
+      open: { label: 'Open AI agents', view: 'agents' },
+      outside: false,
+    };
+  if (has(/longer than this model can read|context (length|window)|prompt is too long/i))
+    return {
+      title: 'The task is longer than this AI can read.',
+      advice: 'Give the step less text, or choose an AI that reads more.',
+      outside: false,
+    };
+  if (has(/Missing variables:/))
+    return {
+      title: 'The step uses something that is not there.',
+      advice:
+        'It names a question or an earlier step that this workflow does not have, or that did not run.',
+      outside: false,
+    };
+  if (type === 'http' && has(/ answered (404|410)\b/))
+    return {
+      title: 'There is nothing at this address.',
+      advice:
+        'The page was moved or deleted, or the address has a mistake. Check it in the step.',
+      outside: false,
+    };
+  if (
+    has(
+      /cannot be reached|did not answer in time|broke off\.|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|could not resolve host|network is unreachable|connection (refused|reset|timed out)|a problem of its own right now/i,
+    ) ||
+    (type === 'http' && has(/ answered 5\d\d\b/))
+  ) {
+    // A request that sends something could be done twice.
+    const reads = type === 'http' && (node?.config.http?.method ?? 'get') === 'get';
+    return {
+      title: 'The connection did not work.',
+      advice:
+        'The service or the internet was not there for a moment. Often it is enough to go on from this step.',
+      ...(reads &&
+        node?.config.retry === undefined && {
+          fix: {
+            label: 'Let it try 3 times',
+            config: { retry: { maxAttempts: 3, delayMs: 10_000 } },
+          },
+        }),
+      outside: true,
+    };
+  }
+  if (type === 'workflow')
+    return {
+      title: 'A workflow that this step started has failed.',
+      advice: 'Open its run below: it says what went wrong there.',
+      outside: false,
+    };
+  return {
+    title: agent
+      ? 'The AI did not finish this step.'
+      : type === 'http'
+        ? 'The service did not do what the step asked.'
+        : type === 'command'
+          ? 'The command ended with a problem.'
+          : 'This step did not work.',
+    advice:
+      'Read what it said. If that does not help, let an AI look at it and suggest a repair.',
+    outside: false,
+  };
+}

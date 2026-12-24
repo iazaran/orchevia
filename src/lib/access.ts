@@ -71,6 +71,7 @@ const ACTIONS = new Map(
     run_workflow: 'Started a run',
     start_form: 'Started a run',
     recover_run: 'Continued a run',
+    go_on_with_run: 'Continued a run',
     continue_spend_run: 'Continued a run past its spending limit',
     continue_usage_run: 'Continued a run past its usage limit',
     continue_feedback_run: 'Continued a run with feedback',

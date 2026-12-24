@@ -9,6 +9,7 @@ import {
   createEmptyWorkflow,
   SETUP_ISSUE_CODES,
   type ValidationIssue,
+  type Workflow,
   type WorkflowNode,
 } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
@@ -592,6 +593,73 @@ it('reviews local CLI assistance before replacing the current workflow and never
   );
   expect(await backend.listWorkflows()).toHaveLength(initialWorkflowCount);
   expect(run).not.toHaveBeenCalled();
+});
+
+it('repairs a workflow after a failed run and goes on with that run', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Morning prices'));
+  const profile = await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    role: 'workflowAssistance',
+  });
+  const proposal = (workflow: Workflow): GenerationPreview => ({
+    generationId: 'repair',
+    proposalName: workflow.name,
+    explanation: 'The page has another address since Monday. I changed it.',
+    workflow,
+    issues: [],
+    unavailable: [],
+    riskLabels: [],
+    riskyNodes: [],
+    blocking: [],
+    repairs: [],
+    setupNeeded: [],
+    unmappedRoles: [],
+  });
+  const generate = vi
+    .spyOn(backend, 'generateWorkflow')
+    .mockResolvedValueOnce(proposal(structuredClone(stored.definition)))
+    .mockResolvedValueOnce(
+      proposal({ ...structuredClone(stored.definition), name: 'Repaired prices' }),
+    );
+  const goOn = vi.spyOn(backend, 'goOnWithRun').mockResolvedValue({ runId: 'next' });
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [profile],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    view: 'workflows',
+    pendingIntent: { kind: 'repair', workflowId: stored.id, runId: 'failed-run' },
+  });
+  render(<WorkflowsView />);
+  const user = userEvent.setup();
+  await user.type(
+    await screen.findByLabelText('What do you know about it? (optional)'),
+    'The site moved',
+  );
+  await user.click(screen.getByRole('button', { name: 'Suggest a repair' }));
+  expect(generate).toHaveBeenCalledWith(
+    profile.id,
+    'Repair this workflow so that the failed run works next time.\n\nWhat the person knows about it: The site moved',
+    {},
+    { workflowId: stored.id, mode: 'repair', runId: 'failed-run' },
+    expect.any(Object),
+  );
+  // An AI that finds nothing to change only says what to do.
+  expect(await screen.findByText(/a changed workflow would not help/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  await user.click(
+    await screen.findByRole('button', { name: 'Apply and go on with the run' }),
+  );
+  await waitFor(() =>
+    expect(goOn).toHaveBeenCalledWith('failed-run', true, expect.any(String)),
+  );
+  expect((await backend.getWorkflow(stored.id))?.name).toBe('Repaired prices');
+  expect(useAppStore.getState().view).toBe('runs');
 });
 
 it('rechecks the assistance base after delayed missing-profile creation', async () => {

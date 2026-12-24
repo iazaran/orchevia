@@ -765,8 +765,8 @@ describe('Runs view', () => {
       await expectNoAxeViolations();
       await checkDialog(
         user,
-        screen.getByRole('button', { name: 'Recover failed run' }),
-        'Recover failed run',
+        screen.getByRole('button', { name: 'Choose for each step…' }),
+        'Go on with this run',
       );
     },
     SLOW,

@@ -465,6 +465,31 @@ pub fn current_results(rows: &[StoredNodeResult]) -> Vec<StoredNodeResult> {
         .collect()
 }
 
+/// The steps of a changed workflow that are not as they were: another setting
+/// or another way in. Names and places on the canvas do not count.
+pub fn changed_steps(before: &Workflow, now: &Workflow) -> HashSet<String> {
+    // Its folder and branch hold for every step.
+    let moved = before.defaults != now.defaults;
+    let ways = |workflow: &Workflow, id: &str| -> HashSet<(String, Option<String>)> {
+        let into = workflow.edges.iter().filter(|edge| edge.target == id);
+        into.map(|edge| (edge.source.clone(), edge.label.clone()))
+            .collect()
+    };
+    now.nodes
+        .iter()
+        .filter(|node| {
+            moved
+                || !before.nodes.iter().any(|old| {
+                    old.id == node.id
+                        && old.kind == node.kind
+                        && old.config == node.config
+                        && ways(before, &old.id) == ways(now, &node.id)
+                })
+        })
+        .map(|node| node.id.clone())
+        .collect()
+}
+
 /// Data references supplement graph dependencies, including ids containing dots.
 pub fn recovery_plan(
     run: &StoredRun,

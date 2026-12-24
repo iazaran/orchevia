@@ -151,7 +151,7 @@ export function PermissionDenials({
         </p>
       ) : pending.length === 0 ? (
         <p className="field-hint">
-          {profile.name} now allows these tools. Use Recover failed run to retry the step.
+          {profile.name} now allows these tools. Choose Go on from this step above.
         </p>
       ) : blocker !== null ? (
         <p className="field-hint">{blocker}</p>
@@ -165,9 +165,7 @@ export function PermissionDenials({
               ? 'Adding…'
               : `Add ${String(pending.length)} rule${pending.length === 1 ? '' : 's'} to ${profile.name}`}
           </button>
-          <span className="field-hint">
-            Then use Recover failed run to retry the step.
-          </span>
+          <span className="field-hint">Then choose Go on from this step above.</span>
         </div>
       )}
     </section>

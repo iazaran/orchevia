@@ -1363,11 +1363,12 @@ it('names the step a failed run stopped at in its report', async () => {
     profiles: [],
   });
   render(<RunsView />);
-  const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() =>
-    expect(report).toHaveTextContent('Stopped at step 1 · Run tests: exit status 2'),
-  );
-  expect(within(report).queryByRole('button', { name: 'Open full report' })).toBeNull();
+  const card = await screen.findByRole('region', { name: 'What went wrong' });
+  expect(card).toHaveTextContent('Stopped at step 1 · Run tests');
+  expect(card).toHaveTextContent('The command ended with a problem.');
+  expect(card).toHaveTextContent('exit status 2');
+  // There is nothing to report, so no empty report is shown.
+  expect(screen.queryByRole('region', { name: 'Run report' })).toBeNull();
 });
 
 it('names a rejected approval as the step a run stopped at', async () => {
@@ -1414,10 +1415,11 @@ it('names a rejected approval as the step a run stopped at', async () => {
     profiles: [],
   });
   render(<RunsView />);
-  const report = await screen.findByRole('region', { name: 'Run report' });
-  await waitFor(() =>
-    expect(report).toHaveTextContent('Stopped at step 1 · Approve the plan (rejected)'),
-  );
+  const card = await screen.findByRole('region', { name: 'What went wrong' });
+  expect(card).toHaveTextContent('Stopped at step 1 · Approve the plan');
+  expect(card).toHaveTextContent('The approval was declined, so the run stopped here.');
+  // Nothing in the workflow is wrong, so no AI is offered to change it.
+  expect(within(card).queryByRole('button', { name: 'Suggest a repair' })).toBeNull();
   expect(screen.getByText('Steps').closest('div')).toHaveTextContent('1 · 1 rejected');
   // Rejected is its own outcome on the progress line too, not "1 failed".
   expect(screen.getByText('0 of 1 steps done · 1 rejected')).toBeInTheDocument();

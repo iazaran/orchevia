@@ -4,7 +4,7 @@ import { __setMockBackendForTests, mockTicketKey } from './backend';
 import { createDefaultProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
-import type { StoredNodeResult, StoredRun } from './workflow';
+import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
 import type { RunFilter } from './run-search';
 import type { RunWorktree } from './run-controls';
 import type { Schedule } from './scheduler';
@@ -665,6 +665,70 @@ describe('mock backend (browser dev)', () => {
     await vi.waitFor(async () =>
       expect((await reopened.getRun(replacement.runId))?.status).toBe('succeeded'),
     );
+  });
+  it('goes on with a failed run, as it was or with the repaired workflow', async () => {
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Repaired');
+    const [start, end] = workflow.nodes;
+    if (!start || !end) throw new Error('fixture');
+    const step = (id: string): Workflow['nodes'][number] => ({
+      id,
+      type: 'command',
+      position: { x: 0, y: 0 },
+      config: { executable: 'tool' },
+    });
+    workflow.nodes = [start, step('a'), step('b'), step('c'), end];
+    workflow.edges = [start.id, 'a', 'b', 'c'].map((source, at) => ({
+      id: source,
+      source,
+      target: ['a', 'b', 'c', end.id][at] ?? '',
+    }));
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(
+      workflow.id,
+      {},
+      {
+        dryRun: true,
+        fixtures: {
+          a: [{ status: 'succeeded' }],
+          b: [{ status: 'failed' }],
+        },
+      },
+    );
+    const done = async (id: string): Promise<Record<string, boolean>> => {
+      await vi.waitFor(async () =>
+        expect((await backend.getRun(id))?.status).toMatch(/failed|succeeded/),
+      );
+      return Object.fromEntries(
+        (await backend.getRunResults(id))
+          .filter((r) => 'abc'.includes(r.nodeId))
+          .map((r) => [r.nodeId, r.structuredJson?.includes('reusedFrom') === true]),
+      );
+    };
+    await done(runId);
+    const again = await backend.goOnWithRun(runId, false, 'one');
+    expect(await done(again.runId)).toEqual({ a: true, b: false });
+    // The same request does not start another run.
+    expect(await backend.goOnWithRun(runId, false, 'one')).toEqual(again);
+
+    const change = async (id: string, args: string[]): Promise<void> => {
+      const saved = structuredClone(workflow);
+      const node = saved.nodes.find((n) => n.id === id);
+      if (!node) throw new Error('fixture');
+      node.config.args = args;
+      await backend.saveWorkflow(saved);
+    };
+    await change('b', ['repaired']);
+    const repaired = await backend.goOnWithRun(runId, true, 'two');
+    expect(await done(repaired.runId)).toMatchObject({ a: true, b: false });
+    expect(
+      (await backend.getRunWorkflow(repaired.runId))?.nodes.find((n) => n.id === 'b')
+        ?.config.args,
+    ).toEqual(['repaired']);
+    // An earlier step that is not as it was runs again too.
+    await change('a', ['new']);
+    const earlier = await backend.goOnWithRun(runId, true, 'three');
+    expect(await done(earlier.runId)).toMatchObject({ a: false, b: false });
   });
   it('closes interrupted attempt rows when browser history reopens', async () => {
     const backend = __setMockBackendForTests();

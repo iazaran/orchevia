@@ -2727,9 +2727,6 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
   overflow-wrap: anywhere;
 }
-.run-report-failure {
-  margin: 10px 0 0;
-}
 
 /* Files a run made (v0.4.0): a grid of tiles with previews. */
 .run-files {

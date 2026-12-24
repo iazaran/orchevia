@@ -410,7 +410,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Rehearsal.** See what a workflow would send or change, with real data and real AI,
   before anything happens.
 - **Run controls.** Dry runs with fixtures, agent-attempt budgets, an optional guard on
-  CLI-reported spend, and recovery of failed runs from their original inputs. A monthly
+  CLI-reported spend, and failed runs that go on from the step that failed. A monthly
   budget for AI steps can hold schedules and watchers until the next month.
 
 ## Workflow recipes

@@ -378,21 +378,39 @@ export function WorkflowsView(): React.JSX.Element {
   const inputValues = inputState.workflowId === active?.id ? inputState.values : {};
   // Home and the command palette ask for one thing when they open this view.
   const [intent] = useState(() => useAppStore.getState().pendingIntent);
+  /** The workflow to repair, when this view opens for that. */
+  const [toRepair] = useState(() =>
+    intent?.kind === 'repair'
+      ? workflows.find((w) => w.id === intent.workflowId)?.definition
+      : undefined,
+  );
   const [goal, setGoal] = useState(intent?.kind === 'generate' ? intent.goal : '');
   // A new goal always starts without local project data. Only editing the
   // same request retains its folder, branch and input values.
-  const [genRepoDir, setGenRepoDir] = useState('');
+  const [genRepoDir, setGenRepoDir] = useState(
+    toRepair === undefined ? '' : assistanceRepoDir(toRepair),
+  );
   const branchRequest = useRef(0);
-  const [genBranch, setGenBranch] = useState('');
+  const [genBranch, setGenBranch] = useState(toRepair?.defaults?.branch ?? '');
   const [detectingGenBranch, setDetectingGenBranch] = useState(false);
   const [genRepoMsg, setGenRepoMsg, , genRepoMsgEvent] = useNoticeMessage('warn');
   const [memoryContext, setMemoryContext] = useState<ProjectMemoryContext | null>(null);
   const [memoryDirectory, setMemoryDirectory] = useState<string | null>(null);
   const [memoryError, setMemoryError, , memoryErrorEvent] = useNoticeMessage('warn');
   const [memoryLoading, setMemoryLoading] = useState(false);
-  const [showGenerator, setShowGenerator] = useState(intent?.kind === 'generate');
-  const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(null);
-  const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>('optimize');
+  const [showGenerator, setShowGenerator] = useState(
+    intent?.kind === 'generate' || toRepair !== undefined,
+  );
+  const [assistanceBase, setAssistanceBase] = useState<Workflow | null>(
+    () => structuredClone(toRepair) ?? null,
+  );
+  const [assistanceMode, setAssistanceMode] = useState<AssistanceMode>(
+    toRepair === undefined ? 'optimize' : 'repair',
+  );
+  /** The failed run that a repair is for. */
+  const [repairedRun, setRepairedRun] = useState<string | null>(
+    intent?.kind === 'repair' ? intent.runId : null,
+  );
   // Who drafts: exactly what the picker shows (see `DrafterChoice`).
   const [drafterPick, setDrafterPick] = useState<string | null>(() =>
     intent?.kind === 'generate' && intent.profileId
@@ -526,6 +544,7 @@ export function WorkflowsView(): React.JSX.Element {
     setShowGenerator(false);
     progress.reset();
     setAssistanceBase(null);
+    setRepairedRun(null);
     setPreview(null);
     setGenError(null);
     setLastGenError(null);
@@ -884,6 +903,22 @@ export function WorkflowsView(): React.JSX.Element {
       });
   };
 
+  /** Ask an AI to change this workflow, or to repair it after a failed run. */
+  const improve = (workflow: Workflow, failedRun: string | null): void => {
+    setAssistanceBase(structuredClone(workflow));
+    setAssistanceMode(failedRun === null ? 'optimize' : 'repair');
+    setRepairedRun(failedRun);
+    resetRequest('', assistanceRepoDir(workflow), workflow.defaults?.branch ?? '');
+    setPreview(null);
+    setDrafterPick(null);
+    setShowGenerator(true);
+  };
+  const repairAfter = (workflowId: string, runId: string): void => {
+    const failed = useAppStore.getState().workflows.find((w) => w.id === workflowId);
+    if (failed === undefined) setRunMessage('This workflow was deleted.', 'error');
+    else improve(failed.definition, runId);
+  };
+
   // The request Home or the palette made before this view opened is read by
   // the state above; it is cleared here once (StrictMode runs effects twice).
   const openedIntentDone = useRef(false);
@@ -924,8 +959,11 @@ export function WorkflowsView(): React.JSX.Element {
       createWorkflow();
     } else if (next.kind === 'run') {
       openStartForm('live');
+    } else if (next.kind === 'repair') {
+      repairAfter(next.workflowId, next.runId);
     } else {
       setAssistanceBase(null);
+      setRepairedRun(null);
       setPreview(null);
       resetRequest(next.goal);
       setDrafterPick(
@@ -1191,7 +1229,11 @@ export function WorkflowsView(): React.JSX.Element {
           },
           savedBase === null
             ? undefined
-            : { workflowId: savedBase.id, mode: assistanceMode },
+            : {
+                workflowId: savedBase.id,
+                mode: assistanceMode,
+                ...(repairedRun !== null && { runId: repairedRun }),
+              },
           attempt.control,
         );
         if (attempt.cancelled()) return;
@@ -1217,7 +1259,22 @@ export function WorkflowsView(): React.JSX.Element {
     })();
   };
 
-  const acceptPreview = (): void => {
+  /** The run that failed goes on, with the workflow as it is saved now. */
+  const goOnWithRepaired = async (runId: string, changed: boolean): Promise<void> => {
+    const started = await getBackend().goOnWithRun(runId, changed, crypto.randomUUID());
+    await refreshRuns();
+    await selectRun(started.runId);
+    setView('runs');
+  };
+  const goOnUnchanged = (): void => {
+    if (repairedRun === null || acceptingPreview) return;
+    setAcceptingPreview(true);
+    goOnWithRepaired(repairedRun, false)
+      .catch((err: unknown) => setGenError(errorMessage(err)))
+      .finally(() => setAcceptingPreview(false));
+  };
+
+  const acceptPreview = (goOn = false): void => {
     if (preview === null || acceptingPreview) return;
     const hard = preview.blocking;
     if (hard.length > 0) {
@@ -1412,12 +1469,20 @@ export function WorkflowsView(): React.JSX.Element {
         // Back to the canvas: the new workflow is selected and ready to edit.
         setShowGenerator(false);
         setAssistanceBase(null);
+        setRepairedRun(null);
         setRunMessage(
           notes.length > 0
             ? `Accepted '${stored.name}' (${notes.join('; ')}).`
             : `Accepted '${stored.name}' — open on the canvas for editing.`,
           'info',
         );
+        if (goOn && repairedRun !== null)
+          await goOnWithRepaired(repairedRun, true).catch((err: unknown) =>
+            setRunMessage(
+              `The repair is applied, but the run could not go on: ${errorMessage(err)}`,
+              'error',
+            ),
+          );
       } catch (err) {
         // Only undo profiles made by this attempt, never an existing one.
         let message = errorMessage(err);
@@ -1611,6 +1676,7 @@ export function WorkflowsView(): React.JSX.Element {
     </button>
   );
 
+  const repairing = assistanceBase !== null && assistanceMode === 'repair';
   const refinementChanges = useMemo(
     () =>
       assistanceBase && preview
@@ -1751,17 +1817,7 @@ export function WorkflowsView(): React.JSX.Element {
     setShowGenerator(true);
   };
   const refine = (): void => {
-    if (active === null) return;
-    setAssistanceBase(structuredClone(active.definition));
-    setAssistanceMode('optimize');
-    resetRequest(
-      '',
-      assistanceRepoDir(active.definition),
-      active.definition.defaults?.branch ?? '',
-    );
-    setPreview(null);
-    setDrafterPick(null);
-    setShowGenerator(true);
+    if (active !== null) improve(active.definition, null);
   };
   const openProjectDialog = (kind: 'open' | 'save'): void => {
     void (async () => {
@@ -2247,7 +2303,13 @@ export function WorkflowsView(): React.JSX.Element {
       )}
       {showGenerator && (
         <Modal
-          label={assistanceBase === null ? 'Generate workflow' : 'Refine workflow'}
+          label={
+            assistanceBase === null
+              ? 'Generate workflow'
+              : repairing
+                ? 'Suggest a repair'
+                : 'Refine workflow'
+          }
           onClose={closeGenerator}
           closeLabel="Close generator"
           closeDisabled={generating || acceptingPreview}
@@ -2264,10 +2326,17 @@ export function WorkflowsView(): React.JSX.Element {
             <h2 className="modal-title" title={assistanceBase?.name}>
               {assistanceBase === null
                 ? 'Generate workflow'
-                : `Refine: ${assistanceBase.name}`}
+                : `${repairing ? 'Repair' : 'Refine'}: ${assistanceBase.name}`}
             </h2>
             <div className="modal-body">
-              {assistanceBase !== null && (
+              {repairing && (
+                <p className="field-hint">
+                  The AI reads this workflow and what the failed step said, and suggests
+                  the smallest change that helps. You see it first: nothing changes before
+                  you agree.
+                </p>
+              )}
+              {assistanceBase !== null && !repairing && (
                 <div className="field">
                   <label className="field-label" htmlFor="assistance-mode">
                     Change type
@@ -2296,7 +2365,9 @@ export function WorkflowsView(): React.JSX.Element {
                 <label className="generator-label" htmlFor="gen-goal">
                   {assistanceBase === null
                     ? 'Describe what you want to do'
-                    : 'What should change? (optional)'}
+                    : repairing
+                      ? 'What do you know about it? (optional)'
+                      : 'What should change? (optional)'}
                 </label>
                 <span
                   className="field-hint"
@@ -2315,7 +2386,9 @@ export function WorkflowsView(): React.JSX.Element {
                 placeholder={
                   assistanceBase === null
                     ? 'e.g. Every Monday, find five trending topics in my niche and draft a video outline for each. Or: implement DEV-1234, review it with a second AI, open a draft PR.'
-                    : 'e.g. Add an approval before publishing, and keep the summary under 200 words'
+                    : repairing
+                      ? 'e.g. The price list has another name since Monday'
+                      : 'e.g. Add an approval before publishing, and keep the summary under 200 words'
                 }
                 value={goal}
                 readOnly={generating || acceptingPreview}
@@ -2604,9 +2677,11 @@ export function WorkflowsView(): React.JSX.Element {
                 >
                   {assistanceBase === null
                     ? '✦ Generate'
-                    : assistanceMode === 'arrange'
-                      ? 'Preview arrangement'
-                      : 'Preview changes'}
+                    : repairing
+                      ? 'Suggest a repair'
+                      : assistanceMode === 'arrange'
+                        ? 'Preview arrangement'
+                        : 'Preview changes'}
                 </button>
               )}
             </div>
@@ -2729,7 +2804,11 @@ export function WorkflowsView(): React.JSX.Element {
                       </ul>
                     ) : (
                       refinementChanges.details.length === 0 && (
-                        <p>No changes proposed.</p>
+                        <p>
+                          {repairing
+                            ? 'None: a changed workflow would not help here. Read above what to do, then go on with the run.'
+                            : 'No changes proposed.'}
+                        </p>
                       )
                     )}
                     {refinementChanges.details.length > 0 && (
@@ -2847,6 +2926,37 @@ export function WorkflowsView(): React.JSX.Element {
                 {(() => {
                   const hard = preview.blocking;
                   const autoCreatable = preview.unmappedRoles.length;
+                  if (repairing && refinementChanges?.details.length === 0)
+                    return (
+                      <button
+                        className="btn btn-primary"
+                        disabled={acceptingPreview}
+                        onClick={goOnUnchanged}
+                      >
+                        {acceptingPreview ? 'Starting…' : 'Go on with the run'}
+                      </button>
+                    );
+                  if (repairing)
+                    return (
+                      <>
+                        <button
+                          className="btn"
+                          disabled={hard.length > 0 || acceptingPreview}
+                          onClick={() => acceptPreview()}
+                        >
+                          Only apply
+                        </button>
+                        <button
+                          className="btn btn-primary"
+                          disabled={hard.length > 0 || acceptingPreview}
+                          onClick={() => acceptPreview(true)}
+                        >
+                          {acceptingPreview
+                            ? 'Applying…'
+                            : 'Apply and go on with the run'}
+                        </button>
+                      </>
+                    );
                   return (
                     <button
                       className="btn btn-primary"
@@ -2864,7 +2974,7 @@ export function WorkflowsView(): React.JSX.Element {
                               ? 'Create missing profiles for new steps and open the workflow on the canvas'
                               : 'Open the workflow on the canvas for editing'
                       }
-                      onClick={acceptPreview}
+                      onClick={() => acceptPreview()}
                     >
                       {acceptingPreview
                         ? 'Applying…'

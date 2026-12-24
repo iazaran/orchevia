@@ -1037,7 +1037,7 @@ impl AgentOutput {
                     self.error = Some(if self.direct {
                         crate::direct::limit_reached(limit).into()
                     } else {
-                        format!("CLI stopped before completing required work ({}). Adjust the CLI limit and recover deliberately; extending Orchevia's attempt budget does not change this CLI limit.", value["subtype"].as_str().unwrap_or("max_tokens"))
+                        format!("The AI stopped before its work was complete ({}). This limit belongs to its own program: raise it there or give the step a smaller task, then go on with the run.", value["subtype"].as_str().unwrap_or("max_tokens"))
                     });
                 } else if value.get("is_error").and_then(Value::as_bool) == Some(true) {
                     // A signed-out or refused CLI puts its reason in `result`

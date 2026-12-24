@@ -24,6 +24,7 @@
   "run_workflow": "live",
   "preview_recovery": "read",
   "recover_run": "live",
+  "go_on_with_run": "live",
   "continue_spend_run": "live",
   "continue_usage_run": "live",
   "continue_feedback_run": "live",

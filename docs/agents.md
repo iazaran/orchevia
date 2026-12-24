@@ -460,7 +460,7 @@ result's `permission_denials`, so Orchevia reads them:
   access choice, which also switches this profile back to the app default) or
   adding the missing rules to the step's profile. A model that is refused one tool
   often tries another next time, so allow-lists can take several rounds; full
-  access ends them at once. Then use **Recover failed run** to retry the step. The confirmation also lists any saved
+  access ends them at once. Then choose **Go on from this step** in the run. The confirmation also lists any saved
   allowed tools that switching the profile to Allowed tools applies again. A
   profile whose extra arguments set permissions itself (for example
   `--allowedTools`) is not changed automatically: move those rules into Allowed

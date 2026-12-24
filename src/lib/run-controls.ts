@@ -16,6 +16,7 @@ import {
   MAX_ATTEMPTS_LIMIT,
   MAX_SUBAGENT_LIMIT,
   MAX_TOOL_CALL_LIMIT,
+  sameContent,
   validateLimitValue,
   type WorkflowLimits,
 } from './workflow';
@@ -490,6 +491,32 @@ export function reportedSpend(
 export function currentResults(rows: StoredNodeResult[]): StoredNodeResult[] {
   const superseded = supersededByCorrections(rows);
   return rows.filter((r) => r.id > (superseded.get(r.nodeId) ?? -Infinity));
+}
+
+/**
+ * The steps of a changed workflow that are not as they were: another setting or
+ * another way in. Names and places on the canvas do not count (`changed_steps`).
+ */
+export function changedSteps(before: Workflow, now: Workflow): string[] {
+  const ways = (workflow: Workflow, id: string): string[] =>
+    workflow.edges
+      .filter((edge) => edge.target === id)
+      .map((edge) => JSON.stringify([edge.source, edge.label ?? null]))
+      .sort();
+  // Its folder and branch hold for every step.
+  const moved = !sameContent(before.defaults ?? null, now.defaults ?? null);
+  return now.nodes
+    .filter((node) => {
+      const old = before.nodes.find((n) => n.id === node.id);
+      return (
+        moved ||
+        old === undefined ||
+        old.type !== node.type ||
+        !sameContent(old.config, node.config) ||
+        !sameContent(ways(before, node.id), ways(now, node.id))
+      );
+    })
+    .map((node) => node.id);
 }
 
 export function recoveryPlan(

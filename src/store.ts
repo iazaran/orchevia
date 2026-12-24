@@ -65,6 +65,8 @@ export interface UiNotice {
 
 export type WorkflowIntent =
   | { kind: 'generate'; goal: string; profileId?: string }
+  /** Ask an AI what to change so that a failed run works. */
+  | { kind: 'repair'; workflowId: string; runId: string }
   | { kind: 'run' }
   | { kind: 'new' };
 

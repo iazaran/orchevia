@@ -112,3 +112,18 @@ version. Nothing starts before a person saves it and presses **Check server**.
   tick. After a crash nothing is taken for the run's own work.
 - **Undo can be undone.** What is there is copied and written down before anything is put back.
 - **A step never fails because of it.** Without room, rights or time, there is less to undo.
+
+## Failed runs
+
+- `src/lib/failure-help.ts` names the usual causes from the text of the step, without an AI: it is
+  instant, free and works offline. Most failures of beginners are of this kind.
+- **A cause outside of the workflow gets no AI.** A changed step does not sign anyone in or free a
+  disk, and a paid answer that says so helps nobody.
+- **A fix with one click changes one setting of one step.** Repeating by itself is offered only for a
+  request that reads.
+- `Engine::go_on` keeps the results of finished steps and runs the rest. With the changed workflow,
+  `changed_steps` finds what is not as it was (settings, ways in, folder), and all that uses it runs
+  again. The changed workflow passes the same checks as a new start (`check_start`).
+- The repairing AI gets the **end** of what the failed step printed, as evidence and not as
+  instructions. It may change nothing, and its proposal goes through the same review as every other.
+- The engine closes a failed run with a row named `run`. `endingOf` looks behind it for the step.

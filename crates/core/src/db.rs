@@ -1573,7 +1573,7 @@ impl SqliteDb {
             Self::close_feedback_in(
                 &tx,
                 id,
-                "The approval was rejected before this feedback was handled. Recover the run to handle it there.",
+                "The approval was rejected before this feedback was handled. Go on with the run to handle it there.",
                 &now,
             )?;
         }
@@ -2025,6 +2025,7 @@ impl SqliteDb {
         )?)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn create_recovery_run(
         &self,
         id: &str,
@@ -2033,6 +2034,7 @@ impl SqliteDb {
         execution: &RunExecution,
         seeds: &[StoredNodeResult],
         request_id: &str,
+        below: Option<&crate::nested::Tree>,
     ) -> DbResult<String> {
         let mut conn = self
             .conn
@@ -2067,10 +2069,21 @@ impl SqliteDb {
         }
         let origin = execution.nested.as_ref();
         tx.execute("INSERT INTO runs (id,workflow_id,status,started_at,inputs,workflow_definition,execution_json,parent_run_id,parent_result_id,item_index,owner) VALUES (?1,?2,'running',?3,?4,?5,?6,?7,?8,?9,?10)",params![id,workflow.id,Utc::now().to_rfc3339(),serde_json::to_string(&source.inputs)?,serde_json::to_string(workflow)?,serde_json::to_string(execution)?,origin.map(|o| &o.parent_run_id),origin.map(|o| o.result_id),origin.map(|o| o.index),self.owner()])?;
-        tx.execute(
-            "UPDATE runs SET nested_definitions = (SELECT nested_definitions FROM runs WHERE id = ?2) WHERE id = ?1",
-            params![id, source.id],
-        )?;
+        match below {
+            Some(tree) if tree.is_empty() => {}
+            Some(tree) => {
+                tx.execute(
+                    "UPDATE runs SET nested_definitions = ?2 WHERE id = ?1",
+                    params![id, serde_json::to_string(tree)?],
+                )?;
+            }
+            None => {
+                tx.execute(
+                    "UPDATE runs SET nested_definitions = (SELECT nested_definitions FROM runs WHERE id = ?2) WHERE id = ?1",
+                    params![id, source.id],
+                )?;
+            }
+        }
         let mut visits = std::collections::HashMap::<String, u32>::new();
         for row in seeds {
             let visit = visits.entry(row.node_id.clone()).or_default();
@@ -2796,7 +2809,7 @@ impl SqliteDb {
         Self::close_feedback_in(
             &tx,
             run_id,
-            "Orchevia restarted before this feedback was handled. Recover the run to handle it there.",
+            "Orchevia restarted before this feedback was handled. Go on with the run to handle it there.",
             &now,
         )?;
         tx.commit()?;
@@ -5098,6 +5111,7 @@ mod feedback_tests {
             &RunExecution::default(),
             &[],
             "req",
+            None,
         )
         .expect("recover");
         let carried = db.list_feedback("run-2").expect("list");

@@ -489,15 +489,47 @@ pub async fn recover_run(
         .engine
         .recover_run(&run_id, &new_id, &choices, &fingerprint, &request_id)
         .map_err(|e| e.to_string())?;
+    execute_recovered(&state, recovered, &new_id)
+}
+
+/// Go on where a failed run stopped. With `changed` it uses the workflow as it
+/// is saved now.
+#[tauri::command]
+pub async fn go_on_with_run(
+    state: State<'_, AppState>,
+    run_id: String,
+    changed: bool,
+    request_id: String,
+) -> Result<RunStarted, String> {
+    if changed {
+        let run = state.db.get_run(&run_id).map_err(|e| e.to_string())?;
+        let workflow_id = run.ok_or("This run is not there any more.")?.workflow_id;
+        let connector = &state.connector;
+        connector.before_start(&state.db, &workflow_id).await?;
+    }
+    let new_id = format!("run-{}", Uuid::new_v4().simple());
+    let recovered = state
+        .engine
+        .go_on(&run_id, &new_id, changed, &request_id)
+        .map_err(|e| e.to_string())?;
+    execute_recovered(&state, recovered, &new_id)
+}
+
+/// A repeated request gives back its run, which already works.
+fn execute_recovered(
+    state: &AppState,
+    recovered: String,
+    new_id: &str,
+) -> Result<RunStarted, String> {
     if recovered == new_id {
         let workflow = state
             .db
-            .get_run_workflow(&new_id)
+            .get_run_workflow(new_id)
             .map_err(|e| e.to_string())?
             .ok_or("Run snapshot unavailable.")?;
         let db = Arc::clone(&state.db);
         let cancel = state.cancel.clone();
-        let child_id = new_id.clone();
+        let child_id = recovered.clone();
         tokio::spawn(async move {
             Engine::new(db, cancel).execute(workflow, child_id).await;
         });
@@ -2345,6 +2377,9 @@ const MAX_GOAL_CHARS: usize = 12_000;
 pub struct WorkflowAssistanceRequest {
     pub workflow_id: String,
     pub mode: orchevia_core::generation::AssistanceMode,
+    /// The failed run that a repair is for.
+    #[serde(default)]
+    pub run_id: Option<String>,
 }
 
 /// Every request has its own progress channel and its own cancellation flag.
@@ -2527,8 +2562,10 @@ pub async fn generate_workflow(
     let mut profile_context =
         orchevia_core::generation::build_profile_context(&effective, &role_map, &memory_context);
     if let (Some(workflow), Some(request)) = (&base, &assistance) {
-        let run_context =
-            orchevia_core::generation::latest_assistance_run_context(&state.db, workflow)?;
+        let run_context = match &request.run_id {
+            Some(run) => orchevia_core::generation::failed_run_context(&state.db, workflow, run)?,
+            None => orchevia_core::generation::latest_assistance_run_context(&state.db, workflow)?,
+        };
         profile_context.push('\n');
         profile_context.push_str(&orchevia_core::generation::build_assistance_context(
             workflow,

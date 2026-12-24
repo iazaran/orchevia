@@ -139,7 +139,7 @@ _Waiting_, then _Being checked_, then _Being addressed_ or _Already satisfied_, 
 correction reruns the tests before the push, and that the push happens once. Send
 feedback after the push started and check that it reads _Arrived after publishing_.
 Quit Orchevia during a feedback check, reopen it, and check that the run failed, the
-feedback reads _Not processed_, and **Recover failed run** carries it over.
+feedback reads _Not processed_, and **Go on from this step** carries it over.
 
 **MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check server** on a working server
 lists its tools; on a server whose command is wrong it fails at _Program found_ or

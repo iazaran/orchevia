@@ -1340,7 +1340,7 @@ async fn a_loop_step_a_correction_sends_round_runs_for_real_in_a_recovered_run()
         ..Default::default()
     };
     let id =
-        h.db.create_recovery_run("fb-lr-2", &source, &wf, &execution, &seeds, "req-lr")
+        h.db.create_recovery_run("fb-lr-2", &source, &wf, &execution, &seeds, "req-lr", None)
             .expect("recover");
     let snapshot = h.db.get_run_workflow(&id).expect("wf").expect("snapshot");
     Arc::clone(&h.engine).execute(snapshot, id.clone()).await;

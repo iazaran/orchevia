@@ -9,6 +9,7 @@ import { UndoFiles } from './UndoFiles';
 import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
+import { FailedRun } from './FailedRun';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import {
   isPractice,
@@ -85,6 +86,7 @@ import { ShareReportDialog } from './SharedReports';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { errorMessage } from '../lib/errors';
+import { endingOf } from '../lib/failure-help';
 import { countAgentAttempts, reportedSpend } from '../lib/run-controls';
 import {
   allowedRounds,
@@ -858,6 +860,7 @@ export function RunsView(): React.JSX.Element {
     !questionsPaused;
   const stepNumber = new Map(results.map((r, index) => [r.id, index + 1]));
   const runWorkflow = snapshot?.runId === activeRunId ? snapshot.workflow : null;
+  const ending = endingOf(runWorkflow, results);
   const nodesById = useMemo(
     () => new Map(runWorkflow?.nodes.map((n) => [n.id, n])),
     [runWorkflow],
@@ -875,7 +878,9 @@ export function RunsView(): React.JSX.Element {
   // longer hold every step they ran: count those by their recorded rows.
   const countingWorkflow =
     runWorkflow !== null &&
-    results.every((row) => isBookkeeping(row) || nodesById.has(row.nodeId))
+    results.every(
+      (row) => isBookkeeping(row) || row.nodeId === 'run' || nodesById.has(row.nodeId),
+    )
       ? runWorkflow
       : null;
   // A deleted workflow keeps the name saved with its run.
@@ -1809,14 +1814,6 @@ export function RunsView(): React.JSX.Element {
                         Open the waiting run
                       </button>
                     )}
-                  {/* The run that started it is the one to recover. */}
-                  {mayRun() &&
-                    activeRun.status === 'failed' &&
-                    !isNestedRun(activeRun) && (
-                      <button className="btn" onClick={() => setRecoveryId(activeRun.id)}>
-                        Recover failed run
-                      </button>
-                    )}
                   {mayEdit() && (
                     <RememberRunButton
                       run={activeRun}
@@ -1942,6 +1939,24 @@ export function RunsView(): React.JSX.Element {
                       : {})}
                   />
                 )}
+                {activeRun.status === 'failed' &&
+                  !updatingFinalSteps &&
+                  (runWorkflow !== null || snapshot.failed === true) && (
+                    <FailedRun
+                      key={`failed-${activeRun.id}`}
+                      run={activeRun}
+                      workflow={runWorkflow}
+                      saved={workflows.find((w) => w.id === activeRun.workflowId)}
+                      ending={ending}
+                      step={ending.row && stepNumber.get(ending.row.id)}
+                      waiting={offline || holdActions}
+                      onStarted={async (runId) => {
+                        await refreshRuns();
+                        await selectRun(runId);
+                      }}
+                      onChoose={() => setRecoveryId(activeRun.id)}
+                    />
+                  )}
                 {(() => {
                   if (!finished || updatingFinalSteps) return null;
                   const note = practiceNote(activeRun.execution?.options);
@@ -1949,22 +1964,11 @@ export function RunsView(): React.JSX.Element {
                     succeeded: activeRun.status === 'succeeded',
                     note,
                   });
-                  const report = full?.row;
-                  const outcomes = full?.outcomes === true;
-                  // A rejected approval stops a run as surely as a failed step.
-                  const failedRow =
-                    activeRun.status === 'failed'
-                      ? [...results]
-                          .reverse()
-                          .find((r) => r.status === 'failed' || r.status === 'rejected')
-                      : undefined;
                   // Wait for the run's workflow: without it a branch decision
                   // cannot be told apart from a real report.
-                  if (
-                    snapshot.failed === true ||
-                    (full === null && failedRow === undefined)
-                  )
-                    return null;
+                  if (snapshot.failed === true || full === null) return null;
+                  const report = full.row;
+                  const outcomes = full.outcomes;
                   const reportNode = report ? nodeFor(report.nodeId) : null;
                   // Only a step that was asked for a short result (v0.6.0)
                   // shows one; any other reply may use the heading itself.
@@ -1986,9 +1990,9 @@ export function RunsView(): React.JSX.Element {
                       ? null
                       : (reportNode?.label ?? report.nodeId);
                   // What the dialog, Copy and Save as all give.
-                  const fullText = full === null ? '' : reportMarkdown(full);
-                  const own = full?.parts.filter((part) => part.own) ?? [];
-                  const [printed] = full?.parts.filter((part) => !part.own) ?? [];
+                  const fullText = reportMarkdown(full);
+                  const own = full.parts.filter((part) => part.own);
+                  const [printed] = full.parts.filter((part) => !part.own);
                   // A link holds the recorded output of the step alone.
                   const shared =
                     report === undefined || report.stdout.trim() === ''
@@ -2064,19 +2068,6 @@ export function RunsView(): React.JSX.Element {
                             </button>
                           )}
                         </div>
-                        {failedRow !== undefined && (
-                          <Notice inline variant="error" className="run-report-failure">
-                            <a href={`#run-result-${String(failedRow.id)}`}>
-                              Stopped at step{' '}
-                              {String(stepNumber.get(failedRow.id) ?? '?')} ·{' '}
-                              {nodeFor(failedRow.nodeId)?.label ?? failedRow.nodeId}
-                            </a>
-                            {failedRow.status === 'rejected' && <> (rejected)</>}
-                            {failedRow.error !== undefined && failedRow.error !== '' && (
-                              <>: {failedRow.error}</>
-                            )}
-                          </Notice>
-                        )}
                         {own.map(({ text }) => (
                           <div key={text} className="report-preview report-result">
                             <MarkdownText text={text} allowRaw={false} />
@@ -2091,7 +2082,7 @@ export function RunsView(): React.JSX.Element {
                           </p>
                         )}
                         {printed !== undefined &&
-                          full?.place !== 'only' &&
+                          full.place !== 'only' &&
                           (shortResult !== null ? (
                             // The short result the step ended with (v0.6.0);
                             // the full reply opens below.
@@ -2153,7 +2144,7 @@ export function RunsView(): React.JSX.Element {
                             Report — {reportName ?? workflowName}
                           </h3>
                           <div className="modal-body">
-                            {full?.parts.map(({ heading, text, own: ours }, index) => (
+                            {full.parts.map(({ heading, text, own: ours }, index) => (
                               <Fragment key={index}>
                                 {heading !== undefined && <h4>{heading}</h4>}
                                 {ours ? (

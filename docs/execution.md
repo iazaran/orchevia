@@ -199,8 +199,8 @@ in the run where it ran.
 below fails that item. After a restart, runs that waited still wait. Runs that worked are
 closed as failed, with those above and below them, also when the step is set to _Go on_.
 No item starts again by itself.
-**Recover failed run** on the first run keeps the items that succeeded with the same
-values. When you choose **Execute again** for the step that failed, the item that failed
+**Go on from this step** on the first run keeps the items that succeeded with the same
+values. The item that failed
 continues where it stopped, in the same folder: it uses the results of the steps that
 succeeded and starts at the one that failed. If its worktree is gone, it starts from its
 first step. The items after it then run. In a loop this counts for the round that failed;
@@ -489,16 +489,38 @@ Copy the workspace folder separately to keep files that runs made there. Its pat
 is shown in **Settings → Tools & folders → Workspace**. Restore the folders with
 Orchevia closed, then open the app and check your workflows, settings and history.
 
-## Recovering failed runs
+## When a run fails
 
-Select a failed run and choose **Recover failed run**. Review a choice for every
-potential tool step, including dormant branches: **Reuse successful output**,
-**Execute again**, or **Skip this step**. Failed/cancelled invocations may have
-partially written files or external state; explicit replay is your decision to
-execute again. Skips supply no successful output and can skip downstream work.
+Open the run. The card at the top says in plain words what went wrong and what to do about it:
+the step ran out of time, the AI is signed out, the limit of your plan was reached, a folder is
+gone, and so on. Orchevia recognizes these causes itself, without asking an AI. **What it said**
+shows the original text.
 
-Recovery creates a linked run from the original snapshot and input values. The
-source is unchanged. Legacy history without an original snapshot cannot be recovered.
+- **A fix with one click.** Where one setting solves it, the button names it, for example **Give it
+  20 minutes and go on**. It changes the saved workflow and goes on with the run.
+- **Suggest a repair** asks an AI that you choose. It gets the workflow, the end of what the failed
+  step printed and what you know about it. It suggests the smallest change that helps. You see every
+  change first, then choose **Apply and go on with the run** or **Only apply**. When the cause is not
+  in the workflow, it changes nothing and says what to do. The button is missing when Orchevia
+  already knows that a change cannot help, such as a full disk.
+- **Go on from this step** tries again. When you changed the workflow yourself since the run, choose
+  **Go on with the changed workflow** or **without the changes**.
+
+Finished steps keep their results and are not done again. With a changed workflow, the steps that you
+changed and all steps that use their results are done again too. New names and positions do not count
+as a change. The step that failed starts over: what it already sent or changed stays. To take back
+its changes of files, use [**Undo file changes**](#undo-file-changes) first.
+
+**Choose for each step…** opens the list of all steps that do something. For each one choose **Keep
+its result**, **Do it again** or **Skip it**. A skipped step gives nothing to the steps after it, so
+they may be skipped too.
+
+Going on creates a new, linked run; the failed one is unchanged. Without **the changed workflow** it
+uses the workflow and the answers of the failed run. Very old runs that were saved without their
+workflow cannot go on.
+
+### What is done again
+
 Failed/cancelled work invalidates graph and data dependents,
 including context/input handoffs and loop cycles. Changing an upstream choice to
 replay or skip also prohibits dependent reuse. Retained results enter routing
