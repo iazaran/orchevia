@@ -31,7 +31,7 @@ import {
   type ShownReason,
 } from './rehearsal';
 import { reportResult, stepLabel } from './run-report';
-import { reportedSpend } from './run-controls';
+import { isRecord, reportedSpend } from './run-controls';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 
 type Vars = Record<string, string>;
@@ -65,6 +65,8 @@ export interface TrialHost {
     node: WorkflowNode,
     rows: StoredNodeResult[],
     why: ShownReason,
+    /** What a table has now does not matter for past work. */
+    past?: boolean,
   ): ShownRow;
   /** The words that a person approved for a step. */
   approved(runId: string, nodeId: string): { content: string } | null;
@@ -246,10 +248,17 @@ export class MockTrials {
           .find((one) => one.nodeId === node.id && one.result.status === 'succeeded');
       if (found === undefined) return shown;
       const rehearsed = { ...(shown.about.rehearsed as object), unknown: false };
+      const kept = found.result.structured?.recordsKept;
       return {
         ...shown,
         answer: found.result.stdout ?? '',
-        about: { ...shown.about, rehearsed, asked, stored: true },
+        about: {
+          ...shown.about,
+          ...(isRecord(kept) && { recordsKept: kept }),
+          rehearsed,
+          asked,
+          stored: true,
+        },
       };
     }
     if (found !== undefined)
@@ -393,7 +402,14 @@ export class MockTrials {
     )
       return null;
     try {
-      const { about: shown } = this.host.shown(workflow, run, node, before, 'sends');
+      const { about: shown } = this.host.shown(
+        workflow,
+        run,
+        node,
+        before,
+        'sends',
+        true,
+      );
       const { what, text } = shown.rehearsed as { what: string; text: string };
       const words = this.host.approved(run.id, node.id);
       return { what, text: words?.content ?? text };

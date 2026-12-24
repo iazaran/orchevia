@@ -485,5 +485,66 @@
       "node.ids": "text"
     },
     "problems": ["ids"]
+  },
+  {
+    "name": "records in a table are what the step got, not a place",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "keep",
+        "type": "file",
+        "label": "keep",
+        "config": {
+          "file": {
+            "action": "record",
+            "path": "Invoices.csv",
+            "text": "{{input.mailText}}",
+            "records": {
+              "fields": [
+                {
+                  "name": "Number",
+                  "type": "text",
+                  "key": true
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "own",
+        "type": "file",
+        "label": "own",
+        "config": {
+          "file": {
+            "action": "record",
+            "path": "Invoices.csv",
+            "text": "Number\n1",
+            "records": {
+              "fields": [
+                {
+                  "name": "Number",
+                  "type": "text",
+                  "key": true
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "sum",
+        "type": "agent",
+        "label": "sum",
+        "config": {
+          "prompt": "Sum up {{node.keep.output}}"
+        }
+      }
+    ],
+    "origins": {
+      "node.keep": "text",
+      "node.sum": "told"
+    },
+    "problems": []
   }
 ]

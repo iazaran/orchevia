@@ -10,6 +10,7 @@ import {
   type WorkflowNode,
 } from '../lib/workflow';
 import { useAppStore } from '../store';
+import { expectNoAxeViolations } from '../test/axe';
 import { ConfirmHost } from './ConfirmDialog';
 import { KeysView } from './KeysView';
 import {
@@ -64,7 +65,9 @@ function open(kind: keyof typeof EDITORS, config: NodeConfig = {}): { now: NodeC
   }
   render(
     <>
-      <Host />
+      <main>
+        <Host />
+      </main>
       <ConfirmHost />
     </>,
   );
@@ -321,3 +324,78 @@ it('saves a result as a file in the folder of the workflow, or in another one', 
   expect(screen.getByLabelText('The file')).toHaveValue('~/Notes/News/a-b.csv');
   expect(screen.queryByLabelText('What to add')).toBeNull();
 });
+
+it('sets up a table of records, and shows how a text would be read', async () => {
+  __setMockBackendForTests();
+  const user = userEvent.setup();
+  const stored = open('file', {
+    file: { action: 'add', path: 'Invoices.csv', text: '{{node.news.output}}' },
+  });
+  await user.selectOptions(
+    screen.getByLabelText('What to do'),
+    'Keep records in a table',
+  );
+  await user.selectOptions(
+    screen.getByLabelText('Start with the fields for'),
+    'Invoices',
+  );
+  expect(stored.now.file?.records?.fields.map(({ name }) => name)).toEqual([
+    'Source',
+    'Supplier',
+    'Number',
+    'Date',
+    'Amount',
+    'Currency',
+    'Due',
+  ]);
+  expect(screen.queryByLabelText('Start with the fields for')).toBeNull();
+  // What tells records apart is always needed.
+  const number = within(screen.getByRole('group', { name: 'Number' }));
+  expect(number.getByLabelText('Every entry must have it')).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Remove: Due' }));
+  const amount = within(screen.getByRole('group', { name: 'Amount' }));
+  await user.click(amount.getByText('Ask me when it is unusual'));
+  await user.type(amount.getByLabelText('More than'), '1000');
+  expect(stored.now.file?.records?.fields[4]).toEqual({
+    name: 'Amount',
+    type: 'amount',
+    required: true,
+    max: '1000',
+  });
+
+  // `1,250` can be two amounts, until somebody says how the source writes it.
+  const sample = screen.getByLabelText('Try it with a text');
+  await user.clear(sample);
+  await user.click(sample);
+  await user.paste(
+    '[{"supplier": "Blue Harbor", "number": "INV-7", "date": "2026-12-10", "amount": "EUR 1,250"}]',
+  );
+  const list = (): HTMLElement =>
+    within(sample.closest('.field') as HTMLElement).getByRole('list');
+  expect(list()).toHaveTextContent('Not clear');
+  await user.selectOptions(
+    screen.getByLabelText('How the entries write numbers'),
+    '1.250,50 with a comma before the cents',
+  );
+  expect(list()).toHaveTextContent('New');
+  expect(list()).toHaveTextContent('EUR');
+  await user.selectOptions(
+    screen.getByLabelText('How the entries write numbers'),
+    '1,250.50 with a point before the cents',
+  );
+  expect(list()).toHaveTextContent('Unusual');
+  expect(list()).toHaveTextContent('more than 1000, the limit that you set');
+  await expectNoAxeViolations();
+
+  // The other actions do not keep the fields.
+  await user.selectOptions(
+    screen.getByLabelText('What to do'),
+    'Add to a file or a table',
+  );
+  expect(stored.now.file).toEqual({
+    action: 'add',
+    path: 'Invoices.csv',
+    text: '{{node.news.output}}',
+  });
+  // Many controls and one look at all of them.
+}, 30_000);

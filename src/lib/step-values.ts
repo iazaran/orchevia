@@ -5,6 +5,7 @@
 
 import { getBackend } from './backend';
 import { localDay } from './dashboard';
+import { keepsRecords } from './file-step';
 import { NODE_KIND_META, type Workflow } from './workflow';
 
 /** What the values of a step can use, with a name people know. */
@@ -20,10 +21,15 @@ export function stepValues(
     { value: '{{run.date}}', label: 'Date of the run' },
     ...workflow.nodes
       .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
-      .map((n) => ({
-        value: `{{node.${n.id}.output}}`,
-        label: `Result: ${n.label?.trim() || NODE_KIND_META[n.type].label}`,
-      })),
+      .flatMap((n) => {
+        const name = n.label?.trim() || NODE_KIND_META[n.type].label;
+        return [
+          { value: `{{node.${n.id}.output}}`, label: `Result: ${name}` },
+          ...(keepsRecords(n)
+            ? [{ value: `{{node.${n.id}.summary}}`, label: `In one sentence: ${name}` }]
+            : []),
+        ];
+      }),
   ];
 }
 

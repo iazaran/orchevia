@@ -525,6 +525,7 @@ impl SqliteDb {
         conn.execute_batch(crate::shared_reports::TABLE)?;
         conn.execute_batch(crate::actions::TABLE)?;
         conn.execute_batch(crate::examples::TABLES)?;
+        conn.execute_batch(crate::record_review::TABLE)?;
         conn.execute_batch(crate::project_files::TABLES)?;
         conn.execute_batch(crate::browser_activity::TABLES)?;
         conn.execute_batch(crate::web_export::TABLE)?;

@@ -705,6 +705,120 @@
         "post": "sends",
         "fine": "depends"
       }
+    },
+    {
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "keep",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "record",
+              "path": "Invoices.csv",
+              "text": "[]",
+              "records": {
+                "fields": [
+                  {
+                    "name": "Number",
+                    "type": "text",
+                    "key": true
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "look",
+          "type": "condition",
+          "config": {
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.keep.toReview",
+                  "op": "contains",
+                  "right": "ok"
+                }
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "say",
+          "type": "data",
+          "config": {
+            "data": {
+              "source": "{{node.keep.summary}}",
+              "changes": []
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "config": {},
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "start-keep-",
+          "source": "start",
+          "target": "keep"
+        },
+        {
+          "id": "keep-look-",
+          "source": "keep",
+          "target": "look"
+        },
+        {
+          "id": "look-say-true",
+          "source": "look",
+          "target": "say",
+          "label": "true"
+        },
+        {
+          "id": "look-end-false",
+          "source": "look",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "say-end-",
+          "source": "say",
+          "target": "end"
+        }
+      ],
+      "shown": {
+        "keep": "changes",
+        "look": "depends",
+        "say": "depends"
+      }
     }
   ],
   "ways": [

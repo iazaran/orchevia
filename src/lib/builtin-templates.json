@@ -6465,7 +6465,7 @@
     "id": "mail-invoices",
     "version": 1,
     "name": "Invoices from Mail into a Table",
-    "description": "Each invoice or receipt that arrives by mail becomes a row in one table: date, sender, number, amount and due day. The attached files are kept in the same folder.",
+    "description": "Each invoice or receipt that arrives by mail becomes a row in one table: date, supplier, number, amount and due day. The same invoice never gets a second row, and one with a missing or unclear value waits for your look. The attached files are kept in the same folder.",
     "category": "everyday",
     "workflow": {
       "schemaVersion": 6,
@@ -6495,7 +6495,7 @@
           "config": {
             "args": [],
             "agentRole": "analyst",
-            "prompt": "Find the invoices and receipts in the mail below and in its attached files, and take out their facts. Read Markdown, text, HTML, CSV and subtitle files directly, a PDF with your file reading tool, and a Word (.docx), OpenDocument (.odt, .ods) or EPUB file with python3 using its zipfile and xml modules; never install packages. Look at a picture with your file reading tool. Answer only with JSON: a list with one object for each invoice and the fields \"date\" (as 2026-01-31), \"from\", \"number\", \"amount\" (a number with a point, such as 49.90), \"currency\", \"due\" and \"file\" (the name of its file). Leave a field empty when nothing says it, and never guess. Answer [] when there is no invoice.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}\n\nAttached files: {{input.mailFiles}}",
+            "prompt": "Find the invoices and receipts in the mail below and in its attached files, and take out their facts. Read Markdown, text, HTML, CSV and subtitle files directly, a PDF with your file reading tool, and a Word (.docx), OpenDocument (.odt, .ods) or EPUB file with python3 using its zipfile and xml modules; never install packages. Look at a picture with your file reading tool. Answer only with JSON: a list with one object for each invoice and the fields \"date\", \"supplier\" (who sends the invoice), \"number\", \"amount\" (the total to pay, exactly as it is written there, such as 1.250,50), \"currency\" (as EUR or USD), \"due\" and \"file\" (the name of its file). Write a day as 2026-01-31, but copy it exactly as it is when it can mean two days, such as 03/04/2026. Leave a field empty when nothing says it, and never guess. Answer [] when there is no invoice.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}\n\nAttached files: {{input.mailFiles}}",
             "requiredTools": ["Read", "Bash(python3 *)"],
             "extendOnOutput": false
           },
@@ -6517,7 +6517,7 @@
                 {
                   "left": "node.facts.output",
                   "op": "contains",
-                  "right": "\"amount\""
+                  "right": "\"supplier\""
                 }
               ]
             }
@@ -6535,12 +6535,51 @@
             "args": [],
             "extendOnOutput": false,
             "file": {
-              "action": "add",
+              "action": "record",
               "path": "Invoices.csv",
-              "text": "{{node.facts.output}}"
+              "text": "{{node.facts.output}}",
+              "records": {
+                "fields": [
+                  {
+                    "name": "Date",
+                    "type": "date",
+                    "required": true
+                  },
+                  {
+                    "name": "Supplier",
+                    "type": "text",
+                    "required": true,
+                    "key": true
+                  },
+                  {
+                    "name": "Number",
+                    "type": "text",
+                    "required": true,
+                    "key": true
+                  },
+                  {
+                    "name": "Amount",
+                    "type": "amount",
+                    "required": true
+                  },
+                  {
+                    "name": "Currency",
+                    "type": "currency",
+                    "required": true
+                  },
+                  {
+                    "name": "Due",
+                    "type": "date"
+                  },
+                  {
+                    "name": "File",
+                    "type": "source"
+                  }
+                ]
+              }
             }
           },
-          "label": "Add it to the table"
+          "label": "Keep it in the table"
         },
         {
           "id": "line",
@@ -6553,16 +6592,20 @@
             "args": [],
             "extendOnOutput": false,
             "data": {
-              "source": "{{node.facts.output}}",
+              "source": "{{node.add.output}}",
               "changes": [
                 {
+                  "op": "take",
+                  "path": "records"
+                },
+                {
                   "op": "text",
-                  "template": "{{item.from}}: {{item.amount}} {{item.currency}}, due {{item.due}}"
+                  "template": "{{item.Supplier}} {{item.Number}}: {{item.Amount}} {{item.Currency}}"
                 }
               ]
             }
           },
-          "label": "Put it in one line"
+          "label": "Put the new ones in lines"
         },
         {
           "id": "tell",
@@ -6573,9 +6616,9 @@
           },
           "config": {
             "args": [],
-            "message": "{{node.line.output}}",
+            "message": "{{node.add.summary}}\n\n{{node.line.output}}",
             "extendOnOutput": false,
-            "subject": "New invoice in your table",
+            "subject": "Invoices from your mail",
             "sendTo": "inbox"
           },
           "label": "Tell me"

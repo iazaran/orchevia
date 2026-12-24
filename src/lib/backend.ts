@@ -376,9 +376,18 @@ import {
   type Way,
 } from './earlier';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
+import { keptAbout, MockRecords, sampleKept, type StoredRecord } from './mock-records';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MockTrials } from './mock-trials';
 import type { Allowed, Contender, Example, Judged, Trial, TrialRun } from './examples';
+import type {
+  RecordCheck,
+  RecordDecided,
+  RecordDecision,
+  RecordReview,
+  RecordsWaiting,
+} from './record-review';
+import { noticeText, type Typed } from './records';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import {
   ASKED,
@@ -472,9 +481,11 @@ import {
   filePath,
   isTableFile,
   isTooLong,
+  keepsRecords,
   MAX_FILES_LISTED,
   needsCare,
   numberedPath,
+  RECORD_VALUES,
   tooLong,
 } from './file-step';
 import { makesValue, OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
@@ -689,6 +700,14 @@ export interface Backend {
   judgeCase(trialId: string, exampleId: string, judged: Judged | null): Promise<Trial>;
   /** From now on, what came out of the test is what is right. */
   acceptCase(trialId: string, exampleId: string): Promise<Example>;
+  /** The tables with entries that wait for the person. */
+  listWaitingRecords(): Promise<RecordsWaiting[]>;
+  /** The entries of one table, beside the table as it is now. */
+  reviewRecords(place: string): Promise<RecordReview>;
+  /** What a correction would do, also to the other entries. Saves nothing. */
+  checkRecord(id: number, values: Typed): Promise<RecordCheck>;
+  /** Do what the person decided, each only when it is still as they saw it. */
+  decideRecords(decisions: RecordDecision[]): Promise<RecordDecided[]>;
   /** What the person did before with the approval that a run waits for. */
   approvalHabit(runId: string): Promise<ApprovalHabit | null>;
   /** After a yes: let this approval go on by itself the next times. */
@@ -1425,6 +1444,18 @@ class TauriBackend implements Backend {
   }
   acceptCase(trialId: string, exampleId: string): Promise<Example> {
     return this.invoke('accept_case', { trialId, exampleId });
+  }
+  listWaitingRecords(): Promise<RecordsWaiting[]> {
+    return this.invoke('list_waiting_records');
+  }
+  reviewRecords(place: string): Promise<RecordReview> {
+    return this.invoke('review_records', { place });
+  }
+  checkRecord(id: number, values: Typed): Promise<RecordCheck> {
+    return this.invoke('check_record', { id, values });
+  }
+  decideRecords(decisions: RecordDecision[]): Promise<RecordDecided[]> {
+    return this.invoke('decide_records', { decisions });
   }
   getRun(runId: string): Promise<StoredRun | null> {
     return this.invoke('get_run', { runId });
@@ -2225,6 +2256,23 @@ class MockBackend implements Backend {
   private seen = new Map<string, { item: string; runId: string }[]>();
   /** What the simulated steps sent or changed (`actions.rs`). */
   private outside: OutsideAction[] = [];
+  /** Entries of a table that wait, and those that are settled. */
+  private records = new MockRecords({
+    read: (place) => this.mockDisk().get(place)?.text ?? null,
+    write: (place, content, rows) => {
+      for (const { keeper, title, line } of rows) {
+        const run = this.runs.find((one) => one.id === keeper.runId);
+        const node = this.runWorkflows
+          .get(keeper.runId)
+          ?.nodes.find((one) => one.id === keeper.nodeId);
+        if (run !== undefined && node !== undefined)
+          this.wentOut(run, node, 'file', { target: place, title, content: line });
+      }
+      const [first] = rows;
+      if (first !== undefined)
+        this.mockWrite(first.keeper.runId, first.keeper.nodeId, place, content);
+    },
+  });
   private counter = 1;
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -2364,6 +2412,7 @@ class MockBackend implements Backend {
         trials?: Trial[];
         seen?: [string, { item: string; runId: string }[]][];
         outside?: OutsideAction[];
+        records?: StoredRecord[];
         projectFiles?: MockProjectData;
       };
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
@@ -2430,6 +2479,7 @@ class MockBackend implements Backend {
       this.memoryEntryCounter = data.memoryEntryCounter ?? 1;
       this.seen = new Map(data.seen ?? []);
       this.outside = data.outside ?? [];
+      this.records.rows = data.records ?? [];
       // Runs a reload stopped still add their notes (as the engine at start).
       for (const id of interrupted) this.recordMockRunMemory(id);
     } catch {
@@ -2489,6 +2539,7 @@ class MockBackend implements Backend {
               }),
           ...(this.seen.size === 0 ? {} : { seen: [...this.seen.entries()] }),
           ...(this.outside.length === 0 ? {} : { outside: this.outside }),
+          ...(this.records.rows.length === 0 ? {} : { records: this.records.rows }),
           projectFiles: this.projectFiles.data(),
         }),
       );
@@ -3878,6 +3929,7 @@ class MockBackend implements Backend {
             ...(node.type === 'command'
               ? { command: mockStepCommand(workflow, runId, node, run.inputs ?? {}) }
               : {}),
+            ...(status === 'succeeded' ? sampleKept(node, row.stdout) : {}),
             ...this.correctionMeta(runId, nodeId),
           });
           if (status !== 'retrying') break;
@@ -5978,6 +6030,15 @@ class MockBackend implements Backend {
         node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '',
       (node) => this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
       this.outlook.accounts(),
+      [],
+      (node) => {
+        if (!keepsRecords(node)) return undefined;
+        const { text = '', records } = node.config.file ?? {};
+        const rendered = renderPromptStrict(text, vars);
+        if ('error' in rendered) throw new Error(rendered.error);
+        const place = this.mockFilePlace(workflow, run, node, vars);
+        return this.records.preview(place, records ?? { fields: [] }, rendered.rendered);
+      },
     );
   }
 
@@ -6053,6 +6114,24 @@ class MockBackend implements Backend {
     line.updatedAt = new Date().toISOString();
     this.persist();
     return line;
+  }
+
+  async listWaitingRecords(): Promise<RecordsWaiting[]> {
+    return this.records.waiting();
+  }
+
+  async reviewRecords(place: string): Promise<RecordReview> {
+    return structuredClone(this.records.review(place));
+  }
+
+  async checkRecord(id: number, values: Typed): Promise<RecordCheck> {
+    return structuredClone(this.records.check(id, values));
+  }
+
+  async decideRecords(decisions: RecordDecision[]): Promise<RecordDecided[]> {
+    const done = this.records.decide(decisions);
+    this.persist();
+    return done;
   }
 
   /** The words that a person said yes to for this step (`exact::standing`). */
@@ -7928,8 +8007,8 @@ class MockBackend implements Backend {
     profile: (id) => this.profiles.get(id),
     vars: (workflow, run, rows) => mockVariables(workflow, run, rows, run.inputs ?? {}),
     reason: (workflow, run, node, rows) => this.shownIn(workflow, run, node, rows),
-    shown: (workflow, run, node, rows, why) => {
-      const { answer, about } = this.shownStep(workflow, run, node, rows, why);
+    shown: (workflow, run, node, rows, why, past) => {
+      const { answer, about } = this.shownStep(workflow, run, node, rows, why, past);
       return { answer, about: { ...about } };
     },
     approved: (runId, nodeId) => {
@@ -8096,15 +8175,23 @@ class MockBackend implements Backend {
     node: WorkflowNode,
     rows: StoredNodeResult[],
     why: ShownReason,
+    /** What a table has now does not matter for past work. */
+    past = false,
   ): ReturnType<typeof mockShownStep> {
     const inputs = run.inputs ?? {};
     const vars = mockVariables(workflow, run, rows, inputs);
+    const place =
+      node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '';
+    const wanted = node.config.file?.records ?? { fields: [] };
     return mockShownStep(workflow, node, why, vars, {
       command:
         node.type === 'command' ? mockStepCommand(workflow, run.id, node, inputs) : '',
       app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
       mailboxes: this.outlook.accounts(),
-      file: node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '',
+      file: place,
+      ...(past
+        ? {}
+        : { records: (text: string) => this.records.preview(place, wanted, text) }),
     });
   }
 
@@ -8249,6 +8336,10 @@ class MockBackend implements Backend {
     }
     const rendered = renderPromptStrict(work.text ?? '', vars);
     if ('error' in rendered) throw new Error(rendered.error);
+    if (work.action === 'record') {
+      this.mockKeepRecords(workflow, run, node, path, rendered.rendered);
+      return;
+    }
     const text = (
       this.approvedWords(run.id, node.id)?.content ?? rendered.rendered
     ).trimEnd();
@@ -8268,22 +8359,7 @@ class MockBackend implements Backend {
       for (let n = 2; work.replace !== true && disk.has(target); n++)
         target = numberedPath(path, n);
     }
-    const at = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\'));
-    const folder = target.slice(0, at);
-    const relPath = target.slice(at + 1);
-    this.runFiles.set(run.id, [
-      ...(this.runFiles.get(run.id) ?? []).filter((file) => file.path !== target),
-      {
-        path: target,
-        folder,
-        relPath,
-        size: new TextEncoder().encode(content).length,
-        modifiedAt: new Date().toISOString(),
-        kind: fileKindOf(relPath),
-        nodeId: node.id,
-        text: content,
-      },
-    ]);
+    const folder = this.mockWrite(run.id, node.id, target, content);
     this.wentOut(run, node, 'file', { target, content: text });
     const row = this.pushResult(run.id, node.id, 'succeeded', target);
     if (rows !== null && rows.leftOut.length > 0)
@@ -8292,6 +8368,80 @@ class MockBackend implements Backend {
       file: { wrote: target, rows: rows?.count ?? null },
       outputFolder: folder,
     });
+  }
+
+  /** Put a file on the disk of the preview. Gives back its folder. */
+  private mockWrite(
+    runId: string,
+    nodeId: string,
+    target: string,
+    content: string,
+  ): string {
+    const at = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\'));
+    const folder = target.slice(0, at);
+    const relPath = target.slice(at + 1);
+    this.runFiles.set(runId, [
+      ...(this.runFiles.get(runId) ?? []).filter((file) => file.path !== target),
+      {
+        path: target,
+        folder,
+        relPath,
+        size: new TextEncoder().encode(content).length,
+        modifiedAt: new Date().toISOString(),
+        kind: fileKindOf(relPath),
+        nodeId,
+        text: content,
+      },
+    ]);
+    return folder;
+  }
+
+  /** The step that keeps records in a table (`engine/recording.rs`). */
+  private mockKeepRecords(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    place: string,
+    text: string,
+  ): void {
+    const kept = this.records.keep(
+      {
+        runId: run.id,
+        workflowId: workflow.id,
+        workflowName: workflow.name,
+        nodeId: node.id,
+        step: stepLabel(node.id, node.label),
+      },
+      place,
+      node.config.file?.records ?? { fields: [] },
+      text,
+      this.approvedWords(run.id, node.id)?.revision,
+    );
+    if (kept.notice !== null)
+      this.tellInbox('records', kept.notice, noticeText(kept.counts), run.id);
+    const row = this.pushResult(run.id, node.id, 'succeeded', kept.text);
+    row.stderr = kept.note;
+    const at = Math.max(place.lastIndexOf('/'), place.lastIndexOf('\\'));
+    row.structuredJson = JSON.stringify({
+      file: { wrote: kept.counts.added > 0 ? place : null, rows: kept.counts.added },
+      ...(kept.counts.added > 0 && { outputFolder: place.slice(0, at) }),
+      recordsKept: keptAbout(kept.counts, place),
+    });
+  }
+
+  private tellInbox(kind: string, title: string, body: string, runId: string): void {
+    this.notifications = [
+      ...this.notifications,
+      {
+        id: Math.max(0, ...this.notifications.map((n) => n.id)) + 1,
+        kind,
+        title,
+        body,
+        runId,
+        createdAt: new Date().toISOString(),
+        read: false,
+      },
+    ];
   }
 
   private mockOrigins(workflow: Workflow, run: StoredRun): Origins {
@@ -8409,18 +8559,7 @@ class MockBackend implements Backend {
         const words = this.approvedWords(run.id, node.id);
         const [title, body] = [words?.title ?? made.title, words?.content ?? made.body];
         this.wentOut(run, node, 'message', { target: 'Inbox', title, content: body });
-        this.notifications = [
-          ...this.notifications,
-          {
-            id: Math.max(0, ...this.notifications.map((n) => n.id)) + 1,
-            kind: 'message',
-            title,
-            body,
-            runId: run.id,
-            createdAt: new Date().toISOString(),
-            read: false,
-          },
-        ];
+        this.tellInbox('message', title, body, run.id);
         this.pushResult(run.id, node.id, 'succeeded', body).structuredJson =
           JSON.stringify({ message: { sentTo: ['Inbox'] } });
       }
@@ -9184,7 +9323,13 @@ function mockVariables(
       const data = JSON.parse(r.structuredJson ?? '{}') as {
         severity?: unknown;
         ticket?: Record<string, unknown>;
+        recordsKept?: Record<string, unknown>;
       };
+      for (const name of RECORD_VALUES) {
+        const value = data.recordsKept?.[name];
+        if (typeof value === 'string' || typeof value === 'number')
+          vars[`node.${r.nodeId}.${name}`] = String(value);
+      }
       // Always set (mirrors the engine): a later clean visit replaces an
       // earlier finding, and no findings read as "" instead of an unknown variable.
       vars[`node.${r.nodeId}.severity`] =

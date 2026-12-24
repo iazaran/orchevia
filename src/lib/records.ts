@@ -1,0 +1,755 @@
+/**
+ * Records in a table: what an entry says, and whether it is new, already there,
+ * changed, incomplete, unclear or unusual. Twin of `crates/core/src/records.rs`;
+ * `src/test/records.json` pins both.
+ */
+
+import { cellSign, cellsOf, hasContent } from './data-change';
+import {
+  cellOf,
+  changedLine,
+  columnsOf,
+  lineOf,
+  openTable,
+  tableName,
+  type RecordTable,
+} from './record-table';
+import { columnKey, csvLine, noFormula } from './table-file';
+import {
+  alike,
+  compareDecimals,
+  dayOrderOf,
+  decimalsOf,
+  decimalText,
+  plainDecimal,
+  quoted,
+  readAmount,
+  readValue,
+  sameValue,
+  severalCurrencies,
+  valueKey,
+  valueText,
+  withComma,
+  type DayOrder,
+  type Decimals,
+  type Value,
+  type ValueKind,
+  type ValueStyle,
+} from './values';
+
+export const MAX_FIELDS = 50;
+export const MAX_ENTRIES = 1_000;
+const MAX_TRIES = 200;
+
+export type FieldType = ValueKind | 'source';
+export const FIELD_TYPES: readonly FieldType[] = [
+  'text',
+  'whole',
+  'amount',
+  'currency',
+  'date',
+  'yesNo',
+  'source',
+];
+
+/** A column of the table. */
+export interface RecordField {
+  name: string;
+  type: FieldType;
+  required?: boolean;
+  /** Together with the other keys it tells one record from another. */
+  key?: boolean;
+  /** Less than this is unusual, and so is an earlier day. */
+  min?: string;
+  /** The same for more, or a later day. `today` is the day of the run. */
+  max?: string;
+}
+
+/** What a File step keeps in its table. */
+export interface RecordWork {
+  fields: RecordField[];
+  /** How the source writes its amounts. Unknown: an unclear one waits. */
+  decimals?: Decimals;
+  dates?: DayOrder;
+  /** Also new entries wait for the person. */
+  ask?: boolean;
+}
+
+const kindOf = (type: FieldType): ValueKind => (type === 'source' ? 'text' : type);
+export const hasLimits = (type: FieldType): boolean =>
+  type === 'whole' || type === 'amount' || type === 'date';
+
+const styleFor = (work: RecordWork): ValueStyle => ({
+  decimals: work.decimals ?? 'unknown',
+  dates: work.dates ?? 'unknown',
+});
+
+export const fieldNames = (work: RecordWork): string[] =>
+  work.fields.map((field) => field.name.trim());
+
+/** A limit as it is typed, as a number or a day. `null`: it is neither. */
+function limitOf(type: FieldType, typed: string, today: string): Value | null {
+  const text = typed.trim();
+  if (type !== 'date') {
+    const number = plainDecimal(text);
+    return number === null ? null : { kind: 'amount', number };
+  }
+  const day = text.toLowerCase() === 'today' ? today : text;
+  if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)) return null;
+  const time = Date.parse(`${day}T00:00:00Z`);
+  const real = !Number.isNaN(time) && new Date(time).toISOString().startsWith(day);
+  return real ? { kind: 'date', text: day } : null;
+}
+
+/** What is wrong with the settings. */
+export function recordProblems(work: RecordWork): string[] {
+  const found: string[] = [];
+  const say = (text: string): void => {
+    if (found.at(-1) !== text) found.push(text);
+  };
+  if (work.fields.length === 0)
+    return ['Add the fields of a record, such as Supplier, Number and Amount.'];
+  if (work.fields.length > MAX_FIELDS) say(`Use at most ${String(MAX_FIELDS)} fields.`);
+  const known: string[] = [];
+  for (const field of work.fields) {
+    const name = field.name.trim();
+    const key = columnKey(name);
+    if (key === '' || /[\n\r]/.test(name)) {
+      say('Give each field a name with letters or digits, on one line.');
+      continue;
+    }
+    if (known.includes(key)) say(`Two fields have the name “${name}”.`);
+    known.push(key);
+    if (field.key === true && field.type === 'source')
+      say(`“${name}” says where an entry comes from, so it cannot tell records apart.`);
+    if (!hasLimits(field.type)) continue;
+    for (const limit of [field.min, field.max]) {
+      const text = limit?.trim() ?? '';
+      if (text === '' || limitOf(field.type, text, '2000-01-01') !== null) continue;
+      say(
+        field.type === 'date'
+          ? `The limit “${text}” of “${name}” is not a date. Write it such as 2026-12-31, or today.`
+          : `The limit “${text}” of “${name}” is not a number. Write it such as 10000 or 99.50.`,
+      );
+    }
+  }
+  if (!work.fields.some((field) => field.key === true))
+    say(
+      'Choose which fields together tell one record from another, such as Supplier and Number.',
+    );
+  return found;
+}
+
+// -- Entries ---------------------------------------------------------------------
+
+/** One value of an entry as it came. */
+export interface EntryPart {
+  name: string;
+  text: string;
+  /** A list or a record stood there, and `text` is its JSON. */
+  several?: boolean;
+}
+export type Entry = EntryPart[];
+/** The values that a person typed instead, by the name of the field. */
+export type Typed = Readonly<Record<string, string>>;
+
+type Json = null | boolean | string | Json[] | { [name: string]: Json };
+const isRecord = (value: Json): value is Record<string, Json> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** The end of the JSON that begins at `start`, when its brackets close. */
+function endOfJson(text: string, start: number): number | null {
+  let depth = 0;
+  let inside = false;
+  for (let at = start; at < text.length; at++) {
+    const c = text[at];
+    if (inside) {
+      if (c === '\\') at++;
+      else if (c === '"') inside = false;
+    } else if (c === '"') inside = true;
+    else if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') {
+      depth--;
+      if (depth <= 0) return at + 1;
+    }
+  }
+  return null;
+}
+
+/** JSON with its numbers as texts: `1.250` stays what it is, and no amount goes
+ * through a binary number. `undefined`: this is no JSON. */
+function parsed(json: string): Json | undefined {
+  try {
+    JSON.parse(json);
+    const text = json.replace(/"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*/g, (part) =>
+      part.startsWith('"') ? part : `"${part}"`,
+    );
+    return JSON.parse(text) as Json;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Every list of records and every record in the text, also inside of a fenced
+ * block or between sentences. */
+function jsonIn(text: string): Json[] {
+  const found: Json[] = [];
+  let from = 0;
+  for (let tries = 0; tries < MAX_TRIES; tries++) {
+    const next = text.slice(from).search(/[{[]/);
+    if (next < 0) break;
+    const start = from + next;
+    const end = endOfJson(text, start);
+    const value = end === null ? undefined : parsed(text.slice(start, end));
+    if (end !== null && value !== undefined) {
+      if (Array.isArray(value) && (value.length === 0 || value.some(isRecord))) {
+        const odd = value.findIndex((one) => !isRecord(one));
+        if (odd >= 0)
+          throw new Error(
+            `Item ${String(odd + 1)} of the list is not an entry with names and values.`,
+          );
+        found.push(value);
+        from = end;
+        continue;
+      }
+      if (isRecord(value)) {
+        found.push(value);
+        from = end;
+        continue;
+      }
+    }
+    // Brackets in a sentence are no records that were cut off.
+    if (value === undefined && /^(?:\{\s*"|\[\s*\{\s*["}])/.test(text.slice(start)))
+      throw new Error(
+        'The entries are not complete JSON. They may have been cut off: ask the step before for fewer at once.',
+      );
+    from = start + 1;
+  }
+  return found;
+}
+
+function partOf([name, value]: [string, Json]): EntryPart {
+  if (value === null) return { name, text: '' };
+  if (typeof value !== 'object') return { name, text: String(value) };
+  const several = Object.keys(value).length > 0;
+  return several ? { name, text: JSON.stringify(value), several } : { name, text: '' };
+}
+
+const isField = (work: RecordWork, name: string): boolean => {
+  const key = columnKey(name);
+  return key !== '' && work.fields.some((field) => columnKey(field.name) === key);
+};
+
+/** The entries of one JSON value. `{"invoices": […]}` holds a list. */
+function recordsOf(work: RecordWork, value: Json): Entry[] {
+  if (Array.isArray(value))
+    return value.map((one) => (isRecord(one) ? Object.entries(one).map(partOf) : []));
+  if (!isRecord(value)) return [];
+  const lists = Object.values(value).filter(
+    (one) => Array.isArray(one) && one.every(isRecord),
+  );
+  const known = Object.keys(value).some((name) => isField(work, name));
+  const [list] = lists;
+  return !known && list !== undefined && lists.length === 1
+    ? recordsOf(work, list)
+    : [Object.entries(value).map(partOf)];
+}
+
+/** The entries that a text holds: JSON, also with text around it, or lines as in
+ * a CSV file with the names first. */
+export function entriesOf(work: RecordWork, raw: string): Entry[] {
+  const text = raw.replace(/^\uFEFF+/, '').trim();
+  if (text === '') return [];
+  const json = jsonIn(text);
+  const names = (): string => fieldNames(work).slice(0, 8).join(', ');
+  let found: Entry[];
+  if (json.length === 0) {
+    const inner = /^```[^\n]*\n([^]*?)\n?```/m.exec(text)?.[1]?.trim() ?? text;
+    const sign = cellSign(inner);
+    const [columns = [], ...rows] = cellsOf(inner, sign).filter(hasContent);
+    if (!columns.some((name) => isField(work, name)))
+      throw new Error(
+        `The text holds no entries. It must be JSON, or a table whose first line has the names of the fields: ${names()}.`,
+      );
+    found = rows.map((row) =>
+      // With more cells than names, nobody knows which value is which.
+      hasContent(row.slice(columns.length))
+        ? [{ name: 'Line', text: csvLine(row, sign) }]
+        : row
+            .slice(0, columns.length)
+            .map((cell, at) => ({ name: columns[at]?.trim() ?? '', text: cell })),
+    );
+  } else {
+    found = json.flatMap((value) => recordsOf(work, value));
+    const known = (entry: Entry): boolean =>
+      entry.some((part) => isField(work, part.name));
+    if (found.length > 0 && !found.some(known))
+      throw new Error(`The entries have none of the fields of this table: ${names()}.`);
+  }
+  if (found.length > MAX_ENTRIES)
+    throw new Error(
+      `A step can keep up to ${String(MAX_ENTRIES)} entries at once. There are ${String(found.length)}.`,
+    );
+  return found;
+}
+
+// -- What an entry says ------------------------------------------------------------
+
+export type RecordOutcome =
+  'ready' | 'duplicate' | 'revised' | 'incomplete' | 'unclear' | 'unusual';
+
+/** Why an entry waits, about one of its fields. */
+export interface RecordProblem {
+  field: string;
+  what: RecordOutcome;
+  why: string;
+  /** Everything that the value can mean. */
+  may?: string[];
+}
+
+export interface RecordDifference {
+  field: string;
+  old: string;
+  new: string;
+}
+
+export interface Said {
+  values: (Value | null)[];
+  problems: RecordProblem[];
+}
+
+const problemOf = (
+  field: string,
+  what: RecordOutcome,
+  why: string,
+  may: string[] = [],
+): RecordProblem => ({ field, what, why, ...(may.length > 0 ? { may } : {}) });
+
+/** The one text of an entry for a field. */
+function textFor(name: string, entry: Entry, typed: Typed): string {
+  if (Object.hasOwn(typed, name)) return typed[name] ?? '';
+  const key = columnKey(name);
+  const parts: EntryPart[] = [];
+  for (const part of entry)
+    if (
+      columnKey(part.name) === key &&
+      part.text.trim() !== '' &&
+      !parts.some((one) => one.text.trim() === part.text.trim())
+    )
+      parts.push(part);
+  const [first, second] = parts;
+  if (first === undefined) return '';
+  if (second !== undefined)
+    throw new Error(
+      `“${name}” is there twice: ${quoted(first.text)} and ${quoted(second.text)}.`,
+    );
+  if (first.several === true) throw new Error(`“${name}” holds more than one value.`);
+  return first.text;
+}
+
+interface Sign {
+  field: string;
+  text: string;
+  currencies: string[];
+}
+
+/** The currency that stands beside an amount belongs into the field for it. */
+function apart(work: RecordWork, signs: readonly Sign[], said: Said): void {
+  const all = work.fields.flatMap((field, at) => (field.type === 'currency' ? [at] : []));
+  const [at] = all;
+  if (at === undefined || all.length > 1) return;
+  const name = work.fields[at]?.name.trim() ?? '';
+  if (said.problems.some((one) => one.field === name)) return;
+  const given = said.values[at];
+  const own = given?.kind === 'currency' ? given.text : null;
+  let may: string[] | null = own === null ? null : [own];
+  let before = own === null ? null : { field: name, text: own };
+  for (const { field, text, currencies } of signs) {
+    const known = may;
+    const both =
+      known === null ? currencies : currencies.filter((one) => known.includes(one));
+    if (both.length === 0) {
+      said.problems.push(
+        problemOf(
+          name,
+          'unclear',
+          `The currencies do not fit: “${before?.field ?? ''}” is ${quoted(before?.text ?? '')}, and “${field}” is ${quoted(text)}.`,
+        ),
+      );
+      said.values[at] = null;
+      return;
+    }
+    may = both;
+    before ??= { field, text };
+  }
+  const [one, other] = may ?? [];
+  if (one === undefined) return;
+  if (other === undefined) said.values[at] = { kind: 'currency', text: one };
+  else {
+    const { why, may: names } = severalCurrencies(signs[0]?.text ?? '', may ?? []);
+    said.problems.push(problemOf(name, 'unclear', why, names));
+  }
+}
+
+function outsideLimits(field: RecordField, value: Value, today: string): string | null {
+  const limit = (text: string | undefined): Value | null =>
+    text === undefined || text.trim() === '' ? null : limitOf(field.type, text, today);
+  const min = limit(field.min);
+  const max = limit(field.max);
+  let how: string | null = null;
+  if (value.kind === 'whole' || value.kind === 'amount') {
+    if (min?.kind === 'amount' && compareDecimals(value.number, min.number) < 0)
+      how = `less than ${decimalText(min.number)}`;
+    else if (max?.kind === 'amount' && compareDecimals(value.number, max.number) > 0)
+      how = `more than ${decimalText(max.number)}`;
+  } else if (value.kind === 'date') {
+    if (min?.kind === 'date' && value.text < min.text) how = `before ${min.text}`;
+    else if (max?.kind === 'date' && value.text > max.text) how = `after ${max.text}`;
+  }
+  return how === null
+    ? null
+    : `“${field.name.trim()}” is ${valueText(value)}. That is ${how}, the limit that you set.`;
+}
+
+/** Read an entry strictly. What a person typed stands for what came. */
+export function readEntry(
+  work: RecordWork,
+  entry: Entry,
+  typed: Typed,
+  today: string,
+): Said {
+  const said: Said = { values: [], problems: [] };
+  const style = styleFor(work);
+  const signs: Sign[] = [];
+  for (const field of work.fields) {
+    const name = field.name.trim();
+    let text: string;
+    try {
+      text = textFor(name, entry, typed);
+    } catch (error) {
+      said.problems.push(
+        problemOf(name, 'unclear', error instanceof Error ? error.message : ''),
+      );
+      said.values.push(null);
+      continue;
+    }
+    if (field.type === 'amount') {
+      const money = readAmount(text, style);
+      if ('value' in money && money.value !== null && money.value.currencies.length > 0)
+        signs.push({ field: name, text, currencies: money.value.currencies });
+    }
+    const found = readValue(kindOf(field.type), text, style);
+    if ('unclear' in found) {
+      said.problems.push(
+        problemOf(name, 'unclear', found.unclear.why, found.unclear.may),
+      );
+      said.values.push(null);
+    } else said.values.push(found.value);
+  }
+  apart(work, signs, said);
+  work.fields.forEach((field, at) => {
+    const name = field.name.trim();
+    const value = said.values[at] ?? null;
+    if (value === null) {
+      const known = said.problems.some((one) => one.field === name);
+      if ((field.required === true || field.key === true) && !known)
+        said.problems.push(problemOf(name, 'incomplete', `“${name}” is missing.`));
+      return;
+    }
+    const why = outsideLimits(field, value, today);
+    if (why !== null) said.problems.push(problemOf(name, 'unusual', why));
+  });
+  return said;
+}
+
+// -- Beside the table --------------------------------------------------------------
+
+/** An entry with what a person did about it so far. */
+export interface RecordCase {
+  entry: Entry;
+  typed?: Typed;
+  /** The person takes it as it is. It counts as written for those after it. */
+  accepted?: boolean;
+}
+
+/** An entry beside the table and beside the entries before it. */
+export interface Judged extends Said {
+  outcome: RecordOutcome;
+  /** The rows of the table that have this record. */
+  rows: number[];
+  /** An entry before it that is about to be added and has this record. */
+  twin: number | null;
+  differences: RecordDifference[];
+  /** The same for every entry about the same record. */
+  key: string;
+}
+
+/** What people call a record: the values that tell it from others. */
+export const titleOf = (work: RecordWork, values: readonly (Value | null)[]): string =>
+  work.fields
+    .flatMap((field, at) => {
+      const value = values[at] ?? null;
+      return field.key === true && value !== null ? [valueText(value)] : [];
+    })
+    .join(' · ');
+
+/** What an entry had for a field as it came. */
+export const cameFor = (entry: Entry, field: string): string => {
+  const key = columnKey(field);
+  const found = entry.find(
+    (part) => columnKey(part.name) === key && part.text.trim() !== '',
+  );
+  return found?.text ?? '';
+};
+
+/** Whether an amount names its currency and no field of the table takes it. */
+export const losesCurrency = (work: RecordWork, entries: readonly Entry[]): boolean =>
+  !work.fields.some((field) => field.type === 'currency') &&
+  work.fields.some(
+    (field) =>
+      field.type === 'amount' &&
+      entries.some((entry) => {
+        const money = readAmount(cameFor(entry, field.name), styleFor(work));
+        return (
+          'value' in money && money.value !== null && money.value.currencies.length > 0
+        );
+      }),
+  );
+
+export const CURRENCY_LOST =
+  'The amounts name their currency, and the table has no field for it, so it is not kept. Add a field of the type currency to the step.';
+
+/** Why an entry was not added, for a later step. */
+export function whyItWaits(one: Judged): string {
+  if (one.problems.length > 0) return one.problems.map(({ why }) => why).join(' ');
+  if (one.outcome === 'revised')
+    return `The table has this record already, with something else in ${one.differences.map(({ field }) => `“${field}”`).join(', ')}.`;
+  return one.outcome === 'duplicate'
+    ? 'Another entry that waits says the same.'
+    : 'It waits for your yes.';
+}
+
+const BETWEEN = '\u001F';
+
+/** A value among the others that tell records apart. The table can hold it with
+ * the sign that keeps a spreadsheet from working it out. */
+const keyPart = (value: Value): string =>
+  value.kind === 'text' ? alike(noFormula(value.text)) : valueKey(value);
+
+/** How the cells of a column write their values, when all of them agree. */
+function styleOfColumn(type: FieldType, cells: readonly string[]): ValueStyle {
+  if (!hasLimits(type)) return {};
+  if (type === 'date') {
+    const orders = new Set(cells.map(dayOrderOf).filter((one) => one !== 'unknown'));
+    const [dates] = orders;
+    return dates !== undefined && orders.size === 1 ? { dates } : {};
+  }
+  const signs = new Set(cells.map(decimalsOf).filter((one) => one !== 'unknown'));
+  const [decimals] = signs;
+  return decimals !== undefined && signs.size === 1 ? { decimals } : {};
+}
+
+/** The table of a step at one moment, with the place of each field. */
+export interface Sheet {
+  table: RecordTable;
+  has: (key: string) => boolean;
+  judge: (cases: readonly RecordCase[], today: string) => Judged[];
+  newLine: (values: readonly (Value | null)[]) => string;
+  changedLine: (row: number, values: readonly (Value | null)[]) => string;
+}
+
+export function openSheet(path: string, content: string | null, work: RecordWork): Sheet {
+  const names = fieldNames(work);
+  const table = openTable(path, content, names);
+  const columns = columnsOf(table, names, tableName(path));
+  const cell = (row: number, at: number): string => cellOf(table, row, columns[at] ?? -1);
+  const rowNumbers = table.rows.map((_, row) => row);
+  const styles = work.fields.map((field, at) =>
+    styleOfColumn(
+      field.type,
+      rowNumbers.map((row) => cell(row, at)),
+    ),
+  );
+  const kindAt = (at: number): ValueKind => kindOf(work.fields[at]?.type ?? 'text');
+  const keys = work.fields.flatMap((field, at) => (field.key === true ? [at] : []));
+  const byKey = new Map<string, number[]>();
+  const unsure: number[] = [];
+  for (const row of rowNumbers) {
+    const found = keys.map((at) => readValue(kindAt(at), cell(row, at), styles[at]));
+    if (found.some((one) => 'unclear' in one)) {
+      unsure.push(row);
+      continue;
+    }
+    const key = found
+      .map((one) => ('value' in one && one.value !== null ? keyPart(one.value) : ''))
+      .join(BETWEEN);
+    byKey.set(key, [...(byKey.get(key) ?? []), row]);
+  }
+
+  /** A value as this table writes it. */
+  const written = (at: number, value: Value): string =>
+    value.kind === 'amount' && styles[at]?.decimals === 'comma'
+      ? withComma(value.number)
+      : valueText(value);
+
+  /** Whether a cell says the same as a value. An unclear cell says it when it can
+   * mean it (`open`): nothing is added a second time because of that. */
+  const says = (row: number, at: number, value: Value, open: boolean): boolean => {
+    const text = cell(row, at);
+    const own = written(at, value);
+    if ([own, noFormula(own)].some((one) => alike(one) === alike(text))) return true;
+    const found = readValue(kindAt(at), text, styles[at]);
+    if ('unclear' in found) return open && found.unclear.may.includes(valueText(value));
+    return found.value !== null && sameValue(found.value, value);
+  };
+
+  /** What is different in a row. A value that the entry does not have takes
+   * nothing away. */
+  const differences = (
+    row: number,
+    values: readonly (Value | null)[],
+  ): RecordDifference[] =>
+    work.fields.flatMap((field, at) => {
+      const value = values[at] ?? null;
+      if (field.type === 'source' || value === null || says(row, at, value, false))
+        return [];
+      return [
+        { field: field.name.trim(), old: cell(row, at).trim(), new: written(at, value) },
+      ];
+    });
+
+  const beside = (
+    old: readonly (Value | null)[],
+    fresh: readonly (Value | null)[],
+  ): RecordDifference[] =>
+    work.fields.flatMap((field, at) => {
+      const [was, value] = [old[at] ?? null, fresh[at] ?? null];
+      if (field.type === 'source' || value === null) return [];
+      if (was !== null && sameValue(was, value)) return [];
+      return [
+        {
+          field: field.name.trim(),
+          old: was === null ? '' : valueText(was),
+          new: valueText(value),
+        },
+      ];
+    });
+
+  const judgeOne = (
+    { entry, typed = {}, accepted = false }: RecordCase,
+    today: string,
+    place: number,
+    known: Map<string, { at: number; values: (Value | null)[] }>,
+  ): Judged => {
+    const { values, problems } = readEntry(work, entry, typed, today);
+    const parts = keys.map((at) => values[at] ?? null);
+    const whole = parts.every((value) => value !== null);
+    const key = whole ? parts.map(keyPart).join(BETWEEN) : '';
+    const rows = whole
+      ? [
+          ...(byKey.get(key) ?? []),
+          ...unsure.filter((row) =>
+            keys.every((at) => {
+              const value = values[at] ?? null;
+              return value !== null && says(row, at, value, true);
+            }),
+          ),
+        ].sort((a, b) => a - b)
+      : [];
+    const twin = whole ? known.get(key) : undefined;
+    const all = rows.map((row) => differences(row, values));
+    const found =
+      twin === undefined
+        ? (all.find((one) => one.length === 0) ?? all.at(-1) ?? [])
+        : beside(twin.values, values);
+    const isThere = twin !== undefined || rows.length > 0;
+    const has = (what: RecordOutcome): boolean =>
+      problems.some((one) => one.what === what);
+    let outcome: RecordOutcome = 'ready';
+    if (has('unclear')) outcome = 'unclear';
+    else if (has('incomplete')) outcome = 'incomplete';
+    else if (isThere) outcome = found.length === 0 ? 'duplicate' : 'revised';
+    else if (has('unusual')) outcome = 'unusual';
+    if (
+      outcome === 'ready' ||
+      (accepted && (outcome === 'unusual' || outcome === 'revised'))
+    ) {
+      const last = rows.at(-1);
+      // A changed row keeps what the entry does not say.
+      const stands = values.map((value, at) => {
+        if (value !== null || outcome !== 'revised' || last === undefined) return value;
+        const old = readValue(kindAt(at), cell(last, at), styles[at]);
+        return 'value' in old ? old.value : null;
+      });
+      known.set(key, { at: place, values: stands });
+    }
+    return {
+      outcome,
+      values,
+      problems,
+      rows,
+      twin: twin?.at ?? null,
+      differences: found,
+      key,
+    };
+  };
+
+  return {
+    table,
+    has: (key) => byKey.has(key),
+    judge: (cases, today) => {
+      const known = new Map<string, { at: number; values: (Value | null)[] }>();
+      return cases.map((one, place) => judgeOne(one, today, place, known));
+    },
+    newLine: (values) => {
+      const cells = table.columns.map(() => '');
+      values.forEach((value, at) => {
+        const column = columns[at];
+        if (value !== null && column !== undefined) cells[column] = written(at, value);
+      });
+      return lineOf(table, cells);
+    },
+    changedLine: (row, values) => {
+      const cells = new Map<number, string>();
+      values.forEach((value, at) => {
+        const column = columns[at];
+        if (value !== null && column !== undefined && !says(row, at, value, false))
+          cells.set(column, written(at, value));
+      });
+      return changedLine(table, row, cells);
+    },
+  };
+}
+
+// -- What came out -----------------------------------------------------------------
+
+/** What became of the entries of a step. */
+export interface RecordCounts {
+  added: number;
+  alreadyThere: number;
+  toReview: number;
+  /** The person decided about the very same entry before. */
+  decidedBefore: number;
+}
+
+/** One sentence for a person (`Counts::sentence`). */
+export function countsText(counts: RecordCounts): string {
+  const { added, alreadyThere, toReview, decidedBefore } = counts;
+  const parts: string[] = [];
+  if (added > 0) parts.push(`${String(added)} added`);
+  if (alreadyThere === 1) parts.push('1 was already there');
+  if (alreadyThere > 1) parts.push(`${String(alreadyThere)} were already there`);
+  if (toReview === 1) parts.push('1 needs a look');
+  if (toReview > 1) parts.push(`${String(toReview)} need a look`);
+  if (decidedBefore > 0)
+    parts.push(`${String(decidedBefore)} left out as you decided before`);
+  return parts.length === 0
+    ? 'There were no entries, so nothing was added.'
+    : `${parts.join(', ')}.`;
+}
+
+/** Below the title of the notice, which says how many need a look (`notice`). */
+export const noticeText = (counts: RecordCounts): string =>
+  counts.added + counts.alreadyThere + counts.decidedBefore === 0
+    ? 'Decide in the Inbox what becomes of them.'
+    : `${countsText({ ...counts, toReview: 0 })} Decide in the Inbox about the rest.`;

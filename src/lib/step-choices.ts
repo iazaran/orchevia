@@ -2,6 +2,7 @@
  * What a new step can do, named by its outcome (v1.2.0). Each choice makes one
  * step that already uses the result of the step before it.
  */
+import { presetFields } from './record-presets';
 import {
   givesVerdict,
   isAfterFailure,
@@ -376,6 +377,24 @@ export const STEP_CHOICES: StepChoice[] = [
     kind: 'file',
     label: 'Add to a table',
     config: ({ text }) => ({ file: { action: 'add', path: 'Table.csv', text } }),
+  },
+  {
+    id: 'keep-records',
+    group: 'send',
+    title: 'Keep records in a table',
+    help: 'Invoices, orders or bookings, each once. You look at what is not clear.',
+    words:
+      'csv excel sheet spreadsheet invoices bookings applicants receipts duplicates twice missing amount review collect bookkeeping',
+    kind: 'file',
+    label: 'Keep records in a table',
+    config: ({ text }) => ({
+      file: {
+        action: 'record',
+        path: 'Invoices.csv',
+        text,
+        records: { fields: presetFields('invoice') },
+      },
+    }),
   },
   {
     id: 'send-service',

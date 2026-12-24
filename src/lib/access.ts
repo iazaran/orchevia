@@ -89,6 +89,7 @@ const ACTIONS = new Map(
     stop_trial: 'Stopped a test',
     judge_case: 'Judged a result of a test',
     accept_case: 'Accepted a result of a test',
+    decide_records: 'Decided about entries for a table',
     let_approval_pass: 'Let an approval go on by itself',
     ask_again: 'Let an approval ask again',
     answer_step_questions: 'Answered a step’s questions',

@@ -53,6 +53,9 @@ pub mod project_detect;
 pub mod project_files;
 pub mod prompt;
 pub mod questions;
+pub mod record_review;
+mod record_table;
+pub mod records;
 #[cfg(windows)]
 mod registry;
 pub mod rehearsal;
@@ -77,6 +80,7 @@ pub mod trust;
 pub mod undo;
 pub mod updates;
 pub mod usage;
+pub mod values;
 pub mod watch;
 mod watch_poll;
 pub mod watch_web;
@@ -108,6 +112,8 @@ mod feedback_engine_tests;
 mod plain_steps_tests;
 #[cfg(test)]
 mod questions_engine_tests;
+#[cfg(test)]
+mod records_engine_tests;
 #[cfg(all(test, unix))]
 mod rehearsal_tests;
 #[cfg(all(test, unix))]

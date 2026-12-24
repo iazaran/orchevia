@@ -9,6 +9,7 @@ import {
   type ConditionClause,
   type ConditionConfig,
 } from './conditions';
+import { keepsRecords } from './file-step';
 import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
 
 /** What a clause asks. An empty text on the right has words of its own. */
@@ -59,6 +60,10 @@ const STEP_PARTS: Record<string, (step: string) => string> = {
   severity: (step) => `Worst problem that ${step} found`,
   exitCode: (step) => `Exit code of ${step}`,
   visits: (step) => `How often ${step} ran`,
+  // A step that keeps records in a table.
+  summary: (step) => `What ${step} did, in one sentence`,
+  added: (step) => `How many records ${step} added`,
+  toReview: (step) => `How many entries of ${step} need a look`,
 };
 
 /** `node.a.output` as “Result of “Write the news””. Unknown names stay as they are. */
@@ -139,6 +144,9 @@ export function conditionValues(workflow: Workflow, nodeId: string): ValueGroup[
     ...(step.type === 'agent' ? [named(`node.${step.id}.severity`)] : []),
     named(`node.${step.id}.status`),
     ...(step.type === 'command' ? [named(`node.${step.id}.exitCode`)] : []),
+    ...(keepsRecords(step)
+      ? ['added', 'toReview'].map((part) => named(`node.${step.id}.${part}`))
+      : []),
     ...((step.config.maxVisits ?? 1) > 1 ? [named(`node.${step.id}.visits`)] : []),
   ]);
   const groups = [

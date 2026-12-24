@@ -227,7 +227,7 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
     };
     let mut printed = Printed::new();
     let wrote: BTreeSet<&str> = (workflow.nodes.iter())
-        .filter(|node| config_of_file(node).is_some_and(|work| work.writes()))
+        .filter(|node| config_of_file(node).is_some_and(|work| work.action.gives_place()))
         .map(|node| node.id.as_str())
         .collect();
     // A step can use what a later one printed, when the workflow goes back.

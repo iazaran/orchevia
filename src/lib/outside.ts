@@ -1,5 +1,5 @@
 import { referencedVariables } from './agents';
-import { writesFile } from './file-step';
+import { givesPlace, keepsRecords, writesFile } from './file-step';
 import type { WatcherKind } from './scheduler';
 import {
   programName,
@@ -134,7 +134,8 @@ const STRENGTH: readonly Outside[] = ['file', 'link', 'told', 'text'];
 /** What the result of a step is made of. Mirrors `Origins::result_of`. */
 function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
   if (node.type === 'http') return 'text';
-  if (node.type === 'file') {
+  // Records are the entries that the step got, like changed data.
+  if (node.type === 'file' && !keepsRecords(node)) {
     const { file } = node.config;
     // A file can hold words of anybody. Names in a folder are safe.
     if (!writesFile(file)) return file?.action === 'list' ? undefined : 'text';
@@ -165,7 +166,7 @@ export function originsOf(
 ): Origins {
   const places = new Set(
     workflow.nodes
-      .filter((node) => node.type === 'file' && writesFile(node.config.file))
+      .filter((node) => node.type === 'file' && givesPlace(node.config.file))
       .map((node) => node.id),
   );
   const found = Object.assign(new Map<string, Outside>(), {

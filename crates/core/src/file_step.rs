@@ -29,7 +29,7 @@ const MAX_NAME: usize = 80;
 /// Steps of several runs can add to one file at the same time.
 static WRITING: Mutex<()> = Mutex::new(());
 
-fn one_at_a_time() -> MutexGuard<'static, ()> {
+pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
     WRITING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -45,6 +45,20 @@ pub enum FileAction {
     Save,
     /// A line at the end of a text, or rows at the end of a table.
     Add,
+    /// The new entries at the end of a table, each once. A person looks at
+    /// those that are not clear (`records.rs`).
+    Record,
+}
+
+/// What a step that keeps records tells besides its result. Mirrored by
+/// `RECORD_VALUES`.
+pub(crate) const RECORD_VALUES: &[&str] = &["summary", "added", "toReview"];
+
+/// Whether this step keeps records in a table.
+pub(crate) fn keeps_records(node: &Node) -> bool {
+    let work = node.config.file.as_ref();
+    node.kind == crate::workflow::NodeKind::File
+        && work.is_some_and(|work| work.action == FileAction::Record)
 }
 
 /// What a File step does. Mirrored by `FileWork` in `src/lib/file-step.ts`.
@@ -61,10 +75,19 @@ pub struct FileWork {
     /// gets a number.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub replace: bool,
+    /// The columns of the table for [`FileAction::Record`]. `text` is where the
+    /// entries come from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub records: Option<crate::records::RecordWork>,
 }
 
 impl FileAction {
     pub fn writes(self) -> bool {
+        matches!(self, Self::Save | Self::Add | Self::Record)
+    }
+
+    /// Whether the result is the place of the file that was written.
+    pub fn gives_place(self) -> bool {
         matches!(self, Self::Save | Self::Add)
     }
 }
@@ -101,6 +124,16 @@ fn no_name(path: &str) -> Option<String> {
         .then(|| "Write the name of the file after its folder.".to_string())
 }
 
+/// A name that ends with a value of the run is only known then.
+fn no_table(path: &str) -> Option<String> {
+    let is_open = path.is_empty() || path.ends_with("}}");
+    let sign = || crate::record_table::sign_of(Path::new(path.trim_end_matches(['"', '\''])));
+    (!is_open && sign().is_none()).then(|| {
+        "Choose a table that ends in .csv or .tsv. A spreadsheet program can save a table as “CSV UTF-8”."
+            .to_string()
+    })
+}
+
 /// What is wrong with the name of a file that is written: as it is typed, and
 /// as it is read without quotes, `file://` and `%2F`.
 fn wrong_name(path: &str) -> Option<String> {
@@ -116,10 +149,18 @@ pub fn problems(work: &FileWork) -> Vec<String> {
     if path.is_empty() {
         found.push(match work.action {
             FileAction::List => "Choose the folder to list.".into(),
+            FileAction::Record => "Choose the table.".into(),
             _ => "Choose the file.".into(),
         });
     }
-    if work.writes() {
+    if work.action == FileAction::Record {
+        found.extend(no_name(path).or_else(|| no_table(path)));
+        if work.text.as_deref().unwrap_or("").trim().is_empty() {
+            found.push("Choose where the entries come from.".into());
+        }
+        let records = work.records.clone().unwrap_or_default();
+        found.extend(crate::records::problems(&records));
+    } else if work.writes() {
         found.extend(wrong_name(path));
         if work.text.as_deref().unwrap_or("").trim().is_empty() {
             found.push("Write what goes into the file.".into());
@@ -440,6 +481,8 @@ pub(crate) struct Done {
     /// The file that was written.
     pub wrote: Option<PathBuf>,
     pub rows: Option<usize>,
+    /// What became of the entries of a table.
+    pub kept: Option<serde_json::Value>,
 }
 
 fn shown(path: &Path) -> String {
@@ -647,12 +690,25 @@ fn target(place: &Place) -> Result<PathBuf, String> {
     }
 }
 
+/// The same for a table: one place for every way to write it, so that nobody
+/// takes one table for two.
+pub(crate) fn table_of(place: &Place) -> Result<PathBuf, String> {
+    let path = target(place)?;
+    let real = path
+        .parent()
+        .and_then(|folder| crate::paths::real(folder).ok());
+    Ok(match (real, path.file_name()) {
+        (Some(folder), Some(name)) => folder.join(name),
+        _ => path,
+    })
+}
+
 /// What a step says when an earlier try of it already wrote its text.
 const ALREADY: &str = "An earlier try already wrote this, so it was not written again.";
 /// The longest end of a file that is looked through for a text.
 const MAX_ADDED: u64 = 16 * 1024 * 1024;
 
-fn make_folder(path: &Path) -> Result<(), String> {
+pub(crate) fn make_folder(path: &Path) -> Result<(), String> {
     let Some(folder) = path.parent() else {
         return Ok(());
     };

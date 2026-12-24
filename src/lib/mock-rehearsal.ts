@@ -1,4 +1,6 @@
 import { writesFile } from './file-step';
+import { keptAbout, type RecordPreview } from './mock-records';
+import type { RecordCounts } from './records';
 import { renderPromptLenient, renderPromptStrict } from './agents';
 import { mockReply } from './mock-outlook';
 import type { OutlookAccount } from './outlook';
@@ -19,6 +21,8 @@ interface Places {
   mailboxes: readonly OutlookAccount[];
   /** The file or folder of a File step with its values. */
   file?: string;
+  /** What a step that keeps records would add to its table. */
+  records?: (text: string) => RecordPreview;
 }
 
 const strict = (text: string | undefined, vars: Vars): string => {
@@ -47,6 +51,8 @@ export function mockMessage(
 interface Would {
   what: string;
   text: string;
+  /** What it would tell about the records of a table. */
+  counts?: RecordCounts;
 }
 
 function git(op: GitOp, vars: Vars, branch: string): Would {
@@ -163,11 +169,24 @@ function would(
     }
     case 'file': {
       const work = config.file ?? { action: 'read', path: '' };
+      const found =
+        work.action === 'record'
+          ? places.records?.(strict(work.text ?? '', vars))
+          : undefined;
+      if (found !== undefined)
+        return {
+          what: `${found.does} ${places.file ?? ''}`,
+          text: [found.content, found.notes.join('\n')]
+            .filter((part) => part !== '')
+            .join('\n\n'),
+          counts: found.counts,
+        };
       const does = {
         read: 'Read',
         list: 'List the files of',
         save: work.replace === true ? 'Save, over the one before,' : 'Save the file',
         add: 'Add to',
+        record: 'Keep records in',
       }[work.action];
       return {
         what: `${does} ${places.file ?? ''}`,
@@ -204,7 +223,12 @@ function would(
 
 interface Shown {
   answer: string;
-  about: { rehearsed: Rehearsed; notDispatched?: true; branch?: string };
+  about: {
+    rehearsed: Rehearsed;
+    notDispatched?: true;
+    branch?: string;
+    recordsKept?: ReturnType<typeof keptAbout>;
+  };
 }
 
 /** What the preview records for a step that a rehearsal only shows. */
@@ -223,7 +247,7 @@ export function mockShownStep(
       about: { branch: way, rehearsed: { reason, what, text: '', unknown: false } },
     };
   }
-  const { what, text } = would(workflow, node, vars, places);
+  const { what, text, counts } = would(workflow, node, vars, places);
   const unknown = !['message', 'wait', 'approval'].includes(node.type);
   return {
     answer: unknown
@@ -231,6 +255,11 @@ export function mockShownStep(
       : node.type === 'message'
         ? text
         : '',
-    about: { rehearsed: { reason, what, text, unknown }, notDispatched: true },
+    about: {
+      rehearsed: { reason, what, text, unknown },
+      notDispatched: true,
+      // The table is known, so later steps read what a real run would tell.
+      ...(counts !== undefined && { recordsKept: keptAbout(counts, '') }),
+    },
   };
 }

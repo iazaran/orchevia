@@ -13,7 +13,7 @@ export interface NewRows {
   leftOut: string[];
 }
 
-const csvLine = (row: readonly string[], sign: string): string =>
+export const csvLine = (row: readonly string[], sign: string): string =>
   row
     .map((cell) =>
       cell.includes(sign) || /["\n\r]/.test(cell)
@@ -24,7 +24,7 @@ const csvLine = (row: readonly string[], sign: string): string =>
 
 /** A spreadsheet works out a cell that starts like a formula, also one that it
  * finds in the middle of this one when it splits the lines at another sign. */
-function noFormula(raw: string): string {
+export function noFormula(raw: string): string {
   const cell = raw.replace(/([,;\t\n\r])(?=[=+\-@＝＋－＠][^])/gu, '$1 ');
   // A number stays one, but `+1-2` is a sum.
   const formula =
@@ -32,7 +32,7 @@ function noFormula(raw: string): string {
   return formula ? `'${cell}` : cell;
 }
 
-const columnKey = (name: string): string =>
+export const columnKey = (name: string): string =>
   name.replace(/[^\p{Alphabetic}\p{N}]/gu, '').toLowerCase();
 
 /** Rows for the end of a table that starts with `head`. `guard`: the text is

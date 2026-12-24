@@ -203,6 +203,10 @@ pub(super) async fn dispatch(
             arg!("trialId"),
             arg!("exampleId"),
         )?),
+        "list_waiting_records" => encode(commands::list_waiting_records(state)?),
+        "review_records" => encode(commands::review_records(state, arg!("place")).await?),
+        "check_record" => encode(commands::check_record(state, arg!("id"), arg!("values")).await?),
+        "decide_records" => encode(commands::decide_records(state, arg!("decisions")).await?),
         "approval_habit" => encode(commands::approval_habit(state, arg!("runId"))?),
         "let_approval_pass" => encode(commands::let_approval_pass(
             state,

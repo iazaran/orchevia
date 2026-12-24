@@ -126,16 +126,25 @@ pub(super) fn show_with(
     if task.node.kind == NodeKind::Condition {
         return decide(db, task);
     }
+    // The table is known, so later steps read what a real run would tell. A test
+    // on past work takes what the step told then: the table has changed since.
+    let mut kept = then.and_then(|(result, _)| recording::noted(&result.structured));
     let would = vars_of(db, task).and_then(|mut vars| {
         if task.node.kind == NodeKind::Command {
             // As the command itself would get them.
             task.origins.check_script(&task.node)?;
             task.origins.tame(&mut vars);
         }
+        if kept.is_none() && crate::file_step::keeps_records(&task.node) {
+            let found = steps::record_plan(db, task, &vars)?;
+            let (what, text) = found.words();
+            kept = Some(found.kept);
+            return Ok(Would { what, text });
+        }
         would(db, task, &vars)
     });
     match would {
-        Ok(would) => record(db, &task.run_id, &task.node, reason, &would, then),
+        Ok(would) => record(db, &task.run_id, &task.node, reason, &would, then, kept),
         // What a real run would stop at too.
         Err(problem) => {
             let row =
@@ -178,7 +187,7 @@ pub(super) fn show_approval(db: &SqliteDb, run_id: &str, node: &Node, question: 
         what: "Ask you before it goes on".into(),
         text: question.into(),
     };
-    record(db, run_id, node, Reason::Asks, &would, None);
+    record(db, run_id, node, Reason::Asks, &would, None, None);
 }
 
 /// A step that a test on past work could not try, and why.
@@ -261,6 +270,7 @@ fn record(
     reason: Reason,
     would: &Would,
     then: Option<(&run_controls::FixtureResult, &str)>,
+    kept: Option<serde_json::Value>,
 ) -> TaskOutcome {
     let label = node.label.as_deref().unwrap_or("").trim();
     let label = if label.is_empty() { &node.id } else { label };
@@ -275,7 +285,7 @@ fn record(
         ),
         _ => (crate::rehearsal::no_answer(label), true),
     };
-    let about = serde_json::json!({
+    let mut about = serde_json::json!({
         "rehearsed": {
             "reason": reason,
             "what": shorten(&would.what, 300),
@@ -285,10 +295,12 @@ fn record(
         // No AI was asked, so it uses up none of the allowed attempts.
         "notDispatched": true,
     });
-    let mut about = about;
     if let Some((_, asked)) = then {
         about["asked"] = serde_json::json!(asked);
         about["stored"] = serde_json::json!(true);
+    }
+    if let Some(kept) = kept {
+        recording::note(&mut about, kept);
     }
     let status = if node.kind == NodeKind::Approval {
         "approved"

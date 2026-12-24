@@ -39,6 +39,7 @@ use thiserror::Error;
 use tokio::task::JoinSet;
 
 mod exact;
+mod recording;
 mod rehearse;
 mod reply_draft;
 mod sending;
@@ -4603,6 +4604,7 @@ async fn execute_fixture_task(
             metadata = serde_json::json!({});
         }
         metadata["simulated"] = serde_json::json!(true);
+        recording::note_sample(&task.node, &fixture.stdout, &mut metadata);
         if let Some(command) = &planned {
             metadata["command"] = serde_json::json!(command);
         }
@@ -8263,6 +8265,9 @@ fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
         format!("node.{}.severity", row.node_id),
         severity_from_json(&row.structured_json).unwrap_or_default(),
     );
+    for (name, value) in recording::values_of(&row.structured_json) {
+        vars.insert(format!("node.{}.{name}", row.node_id), value);
+    }
 }
 
 /// What a person reads before they decide: the approval's text with the run's

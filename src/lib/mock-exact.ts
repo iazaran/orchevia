@@ -3,6 +3,7 @@ import { draftProblem, type ExactApproval, type Reviewed } from './exact';
 import type { OutsideKind } from './actions';
 import type { ExactSource, PlannedAction } from './exact';
 import { outsideKind } from './exact-steps';
+import type { RecordPreview } from './mock-records';
 import { mockShownStep } from './mock-rehearsal';
 import { dependsOnUnknown, shownReason } from './rehearsal';
 import { stepLabel } from './run-report';
@@ -57,6 +58,7 @@ export function mockExact(
   app: (node: WorkflowNode) => string | undefined,
   mailboxes: readonly OutlookAccount[] = [],
   sources: ExactSource[] = [],
+  records?: (node: WorkflowNode) => RecordPreview | undefined,
 ): ExactApproval {
   const exact: ExactApproval = { actions: [], seen: '' };
   const later: NonNullable<ExactApproval['later']> = [];
@@ -79,6 +81,11 @@ export function mockExact(
       say('It uses the result of a step that runs only after your yes.');
     else if (kind !== null) {
       try {
+        const found = records?.(node);
+        if (found !== undefined) {
+          exact.actions.push(plannedRows(node, step, file(node), found, onlyIf));
+          continue;
+        }
         const { what, text } = mockShownStep(workflow, node, 'sends', vars, {
           command: '',
           app: app(node),
@@ -107,6 +114,27 @@ export function mockExact(
   }
   return { ...all, seen: textHash(JSON.stringify(all)) };
 }
+
+/** The rows for a table. A value is corrected where the entries wait. */
+const plannedRows = (
+  node: WorkflowNode,
+  step: string,
+  place: string,
+  found: RecordPreview,
+  onlyIf: string | undefined,
+): PlannedAction => ({
+  nodeId: node.id,
+  step,
+  kind: 'file',
+  does: found.does,
+  target: place,
+  place,
+  content: found.content,
+  editable: false,
+  revision: found.revision,
+  limits: found.notes,
+  ...(onlyIf !== undefined && { onlyIf }),
+});
 
 function planned(
   node: WorkflowNode,

@@ -24,6 +24,43 @@
     ["\"/work/report.pdf\"", "text"],
     ["file:///work/report%2Epdf", "text"]
   ],
+  "recordProblems": [
+    [{ "path": "Invoices.csv", "text": "x" }, []],
+    [{ "path": "\"/work/Übersicht.TSV\"", "text": "x" }, []],
+    [{ "path": "{{input.table}}", "text": "x" }, []],
+    [
+      { "path": "", "text": " " },
+      ["Choose the table.", "Choose where the entries come from."]
+    ],
+    [
+      { "path": "/work/" },
+      [
+        "Write the name of the file after its folder.",
+        "Choose where the entries come from."
+      ]
+    ],
+    [
+      { "path": "Invoices.xlsx", "text": "x" },
+      [
+        "Choose a table that ends in .csv or .tsv. A spreadsheet program can save a table as “CSV UTF-8”."
+      ]
+    ],
+    [{ "path": "Invoices {{run.date}}", "text": "x" }, []],
+    [
+      { "path": "Invoices.csv", "text": "x", "records": { "fields": [] } },
+      ["Add the fields of a record, such as Supplier, Number and Amount."]
+    ],
+    [
+      {
+        "path": "Invoices.csv",
+        "text": "x",
+        "records": { "fields": [{ "name": "Number", "type": "text" }] }
+      },
+      [
+        "Choose which fields together tell one record from another, such as Supplier and Number."
+      ]
+    ]
+  ],
   "climbs": [
     ["in/../{{node.ai.output}}.md", false],
     ["file:///work/%2E%2E/{{node.ai.output}}.md", false],

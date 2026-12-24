@@ -6,6 +6,7 @@
  */
 
 import { FILE_ACTIONS } from './file-step';
+import { FIELD_TYPES } from './records';
 
 type Fields = Record<string, unknown>;
 
@@ -135,14 +136,37 @@ function dataShape(data: Fields): void {
   }
 }
 
+/** Serde takes `null` for a part that may be left out. */
+function yesOrNo(of: Fields, name: string): void {
+  if (of[name] !== undefined && typeof of[name] !== 'boolean')
+    throw new Error(`Invalid ${name}: expected a boolean.`);
+}
+
+function recordShape(records: Fields): void {
+  if (records.fields === undefined) records.fields = [];
+  for (const field of list(records, 'fields', true)) {
+    text(field, 'name', '');
+    if (field.type === undefined) field.type = 'text';
+    choice(field, 'type', FIELD_TYPES, true);
+    for (const name of ['required', 'key']) yesOrNo(field, name);
+    for (const name of ['min', 'max'])
+      if (field[name] === null) Reflect.deleteProperty(field, name);
+      else if (field[name] !== undefined) text(field, name);
+  }
+  choice(records, 'decimals', ['unknown', 'comma', 'point']);
+  choice(records, 'dates', ['unknown', 'dayFirst', 'monthFirst']);
+  yesOrNo(records, 'ask');
+}
+
 function fileShape(file: Fields): void {
   choice(file, 'action', FILE_ACTIONS);
   file.action ??= 'read';
   text(file, 'path', '');
   if (file.text === null) delete file.text;
   if (file.text !== undefined) text(file, 'text');
-  if (file.replace !== undefined && typeof file.replace !== 'boolean')
-    throw new Error('Invalid replace: expected a boolean.');
+  yesOrNo(file, 'replace');
+  if (file.records === null) delete file.records;
+  if (file.records !== undefined) recordShape(fields(file.records, 'records'));
 }
 
 function draftShape(draft: Fields): void {

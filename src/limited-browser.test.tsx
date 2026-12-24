@@ -23,6 +23,7 @@ const PAGES: View[] = [
   'automations',
   'inbox',
   'sent',
+  'records',
   'settings',
   'usage',
 ];

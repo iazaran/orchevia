@@ -3319,7 +3319,7 @@ case "$prompt" in
     fi ;;
   *"finding block"*) text='No P0/P1 issues found.' ;;
   *"Answer only with JSON"*)
-    text='Here it is.\n```json\n[{{\"date\":\"2026-12-01\",\"from\":\"Shop\",\"amount\":49.9}}]\n```' ;;
+    text='Here it is.\n```json\n[{{\"date\":\"2026-12-01\",\"supplier\":\"Shop\",\"number\":\"7\",\"amount\":\"1.249,90 €\",\"file\":\"a.pdf\"}},{{\"supplier\":\"Shop\",\"number\":\"8\"}}]\n```' ;;
   *"answer with one word only: URGENT"*) text='URGENT' ;;
   *"(round 1 of"*)
     text='I need one choice first.\n```orchevia-questions\n{{\"questions\":[{{\"id\":\"scope\",\"header\":\"Scope\",\"question\":\"How big should this be?\",\"options\":[{{\"label\":\"Small\"}},{{\"label\":\"Large\"}}]}}]}}\n```' ;;
@@ -3802,12 +3802,15 @@ done
                 "mail-replies" => assert_eq!((visits("ring"), visits("tell")), (1, 1)),
                 "mail-invoices" => {
                     let table = std::fs::read_to_string(repo.join("Invoices.csv")).unwrap();
-                    assert!(
-                        table.contains("date,from,amount\n2026-12-01,Shop,49.9\n"),
-                        "{table}"
+                    assert_eq!(
+                        table.trim_start_matches('\u{feff}'),
+                        "Date,Supplier,Number,Amount,Currency,Due,File\n2026-12-01,Shop,7,1249.90,EUR,,a.pdf\n"
                     );
                     let line = rows.iter().find(|r| r.node_id == "line").unwrap();
-                    assert!(line.stdout.starts_with("Shop: 49.9"), "{}", line.stdout);
+                    assert_eq!(line.stdout, "Shop 7: 1249.90 EUR");
+                    let told = db.list_notifications(20, false).unwrap();
+                    let said = |text: &str| told.iter().any(|one| one.body.starts_with(text));
+                    assert!(said("1 added, 1 needs a look.\n\nShop 7"), "{told:?}");
                 }
                 "folder-table" => assert!(repo.join("Table.csv").is_file()),
                 "entry-notes" => assert!(

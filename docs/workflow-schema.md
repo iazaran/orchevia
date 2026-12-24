@@ -40,7 +40,7 @@ depends only on nodes + edges.
 | `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                         | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v110)) |
 | `http`      | `http` (required: `url`; `method?`, `query?`, `headers?`, `body?`, `auth?`, `keep?`)                                    | Read or send with a web address (1.2.0, [details](./steps-without-ai.md))                                       |
 | `data`      | `data` (required: `source`, `changes[]`; `read?`, `write?`)                                                             | Change a list without AI (1.2.0)                                                                                |
-| `file`      | `file: {action, path, text?, replace?}`; `action` is `read`, `list`, `save` or `add`                                    | Read a file, list a folder, save a text or add to a file (1.2.0)                                                |
+| `file`      | `file: {action, path, text?, replace?, records?}`; `action` is `read`, `list`, `save`, `add` or `record`                | Read a file, list a folder, save a text, add to a file, or [keep records](#records-in-a-table-v120) (1.2.0)     |
 | `wait`      | `waitSecs` (required, 1 to 43200)                                                                                       | Pause (1.2.0)                                                                                                   |
 | `message`   | `message` (required, templates ok), `subject?`, `sendTo?` (`inbox` or a service id), or `draft?`                        | Write to the Inbox and the person's own services, or a [reply draft](#reply-drafts-120) in Outlook (1.2.0)      |
 | `end`       | —                                                                                                                       | Terminal node; at least one required                                                                            |
@@ -169,6 +169,44 @@ fills in the rest (the mailbox, the address, the folder).
 entries and pages, `pattern` files, and `folder` asks for the folder to watch or the folder for
 the files of a mail. Anything else is refused, and so is text that looks like a credential.
 Versions before 1.2 ignore the field.
+
+### Records in a table (v1.2.0)
+
+```json
+{
+  "action": "record",
+  "path": "~/Invoices.csv",
+  "text": "{{node.read.output}}",
+  "records": {
+    "fields": [
+      { "name": "Source", "type": "source" },
+      { "name": "Supplier", "type": "text", "key": true },
+      { "name": "Number", "type": "text", "key": true },
+      { "name": "Date", "type": "date", "required": true, "max": "today" },
+      { "name": "Amount", "type": "amount", "required": true, "max": "5000" },
+      { "name": "Currency", "type": "currency", "required": true }
+    ],
+    "decimals": "comma",
+    "dates": "dayFirst",
+    "ask": true
+  }
+}
+```
+
+- `type`: `text`, `whole`, `amount`, `currency`, `date`, `yesNo` or `source`. A `source` is never
+  compared and never a key.
+- `key`: these fields together tell one record from another. At least one is needed, and a key is
+  always required.
+- `min` and `max`, for `whole`, `amount` and `date`: outside of them an entry is unusual and waits. A
+  date can be `today`.
+- `decimals` (`comma` or `point`) and `dates` (`dayFirst` or `monthFirst`) say how the source writes
+  them. Without them, a value that can mean two things waits.
+- `ask`: new entries wait too.
+
+The result is JSON with `summary`, `table`, `added`, `alreadyThere`, `toReview`, `decidedBefore`,
+`records` (the added ones) and `review` (those that wait, with the reason). Entries that wait are in
+the table `record_entries` of the database. They stay there when a run is deleted, and what you
+typed for an entry is used when it comes again.
 
 ### Strict PASS or FAIL conditions (v1.1.0)
 

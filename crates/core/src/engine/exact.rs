@@ -479,6 +479,21 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
                 ..base
             }
         }
+        NodeKind::File if crate::file_step::keeps_records(&task.node) => {
+            let found = steps::record_plan(db, task, &vars)?;
+            let shown = crate::paths::with_slashes(&found.path);
+            Planned {
+                does: found.does,
+                target: shown.clone(),
+                place: shown,
+                content: found.content,
+                // A value is corrected where the entries wait.
+                editable: false,
+                revision: found.revision,
+                limits: found.notes,
+                ..base
+            }
+        }
         NodeKind::File => {
             let work = config.file.clone().unwrap_or_default();
             let (does, path, content) = steps::file_change(db, task, &vars)?;

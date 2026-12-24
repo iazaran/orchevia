@@ -33,6 +33,15 @@ describe('what the core and the interface share', () => {
       });
   });
 
+  it.each(shared.recordProblems as [Partial<FileWork>, string[]][])(
+    'knows what a table misses: %j',
+    (work, problems) => {
+      const records = { fields: [{ name: 'Number', type: 'text', key: true }] };
+      const whole = { action: 'record', records, ...work } as FileWork;
+      expect(fileProblems(whole)).toEqual(problems);
+    },
+  );
+
   it.each(shared.tables)('makes a table of %j', (text = '', table, kind) => {
     expect(tableFile(text, kind === 'tsv' ? '\t' : ',', true)).toBe(table);
   });

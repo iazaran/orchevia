@@ -3070,6 +3070,13 @@ fn check_variable_ref(
         "node" => match parts.next() {
             Some(id) if node_ids.contains(id) => match parts.next() {
                 None | Some("output" | "status" | "exitCode" | "severity" | "visits") => Ok(()),
+                Some(field)
+                    if crate::file_step::RECORD_VALUES.contains(&field)
+                        && (wf.nodes.iter())
+                            .any(|node| node.id == id && crate::file_step::keeps_records(node)) =>
+                {
+                    Ok(())
+                }
                 Some(field) => Err(format!("'{name}': a step gives no '{field}'.")),
             },
             Some(id) => Err(format!("'{name}': there is no step '{id}'.")),

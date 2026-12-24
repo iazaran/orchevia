@@ -16,10 +16,12 @@ import { BrowseButton, DirPicker } from './DirPicker';
 import { InsertValue } from './InsertValue';
 import { Notice } from './Notice';
 import { useSampleValues } from './PlainStepEditors';
+import { RecordSettings } from './RecordSettings';
 
 const ACTIONS: { value: FileAction; label: string }[] = [
   { value: 'save', label: 'Save a text as a file' },
   { value: 'add', label: 'Add to a file or a table' },
+  { value: 'record', label: 'Keep records in a table' },
   { value: 'read', label: 'Read a file' },
   { value: 'list', label: 'List the files of a folder' },
 ];
@@ -28,6 +30,8 @@ const HINTS: Record<FileAction, string> = {
   read: 'For texts, notes, web pages and CSV tables of up to 2 MB. For a PDF, a Word file or a picture, use an AI step and write the path in its task.',
   list: 'Gives a list with the name, path, size and date of each file, newest first. A next step can take only the new ones.',
   save: 'The file is made in this folder. Leave the folder empty to use the folder of this workflow, which the run page shows.',
+  record:
+    'For invoices, orders, bookings and the like. Each record gets one row, also when it comes twice. You look at what is changed, unusual, not clear or not complete.',
   add: 'A text gets new lines at its end. A CSV table gets new rows: each field goes into the column with the same name. If there is no file yet, it is made.',
 };
 
@@ -52,6 +56,7 @@ export function FileStepEditor({
   const save = (patch: Partial<FileWork>): void => {
     const next: FileWork = { ...work, ...patch };
     if (next.replace !== true || next.action !== 'save') delete next.replace;
+    if (next.action !== 'record') delete next.records;
     onChange({ ...node.config, file: next });
   };
   const place = (next: Partial<typeof typed>): void => {
@@ -64,11 +69,13 @@ export function FileStepEditor({
   const own = (node.config.workingDir ?? '').trim();
   const text = work.text ?? '';
   const writes = writesFile(work);
+  const isRecord = work.action === 'record';
   let example = '';
   if (
     writes &&
     work.path.includes('{{') &&
-    fileProblems({ ...work, text: 'x' }).length === 0
+    fileProblems({ action: isRecord ? 'add' : work.action, path: work.path, text: 'x' })
+      .length === 0
   )
     try {
       example = filePath(work, originsOf(workflow, []), vars);
@@ -144,21 +151,21 @@ export function FileStepEditor({
           />
           <div className="field">
             <label className="field-label" htmlFor={`${id}-name`}>
-              Name of the file
+              {isRecord ? 'Name of the table' : 'Name of the file'}
             </label>
             <div className="step-row">
               <input
                 id={`${id}-name`}
                 className="input"
-                placeholder={work.action === 'add' ? 'Invoices.csv' : 'Notes.md'}
+                placeholder={work.action === 'save' ? 'Notes.md' : 'Invoices.csv'}
                 value={parts.name}
                 onChange={(e) => place({ name: e.target.value.replace(/[/\\]/g, '-') })}
               />
-              {work.action === 'add' && (
+              {work.action !== 'save' && (
                 <BrowseButton
                   pick="file"
                   text="Choose…"
-                  label="Choose a file to add to"
+                  label={isRecord ? 'Choose a table' : 'Choose a file to add to'}
                   onPicked={(path) => place(splitPlace(path))}
                 />
               )}
@@ -200,12 +207,16 @@ export function FileStepEditor({
           )}
           <div className="field">
             <label className="field-label" htmlFor={`${id}-text`}>
-              {work.action === 'add' ? 'What to add' : 'What goes into the file'}
+              {isRecord
+                ? 'Where the entries come from'
+                : work.action === 'add'
+                  ? 'What to add'
+                  : 'What goes into the file'}
             </label>
             <textarea
               id={`${id}-text`}
               className="textarea"
-              rows={6}
+              rows={isRecord ? 2 : 6}
               value={text}
               onChange={(e) => save({ text: e.target.value })}
             />
@@ -219,13 +230,28 @@ export function FileStepEditor({
                 })
               }
             />
-            {isTableFile(work.path) && (
+            {isRecord && (
+              <span className="field-hint">
+                Use the result of a step before this one. An AI step can give a list as
+                JSON, with a name for each value and the values as they are written in the
+                source. A table works too, with the names in its first line.
+              </span>
+            )}
+            {!isRecord && isTableFile(work.path) && (
               <span className="field-hint">
                 For a table, give it a list. Ask the AI step before for JSON with the
                 names of your columns, or use the result of “Work on a list”.
               </span>
             )}
           </div>
+          {isRecord && (
+            <RecordSettings
+              work={work.records ?? { fields: [] }}
+              text={text}
+              vars={vars}
+              onChange={(records) => save({ records })}
+            />
+          )}
         </>
       )}
     </>

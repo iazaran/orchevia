@@ -107,6 +107,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   the texts and what it could cost before you say yes. What could not be tested says so and never
   counts as passed. Works for the changes that an AI proposes too.
 
+- **Keep records in a table, each one once** ([guide](./docs/steps-without-ai.md)). Invoices, orders,
+  bookings or applicants go into a CSV table. A forwarded copy adds no second row, and a revised
+  invoice never replaces the first by itself. Amounts and dates are read in German, French, English
+  and Swiss formats, and never guessed when they can mean two things.
+- **Decide about the rest in one place.** Entries that changed, lack something, are unclear or
+  unusual wait in the Inbox. You see the old and the new row, correct a value and see what that does
+  to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
+  like this now.
+
 - **Find the AI that does your work well enough**
   ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)). Up to four AIs do the same past
   work. You judge their answers without knowing who wrote them, then see results, time and cost side

@@ -182,9 +182,11 @@ function stepTouches(
         'changes',
         action === 'add'
           ? 'Adds to the file'
-          : replace === true
-            ? 'Replaces the file'
-            : 'Saves a new file',
+          : action === 'record'
+            ? 'Adds new records to the table'
+            : replace === true
+              ? 'Replaces the file'
+              : 'Saves a new file',
         where,
       );
     }

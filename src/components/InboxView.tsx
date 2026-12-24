@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Notice } from './Notice';
+import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
 import { UnsureActions, WaitingRuns } from './WaitingRuns';
 import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
@@ -13,6 +14,7 @@ export function InboxView(): React.JSX.Element {
   const refreshNotifications = useAppStore((s) => s.refreshNotifications);
   const setView = useAppStore((s) => s.setView);
   const openRunInRuns = useAppStore((s) => s.openRunInRuns);
+  const openRecords = useAppStore((s) => s.openRecords);
   const [showRead, setShowRead] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pendingIds, setPendingIds] = useState<Set<number>>(new Set());
@@ -27,6 +29,11 @@ export function InboxView(): React.JSX.Element {
       .filter((run) => run.status === 'paused' && heldBy(run) === null)
       .map((run) => run.id),
   );
+  // A decision on another device or a new run changes them.
+  const tables = useWaitingRecords(
+    `${runs.map((run) => run.status).join()} ${String(notifications[0]?.id ?? 0)}`,
+  );
+  const someWait = tables !== null && tables.length > 0;
   const visible = notifications.filter(
     (n) =>
       (showRead || !n.read) &&
@@ -34,7 +41,9 @@ export function InboxView(): React.JSX.Element {
         !showRead &&
         ['approval', 'feedback'].includes(n.kind) &&
         asking.has(n.runId ?? '')
-      ),
+      ) &&
+      // The tables stand above.
+      !(!showRead && n.kind === 'records' && someWait),
   );
 
   const track = (id: number, busy: boolean): void => {
@@ -127,6 +136,9 @@ export function InboxView(): React.JSX.Element {
               {markingAll ? 'Marking…' : 'Mark all read'}
             </button>
           )}
+          <button className="btn btn-ghost" onClick={() => openRecords(null)}>
+            Entries for your tables <span aria-hidden="true">→</span>
+          </button>
           <button className="btn btn-ghost" onClick={() => setView('sent')}>
             Sent and changed <span aria-hidden="true">→</span>
           </button>
@@ -135,8 +147,9 @@ export function InboxView(): React.JSX.Element {
       <div className="view">
         {message !== null && <Notice variant="error">{message}</Notice>}
         <WaitingRuns onOpenRun={openWaiting} />
+        <WaitingRecords tables={tables} />
         <UnsureActions onOpenRun={openWaiting} />
-        {visible.length === 0 && asking.size === 0 && (
+        {visible.length === 0 && asking.size === 0 && !someWait && (
           <div className="empty-state">
             <h2>All caught up</h2>
             <p>
@@ -210,6 +223,7 @@ function notificationWords(kind: string): string {
   switch (kind) {
     case 'approval':
     case 'feedback':
+    case 'records':
       return 'Needs you';
     case 'failure':
       return 'Failed';
@@ -242,6 +256,7 @@ function notificationPill(kind: string): string {
       return 'status-succeeded';
     case 'approval':
     case 'feedback':
+    case 'records':
       return 'status-paused';
     default:
       return 'status-cancelled';

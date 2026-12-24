@@ -88,6 +88,7 @@ export type View =
   | 'runs'
   | 'inbox'
   | 'sent'
+  | 'records'
   | 'apps'
   | 'keys'
   | 'websites'
@@ -279,6 +280,9 @@ interface AppState {
   selectEdge: (id: string | null) => void;
   openRunOnCanvas: (runId: string) => Promise<boolean>;
   openRunInRuns: (runId: string) => Promise<boolean>;
+  /** The table whose entries are shown. `null`: the first that has some. */
+  recordsPlace: string | null;
+  openRecords: (place: string | null) => void;
   refreshRunOverlay: () => Promise<void>;
   showRunOverlay: (runId: string | null) => Promise<void>;
   updateActiveWorkflow: (workflow: Workflow) => void;
@@ -981,6 +985,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     await get().openRunOnCanvas(runId);
   },
+  recordsPlace: null,
+  openRecords: (place) => {
+    set({ recordsPlace: place });
+    get().setView('records');
+  },
   openRunInRuns: async (runId) => {
     // Inbox "Open run": show this exact run in Runs, not the canvas overlay.
     // Fetches by run ID so older runs outside listRuns(100) still resolve,
@@ -1286,6 +1295,7 @@ const SHOWN: readonly View[] = [
   'automations',
   'inbox',
   'sent',
+  'records',
   'settings',
   'usage',
 ];

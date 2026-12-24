@@ -9,7 +9,7 @@ written.
 | ----------------------- | -------------------------------------------------------------------------- |
 | **Web page or service** | Reads a page, the newest entries of a site, or an online service. Can send |
 | **Work on a list**      | Keeps what matches, keeps only new items, sorts, counts, writes texts      |
-| **Read or save a file** | Saves a text, adds a row to a table, reads a file or lists a folder        |
+| **Read or save a file** | Saves a text, keeps records in a table, reads a file or lists a folder     |
 | **Wait**                | Pauses for up to 12 hours                                                  |
 | **Send a message**      | Writes to your Inbox, phone, Slack, Discord, Teams or email                |
 
@@ -134,6 +134,7 @@ In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one 
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Save a text as a file**      | A new file. With a name that is used already, it gets a number: `News (2).md`                                                                 |
 | **Add to a file or a table**   | New lines at the end of a text, or new rows in a CSV table                                                                                    |
+| **Keep records in a table**    | Each invoice, order or booking once in a CSV table. You decide about what is not clear                                                        |
 | **Read a file**                | The text of a file of up to 2 MB                                                                                                              |
 | **List the files of a folder** | Name, path, date and size of each file, newest first. Combine it with **Work on a list** and **Keep only new items** to handle each file once |
 
@@ -155,6 +156,56 @@ Excel, Numbers, LibreOffice and Google Sheets open it.
 - **Undo file changes** on the run page takes back what this step wrote.
 - PDF, Word, Excel and picture files are more than a text. Let an AI step read or make them: write
   the path of the file in its task.
+
+### Keep records in a table
+
+**Add to a file or a table** writes whatever it gets. **Keep records in a table** looks first: is it
+there already, is something missing, can an amount mean two things. Use it for invoices, orders,
+bookings or applicants, when the same thing can come twice or when a wrong number matters.
+
+1. Take the fields for invoices, orders, bookings or applicants, or name your own. A field is a
+   text, a whole number, an amount, a currency, a date, yes or no, or the place it comes from, such
+   as a file or a mail.
+2. Say which fields together tell one record from another, for example the supplier and the number.
+3. Let an AI step before it answer with JSON that has the names of your fields. Ask it to copy
+   amounts and dates exactly as the source writes them, and to leave out what the source does not
+   say. A JSON object, a list, a text around it, or a CSV text all work.
+
+**Try it with a text** in the step shows at once how the entries of a sample are read.
+
+| An entry is              | What happens                                                                |
+| ------------------------ | --------------------------------------------------------------------------- |
+| **New**                  | It gets a row. With **Show me new entries too** it waits for your yes first |
+| **Already there**        | Nothing. The same record with the same values is never added twice          |
+| **Changed**              | It waits. The record is in the table with other values, and you see which   |
+| **Something is missing** | It waits. An empty amount stays empty and never becomes a zero              |
+| **Not clear**            | It waits. A value can mean two things, or nobody can read it                |
+| **Unusual**              | It waits. A value is outside of the limits that you set for the field       |
+
+**It never guesses.** `1.250,50`, `1 250,50`, `1,250.50` and `1'250.50` are the same amount. It is
+written as `1250.50`, or with a comma when your table does so, and `EUR` goes into the field for the
+currency. But `1,250` can be a thousand or a
+little more than one, and `03/04/2026` can be in March or in April. Say in the step how your sources
+write numbers and dates, or decide each time.
+
+**Decide about what waits.** The Inbox and the page of the run lead to **Entries for your tables**.
+Each entry shows its values, what is different, the source, and the exact row before and after. You
+can add it, put it in place of the old row, keep the old row, leave it out, or correct a value. A
+correction shows what it changes, also for other entries, before you save it. What you decide is
+remembered: when the same entry comes again, you are not asked again.
+
+- You can decide later, also after a restart, and on a phone that may run and approve. When two
+  devices decide about the same entry, the first one counts and the other one is told.
+- The step reads the table again right before it writes. Rows that you added or changed by hand,
+  columns that it does not know, the order, the separator and the line ends stay as they are. When
+  the first line of the table does not have the names of the fields, nothing is written.
+- Two runs can use the same table at the same time. After a crash the step looks into the table
+  first, so no row is there twice.
+- Close the table in Excel or LibreOffice before you decide, or it can save its older version over
+  the new rows. The page says so when it notices this.
+- `{{node.<step>.summary}}` is a sentence such as `3 added, 1 was already there, 2 need a look.`
+  `{{node.<step>.added}}` and `{{node.<step>.toReview}}` are the numbers, for a message or a
+  condition. The result of the step has the added records as JSON.
 
 ## Send a message
 
@@ -208,7 +259,7 @@ that needs a missing key says so before the run starts.
 ## Rehearse first
 
 A [rehearsal](./execution.md#rehearse-a-workflow) really reads the pages and lists, and only shows
-the messages, requests, saved files and waits. Choose it next to **Run**.
+the messages, requests, saved files, new rows and waits. Choose it next to **Run**.
 
 A [dry run](./execution.md#dry-run-workflow-tests) contacts nothing and sends nothing. List steps
 do work in it, with the answers you give for the other steps, and remember no items.

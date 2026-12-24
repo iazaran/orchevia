@@ -27,6 +27,8 @@ sha2 = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 # Older web pages that are not in UTF-8.
 encoding_rs = "0.8"
+# One and the same `ü`, however a file stores it. The web client brings this crate already.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 # Service descriptions are often written in YAML.
 serde-saphyr = "3"
 tokio = { version = "1", features = ["process", "time", "sync", "rt", "macros", "io-util", "net"] }

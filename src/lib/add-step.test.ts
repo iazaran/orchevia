@@ -353,6 +353,8 @@ describe('the choices', () => {
     ['youtube', 'entries'],
     ['youtube videos', 'entries'],
     ['excel', 'add-row'],
+    ['table of invoices', 'keep-records'],
+    ['no duplicates', 'keep-records'],
     ['approval', 'ask-me'],
     ['Übersetzen translate', 'translate'],
     ['if', 'two-ways'],

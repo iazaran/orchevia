@@ -320,6 +320,8 @@ saves. You read, on the run page, in the Inbox and on a paired phone:
 
 - each comment, message, request, app call and file, with where it goes and as whom, and the
   finished text;
+- for a step that keeps records in a table, the rows it would add, and how many entries need a
+  look;
 - what it was made from: the commit of a pull request, or a file, and whether that is still the
   same;
 - which steps after it cannot be shown, such as an AI that has not written anything yet.
@@ -330,6 +332,7 @@ is, and no AI is asked again.
 Right before it sends, Orchevia looks once more. It sends nothing and asks you again when
 
 - the pull request got a new commit, was closed or merged, or a file it read was changed;
+- a table was changed so that other rows would be added now;
 - it would now go to somebody else, or run as somebody else;
 - the text in the workflow is a different one, or your yes is older than 24 hours.
 
@@ -357,6 +360,11 @@ When an answer gets lost, because the line, the program or the power was gone, t
   again on a guess.
 - What an earlier try confirmed is not repeated, also after a restart, a second tap or a press on
   another device.
+
+A step that [keeps records in a table](./steps-without-ai.md#keep-records-in-a-table) has a line for
+each row. When a save broke off, the step looks into the table and adds only the rows that are not
+there. Entries that wait for a decision do not stop the run: it goes on, and they wait in
+**Inbox → Entries for your tables** until somebody decides.
 
 A program or an AI that publishes by itself is written down as well, but nobody except the program
 can say what it did. After putting back a backup, runs from before it are treated as unsure, because
@@ -488,6 +496,8 @@ this way: if this workflow or one that it runs changed in the meantime, rehearse
   connect everything.
 - A rehearsal reads a run memory that exists and adds nothing to it. "Only new items" lists keep
   no item, so the real run gets the same ones. No watcher starts from it, and no alert is sent.
+- A step that keeps records reads the real table and shows the rows it would add. Later steps get
+  the same numbers as in a real run, and nothing is put into the list of entries that wait.
 - Reading is real: a website sees the visit, and a service may count the request. A ticket is read
   with your own app, so that app starts. GitHub's own program may keep a copy of what it read.
 - Claude Code and Codex run without your apps, plug-ins, skills and hooks, because those could do

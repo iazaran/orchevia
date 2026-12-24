@@ -5,6 +5,7 @@
 use super::*;
 use crate::data::{DataChange, DataOp, FieldPick};
 use crate::file_step::{FileAction, FileWork};
+use crate::records::{FieldType, RecordField, RecordWork};
 use crate::web_request::{Keep, WebRequest};
 use crate::workflow::{ConditionClause, ConditionLogic, ConditionOp, WorkflowInput};
 
@@ -105,7 +106,7 @@ fn write_file(id: &str, y: f64, label: &str, action: FileAction, path: &str, tex
                 action,
                 path: path.into(),
                 text: Some(text.into()),
-                replace: false,
+                ..FileWork::default()
             }),
             ..NodeConfig::default()
         },
@@ -398,9 +399,38 @@ fn mail_invoices() -> Template {
         row(1),
         "Read the invoice",
         "analyst",
-        &format!("Find the invoices and receipts in the mail below and in its attached files, and take out their facts. {READ_ANY_DOCUMENT} Look at a picture with your file reading tool. Answer only with JSON: a list with one object for each invoice and the fields \"date\" (as 2026-01-31), \"from\", \"number\", \"amount\" (a number with a point, such as 49.90), \"currency\", \"due\" and \"file\" (the name of its file). Leave a field empty when nothing says it, and never guess. Answer [] when there is no invoice.\n\n{MAIL}\n\nAttached files: {{{{input.mailFiles}}}}"),
+        &format!("Find the invoices and receipts in the mail below and in its attached files, and take out their facts. {READ_ANY_DOCUMENT} Look at a picture with your file reading tool. Answer only with JSON: a list with one object for each invoice and the fields \"date\", \"supplier\" (who sends the invoice), \"number\", \"amount\" (the total to pay, exactly as it is written there, such as 1.250,50), \"currency\" (as EUR or USD), \"due\" and \"file\" (the name of its file). Write a day as 2026-01-31, but copy it exactly as it is when it can mean two days, such as 03/04/2026. Leave a field empty when nothing says it, and never guess. Answer [] when there is no invoice.\n\n{MAIL}\n\nAttached files: {{{{input.mailFiles}}}}"),
     );
     facts.config.required_tools = DATA_TOOLS.iter().map(|rule| (*rule).to_string()).collect();
+    let mut records = write_file(
+        "add",
+        row(3),
+        "Keep it in the table",
+        FileAction::Record,
+        "Invoices.csv",
+        "{{node.facts.output}}",
+    );
+    if let Some(work) = &mut records.config.file {
+        let field = |name: &str, kind: FieldType, required: bool, key: bool| RecordField {
+            name: name.into(),
+            kind,
+            required,
+            key,
+            ..RecordField::default()
+        };
+        work.records = Some(RecordWork {
+            fields: vec![
+                field("Date", FieldType::Date, true, false),
+                field("Supplier", FieldType::Text, true, true),
+                field("Number", FieldType::Text, true, true),
+                field("Amount", FieldType::Amount, true, false),
+                field("Currency", FieldType::Currency, true, false),
+                field("Due", FieldType::Date, false, false),
+                field("File", FieldType::Source, false, false),
+            ],
+            ..RecordWork::default()
+        });
+    }
     let nodes = vec![
         start(),
         facts,
@@ -410,32 +440,31 @@ fn mail_invoices() -> Template {
             "Is there an invoice?",
             "node.facts.output",
             ConditionOp::Contains,
-            "\"amount\"",
+            "\"supplier\"",
         ),
-        write_file(
-            "add",
-            row(3),
-            "Add it to the table",
-            FileAction::Add,
-            "Invoices.csv",
-            "{{node.facts.output}}",
-        ),
+        records,
         list(
             "line",
             row(4),
-            "Put it in one line",
-            "{{node.facts.output}}",
-            vec![DataOp::Text {
-                template: "{{item.from}}: {{item.amount}} {{item.currency}}, due {{item.due}}"
-                    .into(),
-            }],
+            "Put the new ones in lines",
+            "{{node.add.output}}",
+            vec![
+                DataOp::Take {
+                    path: "records".into(),
+                },
+                DataOp::Text {
+                    template:
+                        "{{item.Supplier}} {{item.Number}}: {{item.Amount}} {{item.Currency}}"
+                            .into(),
+                },
+            ],
         ),
         tell(
             "tell",
             (MAIN, row(5)),
             "Tell me",
-            "New invoice in your table",
-            "{{node.line.output}}",
+            "Invoices from your mail",
+            "{{node.add.summary}}\n\n{{node.line.output}}",
         ),
         end(row(6)),
     ];
@@ -444,7 +473,7 @@ fn mail_invoices() -> Template {
             "mail-invoices",
             "Invoices from Mail into a Table",
             "everyday",
-            "Each invoice or receipt that arrives by mail becomes a row in one table: date, sender, number, amount and due day. The attached files are kept in the same folder.",
+            "Each invoice or receipt that arrives by mail becomes a row in one table: date, supplier, number, amount and due day. The same invoice never gets a second row, and one with a missing or unclear value waits for your look. The attached files are kept in the same folder.",
             inputs,
             nodes,
             edges(&[

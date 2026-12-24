@@ -153,6 +153,22 @@ impl Sending {
         actions::begin(&self.db, self.doing(kind), &intent, look)
     }
 
+    /// A row of a table. The step has just looked, and the table does not have
+    /// it.
+    pub fn begin_row(&self, intent: Intent) -> Result<Start, String> {
+        let intent = Intent {
+            approval_id: self.approval_id,
+            ..intent
+        };
+        actions::begin(&self.db, self.doing(Kind::File), &intent, |_| {
+            Look::NotThere
+        })
+    }
+
+    pub fn step(&self) -> &str {
+        &self.step
+    }
+
     /// Close a line. That can only fail when the database is gone, and then
     /// the line stays open, which is right.
     pub fn end(&self, id: i64, end: &End) {

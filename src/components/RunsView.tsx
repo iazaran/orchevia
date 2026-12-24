@@ -106,6 +106,7 @@ import {
 import { AskedQuestions, QuestionsPanel } from './StepQuestions';
 import { ApprovalDecision } from './ApprovalDecision';
 import { RunSent } from './SentActions';
+import { RunRecords } from './WaitingRecords';
 import { StandingNote } from './ApprovalOffer';
 import { standingOf } from '../lib/standing';
 import type { StoredNodeResult, StoredRun } from '../lib/workflow';
@@ -1895,6 +1896,7 @@ export function RunsView(): React.JSX.Element {
                       )}
                   </div>
                 </div>
+                <RunRecords results={results} />
                 <RunSent
                   runId={activeRun.id}
                   version={`${activeRun.status} ${String(results.at(-1)?.id ?? 0)} ${results.at(-1)?.status ?? ''}`}

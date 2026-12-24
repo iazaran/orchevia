@@ -1,33 +1,54 @@
 /**
- * The File step: read a file, list a folder, save a text as a file, or add to
- * one. TypeScript twin of `crates/core/src/file_step.rs`;
+ * The File step: read a file, list a folder, save a text as a file, add to
+ * one, or keep records in a table (`records.ts`). TypeScript twin of `crates/core/src/file_step.rs`;
  * `src/test/file-step.json` pins what both share.
  */
 
 import { isOwn, isPlace, type Origins } from './outside';
 import { referencedVariables, renderPromptStrict } from './agents';
 import { joinPath } from './paths';
+import { signOf } from './record-table';
+import { recordProblems, type RecordWork } from './records';
 import { INVISIBLE } from './watch';
 import { trimLikeRust } from './trim';
-import { normalizePathInput } from './workflow';
+import { normalizePathInput, type WorkflowNode } from './workflow';
 
-export type FileAction = 'read' | 'list' | 'save' | 'add';
+export type FileAction = 'read' | 'list' | 'save' | 'add' | 'record';
 
 export interface FileWork {
   action: FileAction;
   /** Starts with `~/`, is a full path, or goes on from the step's folder. */
   path: string;
-  /** What `save` and `add` write. */
+  /** What `save` and `add` write, and where the entries of `record` come from. */
   text?: string;
   /** Save over a file that has this name already. */
   replace?: boolean;
+  /** The columns of the table for `record`. */
+  records?: RecordWork;
 }
 
-export const FILE_ACTIONS: readonly FileAction[] = ['read', 'list', 'save', 'add'];
+export const FILE_ACTIONS: readonly FileAction[] = [
+  'read',
+  'list',
+  'save',
+  'add',
+  'record',
+];
+
+/** What a step that keeps records tells besides its result (`RECORD_VALUES`). */
+export const RECORD_VALUES: readonly string[] = ['summary', 'added', 'toReview'];
+
+/** Whether this step keeps records in a table (`keeps_records`). */
+export const keepsRecords = (node: Pick<WorkflowNode, 'type' | 'config'>): boolean =>
+  node.type === 'file' && node.config.file?.action === 'record';
 
 export const NEW_FILE_WORK: FileWork = { action: 'save', path: '', text: '' };
 
 export const writesFile = (work: FileWork | undefined): boolean =>
+  work?.action === 'record' || givesPlace(work);
+
+/** Whether the result is the place of the file that was written. */
+export const givesPlace = (work: FileWork | undefined): boolean =>
   work?.action === 'save' || work?.action === 'add';
 
 /** Files that hold more than a text. */
@@ -88,6 +109,12 @@ const noName = (path: string): string | null =>
     ? 'Write the name of the file after its folder.'
     : null;
 
+/** A name that ends with a value of the run is only known then (`no_table`). */
+const noTable = (path: string): string | null =>
+  path === '' || path.endsWith('}}') || signOf(path.replace(/["']+$/, '')) !== null
+    ? null
+    : 'Choose a table that ends in .csv or .tsv. A spreadsheet program can save a table as “CSV UTF-8”.';
+
 /** What is wrong with the name of a file that is written (`wrong_name`). */
 const wrongName = (typed: string): string | null => {
   const plain = normalizePathInput(typed);
@@ -100,9 +127,19 @@ export function fileProblems(work: FileWork): string[] {
   const found: string[] = [];
   if (path === '')
     found.push(
-      work.action === 'list' ? 'Choose the folder to list.' : 'Choose the file.',
+      work.action === 'list'
+        ? 'Choose the folder to list.'
+        : work.action === 'record'
+          ? 'Choose the table.'
+          : 'Choose the file.',
     );
-  if (writesFile(work)) {
+  if (work.action === 'record') {
+    const problem = noName(path) ?? noTable(path);
+    if (problem !== null) found.push(problem);
+    if ((work.text ?? '').trim() === '')
+      found.push('Choose where the entries come from.');
+    found.push(...recordProblems(work.records ?? { fields: [] }));
+  } else if (writesFile(work)) {
     const problem = wrongName(path);
     if (problem !== null) found.push(problem);
     if ((work.text ?? '').trim() === '') found.push('Write what goes into the file.');
@@ -259,6 +296,7 @@ const DOES: Record<FileAction, string> = {
   list: 'Lists the files of',
   save: 'Saves',
   add: 'Adds to',
+  record: 'Keeps records in',
 };
 
 /** One line about a File step. */

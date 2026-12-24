@@ -197,7 +197,7 @@ pub fn address_problem(address: &str) -> Option<String> {
 }
 
 /// Control characters, line separators and the marks that reorder text.
-fn invisible(c: char) -> bool {
+pub(crate) fn invisible(c: char) -> bool {
     c.is_control()
         || matches!(c,
             '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}' | '\u{200e}' | '\u{200f}'

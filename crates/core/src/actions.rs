@@ -581,6 +581,22 @@ impl End {
         }
     }
 
+    /// Orchevia looked, and it is there.
+    pub fn found(url: impl Into<String>) -> Self {
+        Self::Confirmed {
+            proof: Proof::Found,
+            id: String::new(),
+            url: url.into(),
+        }
+    }
+
+    pub fn not_there() -> Self {
+        Self::Failed {
+            proof: Proof::Found,
+            problem: "It is not there, so it did not happen.".into(),
+        }
+    }
+
     pub fn lost(problem: impl Into<String>) -> Self {
         Self::Uncertain {
             problem: problem.into(),
@@ -663,11 +679,7 @@ pub(crate) fn begin(
             }
             Look::NotThere if one.state == State::Confirmed => {}
             Look::NotThere => {
-                let end = End::Failed {
-                    proof: Proof::Found,
-                    problem: "It is not there, so it did not happen.".into(),
-                };
-                db.close_action(one.id, &end).map_err(read)?;
+                db.close_action(one.id, &End::not_there()).map_err(read)?;
             }
             Look::Harmless => {
                 let end = End::Failed {

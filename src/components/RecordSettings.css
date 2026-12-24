@@ -1,0 +1,59 @@
+.record-fields,
+.record-sample {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.record-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+}
+.record-field-main {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 8px;
+}
+.record-field-main > .field,
+.record-field > .step-more {
+  margin: 0;
+}
+.record-field-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.record-sample > li {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-0);
+}
+.record-sample p {
+  margin: 0;
+}
+.record-sample-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .record-field :is(.btn, .input, summary, .check-row) {
+    min-height: 44px;
+  }
+  .record-field summary {
+    align-content: center;
+  }
+}

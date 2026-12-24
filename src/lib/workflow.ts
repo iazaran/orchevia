@@ -1,4 +1,10 @@
-import { fileProblems, fileReferences, type FileWork } from './file-step';
+import {
+  RECORD_VALUES,
+  fileProblems,
+  fileReferences,
+  keepsRecords,
+  type FileWork,
+} from './file-step';
 import type { RunExecution } from './run-controls';
 /**
  * Workflow domain model (TypeScript mirror of `orchevia-core`).
@@ -1572,7 +1578,10 @@ function variableRefProblem(
     case 'node':
       if (second === undefined) return `'${name}': expected node.<id>[.field].`;
       if (!nodeIds.has(second)) return `'${name}': there is no step '${second}'.`;
-      return third === undefined || NODE_FIELDS.includes(third)
+      return third === undefined ||
+        NODE_FIELDS.includes(third) ||
+        (RECORD_VALUES.includes(third) &&
+          wf.nodes.some((node) => node.id === second && keepsRecords(node)))
         ? null
         : `'${name}': a step gives no '${third}'.`;
     default:

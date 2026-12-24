@@ -3,6 +3,7 @@
  * now follows the new step (v1.2.0).
  */
 import { markExact, showsExactly } from './exact-steps';
+import { givesPlace } from './file-step';
 import {
   classifyEdgeLabel,
   findLoopEdges,
@@ -143,7 +144,8 @@ const givesResult = (node: WorkflowNode): boolean =>
   ) ||
   node.type === 'workflow' ||
   (node.type === 'file' &&
-    (node.config.file?.action === 'read' || node.config.file?.action === 'list'));
+    node.config.file !== undefined &&
+    !givesPlace(node.config.file));
 
 /** More than this many ways through a workflow are not looked at one by one. */
 const MAX_WAYS = 4096;

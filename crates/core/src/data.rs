@@ -406,7 +406,7 @@ pub fn path_problem(path: &str) -> Option<String> {
 // -- Reading and writing ---------------------------------------------------------
 
 /// The text inside the first ``` fence. AI steps often write JSON that way.
-fn fenced(text: &str) -> Option<&str> {
+pub(crate) fn fenced(text: &str) -> Option<&str> {
     let start = text.find("```")? + 3;
     let body = text.get(start..)?;
     let body = body.get(body.find('\n')? + 1..)?;
@@ -449,7 +449,7 @@ fn read_lines(text: &str) -> Value {
 
 /// The sign between the cells of the first line. Commas, semicolons and tabs
 /// all work: spreadsheets in many countries write semicolons.
-fn cell_sign(text: &str) -> char {
+pub(crate) fn cell_sign(text: &str) -> char {
     let bare = first_line(text);
     let count = |c: char| bare.matches(c).count();
     let mut split = ',';
@@ -475,7 +475,7 @@ fn first_line(text: &str) -> String {
 }
 
 /// The rows of a table that are not empty, the first line too.
-fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
+pub(crate) fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = vec![Vec::new()];
     let mut cell = String::new();
     let mut quoted = false;
@@ -641,7 +641,7 @@ fn write(value: &Value, how: WriteAs) -> Result<String, String> {
     })
 }
 
-fn csv_line(row: &[String], sign: char) -> String {
+pub(crate) fn csv_line(row: &[String], sign: char) -> String {
     let cell = |text: &String| {
         if text.contains([sign, '"', '\n', '\r']) {
             format!("\"{}\"", text.replace('"', "\"\""))
@@ -677,7 +677,7 @@ pub(crate) struct NewRows {
 /// A spreadsheet works out a cell that starts like a formula, so a text of
 /// others gets a sign in front that makes it a text. A number stays one, such
 /// as `-12.50` or `+32 470 12 34`, but `+1-2` is a sum.
-fn no_formula(cell: String) -> String {
+pub(crate) fn no_formula(cell: String) -> String {
     let cell = no_formula_inside(&cell);
     let text = cell.trim_start();
     let formula = cell.starts_with(['\t', '\r'])
@@ -715,7 +715,7 @@ fn no_formula_inside(cell: &str) -> String {
 }
 
 /// "Invoice number", `invoice_number` and `invoiceNumber` are one column.
-fn column_key(name: &str) -> String {
+pub(crate) fn column_key(name: &str) -> String {
     name.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)

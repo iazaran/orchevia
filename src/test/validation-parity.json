@@ -4238,6 +4238,69 @@
         { "code": "step-variable-unknown", "severity": "error", "nodeId": "titled" },
         { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
       ]
+    },
+    {
+      "name": "records in a table: one that is right, what is missing, and what it tells",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "records",
+        "name": "Records",
+        "inputs": [{ "name": "list" }],
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "keep",
+            "type": "file",
+            "config": {
+              "file": {
+                "action": "record",
+                "path": "Invoices.csv",
+                "text": "{{input.list}}",
+                "records": {
+                  "fields": [
+                    { "name": "Number", "type": "text", "key": true },
+                    { "name": "Amount", "type": "amount", "max": "10000" }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "bare",
+            "type": "file",
+            "config": {
+              "file": { "action": "record", "path": "Invoices.xlsx", "text": "" }
+            }
+          },
+          {
+            "id": "other",
+            "type": "file",
+            "config": { "file": { "action": "read", "path": "a.md" } }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "{{node.keep.summary}} {{node.keep.added}} {{node.keep.toReview}} {{node.other.summary}} {{node.keep.records}}"
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "keep" },
+          { "id": "e2", "source": "keep", "target": "bare" },
+          { "id": "e3", "source": "bare", "target": "other" },
+          { "id": "e4", "source": "other", "target": "tell" },
+          { "id": "e5", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" }
+      ]
     }
   ]
 }

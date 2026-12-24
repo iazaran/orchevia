@@ -534,6 +534,17 @@ pub(super) fn file_plan(
     Ok((format!("{does} {path}"), text))
 }
 
+/// What a File step that keeps records would add to its table.
+pub(super) fn record_plan(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<recording::Preview, String> {
+    let (place, text) = file_place(db, task, vars)?;
+    let work = task.node.config.file.clone().unwrap_or_default();
+    recording::preview(db, task, &place, &text, &work)
+}
+
 /// What a File step does, with which file, and the text.
 pub(super) fn file_change(
     db: &SqliteDb,
@@ -549,6 +560,7 @@ pub(super) fn file_change(
         FileAction::Save if work.replace => "Save, over the one before,",
         FileAction::Save => "Save the file",
         FileAction::Add => "Add to",
+        FileAction::Record => "Keep records in",
     };
     Ok((does.into(), place.path, text))
 }
@@ -625,13 +637,17 @@ pub(super) async fn file(
         Err(problem) => return live.fail(&problem),
     };
     let text = match &task.approved {
-        Some(approved) => approved.action.content.clone(),
-        None => text,
+        // Rows are made from the entries again, and must be the same.
+        Some(approved) if !crate::file_step::keeps_records(&task.node) => {
+            approved.action.content.clone()
+        }
+        _ => text,
     };
     let work = task.node.config.file.clone().unwrap_or_default();
     let guard = file_step::needs_care(&work, &task.origins);
     let (run, node) = (task.run_id.clone(), task.node.id.clone());
     let sending = sending::Sending::of(db, task);
+    let step = recording::Step::of(task);
     let keeps_source = !task.execution.options.practice();
     let done = tokio::task::spawn_blocking({
         let db = Arc::clone(db);
@@ -640,7 +656,8 @@ pub(super) async fn file(
             let ask = |write: file_step::Text<'_>| file_line(&sending, &write, &line);
             // The person can put the file back later (`undo.rs`).
             let follow = |file: &Path| crate::undo::begin_file(&db, &run, &node, file);
-            if work.action.writes() && text.trim().is_empty() {
+            let keeps = work.action == FileAction::Record;
+            if work.action.writes() && !keeps && text.trim().is_empty() {
                 return Err("The text is empty, so there is nothing to write.".into());
             }
             // Another program can have put a link there since.
@@ -657,6 +674,10 @@ pub(super) async fn file(
                     file_step::save(&place, &text, work.replace, guard, ask, follow)
                 }
                 FileAction::Add => file_step::add(&place, &text, guard, ask, follow),
+                FileAction::Record => {
+                    let done = recording::keep(&sending, &step, &place, &text, &work)?;
+                    return Ok((done, None));
+                }
             };
             if let Some(id) = line.get() {
                 let end = match &result {
@@ -680,6 +701,9 @@ pub(super) async fn file(
         "wrote": done.wrote.as_deref().map(crate::paths::with_slashes),
         "rows": done.rows,
     }});
+    if let Some(kept) = done.kept {
+        recording::note(&mut about, kept);
+    }
     if let Some(source) = source {
         about["sources"] = serde_json::json!([source]);
     }

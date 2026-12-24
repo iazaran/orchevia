@@ -6,6 +6,7 @@ import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { FirstResult } from './components/FirstResult';
 import { InboxView } from './components/InboxView';
+import { RecordsView } from './components/RecordsView';
 import { SentView } from './components/SentView';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { useTheme } from './components/ThemeToggle';
@@ -410,7 +411,7 @@ export function App(): React.JSX.Element {
         </div>
         <WorkspaceShortcut />
         <button
-          className={`nav-btn${view === 'inbox' || view === 'sent' ? ' active' : ''}`}
+          className={`nav-btn${['inbox', 'sent', 'records'].includes(view) ? ' active' : ''}`}
           onClick={() => {
             setView('inbox');
           }}
@@ -498,6 +499,7 @@ export function App(): React.JSX.Element {
           {view === 'automations' && <AutomationsView />}
           {view === 'inbox' && <InboxView />}
           {view === 'sent' && <SentView />}
+          {view === 'records' && <RecordsView />}
           {view === 'memory' && <MemoryView />}
           {view === 'runMemory' && <RunMemoryView />}
           {view === 'runs' && <RunsView />}

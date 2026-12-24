@@ -948,6 +948,52 @@ pub fn accept_case(
         .map_err(|e| e.to_string())
 }
 
+/// The tables with entries that wait for the person.
+#[tauri::command]
+pub fn list_waiting_records(
+    state: State<AppState>,
+) -> Result<Vec<orchevia_core::record_review::Waiting>, String> {
+    orchevia_core::record_review::waiting(&state.db).map_err(|e| e.to_string())
+}
+
+/// The entries of one table that wait, beside the table as it is now.
+#[tauri::command]
+pub async fn review_records(
+    state: State<'_, AppState>,
+    place: String,
+) -> Result<orchevia_core::record_review::Review, String> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || orchevia_core::record_review::review(&db, &place))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What a correction would do, also to the other entries. Nothing is saved.
+#[tauri::command]
+pub async fn check_record(
+    state: State<'_, AppState>,
+    id: i64,
+    values: orchevia_core::records::Typed,
+) -> Result<orchevia_core::record_review::Checked, String> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || orchevia_core::record_review::check(&db, id, &values))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Do what the person decided about entries, each only when it is still as
+/// they saw it.
+#[tauri::command]
+pub async fn decide_records(
+    state: State<'_, AppState>,
+    decisions: Vec<orchevia_core::record_review::Decision>,
+) -> Result<Vec<orchevia_core::record_review::Decided>, String> {
+    let db = Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move || orchevia_core::record_review::decide(&db, &decisions))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// What the person did before with the approval that a run waits for.
 #[tauri::command]
 pub fn approval_habit(

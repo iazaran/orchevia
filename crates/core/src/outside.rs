@@ -118,7 +118,12 @@ impl Origins {
     /// `src/lib/outside.ts`.
     fn new(workflow: &Workflow, inputs: &BTreeMap<String, Outside>) -> Self {
         let writes = |node: &&Node| {
-            node.kind == NodeKind::File && node.config.file.as_ref().is_some_and(|f| f.writes())
+            node.kind == NodeKind::File
+                && node
+                    .config
+                    .file
+                    .as_ref()
+                    .is_some_and(|f| f.action.gives_place())
         };
         let mut found = Self {
             found: inputs
@@ -156,7 +161,10 @@ impl Origins {
 
     /// What the result of a step is made of.
     fn result_of(&self, node: &Node) -> Option<Outside> {
-        if let (NodeKind::File, Some(work)) = (node.kind, &node.config.file) {
+        // Records are the entries that the step got, like changed data.
+        let work = node.config.file.as_ref();
+        let work = work.filter(|_| !crate::file_step::keeps_records(node));
+        if let (NodeKind::File, Some(work)) = (node.kind, work) {
             return match work.action {
                 // A file can hold words of anybody.
                 crate::file_step::FileAction::Read => Some(Outside::Text),

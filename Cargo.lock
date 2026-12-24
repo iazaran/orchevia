@@ -2980,6 +2980,7 @@ dependencies = [
  "chrono-tz",
  "encoding_rs",
  "iana-time-zone",
+ "icu_normalizer",
  "libc",
  "mail-parser",
  "regex",

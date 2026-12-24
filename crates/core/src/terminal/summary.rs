@@ -312,6 +312,7 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                     FileAction::List => "lists the files of",
                     FileAction::Save => "saves",
                     FileAction::Add => "adds to",
+                    FileAction::Record => "keeps records in",
                 };
                 format!("{does} {}", work.path.trim())
             }

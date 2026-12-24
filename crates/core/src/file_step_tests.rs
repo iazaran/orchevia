@@ -645,6 +645,15 @@ fn the_interface_shows_the_same_names_and_rows() {
             "{path}: {found:?}"
         );
     }
+    for pair in shared["recordProblems"].as_array().unwrap() {
+        let mut work = json!({"action": "record",
+            "records": {"fields": [{"name": "Number", "type": "text", "key": true}]}});
+        for (name, value) in pair[0].as_object().unwrap() {
+            work[name] = value.clone();
+        }
+        let found = problems(&serde_json::from_value(work).unwrap());
+        assert_eq!(json!(found), pair[1], "{pair}");
+    }
     let ai = vec![step(
         "ai",
         "agent",
