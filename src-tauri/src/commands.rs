@@ -1976,6 +1976,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::work_signals::PERSONAL_SETTING,
     orchevia_core::undo::SETTING,
     orchevia_core::by_hand::SETTING,
+    orchevia_core::by_hand::AGAIN_SETTING,
     benefit::SETTING,
     // The release whose What's new card on Home was closed.
     "whatsNew.seen",
@@ -2106,7 +2107,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::workspace::MAX_ROOT_BYTES
     } else if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::MAX_PERSONAL_BYTES
-    } else if key == orchevia_core::by_hand::SETTING {
+    } else if key == orchevia_core::by_hand::SETTING || key == orchevia_core::by_hand::AGAIN_SETTING
+    {
         orchevia_core::by_hand::MAX_BYTES
     } else if key == benefit::SETTING {
         benefit::MAX_BYTES
@@ -2130,6 +2132,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::by_hand::SETTING {
         orchevia_core::by_hand::validate(value)?;
+    }
+    if key == orchevia_core::by_hand::AGAIN_SETTING {
+        orchevia_core::by_hand::validate_again(value)?;
     }
     if key == benefit::SETTING {
         benefit::parse(value)?;
@@ -3809,6 +3814,9 @@ mod tests {
         let key = orchevia_core::by_hand::SETTING;
         super::set_setting_for_db(&db, key, r#"{"wf-a":15}"#).unwrap();
         assert!(super::set_setting_for_db(&db, key, r#"{"wf-a":0}"#).is_err());
+        let key = orchevia_core::by_hand::AGAIN_SETTING;
+        super::set_setting_for_db(&db, key, r#"{"wf-a":true}"#).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"wf-a":1}"#).is_err());
 
         let key = orchevia_core::benefit::SETTING;
         super::set_setting_for_db(&db, key, r#"{"hourly":40,"currency":"EUR"}"#).unwrap();

@@ -238,3 +238,42 @@ it('times a piece of work with the stopwatch, and can leave it out', async () =>
     null,
   );
 });
+
+it('says whether workflows last, and copies numbers without names', async () => {
+  const copied = vi.fn(() => Promise.resolve());
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: copied },
+  });
+  await open();
+  const box = screen.getByText('Do your workflows last?').closest('details');
+  if (box === null) throw new Error('there is nothing to open');
+  box.open = true;
+  fireEvent(box, new Event('toggle'));
+  const [first] = await within(box).findAllByText(/^First result on /);
+  const row = first?.closest('li');
+  if (row === null || row === undefined) throw new Error('there is no workflow');
+  press('Yes', row);
+  await waitFor(() =>
+    expect(within(row).getByRole('button', { name: 'Yes' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    ),
+  );
+  const stored = JSON.parse(
+    (await getBackend().getSetting('work.again')) ?? '',
+  ) as object;
+  expect(Object.values(stored)).toEqual([true]);
+  press('Copy the numbers', box);
+  const names = (await getBackend().listWorkflows()).map(({ name }) => name);
+  const text = (copied.mock.calls as unknown as string[][])[0]?.[0] ?? '';
+  expect(text).toContain('Would be used for the next one: 1 of 1');
+  for (const name of names) expect(text).not.toContain(name);
+  await expectNoAxeViolations();
+  // Another click takes the answer back.
+  press('Yes', row);
+  await waitFor(async () =>
+    expect(await getBackend().getSetting('work.again')).toBe('{}'),
+  );
+  Reflect.deleteProperty(navigator, 'clipboard');
+});

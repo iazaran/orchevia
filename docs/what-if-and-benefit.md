@@ -82,6 +82,15 @@ takes. Until then the page says that the number is too high.
 **Money** needs an hourly rate and your currency. Costs of AI come in US dollars. They are only taken
 off when you type what a dollar costs in your currency, because Orchevia does not look up rates.
 
+**Do your workflows last?** looks at all runs that are still kept here, whatever days you chose:
+
+- after how many tries a workflow gave its first result
+- whether it did the same work again on day 8 to 14 after that, and whether a person had to correct it
+- your own answer to one question: would you use it for the next one?
+
+**Copy the numbers** gives a short text without names, days and contents. Orchevia sends it nowhere.
+Paste it somewhere only if you want to tell somebody how it goes.
+
 ## Find out with a pilot
 
 An estimate is only an estimate. A pilot measures.

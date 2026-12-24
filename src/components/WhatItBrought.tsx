@@ -26,6 +26,7 @@ import { formatUsd } from '../lib/usage';
 import { useAppStore } from '../store';
 import './Benefit.css';
 import { BenefitCopy } from './BenefitCopy';
+import { FirstUse } from './FirstUse';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -532,6 +533,7 @@ export function WhatItBrought({
                   )}
                 </details>
               )}
+              <FirstUse key={workflowId} workflowId={workflowId} />
               {open === 'numbers' && (
                 <YourNumbers
                   found={found}

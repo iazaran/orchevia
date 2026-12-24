@@ -180,7 +180,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   step takes, where work waits and what it costs, all from your own runs. Try a change, such as twice
   the work, another AI or one approval less, and see what it would do before you use it.
 - **What it brought.** See what your workflows finished, how much time they saved, what they cost and
-  which problems were caught. Every number opens the runs behind it, and estimates are marked.
+  which problems were caught. Every number opens the runs behind it, and estimates are marked. It
+  also says which workflows you really used again in their second week.
 - **Pilots.** Find out whether a workflow really helps. Time the work by hand first, write down what
   counts as success, and get a plain answer at the end, also when it did not help. A report with a
   data file, without private content, lets somebody else check every number.

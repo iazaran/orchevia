@@ -573,6 +573,7 @@ import {
   type BudgetStatus,
 } from './budget';
 import { localDay, localMinute, type RunStamp } from './dashboard';
+import { AGAIN_SETTING, MAX_AGAIN_BYTES, readAgain } from './first-use';
 import { BY_HAND_SETTING, MAX_BY_HAND_BYTES, readByHand } from './time-back';
 import {
   INVOICE_VALUES,
@@ -8711,6 +8712,7 @@ class MockBackend implements Backend {
         PERSONAL_SETTING,
         UNDO_SETTING,
         BY_HAND_SETTING,
+        AGAIN_SETTING,
         WORK_VALUE_SETTING,
         WHATS_NEW_SETTING,
       ].includes(key)
@@ -8739,9 +8741,11 @@ class MockBackend implements Backend {
             ? MAX_PERSONAL_BYTES
             : key === BY_HAND_SETTING
               ? MAX_BY_HAND_BYTES
-              : key === WORK_VALUE_SETTING
-                ? MAX_WORK_VALUE_BYTES
-                : 200;
+              : key === AGAIN_SETTING
+                ? MAX_AGAIN_BYTES
+                : key === WORK_VALUE_SETTING
+                  ? MAX_WORK_VALUE_BYTES
+                  : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {
@@ -8750,6 +8754,7 @@ class MockBackend implements Backend {
     }
     if (key === PERSONAL_SETTING) validatePersonalSetting(value);
     if (key === BY_HAND_SETTING) readByHand(value);
+    if (key === AGAIN_SETTING) readAgain(value);
     if (key === WORK_VALUE_SETTING) parseWorkValue(value);
     validateUsageSetting(key, value);
     if (key === UNDO_SETTING && value !== (this.settings.get(key) ?? '1')) {
