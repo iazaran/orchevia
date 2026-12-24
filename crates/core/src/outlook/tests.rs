@@ -574,7 +574,7 @@ fn connected() -> (Microsoft, Arc<SqliteDb>, String) {
     (there, db, account)
 }
 
-const GO: AtomicBool = AtomicBool::new(false);
+static GO: AtomicBool = AtomicBool::new(false);
 
 // -- Signing in --------------------------------------------------------------------------
 
@@ -615,7 +615,7 @@ async fn a_person_signs_in_and_no_secret_reaches_the_database() {
         (account.name.as_str(), account.address.as_str()),
         ("Ada Example", "ada@example.com")
     );
-    assert_eq!(list(&db).unwrap(), [account.clone()]);
+    assert_eq!(list(&db).unwrap(), std::slice::from_ref(&account));
     let stored = db.get_setting(ACCOUNTS).unwrap().unwrap();
     let renewal = kept(&account.id).unwrap();
     assert!(renewal.starts_with("R-"));
