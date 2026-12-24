@@ -937,12 +937,17 @@ async fn an_ai_that_is_gone_or_cannot_be_held_to_reading_stops_the_start() {
         .unwrap_err()
         .to_string();
     assert!(refused.contains("'gone'"), "{refused}");
-    let codes: Vec<String> =
-        crate::engine::missing_for_steps(&bench.db, &workflow, false, |_| true)
-            .unwrap()
-            .into_iter()
-            .map(|issue| issue.code)
-            .collect();
+    let codes: Vec<String> = crate::engine::missing_for_steps(
+        &bench.db,
+        &workflow,
+        &crate::private_mode::Privacy::default(),
+        false,
+        |_| true,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|issue| issue.code)
+    .collect();
     assert_eq!(
         codes,
         ["second-opinion-missing", "second-opinion-not-suitable"]

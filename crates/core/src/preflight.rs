@@ -262,6 +262,9 @@ struct Look<'a> {
     contacts: Vec<Contact>,
     disks: HashSet<String>,
     versions: HashMap<PathBuf, bool>,
+    /// What may leave this computer in the steps that are looked at now: the
+    /// choice of their workflow with that of its memory and of those above it.
+    privacy: crate::private_mode::Privacy,
 }
 
 impl<'a> Look<'a> {
@@ -276,6 +279,7 @@ impl<'a> Look<'a> {
             contacts: Vec::new(),
             disks: HashSet::new(),
             versions: HashMap::new(),
+            privacy: crate::private_mode::Privacy::default(),
         }
     }
 
@@ -312,6 +316,7 @@ impl<'a> Look<'a> {
         self.approval(top, &tree);
         let privacy = self.privacy(top, &values);
         self.leaves(top, &privacy);
+        self.privacy = privacy.clone();
         self.steps(top, values);
         for below in tree.values() {
             let here = Here {
@@ -320,7 +325,8 @@ impl<'a> Look<'a> {
                 node: None,
             };
             let own = crate::private_mode::of(self.db, below);
-            self.leaves(here, &own.and(privacy.clone()));
+            self.privacy = own.and(privacy.clone());
+            self.leaves(here, &self.privacy.clone());
             self.steps(here, given_from_above(below, workflow, &tree));
         }
     }
@@ -821,15 +827,19 @@ impl<'a> Look<'a> {
             self.issue(here, &issue);
         }
         let motif = crate::motif::enabled(workflow);
-        let missing = match crate::engine::missing_for_steps(self.db, workflow, motif, |_| true) {
-            Ok(missing) => missing,
-            Err(error) => {
-                let (problem, fix) = in_two(&error.to_string(), "Choose another AI in the step.");
-                let finding = self.finding(here, "ai-not-suitable", Kind::Ai, Place::Agents);
-                self.say(finding, Severity::Stops, problem, fix);
-                Vec::new()
-            }
-        };
+        let missing =
+            match crate::engine::missing_for_steps(self.db, workflow, &self.privacy, motif, |_| {
+                true
+            }) {
+                Ok(missing) => missing,
+                Err(error) => {
+                    let (problem, fix) =
+                        in_two(&error.to_string(), "Choose another AI in the step.");
+                    let finding = self.finding(here, "ai-not-suitable", Kind::Ai, Place::Agents);
+                    self.say(finding, Severity::Stops, problem, fix);
+                    Vec::new()
+                }
+            };
         for issue in &missing {
             self.setup(here, issue);
         }
@@ -1630,7 +1640,7 @@ impl<'a> Look<'a> {
         first: &AgentProfile,
     ) -> Option<AgentProfile> {
         use crate::no_answer::{replaced, second, Second};
-        let privacy = crate::private_mode::of(self.db, here.workflow);
+        let privacy = self.privacy.clone();
         let about = Finding {
             profile_id: Some(first.id.clone()),
             ..self.finding(here, "ai-second-choice", Kind::Ai, Place::Agents)

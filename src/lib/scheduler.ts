@@ -3,6 +3,7 @@ import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
+import { secondOf } from './no-answer';
 import {
   commandPublishes,
   isPublicationStep,
@@ -367,11 +368,16 @@ export function workflowRisks(
         risks.add('localWrite');
         risks.add('externalTool');
         const id = (config.agentProfileId ?? '').trim();
-        const candidates = profiles.filter((p) =>
+        const chosen = profiles.filter((p) =>
           id !== ''
             ? p.id === id
             : config.agentRole !== undefined && p.role === config.agentRole,
         );
+        // The second choice of an AI can do the step as well.
+        const candidates = chosen.flatMap((p) => {
+          const second = secondOf(p, profiles);
+          return second === undefined ? [p] : [p, second];
+        });
         if (candidates.some(hasFullAccess)) risks.add('fullAccessAgent');
         if (candidates.some(usesBrowser)) risks.add('browserAgent');
         break;
@@ -860,6 +866,17 @@ export function namesOnly(workflow: Workflow): boolean {
   return reads('fileNames') && !reads('filePath') && !reads('filePaths');
 }
 
+/** The folder that an AI works in when its step has this one. */
+const placeOf = (
+  { workingDirMode, workingDir }: AgentProfile,
+  ofStep: string | undefined,
+): string | undefined =>
+  workingDirMode === 'node'
+    ? ofStep
+    : workingDirMode === 'profile'
+      ? workingDir
+      : undefined;
+
 /** Browser mock mirrors declared directory checks; native resolves Git roots and symlinks. */
 export function validateWatcherScope(
   workflow: Workflow,
@@ -886,21 +903,26 @@ export function validateWatcherScope(
   for (const { node, defaults } of nodes) {
     const explicit = node.config.workingDir?.trim() || undefined;
     const fallback = defaults?.repoDir?.trim() || undefined;
-    let directory: string | undefined;
+    const usual = explicit ?? fallback;
+    const directories: (string | undefined)[] = [];
     if (node.type === 'git' || node.type === 'github' || node.type === 'command')
-      directory = explicit ?? fallback;
+      directories.push(usual);
     else if (node.type === 'agent') {
-      const profile = profiles.find(
-        (profile) => profile.id === node.config.agentProfileId,
-      );
-      if (profile?.workingDirMode === 'node') directory = explicit;
-      else if (profile?.workingDirMode === 'profile') directory = profile.workingDir;
+      const first = profiles.find(({ id }) => id === node.config.agentProfileId);
+      const second = first && secondOf(first, profiles);
+      // Its second choice counts where it really works, also without a folder in
+      // the step. The first one could always work in the folder of the workflow,
+      // so then the second one may too.
+      const own = second && placeOf(second, usual);
+      directories.push(first && placeOf(first, explicit));
+      if (first !== undefined && own !== placeOf(first, usual)) directories.push(own);
     }
-    if (directory !== undefined && projectScope(directory) !== expected)
+    const known = directories.filter((directory) => directory !== undefined);
+    if (known.some((directory) => projectScope(directory) !== expected))
       return [
         `The step '${node.id}' works in another folder than the one that is watched. Choose the watched folder there, or in the settings of the workflow.`,
       ];
-    if (directory === undefined && (node.type === 'git' || node.type === 'github'))
+    if (known.length === 0 && (node.type === 'git' || node.type === 'github'))
       return [
         `The step '${node.id}' needs the watched folder. Choose it there, or in the settings of the workflow.`,
       ];

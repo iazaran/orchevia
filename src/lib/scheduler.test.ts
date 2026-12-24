@@ -200,6 +200,13 @@ describe('schedule trust', () => {
     expect(workflowRisks(workflow, await backend.listAgentProfiles())).not.toContain(
       'fullAccessAgent',
     );
+    // The AI that would do the step in its place counts as well.
+    const second = { ...profile, id: 'second' };
+    const first = { ...profile, permissionLevel: 'cliSettings' as const };
+    expect(workflowRisks(workflow, [first, second])).not.toContain('fullAccessAgent');
+    expect(
+      workflowRisks(workflow, [{ ...first, secondChoice: 'second' }, second]),
+    ).toContain('fullAccessAgent');
     expect(scheduleTrustError(createEmptyWorkflow('Read only'), [], false)).toBeNull();
   });
 });

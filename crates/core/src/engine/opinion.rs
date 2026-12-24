@@ -711,6 +711,21 @@ impl<'a> Look<'a> {
                 });
                 continue;
             }
+            // The run can have waited for days, and an AI can be another one now,
+            // also the one that wrote the answer.
+            if let Some(conflict) =
+                crate::private_mode::strict::checker_conflict(&privacy, &profile)
+            {
+                let writes = format!(
+                    "'{}' may not get the texts of this step any more.",
+                    profile.name
+                );
+                heard[at] = Some(nothing(match part {
+                    REPLY => &writes,
+                    _ => &conflict.problem,
+                }));
+                continue;
+            }
             let to = asking::Addressee::of(self.db, &self.task.run_id, privacy.clone(), &profile)
                 .map_err(Stop::Failed)?;
             let text = match &to.veil {
@@ -742,7 +757,7 @@ impl<'a> Look<'a> {
             if self.flag.load(Ordering::SeqCst) {
                 return Err(Stop::Cancelled);
             }
-            if self.limit_reached()? {
+            if limit_reached(self.db, self.task)? {
                 return Err(Stop::Limit);
             }
             let mut set = JoinSet::new();
@@ -778,17 +793,20 @@ impl<'a> Look<'a> {
         }
         Ok(heard.into_iter().flatten().collect())
     }
+}
 
-    /// Whether the run has spent what it may, with the runs below it.
-    fn limit_reached(&self) -> Result<bool, Stop> {
-        let (run_id, execution) = (&self.task.run_id, &self.task.execution);
-        let rows = self.db.list_node_results(run_id)?;
-        let below = crate::nested::Tick::read(self.db, &self.workflow, run_id, &rows)?;
-        let limits = below.limits.as_ref().unwrap_or(&execution.resolved_limits);
-        let limit = limits.spend_limit_usd.or(execution.options.spend_limit_usd);
-        let spent = run_controls::reported_spend(&self.workflow, &rows, false).reported_usd;
-        Ok(limit.is_some_and(|limit| spent + below.spent_usd >= limit))
-    }
+/// Whether the run has spent what it may, with the runs below it.
+pub(super) fn limit_reached(db: &SqliteDb, task: &TaskInput) -> crate::db::DbResult<bool> {
+    let (run_id, execution) = (&task.run_id, &task.execution);
+    let Some(workflow) = db.get_run_workflow(run_id)? else {
+        return Ok(false);
+    };
+    let rows = db.list_node_results(run_id)?;
+    let below = crate::nested::Tick::read(db, &workflow, run_id, &rows)?;
+    let limits = below.limits.as_ref().unwrap_or(&execution.resolved_limits);
+    let limit = limits.spend_limit_usd.or(execution.options.spend_limit_usd);
+    let spent = run_controls::reported_spend(&workflow, &rows, false).reported_usd;
+    Ok(limit.is_some_and(|limit| spent + below.spent_usd >= limit))
 }
 
 /// The same question to the same AI has the same name.

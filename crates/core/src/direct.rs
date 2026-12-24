@@ -627,7 +627,13 @@ impl Step {
         // A pause splits one answer into parts.
         let mut part = String::new();
         for _ in 0..MAX_ROUNDS {
-            let turn = match talk.ask(line, &alive).await {
+            let answer = talk.ask(line, &alive).await;
+            // Also what a service did before its answer broke off has happened.
+            for turn in talk.take_broken() {
+                self.count(line.service, &job.model, &turn);
+                self.report(&turn);
+            }
+            let turn = match answer {
                 Ok(turn) => turn,
                 Err(problem) => return End::of(problem.why, problem.message),
             };

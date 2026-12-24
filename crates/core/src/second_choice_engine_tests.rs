@@ -447,6 +447,38 @@ async fn what_is_some_kind_of_answer_asks_nobody_else() {
             json!({}),
         ),
         (
+            "a tool answered whose call is not in the report",
+            "claude",
+            then(
+                &json!({"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "t1", "content": "Written."}]}}),
+                &limit(),
+            ),
+            json!({}),
+        ),
+        (
+            "a subagent said something",
+            "claude",
+            then(
+                &json!({"type": "assistant", "parent_tool_use_id": "t0", "message": {"content": [
+                    {"type": "text", "text": "I am at work."}]}}),
+                &limit(),
+            ),
+            json!({}),
+        ),
+        (
+            "a part of its report is lost",
+            "claude",
+            format!("head -c 4300000 /dev/zero | tr '\\0' a\necho\n{}", limit()),
+            json!({}),
+        ),
+        (
+            "half an event",
+            "claude",
+            format!("echo '{{\"type\": \"assist'\n{}", limit()),
+            json!({}),
+        ),
+        (
             "it changed a file",
             "codex",
             then(&changed, &then(&failed, "exit 1")),
@@ -541,22 +573,192 @@ async fn without_a_second_choice_everything_stays_as_it_was() {
 
 #[tokio::test]
 async fn files_that_a_silent_program_changed_count_as_work() {
-    for (writes, asked) in [("echo soup > menu.txt\n", 0), ("", 1)] {
+    const CHANGED: &str = "First had already changed files.";
+    const UNSEEN: &str = "Nobody can see whether First had already done something.";
+    let writes = "echo soup > menu.txt\n";
+    for (adapter, does, args, keeps, because) in [
+        ("gemini", writes, "", true, CHANGED),
+        // Also when nothing is kept to put the files back.
+        ("gemini", writes, "", false, CHANGED),
+        ("gemini", "rm offer.txt\n", "", false, CHANGED),
+        ("gemini", "", "", true, ""),
+        ("gemini", "", "", false, ""),
+        // It could have worked anywhere.
+        ("gemini", "", "--yolo", true, UNSEEN),
+        ("custom", "", "", true, UNSEEN),
+        // This one names each tool that it uses.
+        ("opencode", "", "--auto", true, ""),
+        (
+            "opencode",
+            "echo '$ git push' >&2\n",
+            "--auto",
+            true,
+            "nothing",
+        ),
+    ] {
         // What a step changed is kept beside the database.
         let kept = tempfile::tempdir().unwrap();
         let bench = Bench {
             db: Arc::new(SqliteDb::open(&kept.path().join("orchevia.db")).unwrap()),
             ..Bench::new()
         };
+        if !keeps {
+            bench.db.set_setting(crate::undo::SETTING, "0").unwrap();
+        }
         let folder = tempfile::tempdir().unwrap();
-        let does = format!("{writes}echo 'usage limit reached' >&2\nexit 1");
-        let second = json!({ "secondChoice": "second" });
-        let _first = Program::new(&bench.db, "first", "gemini", second, &[does]);
+        std::fs::write(folder.path().join("offer.txt"), "old").unwrap();
+        let script = format!("{does}echo 'usage limit reached' >&2\nexit 1");
+        let args: Vec<&str> = args.split_whitespace().collect();
+        let more = json!({ "secondChoice": "second", "extraArgs": args });
+        let _first = Program::new(&bench.db, "first", adapter, more, &[script]);
         let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
         let workflow = menu(&bench.db, json!({ "workingDir": folder.path() }));
         go(&bench, &workflow, json!({})).await;
-        assert_eq!(second.asked().len(), asked, "{writes}");
+        let what = format!("{adapter} {does} {args:?} {keeps}");
+        assert_eq!(second.asked().is_empty(), !because.is_empty(), "{what}");
+        if because.starts_with(char::is_uppercase) {
+            let told = error(&bench.db, "r1");
+            let wanted =
+                format!("First reached its limit. Second was not asked instead. {because}");
+            assert_eq!(told, wanted, "{what}");
+        }
     }
+}
+
+#[tokio::test]
+async fn every_try_of_a_silent_program_has_to_leave_the_files_alone() {
+    let limit = || "echo 'usage limit reached' >&2\nexit 1".to_string();
+    let busy = |does: &str| format!("{does}echo '503 Service Unavailable' >&2\nexit 1");
+    for (first, asked) in [
+        (vec![busy(""), limit()], 1),
+        (vec![busy("echo soup > menu.txt\n"), limit()], 0),
+        (vec![busy("rm offer.txt\n"), limit()], 0),
+    ] {
+        let bench = Bench::new();
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("offer.txt"), "old").unwrap();
+        let more = json!({ "secondChoice": "second" });
+        let _first = Program::new(&bench.db, "first", "gemini", more, &first);
+        let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
+        let config = json!({
+            "workingDir": folder.path(), "retry": {"maxAttempts": 2, "delayMs": 0},
+        });
+        let workflow = menu(&bench.db, config);
+        go(&bench, &workflow, json!({})).await;
+        assert_eq!(second.asked().len(), asked, "{first:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_answer_that_broke_a_check_was_an_answer() {
+    let bench = Bench::new();
+    let answers = [says("Bread."), fails(LIMIT)];
+    let first = Program::claude(&bench.db, "first", Some("second"), &answers);
+    let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
+    let soup = json!([{"says": "Say soup.", "test": {"kind": "with", "words": ["soup"]}}]);
+    let workflow = menu(&bench.db, json!({ "checks": soup }));
+    assert_eq!(go(&bench, &workflow, json!({})).await, RunStatus::Failed);
+    assert_eq!((first.asked().len(), second.asked().len()), (2, 0));
+    assert!(!error(&bench.db, "r1").contains("Second"));
+}
+
+#[tokio::test]
+async fn the_second_ai_waits_when_the_first_one_used_up_what_the_run_may_cost() {
+    let bench = Bench::new();
+    let first = Program::claude(&bench.db, "first", Some("second"), &[fails(LIMIT)]);
+    let second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
+    let workflow = menu(&bench.db, json!({}));
+    let ended = go(&bench, &workflow, json!({"spendLimitUsd": 0.5})).await;
+    assert_eq!(ended, RunStatus::Paused);
+    assert_eq!((first.asked().len(), second.asked().len()), (1, 0));
+    let execution = bench.db.get_run("r1").unwrap().unwrap().execution;
+    let pause = execution.spend_pause.unwrap().id;
+    let engine = bench.engine();
+    engine
+        .continue_spend_run("r1", pause, Some(5.0))
+        .await
+        .unwrap();
+    // The first one is not asked again.
+    assert_eq!((first.asked().len(), second.asked().len()), (1, 1));
+    went_on(&bench.db, Why::PlanLimit, "First reached its limit");
+}
+
+#[tokio::test]
+async fn the_one_who_wrote_the_answer_gets_no_text_that_may_not_leave_any_more() {
+    let sse = |text: &str| {
+        let piece = json!({"choices": [{"delta": {"content": text}, "finish_reason": "stop"}]});
+        format!("data: {piece}\n\ndata: [DONE]\n\n")
+    };
+    let against = "```orchevia-opinion\n{\"points\": [{\"says\": \"disagrees\", \"words\": \"Soup and bread.\", \"why\": \"It is not Monday.\", \"quote\": \"the menu of Monday\"}]}\n```";
+    let bench = Bench::new();
+    let second = json!({ "secondChoice": "second" });
+    service(&bench.db, "first", "http://127.0.0.1:9/v1", second);
+    let (wrote, _served) = serve(&[("200 OK", &sse(MENU))]);
+    service(&bench.db, "second", &wrote, json!({}));
+    let (looked, asked) = serve(&[("200 OK", &sse(against))]);
+    service(&bench.db, "third", &looked, json!({}));
+    let mut workflow = menu(&bench.db, json!({"secondOpinion": {"by": ["third"]}}));
+    let local = json!({ "mayLeave": "local" });
+    set_own(&mut workflow, serde_json::from_value(local).unwrap());
+    let ended = go(&bench, &workflow, json!({"maxAgentAttempts": 2})).await;
+    assert_eq!(ended, RunStatus::Paused, "{:#?}", rows(&bench.db, "r1"));
+    // While the run waits, its writer becomes one that works somewhere else.
+    let outside = Program::claude(&bench.db, "second", None, &[says("Never.")]);
+    let execution = bench.db.get_run("r1").unwrap().unwrap().execution;
+    let engine = bench.engine();
+    let pause = execution.usage_pause.unwrap().id;
+    let run = engine.continue_usage_run("r1", pause, Some(10));
+    run.await.unwrap();
+    assert!(asked.join().unwrap()[0].contains("Soup and bread."));
+    assert_eq!(outside.asked(), [""; 0]);
+    let all = rows(&bench.db, "r1");
+    let found = all
+        .iter()
+        .rev()
+        .find_map(|row| crate::second_opinion::opinions_in(&about(row)));
+    let told = found.unwrap().not_used;
+    assert!(
+        told.contains("'Second' may not get the texts of this step any more."),
+        "{told}"
+    );
+}
+
+#[tokio::test]
+async fn another_second_choice_does_not_end_a_conversation() {
+    let bench = Bench::new();
+    let id = "7f0c5c1e-8a1f-4c55-9a53-0a3a4f0a1c11";
+    let question = "Before I write it:\n\n```orchevia-questions\n{\"questions\": [{\"question\": \"Which day?\"}]}\n```";
+    let ends = |text: &str| {
+        let line = json!({"type": "result", "is_error": false, "session_id": id, "result": text});
+        line.to_string()
+    };
+    let does = ["one", "two"].map(|name| format!("cat \"$at\"/{name}"));
+    let first = Program::claude(&bench.db, "first", Some("second"), &does);
+    std::fs::write(first.dir.path().join("one"), ends(question)).unwrap();
+    std::fs::write(first.dir.path().join("two"), ends(MENU)).unwrap();
+    let _second = Program::claude(&bench.db, "second", None, &[says(MENU)]);
+    let config = json!({"askQuestions": true, "sessionGroup": "menu"});
+    let workflow = menu(&bench.db, config);
+    assert_eq!(go(&bench, &workflow, json!({})).await, RunStatus::Paused);
+    let mut profile = bench.db.get_agent_profile("first").unwrap().unwrap();
+    profile.second_choice = None;
+    bench.db.upsert_agent_profile(&profile).unwrap();
+    let row = rows(&bench.db, "r1").pop().unwrap();
+    let round = crate::questions::round_of(&row).unwrap();
+    let answer = [crate::questions::Answer {
+        id: round.items[0].id.clone(),
+        choices: Vec::new(),
+        text: "Monday".into(),
+    }];
+    let engine = bench.engine();
+    let answered = engine.answer_questions("r1", row.id, &answer);
+    answered.await.unwrap();
+    let args = std::fs::read_to_string(first.dir.path().join("args2")).unwrap();
+    assert!(args.contains(id), "{args}");
+    assert_eq!(
+        about(&rows(&bench.db, "r1").pop().unwrap())["agentSession"]["turn"],
+        2
+    );
 }
 
 #[tokio::test]
@@ -583,6 +785,12 @@ async fn retries_come_first_when_they_can_help_and_the_second_has_its_own() {
         (
             vec![fails(LIMIT)],
             vec![busy(), says(MENU)],
+            vec!["retrying", "retrying", "succeeded"],
+        ),
+        // Also when the program could not even begin.
+        (
+            vec!["echo 'connect ECONNREFUSED 127.0.0.1:443' >&2\nexit 1".into()],
+            vec![says(MENU)],
             vec!["retrying", "retrying", "succeeded"],
         ),
         // A try that did something counts for the whole step.
@@ -1009,6 +1217,44 @@ async fn the_check_before_a_start_says_who_does_the_step() {
     assert_eq!(
         found[0].problem,
         "First is not installed on this computer, so Second does this step."
+    );
+
+    // What may leave counts together with that of the workflow above it.
+    let mut above = flow(
+        "above",
+        vec![step("below", "workflow", json!({ "workflowId": "w" }))],
+    );
+    let local = json!({ "mayLeave": "local" });
+    set_own(&mut above, serde_json::from_value(local).unwrap());
+    bench.db.upsert_workflow(&above).unwrap();
+    let found = notes(&above);
+    let said: Vec<&str> = found.iter().map(|one| one.problem.as_str()).collect();
+    assert!(
+        said.iter().any(|one| one.contains("was not found")),
+        "{said:#?}"
+    );
+    assert!(
+        !said.iter().any(|one| one.contains("so Second does")),
+        "{said:#?}"
+    );
+
+    // And with that of the runs in its memory.
+    let memory = bench.db.ensure_memory("Guests").unwrap();
+    let local = serde_json::from_value(json!({ "mayLeave": "local" })).unwrap();
+    bench.db.tighten_memory(&memory.id, &local).unwrap();
+    let id = &memory.id;
+    let noted = bench
+        .db
+        .add_memory_entry(id, None, "w", "succeeded", "Notes");
+    noted.unwrap();
+    let mut remembers = workflow.clone();
+    remembers.defaults = Some(serde_json::from_value(json!({ "memory": "Guests" })).unwrap());
+    let found = notes(&remembers);
+    assert!(
+        !found
+            .iter()
+            .any(|one| one.problem.contains("so Second does")),
+        "{found:#?}"
     );
 
     // The second one cannot do this step, which is good to know before.

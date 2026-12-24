@@ -237,6 +237,9 @@
  "Next run: {0}, {1}": [
   0
  ],
+ "Nobody can see whether {0} had already done something.": [
+  0
+ ],
  "Not a git repository: {0}": [
   0
  ],
@@ -638,6 +641,9 @@
  ],
  "{0} from {1}": [
   1
+ ],
+ "{0} had already changed files.": [
+  0
  ],
  "{0} had no credit left, so {1} did this step.": [
   0,

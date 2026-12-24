@@ -1125,6 +1125,15 @@ pub(crate) fn begin_file(
     begin_in(db, (run_id, node_id), file.parent()?, Some(name))
 }
 
+/// A whole disk, the home folder or one above it: far too much to look at.
+fn holds_home(folder: &Path) -> bool {
+    folder.parent().is_none()
+        || crate::paths::home().is_some_and(|home| {
+            home.starts_with(folder)
+                || crate::paths::real(home).is_ok_and(|home| home.starts_with(folder))
+        })
+}
+
 fn begin_in(
     db: &SqliteDb,
     (run_id, node_id): (&str, &str),
@@ -1141,13 +1150,7 @@ fn begin_in(
         Some(file) => Some(text(&folder.join(file))?),
         None => None,
     };
-    let too_much = file.is_none()
-        && (folder.parent().is_none()
-            || crate::paths::home().is_some_and(|home| {
-                home.starts_with(&folder)
-                    || crate::paths::real(home).is_ok_and(|home| home.starts_with(&folder))
-            })
-            || store.0.starts_with(&folder));
+    let too_much = file.is_none() && (holds_home(&folder) || store.0.starts_with(&folder));
     let too_much = too_much || folder.starts_with(&store.0) || folder.ancestors().any(git_storage);
     let First {
         run,
@@ -1244,6 +1247,73 @@ impl Drop for Session {
             );
         }
         self.held = None;
+    }
+}
+
+/// A folder before a program works in it, only to know afterwards whether it
+/// changed. Nothing of it is kept, so this also works where nothing can be put
+/// back later.
+pub(crate) struct Glance {
+    folder: PathBuf,
+    head: Option<String>,
+    look: Look,
+}
+
+impl Glance {
+    /// `None`: nobody can look at all of it.
+    pub(crate) fn of(folder: &str) -> Option<Self> {
+        let folder = crate::paths::real(Path::new(folder)).ok()?;
+        if holds_home(&folder) {
+            return None;
+        }
+        let mut look = look(&folder, None, None, None);
+        read_fresh(&mut look, None);
+        Some(Self {
+            head: head(&folder),
+            look,
+            folder,
+        })
+    }
+
+    /// Whether something is different now. `None`: nobody can tell.
+    pub(crate) fn changed(&self) -> Option<bool> {
+        let was = &self.look;
+        let mut now = look(&self.folder, None, None, None);
+        read_fresh(&mut now, Some(was));
+        let sure = was.whole && now.whole && !was.unread && !now.unread;
+        let names = was.dirs != now.dirs
+            || was.skipped != now.skipped
+            || !was.files.keys().eq(now.files.keys());
+        if head(&self.folder) != self.head || (sure && names) {
+            return Some(true);
+        }
+        let pairs = was.files.iter().filter_map(|(path, was)| {
+            let now = now.files.get(path)?;
+            Some(match (&was.hash, &now.hash) {
+                _ if !was.same_times(now) => Some(true),
+                _ if TIMES_TELL && !was.fresh && !now.fresh => Some(false),
+                _ if was.link.is_some() => Some(false),
+                (Some(was), Some(now)) => Some(was != now),
+                _ => None,
+            })
+        });
+        let found: Vec<Option<bool>> = pairs.collect();
+        if found.contains(&Some(true)) {
+            return Some(true);
+        }
+        (sure && !found.contains(&None)).then_some(false)
+    }
+}
+
+/// Read the files whose times prove nothing.
+fn read_fresh(look: &mut Look, other: Option<&Look>) {
+    let mut budget = Budget::new(COMPARE_TIME, MAX_COPIED);
+    for (path, file) in &mut look.files {
+        let other = other.and_then(|other| other.files.get(path));
+        let fresh = file.fresh || other.is_some_and(|other| other.fresh);
+        if fresh && file.link.is_none() && file.hash.is_none() {
+            file.hash = hash_of(Path::new(path), &mut budget).ok();
+        }
     }
 }
 
@@ -1627,18 +1697,12 @@ pub(crate) fn left_by(db: &SqliteDb, run_id: &str) -> Found<(Vec<Left>, bool)> {
 
 /// Whether a step of this run changed files in the folder that it worked in.
 pub(crate) fn changed_by(db: &SqliteDb, run_id: &str, step: &str) -> bool {
-    changed_since(db, run_id, step, DateTime::<Utc>::MIN_UTC)
-}
-
-/// The same for what it changed at this time or later.
-pub(crate) fn changed_since(db: &SqliteDb, run_id: &str, step: &str, since: DateTime<Utc>) -> bool {
     let record = Store::of(db)
         .filter(|store| store.0.is_dir())
         .zip(first_run(db, run_id))
         .and_then(|(store, first)| store.settled(&first.run.id).ok().flatten());
     record.is_some_and(|record| {
-        let changes = record.changes.values().filter(|one| one.until >= since);
-        let mut steps = changes.flat_map(|change| &change.steps);
+        let mut steps = record.changes.values().flat_map(|change| &change.steps);
         steps.any(|(run, by)| run == run_id && by == step)
     })
 }

@@ -132,6 +132,22 @@ describe('the second choice of an AI in the browser copy', () => {
     await expect(go(workflow({}, 'local'))).rejects.toThrow("The key 'work'");
   });
 
+  it('does not help below a workflow that keeps everything here', async () => {
+    await save('first', {
+      ...withoutKey,
+      connection: { service: 'ollama', key: 'work' },
+      secondChoice: 'second',
+    });
+    await backend.saveWorkflow({ ...workflow(), id: 'below' });
+    const above = workflow({}, 'local');
+    const top = above.nodes.map((node) =>
+      node.id === 'think'
+        ? { ...node, type: 'workflow' as const, config: { workflowId: 'below' } }
+        : node,
+    );
+    await expect(go({ ...above, nodes: top })).rejects.toThrow("The key 'work'");
+  });
+
   it('is only one step long', async () => {
     await save('second', { ...withoutKey, secondChoice: 'third' });
     await save('third');

@@ -65,14 +65,18 @@ it('counts the second choice of an AI, which gets the tries of the step again', 
   const retry = { maxAttempts: 3, delayMs: 0 };
   const both = count({ retry, secondOpinion: { by: ['c'] } });
   expect(both.seconds).toBe(true);
-  // The first answers and replies to its critic, or the second does.
+  // The first checks twice, answers and replies to its critic. When it does not
+  // answer, the second does both.
   expect(both.groups.map(({ attempts, model }) => [attempts, model?.name])).toEqual([
     [6, 'opus'],
-    [3, 'gpt-6'],
+    [4, 'gpt-6'],
   ]);
+  // Only one of them replies.
+  expect(both.most).toBe(9);
   const alone = count({ retry, sessionGroup: 'g' });
   expect(alone).not.toHaveProperty('seconds');
   expect(alone.groups.map(({ attempts }) => attempts)).toEqual([3]);
+  expect(alone.most).toBe(3);
 });
 
 it('groups AI steps by model and leaves unknown models apart', () => {
@@ -98,6 +102,7 @@ it('groups AI steps by model and leaves unknown models apart', () => {
     ],
     below: false,
     openList: false,
+    most: 5,
   });
 });
 
@@ -124,7 +129,7 @@ it('counts the AI steps of the workflows a step runs, for each item', () => {
     config: NodeConfig,
     inputs: Record<string, string> = {},
   ): { attempts: number; below: boolean; openList: boolean } => {
-    const { groups, ...rest } = countAttempts(
+    const { groups, most, ...rest } = countAttempts(
       flow('top', [
         ['agent', {}],
         ['workflow', config],
@@ -133,7 +138,9 @@ it('counts the AI steps of the workflows a step runs, for each item', () => {
       (id) => saved.find((w) => w.id === id),
       inputs,
     );
-    return { attempts: groups.reduce((sum, g) => sum + g.attempts, 0), ...rest };
+    // Without a second choice both ways to count say the same.
+    expect(groups.reduce((sum, g) => sum + g.attempts, 0)).toBe(most);
+    return { attempts: most, ...rest };
   };
   const known = { below: true, openList: false };
   // One run: the child's own step, and one item of a list only it knows.

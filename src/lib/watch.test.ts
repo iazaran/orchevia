@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cases from '../test/watchers.json';
+import { createDefaultProfile, type AgentProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { __setMockBackendForTests } from './backend';
 import {
@@ -176,6 +177,56 @@ describe('newer watcher kinds', () => {
       expect.stringContaining('works in another folder'),
     ]);
   });
+});
+
+it('looks at the folder of a second choice too (Rust place_of)', () => {
+  const [here, there] = ['/work/here', '/work/there'];
+  const workflow = createEmptyWorkflow('Watch');
+  const step = {
+    id: 'think',
+    type: 'agent' as const,
+    position: { x: 0, y: 0 },
+    config: { agentProfileId: 'first' },
+  };
+  const ai = (id: string, workingDir?: string, secondChoice?: string): AgentProfile => ({
+    ...createDefaultProfile('claude'),
+    id,
+    workingDirMode: workingDir === undefined ? 'node' : 'profile',
+    ...(workingDir !== undefined && { workingDir }),
+    ...(secondChoice !== undefined && { secondChoice }),
+  });
+  const fits = (
+    first: AgentProfile,
+    second: AgentProfile,
+    ofStep?: string,
+    ofWorkflow?: string,
+  ): boolean =>
+    validateWatcherScope(
+      {
+        ...workflow,
+        nodes: [
+          {
+            ...step,
+            config: {
+              ...step.config,
+              ...(ofStep !== undefined && { workingDir: ofStep }),
+            },
+          },
+        ],
+        defaults: { ...(ofWorkflow !== undefined && { repoDir: ofWorkflow }) },
+      },
+      watcher({ kind: 'reviewRequested', repoDir: here }),
+      [first, second],
+    ).length === 0;
+  expect(fits(ai('first'), ai('second', there), here)).toBe(true);
+  expect(fits(ai('first', undefined, 'second'), ai('second', there), here)).toBe(false);
+  expect(fits(ai('first', undefined, 'second'), ai('second', here), here)).toBe(true);
+  expect(fits(ai('first', here, 'second'), ai('second'), here)).toBe(true);
+  expect(fits(ai('first', here, 'second'), ai('second'), there)).toBe(false);
+  expect(fits(ai('first', here, 'second'), ai('second'), undefined, there)).toBe(false);
+  expect(fits(ai('first', undefined, 'second'), ai('second'), undefined, there)).toBe(
+    true,
+  );
 });
 
 describe('what people see', () => {

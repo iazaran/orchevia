@@ -578,7 +578,8 @@ pub(crate) struct AgentOutput {
     /// no verified equivalent shape, so Codex subagents stay unobserved.
     subagents: u64,
     tool_ids: HashSet<String>,
-    /// It began to use a tool, or anything else that is more than words.
+    /// It began to use a tool, or anything else that is more than words. Also
+    /// when a part of its report is lost: nobody knows what that part said.
     touched: bool,
     /// It said something in its own form, not only in lines of text.
     spoke: bool,
@@ -727,9 +728,16 @@ impl AgentOutput {
                     )
             }
             _ => {
+                // Somebody that it called is at work.
+                let below = value.get("parent_tool_use_id");
                 let content = value.pointer("/message/content").and_then(Value::as_array);
                 let mut kinds = content.into_iter().flatten().map(|block| &block["type"]);
-                kinds.any(|kind| kind.as_str().is_some_and(|kind| kind.ends_with("tool_use")))
+                below.is_some_and(|id| !id.is_null())
+                    || kinds.any(|kind| {
+                        kind.as_str().is_some_and(|kind| {
+                            kind.ends_with("tool_use") || kind.ends_with("tool_result")
+                        })
+                    })
             }
         };
     }
@@ -1107,6 +1115,7 @@ impl AgentOutput {
 
     /// Unreadable output, which no later event can make good.
     fn damaged(&mut self, problem: &str) {
+        self.touched = true;
         self.codex_notice = false;
         self.error = Some(problem.into());
     }
@@ -1119,6 +1128,8 @@ impl AgentOutput {
             Ok(value) => value,
             Err(_) if self.tolerant => {
                 let line = String::from_utf8_lossy(&self.pending).into_owned();
+                // The start of an event, and not a line of another program.
+                self.touched |= line.trim_start().starts_with('{');
                 self.add_activity(line.trim_end());
                 return;
             }

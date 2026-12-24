@@ -187,17 +187,26 @@ impl Line {
         })
     }
 
+    /// What a service says about its error, for a comparison.
+    fn lower(&self, text: &str) -> String {
+        let said = said(text, &|text| self.hide(text)).to_lowercase();
+        format!("{said}\n{}", codes(text))
+    }
+
     /// Why a request did not work, from the status and the text of the answer.
     pub fn explain(&self, status: u16, text: &str, model: &str) -> String {
         let name = self.name();
         let said = said(text, &|text| self.hide(text));
-        let lower = said.to_lowercase();
+        let lower = self.lower(text);
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
         let quote = |text: String| match said.is_empty() {
             true => text,
             false => format!("{text} It said: {said}"),
         };
         quote(match status {
+            _ if has(DECLINED) => format!(
+                "{name} declined this task because of its rules about content. Change what the step asks for, or choose another model."
+            ),
             _ if status == 402 || has(NO_CREDIT) => {
                 format!("There is no credit left with {name}. Add some on its website.")
             }
@@ -226,15 +235,13 @@ impl Line {
     /// Whether another AI could answer after this error: nothing was done, and
     /// neither the task nor its words are the reason.
     fn no_answer(&self, status: u16, text: &str) -> Option<Why> {
-        let said = said(text, &|text| self.hide(text)).to_lowercase();
+        let said = self.lower(text);
         let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
         match status {
-            _ if has(&["moderation", "flagged", "content filter", "content_filter"]) => None,
+            _ if has(DECLINED) => None,
             _ if status == 402 || has(NO_CREDIT) => Some(Why::NoCredit),
             401 => Some(Why::NoKey),
-            400 if has(&["api key not valid", "api key expired", "invalid api key"]) => {
-                Some(Why::NoKey)
-            }
+            _ if has(NO_KEY) => Some(Why::NoKey),
             _ if has(TOO_LONG) => None,
             403 | 404 => Some(Why::NoModel),
             408 | 429 | 500.. => Some(Why::Busy),
@@ -243,10 +250,31 @@ impl Line {
     }
 }
 
+/// The codes and the words of the services. What a service calls an error counts
+/// before its number: one with a content filter answers 400, 403 or 422.
+const DECLINED: &[&str] = &[
+    "content_filter",
+    "content filter",
+    "content_policy",
+    "responsibleaipolicyviolation",
+    "moderation",
+    "flagged",
+];
 const NO_CREDIT: &[&str] = &[
     "insufficient_quota",
+    "insufficient_credits",
+    "billing_error",
+    "billing_hard_limit",
     "credit balance",
     "insufficient balance",
+];
+const NO_KEY: &[&str] = &[
+    "authentication_error",
+    "invalid_api_key",
+    "api_key_invalid",
+    "api key not valid",
+    "api key expired",
+    "invalid api key",
 ];
 const TOO_LONG: &[&str] = &[
     "context_length",
@@ -255,6 +283,25 @@ const TOO_LONG: &[&str] = &[
     "too many tokens",
     "prompt is too long",
 ];
+
+/// What a service calls its error, such as `insufficient_quota`.
+fn codes(text: &str) -> String {
+    let value: Value = serde_json::from_str(text).unwrap_or_default();
+    // Google puts it into a list.
+    let value = value.get(0).cloned().unwrap_or(value);
+    let inside = [
+        "/error/code",
+        "/error/type",
+        "/error/status",
+        "/error/innererror/code",
+        "/error/metadata/error_type",
+        "/code",
+        "/type",
+        "/choices/0/error/code",
+    ];
+    let found = inside.iter().filter_map(|at| value.pointer(at)?.as_str());
+    found.collect::<Vec<_>>().join("\n").to_lowercase()
+}
 
 pub const FULL: &str = "The task is longer than this model can read. Shorten what the step gets, or choose a model that reads more.";
 
@@ -295,6 +342,8 @@ pub struct Talk {
     /// The service does not hand out what a model thought.
     plain: bool,
     container: Option<Value>,
+    /// Answers that ended in the middle. The service counts them all the same.
+    broken: Vec<Turn>,
 }
 
 impl Talk {
@@ -318,6 +367,7 @@ impl Talk {
             },
             plain: false,
             container: None,
+            broken: Vec::new(),
         }
     }
 
@@ -492,7 +542,6 @@ impl Talk {
     }
 
     async fn once(&mut self, line: &Line, alive: &(dyn Fn() + Sync)) -> Result<Turn, Problem> {
-        let name = line.name();
         let path = match self.service.protocol {
             Protocol::Messages => "messages",
             Protocol::Responses => "responses",
@@ -541,11 +590,33 @@ impl Talk {
                 message,
             });
         }
+        let mut reader = Reader::new(self.service.protocol);
+        match self.read(line, alive, &mut response, &mut reader).await {
+            Ok(()) => Ok(self.keep(reader)),
+            Err(problem) => {
+                self.broken.extend(reader.so_far());
+                Err(problem)
+            }
+        }
+    }
+
+    /// The answers that ended in the middle since the last look.
+    pub fn take_broken(&mut self) -> Vec<Turn> {
+        std::mem::take(&mut self.broken)
+    }
+
+    async fn read(
+        &self,
+        line: &Line,
+        alive: &(dyn Fn() + Sync),
+        response: &mut reqwest::Response,
+        reader: &mut Reader,
+    ) -> Result<(), Problem> {
+        let name = line.name();
         let broke = |_| Problem {
             why: Some(Why::Unreachable),
             ..Problem::passing(format!("The connection to {name} broke off."))
         };
-        let mut reader = Reader::new(self.service.protocol);
         let mut lines = Lines::default();
         let mut size = 0;
         let mut deadline = None;
@@ -601,7 +672,7 @@ impl Talk {
                 ..Problem::passing(format!("{name} stopped in the middle of its answer."))
             });
         }
-        Ok(self.keep(reader))
+        Ok(())
     }
 
     /// An error that arrives in the middle of an answer.
@@ -727,10 +798,7 @@ impl Talk {
                     name: item["name"].as_str().unwrap_or_default().into(),
                     input: object(item["arguments"].as_str().unwrap_or_default(), &Value::Null),
                 }),
-                "web_search_call" => {
-                    let query = item.pointer("/action/query").and_then(Value::as_str);
-                    turn.searches.extend(query.map(str::to_string));
-                }
+                "web_search_call" => turn.searches.push(looked_up(item)),
                 _ => {}
             }
         }
@@ -870,6 +938,13 @@ pub fn unreachable(line: &Line) -> String {
     }
 }
 
+/// What OpenAI looked up on the web: words, or a page that it opened.
+fn looked_up(item: &Value) -> String {
+    let action = &item["action"];
+    let what = action["query"].as_str().or_else(|| action["url"].as_str());
+    what.unwrap_or_default().into()
+}
+
 /// `max_tokens: 64000 > 8192, which is the maximum…`
 fn longest_answer(text: &str) -> Option<u64> {
     let (_, rest) = text.split_once("max_tokens")?;
@@ -1001,6 +1076,8 @@ struct Reader {
     ended: bool,
     /// The service says that nothing is missing.
     whole: bool,
+    /// OpenAI is looking something up at this moment.
+    looking: bool,
 }
 
 impl Reader {
@@ -1020,6 +1097,7 @@ impl Reader {
             container: Value::Null,
             ended: false,
             whole: false,
+            looking: false,
         }
     }
 
@@ -1032,6 +1110,31 @@ impl Reader {
             used: self.used,
             model: self.model.clone(),
         }
+    }
+
+    /// What an answer that ended in the middle did until then: what it looked up
+    /// on the web and what it used. `None` when it did not begin.
+    fn so_far(&self) -> Option<Turn> {
+        let mut turn = self.turn();
+        for (block, written) in &self.blocks {
+            if block["type"] == "server_tool_use" {
+                let input = object(written, &block["input"]).unwrap_or_default();
+                let query = input["query"].as_str().unwrap_or_default();
+                turn.searches.push(query.into());
+            }
+        }
+        let items = self.items.iter();
+        turn.searches.extend(
+            items
+                .filter(|item| item["type"] == "web_search_call")
+                .map(looked_up),
+        );
+        turn.searches.extend(self.looking.then(String::new));
+        let began = self.looking
+            || !(self.blocks.is_empty() && self.items.is_empty() && self.text.is_empty())
+            || !self.extra.is_empty()
+            || self.told.contains(&true);
+        began.then_some(turn)
     }
 
     /// `Err` holds an event that is an error.
@@ -1153,7 +1256,13 @@ impl Reader {
 
     fn responses(&mut self, event: &Value) {
         match event["type"].as_str().unwrap_or_default() {
-            "response.output_item.done" => self.items.push(event["item"].clone()),
+            "response.output_item.done" => {
+                self.looking = false;
+                self.items.push(event["item"].clone());
+            }
+            "response.output_item.added" => {
+                self.looking = event["item"]["type"] == "web_search_call";
+            }
             kind @ ("response.completed" | "response.incomplete") => {
                 self.whole = kind == "response.completed";
                 let response = &event["response"];

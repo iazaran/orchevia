@@ -31,18 +31,22 @@ const writesAgain = (node: WorkflowNode): boolean =>
   checksOn(node).some(isTested) && !actsByItself(node);
 
 /** The most attempts of one step for each AI: its own, the second choice of that
- * one, and those that check its answer. */
+ * one, and those that check its answer. `either` are the ones that the first AI
+ * makes when this one does not. */
 export function attemptsOf(
   node: WorkflowNode,
   second?: AgentProfile,
-): { id: string | null; most: number }[] {
+): { id: string | null; most: number; either?: number }[] {
   const { config } = node;
   const visits = visitsOf(config);
   const opinions = opinionAttempts(node, actsByItself(node));
   const own = stepAttempts(config, writesAgain(node));
+  const replies = visits * opinions.writer;
   return [
-    { id: config.agentProfileId ?? null, most: own + visits * opinions.writer },
-    ...(second === undefined ? [] : [{ id: second.id, most: own }]),
+    { id: config.agentProfileId ?? null, most: own + replies },
+    ...(second === undefined
+      ? []
+      : [{ id: second.id, most: own + replies, either: replies }]),
     ...(opinionOn(node)?.by ?? []).map((id) => ({ id, most: visits * opinions.each })),
   ];
 }
@@ -64,6 +68,9 @@ export interface AttemptCount {
   openList: boolean;
   /** An AI has a second choice, whose attempts are counted too. */
   seconds?: true;
+  /** What all of them make together. The first AI or its second choice answers
+   * the other AIs, so this is less than the sum of the groups then. */
+  most: number;
 }
 
 /** The items a step goes through, or null when only the run knows. */
@@ -88,7 +95,7 @@ export function countAttempts(
   inputs: Readonly<Record<string, string>> = {},
 ): AttemptCount {
   const groups = new Map<string, AttemptGroup>();
-  const count: AttemptCount = { groups: [], below: false, openList: false };
+  const count: AttemptCount = { groups: [], below: false, openList: false, most: 0 };
   const add = (
     current: Workflow,
     /** A value that only the run knows is null. */
@@ -109,7 +116,8 @@ export function countAttempts(
             ? undefined
             : secondOf(first, profiles);
         if (second !== undefined) count.seconds = true;
-        for (const { id, most } of attemptsOf(node, second)) {
+        for (const { id, most, either = 0 } of attemptsOf(node, second)) {
+          count.most += times * (most - either);
           const profile = profiles.find((p) => p.id === id);
           const name = profile?.model?.trim() ?? '';
           const known =
@@ -142,11 +150,10 @@ export function countAttempts(
         values.set(name, 'error' in value ? null : value.rendered);
       }
       const before = groups.size;
-      const attempts = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
+      const attempts = count.most;
       add(target, values, times * visitsOf(config) * (items ?? 1), [...above, id]);
-      const added = [...groups.values()].reduce((sum, g) => sum + g.attempts, 0);
       // A workflow without AI steps changes nothing about the number.
-      if (groups.size === before && added === attempts) continue;
+      if (groups.size === before && count.most === attempts) continue;
       count.below = true;
       if (items === null) count.openList = true;
     }

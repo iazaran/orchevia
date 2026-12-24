@@ -298,7 +298,12 @@ fn a_person_reads_what_is_wrong_and_never_the_key() {
         429,
         r#"{"error":{"message":"x","code":"insufficient_quota"}}"#
     )
-    .contains("limit"));
+    .contains("no credit left"));
+    assert!(explain(
+        403,
+        r#"{"error":{"message":"Request blocked by policy","code":"content_filter"}}"#
+    )
+    .contains("declined this task"));
     assert!(explain(429, &error("insufficient_quota: add credit")).contains("no credit left"));
     assert!(explain(404, "").contains("does not know the model 'gpt'"));
     assert!(explain(
@@ -314,4 +319,90 @@ fn a_person_reads_what_is_wrong_and_never_the_key() {
     // Hidden before it is cut: half of a key is too much as well.
     let long = format!("{}sk-secret-123456", "a ".repeat(147));
     assert!(!explain(400, &error(&long)).contains("sk-"));
+}
+
+#[test]
+fn the_code_of_an_error_counts_before_its_number() {
+    let line = line("openai");
+    let with = |code: &str| {
+        json!({"error": {"message": "Request blocked by policy", "code": code}}).to_string()
+    };
+    for (status, text, why) in [
+        (403, with("content_filter"), None),
+        (400, with("content_policy_violation"), None),
+        (429, with("insufficient_quota"), Some(Why::NoCredit)),
+        (400, with("context_length_exceeded"), None),
+        (400, with("invalid_api_key"), Some(Why::NoKey)),
+        (403, with("model_not_found"), Some(Why::NoModel)),
+        (429, with("rate_limit_exceeded"), Some(Why::Busy)),
+        (
+            400,
+            json!({"error": {"message": "No.", "innererror": {"code": "ResponsibleAIPolicyViolation"}}})
+                .to_string(),
+            None,
+        ),
+        (
+            400,
+            json!([{"error": {"message": "No.", "status": "API_KEY_INVALID"}}]).to_string(),
+            Some(Why::NoKey),
+        ),
+        (403, "Forbidden".into(), Some(Why::NoModel)),
+    ] {
+        assert_eq!(line.no_answer(status, &text), why, "{status} {text}");
+    }
+}
+
+#[tokio::test]
+async fn what_a_service_did_before_its_answer_broke_off_still_counts() {
+    use std::io::{Read, Write};
+    let start = json!({"type": "message_start", "message": {
+        "model": "claude-opus-5-6", "usage": {"input_tokens": 700, "output_tokens": 2}}});
+    let search = json!({"type": "content_block_start", "index": 0, "content_block":
+        {"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}});
+    let query = json!({"type": "content_block_delta", "index": 0, "delta":
+        {"type": "input_json_delta", "partial_json": "{\"query\": \"soup\"}"}});
+    let text = json!({"type": "content_block_start", "index": 0, "content_block":
+        {"type": "text", "text": "Soup."}});
+    let used = json!({"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+        "usage": {"output_tokens": 5}});
+    let stop = json!({"type": "message_stop"});
+    let answers = [
+        vec![&start, &search, &query],
+        vec![&start, &text, &used, &stop],
+    ];
+    let bodies = answers.map(|events| {
+        let events = events.iter().map(|event| format!("data: {event}\n\n"));
+        events.collect::<String>()
+    });
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut line = line("anthropic");
+    line.address = format!("http://{}/v1", listener.local_addr().unwrap());
+    let served = std::thread::spawn(move || {
+        for body in bodies {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 65536]).unwrap();
+            let head = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(body.as_bytes()).unwrap();
+        }
+    });
+    let mut talk = talk("anthropic");
+    let turn = talk.ask(&line, &|| {}).await.unwrap();
+    served.join().unwrap();
+    assert_eq!((turn.text.as_str(), turn.used.output), ("Soup.", 5));
+    let broken = talk.take_broken();
+    assert_eq!(broken.len(), 1);
+    assert_eq!(broken[0].searches, ["soup"]);
+    let used = broken[0].used;
+    assert_eq!((used.known, used.input, used.output), (true, 700, 2));
+    assert!(talk.take_broken().is_empty());
+
+    // OpenAI says it when it begins to look something up.
+    let began = json!({"type": "response.output_item.added", "item": {"type": "web_search_call"}});
+    let found = read(Protocol::Responses, &[began]).so_far().unwrap();
+    assert_eq!(found.searches, [""]);
+    assert!(!found.used.known);
+    // Nothing had begun.
+    let created = json!({"type": "response.created", "response": {}});
+    assert!(read(Protocol::Responses, &[created]).so_far().is_none());
 }

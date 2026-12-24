@@ -1331,12 +1331,24 @@ pub fn validate_watcher_workflow(db: &SqliteDb, watcher: &Watcher) -> Result<(),
     watcher_inputs(&workflow, watcher, None).map(|_| ())
 }
 
+/// The folder that an AI works in when its step has this one.
+fn place_of<'a>(
+    profile: &'a crate::agents::AgentProfile,
+    of_step: Option<&'a str>,
+) -> Option<&'a str> {
+    use crate::agents::WorkingDirMode;
+    match profile.working_dir_mode {
+        WorkingDirMode::Node => of_step,
+        WorkingDirMode::Profile => profile.working_dir.as_deref(),
+        WorkingDirMode::Inherit => None,
+    }
+}
+
 pub fn validate_watcher_definition(
     db: &SqliteDb,
     workflow: &crate::workflow::Workflow,
     watcher: &Watcher,
 ) -> Result<(), String> {
-    use crate::agents::WorkingDirMode;
     use crate::workflow::NodeKind;
     let below = crate::nested::below(db, workflow);
     if !below.is_empty() {
@@ -1397,17 +1409,20 @@ pub fn validate_watcher_definition(
             NodeKind::Git | NodeKind::GitHub | NodeKind::Command => {
                 explicit.or(fallback).into_iter().collect()
             }
-            // The second choice of its AI can do the step too.
             NodeKind::Agent => {
-                crate::no_answer::with_seconds(&node.config.agent_profile_id, &profiles)
-                    .into_iter()
-                    .filter_map(|id| profiles.iter().find(|profile| profile.id == *id))
-                    .filter_map(|profile| match profile.working_dir_mode {
-                        WorkingDirMode::Node => explicit,
-                        WorkingDirMode::Profile => profile.working_dir.as_deref(),
-                        WorkingDirMode::Inherit => None,
-                    })
-                    .collect()
+                let id = node.config.agent_profile_id.as_deref();
+                let first = profiles.iter().find(|one| Some(one.id.as_str()) == id);
+                // Its second choice counts where it really works, also without
+                // a folder in the step. The first one could always work in the
+                // folder of the workflow, so then the second one may too.
+                let usual = explicit.or(fallback);
+                let place = first.and_then(|first| place_of(first, usual));
+                let second = first
+                    .and_then(|first| crate::no_answer::second_of(first, &profiles))
+                    .and_then(|second| place_of(second, usual))
+                    .filter(|own| place != Some(*own));
+                let first = first.and_then(|first| place_of(first, explicit));
+                first.into_iter().chain(second).collect()
             }
             _ => Vec::new(),
         };
@@ -2991,6 +3006,53 @@ fi
             .tick_once(&starter, now)
             .await;
         assert!(db.get_schedule("delete-me").expect("get").is_none());
+    }
+
+    #[test]
+    fn a_second_choice_works_in_the_watched_folder_too() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (dir, db, watcher) = setup(false);
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        let other = tempfile::tempdir().expect("other");
+        let (here, there) = (dir.path().to_str(), other.path().to_str());
+        let save = |id: &str, mode: &str, folder: Option<&str>, second: Option<&str>| {
+            let profile = serde_json::json!({
+                "id": id, "name": id, "adapter": "claude",
+                "workingDirMode": mode, "workingDir": folder, "secondChoice": second,
+            });
+            db.upsert_agent_profile(&serde_json::from_value(profile).expect("profile"))
+                .expect("saved");
+        };
+        let mut wf = db.get_workflow("wf").expect("get").expect("wf").definition;
+        // Other steps have a folder of their own, which is not asked here.
+        wf.nodes.truncate(2);
+        wf.nodes[1].kind = crate::workflow::NodeKind::Agent;
+        wf.nodes[1].config.agent_profile_id = Some("first".into());
+        let mut check = |step: Option<&str>, workflow: Option<&str>| {
+            wf.nodes[1].config.working_dir = step.map(str::to_string);
+            wf.defaults = Some(crate::workflow::WorkflowDefaults {
+                repo_dir: workflow.map(str::to_string),
+                ..Default::default()
+            });
+            validate_watcher_definition(&db, &wf, &watcher).is_ok()
+        };
+        save("second", "profile", there, None);
+        save("first", "node", None, None);
+        assert!(check(here, None));
+        save("first", "node", None, Some("second"));
+        assert!(!check(here, None));
+        save("second", "profile", here, None);
+        assert!(check(here, None));
+        // The first one stays in its own folder, the second one takes that of
+        // the step, or that of the workflow when the step has none.
+        save("second", "node", None, None);
+        save("first", "profile", here, Some("second"));
+        assert!(check(here, None));
+        assert!(!check(there, None));
+        assert!(!check(None, there));
+        // Where the first one could always work, the second one may too.
+        save("first", "node", None, Some("second"));
+        assert!(check(None, there));
     }
 
     #[tokio::test]

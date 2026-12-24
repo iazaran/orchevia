@@ -59,15 +59,12 @@ pub(super) async fn execute(
     };
     // Its settings can have changed while the first one tried.
     let second = choice(db, task, Some(&first));
-    if second == Second::Nobody
-        || flag.load(Ordering::SeqCst)
-        || changed_files(db, task, &first, &rows).await
-    {
+    if second == Second::Nobody || flag.load(Ordering::SeqCst) {
         return outcome;
     }
     let mut about = about(last);
     let (second, because) = match second {
-        Second::Ready(second) => (second, None),
+        Second::Ready(second) => (second, may_have_worked(&first, &rows)),
         Second::Refused(second, because) => (second, Some(because)),
         Second::Nobody => return outcome,
     };
@@ -96,7 +93,13 @@ pub(super) async fn execute(
         first: Named::of(&first),
         by: Named::of(&second),
     };
-    stand_in(db, task, node_id, flag, &mark).await
+    // What the first one cost can be all that the run may cost. The run waits
+    // then, and goes on with the second one.
+    match opinion::limit_reached(db, task) {
+        Ok(false) => stand_in(db, task, node_id, flag, &mark).await,
+        Ok(true) => TaskOutcome::UsageExhausted,
+        Err(error) => agent_failure(db, task, node_id, &error.to_string()),
+    }
 }
 
 /// The step, done by the second one.
@@ -231,23 +234,84 @@ fn no_answer_in(visit: &[StoredNodeResult]) -> Option<(Why, &StoredNodeResult)> 
     before.iter().all(idle).then_some((why, last))
 }
 
-/// A program that does not say what it does can have written files before it
-/// gave up. The folder of the step shows it.
-async fn changed_files(
-    db: &Arc<SqliteDb>,
-    task: &TaskInput,
-    first: &AgentProfile,
-    visit: &[StoredNodeResult],
-) -> bool {
-    if matches!(structured_output(first), StructuredOutput::Supported) {
-        return false;
+/// The note on a try of a program that does not say what it does: whether the
+/// folder of the step was the same afterwards.
+const FOLDER: &str = "folderAfter";
+
+/// The folder before such a program starts.
+pub(super) struct Before {
+    folder: Option<crate::undo::Glance>,
+    /// The rows of the step until then.
+    rows: HashSet<i64>,
+}
+
+impl Before {
+    pub(super) async fn look(request: &RetryRequest<'_>) -> Option<Self> {
+        let says_nothing = request.decode.is_none() && request.agent.is_none();
+        if !(request.second && says_nothing && request.policy.is_some()) {
+            return None;
+        }
+        let folder = request.working_dir.map(str::to_string);
+        let look = move || crate::undo::Glance::of(&folder?);
+        let folder = tokio::task::spawn_blocking(look).await.ok().flatten();
+        let rows = request.db.list_node_results(request.run_id).ok()?;
+        Some(Self {
+            folder,
+            rows: rows.into_iter().map(|row| row.id).collect(),
+        })
     }
-    let Some(since) = visit.first().map(|row| row.started_at) else {
-        return false;
+
+    /// Note how the folder is now on every try since then.
+    pub(super) async fn note(self, db: &SqliteDb, run_id: &str, node_id: &str) {
+        let look = move || self.folder.and_then(|folder| folder.changed());
+        let Ok(Some(changed)) = tokio::task::spawn_blocking(look).await else {
+            return;
+        };
+        let rows = db.list_node_results(run_id).unwrap_or_default();
+        for row in rows {
+            if row.node_id == node_id && !self.rows.contains(&row.id) {
+                let how = if changed { "changed" } else { "same" };
+                let _ = db.merge_result_metadata(row.id, FOLDER, &json!(how));
+            }
+        }
+    }
+}
+
+/// Why the second one does not get the step although the first gave no answer.
+/// A program that does not say what it does can have worked before it gave up.
+/// Only its folder and what it may do show that it did not.
+fn may_have_worked(first: &AgentProfile, visit: &[StoredNodeResult]) -> Option<String> {
+    if matches!(structured_output(first), StructuredOutput::Supported) {
+        return None;
+    }
+    let started = |row: &&StoredNodeResult| {
+        let about = about(row);
+        row.status != crate::questions::ANSWERED
+            && about["notDispatched"] != true
+            && about.get(Mark::FEEDBACK).is_none()
     };
-    let (db, run, step) = (Arc::clone(db), task.run_id.clone(), task.node.id.clone());
-    let look = move || crate::undo::changed_since(&db, &run, &step, since);
-    tokio::task::spawn_blocking(look).await.unwrap_or(true)
+    let started = visit.iter().filter(started);
+    let folders: Vec<Value> = started.map(|row| about(row)[FOLDER].clone()).collect();
+    if folders.is_empty() {
+        return None;
+    }
+    if folders.iter().any(|how| how == "changed") {
+        return Some(format!("{} had already changed files.", first.name));
+    }
+    // It can also have worked somewhere else, unless it names each tool in what
+    // it writes (`no_answer::read_printed`).
+    let anywhere = match first.adapter {
+        AdapterKind::OpenCode => false,
+        AdapterKind::Custom => true,
+        _ => first.has_full_access(),
+    };
+    let sure = !anywhere && folders.iter().all(|how| how == "same");
+    (!sure).then(|| {
+        format!(
+            "Nobody can see whether {} had already done something.",
+            first.name
+        )
+    })
 }
 
 /// Why this try has no answer, and whether it did nothing. Never for a try

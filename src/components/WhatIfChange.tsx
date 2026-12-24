@@ -254,15 +254,27 @@ function KnownAi({
   const { took, cost, runs, tests } = other;
   return (
     <p className="field-hint">
-      {runs + tests === 1
-        ? 'This AI did this step once.'
-        : `This AI did this step ${String(runs + tests)} times, in runs and tests.`}{' '}
+      {howOften(runs, tests)}{' '}
       {cost === null
         ? `It usually took ${roughTime(took.typical)}.`
         : `It usually took ${roughTime(took.typical)} and cost ${usdRange({ low: cost.typical, high: cost.typical })}.`}{' '}
       What you type here counts instead.
     </p>
   );
+}
+
+/** A test is no real work, so nobody takes one for the other. */
+function howOften(runs: number, tests: number): string {
+  const times = runs + tests;
+  if (times === 1)
+    return tests === 1
+      ? 'This AI did this step once, in a test.'
+      : 'This AI did this step once.';
+  if (tests === 0) return `This AI did this step ${String(times)} times.`;
+  if (runs === 0) return `This AI did this step ${String(times)} times, only in tests.`;
+  return tests === 1
+    ? `This AI did this step ${String(times)} times. One of them was a test.`
+    : `This AI did this step ${String(times)} times. ${String(tests)} of them were tests.`;
 }
 
 /** The form for one more change. */

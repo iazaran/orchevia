@@ -916,6 +916,9 @@ describe('mock backend (browser dev)', () => {
       async () => expect((await backend.getRun(runId))?.status).toBe('paused'),
       { timeout: 2000 },
     );
+    // Who would be asked in its place does not end its conversation.
+    await backend.saveAgentProfile({ ...createDefaultProfile('codex'), id: 'other' });
+    await backend.saveAgentProfile({ ...profile, secondChoice: 'other' });
     await backend.approveRun(runId, true);
     await vi.waitFor(
       async () => expect((await backend.getRun(runId))?.status).toBe('succeeded'),

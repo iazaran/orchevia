@@ -3495,6 +3495,9 @@ class MockBackend implements Backend {
     // A step of a test that is really done says itself what it lacks.
     if (runOptions.dryRun !== true && !trial)
       for (const each of [workflow, ...below]) {
+        const top = this.privacy.of(workflow);
+        const privacy =
+          each.id === workflow.id ? top : stricter(this.privacy.of(each), top);
         // A rehearsal needs nothing for the steps it only shows.
         const shown =
           runOptions.rehearsal === true
@@ -3511,7 +3514,7 @@ class MockBackend implements Backend {
               this.websites.list(),
               this.apps.list(),
             ) ??
-            (!isMotif(each) && this.replaced(node, this.privacy.of(each)) !== null
+            (!isMotif(each) && this.replaced(node, privacy) !== null
               ? null
               : this.missingForAgent(node)) ??
             this.missingCheckers(node)[0]?.message ??
@@ -5078,9 +5081,11 @@ class MockBackend implements Backend {
                 : profile.workingDirMode === 'inherit'
                   ? ''
                   : (node.config.workingDir ?? workflow.defaults?.repoDir);
+            // Who would be asked in its place says nothing about its conversation.
+            const { secondChoice: _, ...knownAs } = profile;
             const key = JSON.stringify([
               Object.fromEntries(
-                Object.entries(profile).sort(([a], [b]) => a.localeCompare(b)),
+                Object.entries(knownAs).sort(([a], [b]) => a.localeCompare(b)),
               ),
               mockDirectory(dir ?? ''),
               group.rendered,

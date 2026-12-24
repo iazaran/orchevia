@@ -35,7 +35,13 @@ export function AttemptEstimate({
 }): React.JSX.Element | null {
   const profiles = useAppStore((s) => s.profiles);
   const workflows = useAppStore((s) => s.workflows);
-  const { groups, below, openList, seconds } = useMemo(
+  const {
+    groups,
+    below,
+    openList,
+    seconds,
+    most: upper,
+  } = useMemo(
     () =>
       countAttempts(
         workflow,
@@ -78,7 +84,6 @@ export function AttemptEstimate({
       current = false;
     };
   }, [key]);
-  const upper = groups.reduce((sum, group) => sum + group.attempts, 0);
   if (upper === 0) return null;
   const limited = limit !== undefined && Number.isInteger(limit) && limit > 0;
   const attempts = limited ? Math.min(limit, upper) : upper;

@@ -1884,7 +1884,7 @@ impl Engine {
             let done = |node: &Node| {
                 !only_shown.contains_key(&node.id) && crate::unfinished::missing(node).is_none()
             };
-            issues.extend(missing_for_steps(&self.db, workflow, motif, done)?);
+            issues.extend(missing_for_steps(&self.db, workflow, privacy, motif, done)?);
             issues.extend(self.may_not_run(workflow, privacy, done));
         }
         if issues
@@ -5733,7 +5733,12 @@ async fn execute_agent_turn(
                 )
             }
         };
-        let key = match serde_json::to_string(&(&profile, &cwd, &group)) {
+        // Who is asked when this AI does not answer says nothing about it.
+        let known_as = AgentProfile {
+            second_choice: None,
+            ..profile.clone()
+        };
+        let key = match serde_json::to_string(&(&known_as, &cwd, &group)) {
             Ok(key) => key,
             Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
         };
@@ -6015,9 +6020,11 @@ fn agent_away(
 /// What the steps of a workflow need on this computer and do not find: their
 /// AI, their program, their app, their key and the place of their message.
 /// `check_start` refuses a start for it, and `preflight` says it before.
+/// `privacy` is what counts for the run, also from its memory and from above.
 pub(crate) fn missing_for_steps(
     db: &SqliteDb,
     workflow: &Workflow,
+    privacy: &crate::private_mode::Privacy,
     motif: bool,
     done: impl Fn(&Node) -> bool,
 ) -> Result<Vec<crate::workflow::ValidationIssue>, EngineError> {
@@ -6064,8 +6071,7 @@ pub(crate) fn missing_for_steps(
                     }
                 }
                 let exe = profile.effective_executable();
-                let privacy = crate::private_mode::of(db, workflow);
-                let replaced = crate::no_answer::replaced(db, node, &profile, &privacy);
+                let replaced = crate::no_answer::replaced(db, node, &profile, privacy);
                 if !motif && replaced.is_some() {
                     // Its second choice does the step. `preflight` says so.
                 } else if !is_executable_available(&exe) {
@@ -8358,7 +8364,12 @@ async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
         }
         None => None,
     };
+    let (db, run_id, node_id) = (request.db, request.run_id, request.node_id);
+    let before = second_choice::Before::look(&request).await;
     let outcome = run_attempts(request).await;
+    if let Some(before) = before {
+        before.note(db, run_id, node_id).await;
+    }
     if let Some(session) = session {
         let _ = tokio::task::spawn_blocking(move || drop(session)).await;
     }
@@ -8626,6 +8637,11 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     // Explicit provider caps remain incomplete even if the
                     // wrapper subsequently stalls and reaches that timeout.
                     incomplete = decoded.limit_exhausted || (decoded.incomplete && !timed_out);
+                    // Its program could not even begin, for a reason that can
+                    // pass: the usual tries come first.
+                    if attempt < max_attempts && no_answer.is_some_and(Why::passes) {
+                        incomplete = false;
+                    }
                     stdout = decoded
                         .text
                         .clone()
@@ -8767,9 +8783,6 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         Some(_) if more => "retrying",
                         Some(_) => "failed",
                     };
-                    if untouched && status == "retrying" {
-                        metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
-                    }
                     let draft = draft.as_ref().filter(|_| status == "succeeded");
                     if let Some(mark) = draft {
                         metadata[crate::second_opinion::KEY] = mark.clone();

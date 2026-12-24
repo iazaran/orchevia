@@ -123,7 +123,9 @@ const TO_A_PROGRAM = {
   'crates/core/src/direct/wire.rs': [
     'has',
     'no_answer',
+    'DECLINED',
     'NO_CREDIT',
+    'NO_KEY',
     'TOO_LONG',
     /^(?:Basic|Bearer) /,
     // How the services say it, in lower case.
