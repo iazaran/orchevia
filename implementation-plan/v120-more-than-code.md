@@ -237,3 +237,19 @@ api.shop.com, only after your yes".
   approval. A step that nothing reaches does not get the mark.
 - In doubt it says more. It shows the address of a service and never the name that a file gives it,
   and a page that is read with texts of the run in its address counts as sending.
+
+## Words, forms and the canvas
+
+- **One word for one thing.** A step, a connection, an AI, a run that waits. The words of a state are
+  in `src/lib/run-status.ts`, those of Git steps in `src/lib/git-words.ts`. Messages of a check are
+  the same in Rust and TypeScript, and `issue_line` / `issueLine` name the step.
+- **Few fields first.** A form shows what is needed to finish it. The rest is under **More
+  settings**, which says what is set there, so that nothing works unseen.
+- **One thing at a time.** A run that cannot start opens the first step to finish. A run that waits
+  shows the answers before anything else.
+- **Lines go around steps** (`src/lib/edge-path.ts`, `RoutedEdge.tsx`). Only a line that would run
+  behind a step, or that goes back, gets its own way. All others keep the usual curve.
+- **The canvas remembers a picture only when a person moved it.** A fitted one is made again, for the
+  room that there is then.
+- **Search never starts anything.** **Do it now** puts the text on Home, where the AI that does it
+  and its rights are named.
