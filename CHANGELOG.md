@@ -132,6 +132,14 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   unusual wait in the Inbox. You see the old and the new row, correct a value and see what that does
   to the others, or add all that are ready, also from your phone. **Invoices from your mail** works
   like this now.
+- **Share a workflow that shows that it works** ([guide](./docs/share-a-routine.md)). Save a
+  workflow as one file with made-up examples. Orchevia looks for names, addresses and keys first
+  and asks what should happen with each. The other person tries it on their own computer before
+  connecting anything.
+- **Look first, then connect.** A shared workflow opens read-only, shows what it can touch and what
+  it needs, and arrives with nothing switched on.
+- **Make up an example from a real one.** Orchevia suggests other names, addresses and amounts, and
+  your real example stays as it is.
 - **Business apps** ([guide](./docs/business-apps.md)). A step can look things up and prepare
   things in 17 apps, such as Odoo, Pennylane, Billit, Sage, Excel, Outlook Calendar, Stripe and
   HubSpot. Choose what it should do, such as “Create a draft invoice”, connect the app once and

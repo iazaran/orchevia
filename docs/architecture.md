@@ -238,6 +238,26 @@ database, and every run has exactly one owner (`ownership.rs`):
 
 Only the app has a scheduler, and `app.lock` allows one app per database.
 
+## Workflows with examples in one file (v1.2.0)
+
+`routine.rs` reads the file of [Share with examples](share-a-routine.md). `src/lib/mock-routines.ts` is its
+twin for the browser preview, and `src/test/routine.orchevia.json` is a file of version 1 that has to
+open in both.
+
+- `routine/pack.rs` makes the file: AIs become roles, apps and services become names, and an example
+  keeps only its values, answers and expected result. `routine/private.rs` searches the whole file with
+  the rules of `redact.rs` and with the names, folders and accounts of this computer. As long as something is
+  undecided, there is no file.
+- `routine/proof.rs` tries the examples with a new engine and a new database in memory. The export and the
+  import use the same code, so the author's result and the one here can be compared.
+- `reach.rs` works out what a workflow can touch, with the same words as `src/lib/touch.ts`
+  (`src/test/reach.json` keeps both the same). `routine/fit.rs` lists needs and the systems.
+- `routine/arrive.rs` adds the workflow and its examples. The table `routines` keeps the text of the file for
+  **What its file says**; it goes with the workflow.
+- `routine/made_up.rs` turns a real example into a made-up one. It replaces the values in the inputs, the
+  answers and the expected result, and then tests it. A result that differs stays visible as a
+  difference and does not become the expected one.
+
 ## Workflow files in a project
 
 `project_files.rs` reads and writes [`.orchevia/workflows/*.json`](project-workflows.md);

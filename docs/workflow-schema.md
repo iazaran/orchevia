@@ -669,6 +669,26 @@ Files in a [project folder](./project-workflows.md) use this document too, with 
 addition: `.` and `./folder` in `defaults.repoDir` and `workingDir` mean the project
 folder and a folder in it.
 
+### A workflow with examples (v1.2.0)
+
+[Share with examples](./share-a-routine.md) writes `<name>.orchevia.json`: an Advanced JSON workflow with
+the id `routine` and one more part, `routine`. The workflow schema stays v6. A version before 1.2.0 does
+not know the part and opens the plain workflow.
+
+| Field in `routine`                 | Content                                                                                                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`                          | `1`. A higher number is refused with the advice to update                                                                                                        |
+| `description`, `author`, `license` | Words of the author, all optional                                                                                                                                |
+| `reach`                            | What it can touch: `touches` (`group`, `what`, `where`, `asks`) and the names of `keys`. The computer that opens it works this out again                         |
+| `needs`                            | What to choose there: `kind` (`ai`, `app`, `key`, `service`, `mailbox`, `website`, `folder`, `file`, `program`, `gitHub`, `unfinished`), `name`, `steps`, `node` |
+| `fits`                             | `app` (the smallest version), `systems` (`windows`, `macos`, `linux`) and the kinds of its `steps`                                                               |
+| `examples`                         | Up to 50: `name`, `day`, `inputs`, `answers` (`step`, `text`, `failed`, `exitCode`, `fresh`, `more`) and `expected` (`text`, `actions`)                          |
+| `tests`                            | `day`, `app`, `system`, the counts `examples`, `same`, `different`, `broken`, `untested`, and `steps` with `how` each one was tested                             |
+
+In the workflow, `agentRole` stands in place of `agentProfileId`, and `mcpServerId` and `sendTo` hold the name
+of the app or the service. A person can write or change such a file. Nothing in it is believed: see
+[security](./security.md#boundaries).
+
 Arrange defaults to top-to-bottom dependency ranks. Use its direction control
 for left-to-right graphs. Bounded cycles stay grouped, parallel branches get
 separate lanes, and measured node sizes determine spacing. Arrangement changes

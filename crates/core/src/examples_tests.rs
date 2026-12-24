@@ -11,12 +11,12 @@ use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 
 /// An AI that says the first line of its question back, and counts.
-struct Ai {
+pub(crate) struct Ai {
     dir: tempfile::TempDir,
 }
 
 impl Ai {
-    fn new(bench: &Bench) -> Self {
+    pub(crate) fn new(bench: &Bench) -> Self {
         let dir = tempfile::tempdir().unwrap();
         // `can_only_read` knows this name of a folder in tests.
         let programs = dir.path().join("stand-in");
@@ -41,7 +41,7 @@ impl Ai {
         Self { dir }
     }
 
-    fn calls(&self) -> usize {
+    pub(crate) fn calls(&self) -> usize {
         std::fs::read_to_string(self.dir.path().join("calls"))
             .unwrap_or_default()
             .lines()

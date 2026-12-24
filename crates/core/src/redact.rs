@@ -417,8 +417,13 @@ pub fn find_with(text: &str, known: &Known<'_>) -> Vec<Found> {
             while !text.is_char_boundary(from) {
                 from += 1;
             }
-            if !place.is_empty() && (rule.sure)(place.as_str()) {
-                mark(&mut found, rule.kind, place.start(), place.end());
+            let mut start = place.start();
+            if rule.kind == Kind::Person {
+                start += greeting(place.as_str());
+            }
+            let words = &text[start..place.end()];
+            if !words.is_empty() && (rule.sure)(words) {
+                mark(&mut found, rule.kind, start, place.end());
             }
             if from >= text.len() {
                 break;
@@ -460,6 +465,22 @@ pub fn find_with(text: &str, known: &Known<'_>) -> Vec<Found> {
     }
     found.sort_by_key(|one| one.start);
     found
+}
+
+/// How long the greeting before a name is: “Dear Noor <noor@example.com>”.
+fn greeting(name: &str) -> usize {
+    const WORDS: &[&str] = &[
+        "Dear", "Hi", "Hello", "Hey", "Beste", "Geachte", "Hallo", "Hoi", "Dag", "Liebe", "Lieber",
+        "Cher", "Chère", "Bonjour", "Salut",
+    ];
+    let Some((first, rest)) = name.split_once([' ', '\t']) else {
+        return 0;
+    };
+    if WORDS.contains(&first) {
+        name.len() - rest.trim_start_matches([' ', '\t']).len()
+    } else {
+        0
+    }
 }
 
 fn starts_large(word: &str) -> bool {
@@ -602,6 +623,10 @@ mod tests {
                     (Mail, "noor@example.com"),
                     (Person, "Noor"),
                 ],
+            ),
+            (
+                "Dear Noor Haddad <noor@example.com>, Dear guest",
+                vec![(Person, "Noor Haddad"), (Mail, "noor@example.com")],
             ),
             (
                 "Mail of jan.maes@example.be: Jan and Maes, not January.",

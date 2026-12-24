@@ -13,6 +13,7 @@ mod outlook;
 mod preflight;
 mod private_mode;
 mod push;
+mod routines;
 mod services;
 mod start_problem;
 mod terminal;
@@ -478,6 +479,13 @@ fn open_app() {
             commands::settle_outside_action,
             commands::get_import_report,
             commands::save_import_report,
+            routines::make_routine,
+            routines::open_routine,
+            routines::try_routine,
+            routines::add_routine,
+            routines::routine_file,
+            routines::example_words,
+            routines::make_up_example,
             commands::list_examples,
             commands::keep_example,
             commands::save_example,

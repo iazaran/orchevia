@@ -38,6 +38,8 @@ export interface StoredAnswer {
   nodeId: string;
   asked: string;
   result: FixtureResult;
+  /** A test asked it anew after the run that the example comes from. */
+  fresh?: boolean;
 }
 
 export interface Example {
@@ -47,6 +49,8 @@ export interface Example {
   inputs: Record<string, string>;
   /** The day it is about: a test takes this one for today. */
   at: string;
+  /** The time zone of then, in minutes from UTC. Without one it is that of here. */
+  zone?: number;
   answers?: StoredAnswer[];
   /** The steps with an answer. */
   stored?: string[];
@@ -155,7 +159,17 @@ export interface TrialRun {
   exampleId: string;
   allowed: Allowed;
   at: string;
+  zone?: number;
   fromRun?: string;
+  /** The example came in a file, so only the answers of the file count. */
+  portable?: boolean;
+}
+
+/** The day that an example takes for today, in its own time zone. */
+export function exampleDay({ at, zone }: Pick<TrialRun, 'at' | 'zone'>): string {
+  const time = new Date(at);
+  const minutes = zone ?? -time.getTimezoneOffset();
+  return new Date(time.getTime() + minutes * 60_000).toISOString().slice(0, 10);
 }
 
 export const MAX_EXAMPLES = 100;

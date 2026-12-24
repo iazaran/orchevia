@@ -9,6 +9,8 @@ import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
 
 afterEach(cleanup);
 
+const pages = { onShare: vi.fn(), onRoutine: vi.fn() };
+
 it('exports the open workflow as n8n JSON with notes', async () => {
   __setMockBackendForTests();
   useAppStore.setState({ profiles: [] });
@@ -20,7 +22,9 @@ it('exports the open workflow as n8n JSON with notes', async () => {
     position: { x: 0, y: 100 },
     config: { message: 'Go?' },
   });
-  render(<WorkflowTransfer workflow={wf} onClose={vi.fn()} onImport={vi.fn()} />);
+  render(
+    <WorkflowTransfer workflow={wf} onClose={vi.fn()} onImport={vi.fn()} {...pages} />,
+  );
   expect(screen.getByRole('radio', { name: 'Export' })).toBeChecked();
   expect(screen.getByRole('radio', { name: 'n8n workflow' })).toBeChecked();
   expect(document.querySelector('.transfer-output')?.textContent).toContain(
@@ -43,7 +47,9 @@ it('imports n8n JSON as a new, arranged workflow', async () => {
   const onImport = vi.fn<
     (wf: Workflow, notes: string[], from?: FromN8nFile) => Promise<void>
   >(() => Promise.resolve());
-  render(<WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} />);
+  render(
+    <WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} {...pages} />,
+  );
   expect(screen.getByRole('radio', { name: 'Import' })).toBeChecked();
   const n8n = {
     name: 'From n8n',
@@ -85,7 +91,9 @@ it('shows a syntax error instead of importing broken JSON', async () => {
   __setMockBackendForTests();
   useAppStore.setState({ profiles: [] });
   const onImport = vi.fn(() => Promise.resolve());
-  render(<WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} />);
+  render(
+    <WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} {...pages} />,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByLabelText('Workflow JSON'));
   await user.paste('{"nodes": [}');
@@ -100,7 +108,9 @@ it('counts what comes along, and keeps the pinned data when the person wants it'
   const onImport = vi.fn<
     (wf: Workflow, notes: string[], from?: FromN8nFile) => Promise<void>
   >(() => Promise.resolve());
-  render(<WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} />);
+  render(
+    <WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} {...pages} />,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByLabelText('Workflow JSON'));
   await user.paste(JSON.stringify(pinned));
@@ -120,7 +130,9 @@ it('counts what comes along, and keeps the pinned data when the person wants it'
 it('says why a workflow of n8n cannot be imported, and does not break', async () => {
   __setMockBackendForTests();
   useAppStore.setState({ profiles: [] });
-  render(<WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={vi.fn()} />);
+  render(
+    <WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={vi.fn()} {...pages} />,
+  );
   const user = userEvent.setup();
   const node = { name: 'A', type: 'n8n-nodes-base.noOp' };
   await user.click(screen.getByLabelText('Workflow JSON'));
@@ -135,7 +147,9 @@ it('imports the workflow also when its pinned data cannot be used', async () => 
   const onImport = vi.fn<
     (wf: Workflow, notes: string[], from?: FromN8nFile) => Promise<void>
   >(() => Promise.resolve());
-  render(<WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} />);
+  render(
+    <WorkflowTransfer workflow={null} onClose={vi.fn()} onImport={onImport} {...pages} />,
+  );
   const user = userEvent.setup();
   await user.click(screen.getByLabelText('Workflow JSON'));
   // Pinned for a trigger only: no step gives anything that can be compared.

@@ -84,15 +84,15 @@ function ChangeLine({ change }: { change: Change }): React.JSX.Element {
   );
 }
 
-function CaseView({
+export function CaseView({
   one,
   workflow,
-  busy,
+  busy = false,
   onAccept,
 }: {
   one: TrialCase;
   workflow: Workflow;
-  busy: boolean;
+  busy?: boolean;
   onAccept?: (() => void) | undefined;
 }): React.JSX.Element {
   const { verdict, now } = one;

@@ -94,6 +94,15 @@ pub enum Auth {
 }
 
 impl Auth {
+    pub(crate) fn key_mut(&mut self) -> &mut String {
+        match self {
+            Self::Bearer { key }
+            | Self::Header { key, .. }
+            | Self::Query { key, .. }
+            | Self::Basic { key, .. } => key,
+        }
+    }
+
     pub fn key(&self) -> &str {
         match self {
             Self::Bearer { key }

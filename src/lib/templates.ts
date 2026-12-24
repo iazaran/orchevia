@@ -136,7 +136,7 @@ export function instantiateTemplateLocal(
  * labels of its steps: what the Use dialog offers a profile choice for.
  */
 export function templateRoleSteps(
-  template: WorkflowTemplate,
+  template: Pick<WorkflowTemplate, 'workflow'>,
 ): { role: string; steps: string[] }[] {
   const out: { role: string; steps: string[] }[] = [];
   for (const node of template.workflow.nodes) {

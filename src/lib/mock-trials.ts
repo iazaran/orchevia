@@ -46,6 +46,7 @@ import {
   type Did,
   type FromN8n,
 } from './from-n8n';
+import type { RoutineHow } from './routine';
 import { finalStepIds, reportResult, stepLabel } from './run-report';
 import { missingIn, stoppedText } from './unfinished';
 import { isRecord, reportedSpend } from './run-controls';
@@ -314,8 +315,13 @@ export class MockTrials {
       return this.answerOfN8n(example.fromN8n, node, rows, why, show);
     const asked = this.question(workflow, run, node, rows);
     const answers = example?.answers ?? [];
-    const visit = rows.filter((row) => about(row).asked === asked).length;
-    let found = answers.filter((one) => one.asked === asked)[visit];
+    // The questions of a file belong to another computer.
+    const visit = rows.filter((row) =>
+      trial.portable === true ? row.nodeId === node.id : about(row).asked === asked,
+    ).length;
+    let found = answers.filter((one) =>
+      trial.portable === true ? one.nodeId === node.id : one.asked === asked,
+    )[visit];
     if (why !== null && why !== 'depends' && why !== 'program') {
       const shown = show(why);
       if (found === undefined && ['file', 'git', 'github'].includes(node.type))
@@ -364,7 +370,13 @@ export class MockTrials {
     }
     const left = this.leftOut(workflow, node, rows, why, trial.allowed);
     if (left === null) return null;
-    return untested(node, left);
+    if (trial.portable !== true || left === USES_UNTESTED) return untested(node, left);
+    return untested(
+      node,
+      node.type === 'agent'
+        ? 'The file has no saved answer of the AI for it.'
+        : 'It reads something else, and the file has no saved answer for it.',
+    );
   }
 
   /** A step of an example from n8n. Nothing is asked for it, whatever the person
@@ -631,6 +643,7 @@ export class MockTrials {
       name,
       inputs: { ...inputs },
       at: run.startedAt,
+      zone: -day.getTimezoneOffset(),
       answers,
       ...(run.execution?.memory === undefined ? {} : { memory: run.execution.memory }),
       expected: outcome,
@@ -904,11 +917,79 @@ export class MockTrials {
     }
   }
 
+  /** An example with its saved answers alone. It leaves no run behind. */
+  async free(
+    workflow: Workflow,
+    example: Example,
+    portable: boolean,
+  ): Promise<{
+    outcome: Outcome;
+    answers: StoredAnswer[];
+    steps: { step: string; how: RoutineHow; why?: string }[];
+  }> {
+    this.examples.push(example);
+    try {
+      const none = { ask: false, read: false };
+      const { run, outcome } = await this.through('', workflow, example, none, portable);
+      if (run === undefined) throw new Error(outcome.problem);
+      const rows = this.host.rows(run.id);
+      const answers = this.look(run)
+        .answers.filter(({ nodeId }) => {
+          const node = workflow.nodes.find(({ id }) => id === nodeId);
+          return node !== undefined && (node.type !== 'data' || readsMore(node));
+        })
+        .map((one) => ({
+          ...one,
+          ...((example.answers ?? []).some(
+            (old) => old.fresh === true && old.nodeId === one.nodeId,
+          ) && { fresh: true }),
+        }));
+      const steps = rows.flatMap(
+        (row): { step: string; how: RoutineHow; why?: string }[] => {
+          const node = workflow.nodes.find(({ id }) => id === row.nodeId);
+          if (node === undefined || node.type === 'start' || node.type === 'end')
+            return [];
+          if (row.status === 'skipped' || row.status === 'cancelled') return [];
+          const shown = held(row);
+          const fresh = answers.some(
+            (one) => one.nodeId === node.id && one.fresh === true,
+          );
+          const why =
+            shown?.untested ??
+            (shown?.reason === 'depends'
+              ? USES_UNTESTED
+              : missingIn(node) === undefined
+                ? undefined
+                : stoppedText(node));
+          if (why !== undefined) return [{ step: node.id, how: 'not', why }];
+          const how: RoutineHow =
+            node.type === 'approval' || node.type === 'wait'
+              ? 'passed'
+              : shown !== undefined
+                ? 'held'
+                : about(row).stored !== true
+                  ? 'worked'
+                  : fresh
+                    ? 'fresh'
+                    : 'saved';
+          return [{ step: node.id, how }];
+        },
+      );
+      this.host.remove(run.id);
+      return { outcome, answers, steps };
+    } finally {
+      this.examples = this.examples.filter((one) => one !== example);
+      // The run saved everything, with this example in it.
+      this.host.persist();
+    }
+  }
+
   private async through(
     trialId: string,
     workflow: Workflow,
     example: Example,
     allowed: Allowed,
+    portable = false,
   ): Promise<{ run?: StoredRun; outcome: Outcome }> {
     try {
       const id = this.host.start(
@@ -919,7 +1000,9 @@ export class MockTrials {
           exampleId: example.id,
           allowed,
           at: example.at,
+          ...(example.zone !== undefined && { zone: example.zone }),
           ...(example.runId === undefined ? {} : { fromRun: example.runId }),
+          ...(portable && { portable }),
         },
         example.memory,
       );

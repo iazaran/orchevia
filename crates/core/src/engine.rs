@@ -50,8 +50,9 @@ mod rehearse;
 mod reply_draft;
 mod sending;
 mod steps;
-mod trial;
+pub(crate) mod trial;
 pub use asking::{preview, Preview};
+pub(crate) use business_step::WITH_CONNECTION;
 pub(crate) use checking::broken_in;
 pub(crate) use invoicing::KEPT as INVOICES_CHECKED;
 pub(crate) use sending::{kind_of, mark_exact};
@@ -78,6 +79,14 @@ pub enum EngineError {
     /// A sentence for the person.
     #[error("{0}")]
     Refused(String),
+}
+
+/// What went wrong, as a person reads it.
+pub fn plainly(error: EngineError) -> String {
+    match error {
+        EngineError::Validation(message) => message,
+        other => other.to_string(),
+    }
 }
 
 impl From<DbError> for EngineError {
@@ -936,7 +945,7 @@ impl Engine {
             let options = &from.source.execution.options;
             let privacy = self.privacy_of(&saved, None);
             let (inputs, below) =
-                self.check_start(&saved, &from.source.inputs, options, &privacy, false, false)?;
+                self.check_start(&saved, &from.source.inputs, options, &privacy, false, None)?;
             crate::worktree::check_change(&self.db, &saved, &from.source, &[])
                 .map_err(EngineError::Validation)?;
             let limits = run_controls::resolve_limits(saved.limits.as_ref(), options);
@@ -1798,13 +1807,17 @@ impl Engine {
         options: &RunOptions,
         privacy: &crate::private_mode::Privacy,
         nested: bool,
-        trial: bool,
+        trial: Option<&crate::examples::TrialRun>,
     ) -> Result<(HashMap<String, String>, Tree), EngineError> {
         options
             .validate(workflow)
             .map_err(EngineError::Validation)?;
+        // A test that reads nothing needs no files. Those of a made-up example
+        // are nowhere.
+        let no_look =
+            options.dry_run || trial.is_some_and(|trial| trial.portable || !trial.allowed.read);
         let (merged, input_issues) =
-            Self::resolve_run_inputs(workflow.inputs.iter(), inputs, options.dry_run);
+            Self::resolve_run_inputs(workflow.inputs.iter(), inputs, no_look);
         let mut issues = validate_workflow(workflow);
         issues.extend(input_issues);
         // The workflows its steps run, checked and kept as they are now. A
@@ -1820,7 +1833,7 @@ impl Engine {
             crate::motif::validate(workflow, &merged).map_err(EngineError::Validation)?;
         }
         // A step of a trial that is really done says itself what it lacks.
-        if !options.dry_run && !trial {
+        if !options.dry_run && trial.is_none() {
             // A rehearsal needs nothing for the steps it only shows.
             let only_shown = if options.rehearsal {
                 crate::rehearsal::plan(workflow, |id| {
@@ -1886,7 +1899,7 @@ impl Engine {
             &chosen,
         );
         let check = |privacy: &crate::private_mode::Privacy| {
-            let (nested, trial) = (from.is_some(), trial.is_some());
+            let (nested, trial) = (from.is_some(), trial.map(|(trial, _)| trial));
             self.check_start(workflow, inputs, options, privacy, nested, trial)
         };
         let ((merged, below), privacy) = match stricter {
@@ -2897,12 +2910,13 @@ impl Engine {
                     }
                     let db = Arc::clone(&self.db);
                     let task_flag = Arc::clone(flag);
+                    let portable = run.execution.trial.as_ref().is_some_and(|t| t.portable);
                     let workspace_dir = task_workspace(
                         &self.db,
                         workflow,
                         &node,
                         &run.execution,
-                        !only_shown.contains(id),
+                        !portable && !only_shown.contains(id),
                     );
                     let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
@@ -8739,20 +8753,22 @@ fn build_vars(
     inputs: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>, EngineError> {
     let rows = db.list_node_results(run_id)?;
-    let started = db.get_run(run_id)?.map(|run| day_of(&run));
+    let day = db.get_run(run_id)?.map(|run| day_of(&run));
     let names = (workflow_id, workflow_name, run_id);
-    Ok(vars_of_rows(names, started, inputs, &rows))
+    Ok(vars_of_rows(names, day, inputs, &rows))
 }
 
-/// The time that a run takes for now: a test on past work goes back to then.
-fn day_of(run: &crate::db::StoredRun) -> chrono::DateTime<chrono::Utc> {
-    let trial = run.execution.trial.as_ref();
-    trial.map_or(run.started_at, |trial| trial.at)
+/// The day that a run takes for today: a test on past work goes back to then.
+fn day_of(run: &crate::db::StoredRun) -> String {
+    match &run.execution.trial {
+        Some(trial) => trial.day(),
+        None => crate::examples::day_in(run.started_at, None),
+    }
 }
 
 fn vars_of_rows(
     (workflow_id, workflow_name, run_id): (&str, &str, &str),
-    started: Option<chrono::DateTime<chrono::Utc>>,
+    day: Option<String>,
     inputs: &HashMap<String, String>,
     rows: &[crate::db::StoredNodeResult],
 ) -> HashMap<String, String> {
@@ -8760,9 +8776,8 @@ fn vars_of_rows(
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
     vars.insert("run.id".to_string(), run_id.to_string());
-    if let Some(started) = started {
-        let day = started.with_timezone(&chrono::Local);
-        vars.insert("run.date".to_string(), day.format("%Y-%m-%d").to_string());
+    if let Some(day) = day {
+        vars.insert("run.date".to_string(), day);
     }
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());

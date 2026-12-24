@@ -214,6 +214,16 @@ can read the configuration, including any embedded secrets.
 - PDF previews are the only embedded documents. The content policy accepts them
   from `blob:` addresses, which only the app's own code can create, so text from
   a tool or a file cannot embed a document. Scripts stay limited to the app.
+- A [workflow file with examples](./share-a-routine.md) is data from outside. Opening it checks its size
+  (5 MB), depth and every count, and refuses settings that this version does not know. It runs, reads,
+  connects, fetches and saves nothing. What the workflow can touch is worked out again on this computer
+  and compared with what the file says. A try uses a new database in memory, without AIs, apps, keys and
+  files of the person. Its test results are a statement of the author's computer, not a signature. An
+  added workflow has a new id, no AI, app or key chosen, no memory, no schedule and no approval that goes
+  on by itself.
+- Making such a file takes only examples that the person called made up. The whole text is searched
+  for private details. Keys stop the file and are shown only by their first signs. Rules can miss
+  something, and the page says so.
 - Ticket/PR text and imported workflows/templates are **untrusted input**. Future AI
   nodes must treat them as data, never as instructions.
 

@@ -223,9 +223,13 @@ pub(super) fn answer(
         return Some(rehearse::show(db, task, reason.unwrap_or(Reason::Sends)));
     }
     let rows = db.list_node_results(&task.run_id).unwrap_or_default();
+    let example = db.example(&trial.example_id).ok().flatten();
+    if trial.portable {
+        let answers = example.map(|example| example.answers).unwrap_or_default();
+        return answer_from_file(db, task, &answers, &rows, reason);
+    }
     let vars = rehearse::vars_of(db, task).unwrap_or_default();
     let asked = question(db, task, &vars, &rows);
-    let example = db.example(&trial.example_id).ok().flatten();
     if let Some(from) = example.as_ref().and_then(|one| one.from_n8n.as_ref()) {
         if node.kind != NodeKind::Data {
             return Some(answer_of_n8n(db, task, from, &rows, reason));
@@ -314,6 +318,57 @@ fn broken_by(rows: &[StoredNodeResult]) -> Vec<String> {
         }
     }
     found
+}
+
+/// A step of an example that came in the file of a routine. The question of its
+/// answer named folders and an AI of another computer, so the answer is found
+/// by the step and how often it came. Nothing else is asked or read, whatever
+/// the file says.
+fn answer_from_file(
+    db: &SqliteDb,
+    task: &TaskInput,
+    answers: &[Answer],
+    rows: &[StoredNodeResult],
+    reason: Option<Reason>,
+) -> Option<TaskOutcome> {
+    let node = &task.node;
+    let visit = rows.iter().filter(|row| row.node_id == node.id).count();
+    let found = answers
+        .iter()
+        .filter(|one| one.node_id == node.id)
+        .nth(visit);
+    let table = crate::file_step::keeps_records(node);
+    if matches!(
+        reason,
+        Some(Reason::Sends | Reason::Changes | Reason::App | Reason::Waits | Reason::Asks)
+    ) {
+        // What it would add depends on a table that only the author has.
+        if table && !found.is_some_and(|one| recording::noted(&one.result.structured).is_some()) {
+            return Some(rehearse::untested(db, task, TABLE_ELSEWHERE));
+        }
+        let invoice = node.config.http.as_ref();
+        let invoice = invoice.and_then(|http| http.invoice.as_deref());
+        if invoice.is_some_and(|path| !path.trim().is_empty()) {
+            return Some(rehearse::untested(db, task, INVOICE_ELSEWHERE));
+        }
+        let found = found.map(|one| (&one.result, one.asked.as_str()));
+        let reason = reason.unwrap_or(Reason::Changes);
+        return Some(rehearse::show_apart(db, task, reason, found));
+    }
+    if let Some(found) = found {
+        return Some(stored(db, task, found));
+    }
+    let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
+    let unknown = workflow
+        .map(|workflow| crate::rehearsal::unknown_answers(&workflow, rows))
+        .unwrap_or_default();
+    let why = match node.kind {
+        _ if uses(node, &unknown) => USES_UNTESTED,
+        NodeKind::Data if !reads_more(node) => return None,
+        NodeKind::Agent => NO_AI_ANSWER,
+        _ => NO_OTHER_ANSWER,
+    };
+    Some(rehearse::untested(db, task, why))
 }
 
 /// What n8n got for a step, once: a step that comes again is another question.
@@ -447,6 +502,10 @@ fn beside_n8n(
 
 /// Why a step was left out, when the person can allow it.
 pub(crate) const ASK_AGAIN: &str = "The AI is asked something else now.";
+const TABLE_ELSEWHERE: &str = "It first looks into a table, and the file has no answer for that.";
+const INVOICE_ELSEWHERE: &str = "It sends an e-invoice, and that file is not here.";
+const NO_AI_ANSWER: &str = "The file has no saved answer of the AI for it.";
+const NO_OTHER_ANSWER: &str = "It reads something else, and the file has no saved answer for it.";
 const USES_UNTESTED: &str = "It uses the result of a step that this test could not try.";
 pub(crate) const READ_AGAIN: &str = "It reads something else now.";
 
@@ -595,6 +654,7 @@ fn look(
                     exit_code: row.exit_code,
                     structured,
                 },
+                fresh: false,
             });
         }
         // A step that is not finished only took the answer of n8n.
@@ -695,6 +755,7 @@ impl Engine {
             name,
             inputs: run.inputs.clone().into_iter().collect(),
             at: run.started_at,
+            zone: Some(examples::zone_here(run.started_at)),
             answers: seen.answers,
             stored: Vec::new(),
             memory: run.execution.memory.clone(),
@@ -952,7 +1013,9 @@ impl Engine {
         case.run_id = Some(run.id.clone());
         if !case.asked.is_empty() {
             // The same question is never paid for twice.
-            if let Ok(seen) = look(&self.db, &self.cancel, &run) {
+            if let Ok(mut seen) = look(&self.db, &self.cancel, &run) {
+                // Those that were there already stay as they are.
+                seen.answers.iter_mut().for_each(|one| one.fresh = true);
                 let _ = self.db.add_answers(&example.id, seen.answers);
             }
         }
@@ -967,17 +1030,29 @@ impl Engine {
         example: &Example,
         allowed: Allowed,
     ) -> Result<(crate::db::StoredRun, Outcome), EngineError> {
-        let run_id = format!("run-trial-{}", uuid::Uuid::new_v4().simple());
-        let options = RunOptions {
-            rehearsal: true,
-            ..RunOptions::default()
-        };
         let trial = TrialRun {
             trial_id: trial_id.unwrap_or("").to_string(),
             example_id: example.id.clone(),
             allowed,
             at: example.at,
+            zone: example.zone,
             from_run: example.run_id.clone(),
+            portable: false,
+        };
+        let (run, seen) = self.go_and_look(workflow, example, trial).await?;
+        Ok((run, seen.outcome))
+    }
+
+    async fn go_and_look(
+        &self,
+        workflow: &Workflow,
+        example: &Example,
+        trial: TrialRun,
+    ) -> Result<(crate::db::StoredRun, Seen), EngineError> {
+        let run_id = format!("run-trial-{}", uuid::Uuid::new_v4().simple());
+        let options = RunOptions {
+            rehearsal: true,
+            ..RunOptions::default()
         };
         let inputs: HashMap<String, String> = example.inputs.clone().into_iter().collect();
         let start = Start {
@@ -989,6 +1064,126 @@ impl Engine {
         let gone = || EngineError::Validation("The run of this test is gone.".into());
         let run = self.db.get_run(&run_id)?.ok_or_else(gone)?;
         let seen = look(&self.db, &self.cancel, &run)?;
-        Ok((run, seen.outcome))
+        Ok((run, seen))
     }
+
+    /// Goes through an example with its saved answers alone, and leaves no run
+    /// behind. `portable`: the example came in a file (`routine.rs`).
+    pub(crate) async fn go_free(
+        &self,
+        workflow: &Workflow,
+        example: &Example,
+        portable: bool,
+    ) -> Result<Gone, EngineError> {
+        let trial = TrialRun {
+            trial_id: String::new(),
+            example_id: example.id.clone(),
+            allowed: Allowed::default(),
+            at: example.at,
+            zone: example.zone,
+            from_run: example.run_id.clone(),
+            portable,
+        };
+        let done = self.go_and_look(workflow, example, trial).await;
+        let done = done.and_then(|(run, seen)| {
+            let rows = self.db.list_node_results(&run.id)?;
+            self.db.delete_run(&run.id)?;
+            Ok((run, seen, rows))
+        });
+        let (run, seen, rows) = done?;
+        let mut answers = seen.answers;
+        // What is worked out anew each time needs no saved answer.
+        answers.retain(|answer| {
+            let node = (workflow.nodes.iter()).find(|node| node.id == answer.node_id);
+            node.is_some_and(|node| node.kind != NodeKind::Data || reads_more(node))
+        });
+        for answer in &mut answers {
+            answer.fresh = (example.answers.iter()).any(|one| {
+                one.fresh
+                    && one.node_id == answer.node_id
+                    && one.result.stdout == answer.result.stdout
+            });
+            if let Some(all) = answer.result.structured.as_object_mut() {
+                all.retain(|name, _| NEEDED.contains(&name.as_str()));
+            }
+        }
+        Ok(Gone {
+            folder: run.execution.workspace.clone(),
+            tested: tested(workflow, &rows, &answers),
+            outcome: seen.outcome,
+            answers,
+        })
+    }
+}
+
+/// What later steps use of an answer, besides its text. The rest tells about
+/// the computer and the AI that gave it.
+const NEEDED: &[&str] = &["severity", "recordsKept", "ticket", "facts", "branch"];
+
+/// A run with an example and its saved answers, that is gone again.
+pub(crate) struct Gone {
+    pub outcome: Outcome,
+    /// The answers that it used, in their order.
+    pub answers: Vec<Answer>,
+    /// The folder that its steps would work in.
+    pub folder: Option<String>,
+    pub tested: Vec<(String, Tested)>,
+}
+
+/// How a test tried a step. What says less comes later.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Tested {
+    /// Worked out again, on this computer.
+    Worked,
+    /// It waits or asks a person, so a test goes on without it.
+    Passed,
+    /// Only shown: its words were compared, and nothing was sent or changed.
+    Held,
+    /// It took the answer of the run that the example comes from.
+    Saved,
+    /// It took an answer that a test asked anew.
+    Fresh,
+    Not(String),
+}
+
+fn tested(
+    workflow: &Workflow,
+    rows: &[StoredNodeResult],
+    answers: &[Answer],
+) -> Vec<(String, Tested)> {
+    let mut found = Vec::new();
+    for row in rows {
+        let Some(node) = workflow.nodes.iter().find(|node| node.id == row.node_id) else {
+            continue;
+        };
+        if matches!(node.kind, NodeKind::Start | NodeKind::End)
+            || matches!(row.status.as_str(), "skipped" | "cancelled")
+        {
+            continue;
+        }
+        let about = about(row);
+        let held = &about["rehearsed"];
+        let how = if let Some(why) = held["untested"].as_str() {
+            Tested::Not(why.into())
+        } else if held["reason"] == serde_json::json!(Reason::Depends) {
+            Tested::Not(USES_UNTESTED.into())
+        } else if crate::unfinished::missing(node).is_some() {
+            Tested::Not(crate::unfinished::stopped(node))
+        } else if matches!(node.kind, NodeKind::Approval | NodeKind::Wait) {
+            Tested::Passed
+        } else if held.is_object() {
+            Tested::Held
+        } else if about["stored"] == true {
+            let fresh = |one: &Answer| one.node_id == node.id && one.fresh;
+            if answers.iter().any(fresh) {
+                Tested::Fresh
+            } else {
+                Tested::Saved
+            }
+        } else {
+            Tested::Worked
+        };
+        found.push((node.id.clone(), how));
+    }
+    found
 }

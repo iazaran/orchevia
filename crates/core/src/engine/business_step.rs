@@ -29,6 +29,8 @@ const LOOKS: &[Duration] = if cfg!(test) {
 
 /// What a step keeps about its result beside the text.
 const ABOUT: &str = "app";
+/// Before the name of the connection, in what a step would do.
+pub(crate) const WITH_CONNECTION: &str = ", with the connection “";
 
 /// What this computer lacks for the action, before a run starts.
 pub(super) fn missing(db: &SqliteDb, action: &AppAction) -> Option<(&'static str, String)> {
@@ -311,7 +313,7 @@ pub(super) fn would(
     };
     let with = match action.account.trim() {
         "" => String::new(),
-        name => format!(", with the connection “{name}”"),
+        name => format!("{WITH_CONNECTION}{name}”"),
     };
     Ok((format!("{}{with}", action.title()), lines.join("\n")))
 }

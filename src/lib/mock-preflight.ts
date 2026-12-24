@@ -273,6 +273,18 @@ export function mockPreflight(
       });
     const id = node.config.agentProfileId ?? '';
     const profile = host.profiles.find((one) => one.id === id);
+    if ((node.config.agentRole ?? '').trim() !== '') {
+      add({
+        code: 'ai-not-chosen',
+        kind: 'ai',
+        severity: 'stops',
+        problem: 'Choose the AI that does this step.',
+        fix: 'Open the step and choose the AI that does it.',
+        place: 'step',
+        ...here,
+      });
+      return;
+    }
     // Without a choice, the check of the workflow says so.
     if (profile === undefined) {
       if (id !== '')

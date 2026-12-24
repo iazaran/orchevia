@@ -428,7 +428,23 @@ import {
 } from './mock-invoices';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MockTrials } from './mock-trials';
-import type { Allowed, Contender, Example, Judged, Trial, TrialRun } from './examples';
+import { MockRoutines } from './mock-routines';
+import type {
+  MadeRoutine,
+  MadeUpWord,
+  OpenedRoutine,
+  RoutineProof,
+  RoutineWish,
+} from './routine';
+import {
+  exampleDay,
+  type Allowed,
+  type Contender,
+  type Example,
+  type Judged,
+  type Trial,
+  type TrialRun,
+} from './examples';
 import type {
   RecordCheck,
   RecordDecided,
@@ -767,6 +783,21 @@ export interface Backend {
   settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction>;
   /** What the import of a workflow kept, and what is still to do. */
   importReport(workflowId: string): Promise<ImportReport | null>;
+  /** Make the file of a workflow for somebody else, as far as nothing is left to
+   * decide. The person saves it. */
+  makeRoutine(workflowId: string, wish: RoutineWish): Promise<MadeRoutine>;
+  /** Read such a file. Nothing of it is saved, and nothing of it runs. */
+  openRoutine(file: string): Promise<OpenedRoutine>;
+  /** Go through its examples, without anything of this computer. */
+  tryRoutine(file: string): Promise<RoutineProof>;
+  /** Add its workflow, with nothing on and nothing chosen. */
+  addRoutine(file: string): Promise<StoredWorkflow>;
+  /** The file that a workflow came from. */
+  routineFile(workflowId: string): Promise<string | null>;
+  /** The values of an example that look private, with a made-up one for each. */
+  exampleWords(id: string): Promise<MadeUpWord[]>;
+  /** A new example with other values. The real one stays as it is. */
+  makeUpExample(id: string, name: string, words: MadeUpWord[]): Promise<Example>;
   saveImportReport(workflowId: string, report: ImportReport): Promise<void>;
   /** The past work that changes of a workflow are tested on, without the
    * answers of its steps. */
@@ -1586,6 +1617,27 @@ class TauriBackend implements Backend {
   }
   settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction> {
     return this.invoke('settle_outside_action', { id, happened });
+  }
+  makeRoutine(workflowId: string, wish: RoutineWish): Promise<MadeRoutine> {
+    return this.invoke('make_routine', { workflowId, wish });
+  }
+  openRoutine(file: string): Promise<OpenedRoutine> {
+    return this.invoke('open_routine', { file });
+  }
+  tryRoutine(file: string): Promise<RoutineProof> {
+    return this.invoke('try_routine', { file });
+  }
+  addRoutine(file: string): Promise<StoredWorkflow> {
+    return this.invoke('add_routine', { file });
+  }
+  routineFile(workflowId: string): Promise<string | null> {
+    return this.invoke('routine_file', { workflowId });
+  }
+  exampleWords(id: string): Promise<MadeUpWord[]> {
+    return this.invoke('example_words', { id });
+  }
+  makeUpExample(id: string, name: string, words: MadeUpWord[]): Promise<Example> {
+    return this.invoke('make_up_example', { id, name, words });
   }
   async importReport(workflowId: string): Promise<ImportReport | null> {
     return readReport(await this.invoke('get_import_report', { workflowId }));
@@ -2728,6 +2780,7 @@ class MockBackend implements Backend {
         memoryEntries?: [string, MemoryEntry[]][];
         memoryEntryCounter?: number;
         examples?: Example[];
+        routines?: [string, string][];
         trials?: Trial[];
         seen?: [string, { item: string; runId: string }[]][];
         outside?: OutsideAction[];
@@ -2740,6 +2793,7 @@ class MockBackend implements Backend {
       this.versions = new Map(data.versions ?? []);
       this.trials.examples = data.examples ?? [];
       this.imports = new Map(data.imports ?? []);
+      this.routines.files = new Map(data.routines ?? []);
       // Nobody goes on with a test that was at work.
       this.trials.trials = (data.trials ?? []).map((trial) => ({
         ...trial,
@@ -2832,6 +2886,9 @@ class MockBackend implements Backend {
             ? {}
             : { examples: this.trials.examples, trials: this.trials.trials }),
           ...(this.imports.size === 0 ? {} : { imports: [...this.imports.entries()] }),
+          ...(this.routines.files.size === 0
+            ? {}
+            : { routines: [...this.routines.files.entries()] }),
           preferences: [...this.preferences.values()],
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
@@ -2978,6 +3035,7 @@ class MockBackend implements Backend {
     if (removed) {
       this.trials.forget(id);
       this.imports.delete(id);
+      this.routines.files.delete(id);
       this.projectFiles.forget(id);
       this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
@@ -8843,6 +8901,43 @@ class MockBackend implements Backend {
     },
   });
 
+  private readonly routines = new MockRoutines({
+    workflow: (id) => this.workflows.get(id)?.definition,
+    servers: () => this.listMcpServers(),
+    channels: () => this.listAlertChannels(),
+    keys: () => this.keys().map(({ name }) => name),
+    roleOf: (id) => this.profiles.get(id)?.role,
+    save: (workflow) => this.saveWorkflow(workflow),
+    examples: () => this.trials.examples,
+    keep: (example) => this.trials.save(example),
+    free: (workflow, example, portable) => this.trials.free(workflow, example, portable),
+    persist: () => {
+      this.persist();
+    },
+  });
+
+  async makeRoutine(workflowId: string, wish: RoutineWish): Promise<MadeRoutine> {
+    return this.routines.make(workflowId, wish);
+  }
+  async openRoutine(file: string): Promise<OpenedRoutine> {
+    return this.routines.open(file);
+  }
+  async tryRoutine(file: string): Promise<RoutineProof> {
+    return this.routines.try(file);
+  }
+  async addRoutine(file: string): Promise<StoredWorkflow> {
+    return this.routines.add(file);
+  }
+  async routineFile(workflowId: string): Promise<string | null> {
+    return this.routines.files.get(workflowId) ?? null;
+  }
+  async exampleWords(id: string): Promise<MadeUpWord[]> {
+    return this.routines.words(id);
+  }
+  async makeUpExample(id: string, name: string, words: MadeUpWord[]): Promise<Example> {
+    return this.routines.makeUp(id, name, words);
+  }
+
   async importReport(workflowId: string): Promise<ImportReport | null> {
     return structuredClone(this.imports.get(workflowId) ?? null);
   }
@@ -9530,7 +9625,11 @@ class MockBackend implements Backend {
   async saveTextAs(suggestedName: string, text: string): Promise<string | null> {
     if (text.length > 5_000_000)
       throw new Error('This text is too large to save from here.');
-    const type = suggestedName.endsWith('.html') ? 'text/html' : 'text/markdown';
+    const type = suggestedName.endsWith('.html')
+      ? 'text/html'
+      : suggestedName.endsWith('.json')
+        ? 'application/json'
+        : 'text/markdown';
     return this.downloadCopy(suggestedName, new Blob([text], { type }));
   }
 
@@ -10247,11 +10346,10 @@ function mockVariables(
     'workflow.name': workflow.name,
     'run.id': typeof run === 'string' ? run : run.id,
     // A test on past work goes back to its day.
-    'run.date': localDay(
-      Date.parse(
-        (typeof run === 'string' ? undefined : run.execution?.trial?.at) ?? '',
-      ) || Date.now(),
-    ),
+    'run.date':
+      typeof run === 'string' || run.execution?.trial === undefined
+        ? localDay(Date.now())
+        : exampleDay(run.execution.trial),
     'workflow.id': workflow.id,
   };
   for (const input of workflow.inputs ?? []) {

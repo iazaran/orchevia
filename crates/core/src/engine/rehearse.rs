@@ -143,6 +143,26 @@ pub(super) fn show_with(
     reason: Reason,
     then: Option<(&run_controls::FixtureResult, &str)>,
 ) -> TaskOutcome {
+    shown(db, task, reason, then, true)
+}
+
+/// [`show_with`] for the file of somebody else: no app is asked for anything.
+pub(super) fn show_apart(
+    db: &SqliteDb,
+    task: &TaskInput,
+    reason: Reason,
+    then: Option<(&run_controls::FixtureResult, &str)>,
+) -> TaskOutcome {
+    shown(db, task, reason, then, false)
+}
+
+fn shown(
+    db: &SqliteDb,
+    task: &TaskInput,
+    reason: Reason,
+    then: Option<(&run_controls::FixtureResult, &str)>,
+    may_ask: bool,
+) -> TaskOutcome {
     if task.node.kind == NodeKind::Condition {
         return decide(db, task);
     }
@@ -163,7 +183,7 @@ pub(super) fn show_with(
         }
         // A name that the app does not know stops a real run too.
         let action = task.node.config.app_action.as_ref();
-        let known = then.is_none() && !uses_unknown(db, task);
+        let known = may_ask && then.is_none() && !uses_unknown(db, task);
         if let Some(action) = action.filter(|_| known && task.node.kind == NodeKind::Http) {
             business_step::plan(db, task, action, &vars)?;
         }

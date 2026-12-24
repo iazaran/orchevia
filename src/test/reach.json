@@ -1,0 +1,1315 @@
+[
+  {
+    "about": "sends, changes, reads and what waits for a yes",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "news",
+      "name": "news",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "get",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://www.example.com/news"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "write",
+          "type": "agent",
+          "config": {
+            "agentRole": "writer",
+            "prompt": "Go",
+            "workingDir": "/home/me/letters"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "ask",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "post",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://api.shop.test/items",
+              "method": "post",
+              "auth": {
+                "type": "bearer",
+                "key": "Shop"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "config": {
+            "message": "Done",
+            "sendTo": "team"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "app",
+          "type": "mcp",
+          "config": {
+            "mcpServerId": "notion",
+            "mcpTool": "create_page"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "look",
+          "type": "mcp",
+          "config": {
+            "mcpServerId": "gone",
+            "mcpTool": "find_page",
+            "onlyReads": true
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "get"
+        },
+        {
+          "id": "e1",
+          "source": "get",
+          "target": "write"
+        },
+        {
+          "id": "e2",
+          "source": "write",
+          "target": "ask"
+        },
+        {
+          "id": "e3",
+          "source": "ask",
+          "target": "post"
+        },
+        {
+          "id": "e4",
+          "source": "post",
+          "target": "tell"
+        },
+        {
+          "id": "e5",
+          "source": "tell",
+          "target": "app"
+        },
+        {
+          "id": "e6",
+          "source": "app",
+          "target": "look"
+        },
+        {
+          "id": "e7",
+          "source": "look",
+          "target": "end"
+        }
+      ]
+    },
+    "services": {
+      "team": "Slack"
+    },
+    "apps": {
+      "notion": "Notion"
+    },
+    "reach": {
+      "touches": [
+        {
+          "group": "sends",
+          "what": "Sends data to",
+          "where": ["api.shop.test"],
+          "asks": true
+        },
+        {
+          "group": "sends",
+          "what": "Sends messages to",
+          "where": ["Slack"],
+          "asks": true
+        },
+        {
+          "group": "sends",
+          "what": "Can use your apps",
+          "where": ["Notion"],
+          "asks": true
+        },
+        {
+          "group": "sends",
+          "what": "Should only read from",
+          "where": ["an app that you choose"],
+          "asks": true
+        },
+        {
+          "group": "changes",
+          "what": "Can change files in",
+          "where": ["letters"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads from the web",
+          "where": ["example.com"],
+          "asks": false
+        },
+        {
+          "group": "thinks",
+          "what": "Asks an AI",
+          "where": ["the one you choose"],
+          "asks": false
+        }
+      ],
+      "keys": ["Shop"]
+    }
+  },
+  {
+    "about": "files, with their values in words",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "files",
+      "name": "files",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "read",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "read",
+              "path": "~/Notes/{{run.date}}.md"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "list",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "list",
+              "path": "inbox"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "save",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "save",
+              "path": "{{input.folder}}/{{node.read.output}} {{node.pick.output.name}}.md",
+              "text": "x"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "over",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "save",
+              "path": "C:\\Reports\\{{workflow.name}}.md",
+              "text": "x",
+              "replace": true
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "add",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "add",
+              "path": "",
+              "text": "x"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "pick",
+          "type": "data",
+          "config": {
+            "data": {
+              "source": "Noor",
+              "changes": [
+                {
+                  "op": "check",
+                  "about": "Noor",
+                  "sources": [
+                    {
+                      "name": "Rules",
+                      "from": "file",
+                      "text": "rules.txt"
+                    },
+                    {
+                      "name": "All",
+                      "from": "folder",
+                      "text": ""
+                    },
+                    {
+                      "name": "Mails",
+                      "from": "mail"
+                    },
+                    {
+                      "name": "Text",
+                      "text": "Noor"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "label": "Pick one",
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "e1",
+          "source": "read",
+          "target": "list"
+        },
+        {
+          "id": "e2",
+          "source": "list",
+          "target": "save"
+        },
+        {
+          "id": "e3",
+          "source": "save",
+          "target": "over"
+        },
+        {
+          "id": "e4",
+          "source": "over",
+          "target": "add"
+        },
+        {
+          "id": "e5",
+          "source": "add",
+          "target": "pick"
+        },
+        {
+          "id": "e6",
+          "source": "pick",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "folder",
+          "label": "Where to"
+        }
+      ],
+      "defaults": {
+        "repoDir": "/home/me/Shop"
+      }
+    },
+    "reach": {
+      "touches": [
+        {
+          "group": "changes",
+          "what": "Saves a new file",
+          "where": ["“Where to”/Result of “Read or save a file” “name” of “Pick one”.md"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Replaces the file",
+          "where": ["C:\\Reports\\(name of the workflow).md"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Adds to the file",
+          "where": ["a file that you choose"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads the file",
+          "where": ["~/Notes/(date of the run).md", "rules.txt in Shop"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Lists the files of",
+          "where": ["inbox in Shop"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads the files of",
+          "where": ["a folder that you choose"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads mails in",
+          "where": ["the mailbox that starts this workflow"],
+          "asks": false
+        }
+      ],
+      "keys": []
+    }
+  },
+  {
+    "about": "addresses that carry texts out",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "web",
+      "name": "web",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "given",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "{{input.site}}"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "with",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://a.example/?q={{node.given.output}}"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "acts",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://b.example/bot/sendMessage"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "said",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://c.example/orders",
+              "method": "post"
+            },
+            "onlyReads": true
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "none",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": ""
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "site",
+          "type": "http",
+          "config": {
+            "website": {
+              "exportId": "x",
+              "name": "Bookings"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "given"
+        },
+        {
+          "id": "e1",
+          "source": "given",
+          "target": "with"
+        },
+        {
+          "id": "e2",
+          "source": "with",
+          "target": "acts"
+        },
+        {
+          "id": "e3",
+          "source": "acts",
+          "target": "said"
+        },
+        {
+          "id": "e4",
+          "source": "said",
+          "target": "none"
+        },
+        {
+          "id": "e5",
+          "source": "none",
+          "target": "site"
+        },
+        {
+          "id": "e6",
+          "source": "site",
+          "target": "end"
+        }
+      ]
+    },
+    "reach": {
+      "touches": [
+        {
+          "group": "sends",
+          "what": "Opens, with texts of this run in it,",
+          "where": ["a.example"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Sends data to",
+          "where": ["b.example"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Should only read, but can send to",
+          "where": ["c.example"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads from the web",
+          "where": ["the address it is started with", "an address that you enter"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads the website you showed as",
+          "where": ["“Bookings”"],
+          "asks": false
+        }
+      ],
+      "keys": []
+    }
+  },
+  {
+    "about": "programs, Git, GitHub and other workflows",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "dev",
+      "name": "dev",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "log",
+          "type": "command",
+          "config": {
+            "executable": "git",
+            "args": ["log"]
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "push",
+          "type": "command",
+          "config": {
+            "executable": "/usr/bin/git",
+            "args": ["push"]
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "make",
+          "type": "command",
+          "config": {
+            "executable": "make",
+            "onlyReads": true
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "commit",
+          "type": "git",
+          "config": {
+            "gitOp": {
+              "op": "commit",
+              "message": "x"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "status",
+          "type": "git",
+          "config": {
+            "gitOp": {
+              "op": "status"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "prs",
+          "type": "github",
+          "config": {
+            "githubOp": {
+              "op": "listPrs"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "say",
+          "type": "github",
+          "config": {
+            "githubOp": {
+              "op": "postComment",
+              "number": 1,
+              "body": "x"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "ticket",
+          "type": "ticket",
+          "config": {
+            "mcpServerId": "jira",
+            "mcpTool": "get_issue"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "other",
+          "type": "workflow",
+          "config": {
+            "workflowId": "other"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "draft",
+          "type": "message",
+          "config": {
+            "message": "Hi",
+            "draft": {
+              "account": "{{input.mailAccount}}",
+              "replyTo": "{{input.mailId}}"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "box",
+          "type": "message",
+          "config": {
+            "message": "Hi",
+            "sendTo": " inbox "
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "alert",
+          "type": "message",
+          "config": {
+            "message": "Hi"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "later",
+          "type": "command",
+          "config": {
+            "unfinished": "Choose the program."
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "log"
+        },
+        {
+          "id": "e1",
+          "source": "log",
+          "target": "push"
+        },
+        {
+          "id": "e2",
+          "source": "push",
+          "target": "make"
+        },
+        {
+          "id": "e3",
+          "source": "make",
+          "target": "commit"
+        },
+        {
+          "id": "e4",
+          "source": "commit",
+          "target": "status"
+        },
+        {
+          "id": "e5",
+          "source": "status",
+          "target": "prs"
+        },
+        {
+          "id": "e6",
+          "source": "prs",
+          "target": "say"
+        },
+        {
+          "id": "e7",
+          "source": "say",
+          "target": "ticket"
+        },
+        {
+          "id": "e8",
+          "source": "ticket",
+          "target": "other"
+        },
+        {
+          "id": "e9",
+          "source": "other",
+          "target": "draft"
+        },
+        {
+          "id": "e10",
+          "source": "draft",
+          "target": "box"
+        },
+        {
+          "id": "e11",
+          "source": "box",
+          "target": "alert"
+        },
+        {
+          "id": "e12",
+          "source": "alert",
+          "target": "later"
+        },
+        {
+          "id": "e13",
+          "source": "later",
+          "target": "end"
+        }
+      ]
+    },
+    "apps": {
+      "jira": "Jira"
+    },
+    "reach": {
+      "touches": [
+        {
+          "group": "sends",
+          "what": "Publishes with",
+          "where": ["git"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Writes on",
+          "where": ["GitHub"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Can do anything through",
+          "where": ["a workflow that is not here"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Writes reply drafts, which only you can send, into",
+          "where": ["the Outlook mailbox that the mail came to"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Sends messages to",
+          "where": ["where you get your alerts"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Runs programs",
+          "where": ["git"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Should only read, but can change things with",
+          "where": ["make"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Changes the Git repository in",
+          "where": ["the folder of the run"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Writes to",
+          "where": ["your Inbox"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Looks things up with",
+          "where": ["git"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads the history of",
+          "where": ["the folder of the run"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads from",
+          "where": ["GitHub"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads from your apps",
+          "where": ["Jira"],
+          "asks": false
+        }
+      ],
+      "keys": []
+    }
+  },
+  {
+    "about": "a way around the approval, and a step that nobody reaches",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "around",
+      "name": "around",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "ask",
+          "type": "approval",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "send",
+          "type": "message",
+          "config": {
+            "message": "Hi",
+            "sendTo": "inbox"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "alone",
+          "type": "message",
+          "config": {
+            "message": "Hi"
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "ask"
+        },
+        {
+          "id": "e1",
+          "source": "ask",
+          "target": "send"
+        },
+        {
+          "id": "x",
+          "source": "start",
+          "target": "send"
+        }
+      ]
+    },
+    "reach": {
+      "touches": [
+        {
+          "group": "sends",
+          "what": "Sends messages to",
+          "where": ["where you get your alerts"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Writes to",
+          "where": ["your Inbox"],
+          "asks": false
+        }
+      ],
+      "keys": []
+    }
+  },
+  {
+    "about": "business apps and e-invoices",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "shop",
+      "name": "shop",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        },
+        {
+          "id": "list",
+          "type": "http",
+          "config": {
+            "appAction": {
+              "app": "odoo",
+              "action": "list-orders",
+              "account": "Shop",
+              "fields": {}
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "add",
+          "type": "http",
+          "config": {
+            "appAction": {
+              "app": "odoo",
+              "action": "add-customer",
+              "account": "Shop",
+              "fields": {
+                "name": "{{node.list.customer}}"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "pdf",
+          "type": "http",
+          "config": {
+            "appAction": {
+              "app": "lexware",
+              "action": "get-invoice-file",
+              "account": "Shop",
+              "fields": {
+                "invoice": "INV-7",
+                "folder": "~/Bills"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "other",
+          "type": "http",
+          "config": {
+            "appAction": {
+              "app": "later",
+              "action": "do",
+              "account": "",
+              "fields": {}
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "in",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "invoice",
+              "path": "~/In",
+              "invoice": {
+                "earlier": "All.csv"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "make",
+          "type": "file",
+          "config": {
+            "file": {
+              "action": "makeInvoice",
+              "path": "~/Out/{{node.list.count}} {{node.in.problems}}.xml",
+              "text": "{{node.list.output}}"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "send",
+          "type": "http",
+          "config": {
+            "http": {
+              "url": "https://peppol.test/in",
+              "method": "post",
+              "body": {
+                "type": "text",
+                "text": "{{invoice.xml}}"
+              },
+              "invoice": "~/Out/New.xml"
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "config": {}
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "list"
+        },
+        {
+          "id": "e1",
+          "source": "list",
+          "target": "add"
+        },
+        {
+          "id": "e2",
+          "source": "add",
+          "target": "pdf"
+        },
+        {
+          "id": "e3",
+          "source": "pdf",
+          "target": "other"
+        },
+        {
+          "id": "e4",
+          "source": "other",
+          "target": "in"
+        },
+        {
+          "id": "e5",
+          "source": "in",
+          "target": "make"
+        },
+        {
+          "id": "e6",
+          "source": "make",
+          "target": "send"
+        },
+        {
+          "id": "e7",
+          "source": "send",
+          "target": "end"
+        }
+      ]
+    },
+    "apps": {},
+    "services": {},
+    "reach": {
+      "touches": [
+        {
+          "group": "sends",
+          "what": "Creates or changes something in",
+          "where": ["Odoo", "an app that you choose"],
+          "asks": false
+        },
+        {
+          "group": "sends",
+          "what": "Sends data to",
+          "where": ["peppol.test"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Saves files into",
+          "where": ["~/Bills"],
+          "asks": false
+        },
+        {
+          "group": "changes",
+          "what": "Saves a new e-invoice as",
+          "where": [
+            "~/Out/How many it found, from “Web page or service” How many things “Read or save a file” found to look at.xml"
+          ],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads from",
+          "where": ["Odoo", "Lexware Office"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads the file",
+          "where": ["All.csv in the folder of the run", "~/Out/New.xml"],
+          "asks": false
+        },
+        {
+          "group": "reads",
+          "what": "Reads e-invoices from",
+          "where": ["~/In"],
+          "asks": false
+        }
+      ],
+      "keys": []
+    }
+  }
+]

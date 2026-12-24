@@ -41,6 +41,8 @@ They are under **More → Examples and tests** of the new workflow. After each l
 whether they still come out the same. A text that you tried and called right stays apart: nothing
 was learned from it, so it shows whether the rule holds.
 
+When you [share the workflow](./share-a-routine.md), only examples that you called made up go along.
+
 ## When there is no rule
 
 Some answers have parts that are not in the text. Orchevia names those parts. You can take them

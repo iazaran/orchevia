@@ -6,6 +6,7 @@ import { toN8n } from '../lib/n8n';
 import type { ImportReport } from '../lib/import-report';
 import { prepareImportText } from '../lib/n8n-import';
 import { hasPinned, readSamples, type Sample } from '../lib/n8n-sample';
+import { isRoutine } from '../lib/routine';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { CopyButton } from './CopyButton';
@@ -53,12 +54,18 @@ export function WorkflowTransfer({
   initialDirection,
   onClose,
   onImport,
+  onShare,
+  onRoutine,
 }: {
   workflow: Workflow | null;
   initialDirection?: Direction;
   onClose: () => void;
   /** Save the decoded workflow; resolves once it is stored and selected. */
   onImport: (workflow: Workflow, notes: string[], from?: FromN8nFile) => Promise<void>;
+  /** Make a file with examples and tests of the workflow. */
+  onShare: () => void;
+  /** Look at such a file. It is not imported before the person has seen it. */
+  onRoutine: (file: string) => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const [direction, setDirection] = useState<Direction>(
@@ -109,8 +116,14 @@ export function WorkflowTransfer({
     [importText],
   );
 
+  const withExamples = useMemo(() => isRoutine(importText), [importText]);
+
   const runImport = (): void => {
     if (importText.trim() === '') return;
+    if (withExamples) {
+      onRoutine(importText);
+      return;
+    }
     setBusy(true);
     setImportError(null);
     void (async () => {
@@ -145,6 +158,10 @@ export function WorkflowTransfer({
     void file
       .text()
       .then((text) => {
+        if (isRoutine(text)) {
+          onRoutine(text);
+          return;
+        }
         setImportText(text);
         setImportError(null);
       })
@@ -203,6 +220,13 @@ export function WorkflowTransfer({
             <p className="field-hint">Select a workflow on the canvas to export it.</p>
           ) : (
             <>
+              <p>
+                For somebody who uses Orchevia, a file with examples is better: they see
+                what the workflow does and that it works.{' '}
+                <button type="button" className="btn btn-inline" onClick={onShare}>
+                  Share with examples
+                </button>
+              </p>
               {format === 'n8n' && (
                 <p className="field-hint">
                   In n8n, open an empty workflow and paste (Ctrl+V or ⌘V) onto the canvas,
@@ -241,7 +265,11 @@ export function WorkflowTransfer({
                   <span
                     className={`format-badge ${prepared.source === 'n8n' ? 'is-n8n' : ''}`}
                   >
-                    {prepared.source === 'n8n' ? 'n8n workflow' : 'Orchevia JSON'}
+                    {withExamples
+                      ? 'Workflow with examples'
+                      : prepared.source === 'n8n'
+                        ? 'n8n workflow'
+                        : 'Orchevia JSON'}
                   </span>
                 )}
               </div>
@@ -330,7 +358,7 @@ export function WorkflowTransfer({
             }
             onClick={runImport}
           >
-            {busy ? 'Importing…' : 'Create workflow'}
+            {busy ? 'Importing…' : withExamples ? 'Look at it' : 'Create workflow'}
           </button>
           <button
             type="button"

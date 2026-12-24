@@ -112,11 +112,15 @@ import { MenuButton, type MenuItem } from './Menu';
 import { offerMissingHelpers } from './MissingHelpers';
 import { Icon } from './Icon';
 import { ExamplesPanel, ProposalTest } from './Examples';
+import { OpenRoutine } from './OpenRoutine';
+import { ShareRoutine } from './ShareRoutine';
+import { emptySchedule } from './ScheduleEditor';
 import { WorkflowHistory } from './WorkflowHistory';
 import { isTextField, undoShortcutFor } from '../lib/shortcuts';
 import { formatRelative, formatTime } from '../lib/time';
 import { madeWorse } from '../lib/examples';
 import { asExample } from '../lib/n8n-sample';
+import { useRoutineFile } from '../lib/useRoutineFile';
 import { useImportReport } from '../lib/useImportReport';
 import { useQuietTest } from '../lib/useTrial';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
@@ -303,6 +307,7 @@ export function WorkflowsView(): React.JSX.Element {
   );
   const active = useAppStore(selectActiveWorkflow);
   const imports = useImportReport(active?.id ?? null);
+  const routineFile = useRoutineFile(active?.id ?? null);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const saveActiveWorkflow = useAppStore((s) => s.saveActiveWorkflow);
   const workflowSaveStates = useAppStore((s) => s.workflowSaveStates);
@@ -381,6 +386,12 @@ export function WorkflowsView(): React.JSX.Element {
   });
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [touchOpen, setTouchOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  /** A file from somebody else, and the workflow that was made of it. */
+  const [routine, setRoutine] = useState<{
+    file: string;
+    workflowId: string | null;
+  } | null>(null);
   const [preflightOpen, setPreflightOpen] = useState(false);
   // Dismissing the declared-tools notice hides it for that workflow this session.
   const [grantNoticeHiddenFor, setGrantNoticeHiddenFor] = useState<string | null>(null);
@@ -939,6 +950,36 @@ export function WorkflowsView(): React.JSX.Element {
       parts.length === 0 ? null : parts.join(' '),
       errors > 0 || notes.length > 0 ? 'warn' : 'info',
     );
+  };
+
+  const openShare = (): void => {
+    void (async () => {
+      // The file is made of what is saved, so save the last edits first.
+      const status = activeSaveState?.status;
+      if (status === 'saving' || status === 'error') await saveActiveWorkflow();
+      setTransferOpen(false);
+      setSharing(true);
+    })().catch((err: unknown) => {
+      setTransferOpen(false);
+      setRunMessage(errorMessage(err), 'error');
+    });
+  };
+  const addRoutine = async (file: string): Promise<void> => {
+    const stored = await getBackend().addRoutine(file);
+    await showImported({ stored, intro: `Added '${stored.name}'.`, notes: [] });
+    setRoutine({ file, workflowId: stored.id });
+  };
+  const repeatRoutine = (by: 'schedule' | 'watcher'): void => {
+    const added = workflows.find(({ id }) => id === routine?.workflowId);
+    if (added === undefined) return;
+    setRoutine(null);
+    const store = useAppStore.getState();
+    store.setPendingAutomation(
+      by === 'schedule'
+        ? { kind: 'schedule', schedule: emptySchedule(added) }
+        : { kind: 'watcher', workflowId: added.id },
+    );
+    store.setView('automations');
   };
 
   const updateActiveWorkflowAfterCreate = (wf: StoredWorkflow['definition']): void => {
@@ -2284,6 +2325,26 @@ export function WorkflowsView(): React.JSX.Element {
                       onSelect: () => imports.setOpen(true),
                     },
                   ]),
+              ...(routineFile === null || active === null
+                ? []
+                : [
+                    {
+                      id: 'routine-file',
+                      label: 'What its file says',
+                      icon: 'transfer' as const,
+                      title: 'Its examples, what it needs, and what is left to do',
+                      onSelect: () =>
+                        setRoutine({ file: routineFile, workflowId: active.id }),
+                    },
+                  ]),
+              {
+                id: 'share-routine',
+                label: 'Share with examples',
+                icon: 'users',
+                title: 'One file that shows somebody else what it does and that it works',
+                disabled: active === null,
+                onSelect: openShare,
+              },
               {
                 id: 'samples',
                 label: 'Samples…',
@@ -2346,6 +2407,41 @@ export function WorkflowsView(): React.JSX.Element {
           workflow={active?.definition ?? null}
           onClose={() => setTransferOpen(false)}
           onImport={importTransferred}
+          onShare={openShare}
+          onRoutine={(file) => {
+            setTransferOpen(false);
+            setRoutine({ file, workflowId: null });
+          }}
+        />
+      )}
+      {sharing && active !== null && (
+        <ShareRoutine
+          key={`share-${active.id}`}
+          workflow={active}
+          onClose={() => setSharing(false)}
+          onOpenExamples={() => {
+            setSharing(false);
+            openExamples();
+          }}
+        />
+      )}
+      {routine !== null && (
+        <OpenRoutine
+          file={routine.file}
+          added={workflows.find(({ id }) => id === routine.workflowId) ?? null}
+          onAdd={() => addRoutine(routine.file)}
+          onChange={(workflow) => saveActiveWorkflow(workflow)}
+          onRun={() => {
+            setRoutine(null);
+            openStartForm('live');
+          }}
+          onRepeat={repeatRoutine}
+          onShowNode={(nodeId) => {
+            setRoutine(null);
+            selectNode(nodeId);
+            if (compact) showPanel('details');
+          }}
+          onClose={() => setRoutine(null)}
         />
       )}
       {projectDialog?.kind === 'open' && (

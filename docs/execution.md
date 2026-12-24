@@ -634,6 +634,9 @@ Each result also says when an example was different before your change already. 
 workflow is not tested here: give that workflow examples of its own. The same goes for an AI program that
 Orchevia cannot hold to reading.
 
+An example can also travel with the workflow, when all its values are made up. See
+[share a workflow that shows that it works](./share-a-routine.md).
+
 **When an AI proposes a change** (**Refine**), **Test it on … examples** tries the draft before you take
 it.
 
@@ -821,7 +824,8 @@ says why and offers these copies. [Install, update and recover](./install-and-re
 has every step, also without that window.
 
 To move one workflow, use **More → Import / Export**, choose **Export** and
-**Orchevia Simple JSON**.
+**Orchevia Simple JSON**. To give it to somebody else together with examples that show that it
+works, use [Share with examples](./share-a-routine.md).
 
 Copy the workspace folder separately to keep files that runs made there. Its path
 is shown in **Settings → Tools & folders → Workspace**. Restore the folders with

@@ -15,6 +15,9 @@ Commit the files like any other file. They are Orchevia Simple JSON, the same
 format as **Import / Export**, described in
 [workflow-schema.md](./workflow-schema.md#simple-workflow-documents).
 
+These files hold the workflow only. To give somebody a workflow with made-up examples to try, use
+[Share with examples](./share-a-routine.md).
+
 ## Save a workflow to the project
 
 Open the workflow and choose **More → Save to project folder…**. Choose the folder

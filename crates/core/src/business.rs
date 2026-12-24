@@ -108,6 +108,17 @@ pub(crate) fn value_names() -> impl Iterator<Item = &'static str> {
     names.chain([COUNT, TEXT])
 }
 
+/// What such a value is called, as in `APP_VALUES` of the interface.
+pub(crate) fn value_label(name: &str) -> Option<&'static str> {
+    match name {
+        COUNT => Some("How many it found"),
+        TEXT => Some("The result as a text to read"),
+        _ => (catalog().values.iter())
+            .find(|one| one.name == name)
+            .map(|one| one.label.as_str()),
+    }
+}
+
 /// Why this action cannot be saved, or what to look at. The first value says
 /// whether it is only a hint. Mirrors `appActionProblems` in
 /// `src/lib/business-apps.ts`.

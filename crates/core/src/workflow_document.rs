@@ -99,6 +99,12 @@ const CONFIG_KEYS: &[&str] = &[
     "unfinished",
     "checks",
 ];
+/// Whether a step can have this setting, also those that a document writes in
+/// another place.
+pub(crate) fn knows_setting(name: &str) -> bool {
+    CONFIG_KEYS.contains(&name) || matches!(name, "agentProfileId" | "agentRole")
+}
+
 fn readable_key(node: &Node) -> String {
     if !node.id.starts_with("node-") && is_valid_input_name(&node.id) {
         return node.id.clone();

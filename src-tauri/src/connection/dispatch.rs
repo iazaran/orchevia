@@ -205,6 +205,18 @@ pub(super) async fn dispatch(
             arg!("workflowId"),
             arg!("report"),
         )?),
+        "make_routine" => {
+            encode(crate::routines::make_routine(state, arg!("workflowId"), arg!("wish")).await?)
+        }
+        "open_routine" => encode(crate::routines::open_routine(arg!("file"))?),
+        "try_routine" => encode(crate::routines::try_routine(arg!("file")).await?),
+        "add_routine" => encode(crate::routines::add_routine(state, arg!("file")).await?),
+        "routine_file" => encode(crate::routines::routine_file(state, arg!("workflowId"))?),
+        "example_words" => encode(crate::routines::example_words(state, arg!("id"))?),
+        "make_up_example" => encode(
+            crate::routines::make_up_example(state, arg!("id"), arg!("name"), arg!("words"))
+                .await?,
+        ),
         "list_examples" => encode(commands::list_examples(state, arg!("workflowId"))?),
         "keep_example" => encode(commands::keep_example(state, arg!("runId"))?),
         "save_example" => encode(commands::save_example(state, arg!("example"))?),

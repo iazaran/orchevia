@@ -477,6 +477,9 @@ Open the menu beside **Run** for Rehearse, New workflow, Generate and Refine.
   reviewers, and **Save playbook**. Generate and Refine then use your real
   commands. Suggestions require acceptance. Promote a command from a successful
   run explicitly; full logs are not copied into the playbook.
+- **Workflows → More → Share with examples** makes one file for somebody else, with made-up
+  examples that they can try before they connect anything. See
+  [share a workflow that shows that it works](./share-a-routine.md).
 - **Workflows → More → Import / Export** moves a workflow to or from **n8n**, with a
   report of what is the same, what is different and what you have to connect again. See
   [n8n import and export](./integrations.md#n8n-import-and-export).

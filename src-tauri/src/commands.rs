@@ -13,7 +13,7 @@ use orchevia_core::{
     },
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
     draft_context,
-    engine::{CancellationRegistry, Engine},
+    engine::{plainly, CancellationRegistry, Engine},
     evidence,
     mcp::McpServerConfig,
     process::CommandSpec,
@@ -843,13 +843,6 @@ pub fn settle_outside_action(
         .db
         .settle_outside_action(id, happened)
         .map_err(|e| e.to_string())
-}
-
-fn plainly(error: orchevia_core::engine::EngineError) -> String {
-    match error {
-        orchevia_core::engine::EngineError::Validation(message) => message,
-        other => other.to_string(),
-    }
 }
 
 /// What the import of this workflow kept, and what is still to do.
@@ -4096,13 +4089,19 @@ pub async fn save_text_as(
     let mut name: String = suggested_name
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || "-_. ".contains(c) {
+            // Names in every script, not only in Latin letters.
+            if c.is_alphanumeric() || "-_. ".contains(c) {
                 c
             } else {
                 '-'
             }
         })
         .take(120)
+        // A file system counts bytes.
+        .scan(0, |bytes, c| {
+            *bytes += c.len_utf8();
+            (*bytes <= 240).then_some(c)
+        })
         .collect();
     name = name.trim().trim_start_matches('.').to_string();
     if name.is_empty() {
@@ -4110,6 +4109,8 @@ pub async fn save_text_as(
     }
     let (kind, ending) = if name.to_ascii_lowercase().ends_with(".html") {
         ("Web page", "html")
+    } else if name.ends_with(".orchevia.json") {
+        ("Orchevia workflow", "json")
     } else {
         if !name.to_ascii_lowercase().ends_with(".md") {
             name.push_str(".md");

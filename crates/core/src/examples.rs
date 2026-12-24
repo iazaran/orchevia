@@ -89,6 +89,9 @@ pub struct Answer {
     /// answer stands for the same question only.
     pub asked: String,
     pub result: crate::run_controls::FixtureResult,
+    /// A test asked it anew: the run of the example did not give it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 /// Mirrors `Example` in `src/lib/examples.ts`.
@@ -102,6 +105,10 @@ pub struct Example {
     pub inputs: BTreeMap<String, String>,
     /// The day it is about: a trial takes this one for today.
     pub at: DateTime<Utc>,
+    /// The time zone of that day, in minutes from UTC, so that it stays the
+    /// same day on a computer in another one. Without it, the one here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<Answer>,
     /// The steps with an answer, for lists without the answers themselves.
@@ -375,9 +382,43 @@ pub struct TrialRun {
     pub example_id: String,
     pub allowed: Allowed,
     pub at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<i32>,
     /// The run that the example comes from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_run: Option<String>,
+    /// It came in the file of a routine (`routine.rs`). Its answers are found
+    /// by their step, and nothing of this computer is read for it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub portable: bool,
+}
+
+impl TrialRun {
+    /// The day that it takes for today.
+    pub(crate) fn day(&self) -> String {
+        day_in(self.at, self.zone)
+    }
+}
+
+/// The date of a moment, in a time zone or in the one of this computer.
+pub(crate) fn day_in(at: DateTime<Utc>, zone: Option<i32>) -> String {
+    let zone = zone
+        .and_then(|minutes| minutes.checked_mul(60))
+        .and_then(chrono::FixedOffset::east_opt);
+    match zone {
+        Some(zone) => at.with_timezone(&zone).format("%Y-%m-%d").to_string(),
+        None => at
+            .with_timezone(&chrono::Local)
+            .format("%Y-%m-%d")
+            .to_string(),
+    }
+}
+
+/// How far this computer is from UTC at a moment, in minutes.
+pub(crate) fn zone_here(at: DateTime<Utc>) -> i32 {
+    use chrono::Offset as _;
+    let here = at.with_timezone(&chrono::Local);
+    here.offset().fix().local_minus_utc() / 60
 }
 
 // -- Comparing ---------------------------------------------------------------
@@ -827,4 +868,4 @@ impl SqliteDb {
 
 #[cfg(all(test, unix))]
 #[path = "examples_tests.rs"]
-mod tests;
+pub(crate) mod tests;
