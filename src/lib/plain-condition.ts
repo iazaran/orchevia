@@ -81,9 +81,13 @@ export function valueName(workflow: Workflow, name: string): string {
 
 /** `{{input.site}} is down` as “Your website” is down, to read and not to edit. */
 export const readableText = (workflow: Workflow, text: string): string =>
-  text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, name: string) =>
-    valueName(workflow, name),
-  );
+  text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, name: string) => {
+    const words = valueName(workflow, name);
+    // `Result {{run.date}}.md`: brackets tell the value from the text around it.
+    return words === name || words.includes('“')
+      ? words
+      : `(${words.charAt(0).toLowerCase()}${words.slice(1)})`;
+  });
 
 export interface ValueGroup {
   title: string;

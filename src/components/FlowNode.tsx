@@ -1,5 +1,10 @@
-import { createContext, memo, useContext } from 'react';
-import { Handle, Position as FlowPosition, type NodeProps } from '@xyflow/react';
+import { createContext, memo, useContext, useEffect, useRef } from 'react';
+import {
+  Handle,
+  Position as FlowPosition,
+  useUpdateNodeInternals,
+  type NodeProps,
+} from '@xyflow/react';
 import { statusWords } from '../lib/run-status';
 import { KIND_ICONS } from '../lib/node-icons';
 import { Icon } from './Icon';
@@ -24,6 +29,16 @@ function FlowNode({ id, data }: NodeProps): React.JSX.Element {
   const node = data as unknown as CanvasNodeData;
   const addAfter = useContext(AddAfter);
   const meta = NODE_KIND_META[node.kind];
+  const measureAgain = useUpdateNodeInternals();
+  // The connections start and end where the dots are, and a new direction
+  // moves those.
+  const direction = node.direction ?? 'vertical';
+  const measured = useRef(direction);
+  useEffect(() => {
+    if (measured.current === direction) return;
+    measured.current = direction;
+    measureAgain(id);
+  }, [measureAgain, id, direction]);
   return (
     <div
       className={`orchevia-node${node.selected ? ' selected' : ''}${node.runStatus !== undefined ? ` run-${node.runStatus}` : ''}${node.issueSeverity !== undefined ? ` issue-${node.issueSeverity}` : ''}`}

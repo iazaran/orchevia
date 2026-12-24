@@ -175,7 +175,7 @@ it('uses measured node bounds when arranging and preserves configuration', async
   const changed = update.mock.calls[0]?.[0] as typeof workflow;
   expect(
     changed.nodes[1]!.position.y - changed.nodes[0]!.position.y,
-  ).toBeGreaterThanOrEqual(450);
+  ).toBeGreaterThanOrEqual(410);
   expect(changed.nodes.map((node) => node.config)).toEqual(
     workflow.nodes.map((node) => node.config),
   );
@@ -233,12 +233,16 @@ it('restores each workflow viewport and falls back to fit on corrupt storage', (
   const firstRender = render(<WorkflowCanvas workflow={first} />);
   // Pan/zoom persists under the workflow's own id.
   const props = flow.current as unknown as {
+    onMoveStart?: (event: unknown) => void;
     onMoveEnd?: (
       event: unknown,
       viewport: { x: number; y: number; zoom: number },
     ) => void;
   };
-  act(() => props.onMoveEnd?.({}, { x: 111, y: 222, zoom: 1.2 }));
+  act(() => {
+    props.onMoveStart?.({});
+    props.onMoveEnd?.({}, { x: 111, y: 222, zoom: 1.2 });
+  });
   const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, unknown>;
   expect(stored[first.id]).toEqual({ x: 111, y: 222, zoom: 1.2 });
   // Workflow B starts centered; A's viewport never leaks into it.
@@ -311,6 +315,7 @@ it('fits a tall graph within the canvas and restores the resulting low zoom', ()
   const { unmount } = render(<WorkflowCanvas workflow={workflow} />);
   const props = flow.current as unknown as {
     minZoom: number;
+    onMoveStart: (event: unknown) => void;
     onMoveEnd: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
   };
   const bounds = { x: 0, y: 0, width: 240, height: 4600 };
@@ -321,7 +326,10 @@ it('fits a tall graph within the canvas and restores the resulting low zoom', ()
     left: '32px',
   });
   expect(bounds.height * fitted.zoom).toBeLessThanOrEqual(596 + 1e-6);
-  act(() => props.onMoveEnd(null, fitted));
+  act(() => {
+    props.onMoveStart({});
+    props.onMoveEnd(null, fitted);
+  });
   unmount();
   render(<WorkflowCanvas workflow={workflow} />);
   const restored = flow.current as unknown as {
@@ -333,15 +341,34 @@ it('fits a tall graph within the canvas and restores the resulting low zoom', ()
   localStorage.removeItem(key);
 });
 
+it('does not remember a picture that nobody moved', () => {
+  const key = 'orchevia.canvasViewport.v1';
+  localStorage.removeItem(key);
+  render(<WorkflowCanvas workflow={createEmptyWorkflow('Untouched')} />);
+  const props = flow.current as unknown as {
+    onMoveStart: (event: unknown) => void;
+    onMoveEnd: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
+  };
+  act(() => {
+    props.onMoveStart(null);
+    props.onMoveEnd(null, { x: 1, y: 2, zoom: 0.5 });
+  });
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
 it('replaces corrupt viewport storage when the user moves the canvas', () => {
   const key = 'orchevia.canvasViewport.v1';
   localStorage.setItem(key, 'not-json{');
   const workflow = createEmptyWorkflow('Recover corrupt viewport');
   const { unmount } = render(<WorkflowCanvas workflow={workflow} />);
   const props = flow.current as unknown as {
+    onMoveStart: (event: unknown) => void;
     onMoveEnd: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
   };
-  act(() => props.onMoveEnd(null, { x: 12, y: 34, zoom: 0.8 }));
+  act(() => {
+    props.onMoveStart({});
+    props.onMoveEnd(null, { x: 12, y: 34, zoom: 0.8 });
+  });
   unmount();
   render(<WorkflowCanvas workflow={workflow} />);
   const restored = flow.current as unknown as { defaultViewport?: unknown };
@@ -372,6 +399,7 @@ it('opens a compact canvas on Start and jumps to any step without changing the w
   const props = flow.current as unknown as {
     fitViewOptions: { nodes: { id: string }[] };
     defaultViewport?: unknown;
+    onMoveStart: (event: unknown) => void;
     onMoveEnd: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
   };
   expect(props.defaultViewport).toBeUndefined();

@@ -615,6 +615,12 @@ body:has(.app-shell.sidebar-collapsed) {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+/* Somebody typed these: capitals would change “npm ci” and names. */
+.field-label.own-words {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
 .field-hint {
   font-size: 12px;
@@ -898,7 +904,10 @@ button.setup-issue:focus-visible {
     var(--bg-1);
   border-radius: var(--radius-m);
   padding: 10px 12px;
-  min-width: 170px;
+  /* One width for all, so steps below each other are joined by straight lines. */
+  box-sizing: border-box;
+  width: 210px;
+  overflow-wrap: anywhere;
   box-shadow: var(--shadow);
   border-left: 4px solid var(--node-accent, var(--accent));
 }
@@ -975,7 +984,6 @@ button.setup-issue:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 220px;
 }
 
 /* Runs */
@@ -3467,6 +3475,10 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
 }
 
+.gen-context[open] > summary {
+  margin-bottom: 10px;
+}
+
 .gen-context > summary::marker {
   color: var(--text-2);
 }
@@ -3509,6 +3521,9 @@ details[open] > .gen-summary::after {
 }
 .generator-drafter {
   margin: 10px 0 0;
+}
+.generator-drafter + .notice {
+  margin-top: 10px;
 }
 .generator-note {
   margin: 8px 0 0;
@@ -5039,8 +5054,9 @@ details[open] > .gen-summary::after {
   border-radius: var(--radius-m);
   padding: 10px 14px;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
 }
 .inbox-card:hover {
   border-color: var(--border);
@@ -5053,12 +5069,10 @@ details[open] > .gen-summary::after {
   border-left: 3px solid var(--accent);
 }
 .inbox-kind {
-  flex: 0 0 150px;
+  flex: 1 1 100%;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding-top: 2px;
+  align-items: center;
+  gap: 8px;
 }
 .inbox-kind .status-pill {
   max-width: 100%;
@@ -5123,17 +5137,9 @@ details[open] > .gen-summary::after {
     justify-self: start;
   }
 }
-/* Inbox: below this width the fixed kind and action columns would squeeze
-   the message, so the card stacks (the sidebar takes 232 px of the window). */
+/* Inbox: below this width the buttons would squeeze the message, so they go
+   below it (the sidebar takes 232 px of the window). */
 @media (max-width: 1000px) {
-  .inbox-card {
-    flex-wrap: wrap;
-  }
-  .inbox-kind {
-    flex: 1 1 100%;
-    flex-direction: row;
-    align-items: center;
-  }
   .inbox-actions {
     flex: 1 1 100%;
     margin-left: 0;
@@ -9281,6 +9287,7 @@ textarea.textarea,
 .access-settings > .access-row,
 .browser-list,
 .browser-history,
+.browser-history + .browser-grants,
 .browser-grants > .access-row + .access-row {
   border-top: 1px solid var(--border-soft);
   padding-top: 16px;
@@ -9932,8 +9939,7 @@ textarea.textarea,
   color: var(--bg-0);
 }
 .workflows-layout[data-panel] .orchevia-node {
-  max-width: min(270px, 80vw);
-  overflow-wrap: anywhere;
+  max-width: 80vw;
 }
 @media (max-width: 1100px) {
   .app-shell .workflow-topbar {

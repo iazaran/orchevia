@@ -108,6 +108,9 @@ describe('a condition in plain words', () => {
     expect(readableText(workflow, '{{input.site}} is down: {{ node.gone }} {{x')).toBe(
       '“Your website” is down: node.gone {{x',
     );
+    expect(readableText(workflow, 'Result {{run.date}}.md')).toBe(
+      'Result (date of the run).md',
+    );
   });
 
   it('has words of its own for an empty text, and keeps every clause', () => {

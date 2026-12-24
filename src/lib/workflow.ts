@@ -745,7 +745,8 @@ export function arrangeWorkflowPositions(
       }
       layerMajor = Math.max(layerMajor, bound.major);
     }
-    majorCursor += layerMajor + 100;
+    // Below each other the names of the connections need less room.
+    majorCursor += layerMajor + (horizontal ? 100 : 60);
   }
   // Only islands wrap into a compact grid; connected branches share their rank.
   // Keep them beyond the connected graph so large measured boxes cannot overlap.

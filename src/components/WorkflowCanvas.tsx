@@ -23,6 +23,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
+import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
 import { conditionText, readableText } from '../lib/plain-condition';
 import { gitText, githubText } from '../lib/git-words';
@@ -49,21 +50,24 @@ import { useAppStore } from '../store';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { SetupStatus } from './SetupStatus';
+import { RoutedEdge, Routes } from './RoutedEdge';
 import { AddAfter, OrcheviaFlowNode, type CanvasNodeData } from './FlowNode';
 import { StepPicker, type StepPickerStart } from './StepPicker';
 
 const nodeTypes = { orchevia: OrcheviaFlowNode };
+const edgeTypes = { default: RoutedEdge };
 
 function nodeDetail(workflow: Workflow, n: WorkflowNode): string {
-  return readableText(workflow, detailOf(workflow, n));
+  const text = readableText(workflow, detailOf(workflow, n));
+  // Two lines of the card. The whole text is in the panel.
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
 function detailOf(workflow: Workflow, n: WorkflowNode): string {
   if (n.type === 'command') return commandArgv(n.config).join(' ').trim();
   if (n.type === 'approval') return n.config.message ?? 'Waits for your yes';
   if (n.type === 'agent') {
-    const prompt = (n.config.prompt ?? '').split('\n')[0] ?? '';
-    return prompt.length > 80 ? `${prompt.slice(0, 80)}…` : prompt;
+    return (n.config.prompt ?? '').trim().split('\n')[0] ?? '';
   }
   if (n.type === 'condition' && n.config.condition !== undefined) {
     return conditionText(workflow, n.config.condition);
@@ -231,12 +235,6 @@ export function WorkflowCanvas({
   readOnly?: boolean;
   compact?: { panel: WorkflowPanel; show: (panel: WorkflowPanel) => void };
 }): React.JSX.Element {
-  const [layoutDirection, setLayoutDirection] = useState<'vertical' | 'horizontal'>(
-    'vertical',
-  );
-  const [appliedDirection, setAppliedDirection] = useState<'vertical' | 'horizontal'>(
-    'vertical',
-  );
   const narrow = compact !== undefined;
   const [toolsOpen, setToolsOpen] = useState(false);
   if (!narrow && toolsOpen) setToolsOpen(false);
@@ -246,8 +244,17 @@ export function WorkflowCanvas({
   const canMove = !readOnly && (!narrow || moving);
   const closeTools = (): void => setToolsOpen(false);
   const [picker, setPicker] = useState<StepPickerStart | null>(null);
+  // The places of the steps are saved, not the direction they were put in.
+  const [appliedDirection, setAppliedDirection] = useState<'vertical' | 'horizontal'>(
+    () => (runsSideways(workflow.nodes, workflow.edges) ? 'horizontal' : 'vertical'),
+  );
+  const [layoutDirection, setLayoutDirection] = useState(appliedDirection);
   if (readOnly && picker !== null) setPicker(null);
   const needsFit = useRef(false);
+  const touched = useRef(false);
+  const markTouched = useCallback((): void => {
+    touched.current = true;
+  }, []);
   const toolbarRef = useRef<HTMLFieldSetElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
   const [compactMap, setCompactMap] = useState(false);
@@ -339,6 +346,15 @@ export function WorkflowCanvas({
     [narrow, readOnly, workflow.id],
   );
 
+  // The toolbar grows when a setup hint appears. Until the person moves the
+  // picture, the first step stays out from under it.
+  const fittedBelow = useRef(0);
+  useEffect(() => {
+    if (narrow || savedViewport !== null || toolbarHeight === 0) return;
+    if (fittedBelow.current !== 0 && !touched.current) needsFit.current = true;
+    fittedBelow.current = toolbarHeight;
+  }, [narrow, savedViewport, toolbarHeight]);
+
   // A phone needs one readable step even when the complete graph is very tall.
   // Keep the separate Fit View button and Arrange scoped to the whole graph.
   const focusStep =
@@ -376,6 +392,21 @@ export function WorkflowCanvas({
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(
     toFlowEdges(workflow, selectedEdgeId, connectedEdgeIds),
+  );
+
+  // Measured on the canvas: a step's size depends on what it says.
+  const routes = useMemo(
+    () =>
+      edgeRoutes(
+        nodes.flatMap(({ id, position, measured }) =>
+          measured?.width === undefined || measured.height === undefined
+            ? []
+            : [{ id, ...position, width: measured.width, height: measured.height }],
+        ),
+        workflow.edges,
+        appliedDirection === 'horizontal',
+      ),
+    [nodes, workflow.edges, appliedDirection],
   );
 
   const previousDefinition = useRef(workflow.nodes);
@@ -838,182 +869,201 @@ export function WorkflowCanvas({
           onClose={() => setPicker(null)}
         />
       )}
-      <AddAfter.Provider value={readOnly || narrow ? null : addAfter}>
-        <ReactFlow
-          key={narrow ? 'compact' : 'wide'}
-          inert={compact !== undefined && compact.panel !== 'graph'}
-          nodes={nodes}
-          edges={edges}
-          onInit={(instance) => {
-            flowInstance.current = instance;
-          }}
-          onMoveEnd={(_, viewport) => {
-            // Remember this editable workflow's pan/zoom under its own stable
-            // id. Snapshots never persist, and the closure id can never leak
-            // one workflow's viewport into another.
-            if (!readOnly && !narrow) writeWorkflowViewport(workflow.id, { ...viewport });
-          }}
-          onNodeMouseEnter={(_, node) => {
-            setHoveredNodeId(node.id);
-          }}
-          onNodeMouseLeave={() => {
-            setHoveredNodeId(null);
-          }}
-          onNodesChange={(changes) =>
-            onNodesChange(
-              readOnly
-                ? changes.filter((c) => c.type === 'dimensions' || c.type === 'select')
-                : changes,
-            )
-          }
-          onEdgesChange={(changes) =>
-            onEdgesChange(readOnly ? changes.filter((c) => c.type === 'select') : changes)
-          }
-          onConnect={onConnect}
-          onNodeClick={(event, node) => {
-            canvasSelection.current = node.id;
-            selectNode(node.id);
-            if (!(
-              event.target instanceof Element &&
-              event.target.closest('.react-flow__handle')
-            ))
-              compact?.show('details');
-          }}
-          onSelectionChange={onSelectionChange}
-          onEdgeClick={(_, edge) => {
-            selectEdge(edge.id);
-            if (!readOnly) compact?.show('details');
-          }}
-          onPaneClick={() => {
-            selectNode(null);
-          }}
-          // Selecting every End (or Start) at once keeps one, with its edges
-          // unless they were selected too.
-          onBeforeDelete={({ nodes: doomed, edges: doomedEdges }) => {
-            // React Flow listens on the document, including inside our dialogs.
-            if (readOnly || document.querySelector('[aria-modal="true"]'))
-              return Promise.resolve(false);
-            const spared = sparedAnchors(workflow, new Set(doomed.map((n) => n.id)));
-            if (spared.size === 0) return Promise.resolve(true);
-            return Promise.resolve({
-              nodes: doomed.filter((n) => !spared.has(n.id)),
-              edges: doomedEdges.filter(
-                (e) =>
-                  e.selected === true || (!spared.has(e.source) && !spared.has(e.target)),
-              ),
-            });
-          }}
-          // One handler for steps and edges deleted together, so neither
-          // update overwrites the other.
-          onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => {
-            if (readOnly) return;
-            const ids = new Set(deletedNodes.map((d) => d.id));
-            const updated = removeFromWorkflow(
-              workflow,
-              ids,
-              new Set(deletedEdges.map((d) => d.id)),
-            );
-            updateActiveWorkflow(updated);
-            revalidate(updated);
-            if (selectedNodeId !== null && ids.has(selectedNodeId)) selectNode(null);
-            // Never leave a highlight pointing at a deleted node.
-            setHoveredNodeId((current) =>
-              current !== null && ids.has(current) ? null : current,
-            );
-            setFocusedNodeId((current) =>
-              current !== null && ids.has(current) ? null : current,
-            );
-          }}
-          onNodeDragStop={(_, node, movedNodes) => {
-            if (!canMove) return;
-            const positions = new Map(
-              (movedNodes.length ? movedNodes : [node]).map((moved) => [
-                moved.id,
-                moved.position,
-              ]),
-            );
-            updateActiveWorkflow({
-              ...workflow,
-              nodes: workflow.nodes.map((n) => {
-                const position = positions.get(n.id);
-                return position ? { ...n, position: { ...position } } : n;
-              }),
-            });
-          }}
-          nodeTypes={nodeTypes}
-          nodesDraggable={canMove}
-          nodesConnectable={!readOnly}
-          edgesReconnectable={!readOnly}
-          deleteKeyCode={
-            readOnly || toolsOpen || picker || (compact && compact.panel !== 'graph')
-              ? null
-              : ['Backspace', 'Delete']
-          }
-          defaultEdgeOptions={{ interactionWidth: 32 }}
-          connectionRadius={32}
-          // Restored viewports arrive synchronously; otherwise the graph opens
-          // with a measurement-aware centered fit (empty graphs stay put).
-          fitView={savedViewport === null && workflow.nodes.length > 0}
-          {...(savedViewport === null ? {} : { defaultViewport: savedViewport })}
-          fitViewOptions={
-            narrow && focusStep
-              ? focusOptions(focusStep.id)
-              : { padding: fitPadding, maxZoom: 1, duration: 0 }
-          }
-          minZoom={VIEWPORT_MIN_ZOOM}
-          colorMode="system"
-          attributionPosition="bottom-right"
-        >
-          <Background />
-          <Controls
-            orientation={narrow ? 'horizontal' : 'vertical'}
-            showInteractive={!readOnly && !narrow}
-            fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}
-          >
-            {narrow ? (
-              focusStep && (
-                <ControlButton
-                  className="focus-step"
-                  aria-label="Focus step"
-                  title="Focus selected step or Start"
-                  onClick={() =>
-                    void flowInstance.current?.fitView(focusOptions(focusStep.id))
-                  }
-                >
-                  <Icon name="target" size={17} />
-                </ControlButton>
+      <Routes.Provider value={routes}>
+        <AddAfter.Provider value={readOnly || narrow ? null : addAfter}>
+          <ReactFlow
+            key={narrow ? 'compact' : 'wide'}
+            inert={compact !== undefined && compact.panel !== 'graph'}
+            nodes={nodes}
+            edges={edges}
+            onInit={(instance) => {
+              flowInstance.current = instance;
+            }}
+            onMoveStart={(event) => {
+              // Only a person's move has an event.
+              if (event !== null) touched.current = true;
+            }}
+            onMoveEnd={(_, viewport) => {
+              // Remember this editable workflow's pan/zoom under its own stable
+              // id. Snapshots never persist, and the closure id can never leak
+              // one workflow's viewport into another. A picture that nobody moved
+              // is not remembered: it fits anew into the room that there is then.
+              if (!readOnly && !narrow && touched.current)
+                writeWorkflowViewport(workflow.id, { ...viewport });
+            }}
+            onNodeMouseEnter={(_, node) => {
+              setHoveredNodeId(node.id);
+            }}
+            onNodeMouseLeave={() => {
+              setHoveredNodeId(null);
+            }}
+            onNodesChange={(changes) =>
+              onNodesChange(
+                readOnly
+                  ? changes.filter((c) => c.type === 'dimensions' || c.type === 'select')
+                  : changes,
               )
-            ) : (
-              <ControlButton
-                className="minimap-toggle"
-                aria-label="Minimap"
-                aria-pressed={showMap}
-                title={showMap ? 'Hide minimap' : 'Show minimap'}
-                onClick={() => {
-                  writeLocal('orchevia.canvas.minimap', showMap ? 'hidden' : 'visible');
-                  setShowMap(!showMap);
-                }}
-              >
-                <Icon name="workflows" size={16} />
-              </ControlButton>
+            }
+            onEdgesChange={(changes) =>
+              onEdgesChange(
+                readOnly ? changes.filter((c) => c.type === 'select') : changes,
+              )
+            }
+            onConnect={onConnect}
+            onNodeClick={(event, node) => {
+              canvasSelection.current = node.id;
+              selectNode(node.id);
+              if (!(
+                event.target instanceof Element &&
+                event.target.closest('.react-flow__handle')
+              ))
+                compact?.show('details');
+            }}
+            onSelectionChange={onSelectionChange}
+            onEdgeClick={(_, edge) => {
+              selectEdge(edge.id);
+              if (!readOnly) compact?.show('details');
+            }}
+            onPaneClick={() => {
+              selectNode(null);
+            }}
+            // Selecting every End (or Start) at once keeps one, with its edges
+            // unless they were selected too.
+            onBeforeDelete={({ nodes: doomed, edges: doomedEdges }) => {
+              // React Flow listens on the document, including inside our dialogs.
+              if (readOnly || document.querySelector('[aria-modal="true"]'))
+                return Promise.resolve(false);
+              const spared = sparedAnchors(workflow, new Set(doomed.map((n) => n.id)));
+              if (spared.size === 0) return Promise.resolve(true);
+              return Promise.resolve({
+                nodes: doomed.filter((n) => !spared.has(n.id)),
+                edges: doomedEdges.filter(
+                  (e) =>
+                    e.selected === true ||
+                    (!spared.has(e.source) && !spared.has(e.target)),
+                ),
+              });
+            }}
+            // One handler for steps and edges deleted together, so neither
+            // update overwrites the other.
+            onDelete={({ nodes: deletedNodes, edges: deletedEdges }) => {
+              if (readOnly) return;
+              const ids = new Set(deletedNodes.map((d) => d.id));
+              const updated = removeFromWorkflow(
+                workflow,
+                ids,
+                new Set(deletedEdges.map((d) => d.id)),
+              );
+              updateActiveWorkflow(updated);
+              revalidate(updated);
+              if (selectedNodeId !== null && ids.has(selectedNodeId)) selectNode(null);
+              // Never leave a highlight pointing at a deleted node.
+              setHoveredNodeId((current) =>
+                current !== null && ids.has(current) ? null : current,
+              );
+              setFocusedNodeId((current) =>
+                current !== null && ids.has(current) ? null : current,
+              );
+            }}
+            onNodeDragStop={(_, node, movedNodes) => {
+              if (!canMove) return;
+              const positions = new Map(
+                (movedNodes.length ? movedNodes : [node]).map((moved) => [
+                  moved.id,
+                  moved.position,
+                ]),
+              );
+              updateActiveWorkflow({
+                ...workflow,
+                nodes: workflow.nodes.map((n) => {
+                  const position = positions.get(n.id);
+                  return position ? { ...n, position: { ...position } } : n;
+                }),
+              });
+            }}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            nodesDraggable={canMove}
+            nodesConnectable={!readOnly}
+            edgesReconnectable={!readOnly}
+            deleteKeyCode={
+              readOnly || toolsOpen || picker || (compact && compact.panel !== 'graph')
+                ? null
+                : ['Backspace', 'Delete']
+            }
+            defaultEdgeOptions={{ interactionWidth: 32 }}
+            connectionRadius={32}
+            // Restored viewports arrive synchronously; otherwise the graph opens
+            // with a measurement-aware centered fit (empty graphs stay put).
+            fitView={savedViewport === null && workflow.nodes.length > 0}
+            {...(savedViewport === null ? {} : { defaultViewport: savedViewport })}
+            fitViewOptions={
+              narrow && focusStep
+                ? focusOptions(focusStep.id)
+                : { padding: fitPadding, maxZoom: 1, duration: 0 }
+            }
+            minZoom={VIEWPORT_MIN_ZOOM}
+            colorMode="system"
+            attributionPosition="bottom-right"
+          >
+            <Background />
+            <Controls
+              orientation={narrow ? 'horizontal' : 'vertical'}
+              showInteractive={!readOnly && !narrow}
+              fitViewOptions={{ padding: fitPadding, maxZoom: 1 }}
+              onZoomIn={markTouched}
+              onZoomOut={markTouched}
+              onFitView={markTouched}
+            >
+              {narrow ? (
+                focusStep && (
+                  <ControlButton
+                    className="focus-step"
+                    aria-label="Focus step"
+                    title="Focus selected step or Start"
+                    onClick={() =>
+                      void flowInstance.current?.fitView(focusOptions(focusStep.id))
+                    }
+                  >
+                    <Icon name="target" size={17} />
+                  </ControlButton>
+                )
+              ) : (
+                <ControlButton
+                  className="minimap-toggle"
+                  aria-label="Minimap"
+                  aria-pressed={showMap}
+                  title={showMap ? 'Hide minimap' : 'Show minimap'}
+                  onClick={() => {
+                    writeLocal('orchevia.canvas.minimap', showMap ? 'hidden' : 'visible');
+                    setShowMap(!showMap);
+                  }}
+                >
+                  <Icon name="workflows" size={16} />
+                </ControlButton>
+              )}
+              {narrow && !readOnly && (
+                <ControlButton
+                  className="move-steps"
+                  aria-label="Move steps"
+                  aria-pressed={moving}
+                  title={moving ? 'Finish moving steps' : 'Drag steps to reposition them'}
+                  onClick={() => setMoving(!moving)}
+                >
+                  {moving ? 'Done' : 'Move'}
+                </ControlButton>
+              )}
+            </Controls>
+            {!narrow && showMap && (
+              <MiniMap
+                pannable
+                zoomable
+                style={compactMap ? COMPACT_MAP_SIZE : MAP_SIZE}
+              />
             )}
-            {narrow && !readOnly && (
-              <ControlButton
-                className="move-steps"
-                aria-label="Move steps"
-                aria-pressed={moving}
-                title={moving ? 'Finish moving steps' : 'Drag steps to reposition them'}
-                onClick={() => setMoving(!moving)}
-              >
-                {moving ? 'Done' : 'Move'}
-              </ControlButton>
-            )}
-          </Controls>
-          {!narrow && showMap && (
-            <MiniMap pannable zoomable style={compactMap ? COMPACT_MAP_SIZE : MAP_SIZE} />
-          )}
-        </ReactFlow>
-      </AddAfter.Provider>
+          </ReactFlow>
+        </AddAfter.Provider>
+      </Routes.Provider>
     </div>
   );
 }

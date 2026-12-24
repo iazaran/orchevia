@@ -20,6 +20,13 @@ it('changes arrangement only after Arrange and preserves connections/config', as
       disconnect(): void {}
     },
   );
+  // Not in jsdom: the steps are measured again when their dots move.
+  vi.stubGlobal(
+    'DOMMatrixReadOnly',
+    class {
+      m22 = 1;
+    },
+  );
   const wf = createEmptyWorkflow('Layout');
   const update = vi.fn();
   useAppStore.setState({
@@ -40,6 +47,27 @@ it('changes arrangement only after Arrange and preserves connections/config', as
   expect(changed.edges).toEqual(wf.edges);
   expect(changed.nodes.map((n) => n.config)).toEqual(wf.nodes.map((n) => n.config));
   expect(changed.nodes[1]?.position.x).toBeGreaterThan(changed.nodes[0]?.position.x ?? 0);
+  expect(document.querySelectorAll('.react-flow__handle-left')).toHaveLength(2);
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+});
+
+it('opens a workflow in the direction it was arranged in', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    },
+  );
+  const workflow = createEmptyWorkflow('Beside');
+  const nodes = workflow.nodes.map((node, index) => ({
+    ...node,
+    position: { x: index * 340, y: 60 },
+  }));
+  render(<WorkflowCanvas workflow={{ ...workflow, nodes }} />);
+  expect(screen.getByLabelText('Arrange direction')).toHaveValue('horizontal');
+  expect(document.querySelectorAll('.react-flow__handle-left')).toHaveLength(2);
 });
 
 it('pans over compact steps until Move is enabled and keeps snapshots locked', async () => {
