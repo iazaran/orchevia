@@ -1201,7 +1201,9 @@ fn compile_node_config(
                 out.ticket_key = Some(key.to_string());
             }
             out.working_dir = config.working_dir.clone();
-            repairs.push(format!("'{label}': choose the app that has the ticket."));
+            if !saved {
+                repairs.push(format!("'{label}': choose the app that has the ticket."));
+            }
         }
         NodeKind::Mcp => {
             let tool = config.mcp_tool.as_deref().unwrap_or("").trim();
@@ -1227,9 +1229,11 @@ fn compile_node_config(
                 out.mcp_tool = Some(stripped.to_string());
             }
             out.mcp_args = config.mcp_args.clone();
-            repairs.push(format!(
-                "'{label}': choose its app, and look at what the tool gets."
-            ));
+            if !saved {
+                repairs.push(format!(
+                    "'{label}': choose its app, and look at what the tool gets."
+                ));
+            }
         }
         NodeKind::Workflow => {
             // Which workflow is the person's choice, never the draft's: ids
@@ -1474,6 +1478,12 @@ pub fn compile_assistance_proposal(
         profiles,
         &saved,
     )?;
+    // The saved choices come back below, and the check after it says anew what
+    // is missing.
+    let missed: Vec<String> = (preview.issues.iter())
+        .map(|issue| issue_line(&preview.workflow, issue))
+        .collect();
+    preview.setup_needed.retain(|item| !missed.contains(item));
     for node in &mut preview.workflow.nodes {
         if let Some(position) = proposal
             .nodes
@@ -2477,6 +2487,25 @@ mod tests {
                 backoff: true
             })
         );
+        // Saved choices are not asked for again.
+        let mut chosen = base.clone();
+        chosen.nodes[2].kind = NodeKind::Mcp;
+        chosen.nodes[2].config.mcp_server_id = Some("local-server".into());
+        chosen.nodes[2].config.mcp_tool = Some("list_guests".into());
+        let mut app = edit.clone();
+        app.nodes[2].kind = "mcp".into();
+        let whole =
+            compile_assistance_proposal(&app, &chosen, AssistanceMode::Optimize, &role_map(), &[])
+                .unwrap();
+        assert_eq!(whole.setup_needed, Vec::<String>::new());
+        let about = |all: &[String]| all.iter().any(|one| one.contains("choose its app"));
+        assert!(!about(&whole.repairs), "{:?}", whole.repairs);
+        chosen.nodes[2].config.mcp_server_id = None;
+        let missing =
+            compile_assistance_proposal(&app, &chosen, AssistanceMode::Optimize, &role_map(), &[])
+                .unwrap();
+        assert_eq!(missing.setup_needed.len(), 1, "{:?}", missing.setup_needed);
+
         let mut dropped = edit.clone();
         dropped.nodes.remove(1);
         assert!(compile_assistance_proposal(

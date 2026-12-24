@@ -307,13 +307,13 @@ they may do: the wizard's **Safety** step or **Settings → AI agents → What
 your AIs may do**. **Allow everything, always** gives Claude Code and Codex full
 access to run commands, change files and use connected tools. **Only what
 is allowed in the program** leaves the CLI in control. If you skip the choice, the
-first run or template asks again and offers **Allow these** for just what it needs. Refused tools can
-cause a step to fail. See
+first run or template asks again. A step whose tool was refused fails, and for Claude Code the
+run then offers **Allow these** for just what it needed. See
 [tool permissions](./agents.md#tool-permissions).
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,
 Ollama for local models, LLM, Crush, Factory Droid, Mistral Vibe, Kimi Code, Grok
-Build, Continue, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **Find an AI to install**. Profiles are named for
+Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Settings → AI agents** under **Find an AI to install**. Profiles are named for
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 

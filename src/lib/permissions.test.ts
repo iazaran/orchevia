@@ -255,8 +255,9 @@ describe('tool permissions', () => {
 it('says in a few words what a rule allows', () => {
   const texts = {
     Read: 'read files',
-    'Bash(python3 *)': 'run python3',
-    'Bash(git status:*)': 'run git status',
+    'Bash(python3 *)': 'run “python3” with anything after it',
+    'Bash(git status:*)': 'run “git status” with anything after it',
+    'Bash(git push origin main)': 'run “git push origin main”',
     Bash: 'run any program',
     mcp__claude_ai_Google_Drive: 'use the app Google Drive',
     mcp__jira__get_issue: 'use get issue of the app jira',

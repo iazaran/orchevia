@@ -402,7 +402,9 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
     'Some steps need more than their AI agent is allowed to do.',
   ).parentElement as HTMLElement;
   expect(notice).toHaveTextContent('Implementer');
-  expect(notice).toHaveTextContent('use the app jira, run gh pr');
+  expect(notice).toHaveTextContent(
+    'use the app jira, run “gh pr” with anything after it',
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Allow these' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
   await waitFor(() =>
@@ -455,7 +457,7 @@ it('asks once whether agents work without asking, then never again', async () =>
   // One question covers every declared tool: no separate grant list yet.
   expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   expect(
-    screen.getByLabelText(/also for Implementer \(Only what I name\)/),
+    screen.getByLabelText(/also for Implementer \(Also what I name\)/),
   ).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Allow everything, always' }));
   await waitFor(() =>

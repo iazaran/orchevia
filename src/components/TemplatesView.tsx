@@ -891,8 +891,9 @@ export function TemplatesView(): React.JSX.Element {
                     }}
                   />
                   <p className="field-hint">
-                    Every step works here: your AI changes and checks this repository. You
-                    can choose another one later in the settings of the workflow.
+                    The steps work here: your AI changes and checks this repository. An AI
+                    with a folder of its own works there. You can choose another one later
+                    in the settings of the workflow.
                   </p>
                 </>
               )}

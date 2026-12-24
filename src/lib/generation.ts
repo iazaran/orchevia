@@ -548,12 +548,16 @@ export function describeGeneratedStep(
       : `${fileText(file)} (${file.path.trim()})`;
   }
   if (node.type === 'wait') return `Waits ${waitText(node.config.waitSecs ?? 0)}`;
-  if (node.type === 'message')
-    return (
-      (messageTarget(node.config) === 'inbox'
-        ? 'To your Inbox: '
-        : 'To your Inbox and services: ') + (node.config.message ?? 'missing text')
-    );
+  if (node.type === 'message') {
+    const to = messageTarget(node.config);
+    const place =
+      to === 'inbox'
+        ? 'your Inbox'
+        : to === ''
+          ? 'your Inbox and services'
+          : 'one of your services';
+    return `To ${place}: ${node.config.message ?? 'missing text'}`;
+  }
   if (node.type === 'approval') return 'Human approval';
   if (node.type === 'condition') return 'True / false decision';
   return '';

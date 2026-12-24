@@ -254,7 +254,7 @@ model. CLI-reported dollar estimates stay separate from what you actually pay.
 <td width="50%" valign="top">
 
 **Profiles per role.** Give your planner, maker and reviewers different models,
-effort levels and permissions. Use **Find a CLI to install** to explore other tools.
+effort levels and permissions. Use **Find an AI to install** to explore other tools.
 
 <img src="./docs/images/agents.webp" alt="AI agents grouped under Claude Code, Codex and Gemini CLI, with filters, profile checks and a link to plan settings." />
 
@@ -399,7 +399,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
 - **Command line.** `orchevia run "Weekly notes"` starts a workflow from a terminal,
   a script or cron, with clear exit codes and JSON output. It works without a
   display. [Commands and exit codes](./docs/command-line.md)
-- **Templates and Playbooks.** Thirty-nine built-in templates for code, business and
+- **Templates and Playbooks.** Forty-eight built-in templates for code, business and
   daily work, content, research, media and data (three use MCP), searchable by kind, versioned JSON import
   and export, and per-repository test, lint and build commands, conventions
   and reviewer choices that **Detect commands** fills from package.json, Cargo.toml,

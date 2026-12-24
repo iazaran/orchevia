@@ -97,7 +97,7 @@ function overdueNote(schedule: Schedule): string | null {
   if (Date.parse(schedule.nextRunAt) > Date.now()) return null;
   return schedule.deferredSlot !== undefined
     ? 'It waits until another run is finished.'
-    : 'It starts within a minute.';
+    : 'It starts with the next look, within a minute, unless a limit holds it.';
 }
 
 export function AutomationsView(): React.JSX.Element {
@@ -693,7 +693,8 @@ export function AutomationsView(): React.JSX.Element {
               </button>
             )}
             <span className="field-hint">
-              A schedule starts at most a minute late while Orchevia runs.
+              Orchevia looks every minute what is due. A start can wait for a run that
+              still works, and your monthly budget can hold it.
             </span>
           </div>
         </section>

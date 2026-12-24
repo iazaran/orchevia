@@ -59,11 +59,11 @@ no agent of its own.
   one and explains below it what needs attention.
   Use **Edit** to change the model, role or permissions, or **Plan & usage**
   to open its billing settings.
-- Leave **Executable** blank for automatic detection. Orchevia compares
+- Leave **Where the program is**, under **More settings**, blank for automatic detection. Orchevia compares
   versions of built-in tools in the search path, including bundled Codex
   installations. It checks the CLI entry point when versions compete and
   keeps search order on ties. To pin a version, enter its full path. Choose
-  **Check models with this executable** only for a program you trust.
+  **Check this program** only for a program you trust.
 - Choose **Look again** after installing a CLI or changing accounts. Codex
   and Claude Code report model IDs, aliases and reasoning options during
   initialization. Orchevia sends no prompt for this check. The list may
@@ -307,7 +307,7 @@ profile speed instead, remove any conflicting settings in **Additional arguments
 Claude accepts a single `--settings` value, so keep **CLI settings** if you pass
 your own settings file or JSON.
 
-To request **Fast**, select a model and choose **Check Fast availability**. The
+To request **Fast**, select a model and choose **Check if Fast works**. The
 desktop app asks the detected CLI about that model and signed-in account without
 sending a prompt. It checks again when you save. Fast stays unavailable for a
 custom executable, conflicting model or provider overrides, an unverified
@@ -359,7 +359,7 @@ the app-wide choice:
 | ----------------------------- | ----------------------------------------------- | -------------------------------------------- |
 | As for all my AIs (default)   | the app-wide choice above                       | the app-wide choice above                    |
 | As set in Claude Code / Codex | no flag                                         | no flag                                      |
-| Only what I name              | `--allowedTools <rules>` on top of the settings | not offered: Codex has no tool allow-list    |
+| Also what I name              | `--allowedTools <rules>` on top of the settings | not offered: Codex has no tool allow-list    |
 | Full access                   | `--permission-mode bypassPermissions`           | `--dangerously-bypass-approvals-and-sandbox` |
 
 - **As for all my AIs** resolves, before each run, to Full access or the CLI's settings.
@@ -372,7 +372,7 @@ the app-wide choice:
   do not allow; it does not apply `defaultMode: bypassPermissions` from a project's
   `.claude/settings.local.json`. Codex `exec` without a sandbox setting is
   read-only.
-- **Only what I name** lists Claude Code allow rules: a tool name (`Edit`, `Write`), an
+- **Also what I name** lists Claude Code allow rules: a tool name (`Edit`, `Write`), an
   MCP server (`mcp__<server>`) or one of its tools, or a tool with a specifier
   (`Bash(git status *)`, `WebFetch(domain:example.com)`). What the Claude Code
   settings already allow still applies. Rules are validated: at most 64, no
@@ -384,7 +384,7 @@ the app-wide choice:
   `--dangerously-skip-permissions`) lists **Run AI CLI with full access** among its
   automation risks, and its schedules need the per-schedule trusted opt-in.
 
-While a profile uses **Only what I name** or full access, extra arguments that
+While a profile uses **Also what I name** or full access, extra arguments that
 set permissions themselves (`--permission-mode`, `--allowedTools`,
 `--dangerously-skip-permissions`; Codex `--sandbox`, `--full-auto`) are rejected.
 
@@ -412,7 +412,7 @@ decides them once:
   connector, MCP server or web tool works in a step only when your Claude Code
   settings allow it, or when you allow it here: each connector has a switch, and
   **Allow all** covers the rest. Allowed rules reach profiles that follow the app
-  default as `--allowedTools` on top of your settings (one at **As set in Claude Code** gets none; one at **Only what I name** keeps its own list, and
+  default as `--allowedTools` on top of your settings (one at **As set in Claude Code** gets none; one at **Also what I name** keeps its own list, and
   **Allow these** copies them into a profile's new list, where they stay
   when you later turn them off here). Anything allowed
   that the list does not show (not found yet, renamed or removed in Claude Code)
@@ -461,9 +461,9 @@ result's `permission_denials`, so Orchevia reads them:
   adding the missing rules to the step's profile. A model that is refused one tool
   often tries another next time, so allow-lists can take several rounds; full
   access ends them at once. Then choose **Go on from this step** in the run. The confirmation also lists any saved
-  allowed tools that switching the profile to **Only what I name** applies again. A
+  allowed tools that switching the profile to **Also what I name** applies again. A
   profile whose extra arguments set permissions itself (for example
-  `--allowedTools`) is not changed automatically: move those rules into **Only what I name** first.
+  `--allowedTools`) is not changed automatically: move those rules into **Also what I name** first.
 
 Text-output invocations (a profile whose extra arguments set `--output-format` or
 `--input-format`, and workflow generation) have no result event, so refused

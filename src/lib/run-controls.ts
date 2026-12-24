@@ -247,9 +247,10 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
     const check = key.startsWith('feedback:');
     const id = check ? key.slice('feedback:'.length) : key;
     const node = workflow.nodes.find((n) => n.id === id);
-    if (check && node !== undefined && node.type !== 'agent')
+    if (node === undefined) throw new Error(`There is no step '${key}' for this result.`);
+    if (check && node.type !== 'agent')
       throw new Error(`Feedback-check fixtures need an AI step; '${id}' is not one.`);
-    if (!node || (!isEffectful(node.type) && node.type !== 'approval'))
+    if (!isEffectful(node.type) && node.type !== 'approval')
       throw new Error(`'${id}' gives no result that you could write.`);
     if (!Array.isArray(fixtures) || fixtures.length > 1000)
       throw new Error('At most 1000 fixture attempts per node.');

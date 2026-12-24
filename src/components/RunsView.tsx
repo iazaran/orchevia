@@ -1764,8 +1764,9 @@ export function RunsView(): React.JSX.Element {
                   )}
                   {activeRun.execution?.recoveredFrom && (
                     <p className="field-hint">
-                      This run goes on after {activeRun.execution.recoveredFrom}. Steps
-                      that were done there are not done again.
+                      This run goes on after {activeRun.execution.recoveredFrom}. It uses
+                      the results from there, except for steps that were chosen to be done
+                      again.
                     </p>
                   )}
                 </header>

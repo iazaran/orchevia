@@ -750,7 +750,7 @@ export function AgentsView(): React.JSX.Element {
                   }
                 >
                   {p.permissionLevel === 'allowedTools'
-                    ? `Only what you named (${String((p.allowedTools ?? []).length)})`
+                    ? `Also what you named (${String((p.allowedTools ?? []).length)})`
                     : p.permissionLevel === 'fullAccess'
                       ? 'Full access'
                       : p.permissionLevel === 'cliSettings'

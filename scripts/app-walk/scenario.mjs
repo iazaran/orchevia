@@ -14,11 +14,12 @@ export const PAGES = [
 ];
 /** The line under the title: the name itself is on every page, in the tabs. */
 export const SECTIONS = [
-  ['AI agents', 'the job each does and what they may do'],
+  ['AI agents', 'the job of each one, and what they may do'],
   ['Apps (MCP)', 'Apps your workflows read and act in'],
+  ['Keys', 'Keys of online services, kept safely'],
   ['Tools & folders', 'media tools and where runs keep their files'],
-  ['Playbooks', 'What Orchevia should know about each project'],
-  ['Memory', 'What earlier runs carry into the next ones'],
+  ['Playbooks', 'What Orchevia knows about each of your projects'],
+  ['Memory', 'What a run remembers for the next one'],
   ['Usage & costs', 'Tokens, time and estimated cost'],
   ['General', 'your work and how Orchevia looks'],
 ];

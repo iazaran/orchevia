@@ -321,8 +321,9 @@ export function ruleText(rule: string): string {
       ? `use the app ${app}`
       : `use ${tool.replaceAll('_', ' ')} of the app ${app}`;
   }
-  const command = /^Bash\((.+?)(?::\*| \*)?\)$/.exec(rule);
-  if (command !== null) return `run ${command[1] ?? ''}`;
+  const command = /^Bash\((.+?)(:\*| \*)?\)$/.exec(rule);
+  if (command !== null)
+    return `run “${command[1] ?? ''}”${command[2] === undefined ? '' : ' with anything after it'}`;
   return Object.hasOwn(TOOL_TEXT, rule) ? (TOOL_TEXT[rule] ?? rule) : `use ${rule}`;
 }
 

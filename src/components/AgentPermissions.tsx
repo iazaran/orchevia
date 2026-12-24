@@ -31,7 +31,7 @@ const OPTIONS: { level: AppPermissionDefault; title: string; hint: string }[] = 
   {
     level: 'cliSettings',
     title: 'Only what is allowed in the program',
-    hint: 'The settings of Claude Code or Codex decide. What they do not allow is refused, the step fails, and Orchevia offers to allow just that.',
+    hint: 'The settings of Claude Code or Codex decide. What they do not allow is refused, and the step fails. For Claude Code, Orchevia then offers to allow just that.',
   },
 ];
 
@@ -206,8 +206,8 @@ export function AgentAccessChoice({
       <p className="field-hint" style={{ margin: '4px 0 8px' }}>
         Claude Code and Codex cannot stop and ask you while a step runs. If you allow
         everything, they can run any program, change any file and use any connected app,
-        in every workflow. If not, a step that needs more fails, and you can allow just
-        that. You change it in Settings → AI agents.
+        in every workflow. If not, a step that needs more fails. For Claude Code you can
+        then allow just that. You change it in Settings → AI agents.
       </p>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>

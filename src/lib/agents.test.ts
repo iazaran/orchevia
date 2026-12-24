@@ -822,7 +822,7 @@ describe('profile permissions', () => {
         allowedTools: ['Edit'],
       }),
     ).toEqual([
-      '“Only what I name” works only with Claude Code.',
+      '“Also what I name” works only with Claude Code.',
       'Codex has no tool allow-list. Use Codex settings or Full access.',
     ]);
     expect(

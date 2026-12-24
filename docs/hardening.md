@@ -41,7 +41,7 @@ project accepts. Honest limitations beat aspirational claims.
 
 ## Diagnostics
 
-Settings → General → Export diagnostics bundle: versions, counts, tool presence,
+Settings → General → Help with a problem → **Show the report**: versions, counts, tool presence,
 recent error titles. No prompts, files, or credentials. Review before sharing;
 nothing ever uploads automatically.
 

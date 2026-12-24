@@ -437,8 +437,9 @@ export function RunMemoryView(): React.JSX.Element {
             <p>
               With a memory, a run knows what the runs before it did. A weekly digest
               leaves out what it told you last week, and a big project goes on where it
-              stopped. You can read, change or delete all of it. It stays on this
-              computer, and only the AI of a step reads it.
+              stopped. You can read, change or delete all of it. It is saved on this
+              computer. The AI of a step gets it with its task, and so does the AI that
+              shortens it, if you chose one.
             </p>
           </div>
           <ol className="playbook-steps">

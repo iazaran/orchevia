@@ -1015,7 +1015,11 @@ export function WorkflowsView(): React.JSX.Element {
         const [first] = blocking;
         if (first !== undefined) {
           // One thing at a time: the step opens, and the canvas lists the rest.
-          if (first.nodeId !== undefined) selectNode(first.nodeId);
+          const here = useAppStore.getState().activeWorkflowId === active.id;
+          if (first.nodeId !== undefined && here) {
+            selectNode(first.nodeId);
+            if (compact) showPanel('details');
+          }
           const left = blocking.length - 1;
           throw new Error(
             `${issueLine(active.definition, first)}${left > 0 ? ` After that, ${String(left)} more ${left === 1 ? 'thing' : 'things'} to finish.` : ''}`,
@@ -2791,8 +2795,9 @@ export function WorkflowsView(): React.JSX.Element {
                       </Notice>
                     )}
                     <p className="field-hint">
-                      These apps gave no answer yet. Check one to see its tools. Nothing
-                      runs. Then choose it on its step.
+                      These apps gave no answer yet. Check one to see its tools: the app
+                      starts for a moment, and none of its tools is used. Then choose it
+                      on its step.
                     </p>
                     <div className="wizard-row">
                       {pendingApps.map((app) => (

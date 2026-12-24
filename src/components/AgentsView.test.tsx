@@ -349,7 +349,7 @@ describe('agent profile permissions', () => {
       expect(saved?.permissionLevel).toBe('allowedTools');
       expect(saved?.allowedTools).toEqual(['mcp__jira', 'Bash(git status *)']);
     });
-    expect(await screen.findByText('Only what you named (2)')).toBeInTheDocument();
+    expect(await screen.findByText('Also what you named (2)')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Edit' }));
     await user.selectOptions(screen.getByLabelText('What it may do'), 'fullAccess');

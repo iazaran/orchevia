@@ -668,7 +668,7 @@ impl AgentProfile {
             }
         }
         if self.adapter != AdapterKind::Claude && !self.allowed_tools.is_empty() {
-            errors.push("“Only what I name” works only with Claude Code.".to_string());
+            errors.push("“Also what I name” works only with Claude Code.".to_string());
         }
         errors.extend(crate::permissions::validate_tool_rule_list(
             &self.allowed_tools,

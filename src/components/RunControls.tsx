@@ -491,8 +491,9 @@ export function StartRunDialog({
               title={limitHint('API value', saved.spendLimitUsd)}
             />
             <p className="field-hint">
-              The run waits for you when the AI steps reach this value. It counts what the
-              AI tells, so a step that is running can go over it. It is not what your plan
+              The run waits for you when the AI steps reach this value. It counts only
+              what the AI tells: Codex and many others tell no value, so limit their AI
+              attempts. A step that is running can go over it. It is not what your plan
               costs.
             </p>
           </div>
@@ -666,9 +667,10 @@ export function UsageLimitsDialog({
           placeholder="Optional"
         />
         <p className="field-hint">
-          What the same work would cost at the prices of the API. Claude Code and most
-          keys tell it, Codex and other programs do not. The run waits for you when it is
-          reached; a step that is running can go over it. It is not what your plan costs.
+          What the same work would cost at the prices of the API. Orchevia knows it for
+          Claude and OpenRouter. Codex and many others do not tell it, so limit their AI
+          attempts instead. The run waits for you when it is reached; a step that is
+          running can go over it. It is not what your plan costs.
         </p>
       </div>
       <MoreSettings

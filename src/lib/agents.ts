@@ -399,7 +399,7 @@ export function permissionLevelLabel(
     case 'appDefault':
       return `As for all my AIs (${permissionDefaultLabel(appDefault)})`;
     case 'allowedTools':
-      return 'Only what I name';
+      return 'Also what I name';
     case 'fullAccess':
       return 'Full access';
     default:
@@ -1446,7 +1446,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   }
   const allowedTools = profile.allowedTools ?? [];
   if (profile.adapter !== 'claude' && allowedTools.length > 0)
-    errors.push('“Only what I name” works only with Claude Code.');
+    errors.push('“Also what I name” works only with Claude Code.');
   errors.push(...validateToolRules(allowedTools, 'Allowed tools'));
   if (profile.browser === true && profile.adapter !== 'claude')
     errors.push('Only Claude Code can use your browser.');

@@ -332,12 +332,16 @@ export function reviewDraft(
     }
     if (node.type === 'file' && writesFile(c.file))
       details.add(`${step} writes to ${c.file?.path.trim() ?? 'a file'}.`);
-    if (node.type === 'message')
+    if (node.type === 'message') {
+      const to = messageTarget(c);
       details.add(
-        messageTarget(c) === 'inbox'
+        to === 'inbox'
           ? `${step} writes to your Inbox.`
-          : `${step} writes to your Inbox and the services you turned on.`,
+          : to === ''
+            ? `${step} writes to your Inbox and the services you turned on.`
+            : `${step} writes to one of your services, which you see on the step.`,
       );
+    }
     if (node.type === 'ticket' || node.type === 'mcp') {
       const app = matchingApps(node, preview, servers).find(
         (s) => s.id === c.mcpServerId,

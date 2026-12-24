@@ -7,7 +7,7 @@ locally installed CLI and authentication. It does not call a model provider itse
 ## Before enabling faster or scheduled work
 
 - For Claude Code and Codex, [profile speed](./agents.md#profile-speed) and
-  reasoning effort are independent. **Check Fast availability** checks support.
+  reasoning effort are independent. **Check if Fast works** checks support.
   It does not quote a price. Fast may consume more of your plan.
 - [Motif](./scheduling.md#motif-change-reports) can compare snapshots without
   using an AI profile. The Claude briefing starts with zero attempts allowed.
@@ -121,7 +121,7 @@ Adding profiles does not run their tools. Each setup check uses your account.
 
 Runs display fresh/resumed context and turn count. Token/cache counts and dollar
 estimates are available in collapsed **CLI usage** details on each step; the timeline's
-**CLI usage details** includes estimate coverage after agent attempts finish. Before
+**What the AI used** includes estimate coverage after agent attempts finish. Before
 any attempt has reported or finished without a report, the empty summary is hidden.
 A missing USD report stays unknown; it is never converted to zero.
 

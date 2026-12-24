@@ -200,8 +200,16 @@ function notificationWords(kind: string): string {
       return 'Costs';
     case 'message':
       return 'Message';
-    default:
+    case 'workspace':
+      return 'Your devices';
+    case 'update':
+      return 'Orchevia';
+    case 'schedule-blocked':
+    case 'schedule-failed':
+    case 'watcher-error':
       return 'Automation';
+    default:
+      return 'News';
   }
 }
 

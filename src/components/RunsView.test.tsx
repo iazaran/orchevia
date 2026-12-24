@@ -994,7 +994,7 @@ it('shows refused tool calls and adds the suggested rules to the profile', async
   expect(panel).toHaveTextContent('git status');
   expect(screen.getByText('tools refused')).toBeInTheDocument();
   const user = userEvent.setup();
-  expect(panel).toHaveTextContent('needs your permission to run git status');
+  expect(panel).toHaveTextContent('needs your permission to run “git status');
   await user.click(within(panel).getByRole('button', { name: 'Allow these' }));
   await user.click(
     within(await screen.findByRole('alertdialog')).getByRole('button', {

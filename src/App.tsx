@@ -404,7 +404,7 @@ export function App(): React.JSX.Element {
           );
         })}
         <div className="sidebar-foot">
-          {loading ? 'Loading…' : 'Your work stays on your computer'}
+          {loading ? 'Loading…' : 'Saved on your computer'}
         </div>
         <WorkspaceShortcut />
         <button

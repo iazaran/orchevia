@@ -395,8 +395,8 @@ pub fn denial_message(denials: &[PermissionDenial]) -> String {
     let calls = denials.len();
     format!(
         "Claude refused {calls} tool call{}, because this AI may not do that, so its work is \
-         incomplete: {}. Add the rule{} to what this AI may do, or choose “Allow everything, \
-         always” (both in Settings → AI agents), then try again.",
+         incomplete: {}. Add the rule{} to what this AI may do, or give this AI full \
+         access (both in Settings → AI agents), then try again.",
         if calls == 1 { "" } else { "s" },
         listed.join("; "),
         if denied_rules(denials).len() == 1 {
@@ -618,7 +618,7 @@ mod tests {
         assert!(message.contains(
             "mcp__claude_ai_Atlassian_Rovo_2__getJiraIssue (allow with mcp__claude_ai_Atlassian_Rovo_2)"
         ));
-        assert!(message.contains("“Allow everything, always” (both in Settings → AI agents)"));
+        assert!(message.contains("give this AI full access (both in Settings → AI agents)"));
         assert!(message.contains("Add the rules to what this AI may do"));
         assert!(claude_denials(&json!(null)).is_empty());
     }

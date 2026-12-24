@@ -479,14 +479,16 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
                 CheckStatus::Warning,
                 format!("Steps that edit files will be refused with these allowed tools. {what}"),
             ),
-            "Let this AI use `Edit` and `Write` in Settings → AI agents (What it may do → Only what I name), or choose “Allow everything, always” below “What your AIs may do”.",
+            "Let this AI use `Edit` and `Write` in Settings → AI agents (What it may do → Also what I name), or give it full access there.",
         ),
         PermissionLevel::AppDefault | PermissionLevel::CliSettings => {
             let settings = profile.adapter.display_name();
-            let hint = if profile.adapter.supports_profile_controls() {
+            let hint = if !profile.adapter.supports_profile_controls() {
+                "Review the CLI's permissions for headless use, then check again."
+            } else if profile.permission_level == PermissionLevel::AppDefault {
                 "Choose “Allow everything, always” in Settings → AI agents below “What your AIs may do”, or choose what this AI may do in its own form."
             } else {
-                "Review the CLI's permissions for headless use, then check again."
+                "Choose what this AI may do in its form, in Settings → AI agents."
             };
             with_hint(
                 item(
@@ -718,20 +720,20 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","per
     #[test]
     fn cli_settings_that_refuse_edits_warn_with_the_way_out() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = claude_stub(dir.path(), false, "[]");
-        let report = check_agent_setup(&profile(
-            AdapterKind::Claude,
-            cli,
-            PermissionLevel::CliSettings,
-        ));
-        assert_eq!(report.status, CheckStatus::Warning);
-        let edit = report.items.iter().find(|i| i.id == "editFile").unwrap();
-        assert!(edit.detail.contains("Claude Code settings"));
-        assert!(edit
-            .hint
-            .as_deref()
-            .unwrap()
-            .contains("What your AIs may do"));
+        // The choice for all AIs helps only one that follows it.
+        for (level, follows) in [
+            (PermissionLevel::CliSettings, false),
+            (PermissionLevel::AppDefault, true),
+        ] {
+            let cli = claude_stub(dir.path(), false, "[]");
+            let report = check_agent_setup(&profile(AdapterKind::Claude, cli, level));
+            assert_eq!(report.status, CheckStatus::Warning);
+            let edit = report.items.iter().find(|i| i.id == "editFile").unwrap();
+            assert!(edit.detail.contains("Claude Code settings"));
+            let hint = edit.hint.as_deref().unwrap();
+            assert!(hint.contains("what this AI may do in its"), "{hint}");
+            assert_eq!(hint.contains("What your AIs may do"), follows, "{hint}");
+        }
     }
 
     #[test]
