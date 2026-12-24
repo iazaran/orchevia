@@ -35,8 +35,9 @@ test('the walk uses words that the app still has', () => {
   const source = words('src') + readFileSync('crates/core/src/templates.rs', 'utf8');
   assert.ok(said.length > 25);
   for (const text of said)
-    for (const part of text.split(' Local approval demo'))
-      assert.ok(source.includes(part.replace(/^ · /, '')), part);
+    // One button has a name and a note, which come from two places.
+    for (const part of text.split(/ (?=See how it works)/))
+      assert.ok(source.includes(part), part);
   assert.ok(source.includes('} steps done`'));
 });
 

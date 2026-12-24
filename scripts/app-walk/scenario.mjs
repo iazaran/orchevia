@@ -103,7 +103,7 @@ export async function walk(open, log = console.log) {
     }
 
     await press('Templates');
-    await press('First Workflow Local approval demo · No AI needed');
+    await press('First Workflow See how it works · No AI needed');
     await sees('Try a run with a local command, an approval', 'a template');
     await press('Create workflow');
     await sees('First Workflow', 'the canvas');
