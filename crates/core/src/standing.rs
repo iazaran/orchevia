@@ -347,9 +347,11 @@ pub(crate) fn asked_in(metadata: &str) -> Option<Asked> {
 }
 
 /// Whether an approval went on by itself. Nobody looked, so a run that goes on
-/// after a failure asks.
+/// after a failure asks. An exact approval can have the same name further
+/// inside: a pull request is "standing: open" there.
 pub(crate) fn by_itself(row: &crate::db::StoredNodeResult) -> bool {
-    row.structured_json.contains("\"standing\"")
+    serde_json::from_str::<serde_json::Value>(&row.structured_json)
+        .is_ok_and(|about| about["standing"].is_object())
 }
 
 /// What to offer with the approval that a run waits for. `None` when it waits

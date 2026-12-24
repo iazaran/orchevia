@@ -703,3 +703,63 @@ async fn a_rehearsal_checks_and_sends_nothing() {
     assert_eq!(desk.bench.row("one", "check").stdout, "PASS");
     assert!(desk.sent().is_empty());
 }
+
+/// What is certain about a run (`evidence.rs`).
+#[tokio::test]
+async fn the_evidence_names_facts_without_a_source_and_sources_that_changed() {
+    use crate::evidence::{of_run, CheckKind, Now, OpenKind, Outcome};
+    let desk = Desk::new(bookings());
+    let draft = "Dear Iman, we look forward to seeing you on 12 May. You can arrive at 10:00.";
+    desk.answer("one", "Iman", draft).await;
+    let found = of_run(&desk.bench.db, "one").unwrap();
+    let facts = |found: &crate::evidence::Evidence| {
+        let one = (found.checks.iter()).find(|one| one.kind == CheckKind::Facts);
+        one.cloned().unwrap()
+    };
+    assert_eq!(facts(&found).outcome, Outcome::Failed);
+    let open: Vec<_> = (found.open.iter())
+        .map(|one| (one.kind, one.words.as_str()))
+        .collect();
+    assert_eq!(open, [(OpenKind::Fact, "You can arrive at 10:00")]);
+    assert_eq!(found.counts.outdated, 0, "{:#?}", found.about);
+
+    desk.say("bookings.csv", "Confirmed, Iman, 12 May, check-in 10:00\n");
+    let found = of_run(&desk.bench.db, "one").unwrap();
+    let list = (found.about.iter()).find(|one| one.name == "bookings.csv");
+    assert_eq!(list.unwrap().now, Now::Changed);
+    assert!(facts(&found).changed.is_some());
+}
+
+#[tokio::test]
+async fn the_evidence_keeps_a_problem_that_a_person_let_through() {
+    use crate::evidence::{of_run, OpenKind};
+    let desk = Desk::new(bookings());
+    desk.answer("one", "Noor", NOOR).await;
+    let (id, exact) = desk.asked("one");
+    let edit = Edit {
+        node_id: "send".into(),
+        content: Some("Welcome, Noor. Check-in starts at 14:00.".into()),
+        ..Edit::default()
+    };
+    let engine = desk.bench.engine();
+    let checks = engine.check_words("one", id, &edit).unwrap();
+    let mut reviewed = yes(&exact);
+    reviewed.edits = vec![edit];
+    reviewed.allow = vec![Allow {
+        node_id: "send".into(),
+        key: checks[0].report.claims[0].key.clone(),
+        note: "I called Noor.".into(),
+    }];
+    desk.decide("one", id, &reviewed).await.unwrap();
+    let found = of_run(&desk.bench.db, "one").unwrap();
+    let allowed = &found.decisions[0].allowed[0];
+    assert_eq!(
+        (&*allowed.words, &*allowed.note),
+        ("14:00", "I called Noor.")
+    );
+    let [open] = &found.open[..] else {
+        panic!("{:#?}", found.open);
+    };
+    assert_eq!(open.kind, OpenKind::Allowed);
+    assert_eq!((&*open.words, &*open.note), ("14:00", "I called Noor."));
+}

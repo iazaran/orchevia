@@ -1,0 +1,492 @@
+/**
+ * The evidence of a simulated run, as far as a browser can tell it (mirror of
+ * `orchevia-core` `evidence.rs`). It has no Git, no commits and no other
+ * devices, and its files never change, so none of that is claimed here.
+ */
+import type { OutsideAction } from './actions';
+import { renderCondition } from './conditions';
+import { exactIn } from './exact';
+import type {
+  Check,
+  Decision,
+  Disagreement,
+  Evidence,
+  OpenThing,
+  Statement,
+  Subject,
+} from './evidence';
+import { reportIn } from './fact-check';
+import { keepsRecords } from './file-step';
+import { OPEN_STATUSES, ROUND_NODE, type RunFeedback } from './feedback';
+import { readableOutput } from './nested';
+import type { RunFile } from './outputs';
+import {
+  ANSWERED,
+  answersOf,
+  ASKING,
+  FEEDBACK_CHECK,
+  openQuestions,
+  roundOf,
+} from './questions';
+import { recordsKept } from './record-words';
+import { LEFT_OUT, resultMetadata } from './run-controls';
+import type { FoundKind, PrivateText } from './share-copy';
+import { reportedSeverity } from './severity';
+import { standingOf } from './standing';
+import { digestOf, looksLikeTestCommand, parseTestCounts } from './step-summary';
+import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
+
+interface SimulatedRun {
+  run: StoredRun;
+  workflow: Workflow;
+  rows: readonly StoredNodeResult[];
+  outside: readonly OutsideAction[];
+  feedback: readonly RunFeedback[];
+  files: readonly RunFile[];
+}
+
+const TALK = new Set([FEEDBACK_CHECK, ASKING, ANSWERED]);
+const isOver = (run: StoredRun): boolean =>
+  ['succeeded', 'failed', 'cancelled'].includes(run.status);
+const line = (text: string, most = 240): string => {
+  const first = text.trim().split('\n')[0]?.trim() ?? '';
+  return first.length > most ? `${first.slice(0, most).trimEnd()}…` : first;
+};
+
+function kindOf(node: WorkflowNode, workflow: Workflow): Check['kind'] | null {
+  const command = [node.config.executable ?? '', ...(node.config.args ?? [])].join(' ');
+  switch (node.type) {
+    case 'command':
+      return looksLikeTestCommand(command)
+        ? 'tests'
+        : workflow.edges.some(
+              (edge) => edge.source === node.id && edge.label === 'failure',
+            )
+          ? 'command'
+          : null;
+    case 'condition':
+      return 'condition';
+    case 'data':
+      return node.config.data?.changes.some((op) => op.op === 'check') === true
+        ? 'facts'
+        : null;
+    case 'file':
+      return keepsRecords(node) ? 'records' : null;
+    default:
+      return null;
+  }
+}
+
+function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {
+  const all: Check[] = [];
+  const practice = run.execution?.options.dryRun === true;
+  const last = new Map(rows.map((row) => [row.nodeId, row.id]));
+  for (const row of rows) {
+    const node = workflow.nodes.find((one) => one.id === row.nodeId);
+    if (node === undefined || TALK.has(row.status)) continue;
+    const base = {
+      nodeId: node.id,
+      step: name(node.id),
+      at: row.finishedAt ?? row.startedAt,
+    };
+    if (node.type === 'agent') {
+      if (practice || row.status === 'skipped') continue;
+      (digestOf(row)?.commands ?? []).forEach((command, index) => {
+        if (command.test !== true) return;
+        all.push({
+          ...base,
+          key: `${String(row.id)}.${String(index)}`,
+          kind: 'tests',
+          what: line(command.command),
+          outcome:
+            command.status === 'succeeded'
+              ? 'passed'
+              : command.status === 'failed'
+                ? 'failed'
+                : 'unknown',
+          ...(command.exitCode !== undefined && { exitCode: command.exitCode }),
+          byAi: true,
+        });
+      });
+      continue;
+    }
+    const kind = kindOf(node, workflow);
+    if (kind === null) continue;
+    const about = resultMetadata(row);
+    const check: Check = {
+      ...base,
+      key: String(row.id),
+      kind,
+      what: line(
+        kind === 'condition' && node.config.condition !== undefined
+          ? renderCondition(node.config.condition)
+          : node.type === 'command'
+            ? [node.config.executable ?? '', ...(node.config.args ?? [])].join(' ')
+            : '',
+      ),
+      outcome: row.status === 'succeeded' ? 'passed' : 'failed',
+      ...(last.get(node.id) !== row.id && { superseded: true }),
+    };
+    if (row.status === 'skipped') {
+      if (kind === 'condition' && row.error !== LEFT_OUT) continue;
+      all.push({
+        ...check,
+        outcome: 'skipped',
+        skipped: row.error === LEFT_OUT ? 'leftOut' : 'otherWay',
+      });
+      continue;
+    }
+    if (practice || about.simulated === true || about.rehearsed !== undefined) {
+      all.push({
+        ...check,
+        outcome: 'skipped',
+        skipped: practice || about.simulated === true ? 'sample' : 'onlyShown',
+      });
+      continue;
+    }
+    if (!['succeeded', 'failed', 'retrying'].includes(row.status)) continue;
+    if (kind === 'condition')
+      check.outcome =
+        about.branch === 'true' ? 'yes' : about.branch === 'false' ? 'no' : 'unknown';
+    if (kind === 'tests' || kind === 'command') {
+      const tests = parseTestCounts(`${row.stdout}\n${row.stderr}`);
+      if (row.exitCode !== undefined) check.exitCode = row.exitCode;
+      if (tests !== null) {
+        check.tests = tests;
+        if (tests.failed > 0) check.outcome = 'failed';
+      }
+      if (check.outcome === 'failed') check.detail = line(row.error ?? row.stderr);
+    }
+    const report = kind === 'facts' ? reportIn(row.structuredJson) : null;
+    if (report !== null) {
+      check.detail = report.summary;
+      if (!report.pass) check.outcome = 'failed';
+    }
+    const kept = kind === 'records' ? recordsKept(row) : null;
+    if (kept !== null) check.detail = kept.summary;
+    all.push(check);
+  }
+  if (isOver(run))
+    for (const node of workflow.nodes) {
+      const kind = kindOf(node, workflow);
+      if (kind === null || kind === 'condition' || last.has(node.id)) continue;
+      all.push({
+        key: `${run.id}/${node.id}`,
+        nodeId: node.id,
+        step: name(node.id),
+        kind,
+        what: '',
+        outcome: 'skipped',
+        skipped: 'notReached',
+      });
+    }
+  all.forEach((check, index) => {
+    const later = all
+      .slice(index + 1)
+      .filter(
+        (one) =>
+          one.outcome !== 'skipped' &&
+          one.kind === check.kind &&
+          one.nodeId === check.nodeId,
+      )
+      .at(-1);
+    if (later === undefined) return;
+    check.superseded = true;
+    if (check.outcome === 'failed' && later.outcome === 'passed' && later.at)
+      check.repairedAt = later.at;
+  });
+  return all;
+}
+
+type Name = (nodeId: string) => string;
+
+function statementsOf(
+  { run, workflow, rows }: SimulatedRun,
+  checks: readonly Check[],
+  name: Name,
+): Statement[] {
+  if (run.execution?.options.dryRun === true) return [];
+  const ran = checks.filter(
+    (one) => one.kind === 'tests' && one.outcome !== 'skipped' && one.superseded !== true,
+  );
+  return workflow.nodes
+    .filter((node) => node.type === 'agent')
+    .flatMap((node): Statement[] => {
+      const row = rows
+        .filter((one) => one.nodeId === node.id && one.status === 'succeeded')
+        .at(-1);
+      const text = row === undefined ? '' : readableOutput(row).trim();
+      if (row === undefined || text === '') return [];
+      const good = /\bFAIL\b/.test(text) ? false : /\bPASS\b/.test(text) ? true : null;
+      const severity = reportedSeverity(text);
+      const claims = text
+        .split(/[.!]\s|\n/)
+        .map((words) => words.trim())
+        .filter((words) =>
+          /\btests? (?:all )?(?:pass|passed|ran|run|are green)\b/i.test(words),
+        )
+        .slice(0, 3);
+      return [
+        {
+          nodeId: node.id,
+          step: name(node.id),
+          at: row.finishedAt ?? row.startedAt,
+          findings: 0,
+          words: line(text),
+          ...(good !== null && { good }),
+          ...(severity !== null && { severity }),
+          ...(claims.length > 0 && {
+            claims: claims.map((words) => ({
+              words,
+              beside: ran.slice(0, 5).map((one) => one.key),
+            })),
+          }),
+        },
+      ];
+    });
+}
+
+function disagreementOf(statements: readonly Statement[]): Disagreement[] {
+  const sides = statements.filter((one) => one.good !== undefined);
+  if (!sides.some((one) => one.good) || sides.every((one) => one.good)) return [];
+  return [
+    {
+      sides: sides.map(({ nodeId, step, good, severity, words }) => ({
+        nodeId,
+        step,
+        words,
+        ...(good !== undefined && { good }),
+        ...(severity !== undefined && { severity }),
+      })),
+    },
+  ];
+}
+
+function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Decision[] {
+  const all: Decision[] = [];
+  for (const row of rows) {
+    const at = row.finishedAt ?? row.startedAt;
+    const step = name(row.nodeId);
+    if (row.status === 'approved' || row.status === 'rejected') {
+      if (resultMetadata(row).simulated === true) continue;
+      const actions = exactIn(row)?.actions ?? [];
+      const changed = actions.filter((one) => one.edited === true).map((one) => one.does);
+      all.push({
+        kind: standingOf(row) !== null ? 'byItself' : row.status,
+        step,
+        at,
+        ...(row.stdout.trim() !== '' && { words: row.stdout.trim() }),
+        ...(changed.length > 0 && { changedWords: changed }),
+      });
+    } else if (row.status === ANSWERED) {
+      const asked = resultMetadata(row).questionsResultId;
+      const round = rows.find((one) => one.id === asked);
+      const questions = round === undefined ? null : roundOf(round);
+      const answers = answersOf(row) ?? [];
+      all.push({
+        kind: 'answered',
+        step,
+        at,
+        answers: (questions?.items ?? []).map(({ id, question }) => {
+          const answer = answers.find((one) => one.id === id);
+          return {
+            question,
+            answer: [...(answer?.choices ?? []), answer?.text ?? '']
+              .filter((part) => part.trim() !== '')
+              .join(', '),
+          };
+        }),
+      });
+    } else if (row.status === 'skipped' && row.error === LEFT_OUT)
+      all.push({ kind: 'leftOut', step, at });
+  }
+  for (const item of feedback)
+    all.push({
+      kind: 'feedback',
+      step: name(item.nodeId),
+      at: item.createdAt,
+      words: item.text,
+      result: item.status,
+    });
+  for (const one of outside)
+    if (one.proof === 'person')
+      all.push({
+        kind: 'looked',
+        step: one.step,
+        at: one.updatedAt,
+        words: one.target,
+        result: one.state === 'confirmed' ? 'sent' : 'notSent',
+      });
+  return all.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+function openOf(
+  { run, workflow, rows, outside, feedback }: SimulatedRun,
+  checks: readonly Check[],
+  statements: readonly Statement[],
+  disagreements: readonly Disagreement[],
+  name: Name,
+): OpenThing[] {
+  const all: OpenThing[] = [];
+  const over = isOver(run);
+  for (const one of outside) {
+    const unknown = one.state === 'uncertain' || (one.state === 'pending' && over);
+    if (!unknown && one.state !== 'failed') continue;
+    all.push({
+      kind: unknown ? 'unknown' : 'notSent',
+      step: one.step,
+      words: one.target,
+      ...(one.problem !== '' && { note: one.problem }),
+    });
+  }
+  const latest = new Map<string, StoredNodeResult>();
+  for (const row of rows) if (!TALK.has(row.status)) latest.set(row.nodeId, row);
+  for (const row of latest.values()) {
+    const waiting = recordsKept(row)?.toReview ?? 0;
+    if (waiting > 0)
+      all.push({ kind: 'entries', step: name(row.nodeId), count: waiting });
+  }
+  if (!over)
+    for (const id of openQuestions([...rows]))
+      all.push({ kind: 'questions', step: name(id) });
+  for (const row of latest.values()) {
+    if (row.nodeId === ROUND_NODE || !workflow.nodes.some((one) => one.id === row.nodeId))
+      continue;
+    if (row.status === 'paused' && run.status === 'paused')
+      all.push({ kind: 'approval', step: name(row.nodeId) });
+    const told = checks.some((check) => check.key === String(row.id));
+    if ((row.status === 'failed' || row.status === 'cancelled') && !told)
+      all.push({
+        kind: 'step',
+        step: name(row.nodeId),
+        ...(row.error !== undefined && { note: line(row.error) }),
+      });
+  }
+  for (const check of checks) {
+    if (check.superseded === true) continue;
+    const skipped = check.skipped === 'leftOut' || check.skipped === 'notReached';
+    if (skipped || (check.outcome === 'failed' && check.kind !== 'facts'))
+      all.push({
+        kind: skipped ? 'checkSkipped' : 'checkFailed',
+        step: check.step,
+        ...(check.what !== '' && { words: check.what }),
+        ...(check.detail !== undefined && check.detail !== '' && { note: check.detail }),
+      });
+  }
+  for (const item of feedback)
+    if (
+      OPEN_STATUSES.includes(item.status) ||
+      ['needs-attention', 'not-processed', 'late'].includes(item.status)
+    )
+      all.push({
+        kind: 'feedback',
+        step: name(item.nodeId),
+        words: line(item.text),
+        ...(item.decision !== '' && { note: item.decision }),
+      });
+  for (const one of statements) {
+    const claim = one.claims?.find(({ beside }) => beside.length === 0);
+    if (claim !== undefined)
+      all.push({ kind: 'claim', step: one.step, words: claim.words });
+  }
+  for (const { sides } of disagreements)
+    all.push({ kind: 'disagreement', words: sides.map(({ step }) => step).join(', ') });
+  return all;
+}
+
+export function simulatedEvidence(from: SimulatedRun): Evidence {
+  const { run, workflow, outside, files } = from;
+  const name: Name = (id) => {
+    const label = workflow.nodes.find((node) => node.id === id)?.label?.trim() ?? '';
+    return label === '' ? id : label;
+  };
+  const checks = checksOf(from, name);
+  const statements = statementsOf(from, checks, name);
+  const disagreements = disagreementOf(statements);
+  const open = openOf(from, checks, statements, disagreements, name);
+  const about = files.map(({ path, relPath, size, modifiedAt }): Subject => ({
+    kind: 'file',
+    how: 'new',
+    name: relPath,
+    place: path,
+    size,
+    at: modifiedAt,
+    now: 'same',
+  }));
+  const standing = checks.filter((check) => check.superseded !== true);
+  const options = run.execution?.options;
+  return {
+    runId: run.id,
+    workflowName: workflow.name,
+    status: run.status,
+    startedAt: run.startedAt,
+    ...(run.finishedAt !== undefined && { finishedAt: run.finishedAt }),
+    ...(run.execution?.trial !== undefined
+      ? { practice: 'pastWork' as const }
+      : options?.dryRun === true
+        ? { practice: 'dryRun' as const }
+        : options?.rehearsal === true
+          ? { practice: 'rehearsal' as const }
+          : {}),
+    counts: {
+      ran: standing.filter((check) => check.outcome !== 'skipped').length,
+      failed: standing.filter((check) => check.outcome === 'failed').length,
+      skipped: standing.filter((check) => check.outcome === 'skipped').length,
+      repaired: checks.filter((check) => check.repairedAt !== undefined).length,
+      outdated: 0,
+      open: open.length,
+    },
+    about,
+    checks,
+    statements,
+    disagreements,
+    decisions: decisionsOf(from, name),
+    outside: outside.map((one) => ({
+      id: one.id,
+      step: one.step,
+      kind: one.kind,
+      target: one.target,
+      state: one.state,
+      proof: one.proof,
+      at: one.updatedAt,
+      ...(one.account !== '' && { account: one.account }),
+      ...(one.title !== '' && { title: one.title }),
+      ...(one.externalId !== '' && { externalId: one.externalId }),
+      ...(one.url !== '' && { url: one.url }),
+      ...(one.problem !== '' && { problem: one.problem }),
+    })),
+    open,
+    lookedAt: new Date().toISOString(),
+    canAsk: false,
+    leftOut: 0,
+    hidden: 0,
+  };
+}
+
+/** The plainest rules of `redact.rs`, enough to try the preview. */
+const RULES: [FoundKind, RegExp][] = [
+  ['secret', /\b(?:gh[opusr]_|github_pat_|sk-|xox[abpr]-|AKIA)[\w-]{8,}/g],
+  ['link', /\bhttps?:\/\/[^\s"'<>)`]*[^\s"'<>)`.,;:!?]/g],
+  ['mail', /[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.\p{L}{2,}/gu],
+  ['folder', /(?:~|\/(?:home|Users|tmp|var|work))(?:\/[^/\s"'`]+)*(?=\/[^/\s"'`]*)/g],
+  ['phone', /\+\d[\d ()./-]{6,20}\d/g],
+  ['amount', /[€$£] ?\d[\d.,]*\d|\b\d+(?:[.,]\d+)? ?(?:EUR|USD|GBP)\b/g],
+  ['person', /\b(?:Dear|Hi|Hello|Beste|Bonjour) (\p{Lu}[\p{L}’'-]+)/gu],
+];
+
+export function simulatedPrivateText(
+  text: string,
+  known: readonly PrivateText[],
+): PrivateText[] {
+  const all: (PrivateText & { at: number })[] = [];
+  const add = (kind: FoundKind, value: string, at: number): void => {
+    if (!all.some((one) => one.value === value)) all.push({ kind, value, at });
+  };
+  for (const { kind, value } of known) {
+    const at = text.indexOf(value);
+    if (at >= 0) add(kind, value, at);
+  }
+  for (const [kind, rule] of RULES)
+    for (const match of text.matchAll(rule)) add(kind, match[1] ?? match[0], match.index);
+  return all.sort((a, b) => a.at - b.at).map(({ kind, value }) => ({ kind, value }));
+}

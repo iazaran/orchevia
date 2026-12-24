@@ -7,6 +7,7 @@
 //! only because an answer, the program or the power was gone.
 
 use crate::db::{DbError, DbResult, SqliteDb};
+use crate::decided_from::{self, What};
 use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -525,6 +526,7 @@ impl SqliteDb {
             }
         };
         self.close_action(id, &end)?;
+        decided_from::note(&*self.connection()?, &before.run_id, What::Action, id);
         self.outside_action(id)?
             .ok_or_else(|| DbError::NotFound(id.to_string()))
     }

@@ -40,6 +40,7 @@ use tokio::task::JoinSet;
 
 mod exact;
 mod facts;
+mod proof;
 mod recording;
 mod rehearse;
 mod reply_draft;
@@ -4938,7 +4939,7 @@ async fn execute_node_task(
                     return TaskOutcome::Failed;
                 }
             };
-            let outcome = run_with_retries(RetryRequest {
+            let work = run_with_retries(RetryRequest {
                 db: &db,
                 run_id: &task.run_id,
                 node_id: &node_id,
@@ -4961,8 +4962,8 @@ async fn execute_node_task(
                 extra_meta: None,
                 check: None,
                 questions: None,
-            })
-            .await;
+            });
+            let outcome = proof::around_command(&db, &task, &command, work).await;
             sending::program_ended(&db, &task, line, &outcome);
             outcome
         }
@@ -4974,6 +4975,7 @@ async fn execute_node_task(
             };
             let outcome = execute_agent_task(&db, &task, &node_id, &flag).await;
             sending::program_ended(&db, &task, line, &outcome);
+            proof::after_ai(&db, &task).await;
             outcome
         }
     }
@@ -6141,7 +6143,11 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
         }
         Op::Commit { message } => {
             let done = crate::git::commit_staged(root, message)?;
-            Ok((format!("{done}\n"), "{\"op\":\"commit\"}".to_string()))
+            let mut about = serde_json::json!({ "op": "commit", "folder": root });
+            if let Ok(commit) = crate::git::head_sha(root) {
+                about["commit"] = serde_json::json!(commit);
+            }
+            Ok((format!("{done}\n"), about.to_string()))
         }
         Op::WorktreeAdd { path, branch } => {
             let message = crate::git::worktree_add(root, path, branch.as_deref())?;
@@ -7222,7 +7228,7 @@ fn do_github_op(
             let sources: Vec<_> = exact::pull_request(root, pr.number, &pr.head_sha)
                 .into_iter()
                 .collect();
-            let about = serde_json::json!({"pr": pr, "sources": sources});
+            let about = serde_json::json!({"pr": pr, "sources": sources, "folder": root});
             Ok((display, about.to_string()))
         }
         Op::PrFiles { number } => {
@@ -7237,7 +7243,7 @@ fn do_github_op(
             let sources: Vec<_> = exact::pull_request(root, *number, &head)
                 .into_iter()
                 .collect();
-            let about = serde_json::json!({"files": files, "sources": sources});
+            let about = serde_json::json!({"files": files, "sources": sources, "folder": root});
             Ok((display, about.to_string()))
         }
         Op::PrChecks { number } => {
@@ -8369,7 +8375,7 @@ fn branch_of_row(row: &StoredNodeResult) -> Option<bool> {
         .map(|branch| branch == "true")
 }
 
-fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
+pub(crate) fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
     vars.insert(format!("node.{}", row.node_id), row.stdout.clone());
     vars.insert(format!("node.{}.output", row.node_id), row.stdout.clone());
     if let Some(code) = row.exit_code {

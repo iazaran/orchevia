@@ -8,6 +8,7 @@
 
 use crate::actions::{self, Doing, End, Intent, Kind, Look, Start};
 use crate::db::{DbError, DbResult, SqliteDb};
+use crate::decided_from::{self, What};
 use crate::record_table::{is_open_elsewhere, name_of};
 use crate::records::{
     self, Case, Difference, Entry, FieldType, Judged, Outcome, Problem, RecordField, RecordWork,
@@ -316,9 +317,18 @@ impl SqliteDb {
         )
     }
 
+    /// What a person decides now.
+    fn settle_record(&self, one: &Stored, state: State, typed: &Typed) -> DbResult<bool> {
+        let done = self.settle_as(one, state, typed)?;
+        if done {
+            decided_from::note(&*self.connection()?, &one.run_id, What::Entry, one.id);
+        }
+        Ok(done)
+    }
+
     /// Settle an entry that still waits as it was seen. `false`: somebody else
     /// was first.
-    fn settle_record(&self, one: &Stored, state: State, typed: &Typed) -> DbResult<bool> {
+    fn settle_as(&self, one: &Stored, state: State, typed: &Typed) -> DbResult<bool> {
         let decided = if state == State::Waiting {
             String::new()
         } else {
@@ -901,7 +911,7 @@ pub(crate) fn recover(db: &SqliteDb, path: &Path) -> Result<(), String> {
             db.close_action(line.id, &end).map_err(read)?;
         }
         if is_there {
-            db.settle_record(&one, State::Added, &one.typed)
+            db.settle_as(&one, State::Added, &one.typed)
         } else {
             db.try_record(one.id, &one.typed, "").map(|()| true)
         }

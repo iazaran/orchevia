@@ -153,6 +153,14 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   and changes the step only when you say so. **Usage & costs** looks through all workflows, and
   **Compare AIs** can compare the rule too.
 
+- **What is certain** ([guide](./docs/execution.md#what-is-certain-v120)). Each run shows what was really
+  checked, what was skipped or failed, what people decided, what the outside confirmed and what is
+  still open. What an AI only says is kept apart from what really happened. When reviewers disagree,
+  you see both sides, which answer the run went on with, and whether a test really tried it. Results
+  that are out of date, because a file or a pull request changed after the check, are marked.
+- **A copy to share.** Make a copy of what is certain about a run with names, addresses, folders and
+  keys replaced by neutral words. You read and change it first, and nothing is uploaded.
+
 - **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
   page lists the files that an AI or a command changed, made or deleted. Put all of them back, or
   only some, and bring the changes back if you change your mind. It works without Git. Files over

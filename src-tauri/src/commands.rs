@@ -13,10 +13,12 @@ use orchevia_core::{
     db::{SqliteDb, StoredNodeResult, StoredRun, StoredWorkflow},
     draft_context,
     engine::{CancellationRegistry, Engine},
+    evidence,
     mcp::McpServerConfig,
     process::CommandSpec,
     project_files,
     prompt::referenced_variables,
+    redact,
     run_requests::chosen_version,
     tools::{default_tools, discover_tools, ToolStatus},
     undo,
@@ -1028,7 +1030,9 @@ pub async fn decide_records(
     decisions: Vec<orchevia_core::record_review::Decision>,
 ) -> Result<Vec<orchevia_core::record_review::Decided>, String> {
     let db = Arc::clone(&state.db);
-    tokio::task::spawn_blocking(move || orchevia_core::record_review::decide(&db, &decisions))
+    // The entries keep from which browser that was.
+    let work = move || orchevia_core::record_review::decide(&db, &decisions);
+    tokio::task::spawn_blocking(orchevia_core::decided_from::carry(work))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2219,6 +2223,51 @@ pub async fn run_changes(
     tauri::async_runtime::spawn_blocking(move || undo::changes(&db, &run_id))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// What is certain about a run, with the files of this computer as they are
+/// now. Asks no service.
+#[tauri::command]
+pub async fn run_evidence(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<evidence::Evidence, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || evidence::of_run(&db, &run_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The same after asking GitHub whether the pull requests of the run changed.
+#[tauri::command]
+pub async fn look_at_evidence_again(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<evidence::Evidence, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || evidence::look_online(&db, &run_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// What a person may not want to show in a text, before they share it.
+/// `known` are values that the page knows from elsewhere, such as an account.
+#[tauri::command]
+pub async fn find_private_text(
+    text: String,
+    known: Vec<redact::PrivateText>,
+) -> Result<Vec<redact::PrivateText>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let own = redact::of_this_computer();
+        let own = own.iter().map(|(kind, value)| (*kind, value.as_str()));
+        let known: Vec<_> = (known.iter())
+            .map(|one| (one.kind, one.value.as_str()))
+            .chain(own)
+            .collect();
+        redact::values(&text, &known)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// Put files back as they were before a run, or take that back (`again`).
@@ -4025,14 +4074,19 @@ pub async fn save_text_as(
     if name.is_empty() {
         name = "report.md".into();
     }
-    if !name.to_ascii_lowercase().ends_with(".md") {
-        name.push_str(".md");
-    }
+    let (kind, ending) = if name.to_ascii_lowercase().ends_with(".html") {
+        ("Web page", "html")
+    } else {
+        if !name.to_ascii_lowercase().ends_with(".md") {
+            name.push_str(".md");
+        }
+        ("Markdown", "md")
+    };
     let chosen = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
             .set_file_name(&name)
-            .add_filter("Markdown", &["md"])
+            .add_filter(kind, &[ending])
             .blocking_save_file()
     })
     .await

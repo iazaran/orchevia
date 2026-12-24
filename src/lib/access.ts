@@ -81,6 +81,7 @@ const ACTIONS = new Map(
     approve_run: 'Answered an approval',
     check_new_version: 'Had a new version checked',
     settle_outside_action: 'Said whether something was sent',
+    look_at_evidence_again: 'Asked whether something changed since a run',
     save_import_report: 'Changed the report of an import',
     keep_example: 'Kept a run as an example',
     save_example: 'Changed an example',

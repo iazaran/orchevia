@@ -1,0 +1,117 @@
+import { expect, it } from 'vitest';
+import { firstLine } from './evidence';
+import { simulatedEvidence, simulatedPrivateText } from './mock-evidence';
+import { createEmptyWorkflow, type StoredNodeResult, type Workflow } from './workflow';
+
+const position = { x: 0, y: 0 };
+function shop(): Workflow {
+  const workflow = createEmptyWorkflow('Check a change');
+  workflow.nodes = [
+    { id: 'start', type: 'start', position, config: {} },
+    { id: 'one', type: 'agent', label: 'First reviewer', position, config: {} },
+    { id: 'two', type: 'agent', label: 'Second reviewer', position, config: {} },
+    {
+      id: 'tests',
+      type: 'command',
+      label: 'Tests',
+      position,
+      config: { executable: 'pnpm', args: ['test'] },
+    },
+    { id: 'yes', type: 'approval', label: 'May this go out?', position, config: {} },
+    { id: 'end', type: 'end', position, config: {} },
+  ];
+  workflow.edges = [
+    { id: 'a', source: 'start', target: 'one' },
+    { id: 'b', source: 'one', target: 'two' },
+    { id: 'c', source: 'two', target: 'tests' },
+    { id: 'd', source: 'tests', target: 'yes' },
+    { id: 'e', source: 'yes', target: 'end' },
+  ];
+  return workflow;
+}
+let id = 0;
+const row = (
+  nodeId: string,
+  status: string,
+  stdout = '',
+  more: Partial<StoredNodeResult> = {},
+): StoredNodeResult => ({
+  id: ++id,
+  runId: 'r',
+  nodeId,
+  status,
+  stdout,
+  stderr: '',
+  startedAt: `2026-11-03T09:${String(id).padStart(2, '0')}:00Z`,
+  ...more,
+});
+const look = (
+  rows: StoredNodeResult[],
+  run: Partial<Parameters<typeof simulatedEvidence>[0]['run']> = {},
+): ReturnType<typeof simulatedEvidence> =>
+  simulatedEvidence({
+    run: {
+      id: 'r',
+      workflowId: 'w',
+      status: 'succeeded',
+      startedAt: '2026-11-03T09:00:00Z',
+      ...run,
+    },
+    workflow: shop(),
+    rows,
+    outside: [],
+    feedback: [],
+    files: [],
+  });
+
+it('shows a disagreement, and a claim beside the tests that ran', () => {
+  const found = look([
+    row('one', 'succeeded', 'PASS. All tests pass.'),
+    row('two', 'succeeded', 'FAIL\nOrders of exactly 100 pay.'),
+    row('tests', 'failed', 'Tests  1 failed | 3 passed (4)', { exitCode: 1 }),
+    row('tests', 'succeeded', 'Tests  4 passed (4)', { exitCode: 0 }),
+    row('yes', 'approved', 'Fine for me'),
+  ]);
+  const [failed, passed] = found.checks;
+  expect(failed).toMatchObject({ outcome: 'failed', superseded: true });
+  expect(failed?.repairedAt).toBe(passed?.at);
+  expect(found.statements[0]?.claims).toEqual([
+    { words: 'All tests pass.', beside: [passed?.key] },
+  ]);
+  expect(found.disagreements[0]?.sides.map((side) => side.good)).toEqual([true, false]);
+  expect(found.decisions).toMatchObject([{ kind: 'approved', words: 'Fine for me' }]);
+  expect(firstLine(found)).toBe(
+    '1 check ran. 1 check failed at first and passed later. 1 thing is open.',
+  );
+});
+
+it('says that no step did a test that an AI claims', () => {
+  const found = look([row('one', 'succeeded', 'PASS. All tests pass.')], {
+    status: 'failed',
+  });
+  expect(found.statements[0]?.claims?.[0]?.beside).toEqual([]);
+  expect(found.checks).toMatchObject([{ outcome: 'skipped', skipped: 'notReached' }]);
+  expect(found.open.map((one) => one.kind)).toEqual(['checkSkipped', 'claim']);
+});
+
+it('never shows a dry run as a result', () => {
+  const found = look(
+    [row('one', 'succeeded', 'PASS'), row('tests', 'succeeded', '4 passed')],
+    { execution: { options: { dryRun: true } } },
+  );
+  expect(found).toMatchObject({ practice: 'dryRun', statements: [] });
+  expect(found.counts).toMatchObject({ ran: 0, skipped: 1 });
+});
+
+it('finds private details with a few plain rules', () => {
+  const text =
+    'Dear Noor, the file is in /home/noor/shop/a.md. Write to sam@example.com or +32 470 12 34 56 with ghp_abcdefgh12345678.';
+  expect(simulatedPrivateText(text, [{ kind: 'host', value: 'the file' }])).toEqual([
+    { kind: 'person', value: 'Noor' },
+    { kind: 'host', value: 'the file' },
+    { kind: 'folder', value: '/home/noor/shop' },
+    { kind: 'mail', value: 'sam@example.com' },
+    { kind: 'phone', value: '+32 470 12 34 56' },
+    { kind: 'secret', value: 'ghp_abcdefgh12345678' },
+  ]);
+});

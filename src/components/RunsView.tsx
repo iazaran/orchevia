@@ -107,6 +107,7 @@ import {
 } from '../lib/questions';
 import { AskedQuestions, QuestionsPanel } from './StepQuestions';
 import { ApprovalDecision } from './ApprovalDecision';
+import { RunProof } from './RunProof';
 import { RunSent } from './SentActions';
 import { RunRecords } from './WaitingRecords';
 import { StandingNote } from './ApprovalOffer';
@@ -2164,6 +2165,11 @@ export function RunsView(): React.JSX.Element {
                     workflow={runWorkflow}
                   />
                 )}
+                <RunProof
+                  key={`proof-${activeRun.id}`}
+                  run={activeRun}
+                  version={`${activeRun.status} ${String(results.at(-1)?.id ?? 0)} ${results.at(-1)?.status ?? ''} ${String(filesMoved)}`}
+                />
                 <RunFilesPanel
                   key={activeRun.id}
                   run={activeRun}

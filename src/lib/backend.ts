@@ -464,6 +464,9 @@ import {
 import { webRequestAddress, type WebAnswer, type WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
+import type { Evidence as RunEvidence } from './evidence';
+import { simulatedEvidence, simulatedPrivateText } from './mock-evidence';
+import type { PrivateText } from './share-copy';
 import {
   bindWorktree,
   hasWorktree,
@@ -779,6 +782,13 @@ export interface Backend {
   listChangedFiles(runId: string): Promise<RunFiles>;
   /** What a run, with the ones it started, did to the files of its folders. */
   runChanges(runId: string): Promise<RunChanges>;
+  /** What is certain about a run, with the files as they are now. Asks no
+   * service. */
+  runEvidence(runId: string): Promise<RunEvidence>;
+  /** The same after asking GitHub whether its pull requests changed. */
+  lookAtEvidenceAgain(runId: string): Promise<RunEvidence>;
+  /** What a person may not want to show in a text, before they share it. */
+  findPrivateText(text: string, known: PrivateText[]): Promise<PrivateText[]>;
   /** Put files back as before the run, or (`again`) take that back. */
   putFilesBack(runId: string, files: ChosenFile[], again: boolean): Promise<RunChanges>;
   /** Bytes that the copies for undoing take. */
@@ -996,7 +1006,8 @@ export interface Backend {
   /** Open a web or mail link the person clicked and confirmed. */
   openLink(url: string): Promise<void>;
   /**
-   * Save text (a run report) where the person picks in the Save dialog.
+   * Save text (a run report) where the person picks in the Save dialog. A
+   * name that ends in `.html` makes a web page, any other one Markdown.
    * Resolves to the saved path, or null when they cancelled.
    */
   saveTextAs(suggestedName: string, text: string): Promise<string | null>;
@@ -1565,6 +1576,15 @@ class TauriBackend implements Backend {
   }
   runChanges(runId: string): Promise<RunChanges> {
     return this.invoke('run_changes', { runId });
+  }
+  runEvidence(runId: string): Promise<RunEvidence> {
+    return this.invoke('run_evidence', { runId });
+  }
+  lookAtEvidenceAgain(runId: string): Promise<RunEvidence> {
+    return this.invoke('look_at_evidence_again', { runId });
+  }
+  findPrivateText(text: string, known: PrivateText[]): Promise<PrivateText[]> {
+    return this.invoke('find_private_text', { text, known });
   }
   putFilesBack(runId: string, files: ChosenFile[], again: boolean): Promise<RunChanges> {
     return this.invoke('put_files_back', { runId, files, again });
@@ -7015,6 +7035,34 @@ class MockBackend implements Backend {
     };
   }
 
+  async runEvidence(runId: string): Promise<RunEvidence> {
+    const run = this.runs.find((r) => r.id === runId);
+    const workflow = await this.getRunWorkflow(runId);
+    if (run === undefined || workflow === null)
+      throw new Error('This run is not there any more.');
+    return structuredClone(
+      simulatedEvidence({
+        run,
+        workflow,
+        rows: this.results.get(runId) ?? [],
+        outside: this.outside
+          .filter((one) => one.runId === runId)
+          .sort((a, b) => a.id - b.id),
+        feedback: this.feedback.get(runId) ?? [],
+        files: isPractice(run) ? [] : (this.runFiles.get(runId) ?? []),
+      }),
+    );
+  }
+
+  /** The preview knows no GitHub, so there is nobody to ask. */
+  lookAtEvidenceAgain(runId: string): Promise<RunEvidence> {
+    return this.runEvidence(runId);
+  }
+
+  async findPrivateText(text: string, known: PrivateText[]): Promise<PrivateText[]> {
+    return simulatedPrivateText(text, known);
+  }
+
   async putFilesBack(
     runId: string,
     chosen: ChosenFile[],
@@ -8950,7 +8998,8 @@ class MockBackend implements Backend {
   async saveTextAs(suggestedName: string, text: string): Promise<string | null> {
     if (text.length > 5_000_000)
       throw new Error('This text is too large to save from here.');
-    return this.downloadCopy(suggestedName, new Blob([text], { type: 'text/markdown' }));
+    const type = suggestedName.endsWith('.html') ? 'text/html' : 'text/markdown';
+    return this.downloadCopy(suggestedName, new Blob([text], { type }));
   }
 
   private downloadCopy(suggestedName: string, blob: Blob): string {

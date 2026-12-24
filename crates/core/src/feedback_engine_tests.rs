@@ -1673,3 +1673,26 @@ async fn held_publishing_steps_never_crowd_out_the_correction_they_wait_for() {
         "the approval is asked again"
     );
 }
+
+/// What is certain about a run (`evidence.rs`).
+#[tokio::test]
+async fn the_evidence_says_what_feedback_did_again() {
+    use crate::evidence::{of_run, DecisionKind};
+    let h = harness("change");
+    let wf = coding_workflow("0.6", "0");
+    let run = start(&h, &wf, "fb-proof", RunOptions::default());
+    feedback_while_testing(&h, "fb-proof", "impl").await;
+    run.await.expect("run");
+    let found = of_run(&h.db, "fb-proof").unwrap();
+    let decision = (found.decisions.iter()).find(|one| one.kind == DecisionKind::Feedback);
+    let decision = decision.expect("feedback");
+    assert_eq!(decision.step, "Implement");
+    assert_eq!(
+        decision.words,
+        "Keep compatibility with the old configuration."
+    );
+    assert_eq!(decision.result, feedback::ADDRESSED);
+    let again = |step: &str| decision.again.iter().any(|one| one == step);
+    assert!(again("Run tests") && !again("Lint"), "{:?}", decision.again);
+    assert_eq!(found.open, []);
+}

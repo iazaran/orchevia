@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import sharedDigest from '../test/agent-digest-claude.json';
+import sharedTestCounts from '../test/test-counts.json';
 import sharedTestCommands from '../test/test-commands.json';
 import {
   digestOf,
@@ -67,46 +68,9 @@ describe('digestOf', () => {
   });
 });
 
-describe('parseTestCounts', () => {
-  it('sums every cargo summary line', () => {
-    const text =
-      'test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured\n' +
-      'test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured';
-    expect(parseTestCounts(text)).toEqual({ passed: 15, failed: 2, skipped: 1 });
-  });
-
-  it('reads vitest, jest and pytest summaries', () => {
-    expect(parseTestCounts(' Tests  1 failed | 11 passed | 2 skipped (14)')).toEqual({
-      passed: 11,
-      failed: 1,
-      skipped: 2,
-    });
-    expect(parseTestCounts('Tests:       3 passed, 3 total')).toEqual({
-      passed: 3,
-      failed: 0,
-      skipped: 0,
-    });
-    expect(parseTestCounts('===== 2 failed, 10 passed in 0.42s =====')).toEqual({
-      passed: 10,
-      failed: 2,
-      skipped: 0,
-    });
-  });
-
-  it('keeps a failure one runner reports after another runner passed', () => {
-    const text =
-      'test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured\n' +
-      ' Test Files  1 failed (1)\n' +
-      ' Tests  1 failed | 4 passed (5)\n' +
-      'Tests:       2 failed, 3 passed, 5 total\n' +
-      '===== 1 failed, 6 passed in 0.10s =====';
-    expect(parseTestCounts(text)).toEqual({ passed: 23, failed: 4, skipped: 0 });
-  });
-
-  it('strips colours and returns null without a summary', () => {
-    expect(parseTestCounts('\u001b[32m Tests  4 passed (4)\u001b[0m')?.passed).toBe(4);
-    expect(parseTestCounts('compiled fine')).toBeNull();
-  });
+it('reads the same test counts as the core (shared cases)', () => {
+  for (const { text, counts } of sharedTestCounts)
+    expect(parseTestCounts(text), text).toEqual(counts);
 });
 
 it('recognises the same test runs as the core (shared list)', () => {

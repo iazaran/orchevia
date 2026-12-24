@@ -125,6 +125,13 @@ async fn it_is_offered_after_a_few_yeses_and_asks_again_after_its_times() {
     let_pass(&b.db, &again, "ask").unwrap();
     let run = b.start().await;
     assert_eq!(b.status(&run), RunStatus::Succeeded);
+    // The evidence never calls that a decision of now.
+    let kinds = |run: &str| -> Vec<crate::evidence::DecisionKind> {
+        let found = crate::evidence::of_run(&b.db, run).unwrap();
+        found.decisions.iter().map(|one| one.kind).collect()
+    };
+    assert_eq!(kinds(&run), [crate::evidence::DecisionKind::ByItself]);
+    assert_eq!(kinds(&again), [crate::evidence::DecisionKind::Approved]);
 }
 
 #[tokio::test]
@@ -733,4 +740,21 @@ fn what_cannot_be_read_asks() {
     b.db.set_setting(SETTING, "{broken").unwrap();
     assert!(standing(&b.db, "w").unwrap().is_empty());
     assert_eq!(b.look(&[]), None);
+}
+
+#[test]
+fn the_state_of_a_pull_request_is_no_standing_approval() {
+    let row = |json: &str| {
+        serde_json::from_value::<crate::db::StoredNodeResult>(serde_json::json!({
+            "id": 1, "runId": "r", "nodeId": "ask", "status": "approved",
+            "stdout": "", "stderr": "", "startedAt": "2026-12-24T10:00:00Z", "structuredJson": json,
+        }))
+        .unwrap()
+    };
+    assert!(crate::standing::by_itself(&row(
+        r#"{"standing":{"left":4}}"#
+    )));
+    let exact = r#"{"exact":{"saw":{"standing":"open"}},"standing":"open"}"#;
+    assert!(!crate::standing::by_itself(&row(exact)));
+    assert!(!crate::standing::by_itself(&row("")));
 }

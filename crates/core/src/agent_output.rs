@@ -1,9 +1,11 @@
 //! Incremental decoding for managed CLI conversations. No provider calls here.
 use crate::agents::AdapterKind;
 use crate::permissions::{claude_denials, denial_message, PermissionDenial};
+use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 const MAX_TEXT: usize = 200_000;
 const MAX_EVENT_BYTES: usize = 4_000_000;
@@ -322,6 +324,123 @@ pub fn is_test_command(command: &str) -> bool {
                 })
             })
     })
+}
+
+/// Programs that look at code without running its tests.
+const CHECKERS: &[&str] = &[
+    "cargo clippy",
+    "cargo check",
+    "tsc",
+    "eslint",
+    "biome check",
+    "ruff check",
+    "mypy",
+    "pyright",
+    "flake8",
+    "pylint",
+    "golangci-lint",
+    "go vet",
+    "phpstan",
+    "psalm",
+    "rubocop",
+    "shellcheck",
+    "gradle check",
+    "gradlew check",
+    "mvn verify",
+    "make lint",
+    "make check",
+    "terraform validate",
+];
+
+/// Whether a command checks something, and is not only one of the work: tests,
+/// or a program that looks for mistakes.
+pub(crate) fn is_check_command(command: &str) -> bool {
+    let command = unwrap_shell(command);
+    is_test_command(&command)
+        || shell_segments(&command).iter().any(|(segment, reliable)| {
+            let core = command_core(segment);
+            let mut words = core.split_whitespace();
+            // `pnpm run lint`, `npm run typecheck`
+            let script = matches!(words.next(), Some("npm" | "pnpm" | "yarn" | "bun"))
+                && words.find(|word| *word != "run").is_some_and(|word| {
+                    matches!(
+                        word,
+                        "lint" | "check" | "typecheck" | "type-check" | "verify" | "validate"
+                    )
+                });
+            let known = CHECKERS.iter().any(|checker| {
+                core.strip_prefix(checker)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with(char::is_whitespace))
+            });
+            let compares = core.contains(" --check") && !core.starts_with("git apply");
+            *reliable && runs_tests(&core) && (script || known || compares)
+        })
+}
+
+/// The same command without the shell that a step starts it with.
+pub(crate) fn tests_in(command: &str) -> bool {
+    is_test_command(&unwrap_shell(command))
+}
+
+/// Test counts printed by the usual runners. Mirrored by `TestCounts` in
+/// `src/lib/evidence.ts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestCounts {
+    pub passed: u32,
+    pub failed: u32,
+    pub skipped: u32,
+}
+
+/// Every summary line of every runner together, so that one runner's failure
+/// is never hidden by the pass of another. `None` without a summary. Mirrored
+/// by `parseTestCounts` (shared cases in `src/test/test-counts.json`).
+pub(crate) fn test_counts(text: &str) -> Option<TestCounts> {
+    static LINES: OnceLock<Vec<Regex>> = OnceLock::new();
+    static COLOURS: OnceLock<Option<Regex>> = OnceLock::new();
+    let colours = COLOURS.get_or_init(|| Regex::new(r"\x1b\[[0-9;]*m").ok());
+    let text = match colours {
+        Some(colours) => colours.replace_all(text, ""),
+        None => text.into(),
+    };
+    let lines = LINES.get_or_init(|| {
+        [
+            r"test result: (?:ok|FAILED)\. (.*)",
+            r"^\s*Tests\s+((?:\d+ \w+(?: \| )?)+)\s*\(\d+\)",
+            r"^Tests:\s+(.*\d+ total)",
+            r"^=+ (.*\d+ (?:passed|failed).*) in [\d.]+s(?: \([^)]*\))? =+$",
+        ]
+        .iter()
+        .filter_map(|line| Regex::new(line).ok())
+        .collect()
+    });
+    let mut total = TestCounts::default();
+    let mut summaries = 0;
+    for line in text.lines() {
+        let Some(found) = lines.iter().find_map(|known| known.captures(line)) else {
+            continue;
+        };
+        summaries += 1;
+        let words: Vec<&str> = found
+            .get(1)
+            .map_or("", |part| part.as_str())
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .collect();
+        for pair in words.windows(2) {
+            let Ok(count) = pair[0].parse::<u32>() else {
+                continue;
+            };
+            let into = match pair[1] {
+                "passed" => &mut total.passed,
+                "failed" => &mut total.failed,
+                "skipped" | "ignored" => &mut total.skipped,
+                _ => continue,
+            };
+            *into = into.saturating_add(count);
+        }
+    }
+    (summaries > 0).then_some(total)
 }
 
 /// Whether a runner's arguments leave it running tests: no listing
@@ -1141,6 +1260,44 @@ impl AgentOutput {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn it_reads_the_same_test_counts_as_the_interface() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/test-counts.json")).unwrap();
+        for case in cases {
+            let text = case["text"].as_str().unwrap();
+            let found = serde_json::to_value(super::test_counts(text)).unwrap();
+            assert_eq!(found, case["counts"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_check_is_a_test_or_looks_for_mistakes() {
+        for command in [
+            "cargo test",
+            "sh -c 'pnpm test'",
+            "bash -lc \"cd app && pnpm run lint\"",
+            "cargo clippy --all-targets -- -D warnings",
+            "cargo fmt --check",
+            "npx tsc --noEmit",
+            "yarn typecheck",
+        ] {
+            assert!(super::is_check_command(command), "{command}");
+        }
+        for command in [
+            "echo done",
+            "pnpm build",
+            "pnpm install",
+            "cargo build",
+            "git apply --check a.patch",
+            "eslint . || true",
+            "tsc --help",
+            "sh -c 'echo cargo test'",
+        ] {
+            assert!(!super::is_check_command(command), "{command}");
+        }
+    }
+
     use super::*;
     use crate::agents::AdapterKind;
 

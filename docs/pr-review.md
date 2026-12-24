@@ -70,6 +70,31 @@ issues and explain any it skips. To reconcile disagreements, add an Agent step
 after both reviews with both outputs as context. Pass its verified list to the
 fixer. Keep subsequent reviewer prompts independent of the earlier findings.
 
+## When reviewers disagree
+
+**What is certain** on the page of a run (v1.2.0) shows it when AI steps do not say the
+same: one says that the change is fine and another that it is not, or two report the
+same place with another severity. For each disagreement you see
+
+- what each side says, in its own words;
+- which answer the run went on with, when a condition step chose the way, and what a
+  person approved or rejected after it. When nothing in the run decided between them, it
+  says so;
+- the values that a test really used. One reviewer says that free shipping works, and
+  another sees that the code has `> 100` and the ticket says "100 or more". The value 100
+  is listed as tested only when the command or the output of a test step has it;
+- the tests that a reviewer proposes. They are marked as not run.
+
+A disagreement is **settled** when the reviewers say the same in a later round, or when
+the work was changed and the ones who looked after that are content.
+
+The verdict of a step comes from its `PASS` or `FAIL`, its finding blocks, or a sentence
+that says clearly whether the work is fine. When it is not clear, the step has
+no verdict and takes no side. A step that changed files itself is no reviewer.
+
+When the pull request or the files changed after the review, its lines say **Changed
+since**. [More about this part](execution.md#what-is-certain-v120)
+
 ## Severity honesty
 
 Orchevia does not grade prose. If agents disagree on severity, both findings

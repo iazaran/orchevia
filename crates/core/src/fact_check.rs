@@ -401,6 +401,37 @@ pub(crate) fn of_folder(
     Ok((found, notes))
 }
 
+/// The files that a check read, so that a later look can tell whether they
+/// still say the same.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LookedAt {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<crate::exact::Source>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<ReadFolder>,
+}
+
+/// What the files of a folder say about a person.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReadFolder {
+    pub name: String,
+    pub place: String,
+    pub about: String,
+    pub version: String,
+}
+
+/// Names what a folder says about a person now. Empty when it is not there.
+pub(crate) fn folder_version(folder: &Path, about: &str) -> String {
+    let source = FactSource::default();
+    let Ok((found, _)) = of_folder(folder, &source, about) else {
+        return String::new();
+    };
+    let words = found.iter().flat_map(|one| [&*one.name, &*one.text]);
+    crate::actions::digest(&words.collect::<Vec<_>>())
+}
+
 /// One file as a source, with the time at which it was saved.
 pub(crate) fn of_file(
     place: &crate::file_step::Place,

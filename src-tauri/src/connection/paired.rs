@@ -575,6 +575,16 @@ async fn named_result(app: &tauri::AppHandle, args: &Value) -> Result<()> {
             .into(),
     )
 }
+/// The evidence of a run without the files that only changed meanwhile, by the
+/// same rule.
+async fn named_evidence(app: &tauri::AppHandle, found: Value) -> Result<Value> {
+    let db = Arc::clone(&app.state::<AppState>().db);
+    let found: orchevia_core::evidence::Evidence =
+        serde_json::from_value(found).map_err(|e| e.to_string())?;
+    let named = tokio::task::spawn_blocking(move || found.only_named(&db));
+    let named = named.await.map_err(|e| e.to_string())??;
+    serde_json::to_value(named).map_err(|e| e.to_string())
+}
 const UNKNOWN_OUTCOME: &str = "Outcome unknown. Check the computer before trying again.";
 
 /// A refused change stays refused, also when the same message comes again after
@@ -638,22 +648,28 @@ async fn execute(
     // A name that is no command comes from no page of ours.
     let unknown = kind.is_err() && class(&request.cmd).is_err();
     if unknown || routine(&request.cmd, &request.args) || access.level.is_none() && access.full {
-        return perform(app, access, message, request, kind?, writes, progress).await;
+        let name = access.title(&*state.connector.inner.lock().await);
+        let work = perform(app, access, message, request, kind?, writes, progress);
+        return orchevia_core::decided_from::browser(name, work).await;
     }
     // Read the name first: the command may delete the item.
     let (cmd, detail) = (
         request.cmd.clone(),
         subject(&state.db, &request.cmd, &request.args),
     );
-    let result = match kind {
-        Ok(kind) => perform(app, access, message, request, kind, writes, progress).await,
-        Err(error) => Err(error),
-    };
-    let now = Utc::now().timestamp_millis();
     let name = {
         let session = state.connector.inner.lock().await;
         access.title(&session)
     };
+    let result = match kind {
+        // A decision keeps the browser that it came from.
+        Ok(kind) => {
+            let work = perform(app, access, message, request, kind, writes, progress);
+            orchevia_core::decided_from::browser(name.clone(), work).await
+        }
+        Err(error) => Err(error),
+    };
+    let now = Utc::now().timestamp_millis();
     let _ =
         state
             .db
@@ -843,6 +859,9 @@ async fn perform(
     access.check(&*state.connector.inner.lock().await)?;
     let result = if cmd.ends_with("browser_alerts") {
         own_alerts(app, access, cmd, args).await?
+    } else if cmd == "run_evidence" && access.level == Some(Level::View) {
+        let found = dispatch::dispatch(app, cmd, args, progress).await?;
+        named_evidence(app, found).await?
     } else {
         trimmed(
             access,

@@ -52,20 +52,25 @@ pub(super) async fn check(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOutcome {
             if draft.trim().is_empty() {
                 return Err("The text to check is empty.".into());
             }
+            // First, so that a change in between counts as one.
+            let read = read_from(&db, &task);
             let (evidence, notes) = gather(&db, &task)?;
             let report = evidence.check(&draft);
             let name = db
                 .keep_evidence(&task.run_id, &task.node.id, &evidence)
                 .map_err(|error| error.to_string())?;
-            Ok((report, name, notes))
+            Ok((report, name, notes, read))
         }
     });
-    let (report, name, notes) = match work.await {
+    let (report, name, notes, read) = match work.await {
         Ok(Ok(done)) => done,
         Ok(Err(problem)) => return live.fail(&problem),
         Err(_) => return live.fail("The facts could not be checked."),
     };
-    let about = serde_json::json!({ "facts": { "report": report, "evidence": name } });
+    let about = serde_json::json!({
+        "facts": { "report": report, "evidence": name },
+        "read": read,
+    });
     live.finish(NewNodeResult {
         stdout: crate::data::verdict(&report),
         stderr: &notes.join("\n"),
@@ -92,6 +97,38 @@ fn draft_of(db: &SqliteDb, task: &TaskInput) -> Result<String, String> {
 }
 
 const NOTHING: &str = "This step has nothing to check.";
+
+/// The files and folders of a check in the version of now. One that cannot be
+/// read is told by `gather`.
+fn read_from(db: &SqliteDb, task: &TaskInput) -> fact_check::LookedAt {
+    let mut read = fact_check::LookedAt::default();
+    let check = task.node.config.data.as_ref().and_then(|data| data.check());
+    let (Some(check), Ok(vars)) = (check, vars_of(db, task)) else {
+        return read;
+    };
+    let about = crate::prompt::render_prompt_strict(&check.about, &vars).unwrap_or_default();
+    for source in &check.sources {
+        let place = |action| place_of(db, task, action, &source.text, &vars).ok();
+        match source.from {
+            SourceFrom::File => {
+                let file = place(FileAction::Read);
+                read.files
+                    .extend(file.and_then(|place| crate::exact::file_source(&place.path)));
+            }
+            SourceFrom::Folder => {
+                read.folders
+                    .extend(place(FileAction::List).map(|place| fact_check::ReadFolder {
+                        name: source.name.clone(),
+                        version: fact_check::folder_version(&place.path, &about),
+                        place: crate::paths::with_slashes(&place.path),
+                        about: about.clone(),
+                    }));
+            }
+            SourceFrom::Text | SourceFrom::Mail => {}
+        }
+    }
+    read
+}
 
 /// Read every source of a check as it is now, with what was left out.
 fn gather(db: &SqliteDb, task: &TaskInput) -> Result<(Evidence, Vec<String>), String> {

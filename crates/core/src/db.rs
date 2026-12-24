@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 use crate::agents::{AgentProfile, PermissionLevel};
+use crate::decided_from::{self, What};
 use crate::feedback::{self, RunFeedback};
 use crate::mcp::McpServerConfig;
 use crate::notify::{Notification, NotificationPrefs};
@@ -547,6 +548,8 @@ impl SqliteDb {
         conn.execute_batch(crate::browser_activity::TABLES)?;
         conn.execute_batch(crate::web_export::TABLE)?;
         conn.execute_batch(crate::lookout::TABLE)?;
+        conn.execute_batch(crate::decided_from::TABLE)?;
+        conn.execute_batch(crate::evidence::TABLE)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
         conn.execute_batch(workflow_history::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).
@@ -710,6 +713,7 @@ impl SqliteDb {
             params![run_id, node_id, result_id, text, status, decision, now],
         )?;
         let id = tx.last_insert_rowid();
+        decided_from::note(&tx, run_id, What::Feedback, id);
         let item = tx.query_row(
             "SELECT id, run_id, node_id, result_id, text, status, decision, target_node_id, check_result_id, correction_result_ids, round, carried_from, acknowledged, created_at, updated_at FROM run_feedback WHERE id = ?1",
             params![id],
@@ -1767,6 +1771,7 @@ impl SqliteDb {
              VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?7, 1, 0, ?8)",
             params![id, node_id, if approved { "approved" } else { "rejected" }, if approved { Some(0) } else { None }, note, if approved { None } else { Some("Rejected by user.") }, now, about],
         )?;
+        decided_from::note(&tx, id, What::Result, tx.last_insert_rowid());
         if !approved {
             Self::close_feedback_in(
                 &tx,
@@ -2573,6 +2578,7 @@ impl SqliteDb {
                 serde_json::json!({"answers": answers, "questionsResultId": result_id}).to_string()
             ],
         )?;
+        decided_from::note(&tx, run_id, What::Result, tx.last_insert_rowid());
         let mut execution: RunExecution = serde_json::from_str(&value)?;
         let resume = status == "paused" && execution.questions_pause.is_some();
         if resume {

@@ -467,3 +467,64 @@ async fn a_rehearsal_still_goes_through_without_asking() {
     assert_eq!(bench.status("one"), RunStatus::Succeeded);
     assert!(bench.comments().is_empty());
 }
+
+/// What is certain about a run (`evidence.rs`).
+#[tokio::test]
+async fn the_evidence_of_a_review_names_the_commit_the_words_and_the_comment() {
+    use crate::evidence::{look_online, of_run, DecisionKind, Now, OpenKind, SubjectKind};
+    let bench = Bench::new();
+    bench.start("one").await;
+    let waits = of_run(&bench.db, "one").unwrap();
+    assert!(waits.open.iter().any(|one| one.kind == OpenKind::Approval));
+    let (id, exact) = bench.asked("one");
+    let reviewed = Reviewed {
+        seen: exact.seen,
+        edits: edit(EDITED),
+        allow: Vec::new(),
+    };
+    let phone = bench.decide("one", id, true, Some(reviewed));
+    crate::decided_from::browser("Phone".into(), phone)
+        .await
+        .unwrap();
+
+    let calls = || std::fs::read_to_string(bench.file("calls")).unwrap();
+    let before = calls();
+    let found = of_run(&bench.db, "one").unwrap();
+    assert_eq!(calls(), before, "a look at this computer asks no service");
+    let pull = |found: &crate::evidence::Evidence| {
+        let one = (found.about.iter()).find(|one| one.kind == SubjectKind::PullRequest);
+        one.cloned().unwrap()
+    };
+    assert_eq!(
+        (pull(&found).version.as_str(), pull(&found).now),
+        (A, Now::NotAsked)
+    );
+    assert!(found.can_ask);
+    let comment = (found.about.iter()).find(|one| one.kind == SubjectKind::Comment);
+    let sent = &found.outside[0];
+    assert_eq!(comment.unwrap().external_id, sent.external_id);
+    assert!(sent.url.ends_with("#issuecomment-1"), "{}", sent.url);
+    let [decision] = &found.decisions[..] else {
+        panic!("{:#?}", found.decisions);
+    };
+    assert_eq!(decision.kind, DecisionKind::Approved);
+    assert_eq!(decision.changed_words.len(), 1);
+    let device = decision.device.clone().unwrap();
+    assert_eq!(device.browser.as_deref(), Some("Phone"));
+    assert_eq!(found.open, []);
+
+    // Only the button asks GitHub, and the answer stays.
+    let same = look_online(&bench.db, "one").unwrap();
+    assert_eq!(pull(&same).now, Now::Same);
+    bench.say("head", B);
+    assert_eq!(pull(&of_run(&bench.db, "one").unwrap()).now, Now::Same);
+    let changed = pull(&look_online(&bench.db, "one").unwrap());
+    assert_eq!(changed.now, Now::Changed);
+    assert_eq!(changed.changed.unwrap().revision, B);
+    // Without an answer the last one stays, with its time.
+    bench.say("down", "");
+    let down = look_online(&bench.db, "one").unwrap();
+    assert!(!down.ask_problem.is_empty());
+    assert_eq!(pull(&down).now, Now::Changed);
+    assert_eq!(pull(&down).asked_at, changed.asked_at);
+}

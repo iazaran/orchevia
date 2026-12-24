@@ -914,6 +914,67 @@ final answer, an integration's result and a short command output stay in view.
 Errors, refused tools, findings and feedback are never hidden. Runs from before
 v0.2.0 have no digest; their agent steps keep the earlier layout.
 
+### What is certain (v1.2.0)
+
+Every run that waits or is over has a part **What is certain**. Its first line says
+in a few words what was checked and what is open, such as "3 checks ran, 1 was
+skipped. 1 thing is open." The details open below it:
+
+| Part                           | What is in it                                                                                                                                                                                                                                                                                             |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **What is still open**         | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
+| **What was checked**           | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
+| **Where reviewers disagree**   | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
+| **What an AI says**            | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
+| **What people decided**        | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
+| **What the outside confirmed** | The lines of [Sent and changed](#sent-and-changed), with the id and the address that the service gave                                                                                                                                                                                                     |
+| **What this is about**         | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
+
+No AI is asked for this. It comes from what Orchevia recorded while the run worked:
+
+- **Words of an AI are never a result.** When an AI step says "all tests pass", the
+  page puts the test commands that really ran beside that sentence. When there is
+  none, it says "No step of this run did this test." A test that an AI proposes is
+  shown as not run.
+- **A command counts as a check** when it runs tests or looks for mistakes (such as
+  `cargo clippy`, `eslint` or `ruff`), or when the workflow goes another way after it
+  fails. Tests that an AI ran inside its step are listed too, with the end that its
+  program reported.
+- **Rehearsals, dry runs and tests on past work** carry their name beside the title.
+  Steps that only showed something, or used a sample result, count as skipped.
+
+**Changed since** marks a line whose file, folder or commit is not the same any more.
+Orchevia compares when you open the run and when you press **Look again**, and the
+last line says when that was. It reads files and Git on the computer. Only **Look
+again** also asks GitHub whether a pull request has newer commits. A check is compared
+with the files of its folder in Git: when they changed after it ran, its result is
+about an older version. Mails, web pages and folders without Git cannot be compared
+later, and the page does not say that they are the same.
+
+A paired browser that is set to **View only** sees the same, without the names of
+files that no step named as a result, and it cannot ask GitHub. Runs from before
+v1.2.0 have the part too. What was not recorded then is missing in it: the files that
+a check ran on, and on which device somebody decided.
+
+### A copy to share (v1.2.0)
+
+**Prepare a copy to share** makes a new text of all this for somebody else. Private
+details are replaced by neutral words, and the same detail always gets the same word:
+"Person 1", "Mail address 1", "Folder 1". These are names of people, mail addresses,
+phone numbers, folders, names of computers, links, passwords and keys, and accounts.
+Amounts stay unless you tick them.
+
+You see each detail with its word, and you can turn it off, add your own words to
+replace, and change the text. Before the copy is saved, Orchevia looks at your changes
+too. When it finds more, it replaces that and asks you to read the text again.
+
+Save the copy as a web page or as Markdown, or copy it. A web page is one file that
+loads nothing from anywhere. Nothing is uploaded, and the run stays as it is.
+
+The details are found by rules, and rules miss things: a name in the middle of a
+sentence, for example. Read all of the copy before you share it. It says so on top, with
+the kinds of details that were replaced.
+
 ## Feedback during a run (v0.2.0)
 
 While a run is running or paused, **Feedback** on a step's latest result sends a

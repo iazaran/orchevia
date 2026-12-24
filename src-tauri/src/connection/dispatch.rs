@@ -378,6 +378,13 @@ pub(super) async fn dispatch(
         "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),
         "list_changed_files" => encode(commands::list_changed_files(state, arg!("runId")).await?),
         "run_changes" => encode(commands::run_changes(state, arg!("runId")).await?),
+        "run_evidence" => encode(commands::run_evidence(state, arg!("runId")).await?),
+        "look_at_evidence_again" => {
+            encode(commands::look_at_evidence_again(state, arg!("runId")).await?)
+        }
+        "find_private_text" => {
+            encode(commands::find_private_text(arg!("text"), arg!("known")).await?)
+        }
         "put_files_back" => encode(
             commands::put_files_back(state, arg!("runId"), arg!("files"), arg!("again")).await?,
         ),

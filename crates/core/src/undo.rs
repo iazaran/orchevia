@@ -1546,6 +1546,85 @@ pub fn changes(db: &SqliteDb, run_id: &str) -> Found<RunChanges> {
         .unwrap_or_default())
 }
 
+/// A file as a run left it, beside what is there now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Left {
+    pub path: String,
+    pub rel_path: String,
+    pub kind: ChangeKind,
+    pub size: u64,
+    /// The SHA-256 of what the run left. A very large file has none.
+    pub hash: Option<String>,
+    pub at: DateTime<Utc>,
+    /// The steps of this run that changed it.
+    pub steps: Vec<String>,
+    pub now: LeftNow,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LeftNow {
+    Same,
+    /// When it was saved last, if the disk tells.
+    Changed(Option<DateTime<Utc>>),
+    Gone,
+    /// The person put back what was there before the run.
+    PutBack,
+    Unknown,
+}
+
+/// The files that a run made or changed, and whether some may be missing.
+pub(crate) fn left_by(db: &SqliteDb, run_id: &str) -> Found<(Vec<Left>, bool)> {
+    let Some(store) = Store::of(db).filter(|store| store.0.is_dir()) else {
+        return Ok((Vec::new(), false));
+    };
+    let first = first_run(db, run_id).ok_or("This run is not there any more.")?;
+    let Some(record) = store.settled(&first.run.id)? else {
+        return Ok((Vec::new(), false));
+    };
+    let mut budget = Budget::new(MAX_TIME, u64::MAX);
+    let mut files = Vec::new();
+    for (path, change) in &record.changes {
+        let steps: Vec<String> = (change.steps.iter())
+            .filter(|(run, _)| run == run_id)
+            .map(|(_, step)| step.clone())
+            .collect();
+        // A look from before runs were told apart belongs to the first one.
+        if steps.is_empty() && !(change.steps.is_empty() && first.run.id == run_id) {
+            continue;
+        }
+        let Some((_, rel_path)) = place_of(&record, path) else {
+            continue;
+        };
+        let known = [change.after.as_ref(), change.before.as_ref()];
+        let now = match now_at(change.here(path), &known, &mut budget) {
+            Err(_) => LeftNow::Unknown,
+            Ok(now) if change.undone.is_some() && same(now.as_ref(), change.before.as_ref()) => {
+                LeftNow::PutBack
+            }
+            Ok(now) if same(now.as_ref(), change.after.as_ref()) => LeftNow::Same,
+            Ok(None) => LeftNow::Gone,
+            Ok(Some(now)) => LeftNow::Changed(
+                (now.times[0] > 0).then(|| DateTime::from_timestamp_nanos(now.times[0])),
+            ),
+        };
+        files.push(Left {
+            path: path.clone(),
+            rel_path,
+            kind: match (&change.before, &change.after) {
+                (None, _) => ChangeKind::New,
+                (_, None) => ChangeKind::Deleted,
+                _ => ChangeKind::Changed,
+            },
+            size: change.after.as_ref().map_or(0, |after| after.size),
+            hash: change.after.as_ref().and_then(|after| after.hash.clone()),
+            at: change.until,
+            steps,
+            now,
+        });
+    }
+    Ok((files, record.partial))
+}
+
 /// Nobody put a link on the way to it meanwhile.
 fn way_is_clear(folder: &str, path: &Path) -> bool {
     let folder = Path::new(folder);

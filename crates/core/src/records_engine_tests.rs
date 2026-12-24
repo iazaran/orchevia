@@ -782,3 +782,36 @@ async fn a_test_on_past_work_leaves_the_table_and_what_waits_alone() {
     assert_eq!(desk.text(), table);
     assert_eq!(desk.review().entries.len(), waits);
 }
+
+/// What is certain about a run (`evidence.rs`).
+#[tokio::test]
+async fn the_evidence_counts_the_rows_and_what_waits() {
+    use crate::evidence::{of_run, CheckKind, DecisionKind, OpenKind, Rows};
+    let desk = Desk::new();
+    desk.run("r1", SIX).await;
+    let found = of_run(&desk.bench.db, "r1").unwrap();
+    let table = (found.about.iter()).find_map(|one| one.rows);
+    let rows = Rows {
+        added: 3,
+        already: 1,
+        waiting: 2,
+    };
+    assert_eq!(table, Some(rows));
+    assert_eq!(found.checks[0].kind, CheckKind::Records);
+    let waits = |found: &crate::evidence::Evidence| {
+        let one = (found.open.iter()).find(|one| one.kind == OpenKind::Entries);
+        one.and_then(|one| one.count)
+    };
+    assert_eq!(waits(&found), Some(2));
+    let entry = desk.entry("harbor-8.pdf");
+    assert_eq!(desk.act(&entry, Do::Skip, &[]), None);
+    let found = of_run(&desk.bench.db, "r1").unwrap();
+    assert_eq!(waits(&found), Some(1));
+    let [decision] = &found.decisions[..] else {
+        panic!("{:#?}", found.decisions);
+    };
+    assert_eq!(decision.kind, DecisionKind::Entries);
+    assert_eq!((&*decision.result, decision.count), ("skipped", Some(1)));
+    // On this computer.
+    assert_eq!(decision.device.as_ref().unwrap().browser, None);
+}
