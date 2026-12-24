@@ -64,6 +64,9 @@ it('goes back to a copy only after showing what is in it', async () => {
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
   expect(restore).not.toHaveBeenCalled();
   expect(discard).toHaveBeenCalledOnce();
+  await waitFor(() => {
+    expect(button).toHaveFocus();
+  });
   await user.click(button);
   await user.click(await screen.findByRole('button', { name: 'Go back and restart' }));
   await waitFor(() => {

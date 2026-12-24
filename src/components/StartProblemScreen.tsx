@@ -51,7 +51,10 @@ export function StartProblemScreen({
   if (problem === undefined) return null;
   if (problem === null) return children;
 
+  // The buttons stay enabled: a disabled one cannot get the focus back when the
+  // person closes the question that it opened.
   const act = async (work: () => Promise<void>): Promise<void> => {
+    if (busy) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -107,7 +110,7 @@ export function StartProblemScreen({
       <div className="start-problem-actions">
         <button
           className="btn btn-primary"
-          disabled={busy}
+          aria-disabled={busy}
           onClick={() => {
             void act(() => getBackend().startAgain());
           }}
@@ -142,7 +145,7 @@ export function StartProblemScreen({
                 <li key={copy.name}>
                   <button
                     className="btn"
-                    disabled={busy}
+                    aria-disabled={busy}
                     onClick={() => {
                       void act(() =>
                         restore(() => getBackend().chooseAutomaticCopy(copy.name)),
@@ -158,7 +161,7 @@ export function StartProblemScreen({
           <div className="start-problem-actions">
             <button
               className="btn"
-              disabled={busy}
+              aria-disabled={busy}
               onClick={() => {
                 void act(() => restore(() => getBackend().chooseBackup(false)));
               }}
@@ -168,7 +171,7 @@ export function StartProblemScreen({
             {problem.kind === 'damaged' && (
               <button
                 className="btn btn-ghost"
-                disabled={busy}
+                aria-disabled={busy}
                 onClick={() => {
                   void act(startEmpty);
                 }}
