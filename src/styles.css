@@ -7707,6 +7707,7 @@ details[open] > .gen-summary::after {
 }
 .home-steps li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -7714,8 +7715,12 @@ details[open] > .gen-summary::after {
   border: 1px solid var(--border-soft);
   background: color-mix(in srgb, var(--bg-2) 40%, var(--bg-1));
 }
+.home-steps li > .btn {
+  margin-inline-start: auto;
+}
 .home-steps li > span:nth-child(2) {
-  flex: 1;
+  /* A long button goes below the text instead of squeezing it. */
+  flex: 1 1 8em;
   min-width: 0;
 }
 .home-steps li .field-hint {
@@ -9879,6 +9884,14 @@ textarea.textarea,
 .compact-add {
   right: 0;
   bottom: 0;
+}
+/* The word is longer in most languages; the plus and the name of the button stay. */
+@media (max-width: 440px) {
+  :root:not(:lang(en)) .compact-add {
+    gap: 0;
+    min-width: 52px;
+    font-size: 0;
+  }
 }
 .compact-tools .setup-status {
   position: absolute;

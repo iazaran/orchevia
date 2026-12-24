@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { locale } from '../lib/language';
+import { locale, shown } from '../lib/language';
 import { useAppStore } from '../store';
 import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { Icon, type IconName } from './Icon';
@@ -61,6 +61,7 @@ import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TimeBack } from './TimeBack';
 import { WhatsNew } from './WhatsNew';
+import { madeFrom } from '../lib/your-words';
 
 /** Goals a first-time visitor can start from with one click. */
 export const EXAMPLE_GOALS = [
@@ -541,10 +542,12 @@ function ForYou({
   }
   const recs = recommendFor(profile);
   const ideas = (profile.ideas.length > 0 ? profile.ideas : recs.ideas).slice(0, 4);
-  const names = new Set(workflows.map((w) => w.name));
   const ready = recs.templates
     .map((id) => builtinTemplates.find((t) => t.id === id))
-    .filter((t): t is NonNullable<typeof t> => t !== undefined && !names.has(t.name))
+    .filter(
+      (t): t is NonNullable<typeof t> =>
+        t !== undefined && madeFrom(t, workflows) === undefined,
+    )
     .slice(0, 4);
   const kinds = profile.roles
     .map((id) => WORK_ROLES.find((r) => r.id === id)?.label)
@@ -597,7 +600,7 @@ function ForYou({
                 setView('templates');
               }}
             >
-              {template.name}
+              {shown(template.name)}
             </button>
           ))}
         </div>
@@ -1266,12 +1269,12 @@ export function HomeView(): React.JSX.Element {
             </div>
             <ol className="home-steps">
               {steps.map((step, index) => (
-                <li key={step.label} className={step.done ? 'done' : undefined}>
+                <li key={step.hint} className={step.done ? 'done' : undefined}>
                   <span className="home-step-mark" aria-hidden="true">
                     {step.done ? <Icon name="check" size={13} /> : String(index + 1)}
                   </span>
                   <span>
-                    <strong>{step.label}</strong>
+                    <strong>{shown(step.label)}</strong>
                     {step.done && <span className="sr-only"> (done)</span>}
                     <span className="field-hint"> {step.hint}</span>
                   </span>
@@ -1364,7 +1367,7 @@ export function HomeView(): React.JSX.Element {
                         : p.done + p.failed + p.rejected + p.cancelled + p.skipped;
                     const percent =
                       p === undefined || p.total === 0 ? 0 : (100 * finished) / p.total;
-                    const current = p?.running.join(', ') ?? '';
+                    const stepNames = p?.running.join(', ') ?? '';
                     return (
                       <li key={run.id} className="home-live-item">
                         <div className="home-live-top">
@@ -1401,7 +1404,7 @@ export function HomeView(): React.JSX.Element {
                         <span className="field-hint">
                           {p === undefined
                             ? 'Starting…'
-                            : `${String(finished)} of ${String(p.total)} steps done${current === '' ? '' : ` · ${current}`}`}
+                            : `${String(finished)} of ${String(p.total)} steps done${stepNames === '' ? '' : ` · ${stepNames}`}`}
                         </span>
                       </li>
                     );

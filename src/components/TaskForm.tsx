@@ -231,9 +231,10 @@ export function TaskForm({
               <ul>
                 {changing.map((part) => (
                   <li key={part.name}>
-                    <strong>{inputOf(part).label}</strong> <code>{mark(part.name)}</code>
+                    <strong dir="auto">{inputOf(part).label}</strong>{' '}
+                    <code>{mark(part.name)}</code>
                     {part.last !== '' && (
-                      <span className="field-hint">
+                      <span className="field-hint" dir="auto">
                         Last time: “
                         {part.last.length > 60 ? part.last.slice(0, 60) : part.last}
                         {part.cut === true || part.last.length > 60 ? '…' : ''}”
@@ -264,6 +265,7 @@ export function TaskForm({
                 type="button"
                 className="filter-chip"
                 title={last}
+                dir="auto"
                 onClick={() => ask(last)}
               >
                 Ask me for “{last.length > 40 ? `${last.slice(0, 40)}…` : last}”

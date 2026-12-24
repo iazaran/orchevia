@@ -32,11 +32,11 @@ export function WorkflowInputFields({
   return (
     <>
       {fields.map((input) => {
-        const label = input.label ?? input.name;
+        const ownName = input.label ?? input.name;
         if (Object.hasOwn(trigger, input.name)) {
           return (
-            <p className="field-hint" key={input.name}>
-              {label}
+            <p className="field-hint" key={input.name} dir="auto">
+              {ownName}
               {input.required ? ' (required)' : ''} · comes from what starts it
             </p>
           );
@@ -63,15 +63,15 @@ export function WorkflowInputFields({
         return (
           <div className="field" key={input.name}>
             <div className="field-label-row">
-              <label className="field-label own-words" htmlFor={id}>
-                {input.label ?? input.name}
+              <label className="field-label own-words" htmlFor={id} dir="auto">
+                {ownName}
                 {input.required ? ' (required)' : ''}
               </label>
               {onReset !== undefined && overridden && (
                 <button
                   type="button"
                   className="btn btn-ghost btn-inline"
-                  aria-label={`Use the usual answer for ${label}`}
+                  aria-label={`Use the usual answer for ${ownName}`}
                   onClick={() => {
                     document.getElementById(id)?.focus({ preventScroll: true });
                     onReset(input.name);
@@ -87,7 +87,7 @@ export function WorkflowInputFields({
                   <button
                     className="btn btn-ghost btn-inline"
                     aria-expanded={isExpanded}
-                    aria-label={`${isExpanded ? 'Less' : 'More'} room for ${input.label ?? input.name}`}
+                    aria-label={`${isExpanded ? 'Less' : 'More'} room for ${ownName}`}
                     disabled={busy}
                     onClick={() => {
                       setExpanded((current) => ({
@@ -124,14 +124,14 @@ export function WorkflowInputFields({
                 )}
                 {value.trim() !== '' &&
                   !options.some((o) => o.trim() === value.trim()) && (
-                    <option value={value} disabled={!!sources}>
+                    <option value={value} disabled={!!sources} dir="auto">
                       {sources
                         ? 'Unavailable workflow · clear or select another'
                         : value + ' (not one of the choices)'}
                     </option>
                   )}
                 {options.map((option, index) => (
-                  <option key={option} value={option.trim()}>
+                  <option key={option} value={option.trim()} dir="auto">
                     {sources?.[index]?.name ?? option.trim()}
                   </option>
                 ))}
@@ -166,7 +166,7 @@ export function WorkflowInputFields({
                   pick={pathKind}
                   value={value}
                   disabled={busy}
-                  label={`Browse for ${input.label ?? input.name}`}
+                  label={`Browse for ${ownName}`}
                   onPicked={(path) => {
                     setPicked((current) => ({ ...current, [input.name]: path }));
                     setInput(input.name, path);
@@ -198,13 +198,17 @@ export function WorkflowInputFields({
             {onReset !== undefined &&
               input.default !== undefined &&
               input.default !== '' && (
-                <span className="field-hint input-default" title={input.default}>
+                <span
+                  className="field-hint input-default"
+                  title={input.default}
+                  dir="auto"
+                >
                   {overridden ? 'Usual answer' : 'This is the usual answer'}:{' '}
                   {input.default}
                 </span>
               )}
             {input.description !== undefined && input.description.trim() !== '' && (
-              <span className="field-hint" id={hintId}>
+              <span className="field-hint" id={hintId} dir="auto">
                 {input.description}
               </span>
             )}

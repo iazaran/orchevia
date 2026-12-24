@@ -5,6 +5,7 @@
  * comes here.
  */
 import { cleanHost } from './keys';
+import { shown } from './language';
 import type { NodeConfig, Workflow, WorkflowInput } from './workflow';
 
 /** The registration that a company made itself (**Advanced**). */
@@ -145,10 +146,10 @@ export function draftPlace(
   accounts: readonly OutlookAccount[] | undefined,
 ): string {
   const id = draft.account.trim();
-  if (id.includes('{{')) return 'the Outlook mailbox that the mail came to';
+  if (id.includes('{{')) return shown('the Outlook mailbox that the mail came to');
   return (
     accounts?.find((one) => one.id === id)?.address ??
-    'an Outlook mailbox that you choose'
+    shown('an Outlook mailbox that you choose')
   );
 }
 

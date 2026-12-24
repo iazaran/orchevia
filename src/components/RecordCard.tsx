@@ -4,6 +4,7 @@ import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { OUTCOME_NAMES } from '../lib/record-presets';
 import type { RecordCheck, RecordDo, RecordEntry } from '../lib/record-review';
+import { shown } from '../lib/language';
 import { doWords, effectWords, sourceOf } from '../lib/record-words';
 import type { RecordProblem, Typed } from '../lib/records';
 import { formatRelative, formatTime } from '../lib/time';
@@ -51,7 +52,7 @@ function Problems({ problems }: { problems: RecordProblem[] }): React.JSX.Elemen
     <ul className="record-problems">
       {problems.map(({ field, why }, at) => (
         <li key={`${field}${String(at)}`}>
-          <bdi>{why}</bdi>
+          <bdi>{shown(why)}</bdi>
         </li>
       ))}
     </ul>
@@ -218,7 +219,7 @@ function Correction({
                 <ul className="record-problems">
                   {check.others.map((one) => (
                     <li key={one.id}>
-                      <bdi>{effectWords(one.title, one.before, one.after)}</bdi>
+                      <bdi>{shown(effectWords(one.title, one.before, one.after))}</bdi>
                     </li>
                   ))}
                 </ul>

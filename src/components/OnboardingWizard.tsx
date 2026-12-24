@@ -58,7 +58,7 @@ import { useAppStore } from '../store';
 import { errorMessage } from '../lib/errors';
 import { completeOnboarding } from '../lib/onboarding';
 import { findable, locale, shown } from '../lib/language';
-import { inYourWords } from '../lib/your-words';
+import { inYourWords, madeFrom } from '../lib/your-words';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { LanguageSelect } from './LanguageSelect';
@@ -864,20 +864,18 @@ function SetupStep({
       const problems: string[] = [];
       // Pressing again (or after an error) never adds a second copy.
       const existing = await backend.listWorkflows();
-      const have = new Set(existing.map((w) => w.name));
       // A template that works on a repository gets the folder the person
       // chose here; without one it lists it as a setup item.
       const repo = repoDir.trim();
       const addedHere = new Set(result?.workflows.map((w) => w.id) ?? []);
       let foldersSet = 0;
       for (const template of picked) {
-        if (have.has(template.name)) {
+        const stored = madeFrom(template, existing);
+        if (stored !== undefined) {
           // Set up again after choosing the folder: give it to the code
           // workflows this setup added without one.
-          const stored = existing.find((w) => w.name === template.name);
           if (
             repo !== '' &&
-            stored !== undefined &&
             addedHere.has(stored.id) &&
             templateNeedsRepository(template) &&
             (stored.definition.defaults?.repoDir ?? '').trim() === ''
@@ -889,7 +887,7 @@ function SetupStep({
               });
               foldersSet += 1;
             } catch (err) {
-              problems.push(`${template.name}: ${errorMessage(err)}`);
+              problems.push(`${shown(template.name)}: ${errorMessage(err)}`);
             }
           }
           continue;
@@ -906,7 +904,7 @@ function SetupStep({
           const stored = await backend.saveWorkflow(inYourWords(wf));
           workflows.push({ id: stored.id, name: stored.name });
         } catch (err) {
-          problems.push(`${template.name}: ${errorMessage(err)}`);
+          problems.push(`${shown(template.name)}: ${errorMessage(err)}`);
         }
       }
       await backend.setSetting(
@@ -1096,7 +1094,7 @@ function SetupStep({
                   }}
                 />
                 <span>
-                  <strong>{template.name}</strong>
+                  <strong>{shown(template.name)}</strong>
                   <span className="field-hint">
                     {template.description}
                     {templateNeedsRepository(template) &&
@@ -1785,13 +1783,12 @@ export function OnboardingWizard({
   const recs = useMemo(() => recommendFor(profile, textOnly), [profile, textOnly]);
   const [textTemplates, setTextTemplates] = useState<string[] | null>(null);
   const [textIdeas, setTextIdeas] = useState<string[] | null>(null);
-  const names = new Set(workflows.map((w) => w.name));
   const templates =
     (textOnly ? textTemplates : pickedTemplates) ??
     recs.templates
       .filter((id) => {
         const template = builtinTemplates.find((t) => t.id === id);
-        return template !== undefined && !names.has(template.name);
+        return template !== undefined && madeFrom(template, workflows) === undefined;
       })
       .slice(0, 4);
   const ideas = (textOnly ? textIdeas : pickedIdeas) ?? recs.ideas;

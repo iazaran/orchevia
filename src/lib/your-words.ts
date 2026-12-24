@@ -42,6 +42,15 @@ function inputInYourWords(input: WorkflowInput, compared: string): WorkflowInput
   };
 }
 
+/** The workflow that was made from this built-in example, by its name. */
+export const madeFrom = <T extends { name: string }>(
+  template: { name: string },
+  workflows: T[],
+): T | undefined =>
+  workflows.find(
+    (one) => one.name === template.name || one.name === shown(template.name),
+  );
+
 /** A workflow made from a built-in example. */
 export function inYourWords(workflow: Workflow): Workflow {
   const compared = JSON.stringify(workflow.nodes.map((node) => node.config));

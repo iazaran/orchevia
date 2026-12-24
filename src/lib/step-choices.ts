@@ -2,7 +2,7 @@
  * What a new step can do, named by its outcome (v1.2.0). Each choice makes one
  * step that already uses the result of the step before it.
  */
-import { findable } from './language';
+import { findable, shown } from './language';
 import { presetFields } from './record-presets';
 import {
   givesVerdict,
@@ -69,9 +69,12 @@ export interface StepChoice {
 const isFiles = (text: string): boolean =>
   /^\{\{input\.(filePaths?|mailFiles)\}\}$/.test(text);
 
-const ask = (instructions: string, { text }: Material): NodeConfig => ({
+const askOwn = (instructions: string, { text }: Material): NodeConfig => ({
   prompt: text === '' ? instructions : `${instructions}\n\n${text}`,
 });
+/** An AI answers in the language of its task, so the task is in the one of the person. */
+const ask = (instructions: string, material: Material): NodeConfig =>
+  askOwn(shown(instructions), material);
 
 /** The reply that a condition reads as yes or no. */
 const VERDICT = 'PASS when everything is right, FAIL when something is wrong';
@@ -763,7 +766,7 @@ export function ownWords(
     label: name.charAt(0).toUpperCase() + name.slice(1),
     config: {
       ...(profileId !== null && { agentProfileId: profileId }),
-      ...ask(wish, material),
+      ...askOwn(wish, material),
     },
   };
 }

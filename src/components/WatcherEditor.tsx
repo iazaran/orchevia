@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { shown as inWords } from '../lib/language';
 import { changeStored } from '../lib/stored-workflow';
 import {
   isMicrosoftMail,
@@ -728,7 +729,9 @@ export function WatcherEditor({
       kept && form.checkIntervalSecs >= minWatcherInterval(kind)
         ? form.checkIntervalSecs
         : KINDS[kind].every;
-    const untouched = Object.values(KINDS).some(({ name }) => name === form.name);
+    const untouched = Object.values(KINDS).some(
+      ({ name }) => name === form.name || inWords(name) === form.name,
+    );
     // The folder of a repository is no place for the files of mails.
     const place = (of: WatcherKind): string =>
       isGithubKind(of) ? 'repository' : of === 'folderChanged' ? 'watched' : of;
@@ -736,7 +739,7 @@ export function WatcherEditor({
       kind,
       checkIntervalSecs,
       ...(place(kind) === place(form.kind) ? {} : { repoDir: '' }),
-      name: untouched || form.name === '' ? KINDS[kind].name : form.name,
+      name: untouched || form.name === '' ? inWords(KINDS[kind].name) : form.name,
     });
   };
   const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;

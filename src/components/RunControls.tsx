@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { decimals } from '../lib/language';
+import { decimals, shown, t } from '../lib/language';
 import { Modal } from './Modal';
 import { MoreSettings } from './MoreSettings';
 import { Notice } from './Notice';
@@ -178,7 +178,7 @@ export function StartRunDialog({
         : [],
     [rehearsing, workflow, workflows, profiles],
   );
-  const title = `${mode?.title ?? 'Start run'} · ${workflowName}`;
+  const title = t('{0} · {1}', [shown(mode?.title ?? 'Start run'), workflowName]);
   const [fixtures, setFixtures] = useState(() =>
     JSON.stringify(
       Object.fromEntries(

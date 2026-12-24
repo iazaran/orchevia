@@ -2972,6 +2972,7 @@ export function WorkflowsView(): React.JSX.Element {
                 ref={reviewTitle}
                 tabIndex={-1}
                 title={preview.proposalName}
+                dir="auto"
               >
                 Draft: {preview.proposalName}
               </h2>
@@ -2986,7 +2987,7 @@ export function WorkflowsView(): React.JSX.Element {
                     <span>{preview.workflow.nodes.length} steps</span>
                     <span>{preview.riskyNodes.length} can change something</span>
                   </div>
-                  <p className="preview-summary">
+                  <p className="preview-summary" dir="auto">
                     {summarizeGenerationExplanation(preview.explanation) ||
                       'Look at the steps and what is still missing before you use it.'}
                   </p>

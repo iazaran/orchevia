@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { pairedBrowser } from '../lib/backend';
 import { isLanguage, LANGUAGES, useLanguage } from '../lib/language';
 import { chooseLanguage } from '../lib/language-choice';
+import './LanguageSelect.css';
 
 /** The language of the app: in Settings, at the first start and in the web workspace. */
 export function LanguageSelect({
