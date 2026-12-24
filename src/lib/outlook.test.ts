@@ -17,7 +17,12 @@ import {
 import { insertStep } from './add-step';
 import { STEP_CHOICES } from './step-choices';
 import { touchLabel, touchLine } from './touch';
-import { createEmptyWorkflow, validateWorkflowLocal, type NodeConfig } from './workflow';
+import {
+  createEmptyWorkflow,
+  stepMeta,
+  validateWorkflowLocal,
+  type NodeConfig,
+} from './workflow';
 
 /** The desktop core reads the same cases (`outlook/tests.rs`). */
 describe('shared rules for Outlook', () => {
@@ -227,5 +232,17 @@ describe('the mailboxes of the preview', () => {
     expect(() => outlook.write({ ...config, message: ' ' }, vars)).toThrow(
       /The reply is empty/,
     );
+  });
+});
+
+it('calls a step that writes a draft by what it does', () => {
+  const message = { type: 'message' as const };
+  expect(stepMeta({ ...message, config: { message: 'Hi' } }).label).toBe(
+    'Send a message',
+  );
+  const draft = { account: 'outlook-1', replyTo: 'AAMk1' };
+  expect(stepMeta({ ...message, config: { message: 'Hi', draft } })).toMatchObject({
+    label: 'Prepare a reply draft',
+    description: expect.stringContaining('You send it yourself') as string,
   });
 });

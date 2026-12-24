@@ -32,6 +32,7 @@ import { withDraftInputs } from '../lib/outlook';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   NODE_KIND_META,
+  stepMeta,
   arrangeWorkflowPositions,
   bypassedEdgeIds,
   classifyEdgeLabel,
@@ -114,6 +115,7 @@ function toFlowNodes(
     data: {
       label: n.label ?? NODE_KIND_META[n.type].label,
       kind: n.type,
+      kindLabel: stepMeta(n).label,
       detail: nodeDetail(wf, n),
       selected: n.id === selectedId,
       runStatus: overlay[n.id],
@@ -461,6 +463,7 @@ export function WorkflowCanvas({
             direction: appliedDirection,
             label: def.label ?? NODE_KIND_META[def.type].label,
             kind: def.type,
+            kindLabel: stepMeta(def).label,
             detail: nodeDetail(workflow, def),
             // Highlighted exactly when Delete would remove it.
             selected,
@@ -697,6 +700,7 @@ export function WorkflowCanvas({
         data: {
           label: copy.label ?? '',
           kind: copy.type,
+          kindLabel: stepMeta(copy).label,
           detail: nodeDetail(workflow, copy),
           selected: true,
         },
@@ -795,7 +799,7 @@ export function WorkflowCanvas({
             .slice()
             .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
             .map((node) => {
-              const meta = NODE_KIND_META[node.type];
+              const meta = stepMeta(node);
               const status = overlay[node.id];
               return (
                 <button

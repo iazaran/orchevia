@@ -15,6 +15,11 @@
   color: var(--text-1);
 }
 
+/* An address needs the whole width before the button stands beside it. */
+.step-row.mailbox-row > .input {
+  flex-basis: 240px;
+}
+
 .mailbox-actions {
   flex-wrap: wrap;
 }
@@ -60,6 +65,10 @@
   gap: 8px;
   margin: 8px 0;
   overflow-wrap: anywhere;
+}
+
+.reply-draft-all {
+  margin-bottom: 14px;
 }
 
 .reply-draft p {

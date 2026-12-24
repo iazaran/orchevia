@@ -86,9 +86,10 @@ export function safeLink(link: string): string | null {
 export function safeEventValue(name: string, value: string): boolean {
   const kind = OUTSIDE_INPUTS[name];
   if (kind === 'link') return value === '' || safeLink(value) === value;
+  if (kind === undefined || ['filePath', 'mailId', 'mailThread'].includes(name))
+    return safeValue(value);
   if (kind === 'text' || kind === 'told')
     return Array.from(value).length <= MAX_OUTSIDE_TEXT && outsideText(value) === value;
-  if (kind === undefined || name === 'filePath') return safeValue(value);
   let paths: unknown;
   try {
     paths = JSON.parse(value);

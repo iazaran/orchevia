@@ -41,6 +41,10 @@ pub(crate) const OUTSIDE_INPUTS: &[(&str, Outside)] = &[
     ("mailFrom", Outside::Text),
     ("mailSubject", Outside::Text),
     ("mailText", Outside::Text),
+    // Microsoft makes these two, and only their plain letters are let in.
+    // `mailAccount` is left out: it is an id of Orchevia itself.
+    ("mailId", Outside::Text),
+    ("mailThread", Outside::Text),
     ("endedResult", Outside::Text),
 ];
 

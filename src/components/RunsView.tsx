@@ -24,7 +24,7 @@ import { changedSince, rehearsed } from '../lib/rehearsal';
 import { RehearsalSummary, RehearsedStep } from './Rehearsal';
 import './Rehearsal.css';
 import { playbookField, successfulCommand } from '../lib/memory';
-import { NODE_KIND_META, type Workflow } from '../lib/workflow';
+import { NODE_KIND_META, stepMeta, type Workflow } from '../lib/workflow';
 import {
   Fragment,
   useCallback,
@@ -2281,7 +2281,7 @@ export function RunsView(): React.JSX.Element {
                         : null,
                     ].filter((item): item is string => item !== null && item !== '');
                     const workflowNode = nodesById.get(r.nodeId);
-                    const nodeMeta = workflowNode && NODE_KIND_META[workflowNode.type];
+                    const nodeMeta = workflowNode && stepMeta(workflowNode);
                     const summary = summarizeStep(r, workflowNode, {
                       results,
                       inputs: activeRun.inputs ?? {},

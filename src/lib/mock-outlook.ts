@@ -177,10 +177,6 @@ export class MockOutlook {
     this.waiting = null;
   }
 
-  check(id: string): OutlookAccount {
-    return this.open(id);
-  }
-
   disconnect(id: string): void {
     this.store.set(
       ACCOUNTS,

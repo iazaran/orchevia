@@ -48,7 +48,7 @@ pub const MAX_OUTSIDE_TEXT: usize = 20_000;
 /// found it. A list of files is JSON, so its parts are checked.
 pub fn safe_event_value(name: &str, value: &str) -> bool {
     match OUTSIDE_INPUTS.iter().find(|(known, _)| *known == name) {
-        Some(_) if name == "filePath" => safe_value(value),
+        Some(_) if matches!(name, "filePath" | "mailId" | "mailThread") => safe_value(value),
         Some((_, Outside::File)) => serde_json::from_str::<Vec<String>>(value)
             .is_ok_and(|paths| paths.iter().all(|path| safe_value(path))),
         Some((_, Outside::Link)) => value.is_empty() || safe_link(value).as_deref() == Some(value),

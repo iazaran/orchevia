@@ -446,7 +446,7 @@
     "problems": ["sh"]
   },
   {
-    "name": "the ids of a mail are made by Microsoft, but the reply has words of others",
+    "name": "the ids of a mail are from outside like its words, the mailbox is not",
     "kind": "newMail",
     "nodes": [
       {
@@ -467,16 +467,23 @@
         "label": "ids",
         "config": {
           "executable": "sh",
-          "args": [
-            "-c",
-            "echo {{input.mailId}} {{input.mailThread}} {{input.mailAccount}}"
-          ]
+          "args": ["-c", "echo {{input.mailId}} {{input.mailThread}}"]
+        }
+      },
+      {
+        "id": "mailbox",
+        "type": "command",
+        "label": "mailbox",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{input.mailAccount}}"]
         }
       }
     ],
     "origins": {
-      "node.answer": "text"
+      "node.answer": "text",
+      "node.ids": "text"
     },
-    "problems": []
+    "problems": ["ids"]
   }
 ]

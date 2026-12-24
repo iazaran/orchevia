@@ -14,6 +14,8 @@ export interface CanvasNodeData extends Record<string, unknown> {
   direction?: 'vertical' | 'horizontal';
   label: string;
   kind: NodeKind;
+  /** What the step is called, where that says more than its kind. */
+  kindLabel?: string;
   detail?: string | undefined;
   selected: boolean;
   /** Latest run status for overlay display (pending/running/succeeded/...). */
@@ -52,7 +54,7 @@ function FlowNode({ id, data }: NodeProps): React.JSX.Element {
         <span className="node-kind-icon" aria-hidden="true">
           {KIND_ICONS[node.kind]}
         </span>
-        {meta.label}
+        {node.kindLabel ?? meta.label}
         {node.runStatus !== undefined && (
           <span className={`node-status status-${node.runStatus}`}>
             {statusWords(node.runStatus)}

@@ -84,7 +84,7 @@ export function ReplyDraftFields({
           />
         </div>
       )}
-      <label className="check-row">
+      <label className="check-row reply-draft-all">
         <input
           type="checkbox"
           checked={draft.all === true}
@@ -117,9 +117,9 @@ export function WrittenReplyDraft({
   return (
     <div className="reply-draft">
       <p>
-        {draft.to.length === 0 ? 'A reply' : `A reply to ${draft.to.join(', ')}`} is a
-        draft in Outlook{draft.subject === '' ? '' : `: “${draft.subject}”`}. Orchevia did
-        not send it.
+        {draft.to.length === 0 ? 'A reply' : `A reply to ${draft.to.join(', ')}`} waits as
+        a draft in Outlook{draft.subject === '' ? '' : `: “${draft.subject}”`}. Orchevia
+        did not send it.
       </p>
       <div className="reply-draft-actions">
         {link !== '' && !gone && (

@@ -12,7 +12,9 @@
 //! port, a refresh token that is replaced with each use, `429` with
 //! `Retry-After`.
 
-mod drafts;
+/// Open for the record of actions: `create_reply_draft`, `find_reply_draft`
+/// and `open_draft`.
+pub(crate) mod drafts;
 mod mails;
 mod sign_in;
 mod watch;

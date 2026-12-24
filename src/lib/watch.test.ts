@@ -55,6 +55,10 @@ describe('shared watcher rules', () => {
       expect(outsideText(text)).toBe(wanted);
       expect(safeEventValue('mailText', outsideText(text))).toBe(true);
     }
+    // Words of a mail may hold this, its ids may not.
+    expect(
+      ['mailText', 'mailId', 'mailThread'].map((n) => safeEventValue(n, 'a; b')),
+    ).toEqual([true, false, false]);
     for (const [link, safe] of cases.links)
       expect([link, safeEventValue('entryUrl', String(link))]).toEqual([link, safe]);
     for (const [text, words, found] of cases.words)

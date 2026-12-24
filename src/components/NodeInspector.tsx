@@ -11,6 +11,7 @@ import {
 import {
   MAX_TIMEOUT_SECS,
   NODE_KIND_META,
+  stepMeta,
   commandArgv,
   commandWorkingFolder,
   scriptPathFromPicked,
@@ -1358,7 +1359,7 @@ export function NodeInspector(): React.JSX.Element | null {
     );
   }
 
-  const meta = NODE_KIND_META[node.type];
+  const meta = stepMeta(node);
   const patch = (config: typeof node.config, label?: string): void => {
     const next = {
       ...workflow,

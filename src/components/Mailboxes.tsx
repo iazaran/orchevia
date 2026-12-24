@@ -119,7 +119,7 @@ export function MailboxPicker({
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
-      <div className="step-row">
+      <div className="step-row mailbox-row">
         <select
           id={id}
           className="input"

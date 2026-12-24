@@ -2710,6 +2710,20 @@ export const NODE_KIND_META: Record<
   },
 };
 
+/** What a step is called. A message that only becomes a draft says so. */
+export const stepMeta = ({
+  type,
+  config,
+}: Pick<WorkflowNode, 'type' | 'config'>): (typeof NODE_KIND_META)[NodeKind] =>
+  type === 'message' && config.draft !== undefined
+    ? {
+        ...NODE_KIND_META.message,
+        label: 'Prepare a reply draft',
+        description:
+          'It waits in Outlook, in the same conversation. You send it yourself.',
+      }
+    : NODE_KIND_META[type];
+
 /**
  * Demo multi-agent workflow (Milestone 2):
  * Start → Claude Plan → Approval → Claude Implement → Codex Review → End.

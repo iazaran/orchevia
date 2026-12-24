@@ -776,6 +776,8 @@ async fn signing_in_again_takes_the_same_account_only() {
 
 #[tokio::test]
 async fn a_build_without_a_registration_says_so() {
+    // A start ends the sign-in of another test.
+    let _one = ONE_SIGN_IN.lock().await;
     let db = Arc::new(SqliteDb::open_in_memory().unwrap());
     if built_in().is_none() {
         assert!(!setup(&db).unwrap().can_sign_in);
@@ -1146,6 +1148,10 @@ fn every_id_is_safe_in_a_workflow() {
     }
     for id in cases["badIds"].as_array().unwrap() {
         assert!(!is_id(id.as_str().unwrap()), "{id}");
+    }
+    // Words of a mail may hold this, its ids may not.
+    for (name, safe) in [("mailText", true), ("mailId", false), ("mailThread", false)] {
+        assert_eq!(crate::watch::safe_event_value(name, "a; b"), safe, "{name}");
     }
 }
 

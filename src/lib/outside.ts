@@ -32,6 +32,10 @@ export const OUTSIDE_INPUTS: Readonly<Record<string, Outside>> = {
   mailFrom: 'text',
   mailSubject: 'text',
   mailText: 'text',
+  // Microsoft makes these two, and only their plain letters are let in.
+  // `mailAccount` is left out: it is an id of Orchevia itself.
+  mailId: 'text',
+  mailThread: 'text',
   endedResult: 'text',
 };
 
