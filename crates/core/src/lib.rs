@@ -108,6 +108,8 @@ mod plain_steps_tests;
 mod questions_engine_tests;
 #[cfg(all(test, unix))]
 mod rehearsal_tests;
+#[cfg(all(test, unix))]
+mod restart_tests;
 #[cfg(test)]
 mod run_control_tests;
 #[cfg(test)]
