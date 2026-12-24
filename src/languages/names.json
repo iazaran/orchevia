@@ -623,9 +623,6 @@
  "{0} does it with your own plan. It gets this text and cannot change anything on your computer.": [
   0
  ],
- "{0} failed {1}": [
-  0
- ],
  "{0} follow this choice too.": [
   0
  ],
@@ -860,9 +857,6 @@
   2
  ],
  "{0} starts {1}.": [
-  0
- ],
- "{0} succeeded {1}": [
   0
  ],
  "{0} was signed out, so {1} did this step.": [

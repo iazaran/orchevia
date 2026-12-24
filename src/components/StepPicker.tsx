@@ -100,7 +100,7 @@ export function StepPicker({
     source === null ? null : source.label?.trim() || NODE_KIND_META[source.type].label;
 
   const developers = !simple || allSteps;
-  const titleOf = ({ id: group, title }: (typeof CHOICE_GROUPS)[number]): string =>
+  const headingFor = ({ id: group, title }: (typeof CHOICE_GROUPS)[number]): string =>
     group === 'tools' && !developers ? 'Other steps' : title;
   const typed = query.trim();
   const usualSteps = findChoices(query);
@@ -302,8 +302,8 @@ export function StepPicker({
         <div className="modal-body">
           {typed === '' ? (
             CHOICE_GROUPS.map((group) => (
-              <section key={group.id} aria-label={titleOf(group)} className="step-group">
-                <h4 className="field-label">{titleOf(group)}</h4>
+              <section key={group.id} aria-label={headingFor(group)} className="step-group">
+                <h4 className="field-label">{headingFor(group)}</h4>
                 <ul className="step-choices">
                   {choices
                     .filter(

@@ -7,6 +7,7 @@ export function technical(text) {
   // Names of values alone: `{{input.{0}}}`, `node.{0}.output`.
   const words = text.replace(/\{\{[^{}]*(?:\{\d+\}[^{}]*)*\}\}/g, ' ');
   if (!/\p{L}{2}/u.test(plain(words))) return true;
+  if (/^\{\w+\}$/.test(text)) return true;
   if (/^(?:node|input)\.\{\d+\}(?:\.\w+)?$/.test(text)) return true;
   // An id made of parts: `task-when`, `approval:{0}`.
   if (/^\p{Ll}[\p{Ll}\d_]*(?:[-:][\p{Ll}\d_{}]+)+$/u.test(text))
@@ -24,6 +25,7 @@ export function technical(text) {
     /^(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|PRAGMA|BEGIN|COMMIT|DROP|WITH|FROM|WHERE|ORDER BY|AND|ON CONFLICT)\b[^a-z]/.test(
       text,
     ) ||
+    /^(?:\d+fr ?)+$|^xM\w+YM\w+ (?:meet|slice)$/.test(text) ||
     /\[\] \| \{|=>|&&|\|\||\d+px\b|^[\w-]+:\s*[\w#%.-]+;|^\w+\(/.test(text) ||
     /^(?:git|gh|npm|npx|pnpm|yarn|bun|cargo|go|node|curl|echo|brew|sudo|cd|winget|irm|btn|pip|uv|docker) [\w.-]|^<(?!\d+\/?>)/.test(
       text,

@@ -22,6 +22,7 @@ const TO_AN_AI = {
     'find',
     'edit',
     'AWAY',
+    'NOT_CHOSEN',
   ],
   'crates/core/src/draft_context.rs': true,
   'crates/core/src/earlier.rs': true,
@@ -64,6 +65,7 @@ const TO_AN_AI = {
     'CHECKS',
     'LOOK_AGAIN',
     'REPLIES',
+    'listed',
   ],
   'crates/core/src/ticket.rs': ['prompt_context'],
   'crates/core/src/usage.rs': ['policy_coverage_note', 'build_usage_policy'],
@@ -83,6 +85,11 @@ const TO_AN_AI = {
     'AGENT_SECTION_HEADING',
   ],
   'src/lib/run-report.ts': ['FINAL_RESULT_SECTION'],
+  'src/lib/taught.ts': ['taughtTask'],
+  'src/lib/repeated-work.ts': ['FILES_NOTE'],
+  'src/lib/workflow.ts': [
+    /^(?:Create a concise|Implement the approved|Review the current) /,
+  ],
 };
 
 /** For a program, or words that are looked for in texts of others. */
@@ -196,6 +203,7 @@ const TO_A_PROGRAM = {
     'VAT_KINDS',
     'VAT_REASON',
     'VAT_SUM',
+    'KINDS_IN_WORDS',
   ],
   'crates/core/src/einvoice/mod.rs': [/^(?:Factur-X|Peppol BIS)/],
   'crates/core/src/engine/alongside.rs': [/^alongside /],
@@ -221,13 +229,13 @@ const TO_A_PROGRAM = {
   'crates/core/src/notify.rs': [/^display notification/],
   'crates/core/src/record_review.rs': ['COLUMNS', 'records_where'],
   'crates/core/src/web_export/showing.rs': ['NEXT'],
-  'crates/core/src/web_export/store.rs': [/ WHERE /],
-  'crates/core/src/undo.rs': ['LEFT_OUT', 'MADE_BESIDE'],
+  'crates/core/src/web_export/store.rs': [/ WHERE | ORDER BY /],
+  'crates/core/src/undo.rs': ['LEFT_OUT', 'MADE_BESIDE', 'with_file_name'],
   'crates/core/src/redact.rs': true,
   'crates/core/src/routine/made_up.rs': true,
   'crates/core/src/run_memory.rs': ['ENTRY_COLUMNS', 'MEMORY_COLUMNS'],
   'crates/core/src/routine/pack.rs': [/^” (?:of|to)$/],
-  'crates/core/src/scheduler.rs': [/^posted by Orchevia$/],
+  'crates/core/src/scheduler.rs': [/^posted by Orchevia$/, /^watcher '/],
   'crates/core/src/setup_check.rs': [
     'probe_command',
     'PROBE_PROMPT',
@@ -252,12 +260,16 @@ const TO_A_PROGRAM = {
     'mockOutputPaths',
   ],
   'src/lib/outputs.ts': [/^(?:docx|md|mp3|mp4|patch|png) /],
-  'src/lib/outside.ts': [/^(?:awk|mysql|perl|powershell|python|ruby|sh) /],
-  'src/lib/n8n.ts': [/^(?:agy|claude|codex|gemini|muse|opencode) (?:-|exec|run)/],
+  'src/lib/outside.ts': [/^(?:awk|mysql|perl|powershell|python|ruby|sh) /, /^told$/],
+  'src/lib/n8n.ts': [
+    /^Output of /,
+    /^(?:agy|claude|codex|gemini|muse|opencode) (?:-|exec|run)/,
+  ],
   'src/lib/conditions.ts': [/^not contains$/],
   'src/lib/personal.ts': ['programs'],
   'src/lib/step-summary.ts': ['TEST_RUNNERS', / test$|^poetry run$|^pipenv run$/],
   'src/lib/workflow.ts': ['PUBLISHING'],
+  'src/components/WorkflowCanvas.tsx': [/^Backspace$/],
   // The names of folders in a mailbox.
   'src/components/AlongsideBegin.tsx': ['sentName'],
   'src/components/PrivacyChoice.tsx': [/^(?:everything|hide|local)$/],
@@ -265,6 +277,21 @@ const TO_A_PROGRAM = {
   'src/lib/claims-facts.ts': true,
   'src/lib/claims-read.ts': true,
   'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS'],
+  'crates/core/src/templates/business_samples.rs': [
+    /^(?:Find|Read|Somebody|Summarize|When|Write|may|take) [^.]*$/,
+  ],
+  'crates/core/src/mcp.rs': ['REFUSED'],
+  'crates/core/src/web_request.rs': [/^text\/plain/],
+  'crates/core/src/other_ais/names.rs': ['app_name'],
+  'src/lib/alongside-judge.ts': ['WROTE'],
+  'src/lib/benefit-report.ts': [/^(?:piece of work|by hand|own part|taken out)$/],
+  'src/lib/other-ais.ts': [
+    /(?:^| )mcp(?: |"|$)/,
+    /^(?:args|command|env_vars) = /,
+    /^(?:VS Code|Claude Desktop)$/,
+  ],
+  'src/lib/what-if-flow.ts': ['way'],
+  'src/lib/n8n-import.ts': ['newKey', /^Answer only with JSON/],
 };
 
 /**

@@ -303,7 +303,7 @@ export function collectRust(code, file, { found, left = () => {}, skip = [] }) {
         small || (isWord(text) && where.how !== 'call' && WORDS.test(scopes.at(-1)?.name))
       );
     };
-    const skipped = skip.find(inside);
+    const skipped = skip.some((name) => inside(name) || name === where.name);
     const taken = !skipped && texts.some(fits);
     for (const one of texts) {
       if (taken && !technical(one.text))
