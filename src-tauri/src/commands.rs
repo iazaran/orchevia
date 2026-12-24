@@ -831,6 +831,30 @@ fn plainly(error: orchevia_core::engine::EngineError) -> String {
     }
 }
 
+/// What the import of this workflow kept, and what is still to do.
+#[tauri::command]
+pub fn get_import_report(
+    state: State<AppState>,
+    workflow_id: String,
+) -> Result<Option<orchevia_core::imports::ImportReport>, String> {
+    state
+        .db
+        .import_report(&workflow_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn save_import_report(
+    state: State<AppState>,
+    workflow_id: String,
+    report: orchevia_core::imports::ImportReport,
+) -> Result<(), String> {
+    state
+        .db
+        .save_import_report(&workflow_id, &report)
+        .map_err(|e| e.to_string())
+}
+
 /// The past work that changes of this workflow are tested on.
 #[tauri::command]
 pub fn list_examples(

@@ -56,6 +56,10 @@ impl RiskCategory {
 pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
     let mut risks = BTreeSet::from([RiskCategory::ReadOnly]);
     for node in &workflow.nodes {
+        // A run stops before it does anything.
+        if crate::unfinished::missing(node).is_some() {
+            continue;
+        }
         // Marked by the person, or by the workflow's author.
         if node.kind != NodeKind::Workflow
             && node.config.publishes == Some(true)

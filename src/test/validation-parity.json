@@ -88,7 +88,9 @@
     "message-text-required",
     "draft-invalid",
     "step-variable-unknown",
-    "step-settings-misplaced"
+    "step-settings-misplaced",
+    "step-unfinished",
+    "step-unfinished-invalid"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -4300,6 +4302,71 @@
         { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
         { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" },
         { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "steps that are not finished only say so, and nothing can run in them",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "unfinished",
+        "name": "From n8n",
+        "nodes": [
+          { "id": "start", "type": "start", "config": { "unfinished": "Not here" } },
+          {
+            "id": "code",
+            "type": "command",
+            "config": {
+              "unfinished": "The code of n8n does not run here.",
+              "args": ["npm", "test"]
+            }
+          },
+          {
+            "id": "ticket",
+            "type": "ticket",
+            "config": {
+              "unfinished": "Choose the app again.",
+              "ticketKey": "{{input.gone}}"
+            }
+          },
+          {
+            "id": "sub",
+            "type": "workflow",
+            "config": { "unfinished": "Choose the workflow." }
+          },
+          { "id": "blank", "type": "message", "config": { "unfinished": " " } },
+          {
+            "id": "both",
+            "type": "command",
+            "config": { "unfinished": "Read it first.", "executable": "rm" }
+          },
+          {
+            "id": "script",
+            "type": "command",
+            "config": { "unfinished": "Read it first.", "scriptFile": "/x.sh" }
+          },
+          { "id": "ask", "type": "approval", "config": { "unfinished": "Not here" } },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "code" },
+          { "id": "e2", "source": "code", "target": "ticket" },
+          { "id": "e3", "source": "ticket", "target": "sub" },
+          { "id": "e4", "source": "sub", "target": "blank" },
+          { "id": "e5", "source": "blank", "target": "both" },
+          { "id": "e6", "source": "both", "target": "script" },
+          { "id": "e7", "source": "script", "target": "ask" },
+          { "id": "e8", "source": "ask", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "start" },
+        { "code": "step-unfinished", "severity": "warning", "nodeId": "code" },
+        { "code": "step-unfinished", "severity": "warning", "nodeId": "ticket" },
+        { "code": "step-unfinished", "severity": "warning", "nodeId": "sub" },
+        { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "blank" },
+        { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "both" },
+        { "code": "step-unfinished-invalid", "severity": "error", "nodeId": "script" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "ask" }
       ]
     }
   ]

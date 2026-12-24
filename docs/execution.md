@@ -614,6 +614,9 @@ example is **Not tested** until you decide:
 | Went wrong | It ended with an error.                                                          |
 | Not tested | A step could not be tried. It never counts as passed, and it says which and why. |
 
+A workflow that you [brought from n8n](./integrations.md#compare-with-n8n) can have a run of n8n as an
+example. Then the test shows each step beside what n8n did.
+
 Each result also says when an example was different before your change already. A step that runs another
 workflow is not tested here: give that workflow examples of its own. The same goes for an AI program that
 Orchevia cannot hold to reading.

@@ -44,6 +44,8 @@
   "check_new_version": "live",
   "list_outside_actions": "read",
   "settle_outside_action": "live",
+  "get_import_report": "read",
+  "save_import_report": "get_import_report",
   "list_examples": "read",
   "keep_example": "live",
   "save_example": "list_examples",

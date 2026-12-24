@@ -1,0 +1,27 @@
+.unfinished-step {
+  margin-bottom: 14px;
+}
+
+.unfinished-step p {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.unfinished-command {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--bg-0);
+  color: var(--text-0);
+}
+
+.unfinished-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}

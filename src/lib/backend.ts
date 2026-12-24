@@ -86,7 +86,8 @@ import {
   type WorktreeRemoval,
 } from './run-controls';
 import { reportedSeverity } from './severity';
-import { shellQuote } from './n8n';
+import { shellQuote } from './n8n-shell';
+import { missingIn, stoppedText } from './unfinished';
 import { errorMessage } from './errors';
 import {
   projectScope,
@@ -411,6 +412,7 @@ import {
   type Starter,
   type StartWarning,
 } from './preflight';
+import { fitsReport, readReport, type ImportReport } from './import-report';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import {
   ASKED,
@@ -705,6 +707,9 @@ export interface Backend {
   listOutsideActions(which: WhichActions): Promise<OutsideAction[]>;
   /** The person looked, and says whether it is there. */
   settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction>;
+  /** What the import of a workflow kept, and what is still to do. */
+  importReport(workflowId: string): Promise<ImportReport | null>;
+  saveImportReport(workflowId: string, report: ImportReport): Promise<void>;
   /** The past work that changes of a workflow are tested on, without the
    * answers of its steps. */
   listExamples(workflowId: string): Promise<Example[]>;
@@ -1455,6 +1460,12 @@ class TauriBackend implements Backend {
   }
   settleOutsideAction(id: number, happened: boolean): Promise<OutsideAction> {
     return this.invoke('settle_outside_action', { id, happened });
+  }
+  async importReport(workflowId: string): Promise<ImportReport | null> {
+    return readReport(await this.invoke('get_import_report', { workflowId }));
+  }
+  saveImportReport(workflowId: string, report: ImportReport): Promise<void> {
+    return this.invoke('save_import_report', { workflowId, report });
   }
   listExamples(workflowId: string): Promise<Example[]> {
     return this.invoke('list_examples', { workflowId });
@@ -2319,6 +2330,8 @@ class MockBackend implements Backend {
   private userTemplates = new Map<string, WorkflowTemplate>();
   private workflows = new Map<string, StoredWorkflow>();
   private versions = new Map<string, KeptVersion[]>();
+  /** What an import kept, by workflow (`imports.rs`). */
+  private imports = new Map<string, ImportReport>();
   private versionCounter = 1;
   private runs: StoredRun[] = [];
   private results = new Map<string, StoredNodeResult[]>();
@@ -2477,6 +2490,7 @@ class MockBackend implements Backend {
         workflows: StoredWorkflow[];
         versions?: [string, KeptVersion[]][];
         versionCounter?: number;
+        imports?: [string, ImportReport][];
         runs?: StoredRun[];
         results?: [string, StoredNodeResult[]][];
         runWorkflows?: [string, Workflow][];
@@ -2517,6 +2531,7 @@ class MockBackend implements Backend {
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.versions = new Map(data.versions ?? []);
       this.trials.examples = data.examples ?? [];
+      this.imports = new Map(data.imports ?? []);
       // Nobody goes on with a test that was at work.
       this.trials.trials = (data.trials ?? []).map((trial) => ({
         ...trial,
@@ -2608,6 +2623,7 @@ class MockBackend implements Backend {
           ...(this.trials.examples.length === 0
             ? {}
             : { examples: this.trials.examples, trials: this.trials.trials }),
+          ...(this.imports.size === 0 ? {} : { imports: [...this.imports.entries()] }),
           preferences: [...this.preferences.values()],
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
@@ -2753,6 +2769,7 @@ class MockBackend implements Backend {
     const removed = this.workflows.delete(id);
     if (removed) {
       this.trials.forget(id);
+      this.imports.delete(id);
       this.projectFiles.forget(id);
       this.versions.delete(id);
       // Its schedules and watchers go with it (mirrors the engine).
@@ -3872,11 +3889,21 @@ class MockBackend implements Backend {
         execution?.options.rehearsal === true
           ? this.shownIn(workflow, run, node, results)
           : null;
-      const tested = this.trials.answer(workflow, run, node, results, why);
+      // A step that is not finished ends every kind of run (`unfinished` in the
+      // engine). A test on past work can go on with the answer of n8n.
+      const isOpen = missingIn(node) !== undefined;
+      const tested = isOpen
+        ? (this.trials.knownAnswer(run, node, results) ?? {
+            status: 'failed',
+            answer: '',
+            about: { notDispatched: true },
+          })
+        : this.trials.answer(workflow, run, node, results, why);
       if (tested !== null) {
         const row = this.pushResult(runId, nodeId, tested.status, tested.answer);
         row.durationMs = 0;
         row.structuredJson = JSON.stringify(tested.about);
+        if (isOpen && tested.status === 'failed') row.error = stoppedText(node);
         await new Promise((resolve) => setTimeout(resolve, 0));
         continue;
       }
@@ -7912,6 +7939,10 @@ class MockBackend implements Backend {
           this.websites.list(),
         ) ?? this.missingForAgent(node),
       held: budget?.holdAutomations === true && spentUsd >= budget.monthlyUsd,
+      hasMailbox: (workflowId) =>
+        [...this.watchers.values()].some(
+          (one) => one.workflowId === workflowId && one.mailbox !== undefined,
+        ),
       passes: (workflowId, nodeId) =>
         passing.some((one) => one.workflowId === workflowId && one.nodeId === nodeId),
     });
@@ -8353,6 +8384,16 @@ class MockBackend implements Backend {
     },
   });
 
+  async importReport(workflowId: string): Promise<ImportReport | null> {
+    return structuredClone(this.imports.get(workflowId) ?? null);
+  }
+  async saveImportReport(workflowId: string, report: ImportReport): Promise<void> {
+    if (!fitsReport(report))
+      throw new Error('The report of this import is too long to keep.');
+    if (!this.workflows.has(workflowId)) throw new Error('This workflow was deleted.');
+    this.imports.set(workflowId, structuredClone(report));
+    this.persist();
+  }
   async listExamples(workflowId: string): Promise<Example[]> {
     return this.trials.list(workflowId);
   }

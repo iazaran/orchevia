@@ -1,0 +1,813 @@
+import { describe, expect, it } from 'vitest';
+import webhook from '../test/n8n/webhook-if-slack.json';
+import schedule from '../test/n8n/schedule-http-sheets.json';
+import mail from '../test/n8n/mail-ai-draft.json';
+import code from '../test/n8n/code.json';
+import merge from '../test/n8n/merge-batches.json';
+import sub from '../test/n8n/sub-workflow.json';
+import odds from '../test/n8n/disabled-unknown.json';
+import pinned from '../test/n8n/pinned.json';
+import {
+  readReport,
+  reportMarkdown,
+  RESULT_WORDS,
+  withDone,
+  type ImportLine,
+} from './import-report';
+import { MAX_N8N_TEXT } from './n8n-file';
+import { fromN8n, prepareImportText, type N8nImport } from './n8n-import';
+import { decodeDocument, type DeveloperNode } from './workflow-document';
+import { validateWorkflowLocal, type Workflow } from './workflow';
+
+const NOW = new Date('2026-12-24T09:00:00Z');
+const read = (value: unknown): N8nImport => fromN8n(value, NOW);
+const asWorkflow = ({ document }: N8nImport): Workflow =>
+  decodeDocument(JSON.stringify(document), [], { implementation: 'p1' });
+const line = ({ report }: N8nImport, name: string): ImportLine => {
+  const found = report.lines.find((one) => one.name === name);
+  if (found === undefined) throw new Error(`No line for ${name}`);
+  return found;
+};
+const step = ({ document }: N8nImport, label: string): DeveloperNode => {
+  const found = document.nodes.find((one) => one.label === label);
+  if (found === undefined) throw new Error(`No step ${label}`);
+  return found;
+};
+const ways = ({ document }: N8nImport): string[] =>
+  document.edges.map((e) => `${e.from}>${e.to}${e.label ? `:${e.label}` : ''}`);
+const said = (made: N8nImport, name: string): string => line(made, name).notes.join(' ');
+
+type Spec = [
+  name: string,
+  type: string,
+  parameters?: Record<string, unknown>,
+  more?: Record<string, unknown>,
+];
+/** A workflow in a row, from a manual trigger. */
+function row(...specs: Spec[]): N8nImport {
+  const nodes = [['Go', 'manualTrigger'] as Spec, ...specs].map(
+    ([name, type, parameters = {}, more = {}]): {
+      name: string;
+      [more: string]: unknown;
+    } => ({
+      name,
+      type: type.includes('.') ? type : `n8n-nodes-base.${type}`,
+      typeVersion: 3,
+      parameters,
+      ...more,
+    }),
+  );
+  const connections = Object.fromEntries<unknown>(
+    nodes
+      .slice(1)
+      .map(({ name }, at) => [
+        nodes[at]?.name ?? '',
+        { main: [[{ node: name, type: 'main', index: 0 }]] },
+      ]),
+  );
+  return read({ name: 'Row', nodes, connections });
+}
+const LIST: Spec = ['News', 'rssFeedRead', { url: 'https://news.example/feed' }];
+const TELL = (text: string): Spec => [
+  'Tell',
+  'slack',
+  { text, channelId: { value: 'C1', cachedResultName: 'team' } },
+];
+
+const all = { webhook, schedule, mail, code, merge, sub, odds, pinned };
+
+describe('every import', () => {
+  it.each(Object.entries(all))(
+    '%s: one line for each node, valid steps',
+    (_name, file) => {
+      const made = read(file);
+      const nodes = made.report.lines.filter(({ part }) => part === 'node');
+      expect(nodes.map(({ name }) => name).sort()).toEqual(
+        file.nodes.map(({ name }) => name).sort(),
+      );
+      const workflow = asWorkflow(made);
+      expect(
+        validateWorkflowLocal(workflow).filter((i) => i.severity === 'error'),
+      ).toEqual([]);
+      const ids = new Set(workflow.nodes.map(({ id }) => id));
+      for (const one of made.report.lines) {
+        for (const id of one.steps) expect(ids.has(id), `${one.name}: ${id}`).toBe(true);
+        // Whoever has something to do reads what.
+        if (one.result !== 'same') expect(one.notes.length, one.name).toBeGreaterThan(0);
+        expect(one.notes.join(' ')).not.toMatch(/undefined|\[object|—|!/);
+      }
+      expect(new Set(made.report.lines.map(({ id }) => id)).size).toBe(
+        made.report.lines.length,
+      );
+      // It can be stored and read again without a loss.
+      const text = JSON.stringify(made.report);
+      expect(readReport(JSON.parse(text) as unknown)).toEqual(made.report);
+    },
+  );
+
+  it.each(Object.entries(all))(
+    '%s: nothing that n8n did elsewhere can run',
+    (_n, file) => {
+      for (const node of asWorkflow(read(file)).nodes) {
+        expect(node.config.executable).toBeUndefined();
+        expect(node.config.scriptFile).toBeUndefined();
+        // Whatever needs an account, a key, an AI or an app has to be chosen.
+        if (
+          ['agent', 'command', 'message', 'mcp', 'ticket', 'workflow'].includes(node.type)
+        )
+          expect(node.config.unfinished, node.label).toBeTruthy();
+      }
+    },
+  );
+});
+
+describe('a line of the report', () => {
+  it('says what works the same', () => {
+    const made = read(webhook);
+    expect(line(made, 'Large order?')).toMatchObject({
+      kind: 'If',
+      steps: ['large_order'],
+      result: 'same',
+      notes: [],
+    });
+    expect(step(made, 'Large order?').config.condition?.clauses).toEqual([
+      { left: 'input.body_total', op: 'greater', right: '1000' },
+    ]);
+    expect(line(made, 'Nothing to do')).toMatchObject({ result: 'same', steps: [] });
+    expect(ways(made)).toEqual([
+      'start>large_order',
+      'large_order>tell_sales:true',
+      'large_order>end:false',
+      'tell_sales>end',
+    ]);
+    expect(line(read(pinned), 'Newest two').result).toBe('same');
+  });
+
+  it('says what is a little different', () => {
+    const made = read(schedule);
+    expect(said(made, 'Get rates')).toMatch(/makes one item of each entry/);
+    expect(said(made, 'Get rates')).toMatch(/options are not taken over: timeout/);
+    expect(step(made, 'Get rates').config.retry).toEqual({
+      maxAttempts: 4,
+      delayMs: 5000,
+    });
+    expect(line(made, 'Time limit').notes[0]).toMatch(/after 300 seconds/);
+    const batches = read(merge);
+    expect(said(batches, 'Send a group')).toMatch(/in groups with a pause/);
+    expect(line(batches, 'Order of the steps').result).toBe('different');
+    const news = read(pinned);
+    expect(said(news, 'Tell the team')).toMatch(/one message with a line for each item/);
+    expect(step(news, 'Text for Tell the team').config.data).toEqual({
+      source: '{{node.newest_two.output}}',
+      changes: [{ op: 'text', template: '{{item.title}}: {{item.link}}' }],
+    });
+    // The error handling, the retries and the default values of a node.
+    const other = row(
+      [
+        'Page',
+        'httpRequest',
+        { url: 'https://a.example' },
+        {
+          onError: 'continueRegularOutput',
+          alwaysOutputData: true,
+          retryOnFail: true,
+          maxTries: 50,
+          waitBetweenTries: 100_000,
+        },
+      ],
+      TELL('Done'),
+    );
+    expect(said(other, 'Page')).toMatch(/goes on when this fails/);
+    expect(said(other, 'Page')).toMatch(/up to 50 times. Orchevia tries up to 10 times/);
+    expect(said(other, 'Page')).toMatch(/goes on with an empty item/);
+  });
+
+  it('says what has to be connected again, and never guesses it', () => {
+    const made = read(webhook);
+    expect(line(made, 'Tell sales').result).toBe('connect');
+    expect(step(made, 'Tell sales').config).toMatchObject({
+      message:
+        'Order {{input.body_id}} from {{input.body_customer}}: {{input.body_total}} EUR',
+      sendTo: 'inbox',
+      unfinished: 'Choose who gets this message. In n8n it went to sales in Slack.',
+    });
+    expect(line(read(schedule), 'Get rates').result).toBe('connect');
+    expect(step(read(schedule), 'Get rates').config.unfinished).toMatch(/Save the key/);
+    const answers = read(mail);
+    expect(line(answers, 'Write an answer').result).toBe('connect');
+    expect(step(answers, 'Write an answer').config.unfinished).toBe(
+      'Read the task and choose the AI for this step. In n8n it was gpt-4o-mini.',
+    );
+    expect(line(answers, 'OpenAI Chat Model')).toMatchObject({
+      result: 'connect',
+      steps: ['write_an_answer'],
+    });
+    const order = read(sub);
+    expect(step(order, 'Write the invoice').config).toMatchObject({
+      workflowInputs: { number: '{{input.orderId}}', name: '{{input.customer}}' },
+      unfinished: expect.stringContaining('Import the workflow “Invoice”') as string,
+    });
+    expect(said(order, 'Write the invoice')).toMatch(/does not wait for that workflow/);
+    // No name of an account and no id of a key comes along.
+    for (const file of [webhook, schedule, mail]) {
+      const text = JSON.stringify(read(file));
+      expect(text).not.toMatch(/Slack of the shop|Rates key|bbbb2222|dddd4444/);
+    }
+  });
+
+  it('says what is not supported, and what the person can do instead', () => {
+    for (const [file, name, instead] of [
+      [code, 'Tidy', /“Work on a list”/],
+      [code, 'Older code', /does not have the n8n node “Function”/],
+      [code, 'Save', /“Read or save a file”/],
+      [merge, 'Same number', /does not join two lists/],
+      [merge, 'In groups', /no loop over items/],
+      [merge, 'Shop B', /reads several pages/],
+      [odds, 'Convert', /somebody other than n8n/],
+      [odds, 'Something newer', /does not have the n8n node “Brand New Thing”/],
+      [odds, 'On another computer', /does not sign in to other computers/],
+      [schedule, 'Add a row', /app for Google Sheets/],
+      [mail, 'Save the draft', /app for Gmail/],
+    ] as const) {
+      const made = read(file);
+      expect(line(made, name).result, name).toBe('unsupported');
+      expect(step(made, name).config.unfinished, name).toMatch(instead);
+    }
+    expect(line(read(mail), 'Memory').notes[0]).toMatch(/does not remember/);
+    // What it did in n8n is not lost.
+    expect(said(read(schedule), 'Add a row')).toContain(
+      '{{ $now.toISODate() }}, {{ $json.rates.USD }}',
+    );
+  });
+
+  it('covers the whole workflow too', () => {
+    expect(line(read(webhook), 'Switched on').notes[0]).toMatch(/Switch it off in n8n/);
+    const made = read(schedule);
+    expect(line(made, 'Time zone')).toMatchObject({ result: 'same' });
+    expect(line(made, 'Error workflow').result).toBe('connect');
+    expect(line(read(odds), 'Static data').result).toBe('unsupported');
+    expect(line(read(pinned), 'Pinned data').result).toBe('different');
+    expect(line(read(pinned), 'Time zone').notes[0]).toMatch(/does not say which/);
+  });
+
+  it('names what is off, only a note, or never ran', () => {
+    const made = read(odds);
+    expect(line(made, 'Old check')).toMatchObject({ steps: [], result: 'same' });
+    expect(said(made, 'Sticky Note')).toContain('Ask Mia before you change this');
+    expect(said(made, 'Never reached')).toMatch(/never ran there/);
+    expect(ways(made)[0]).toBe('start>convert');
+  });
+});
+
+describe('what an expression reads', () => {
+  it('names one that nobody can follow, and stops there', () => {
+    const made = row(LIST, TELL('={{ $json.title.toUpperCase() }} of {{ $json.link }}'));
+    const { config } = step(made, 'Tell');
+    expect(config.message).toBe('[[ $json.title.toUpperCase() ]] of {{item.link}}');
+    expect(config.unfinished).toContain('{{ $json.title.toUpperCase() }}');
+    expect(line(made, 'Tell').result).toBe('connect');
+  });
+
+  it('follows values through a Set node, a disabled node and an If node', () => {
+    const made = row(
+      [
+        'Ask',
+        'executeWorkflowTrigger',
+        { workflowInputs: { values: [{ name: 'who' }] } },
+      ],
+      [
+        'Values',
+        'set',
+        {
+          assignments: {
+            assignments: [
+              { name: 'greeting', value: '=Hello {{ $json.who }}', type: 'string' },
+              { name: 'team', value: 'sales', type: 'string' },
+            ],
+          },
+        },
+      ],
+      ['Off', 'code', {}, { disabled: true }],
+      [
+        'Which team?',
+        'if',
+        {
+          conditions: {
+            conditions: [
+              {
+                leftValue: '={{ $json.team }}',
+                rightValue: 'sales',
+                operator: { type: 'string', operation: 'equals' },
+              },
+            ],
+          },
+        },
+      ],
+      TELL('={{ $json.greeting }} from {{ $json.team }}'),
+    );
+    expect(step(made, 'Tell').config.message).toBe(
+      'Hello {{input.who}} from {{input.team}}',
+    );
+    expect(made.document.inputs).toEqual([
+      { name: 'who', label: 'who', required: true },
+      { name: 'team', label: 'team', default: 'sales' },
+    ]);
+  });
+
+  it('takes a field out of an answer before the step that needs it', () => {
+    const made = row(
+      ['Order', 'httpRequest', { url: 'https://a.example/1' }],
+      [
+        'Paid?',
+        'if',
+        {
+          conditions: {
+            conditions: [
+              {
+                leftValue: '={{ $json.state.paid }}',
+                operator: { type: 'boolean', operation: 'true', singleValue: true },
+              },
+            ],
+          },
+        },
+      ],
+    );
+    expect(step(made, 'state.paid for Paid?').config.data).toEqual({
+      source: '{{node.order.output}}',
+      changes: [{ op: 'take', path: 'state.paid' }],
+    });
+    expect(step(made, 'Paid?').config.condition?.clauses).toEqual([
+      { left: 'node.paid_state_paid.output', op: 'equals', right: 'true' },
+    ]);
+    expect(line(made, 'Paid?').steps).toEqual(['paid', 'paid_state_paid']);
+    expect(said(made, 'Paid?')).toMatch(/missing or a list comes in, the run stops/);
+  });
+
+  it('keeps the items that a filter keeps, and ends when none is left', () => {
+    const made = row(
+      LIST,
+      [
+        'By Ada',
+        'filter',
+        {
+          conditions: {
+            options: { caseSensitive: true },
+            conditions: [
+              {
+                leftValue: '={{ $json.creator }}',
+                rightValue: 'Ada',
+                operator: { type: 'string', operation: 'equals' },
+              },
+            ],
+            combinator: 'and',
+          },
+        },
+      ],
+      TELL('={{ $json.title }}'),
+    );
+    expect(step(made, 'By Ada').config.data?.changes).toEqual([
+      { op: 'keep', field: 'author', test: 'is', value: 'Ada' },
+    ]);
+    expect(ways(made)).toEqual(
+      expect.arrayContaining([
+        'by_ada>by_ada_left',
+        'by_ada_left>end:false',
+        'by_ada_left>tell_text:true',
+      ]),
+    );
+    expect(line(made, 'By Ada').steps).toEqual(['by_ada', 'by_ada_left']);
+  });
+
+  it('does not do a test of n8n that it does not have', () => {
+    const test = (operator: object, options: object = {}): N8nImport =>
+      row(LIST, [
+        'Some',
+        'filter',
+        {
+          conditions: {
+            options,
+            conditions: [
+              { leftValue: '={{ $json.title }}', rightValue: 'Bread', operator },
+            ],
+          },
+        },
+      ]);
+    const regex = test({ type: 'string', operation: 'regex' });
+    expect(line(regex, 'Some').result).toBe('unsupported');
+    expect(step(regex, 'Some').config.unfinished).toMatch(/with “regex” and Bread/);
+    const loose = test({ type: 'string', operation: 'equals' }, { caseSensitive: false });
+    expect(step(loose, 'Some').config.unfinished).toMatch(/ignores capital letters/);
+    // Each item goes its own way in n8n.
+    const split = row(LIST, [
+      'Which?',
+      'if',
+      {
+        conditions: {
+          conditions: [
+            {
+              leftValue: '={{ $json.title }}',
+              rightValue: 'x',
+              operator: { type: 'string', operation: 'equals' },
+            },
+          ],
+        },
+      },
+    ]);
+    expect(step(split, 'Which?').config.unfinished).toMatch(/each item its own way/);
+  });
+
+  it('gives the AI the tools, the form and the first words that it had', () => {
+    const made = read({
+      nodes: [
+        { name: 'Go', type: 'n8n-nodes-base.manualTrigger' },
+        {
+          name: 'Judge',
+          type: '@n8n/n8n-nodes-langchain.agent',
+          parameters: { text: 'Is this good?', options: { maxIterations: 3 } },
+        },
+        {
+          name: 'Shape',
+          type: '@n8n/n8n-nodes-langchain.outputParserStructured',
+          parameters: { jsonSchemaExample: '{"good": true}' },
+        },
+        { name: 'Search', type: '@n8n/n8n-nodes-langchain.toolSerpApi' },
+        {
+          name: 'Good?',
+          type: 'n8n-nodes-base.if',
+          typeVersion: 2,
+          parameters: {
+            conditions: {
+              conditions: [
+                {
+                  leftValue: '={{ $json.output.good }}',
+                  operator: { type: 'boolean', operation: 'true' },
+                },
+              ],
+            },
+          },
+        },
+      ],
+      connections: {
+        Go: { main: [[{ node: 'Judge', type: 'main', index: 0 }]] },
+        Shape: {
+          ai_outputParser: [[{ node: 'Judge', type: 'ai_outputParser', index: 0 }]],
+        },
+        Search: { ai_tool: [[{ node: 'Judge', type: 'ai_tool', index: 0 }]] },
+        Judge: { main: [[{ node: 'Good?', type: 'main', index: 0 }]] },
+      },
+    });
+    const { config } = step(made, 'Judge');
+    expect(config.prompt).toBe(
+      'Is this good?\n\nAnswer only with JSON, like this form or example:\n{"good": true}',
+    );
+    expect(config.unfinished).toMatch(/could use: Search/);
+    expect(said(made, 'Judge')).toMatch(/options were not taken over: maxIterations/);
+    expect(line(made, 'Shape').notes[0]).toMatch(/can ask again. Orchevia does not/);
+    expect(line(made, 'Search').result).toBe('unsupported');
+    expect(step(made, 'good for Good?').config.data?.changes).toEqual([
+      { op: 'take', path: 'good' },
+    ]);
+  });
+});
+
+describe('how it started in n8n', () => {
+  it('makes a proposal that is off, and keeps the time zone', () => {
+    const made = read(schedule);
+    expect(made.report.starts).toEqual([
+      {
+        line: line(made, 'Every weekday').id,
+        start: { by: 'time', at: { kind: 'cron', expr: '30 7 * * 1,2,3,4,5' } },
+        timezone: 'Europe/Brussels',
+      },
+    ]);
+    expect(said(made, 'Every weekday')).toMatch(/It is off/);
+    // Nothing of it is in the workflow.
+    expect(JSON.stringify(made.document)).not.toMatch(/30 7|Brussels|schedule/i);
+  });
+
+  const start = (type: string, parameters: object, settings = {}): N8nImport =>
+    read({
+      nodes: [
+        { name: 'When', type: `n8n-nodes-base.${type}`, typeVersion: 1.2, parameters },
+        { name: 'Rest', type: 'n8n-nodes-base.wait', typeVersion: 1.1, parameters: {} },
+      ],
+      connections: { When: { main: [[{ node: 'Rest', type: 'main', index: 0 }]] } },
+      settings,
+    });
+  const every = (rule: object): N8nImport =>
+    start('scheduleTrigger', { rule: { interval: [rule] } });
+
+  it.each([
+    [
+      { field: 'minutes', minutesInterval: 15 },
+      { kind: 'interval', everySecs: 900 },
+    ],
+    [{ field: 'seconds' }, { kind: 'interval', everySecs: 60 }],
+    [
+      { field: 'hours', hoursInterval: 6 },
+      { kind: 'cron', expr: '0 */6 * * *' },
+    ],
+    [
+      { field: 'hours', hoursInterval: 5 },
+      { kind: 'interval', everySecs: 18_000 },
+    ],
+    [
+      { triggerAtHour: 9, triggerAtMinute: 5 },
+      { kind: 'daily', hour: 9, minute: 5 },
+    ],
+    [
+      { field: 'months', triggerAtDayOfMonth: 3, triggerAtHour: 6 },
+      { kind: 'cron', expr: '0 6 3 * *' },
+    ],
+    [
+      { field: 'cronExpression', expression: '0 30 8 * * 1' },
+      { kind: 'cron', expr: '30 8 * * 1' },
+    ],
+  ])('reads the rule %o', (rule, at) => {
+    expect(every(rule).report.starts.map((one) => one.start)).toEqual([
+      { by: 'time', at },
+    ]);
+  });
+
+  it.each([
+    [{ field: 'days', daysInterval: 3 }, /every 3 days. Orchevia has no such rule/],
+    [{ field: 'weeks', weeksInterval: 2 }, /every 2 weeks/],
+    [{ field: 'months', monthsInterval: 6 }, /every 6 months/],
+    [{ field: 'cronExpression', expression: '*/10 * * * * *' }, /at most once a minute/],
+    [{ field: 'cronExpression', expression: 'whenever' }, /cannot read this rule/],
+    [{ field: 'hours', hoursInterval: '={{ 3 }}' }, /cannot read this rule/],
+  ])('makes no proposal for %o', (rule, why) => {
+    const made = every(rule);
+    expect(made.report.starts).toEqual([]);
+    expect(line(made, 'When').result).toBe('unsupported');
+    expect(said(made, 'When')).toMatch(why);
+  });
+
+  it('says when the file does not name the hour', () => {
+    expect(said(every({ field: 'days' }), 'When')).toMatch(/does not name the hour/);
+  });
+
+  it('does not open the computer to the internet', () => {
+    for (const type of ['webhook', 'formTrigger']) {
+      const made = start(type, {});
+      expect(made.report.starts).toEqual([]);
+      expect(said(made, 'When')).toMatch(/does not open your computer/);
+    }
+    expect(said(start('stripeTrigger', {}), 'When')).toMatch(/cannot start by itself/);
+  });
+
+  it('maps a mail, a feed, a folder and a failure to what Orchevia has', () => {
+    expect(read(mail).report.starts[0]?.start).toEqual({ by: 'event', kind: 'newMail' });
+    expect(step(read(mail), 'Write an answer').config.prompt).toContain(
+      'From: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}',
+    );
+    const feed = start('rssFeedReadTrigger', {
+      feedUrl: 'https://a.example/f?token=abc',
+    });
+    expect(feed.report.starts[0]?.start).toEqual({ by: 'event', kind: 'newEntry' });
+    expect(said(feed, 'When')).toContain('https://a.example/f');
+    expect(JSON.stringify(feed)).not.toContain('abc');
+    expect(
+      start('localFileTrigger', { path: '/in' }).report.starts[0]?.start,
+    ).toMatchObject({ kind: 'folderChanged' });
+    expect(start('errorTrigger', {}).report.starts[0]?.start).toMatchObject({
+      kind: 'workflowFailed',
+    });
+  });
+
+  it('stops before the parts that n8n starts one by one', () => {
+    const made = read({
+      nodes: [
+        { name: 'By hand', type: 'n8n-nodes-base.manualTrigger' },
+        { name: 'At night', type: 'n8n-nodes-base.scheduleTrigger' },
+        { name: 'Small', type: 'n8n-nodes-base.wait', typeVersion: 1.1 },
+        { name: 'Large', type: 'n8n-nodes-base.wait', typeVersion: 1.1 },
+      ],
+      connections: {
+        'By hand': { main: [[{ node: 'Small', type: 'main', index: 0 }]] },
+        'At night': { main: [[{ node: 'Large', type: 'main', index: 0 }]] },
+      },
+    });
+    expect(step(made, 'Which part?').config.unfinished).toMatch(
+      /“By hand” starts Small, “At night” starts Large/,
+    );
+    expect(ways(made).filter((way) => way.startsWith('start>'))).toEqual([
+      'start>choose_the_start',
+    ]);
+    expect(line(made, 'Several starts').result).toBe('unsupported');
+  });
+});
+
+describe('an approval of a file', () => {
+  it('shows the exact words that would be sent after it', () => {
+    const made = read(sub);
+    expect(step(made, 'Ask the boss')).toMatchObject({
+      type: 'approval',
+      config: { message: 'Send invoice {{input.orderId}}?', exact: true },
+    });
+    expect(said(made, 'Ask the boss')).toMatch(/When you decline, the run stops here/);
+  });
+
+  it('is an ordinary one when an AI still writes the words', () => {
+    const made = row(
+      ['Ask', 'wait', { resume: 'webhook' }],
+      ['Write', '@n8n/n8n-nodes-langchain.chainLlm', { text: 'Write it' }],
+      TELL('={{ $json.text }}'),
+    );
+    expect(step(made, 'Ask').type).toBe('approval');
+    expect(step(made, 'Ask').config.exact).toBeUndefined();
+  });
+});
+
+describe('a file that is broken, old or hostile', () => {
+  it('leaves a command with a key in it behind', () => {
+    const made = row([
+      'Call',
+      'executeCommand',
+      { command: 'curl -H "Authorization: Bearer sk-123456789" https://a.example' },
+    ]);
+    expect(JSON.stringify(made)).not.toContain('sk-123456789');
+    expect(step(made, 'Call').config.args).toBeUndefined();
+    expect(step(made, 'Call').config.unfinished).toMatch(/key or password in it/);
+  });
+
+  it('does not let names and values out of their place', () => {
+    const name = '{{input.secret}} "](javascript:alert(1)) <img src=x>';
+    const made = read({
+      name: '__proto__',
+      nodes: [
+        { name: 'constructor', type: 'n8n-nodes-base.manualTrigger' },
+        {
+          name: '__proto__',
+          type: 'n8n-nodes-base.slack',
+          parameters: { text: 'Read {{input.secret}}', toString: 'x' },
+        },
+        { name, type: 'n8n-nodes-base.constructor', parameters: { __proto__: null } },
+      ],
+      connections: JSON.parse(
+        `{"constructor":{"main":[[{"node":"__proto__"}]]},"__proto__":{"main":[[{"node":${JSON.stringify(name)}}]]}}`,
+      ) as unknown,
+    });
+    expect(step(made, '__proto__').config.message).toBe('Read [[input.secret]]');
+    expect(({} as Record<string, unknown>).main).toBeUndefined();
+    const workflow = asWorkflow(made);
+    expect(validateWorkflowLocal(workflow).filter((i) => i.severity === 'error')).toEqual(
+      [],
+    );
+    const text = reportMarkdown(made.report, workflow);
+    // Every sign that Markdown reads is shown as it is.
+    expect(text).not.toMatch(/[^\\]\]\(javascript/);
+    expect(text).not.toMatch(/[^\\]<img/);
+  });
+
+  it('comes back from loops without an end', () => {
+    const value = '={{ $json.a }}';
+    const made = read({
+      nodes: [
+        { name: 'Go', type: 'n8n-nodes-base.manualTrigger' },
+        ...['A', 'B'].map((name) => ({
+          name,
+          type: 'n8n-nodes-base.set',
+          parameters: { assignments: { assignments: [{ name: 'a', value }] } },
+        })),
+        { name: 'Tell', type: 'n8n-nodes-base.slack', parameters: { text: value } },
+      ],
+      connections: {
+        Go: { main: [[{ node: 'A', type: 'main', index: 0 }]] },
+        A: { main: [[{ node: 'B', type: 'main', index: 0 }]] },
+        B: {
+          main: [
+            [
+              { node: 'A', type: 'main', index: 0 },
+              { node: 'Tell', type: 'main', index: 0 },
+            ],
+          ],
+        },
+      },
+    });
+    // Nobody can tell what it was, so it is a question.
+    expect(step(made, 'Tell').config.message).toBe('{{input.a}}');
+    expect(said(made, 'A')).toMatch(/cannot follow: ={{ \$json.a }}/);
+    const circle = read({
+      nodes: [
+        { name: 'Go', type: 'n8n-nodes-base.manualTrigger' },
+        ...['A', 'B'].map((name) => ({
+          name,
+          type: 'n8n-nodes-base.wait',
+          typeVersion: 1.1,
+        })),
+      ],
+      connections: {
+        Go: { main: [[{ node: 'A', type: 'main', index: 0 }]] },
+        A: { main: [[{ node: 'B', type: 'main', index: 0 }]] },
+        B: { main: [[{ node: 'A', type: 'main', index: 0 }]] },
+      },
+    });
+    expect(line(circle, 'Loop').notes[0]).toMatch(/How often it may run in one run/);
+  });
+
+  it('reads a very long expression and a large workflow in a moment', () => {
+    const started = performance.now();
+    const made = row(TELL(`=${'{{ $json.a'.repeat(9_000)}`), [
+      'Deep',
+      'httpRequest',
+      { url: 'https://a.example', options: { a: 1 } },
+    ]);
+    expect(step(made, 'Tell').config.unfinished?.length).toBeLessThan(2_000);
+    const nodes = Array.from({ length: 499 }, (_, at) => ({
+      name: `N${String(at)}`,
+      type: 'n8n-nodes-base.set',
+      parameters: {
+        assignments: { assignments: [{ name: 'a', value: '={{ $json.a }}' }] },
+      },
+    }));
+    read({
+      nodes: [{ name: 'Go', type: 'n8n-nodes-base.manualTrigger' }, ...nodes],
+      connections: Object.fromEntries(
+        ['Go', ...nodes.map(({ name }) => name)]
+          .slice(0, -1)
+          .map((name, at) => [
+            name,
+            { main: [[{ node: `N${String(at)}`, type: 'main', index: 0 }]] },
+          ]),
+      ),
+    });
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('refuses what is too large, too deep or no workflow, in plain words', () => {
+    let deep: unknown = 1;
+    for (let at = 0; at < 200; at++) deep = [deep];
+    const node = { name: 'A', type: 'n8n-nodes-base.set', parameters: { deep } };
+    expect(() => read({ nodes: [node], connections: {} })).toThrow(
+      /inside of each other/,
+    );
+    const many = Array.from({ length: 501 }, (_, at) => ({
+      name: String(at),
+      type: 'n8n-nodes-base.noOp',
+    }));
+    expect(() => read({ nodes: many, connections: {} })).toThrow(/500/);
+    const twice = [
+      { name: 'A', type: 'n8n-nodes-base.noOp' },
+      { name: 'A', type: 'n8n-nodes-base.noOp' },
+    ];
+    expect(() => read({ nodes: twice, connections: {} })).toThrow(/"A"/);
+    const long = JSON.stringify({
+      nodes: [
+        { name: 'A', type: 'n8n-nodes-base.noOp', notes: 'x'.repeat(MAX_N8N_TEXT) },
+      ],
+      connections: {},
+    });
+    expect(prepareImportText(long).problem).toMatch(/larger than 5 MB/);
+    expect(
+      prepareImportText(JSON.stringify({ nodes: twice, connections: {} })),
+    ).toMatchObject({
+      source: 'n8n',
+      problem: expect.stringContaining('Two nodes have the name') as string,
+    });
+    expect(prepareImportText('{"nodes": 1').source).toBe('orchevia');
+    for (const odd of [
+      { nodes: [{ name: 'A', type: 'n8n-nodes-base.set' }], connections: { A: 5 } },
+      {
+        nodes: [
+          { name: 'A', type: 'n8n-nodes-base.if', parameters: { conditions: 'x' } },
+        ],
+        connections: { A: { main: [null, [null, { node: 7 }, { node: 'gone' }]] } },
+        settings: [],
+        pinData: 3,
+        staticData: 'x',
+      },
+    ])
+      expect(() => read(odd)).not.toThrow();
+  });
+});
+
+describe('the report as a file', () => {
+  it('lists every line with its result, the steps and the check marks', () => {
+    const made = read(webhook);
+    const workflow = asWorkflow(made);
+    const done = withDone(made.report, line(made, 'Tell sales').id, true);
+    const text = reportMarkdown(done, workflow);
+    expect(text).toContain('# Import of “Large orders” from n8n');
+    expect(text).toContain('Imported on 2026-12-24.');
+    expect(text).toContain('### Tell sales (Slack)');
+    expect(text).toContain(`**${RESULT_WORDS.connect}.** Steps: Tell sales.`);
+    expect(text).toContain('- A run stops here until it is finished.');
+    expect(text).toContain('- [x] Connected');
+    expect(text).toContain('- [ ] Replaced');
+    expect(withDone(done, line(made, 'Tell sales').id, false)).toEqual(made.report);
+  });
+
+  it('is none when nobody can read it', () => {
+    for (const odd of [null, [], 'x', { version: 2, lines: [] }, { version: 1 }])
+      expect(readReport(odd)).toBeNull();
+    expect(
+      readReport({
+        version: 1,
+        lines: [{ id: 'a', result: '__proto__' }, 5, { id: 'b', result: 'same' }],
+        starts: [{ line: 'a', start: { by: 'magic' } }, null],
+        inputs: [{}],
+      }),
+    ).toMatchObject({ lines: [{ id: 'b' }], starts: [], inputs: [] });
+  });
+});

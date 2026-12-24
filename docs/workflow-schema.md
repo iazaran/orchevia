@@ -350,6 +350,21 @@ See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110).
 Neither needs a schema bump: older workflows have no memory. See
 [run memory](./run-memory.md).
 
+## Steps that are not finished (1.2.0)
+
+- `unfinished` (every step but `start`, `end` and `approval`, optional text of at most 2,000
+  characters): what is missing in this step. Every kind of run stops there and says it: also a
+  rehearsal, a start by itself, a run that goes on after a failure and a run that another workflow
+  starts. The step does nothing, the failure way is not used, and nothing after it runs.
+- Its other settings may be incomplete. Validation warns with `step-unfinished`, and refuses a text
+  that is empty or too long, or one on a step that cannot have it, with `step-unfinished-invalid`.
+- A `command` step that is not finished has no `executable` and no `scriptFile`. A command that came
+  from a file waits in `args`, program first, until the person takes it over. So a version that does
+  not know this setting has nothing to run.
+
+The [import from n8n](./integrations.md#steps-that-are-not-finished) uses it. No schema bump: a
+workflow without it works as before.
+
 ## Questions before a step starts (v0.5.3)
 
 - `askQuestions` (AI steps, optional boolean): `true` lets the step ask the

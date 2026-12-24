@@ -29,6 +29,7 @@ import { conditionText, readableText } from '../lib/plain-condition';
 import { gitText, githubText } from '../lib/git-words';
 import { dataChangeText, waitText, webRequestText } from '../lib/plain-steps';
 import { withDraftInputs } from '../lib/outlook';
+import { missingIn } from '../lib/unfinished';
 import { websiteText } from '../lib/web-export';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
@@ -67,6 +68,7 @@ function nodeDetail(workflow: Workflow, n: WorkflowNode): string {
 }
 
 function detailOf(workflow: Workflow, n: WorkflowNode): string {
+  if (missingIn(n) !== undefined) return 'Not finished yet';
   if (n.type === 'command') return commandArgv(n.config).join(' ').trim();
   if (n.type === 'approval') return n.config.message ?? 'Waits for your yes';
   if (n.type === 'agent') {

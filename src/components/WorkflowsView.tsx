@@ -105,7 +105,8 @@ import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
-import { WorkflowTransfer } from './WorkflowTransfer';
+import { ImportReportDialog } from './ImportReport';
+import { WorkflowTransfer, type FromN8nFile } from './WorkflowTransfer';
 import { MenuButton, type MenuItem } from './Menu';
 import { offerMissingHelpers } from './MissingHelpers';
 import { Icon } from './Icon';
@@ -114,6 +115,8 @@ import { WorkflowHistory } from './WorkflowHistory';
 import { isTextField, undoShortcutFor } from '../lib/shortcuts';
 import { formatRelative, formatTime } from '../lib/time';
 import { madeWorse } from '../lib/examples';
+import { asExample } from '../lib/n8n-sample';
+import { useImportReport } from '../lib/useImportReport';
 import { useQuietTest } from '../lib/useTrial';
 import type { WorkflowVersionContent } from '../lib/workflow-history';
 import { useSystem } from './useSystem';
@@ -282,7 +285,8 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
 
 /** Whether the access of this window includes an entry of the workflow menu. */
 function allowedAction({ id }: MenuItem): boolean {
-  if (mayEdit() || id === 'history' || id === 'touch' || id === 'preflight') return true;
+  if (mayEdit() || ['history', 'touch', 'preflight', 'import-report'].includes(id))
+    return true;
   return mayRun() && (id === 'dry' || id === 'run-options');
 }
 
@@ -297,6 +301,7 @@ export function WorkflowsView(): React.JSX.Element {
     [runs, activeRuns, runsCurrent],
   );
   const active = useAppStore(selectActiveWorkflow);
+  const imports = useImportReport(active?.id ?? null);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const saveActiveWorkflow = useAppStore((s) => s.saveActiveWorkflow);
   const workflowSaveStates = useAppStore((s) => s.workflowSaveStates);
@@ -879,8 +884,30 @@ export function WorkflowsView(): React.JSX.Element {
   const importTransferred = async (
     wf: StoredWorkflow['definition'],
     notes: string[],
+    from?: FromN8nFile,
   ): Promise<void> => {
     const stored = await getBackend().saveWorkflow(wf);
+    if (from !== undefined) {
+      const { report, pinned } = from;
+      const problems: string[] = [];
+      const keep = (work: Promise<unknown>): Promise<void> =>
+        work.then(
+          () => undefined,
+          (err: unknown) => void problems.push(errorMessage(err)),
+        );
+      // The workflow is saved. The person sees the report in any case.
+      await keep(getBackend().saveImportReport(stored.id, report));
+      if (pinned !== undefined)
+        await keep(getBackend().saveExample(asExample(pinned, stored.id)));
+      await showImported({
+        stored,
+        // The report opens and says it.
+        intro: '',
+        notes: [...problems, ...notes],
+      });
+      showReport({ workflowId: stored.id, report });
+      return;
+    }
     const intro = `Imported '${stored.name}' with ${String(wf.nodes.length)} steps.`;
     await showImported({ stored, intro, notes });
   };
@@ -904,7 +931,10 @@ export function WorkflowsView(): React.JSX.Element {
         ? `${String(errors)} ${errors === 1 ? 'thing' : 'things'} to fix before it can run. Choose a step to see more.`
         : '',
     ].filter((part) => part !== '');
-    setRunMessage(parts.join(' '), errors > 0 || notes.length > 0 ? 'warn' : 'info');
+    setRunMessage(
+      parts.length === 0 ? null : parts.join(' '),
+      errors > 0 || notes.length > 0 ? 'warn' : 'info',
+    );
   };
 
   const updateActiveWorkflowAfterCreate = (wf: StoredWorkflow['definition']): void => {
@@ -1759,6 +1789,7 @@ export function WorkflowsView(): React.JSX.Element {
   const [picking, setPicking] = useState(false);
   const workflowKey = overlayRunId ?? active?.id;
   const { warning, dismiss: settleWarning } = useQuietTest(active);
+  const { report: importReport, open: reportOpen, show: showReport } = imports;
   /** An earlier version on the canvas, and the current one it was opened over. */
   const [version, setVersion] = useState<{
     content: WorkflowVersionContent;
@@ -2227,6 +2258,17 @@ export function WorkflowsView(): React.JSX.Element {
                 disabled: active === null,
                 onSelect: openExamples,
               },
+              ...(importReport === null
+                ? []
+                : [
+                    {
+                      id: 'import-report',
+                      label: 'Report of the import',
+                      icon: 'transfer' as const,
+                      title: 'What came from n8n, and what is left to do',
+                      onSelect: () => imports.setOpen(true),
+                    },
+                  ]),
               {
                 id: 'samples',
                 label: 'Samples…',
@@ -2336,6 +2378,20 @@ export function WorkflowsView(): React.JSX.Element {
             selectNode(nodeId);
             if (compact) showPanel('details');
           }}
+        />
+      )}
+      {reportOpen && importReport !== null && active !== null && (
+        <ImportReportDialog
+          key={`import-${active.id}`}
+          workflow={active}
+          report={importReport}
+          onChange={(report) => showReport({ workflowId: active.id, report })}
+          onShow={(nodeId) => {
+            imports.setOpen(false);
+            selectNode(nodeId);
+            if (compact) showPanel('details');
+          }}
+          onClose={() => imports.setOpen(false)}
         />
       )}
       {touchOpen && active !== null && (

@@ -7,6 +7,7 @@ import { exactIn } from './exact';
 import { fileText } from './file-step';
 import { standingOf } from './standing';
 import { dataChangeText, waitText, webRequestText } from './plain-steps';
+import { missingIn } from './unfinished';
 import { websiteText } from './web-export';
 import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
@@ -336,6 +337,7 @@ export function stepPurpose(
 ): string {
   if (node === undefined) return '';
   const config = node.config;
+  if (missingIn(node) !== undefined) return 'Not finished yet';
   switch (node.type) {
     case 'agent': {
       const first =

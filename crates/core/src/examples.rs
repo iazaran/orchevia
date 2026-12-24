@@ -112,6 +112,10 @@ pub struct Example {
     pub memory: Option<crate::run_memory::RunMemory>,
     /// What is right for these values, as the person accepted it.
     pub expected: Outcome,
+    /// What n8n did with these values. Such an example compares with n8n, step
+    /// by step (`from_n8n.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_n8n: Option<crate::from_n8n::FromN8n>,
     /// Kept away from everything that learns, to see whether it learned.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apart: bool,
@@ -146,6 +150,9 @@ impl Example {
     /// Without the answers of its steps, for a list.
     pub(crate) fn short(mut self) -> Self {
         self.memory = None;
+        if let Some(from) = &mut self.from_n8n {
+            from.short();
+        }
         self.stored.clear();
         for answer in self.answers.drain(..) {
             if !self.stored.contains(&answer.node_id) {
@@ -268,6 +275,9 @@ pub struct Case {
     pub work: Option<Work>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judged: Option<Judged>,
+    /// Each step beside what n8n did, for an example that comes from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n8n: Option<crate::from_n8n::Beside>,
 }
 
 impl Case {
@@ -290,6 +300,7 @@ impl Case {
             duration_ms: 0,
             work: None,
             judged: None,
+            n8n: None,
         }
     }
 
@@ -419,7 +430,7 @@ fn plain(text: &str) -> String {
 }
 
 /// The differences of two texts; for two JSON texts, those of their fields.
-fn text_changes(part: Part, name: &str, then: &str, now: &str) -> Vec<Change> {
+pub(crate) fn text_changes(part: Part, name: &str, then: &str, now: &str) -> Vec<Change> {
     let (then, now) = (plain(then), plain(now));
     if then == now {
         return Vec::new();
@@ -592,6 +603,12 @@ impl SqliteDb {
                     example.answers = old.answers;
                     example.memory = old.memory;
                 }
+                // A list does not show what n8n gave, and other values make it
+                // an example like any other.
+                if example.from_n8n.is_some() {
+                    let same = example.inputs == old.inputs;
+                    example.from_n8n = old.from_n8n.filter(|_| same);
+                }
             }
             None => {
                 if self.examples_of(&example.workflow_id)?.len() >= MAX_EXAMPLES {
@@ -758,6 +775,8 @@ impl SqliteDb {
             ));
         }
         let mut example = self.example(example_id)?.ok_or_else(gone)?;
+        // From now on it is about this workflow, and not about n8n.
+        example.from_n8n = None;
         example.expected = now;
         self.save_example(example)
     }

@@ -773,6 +773,18 @@ impl<'a> Look<'a> {
                 node: Some(node),
                 ..here
             };
+            if let Some(missing) = crate::unfinished::missing(node) {
+                // Nothing else of it matters before that.
+                let finding = self.finding(here, "step-unfinished", Kind::Step, Place::Step);
+                let problem = format!("This step is not finished. {}", missing.trim());
+                self.say(
+                    finding,
+                    Severity::Stops,
+                    problem.trim(),
+                    "Open the step and finish it, or put another one in its place.",
+                );
+                continue;
+            }
             let ready = !lacking.contains(node.id.as_str());
             match node.kind {
                 NodeKind::Command => self.command(here, node),

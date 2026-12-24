@@ -77,6 +77,7 @@ const configKeys = [
   'subject',
   'sendTo',
   'draft',
+  'unfinished',
 ];
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -139,6 +140,7 @@ function configShape(value: unknown, raw = false): void {
     'onItemFailure',
     'subject',
     'sendTo',
+    'unfinished',
   ])
     stringField(config, key);
   const failure = config.onItemFailure;

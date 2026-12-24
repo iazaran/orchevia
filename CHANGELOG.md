@@ -180,6 +180,13 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   next one itself, after it checked the signature of the update.
 - Releases can sign the Windows app with a certificate. The notes of each release say whether its
   files are signed.
+- **Import from n8n with a report** ([guide](./docs/integrations.md#bring-a-workflow-from-n8n)). Every node gets a line:
+  works the same, works a little differently, connect it again, or not supported and what to do
+  instead. The report stays with the workflow, and you can save it as a file.
+- **Nothing runs by accident after an import.** Starts are switched off until you set them up, and
+  a run stops with an explanation at every step that is not finished.
+- **Compare with n8n.** Use pinned data or a saved run of n8n to see, step by step, whether the
+  workflow does the same. Nothing is sent, and no AI is asked.
 
 ### Changed
 

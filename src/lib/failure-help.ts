@@ -3,6 +3,7 @@ import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
 import type { System } from './system';
+import { missingIn } from './unfinished';
 import {
   MAX_TIMEOUT_SECS,
   type NodeConfig,
@@ -58,7 +59,7 @@ export function endingOf(
     ),
     reason:
       said === undefined ||
-      /failed, and (?:no way is set for that|the way for that already ran)\.$|failed with no failure route\.$|its failure route already ran\.$|^The AI stopped before its work/.test(
+      /failed, and (?:no way is set for that|the way for that already ran)\.$|failed with no failure route\.$|its failure route already ran\.$|is not finished, so the run stopped there\.$|^The AI stopped before its work/.test(
         said,
       )
         ? undefined
@@ -139,6 +140,13 @@ export function failureHelp(
       advice:
         'Open the step below: it lists what was refused, with a button to allow it. Then go on from this step.',
       outside: true,
+    };
+  if (node !== undefined && missingIn(node) !== undefined)
+    return {
+      title: 'This step is not finished.',
+      advice:
+        'Open the workflow and finish the step, or put another one in its place. Then start the workflow again.',
+      outside: false,
     };
   const text = failureText(row);
   const has = (pattern: RegExp): boolean => pattern.test(text);

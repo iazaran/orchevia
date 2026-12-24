@@ -21,6 +21,7 @@ import { useTrial } from '../lib/useTrial';
 import type { StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AttemptEstimate } from './AttemptEstimate';
+import { BesideN8n } from './BesideN8n';
 import { CloseButton } from './CloseButton';
 import { CompareAis } from './CompareAis';
 import { confirmDialog } from './ConfirmDialog';
@@ -126,17 +127,18 @@ function CaseView({
               It breaks your check “{check}”.
             </Notice>
           ))}
-          {one.changes.length > 0 && (
+          {one.n8n !== undefined && <BesideN8n beside={one.n8n} />}
+          {one.n8n === undefined && one.changes.length > 0 && (
             <ul className="trial-changes">
               {one.changes.map((change, at) => (
                 <ChangeLine key={String(at)} change={change} />
               ))}
             </ul>
           )}
-          {verdict === 'same' && (
+          {verdict === 'same' && one.n8n === undefined && (
             <p>It comes to the same result and does the same things.</p>
           )}
-          {untested.length > 0 && (
+          {one.n8n === undefined && untested.length > 0 && (
             <ul className="preview-checklist">
               {untested.map((step, at) => (
                 <li key={String(at)}>
@@ -153,7 +155,9 @@ function CaseView({
             </p>
           )}
           <p className="field-hint">
-            {one.stored.length > 0 && <>Answers of then: {labels(one.stored)}. </>}
+            {one.n8n === undefined && one.stored.length > 0 && (
+              <>Answers of then: {labels(one.stored)}. </>
+            )}
             {one.asked.length > 0 && <>Done anew: {labels(one.asked)}. </>}
             {one.costUsd > 0 && <>API value {formatUsd(one.costUsd)}. </>}
             {one.unknownCosts > 0 &&

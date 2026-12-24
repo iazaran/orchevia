@@ -48,7 +48,8 @@ import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Segmented } from './Segmented';
 import { SendTo } from './SendTo';
-import { prepareImportText, toN8n } from '../lib/n8n';
+import { toN8n } from '../lib/n8n';
+import { prepareImportText } from '../lib/n8n-import';
 import { MCP_PRESETS, TICKET_TOOLS, type McpServerConfig } from '../lib/integrations';
 import {
   domainLabel,
@@ -473,6 +474,10 @@ export function TemplatesView(): React.JSX.Element {
       return;
     }
     const prepared = importPrepared;
+    if (prepared.problem !== undefined) {
+      setMessage(prepared.problem, 'error');
+      return;
+    }
     void getBackend()
       .importTemplate(prepared.json)
       .then(async (t) => {
@@ -480,7 +485,7 @@ export function TemplatesView(): React.JSX.Element {
         setIoModal(null);
         setMessage(
           prepared.source === 'n8n'
-            ? `Imported n8n workflow as template '${t.name}'. ${String(prepared.notes.length)} conversion note${prepared.notes.length === 1 ? '' : 's'}: ${prepared.notes.join(' ')}`
+            ? `Imported n8n workflow as template '${t.name}'. ${prepared.notes.length === 1 ? 'One thing is' : `${String(prepared.notes.length)} things are`} not the same as in n8n. For the whole report, import it under Workflows.`
             : `Imported template '${t.name}'.`,
           prepared.source === 'n8n' && prepared.notes.length > 0 ? 'warn' : 'info',
         );
@@ -1266,10 +1271,12 @@ export function TemplatesView(): React.JSX.Element {
                 </div>
                 {importPrepared.source === 'n8n' && importPrepared.notes.length > 0 && (
                   <div className="transfer-notes" style={{ marginBottom: 12 }}>
-                    <span className="field-label">Conversion notes</span>
+                    <span className="field-label">What is not the same</span>
                     <ul>
                       {importPrepared.notes.map((note) => (
-                        <li key={note}>{note}</li>
+                        <li key={note} dir="auto">
+                          {note}
+                        </li>
                       ))}
                     </ul>
                   </div>
@@ -1324,7 +1331,9 @@ export function TemplatesView(): React.JSX.Element {
                       <span className="field-label">What changes in n8n</span>
                       <ul>
                         {toN8n(ioModal.workflow, profiles).notes.map((note) => (
-                          <li key={note}>{note}</li>
+                          <li key={note} dir="auto">
+                            {note}
+                          </li>
                         ))}
                       </ul>
                     </div>

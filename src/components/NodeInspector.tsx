@@ -65,6 +65,8 @@ import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { withDraftInputs } from '../lib/outlook';
+import { missingIn } from '../lib/unfinished';
+import { UnfinishedStep } from './UnfinishedStep';
 import { examplePath } from '../lib/system';
 import { useSystem } from './useSystem';
 import { StandingNote } from './ApprovalOffer';
@@ -1444,6 +1446,13 @@ export function NodeInspector(): React.JSX.Element | null {
     <aside className="inspector" aria-label="Step settings">
       <h2 style={{ marginTop: 0, fontSize: '1.17em' }}>{meta.label}</h2>
       {!checksFacts(node) && <p className="field-hint">{meta.description}</p>}
+      <UnfinishedStep
+        node={node}
+        onChange={(config) => {
+          patch(config, node.label);
+          refreshPreview(config);
+        }}
+      />
       {nodeIssues.length > 0 && (
         <Notice inline className="node-setup">
           <strong>To finish this step</strong>
@@ -1469,7 +1478,7 @@ export function NodeInspector(): React.JSX.Element | null {
         />
       </div>
 
-      {node.type === 'command' && (
+      {node.type === 'command' && missingIn(node) === undefined && (
         <>
           <div className="field">
             <span className="field-label" id="node-run-mode-label">

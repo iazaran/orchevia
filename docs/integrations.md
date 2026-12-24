@@ -492,23 +492,97 @@ single quotes with their own quotes escaped, so in n8n a value stays one argumen
 as it is in Orchevia; a step's own `sh -c` script keeps inserting values as shell
 text, as it does in Orchevia.
 
-Import maps triggers to Start (schedule and webhook triggers get a note). An
-Execute Command becomes an argv Command step when it needs no shell, an Agent step
-when it calls a known agent CLI with only the flags Orchevia itself writes
-(`--model`, the prompt flag), and a `sh -c` step otherwise. `httpRequest` and
-the RSS node become a Web page or service step without the key, a `wait` of up to 12 hours a Wait,
-and `limit`, `sort` and `removeDuplicates` a Work on a list step. A Slack, Discord, Telegram,
-Mattermost or Teams message becomes Send a message to your own services. `if` and `filter` become Conditions
-(a filter's non-matching path ends the run), longer waits, `form` and “send and wait”
-nodes become Approvals, Jira “get issue” becomes a Ticket, and AI Agent, LLM chain
-and model nodes become an Agent step for your Implementation profile. Set nodes
-become run inputs with their values as defaults. Merge, split and other
-data-shaping nodes are left out and their neighbours joined; a loop through one runs
-its steps once. Code nodes and anything else without an equivalent become a step
-that stops the run until you replace it, so nothing after it runs by accident.
-Nodes no trigger reaches are left out, as n8n never runs them. Every conversion
-lists what changed, and an n8n expression Orchevia cannot read is kept as visible
-text (`[[…]]`) for you to replace.
+A step that is [not finished](#steps-that-are-not-finished) becomes a `noOp` placeholder with the reason
+in its note. n8n goes past it, so replace that node first.
+
+### Bring a workflow from n8n
+
+1. In n8n, open the workflow and choose **Download**. Or select its nodes and copy them.
+2. In Orchevia, open **Workflows → More → Import / Export**, choose **Import** and open the file, or paste it.
+   Before you create the workflow, you see how many nodes work the same and how many do not.
+3. Choose **Create workflow**. The **report** opens. It has one line for each node, in the order of the
+   workflow, and one for each setting of the whole workflow that matters.
+4. Go through the lines and finish the steps that are not finished. Tick a line when you have dealt with it.
+
+The report stays with the workflow, also after a restart: **More → Report of the import**. **Save as a
+file** writes it as Markdown. An import under **Templates** shows only what is not the same, without the
+report.
+
+Each line says one of these:
+
+| Result                       | Meaning                                                                                                      |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Works the same               | The step gives what the node gave in n8n. Orchevia says this only for cases that its own tests compare.      |
+| Works a little differently   | The line says what is different, such as one message for a whole list in place of one for each item.         |
+| You have to connect it again | The line names the key, account, AI or app. An n8n file does not have them, and Orchevia never guesses them. |
+| Not supported                | The line says what you can do instead. A node that does work becomes a step that stops the run.              |
+
+**Nothing starts by itself.** A schedule, a mail trigger, a feed or a folder that n8n watched becomes a
+proposal in the report, and it is off. **Set it up…** opens the form with the time and the time zone of
+n8n, and it starts only after you save it. A webhook is not supported, because Orchevia does not open your
+computer to calls from the internet. Its values become questions at the start of a run. Switch the workflow
+off in n8n before you switch it on here, or both do the work.
+
+What the nodes become:
+
+| n8n                                                                                             | Orchevia                                                                                                                          |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Triggers                                                                                        | **Start**, and a proposal in the report                                                                                           |
+| HTTP Request, RSS Read                                                                          | **Web page or service**, without the key                                                                                          |
+| Limit, Sort, Remove Duplicates, Split Out, Filter                                               | **Work on a list**. A Filter for one record becomes a Condition                                                                   |
+| If                                                                                              | **Condition**                                                                                                                     |
+| Edit Fields (Set)                                                                               | No step. The steps after it use its values. A fixed value becomes a question at the start with that answer                        |
+| Slack, Discord, Telegram, Mattermost, Teams                                                     | **Send a message**. You choose who gets it                                                                                        |
+| Wait, up to 12 hours                                                                            | **Wait**                                                                                                                          |
+| Send and wait, Wait for a call, waits of more than 12 hours                                     | **Approval**. When it shows a text that a later step sends, you [approve the exact words](./execution.md#approve-the-exact-words) |
+| AI Agent, LLM chain and the nodes of the AI services                                            | **AI step**. You choose the AI. Its memory and tools of n8n are not taken over                                                    |
+| Execute Command                                                                                 | **Command**, which waits until you have read it and choose **Use this command**                                                   |
+| Execute Workflow                                                                                | **Run a workflow**. Import that workflow too, and choose it                                                                       |
+| Jira "get issue"                                                                                | **Ticket**                                                                                                                        |
+| Merge, Aggregate, No Operation, sticky notes                                                    | No step                                                                                                                           |
+| Switch, Loop Over Items, Code, Google Sheets, Gmail and all others, also nodes of the community | A step that stops the run and says what you can do                                                                                |
+| Disabled nodes, and nodes that no trigger reaches                                               | Left out, as n8n does not run them                                                                                                |
+
+Orchevia follows only simple n8n expressions, such as `{{ $json.title }}` and
+`{{ $('Get rates').item.json.total }}`. It never runs JavaScript of a file. The report names every other
+expression, and the step that needs it is not finished.
+
+Files of more than 5 MB, files that are not complete and files with several nodes of the same name are
+refused with the reason. Remove pinned data in n8n when a file is too large.
+
+### Steps that are not finished
+
+A step that needs you has a dashed frame and the words **Not finished yet**. Every kind of run stops there,
+also a rehearsal and a start by itself, and says why. Nothing after it runs. The failure way of the step is
+not used, so a run cannot look as if it worked.
+
+Open the step, make your choices and press **It is ready**. For a command, read it and press **Use this
+command**, or write another one. You can also add another step and delete this one.
+
+### Compare with n8n
+
+The report can show whether the workflow does the same as n8n did in a real run. Give it one of these:
+
+- **Pinned data.** Pin the output of the nodes in n8n and download the workflow. The import keeps the pinned
+  data when you leave the tick there. Later, choose **Add a saved run…** and open that file.
+- **A saved execution.** n8n has no button for this, but its
+  [API](https://docs.n8n.io/api/) gives one: `GET /api/v1/executions/123?includeData=true`, with the number
+  of the execution. Save the answer as a file and open it with **Add a saved run…**. A list of up to 10
+  executions works too.
+
+**Compare with n8n** goes through the workflow with the values of that run. Where a node read something or
+asked an AI, the test uses what n8n got. It sends nothing, changes nothing, and asks no service and no AI.
+For each step and for the end result you see **Same**, **Different** with both values, or **Not tested**
+with the reason. A step that only took over the answer of n8n counts as not tested, and so does a step that
+is not finished. When n8n has no answer for such a step, the test ends there.
+
+A run that was not over, whose data n8n has hidden, or that does not fit this workflow is refused with the
+reason. A node that ran several times, or that gave files, is left out of the comparison and named. Fields
+that look like keys or passwords are emptied before anything is kept.
+
+The run is kept as an [example](./execution.md#test-a-change-on-past-work) on this computer. You find it
+under **Examples and tests**, and later changes are tested on it too. An export of the workflow does not
+contain it.
 
 ## Example: ticket-to-draft-PR
 

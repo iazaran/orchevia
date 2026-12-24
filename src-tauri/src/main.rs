@@ -473,6 +473,8 @@ fn open_app() {
             commands::check_new_version,
             commands::list_outside_actions,
             commands::settle_outside_action,
+            commands::get_import_report,
+            commands::save_import_report,
             commands::list_examples,
             commands::keep_example,
             commands::save_example,

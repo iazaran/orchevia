@@ -476,6 +476,10 @@ pub struct NodeConfig {
     pub draft: Option<crate::outlook::ReplyDraft>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<crate::file_step::FileWork>,
+    /// What is missing before this step can run (v1.2.0, `unfinished.rs`). A
+    /// run stops here with these words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unfinished: Option<String>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -1055,6 +1059,8 @@ pub const VALIDATION_CODES: &[&str] = &[
     "draft-invalid",
     "step-variable-unknown",
     "step-settings-misplaced",
+    "step-unfinished",
+    "step-unfinished-invalid",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -1758,6 +1764,25 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
 
     // Node-level config checks.
     for node in &wf.nodes {
+        if node.config.unfinished.is_some() && crate::unfinished::fits(node.kind) {
+            // A run never gets to its other settings.
+            if let Some(problem) = crate::unfinished::problem(node) {
+                push_error(
+                    &mut issues,
+                    "step-unfinished-invalid",
+                    problem.to_string(),
+                    Some(node.id.clone()),
+                );
+            } else {
+                push_warning(
+                    &mut issues,
+                    "step-unfinished",
+                    "This step is not finished. A run stops here.".to_string(),
+                    Some(node.id.clone()),
+                );
+            }
+            continue;
+        }
         match node.kind {
             NodeKind::Command => {
                 let exe = node.config.executable.as_deref().unwrap_or("").trim();
@@ -2231,6 +2256,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     || node.config.draft.is_some(),
             )
             || own(NodeKind::Approval, node.config.exact.is_some())
+            || node.config.unfinished.is_some()
         {
             push_error(
                 &mut issues,

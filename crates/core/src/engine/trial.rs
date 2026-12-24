@@ -207,6 +207,11 @@ pub(super) fn answer(
     let vars = rehearse::vars_of(db, task).unwrap_or_default();
     let asked = question(db, task, &vars, &rows);
     let example = db.example(&trial.example_id).ok().flatten();
+    if let Some(from) = example.as_ref().and_then(|one| one.from_n8n.as_ref()) {
+        if node.kind != NodeKind::Data {
+            return Some(answer_of_n8n(db, task, from, &rows, reason));
+        }
+    }
     let answers = example.map(|example| example.answers).unwrap_or_default();
     let before = rows.iter().filter(|row| about(row)["asked"] == asked);
     let visit = before.count();
@@ -256,6 +261,135 @@ pub(super) fn answer(
         }
     };
     Some(rehearse::untested(db, task, why))
+}
+
+/// What n8n got for a step, once: a step that comes again is another question.
+fn gave<'a>(
+    from: &'a crate::from_n8n::FromN8n,
+    node: &Node,
+    rows: &[StoredNodeResult],
+) -> Option<&'a str> {
+    if rows.iter().any(|row| row.node_id == node.id) {
+        return None;
+    }
+    from.step(&node.id)?.gave.as_deref()
+}
+
+/// A step of an example from n8n. Nothing is asked for it, whatever the person
+/// allows: the answer of n8n goes on, or the step is untested.
+fn answer_of_n8n(
+    db: &SqliteDb,
+    task: &TaskInput,
+    from: &crate::from_n8n::FromN8n,
+    rows: &[StoredNodeResult],
+    reason: Option<Reason>,
+) -> TaskOutcome {
+    let known = gave(from, &task.node, rows);
+    let acts = !matches!(reason, None | Some(Reason::Depends | Reason::Program));
+    match (known, reason) {
+        (known, Some(reason)) if acts => {
+            let result = known.map(|text| FixtureResult {
+                status: "succeeded".into(),
+                stdout: text.into(),
+                stderr: String::new(),
+                exit_code: Some(0),
+                structured: serde_json::Value::Null,
+            });
+            let then = result.as_ref().map(|result| (result, "n8n"));
+            rehearse::show_with(db, task, reason, then)
+        }
+        (Some(text), _) => went_on_with(db, task, text),
+        (None, _) => {
+            let why = from.step(&task.node.id).map(|step| step.why.as_str());
+            let why = why.filter(|why| !why.is_empty());
+            rehearse::untested(db, task, why.unwrap_or(crate::from_n8n::NO_ANSWER))
+        }
+    }
+}
+
+/// The run goes on with what n8n got for this step.
+fn went_on_with(db: &SqliteDb, task: &TaskInput, text: &str) -> TaskOutcome {
+    let way = (task.node.kind == NodeKind::Condition).then(|| text.trim() == "true");
+    let mut about = serde_json::json!({ "asked": "n8n", "stored": true, "notDispatched": true });
+    if let Some(way) = way {
+        about["branch"] = serde_json::json!(way.to_string());
+    }
+    let recorded = db.record_node_result(NewNodeResult {
+        stdout: text,
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple(&task.run_id, &task.node.id, "succeeded", Some(0), None)
+    });
+    match (recorded, way) {
+        (Err(_), _) => TaskOutcome::Failed,
+        (Ok(_), Some(way)) => TaskOutcome::ConditionBranch(way),
+        (Ok(_), None) => TaskOutcome::Succeeded,
+    }
+}
+
+/// For a step that is not finished: the answer of n8n, when the test has it.
+/// Without one the run stops there, as every other run does.
+pub(super) fn known_answer(
+    db: &SqliteDb,
+    task: &TaskInput,
+    trial: &TrialRun,
+) -> Option<TaskOutcome> {
+    let example = db.example(&trial.example_id).ok().flatten()?;
+    let rows = db.list_node_results(&task.run_id).ok()?;
+    let text = gave(example.from_n8n.as_ref()?, &task.node, &rows)?;
+    Some(went_on_with(db, task, text))
+}
+
+/// What a test did beside what n8n did, and what follows for the example.
+fn beside_n8n(
+    from: &crate::from_n8n::FromN8n,
+    workflow: &Workflow,
+    rows: &[StoredNodeResult],
+    outcome: &mut Outcome,
+) -> crate::from_n8n::Beside {
+    use crate::from_n8n::{self, Did};
+    let stopped = !outcome.problem.is_empty();
+    let did = |id: &str| {
+        let Some(node) = workflow.nodes.iter().find(|node| node.id == id) else {
+            return Did::Gone;
+        };
+        let row = rows.iter().rev().find(|row| row.node_id == id);
+        let Some(row) = row.filter(|row| row.status != "skipped" && row.status != "cancelled")
+        else {
+            return if stopped { Did::Stopped } else { Did::Nothing };
+        };
+        let about = about(row);
+        let held = &about["rehearsed"];
+        let missing = crate::unfinished::missing(node).is_some();
+        if let Some(why) = held["untested"].as_str() {
+            Did::Untested(why.into())
+        } else if missing && about["stored"] == true {
+            Did::Untested(from_n8n::UNFINISHED_USED.into())
+        } else if about["stored"] == true {
+            Did::Untested(from_n8n::ANSWER_USED.into())
+        } else if row.status == "failed" && missing {
+            Did::Untested(crate::unfinished::stopped(node))
+        } else if row.status == "failed" {
+            Did::Stopped
+        } else if held["reason"] == serde_json::json!(Reason::Depends) {
+            Did::Untested(USES_UNTESTED.into())
+        } else if held["unknown"] == true {
+            Did::Untested(from_n8n::ONLY_SHOWN.into())
+        } else if node.kind == NodeKind::Approval {
+            Did::Untested("A test does not ask you.".into())
+        } else if node.kind == NodeKind::Wait {
+            Did::Untested("A test does not wait.".into())
+        } else {
+            Did::Gave(row.stdout.clone())
+        }
+    };
+    let finals = crate::nested::final_steps(workflow);
+    let last = (rows.iter().rev())
+        .find(|row| row.status == "succeeded" && finals.contains(row.node_id.as_str()))
+        .filter(|_| !stopped);
+    let seen = from_n8n::beside(from, did, last.map(|row| row.node_id.as_str()));
+    let more = from_n8n::untested(&seen, &outcome.untested);
+    outcome.untested.extend(more);
+    seen
 }
 
 /// Why a step was left out, when the person can allow it.
@@ -389,7 +523,8 @@ fn look(
                 },
             });
         }
-        if over || row.status != "succeeded" {
+        // A step that is not finished only took the answer of n8n.
+        if over || row.status != "succeeded" || crate::unfinished::missing(node).is_some() {
             continue;
         }
         if let Some(act) = rehearse::act(db, &task, &vars, &rows[..at]) {
@@ -412,13 +547,15 @@ fn look(
         .take(MAX_TEXT)
         .collect();
     if run.status == RunStatus::Failed {
-        let failed = rows.iter().rev().find(|row| row.status == "failed");
-        seen.outcome.problem = failed
-            .and_then(|row| {
-                let node = workflow.nodes.iter().find(|node| node.id == row.node_id)?;
-                let why = row.error.as_deref().unwrap_or("It failed.");
-                Some(format!("“{}”: {why}", sending::step_name(node)))
-            })
+        // The row of the run itself says only which step it was.
+        let failed = || rows.iter().rev().filter(|row| row.status == "failed");
+        let step = failed().find_map(|row| {
+            let node = workflow.nodes.iter().find(|node| node.id == row.node_id)?;
+            let why = row.error.as_deref().unwrap_or("It failed.");
+            Some(format!("“{}”: {why}", sending::step_name(node)))
+        });
+        seen.outcome.problem = step
+            .or_else(|| failed().find_map(|row| row.error.clone()))
             .unwrap_or_else(|| "The run failed.".into());
     } else if run.status != RunStatus::Succeeded {
         seen.outcome.problem = "The run did not come to its end.".into();
@@ -488,6 +625,7 @@ impl Engine {
             stored: Vec::new(),
             memory: run.execution.memory.clone(),
             expected: seen.outcome,
+            from_n8n: None,
             apart: false,
             invented: false,
             enabled: true,
@@ -667,18 +805,32 @@ impl Engine {
         // What it did until now, from its answers alone.
         if let (Some(before), None) = (both.before, &case.was) {
             let free = Allowed::default();
-            if let Ok((run, outcome)) = self.go_through(None, before, example, free).await {
-                let changes = examples::changes(&example.expected, &outcome);
-                case.was = Some(examples::verdict(&outcome, &changes, &[]));
+            if let Ok((run, mut outcome)) = self.go_through(None, before, example, free).await {
+                case.was = Some(match &example.from_n8n {
+                    Some(from) => {
+                        let rows = self.db.list_node_results(&run.id).unwrap_or_default();
+                        let seen = beside_n8n(from, before, &rows, &mut outcome);
+                        crate::from_n8n::verdict(&seen, &outcome)
+                    }
+                    None => {
+                        let changes = examples::changes(&example.expected, &outcome);
+                        examples::verdict(&outcome, &changes, &[])
+                    }
+                });
                 case.before = Some(outcome);
                 let _ = self.db.delete_run(&run.id);
             }
         }
         let start = std::time::Instant::now();
+        // What n8n did is all that such an example compares with.
+        let allowed = match example.from_n8n {
+            Some(_) => Allowed::default(),
+            None => trial.allowed,
+        };
         let tried = self
-            .go_through(Some(&trial.id), both.now, example, trial.allowed)
+            .go_through(Some(&trial.id), both.now, example, allowed)
             .await;
-        let (run, outcome) = match tried {
+        let (run, mut outcome) = match tried {
             Ok(done) => done,
             Err(problem) => return case.failed(&problem.to_string()),
         };
@@ -710,8 +862,15 @@ impl Engine {
         case.unknown_costs = spend.unknown_attempts;
         case.duration_ms = start.elapsed().as_millis() as u64;
         case.work = Some(work_of(both.now, &rows));
-        case.changes = examples::changes(&example.expected, &outcome);
-        case.verdict = Some(examples::verdict(&outcome, &case.changes, &case.broken));
+        if let Some(from) = &example.from_n8n {
+            let seen = beside_n8n(from, both.now, &rows, &mut outcome);
+            case.changes = crate::from_n8n::changes(&seen);
+            case.verdict = Some(crate::from_n8n::verdict(&seen, &outcome));
+            case.n8n = Some(seen);
+        } else {
+            case.changes = examples::changes(&example.expected, &outcome);
+            case.verdict = Some(examples::verdict(&outcome, &case.changes, &case.broken));
+        }
         case.then = example.expected.clone();
         case.now = Some(outcome);
         case.run_id = Some(run.id.clone());

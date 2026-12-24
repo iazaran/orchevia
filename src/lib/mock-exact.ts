@@ -19,6 +19,7 @@ import { templatesOf, variablesIn } from './outside';
 import { dependsOnUnknown, shownReason } from './rehearsal';
 import { stepLabel } from './run-report';
 import { textHash } from './text-hash';
+import { missingIn } from './unfinished';
 import { findLoopEdges, type Workflow, type WorkflowNode } from './workflow';
 
 /** The steps up to the next approval, with the condition that leads there. */
@@ -148,7 +149,9 @@ export function mockExact(
     const say = (why: string): void => {
       later.push({ nodeId: node.id, step, why });
     };
-    if (node.type === 'workflow')
+    if (missingIn(node) !== undefined)
+      say('This step is not finished, so the run stops there.');
+    else if (node.type === 'workflow')
       say('It runs another workflow. That one asks for itself.');
     else if (node.type === 'agent')
       say('An AI does this step, so its words exist only when it runs.');

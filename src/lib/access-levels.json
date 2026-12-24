@@ -24,6 +24,7 @@
     "run_stamps",
     "approval_habit",
     "list_outside_actions",
+    "get_import_report",
     "list_examples",
     "get_trial",
     "list_trials",

@@ -77,7 +77,7 @@ compares changes between runs. Templates use the `v1` schema.
   resume a managed session. Orchevia lists those steps when it opens the workflow.
 - **Import/export** accepts a supported plain Simple/Advanced workflow document
   directly as a new template, an existing template envelope, or an n8n workflow
-  (converted first, with notes). Export offers Orchevia or n8n JSON. No selected
+  (converted first, with a list of what is not the same). Export offers Orchevia or n8n JSON. No selected
   workflow is needed. Structural/semantic errors leave the source available for
   correction. Machine-only profile IDs need a configured profile or portable role.
   JSON is validated; credential-like content is refused on

@@ -197,7 +197,10 @@ run **Slack Channel Digest** on a channel the token can read.
 onto an empty canvas in a local n8n, and check that the nodes, the If branches and the
 error output of **Run tests** are connected. Export a small n8n workflow (Manual
 Trigger → Execute Command → If) and import it through **Import / Export**: it opens as
-Start → Command → Condition with the conversion notes, and a dry run succeeds.
+Start → Command → Condition with its report, and a run stops at the command. Choose **Use this
+command** in that step: the next run succeeds. With a local n8n, get an execution of that workflow
+from its API (`GET /api/v1/executions/<number>?includeData=true`), add it in the report and choose
+**Compare with n8n**: the condition is **Same**, and the command is **Not tested**.
 
 **Playbook detection (v0.3.1).** In **Playbooks**, choose a Node project with a lock
 file and **Detect commands**: test, lint and build use its package manager. Repeat in

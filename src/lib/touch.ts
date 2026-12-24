@@ -22,6 +22,7 @@ import { nestedSteps, type WorkflowLookup } from './nested';
 import { readableText } from './plain-condition';
 import { messageTarget, siteOf } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
+import { missingIn } from './unfinished';
 import {
   classifyEdgeLabel,
   commandPublishes,
@@ -154,6 +155,8 @@ function stepTouches(
   add: Add,
 ): void {
   const { config } = node;
+  // A run stops before it does anything.
+  if (missingIn(node) !== undefined) return;
   const harmless = isSeenToRead(node);
   // The workflow says so itself, and nobody checked it.
   const said = !harmless && config.onlyReads === true;

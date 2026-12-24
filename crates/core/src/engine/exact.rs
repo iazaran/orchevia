@@ -118,6 +118,10 @@ impl<'a> Asking<'a> {
                     why: why.into(),
                 });
             };
+            if crate::unfinished::missing(node).is_some() {
+                later("This step is not finished, so the run stops there.");
+                continue;
+            }
             let Some(kind) = sending::kind_of(node) else {
                 if node.kind == NodeKind::Workflow {
                     later("It runs another workflow. That one asks for itself.");

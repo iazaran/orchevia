@@ -1,0 +1,133 @@
+{
+  "name": "Handle an order",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "orderId"
+            },
+            {
+              "name": "customer"
+            }
+          ]
+        }
+      },
+      "id": "00001eef-0000-4000-8000-000000000001",
+      "name": "When another workflow calls",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "wf-invoice",
+          "mode": "list",
+          "cachedResultName": "Invoice"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "number": "={{ $json.orderId }}",
+            "name": "={{ $json.customer }}"
+          }
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "id": "00003dde-0000-4000-8000-000000000002",
+      "name": "Write the invoice",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#boss",
+          "mode": "name"
+        },
+        "message": "=Send invoice {{ $('When another workflow calls').item.json.orderId }}?",
+        "options": {}
+      },
+      "id": "00005ccd-0000-4000-8000-000000000003",
+      "name": "Ask the boss",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "#invoices",
+          "mode": "name"
+        },
+        "text": "=Invoice for {{ $('When another workflow calls').item.json.customer }} is ready.",
+        "otherOptions": {
+          "includeLinkToWorkflow": false
+        }
+      },
+      "id": "00007bbc-0000-4000-8000-000000000004",
+      "name": "Send it",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [880, 300]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When another workflow calls": {
+      "main": [
+        [
+          {
+            "node": "Write the invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write the invoice": {
+      "main": [
+        [
+          {
+            "node": "Ask the boss",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the boss": {
+      "main": [
+        [
+          {
+            "node": "Send it",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "00000000-0000-4000-8000-000000000001",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "tags": []
+}

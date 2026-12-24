@@ -251,6 +251,8 @@ impl Capture {
 }
 /// How the message ends when a failed step ended the run.
 pub(crate) const NO_FAILURE_ROUTE: &str = "failed, and no way is set for that.";
+/// How the message of a run ends when it came to a step that is not finished.
+pub(crate) const NOT_FINISHED: &str = "is not finished, so the run stopped there.";
 
 /// Upper bound on concurrently executing nodes in one run.
 const MAX_PARALLEL_NODES: usize = 4;
@@ -1680,7 +1682,10 @@ impl Engine {
             } else {
                 HashMap::new()
             };
-            let done = |node: &Node| !only_shown.contains_key(&node.id);
+            // The run stops before a step that is not finished.
+            let done = |node: &Node| {
+                !only_shown.contains_key(&node.id) && crate::unfinished::missing(node).is_none()
+            };
             issues.extend(missing_for_steps(&self.db, workflow, motif, done)?);
         }
         if issues
@@ -2968,6 +2973,11 @@ impl Engine {
         let outgoing = graph.outgoing.get(node_id).cloned().unwrap_or_default();
         // Condition nodes route by branch; others by success/failure.
         let is_condition = graph.nodes.get(node_id).map(|n| n.kind) == Some(NodeKind::Condition);
+        // The way for a failure is not for a step that nobody finished.
+        let unfinished = graph
+            .nodes
+            .get(node_id)
+            .is_some_and(|node| node.config.unfinished.is_some());
         // Classify every outgoing edge first.
         let mut taken_loop: Vec<&Edge> = Vec::new();
         let mut taken_normal: Vec<&Edge> = Vec::new();
@@ -2986,7 +2996,7 @@ impl Engine {
                         matches!(kind, EdgeKind::Success | EdgeKind::Unknown)
                     }
                 }
-                NodeOutcome::Failed => matches!(kind, EdgeKind::Failure),
+                NodeOutcome::Failed => !unfinished && matches!(kind, EdgeKind::Failure),
                 NodeOutcome::Skipped | NodeOutcome::Cancelled | NodeOutcome::Paused => false,
             };
             if graph.is_loop_edge(&edge.id) {
@@ -3086,7 +3096,9 @@ impl Engine {
                 .get(node_id)
                 .and_then(|n| n.label.clone())
                 .unwrap_or_else(|| node_id.to_string());
-            effect.run_failed = Some(if taken_normal.is_empty() {
+            effect.run_failed = Some(if unfinished {
+                format!("'{label}' {NOT_FINISHED}")
+            } else if taken_normal.is_empty() {
                 format!("'{label}' {NO_FAILURE_ROUTE}")
             } else {
                 format!("'{label}' failed, and the way for that already ran.")
@@ -4700,6 +4712,25 @@ async fn run_check_attempt(
     .await
 }
 
+/// A step that is not finished ends the run, whatever kind of run it is and
+/// whatever the person chose for it. Only a test on past work can go on, with
+/// the answer that another program gave for it.
+fn unfinished(db: &SqliteDb, task: &TaskInput) -> Option<TaskOutcome> {
+    crate::unfinished::missing(&task.node)?;
+    if let Some(trial) = &task.execution.trial {
+        if let found @ Some(_) = trial::known_answer(db, task, trial) {
+            return found;
+        }
+    }
+    let why = crate::unfinished::stopped(&task.node);
+    let _ = db.record_node_result(NewNodeResult {
+        // Nothing was asked, so it uses up none of the allowed attempts.
+        structured_json: r#"{"notDispatched":true}"#,
+        ..NewNodeResult::simple(&task.run_id, &task.node.id, "failed", None, Some(&why))
+    });
+    Some(TaskOutcome::Failed)
+}
+
 struct ManagedAgent {
     profile: AgentProfile,
     prompt: String,
@@ -4718,6 +4749,9 @@ async fn execute_node_task(
     flag: Arc<AtomicBool>,
 ) -> TaskOutcome {
     let node_id = task.node.id.clone();
+    if let Some(over) = unfinished(&db, &task) {
+        return over;
+    }
     if task.execution.recovered_from.is_some()
         && !task.corrected
         && run_controls::carried(&task.node)

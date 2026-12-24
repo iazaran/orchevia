@@ -156,6 +156,17 @@ fn a_table_that_lacks_a_column_is_named_before() {
 }
 
 #[test]
+fn a_step_that_is_not_finished_is_named_and_nothing_else_of_it() {
+    let bench = Bench::new();
+    let open = json!({"unfinished": "Choose the app again.", "file": {
+        "action": "read", "path": "/not/there.txt"}});
+    let report = quiet(&bench.db, &flow("w", vec![step("open", "file", open)]));
+    assert_eq!(codes(&report), [("step-unfinished", Severity::Stops)]);
+    let problem = &report.findings[0].problem;
+    assert_eq!(problem, "This step is not finished. Choose the app again.");
+}
+
+#[test]
 fn the_sources_of_a_fact_check_are_looked_at_too() {
     let bench = Bench::new();
     let dir = tempfile::tempdir().unwrap();

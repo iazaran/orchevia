@@ -130,6 +130,7 @@ pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
             && !(s.node_id == "run"
                 && s.error.as_deref().is_some_and(|e| {
                     e.ends_with(crate::engine::NO_FAILURE_ROUTE)
+                            || e.ends_with(crate::engine::NOT_FINISHED)
                             // As versions before 1.2 wrote it.
                             || e.ends_with("failed with no failure route.")
                 }))

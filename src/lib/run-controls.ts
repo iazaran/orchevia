@@ -11,6 +11,7 @@ import type { FeedbackState } from './feedback';
 import type { RunMemory } from './run-memory';
 import type { ChildPause, NestedOrigin } from './nested';
 import { openQuestions } from './questions';
+import { missingIn, NOT_FINISHED } from './unfinished';
 import {
   classifyEdgeLabel,
   isMotif,
@@ -1207,6 +1208,8 @@ export function replayGraph(
     const takenLoop: WorkflowEdge[] = [];
     const takenNormal: WorkflowEdge[] = [];
     const untakenNormal: WorkflowEdge[] = [];
+    // The way for a failure is not for a step that nobody finished.
+    const unfinished = node !== undefined && missingIn(node) !== undefined;
     for (const edge of out(nodeId)) {
       const kind = edgeKind(edge.label);
       const isTaken =
@@ -1215,7 +1218,7 @@ export function replayGraph(
             ? (branch === true && kind === 'true') ||
               (branch === false && kind === 'false')
             : kind === 'success'
-          : outcome === 'failed' && kind === 'failure';
+          : outcome === 'failed' && !unfinished && kind === 'failure';
       if (loopEdges.has(edge.id)) {
         if (isTaken) takenLoop.push(edge);
       } else (isTaken ? takenNormal : untakenNormal).push(edge);
@@ -1243,8 +1246,9 @@ export function replayGraph(
     }
     if (outcome === 'failed' && !routed && takenLoop.length === 0) {
       const label = node?.label ?? nodeId;
-      failure =
-        takenNormal.length === 0
+      failure = unfinished
+        ? `'${label}' ${NOT_FINISHED}`
+        : takenNormal.length === 0
           ? `'${label}' failed, and no way is set for that.`
           : `'${label}' failed, and the way for that already ran.`;
     }

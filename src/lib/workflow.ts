@@ -31,6 +31,7 @@ import { websiteStepProblems, type WebsiteUse } from './web-export';
 import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
 import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
+import { canBeUnfinished, unfinishedProblem } from './unfinished';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -407,6 +408,11 @@ export interface NodeConfig {
    * so `subject` and `sendTo` do not go with it.
    */
   draft?: ReplyDraft;
+  /**
+   * What is missing before this step can run (v1.2.0). A run stops here with
+   * these words. Mirrors `unfinished`.
+   */
+  unfinished?: string;
 }
 
 export interface WorkflowNode {
@@ -1230,6 +1236,8 @@ export const VALIDATION_CODES = [
   'draft-invalid',
   'step-variable-unknown',
   'step-settings-misplaced',
+  'step-unfinished',
+  'step-unfinished-invalid',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -2060,6 +2068,13 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   for (const node of wf.nodes) {
     const config = node.config;
     const at = node.id;
+    if (config.unfinished !== undefined && canBeUnfinished(node.type)) {
+      // A run never gets to its other settings.
+      const problem = unfinishedProblem(node);
+      if (problem !== null) error('step-unfinished-invalid', problem, at);
+      else warning('step-unfinished', 'This step is not finished. A run stops here.', at);
+      continue;
+    }
     const retry = (): void => {
       if (config.retry === undefined) return;
       const { maxAttempts, delayMs } = config.retry;
@@ -2389,7 +2404,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       (node.type !== 'file' && config.file !== undefined) ||
       (node.type !== 'message' &&
         (config.sendTo ?? config.subject ?? config.draft) !== undefined) ||
-      (node.type !== 'approval' && config.exact !== undefined)
+      (node.type !== 'approval' && config.exact !== undefined) ||
+      config.unfinished !== undefined
     )
       error(
         'step-settings-misplaced',

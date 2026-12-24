@@ -1,0 +1,2059 @@
+{
+ "imports": [
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "code",
+    "name": "Clean up a list",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "get_people",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://people.example/all",
+        "keep": "raw"
+       }
+      },
+      "label": "Get people"
+     },
+     {
+      "id": "tidy",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Code”. The step “Work on a list” can sort, filter and write texts. For more, use a Command step or ask an AI."
+      },
+      "label": "Tidy"
+     },
+     {
+      "id": "older_code",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Function”. The step “Work on a list” can sort, filter and write texts. For more, use a Command step or ask an AI."
+      },
+      "label": "Older code"
+     },
+     {
+      "id": "save",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 800
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Read/Write Files from Disk”. Use the step “Read or save a file”, and choose the file on this computer."
+      },
+      "label": "Save"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 980
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "get_people"
+     },
+     {
+      "id": "e1",
+      "source": "get_people",
+      "target": "tidy"
+     },
+     {
+      "id": "e2",
+      "source": "tidy",
+      "target": "older_code"
+     },
+     {
+      "id": "e3",
+      "source": "older_code",
+      "target": "save"
+     },
+     {
+      "id": "e4",
+      "source": "save",
+      "target": "end"
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Clean up a list",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "Start by hand",
+      "kind": "Manual Trigger",
+      "steps": [
+       "start"
+      ],
+      "result": "same",
+      "notes": [
+       "You start it with Run."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Get people",
+      "kind": "HTTP Request",
+      "steps": [
+       "get_people"
+      ],
+      "result": "different",
+      "notes": [
+       "When the answer is a list, n8n makes one item of each entry, and does nothing more when it is empty. Orchevia keeps the answer as it came."
+      ],
+      "gives": {
+       "as": "items",
+       "page": true
+      }
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Tidy",
+      "kind": "Code",
+      "steps": [
+       "tidy"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Code”. The step “Work on a list” can sort, filter and write texts. For more, use a Command step or ask an AI."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Older code",
+      "kind": "Function",
+      "steps": [
+       "older_code"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Function”. The step “Work on a list” can sort, filter and write texts. For more, use a Command step or ask an AI."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n5",
+      "part": "node",
+      "name": "Save",
+      "kind": "Read/Write Files from Disk",
+      "steps": [
+       "save"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Read/Write Files from Disk”. Use the step “Read or save a file”, and choose the file on this computer."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     }
+    ],
+    "starts": [],
+    "inputs": []
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "mail",
+    "name": "Answer mails",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "write_an_answer",
+      "type": "agent",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "prompt": "You answer mails for a small bakery.\n\nWrite a short, friendly answer to this mail.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}",
+       "unfinished": "Read the task and choose the AI for this step. In n8n it was gpt-4o-mini.",
+       "agentProfileId": "p1"
+      },
+      "label": "Write an answer"
+     },
+     {
+      "id": "save_the_draft",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Gmail”. Orchevia writes reply drafts only in Outlook, and sends no mail from Gmail. Add an app for Gmail under Apps and use the step “App tool”, or send the text to yourself with “Send a message”."
+      },
+      "label": "Save the draft"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "write_an_answer"
+     },
+     {
+      "id": "e1",
+      "source": "write_an_answer",
+      "target": "save_the_draft"
+     },
+     {
+      "id": "e2",
+      "source": "save_the_draft",
+      "target": "end"
+     }
+    ],
+    "inputs": [
+     {
+      "name": "mailFrom",
+      "label": "From",
+      "required": true
+     },
+     {
+      "name": "mailSubject",
+      "label": "Subject",
+      "required": true
+     },
+     {
+      "name": "mailText",
+      "label": "snippet",
+      "required": true
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Answer mails",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "New mail",
+      "kind": "Gmail Trigger",
+      "steps": [
+       "start"
+      ],
+      "result": "connect",
+      "notes": [
+       "Choose the mailbox again. Orchevia only reads it.",
+       "Orchevia starts once for each new mail. n8n can handle several in one run.",
+       "The filters of n8n are not taken over. Set them in the form that opens.",
+       "It is off. Set it up in this report when the workflow is ready.",
+       "The account of n8n is not in the file."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "OpenAI Chat Model",
+      "kind": "OpenAI Chat Model",
+      "steps": [
+       "write_an_answer"
+      ],
+      "result": "connect",
+      "notes": [
+       "In n8n the AI was gpt-4o-mini. Choose the AI in the step that uses it."
+      ]
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Memory",
+      "kind": "Simple Memory",
+      "steps": [
+       "write_an_answer"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "The AI step does not remember earlier conversations."
+      ]
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Write an answer",
+      "kind": "AI Agent",
+      "steps": [
+       "write_an_answer"
+      ],
+      "result": "connect",
+      "notes": [
+       "Read the task and choose the AI for this step. In n8n it was gpt-4o-mini.",
+       "The system message of n8n is the first part of the task."
+      ],
+      "gives": {
+       "as": "text",
+       "fields": [
+        "output"
+       ]
+      }
+     },
+     {
+      "id": "n5",
+      "part": "node",
+      "name": "Save the draft",
+      "kind": "Gmail",
+      "steps": [
+       "save_the_draft"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Gmail”. Orchevia writes reply drafts only in Outlook, and sends no mail from Gmail. Add an app for Gmail under Apps and use the step “App tool”, or send the text to yourself with “Send a message”.",
+       "n8n used these expressions here: {{ $('New mail').item.json.Subject }}, {{ $json.output }}, {{ $('New mail').item.json.threadId }}."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     }
+    ],
+    "starts": [
+     {
+      "line": "n1",
+      "start": {
+       "by": "event",
+       "kind": "newMail"
+      }
+     }
+    ],
+    "inputs": [
+     {
+      "input": "mailFrom",
+      "node": "New mail",
+      "field": "From"
+     },
+     {
+      "input": "mailSubject",
+      "node": "New mail",
+      "field": "Subject"
+     },
+     {
+      "input": "mailText",
+      "node": "New mail",
+      "field": "snippet"
+     }
+    ]
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "merge",
+    "name": "Two lists in groups",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "shop_a",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://a.example/items",
+        "keep": "raw"
+       }
+      },
+      "label": "Shop A"
+     },
+     {
+      "id": "shop_b",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "http": {
+        "url": "https://b.example/items",
+        "keep": "raw"
+       },
+       "unfinished": "n8n reads several pages of this answer. Orchevia reads one. Check that one is enough."
+      },
+      "label": "Shop B"
+     },
+     {
+      "id": "same_number",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Merge”. Orchevia does not join two lists by a field. Let an AI or a Command step join them."
+      },
+      "label": "Same number"
+     },
+     {
+      "id": "in_groups",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 800
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Loop Over Items”. Orchevia has no loop over items. Put the steps of the loop into a workflow of their own, and run it for each item with the step “Run a workflow”."
+      },
+      "label": "In groups"
+     },
+     {
+      "id": "send_a_group",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 980
+      },
+      "config": {
+       "http": {
+        "url": "https://c.example/import",
+        "keep": "raw",
+        "method": "post",
+        "body": {
+         "type": "json",
+         "text": "{{node.in_groups.output}}"
+        }
+       }
+      },
+      "label": "Send a group"
+     },
+     {
+      "id": "ready",
+      "type": "message",
+      "position": {
+       "x": 80,
+       "y": 1160
+      },
+      "config": {
+       "message": "All items are sent.",
+       "sendTo": "inbox",
+       "unfinished": "Choose who gets this message. In n8n it went to #shop in Slack."
+      },
+      "label": "Ready"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 1340
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "shop_a"
+     },
+     {
+      "id": "e1",
+      "source": "start",
+      "target": "shop_b"
+     },
+     {
+      "id": "e2",
+      "source": "shop_a",
+      "target": "same_number"
+     },
+     {
+      "id": "e3",
+      "source": "shop_b",
+      "target": "same_number"
+     },
+     {
+      "id": "e4",
+      "source": "same_number",
+      "target": "in_groups"
+     },
+     {
+      "id": "e5",
+      "source": "in_groups",
+      "target": "ready"
+     },
+     {
+      "id": "e6",
+      "source": "in_groups",
+      "target": "send_a_group"
+     },
+     {
+      "id": "e7",
+      "source": "send_a_group",
+      "target": "end"
+     },
+     {
+      "id": "e8",
+      "source": "ready",
+      "target": "end"
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Two lists in groups",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "Start by hand",
+      "kind": "Manual Trigger",
+      "steps": [
+       "start"
+      ],
+      "result": "same",
+      "notes": [
+       "You start it with Run."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Shop A",
+      "kind": "HTTP Request",
+      "steps": [
+       "shop_a"
+      ],
+      "result": "different",
+      "notes": [
+       "When the answer is a list, n8n makes one item of each entry, and does nothing more when it is empty. Orchevia keeps the answer as it came."
+      ],
+      "gives": {
+       "as": "items",
+       "page": true
+      }
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Shop B",
+      "kind": "HTTP Request",
+      "steps": [
+       "shop_b"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "n8n reads several pages of this answer. Orchevia reads one. Check that one is enough.",
+       "When the answer is a list, n8n makes one item of each entry, and does nothing more when it is empty. Orchevia keeps the answer as it came."
+      ],
+      "gives": {
+       "as": "items",
+       "page": true
+      }
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Both lists",
+      "kind": "Merge",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "It is not a step of its own. The step after it waits for both ways, but the lists are not joined into one."
+      ]
+     },
+     {
+      "id": "n5",
+      "part": "node",
+      "name": "Same number",
+      "kind": "Merge",
+      "steps": [
+       "same_number"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Merge”. Orchevia does not join two lists by a field. Let an AI or a Command step join them."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n6",
+      "part": "node",
+      "name": "In groups",
+      "kind": "Loop Over Items",
+      "steps": [
+       "in_groups"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Loop Over Items”. Orchevia has no loop over items. Put the steps of the loop into a workflow of their own, and run it for each item with the step “Run a workflow”."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n7",
+      "part": "node",
+      "name": "Send a group",
+      "kind": "HTTP Request",
+      "steps": [
+       "send_a_group"
+      ],
+      "result": "different",
+      "notes": [
+       "When the answer is a list, n8n makes one item of each entry, and does nothing more when it is empty. Orchevia keeps the answer as it came.",
+       "n8n sends the requests in groups with a pause. Orchevia sends one.",
+       "When a list comes in, n8n does this once for each item. Orchevia does it once.",
+       "The n8n loop through \"Send a group\" was not converted. The step runs once."
+      ],
+      "gives": {
+       "as": "items",
+       "page": true
+      }
+     },
+     {
+      "id": "n8",
+      "part": "node",
+      "name": "Ready",
+      "kind": "Slack",
+      "steps": [
+       "ready"
+      ],
+      "result": "connect",
+      "notes": [
+       "Choose who gets this message. In n8n it went to #shop in Slack."
+      ],
+      "gives": {
+       "as": "text",
+       "fields": [
+        "message.text",
+        "text"
+       ],
+       "chat": "slack"
+      }
+     },
+     {
+      "id": "w9",
+      "part": "workflow",
+      "name": "Order of the steps",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "n8n finishes one way before it starts the next one. Orchevia does ways that do not wait for each other at the same time."
+      ]
+     }
+    ],
+    "starts": [],
+    "inputs": []
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "odds",
+    "name": "Odds and ends",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "convert",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "unfinished": "This node comes from somebody other than n8n (n8n-nodes-pdf-magic.pdfMagic). Orchevia does not run it. Use another step that does the same."
+      },
+      "label": "Convert"
+     },
+     {
+      "id": "something_newer",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Brand New Thing”. Use another step that does the same, for example an AI step or a Command step."
+      },
+      "label": "Something newer"
+     },
+     {
+      "id": "run_a_script",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {
+       "args": [
+        "python3",
+        "clean.py",
+        "--all"
+       ],
+       "unfinished": "This command comes from a file and would run on your computer. Read it, and then choose “Use this command”."
+      },
+      "label": "Run a script"
+     },
+     {
+      "id": "on_another_computer",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 800
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “SSH”. Orchevia does not sign in to other computers. Use a Command step if you must."
+      },
+      "label": "On another computer"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 980
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "convert"
+     },
+     {
+      "id": "e1",
+      "source": "convert",
+      "target": "something_newer"
+     },
+     {
+      "id": "e2",
+      "source": "something_newer",
+      "target": "run_a_script"
+     },
+     {
+      "id": "e3",
+      "source": "run_a_script",
+      "target": "on_another_computer"
+     },
+     {
+      "id": "e4",
+      "source": "on_another_computer",
+      "target": "end"
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Odds and ends",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "Start by hand",
+      "kind": "Manual Trigger",
+      "steps": [
+       "start"
+      ],
+      "result": "same",
+      "notes": [
+       "You start it with Run."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Old check",
+      "kind": "HTTP Request",
+      "steps": [],
+      "result": "same",
+      "notes": [
+       "Disabled node \"Old check\" was left out. n8n goes past it too, with the same data."
+      ]
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Convert",
+      "kind": "n8n-nodes-pdf-magic.pdfMagic",
+      "steps": [
+       "convert"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "This node comes from somebody other than n8n (n8n-nodes-pdf-magic.pdfMagic). Orchevia does not run it. Use another step that does the same."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Something newer",
+      "kind": "Brand New Thing",
+      "steps": [
+       "something_newer"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Brand New Thing”. Use another step that does the same, for example an AI step or a Command step."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n5",
+      "part": "node",
+      "name": "Run a script",
+      "kind": "Execute Command",
+      "steps": [
+       "run_a_script"
+      ],
+      "result": "different",
+      "notes": [
+       "This command comes from a file and would run on your computer. Read it, and then choose “Use this command”.",
+       "n8n ran the command on its own computer.",
+       "When a list comes in, n8n does this once for each item. Orchevia does it once."
+      ],
+      "gives": {
+       "as": "text",
+       "fields": [
+        "stdout"
+       ]
+      }
+     },
+     {
+      "id": "n6",
+      "part": "node",
+      "name": "On another computer",
+      "kind": "SSH",
+      "steps": [
+       "on_another_computer"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “SSH”. Orchevia does not sign in to other computers. Use a Command step if you must."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n7",
+      "part": "node",
+      "name": "Sticky Note",
+      "kind": "Sticky Note",
+      "steps": [],
+      "result": "same",
+      "notes": [
+       "It is only a note on the canvas, so it is not a step.",
+       "It says: ## Ask Mia before you change this"
+      ]
+     },
+     {
+      "id": "n8",
+      "part": "node",
+      "name": "Never reached",
+      "kind": "Code",
+      "steps": [],
+      "result": "same",
+      "notes": [
+       "\"Never reached\" had no input in n8n, so it never ran there. It was left out."
+      ]
+     },
+     {
+      "id": "w9",
+      "part": "workflow",
+      "name": "Static data",
+      "steps": [],
+      "result": "unsupported",
+      "notes": [
+       "n8n remembered something between the runs, for example the last entry it had seen. Orchevia does not take it over, so the first run can find old entries again."
+      ]
+     },
+     {
+      "id": "w10",
+      "part": "workflow",
+      "name": "Commands",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "Commands run on this computer. Read each one before you use it."
+      ]
+     }
+    ],
+    "starts": [],
+    "inputs": []
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "pinned",
+    "name": "News for the team",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "read_the_news",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://news.example/feed",
+        "keep": "entries"
+       }
+      },
+      "label": "Read the news"
+     },
+     {
+      "id": "newest_two",
+      "type": "data",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "data": {
+        "source": "{{node.read_the_news.output}}",
+        "changes": [
+         {
+          "op": "first",
+          "count": 2
+         }
+        ]
+       }
+      },
+      "label": "Newest two"
+     },
+     {
+      "id": "tell_the_team_text",
+      "type": "data",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {
+       "data": {
+        "source": "{{node.newest_two.output}}",
+        "changes": [
+         {
+          "op": "text",
+          "template": "{{item.title}}: {{item.link}}"
+         }
+        ]
+       }
+      },
+      "label": "Text for Tell the team"
+     },
+     {
+      "id": "tell_the_team",
+      "type": "message",
+      "position": {
+       "x": 80,
+       "y": 800
+      },
+      "config": {
+       "message": "{{node.tell_the_team_text.output}}",
+       "sendTo": "inbox",
+       "unfinished": "Choose who gets this message. In n8n it went to news in Slack."
+      },
+      "label": "Tell the team"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 980
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "tell_the_team_text",
+      "target": "tell_the_team"
+     },
+     {
+      "id": "e1",
+      "source": "start",
+      "target": "read_the_news"
+     },
+     {
+      "id": "e2",
+      "source": "read_the_news",
+      "target": "newest_two"
+     },
+     {
+      "id": "e3",
+      "source": "newest_two",
+      "target": "tell_the_team_text"
+     },
+     {
+      "id": "e4",
+      "source": "tell_the_team",
+      "target": "end"
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "News for the team",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "Every morning",
+      "kind": "Schedule Trigger",
+      "steps": [
+       "start"
+      ],
+      "result": "different",
+      "notes": [
+       "The proposal: every day at 8:00 AM.",
+       "It is off. Set it up in this report when the workflow is ready."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Read the news",
+      "kind": "RSS Read",
+      "steps": [
+       "read_the_news"
+      ],
+      "result": "different",
+      "notes": [
+       "The fields have other names: title, link, date, author, summary and id.",
+       "When there are no entries, n8n does nothing more. Orchevia goes on with an empty list."
+      ],
+      "gives": {
+       "as": "items",
+       "list": true,
+       "rename": [
+        [
+         "title",
+         "title"
+        ],
+        [
+         "link",
+         "link"
+        ],
+        [
+         "isoDate",
+         "date"
+        ],
+        [
+         "pubDate",
+         "date"
+        ],
+        [
+         "creator",
+         "author"
+        ],
+        [
+         "author",
+         "author"
+        ],
+        [
+         "contentSnippet",
+         "summary"
+        ],
+        [
+         "content",
+         "summary"
+        ],
+        [
+         "guid",
+         "id"
+        ],
+        [
+         "id",
+         "id"
+        ]
+       ]
+      }
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Newest two",
+      "kind": "Limit",
+      "steps": [
+       "newest_two"
+      ],
+      "result": "same",
+      "notes": [],
+      "gives": {
+       "as": "items",
+       "list": true,
+       "rename": [
+        [
+         "title",
+         "title"
+        ],
+        [
+         "link",
+         "link"
+        ],
+        [
+         "isoDate",
+         "date"
+        ],
+        [
+         "pubDate",
+         "date"
+        ],
+        [
+         "creator",
+         "author"
+        ],
+        [
+         "author",
+         "author"
+        ],
+        [
+         "contentSnippet",
+         "summary"
+        ],
+        [
+         "content",
+         "summary"
+        ],
+        [
+         "guid",
+         "id"
+        ],
+        [
+         "id",
+         "id"
+        ]
+       ]
+      }
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Tell the team",
+      "kind": "Slack",
+      "steps": [
+       "tell_the_team",
+       "tell_the_team_text"
+      ],
+      "result": "connect",
+      "notes": [
+       "Choose who gets this message. In n8n it went to news in Slack.",
+       "n8n sends one message for each item. Orchevia sends one message with a line for each item."
+      ],
+      "gives": {
+       "as": "text",
+       "fields": [
+        "message.text",
+        "text"
+       ],
+       "chat": "slack"
+      }
+     },
+     {
+      "id": "w5",
+      "part": "workflow",
+      "name": "Time zone",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "The file does not say which time zone n8n used. The proposal uses the one of this computer. Check the time."
+      ]
+     },
+     {
+      "id": "w6",
+      "part": "workflow",
+      "name": "Pinned data",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "n8n uses pinned data only when somebody tests the workflow. Runs here do not use it. You can use it to compare with n8n."
+      ]
+     }
+    ],
+    "starts": [
+     {
+      "line": "n1",
+      "start": {
+       "by": "time",
+       "at": {
+        "kind": "daily",
+        "hour": 8,
+        "minute": 0
+       }
+      }
+     }
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "schedule",
+    "name": "Morning rates",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "get_rates",
+      "type": "http",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "http": {
+        "url": "https://rates.example/latest",
+        "keep": "raw",
+        "query": [
+         {
+          "name": "base",
+          "value": "EUR"
+         }
+        ]
+       },
+       "unfinished": "Save the key in Settings under Keys, and choose it in this step. The file does not have it.",
+       "retry": {
+        "maxAttempts": 4,
+        "delayMs": 5000
+       }
+      },
+      "label": "Get rates"
+     },
+     {
+      "id": "add_a_row",
+      "type": "command",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "unfinished": "Orchevia does not have the n8n node “Google Sheets”. Add an app for Google Sheets under Apps, and use the step “App tool”. The step “Read or save a file” can add rows to a table on this computer."
+      },
+      "label": "Add a row"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "get_rates"
+     },
+     {
+      "id": "e1",
+      "source": "get_rates",
+      "target": "add_a_row"
+     },
+     {
+      "id": "e2",
+      "source": "add_a_row",
+      "target": "end"
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Morning rates",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "Every weekday",
+      "kind": "Schedule Trigger",
+      "steps": [
+       "start"
+      ],
+      "result": "different",
+      "notes": [
+       "The proposal: every weekday at 7:30 AM.",
+       "It is off. Set it up in this report when the workflow is ready."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Get rates",
+      "kind": "HTTP Request",
+      "steps": [
+       "get_rates"
+      ],
+      "result": "connect",
+      "notes": [
+       "Save the key in Settings under Keys, and choose it in this step. The file does not have it.",
+       "When the answer is a list, n8n makes one item of each entry, and does nothing more when it is empty. Orchevia keeps the answer as it came.",
+       "These options are not taken over: timeout."
+      ],
+      "gives": {
+       "as": "items",
+       "page": true
+      }
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Add a row",
+      "kind": "Google Sheets",
+      "steps": [
+       "add_a_row"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "Orchevia does not have the n8n node “Google Sheets”. Add an app for Google Sheets under Apps, and use the step “App tool”. The step “Read or save a file” can add rows to a table on this computer.",
+       "n8n used these expressions here: {{ $now.toISODate() }}, {{ $json.rates.USD }}."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "w4",
+      "part": "workflow",
+      "name": "Time zone",
+      "steps": [],
+      "result": "same",
+      "notes": [
+       "The proposal uses the same time zone: Europe/Brussels."
+      ]
+     },
+     {
+      "id": "w5",
+      "part": "workflow",
+      "name": "Error workflow",
+      "steps": [],
+      "result": "connect",
+      "notes": [
+       "n8n starts another workflow when this one fails. Import that one too, and let it start under Automations with “Another workflow fails”."
+      ]
+     },
+     {
+      "id": "w6",
+      "part": "workflow",
+      "name": "Time limit",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "n8n stops a run after 300 seconds. Orchevia has a time limit for each step, not for the whole run."
+      ]
+     }
+    ],
+    "starts": [
+     {
+      "line": "n1",
+      "start": {
+       "by": "time",
+       "at": {
+        "kind": "cron",
+        "expr": "30 7 * * 1,2,3,4,5"
+       }
+      },
+      "timezone": "Europe/Brussels"
+     }
+    ],
+    "inputs": []
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "sub",
+    "name": "Handle an order",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "write_the_invoice",
+      "type": "workflow",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "workflowInputs": {
+        "number": "{{input.orderId}}",
+        "name": "{{input.customer}}"
+       },
+       "unfinished": "Import the workflow “Invoice” from n8n too, and choose it in this step. n8n runs it once for each item. Switch on “Run once for each item of a list” if you want that."
+      },
+      "label": "Write the invoice"
+     },
+     {
+      "id": "ask_the_boss",
+      "type": "approval",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "message": "Send invoice {{input.orderId}}?",
+       "exact": true
+      },
+      "label": "Ask the boss"
+     },
+     {
+      "id": "send_it",
+      "type": "message",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {
+       "message": "Invoice for {{input.customer}} is ready.",
+       "sendTo": "inbox",
+       "unfinished": "Choose who gets this message. In n8n it went to #invoices in Slack."
+      },
+      "label": "Send it"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 800
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "write_the_invoice"
+     },
+     {
+      "id": "e1",
+      "source": "write_the_invoice",
+      "target": "ask_the_boss"
+     },
+     {
+      "id": "e2",
+      "source": "ask_the_boss",
+      "target": "send_it"
+     },
+     {
+      "id": "e3",
+      "source": "send_it",
+      "target": "end"
+     }
+    ],
+    "inputs": [
+     {
+      "name": "orderId",
+      "label": "orderId",
+      "required": true
+     },
+     {
+      "name": "customer",
+      "label": "customer",
+      "required": true
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Handle an order",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "When another workflow calls",
+      "kind": "When Executed by Another Workflow",
+      "steps": [
+       "start"
+      ],
+      "result": "different",
+      "notes": [
+       "Another workflow starts it with the step “Run a workflow”. What n8n handed over became questions at the start of a run."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Write the invoice",
+      "kind": "Execute Sub-workflow",
+      "steps": [
+       "write_the_invoice"
+      ],
+      "result": "connect",
+      "notes": [
+       "Import the workflow “Invoice” from n8n too, and choose it in this step. n8n runs it once for each item. Switch on “Run once for each item of a list” if you want that.",
+       "n8n does not wait for that workflow. Orchevia waits for its result."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Ask the boss",
+      "kind": "Slack",
+      "steps": [
+       "ask_the_boss"
+      ],
+      "result": "different",
+      "notes": [
+       "n8n asks in another app or waits for a call from the internet. Orchevia asks you in the app.",
+       "When you decline, the run stops here. n8n goes on and says that somebody declined.",
+       "When a list comes in, n8n does this once for each item. Orchevia does it once."
+      ]
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Send it",
+      "kind": "Slack",
+      "steps": [
+       "send_it"
+      ],
+      "result": "connect",
+      "notes": [
+       "Choose who gets this message. In n8n it went to #invoices in Slack."
+      ],
+      "gives": {
+       "as": "text",
+       "fields": [
+        "message.text",
+        "text"
+       ],
+       "chat": "slack"
+      }
+     }
+    ],
+    "starts": [],
+    "inputs": [
+     {
+      "input": "orderId",
+      "node": "When another workflow calls",
+      "field": "orderId"
+     },
+     {
+      "input": "customer",
+      "node": "When another workflow calls",
+      "field": "customer"
+     }
+    ]
+   }
+  },
+  {
+   "workflow": {
+    "schemaVersion": 6,
+    "id": "webhook",
+    "name": "Large orders",
+    "nodes": [
+     {
+      "id": "start",
+      "type": "start",
+      "position": {
+       "x": 80,
+       "y": 80
+      },
+      "config": {},
+      "label": "Start"
+     },
+     {
+      "id": "large_order",
+      "type": "condition",
+      "position": {
+       "x": 80,
+       "y": 260
+      },
+      "config": {
+       "condition": {
+        "logic": "and",
+        "clauses": [
+         {
+          "left": "input.body_total",
+          "op": "greater",
+          "right": "1000"
+         }
+        ]
+       }
+      },
+      "label": "Large order?"
+     },
+     {
+      "id": "tell_sales",
+      "type": "message",
+      "position": {
+       "x": 80,
+       "y": 440
+      },
+      "config": {
+       "message": "Order {{input.body_id}} from {{input.body_customer}}: {{input.body_total}} EUR",
+       "sendTo": "inbox",
+       "unfinished": "Choose who gets this message. In n8n it went to sales in Slack."
+      },
+      "label": "Tell sales"
+     },
+     {
+      "id": "end",
+      "type": "end",
+      "position": {
+       "x": 80,
+       "y": 620
+      },
+      "config": {},
+      "label": "End"
+     }
+    ],
+    "edges": [
+     {
+      "id": "e0",
+      "source": "start",
+      "target": "large_order"
+     },
+     {
+      "id": "e1",
+      "source": "large_order",
+      "target": "tell_sales",
+      "label": "true"
+     },
+     {
+      "id": "e2",
+      "source": "large_order",
+      "target": "end",
+      "label": "false"
+     },
+     {
+      "id": "e3",
+      "source": "tell_sales",
+      "target": "end"
+     }
+    ],
+    "inputs": [
+     {
+      "name": "body_total",
+      "label": "body.total",
+      "required": true
+     },
+     {
+      "name": "body_id",
+      "label": "body.id",
+      "required": true
+     },
+     {
+      "name": "body_customer",
+      "label": "body.customer",
+      "required": true
+     }
+    ]
+   },
+   "report": {
+    "version": 1,
+    "source": "n8n",
+    "name": "Large orders",
+    "at": "2026-12-24T09:00:00.000Z",
+    "lines": [
+     {
+      "id": "n1",
+      "part": "node",
+      "name": "Order received",
+      "kind": "Webhook",
+      "steps": [
+       "start"
+      ],
+      "result": "unsupported",
+      "notes": [
+       "It waits for calls from the internet. Orchevia does not open your computer for that.",
+       "Start the workflow yourself and fill in the values, or let a time or a new mail start it."
+      ],
+      "gives": {
+       "as": "items"
+      }
+     },
+     {
+      "id": "n2",
+      "part": "node",
+      "name": "Large order?",
+      "kind": "If",
+      "steps": [
+       "large_order"
+      ],
+      "result": "same",
+      "notes": [],
+      "gives": {
+       "as": "way"
+      }
+     },
+     {
+      "id": "n3",
+      "part": "node",
+      "name": "Tell sales",
+      "kind": "Slack",
+      "steps": [
+       "tell_sales"
+      ],
+      "result": "connect",
+      "notes": [
+       "Choose who gets this message. In n8n it went to sales in Slack.",
+       "n8n adds a line to the message that says that it comes from n8n. Orchevia does not."
+      ],
+      "gives": {
+       "as": "text",
+       "fields": [
+        "message.text",
+        "text"
+       ],
+       "chat": "slack"
+      }
+     },
+     {
+      "id": "n4",
+      "part": "node",
+      "name": "Nothing to do",
+      "kind": "No Operation",
+      "steps": [],
+      "result": "same",
+      "notes": [
+       "It does nothing in n8n, so it is not a step."
+      ]
+     },
+     {
+      "id": "w5",
+      "part": "workflow",
+      "name": "Switched on",
+      "steps": [],
+      "result": "different",
+      "notes": [
+       "It is switched on in n8n. Here nothing starts by itself. Switch it off in n8n before you switch on a start here, or both do the work."
+      ]
+     }
+    ],
+    "starts": [],
+    "inputs": [
+     {
+      "input": "body_total",
+      "node": "Order received",
+      "field": "body.total"
+     },
+     {
+      "input": "body_id",
+      "node": "Order received",
+      "field": "body.id"
+     },
+     {
+      "input": "body_customer",
+      "node": "Order received",
+      "field": "body.customer"
+     }
+    ]
+   }
+  }
+ ],
+ "compare": {
+  "workflow": {
+   "schemaVersion": 6,
+   "id": "pinned",
+   "name": "News for the team",
+   "nodes": [
+    {
+     "id": "start",
+     "type": "start",
+     "position": {
+      "x": 80,
+      "y": 80
+     },
+     "config": {},
+     "label": "Start"
+    },
+    {
+     "id": "read_the_news",
+     "type": "http",
+     "position": {
+      "x": 80,
+      "y": 260
+     },
+     "config": {
+      "http": {
+       "url": "https://news.example/feed",
+       "keep": "entries"
+      }
+     },
+     "label": "Read the news"
+    },
+    {
+     "id": "newest_two",
+     "type": "data",
+     "position": {
+      "x": 80,
+      "y": 440
+     },
+     "config": {
+      "data": {
+       "source": "{{node.read_the_news.output}}",
+       "changes": [
+        {
+         "op": "first",
+         "count": 2
+        }
+       ]
+      }
+     },
+     "label": "Newest two"
+    },
+    {
+     "id": "tell_the_team_text",
+     "type": "data",
+     "position": {
+      "x": 80,
+      "y": 620
+     },
+     "config": {
+      "data": {
+       "source": "{{node.newest_two.output}}",
+       "changes": [
+        {
+         "op": "text",
+         "template": "{{item.title}}: {{item.link}}"
+        }
+       ]
+      }
+     },
+     "label": "Text for Tell the team"
+    },
+    {
+     "id": "tell_the_team",
+     "type": "message",
+     "position": {
+      "x": 80,
+      "y": 800
+     },
+     "config": {
+      "message": "{{node.tell_the_team_text.output}}",
+      "sendTo": "inbox"
+     },
+     "label": "Tell the team"
+    },
+    {
+     "id": "end",
+     "type": "end",
+     "position": {
+      "x": 80,
+      "y": 980
+     },
+     "config": {},
+     "label": "End"
+    }
+   ],
+   "edges": [
+    {
+     "id": "e0",
+     "source": "tell_the_team_text",
+     "target": "tell_the_team"
+    },
+    {
+     "id": "e1",
+     "source": "start",
+     "target": "read_the_news"
+    },
+    {
+     "id": "e2",
+     "source": "read_the_news",
+     "target": "newest_two"
+    },
+    {
+     "id": "e3",
+     "source": "newest_two",
+     "target": "tell_the_team_text"
+    },
+    {
+     "id": "e4",
+     "source": "tell_the_team",
+     "target": "end"
+    }
+   ]
+  },
+  "example": {
+   "id": "",
+   "workflowId": "pinned",
+   "name": "n8n run 231 of 2026-12-21",
+   "inputs": {},
+   "at": "2026-12-21T07:00:00.000Z",
+   "expected": {
+    "text": "New oven: https://news.example/1\nRye bread: https://news.example/2",
+    "actions": []
+   },
+   "fromN8n": {
+    "steps": [
+     {
+      "nodeId": "read_the_news",
+      "name": "Read the news",
+      "ran": true,
+      "gave": "[\n  {\n    \"title\": \"New oven\",\n    \"link\": \"https://news.example/1\",\n    \"date\": \"2026-12-20T08:00:00.000Z\",\n    \"author\": \"Ada\",\n    \"summary\": \"It is hot.\",\n    \"id\": \"n-1\"\n  },\n  {\n    \"title\": \"Rye bread\",\n    \"link\": \"https://news.example/2\",\n    \"date\": \"2026-12-19T08:00:00.000Z\",\n    \"author\": \"Ben\",\n    \"summary\": \"It is dark.\",\n    \"id\": \"n-2\"\n  },\n  {\n    \"title\": \"Closed\",\n    \"link\": \"https://news.example/3\",\n    \"date\": \"2026-12-18T08:00:00.000Z\",\n    \"author\": \"Ada\",\n    \"summary\": \"On Monday.\",\n    \"id\": \"n-3\"\n  }\n]"
+     },
+     {
+      "nodeId": "newest_two",
+      "name": "Newest two",
+      "ran": true,
+      "gave": "[\n  {\n    \"title\": \"New oven\",\n    \"link\": \"https://news.example/1\",\n    \"date\": \"2026-12-20T08:00:00.000Z\",\n    \"author\": \"Ada\",\n    \"summary\": \"It is hot.\",\n    \"id\": \"n-1\"\n  },\n  {\n    \"title\": \"Rye bread\",\n    \"link\": \"https://news.example/2\",\n    \"date\": \"2026-12-19T08:00:00.000Z\",\n    \"author\": \"Ben\",\n    \"summary\": \"It is dark.\",\n    \"id\": \"n-2\"\n  }\n]"
+     },
+     {
+      "nodeId": "tell_the_team",
+      "name": "Tell the team",
+      "ran": true,
+      "gave": "New oven: https://news.example/1\nRye bread: https://news.example/2"
+     }
+    ]
+   },
+   "enabled": true,
+   "note": "n8n sent 2 messages at “Tell the team”. Their texts are compared as one message."
+  }
+ }
+}

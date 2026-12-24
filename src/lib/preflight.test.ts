@@ -67,6 +67,24 @@ it('names the steps and the workflow that has them', () => {
   ).toBe('Steps “Read”, “Write” in the workflow “Collect”');
 });
 
+it('names a step that is not finished, and a mailbox that is missing', async () => {
+  const by = { kind: 'person', inputs: {} } as const;
+  const open = withStep('message', { unfinished: 'Choose the channel again.' });
+  const { findings } = await backend.preflight(open, by);
+  expect(findings.map((one) => one.problem)).toContain(
+    'This step is not finished. Choose the channel again.',
+  );
+  const facts = withStep('data', {
+    data: {
+      source: 'Welcome, Noor.',
+      changes: [
+        { op: 'check', sources: [{ name: 'Mails', from: 'mail', text: 'Noor' }] },
+      ],
+    },
+  });
+  expect(wrong(await backend.preflight(facts, by))).toEqual(['source-mailbox-missing']);
+});
+
 it('uses the last check of an AI while nothing changed since', () => {
   const unknown = finding({
     code: 'ai-sign-in-unknown',

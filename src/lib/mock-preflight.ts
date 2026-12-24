@@ -3,6 +3,7 @@
  * browser sees no folders and no programs, so it says nothing about them.
  */
 import type { AgentProfile } from './agents';
+import { factCheckOf } from './data-change';
 import { errorMessage } from './errors';
 import { keyMayGoTo, type KeyInfo } from './keys';
 import type { McpServerConfig } from './integrations';
@@ -14,6 +15,7 @@ import {
   resolveAutomationInputs,
   scheduleTrustError,
 } from './scheduler';
+import { missingIn } from './unfinished';
 import {
   classifyEdgeLabel,
   resolveRunInputs,
@@ -32,6 +34,8 @@ export interface PreflightHost {
   missing: (node: WorkflowNode) => string | null;
   /** The monthly budget is used up and holds what starts by itself. */
   held: boolean;
+  /** Whether a new mail starts this workflow. */
+  hasMailbox: (workflowId: string) => boolean;
   /** Approvals that go on by themselves for now. */
   passes: (workflowId: string, nodeId: string) => boolean;
 }
@@ -123,6 +127,33 @@ export function mockPreflight(
     for (const node of each.nodes) {
       const here = at(each, node);
       const wrong = goesOn(each, node) ? 'mayStop' : 'stops';
+      const open = missingIn(node);
+      if (open !== undefined) {
+        add({
+          code: 'step-unfinished',
+          kind: 'step',
+          severity: 'stops',
+          problem: `This step is not finished. ${open.trim()}`.trim(),
+          fix: 'Open the step and finish it, or put another one in its place.',
+          place: 'step',
+          ...here,
+        });
+        continue;
+      }
+      const readsMails = factCheckOf(node.config.data)?.sources.some(
+        ({ from }) => from === 'mail',
+      );
+      if (readsMails === true && !host.hasMailbox(each.id))
+        add({
+          code: 'source-mailbox-missing',
+          kind: 'mailbox',
+          severity: wrong,
+          problem:
+            'A source of this step reads the mailbox that starts this workflow, and there is none.',
+          fix: 'Let a new mail start the workflow, or take this source out of the step.',
+          place: 'step',
+          ...here,
+        });
       const missing = host.missing(node);
       if (missing !== null) {
         const [code, kind, place] = setupPlace(node);

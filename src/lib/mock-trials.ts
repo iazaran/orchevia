@@ -31,7 +31,21 @@ import {
   type ShownReason,
 } from './rehearsal';
 import { factCheckOf } from './data-change';
-import { reportResult, stepLabel } from './run-report';
+import {
+  ANSWER_USED,
+  beside,
+  besideChanges,
+  besideUntested,
+  besideVerdict,
+  NO_ANSWER,
+  ONLY_SHOWN,
+  UNFINISHED_USED,
+  type Beside,
+  type Did,
+  type FromN8n,
+} from './from-n8n';
+import { finalStepIds, reportResult, stepLabel } from './run-report';
+import { missingIn, stoppedText } from './unfinished';
 import { isRecord, reportedSpend } from './run-controls';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 
@@ -181,12 +195,42 @@ function uses(node: WorkflowNode, unknown: ReadonlySet<string>): boolean {
 }
 
 const short = (example: Example): Example => {
-  const { answers = [], memory: _memory, ...rest } = example;
+  const { answers = [], memory: _memory, fromN8n, ...rest } = example;
   return structuredClone({
     ...rest,
+    ...(fromN8n !== undefined && {
+      fromN8n: { steps: fromN8n.steps.map(({ gave: _gave, ...step }) => step) },
+    }),
     stored: [...new Set(answers.map(({ nodeId }) => nodeId))],
   });
 };
+
+/** The run goes on with what n8n got for this step. */
+const wentOnWith = (node: WorkflowNode, text: string): Answered => ({
+  status: 'succeeded',
+  answer: text,
+  about: {
+    asked: 'n8n',
+    stored: true,
+    notDispatched: true,
+    ...(node.type === 'condition' && { branch: String(text.trim() === 'true') }),
+  },
+});
+
+const untested = (node: WorkflowNode, why: string): Answered => ({
+  status: 'succeeded',
+  answer: noAnswer(stepLabel(node.id, node.label)),
+  about: {
+    rehearsed: {
+      reason: 'untested',
+      what: 'Not tested',
+      text: '',
+      unknown: true,
+      untested: why,
+    },
+    notDispatched: true,
+  },
+});
 
 const pause = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -243,8 +287,11 @@ export class MockTrials {
     });
     if (node.type === 'condition') return why === null ? null : show(why);
     if (!isKept(node.type)) return show(why ?? 'sends');
+    const example = this.examples.find(({ id }) => id === trial.exampleId);
+    if (example?.fromN8n !== undefined && node.type !== 'data')
+      return this.answerOfN8n(example.fromN8n, node, rows, why, show);
     const asked = this.question(workflow, run, node, rows);
-    const answers = this.examples.find(({ id }) => id === trial.exampleId)?.answers ?? [];
+    const answers = example?.answers ?? [];
     const visit = rows.filter((row) => about(row).asked === asked).length;
     let found = answers.filter((one) => one.asked === asked)[visit];
     if (why !== null && why !== 'depends' && why !== 'program') {
@@ -276,20 +323,97 @@ export class MockTrials {
       };
     const left = this.leftOut(workflow, node, rows, why, trial.allowed);
     if (left === null) return null;
-    return {
-      status: 'succeeded',
-      answer: noAnswer(stepLabel(node.id, node.label)),
-      about: {
-        rehearsed: {
-          reason: 'untested',
-          what: 'Not tested',
-          text: '',
-          unknown: true,
-          untested: left,
-        },
-        notDispatched: true,
-      },
+    return untested(node, left);
+  }
+
+  /** A step of an example from n8n. Nothing is asked for it, whatever the person
+   * allows: the answer of n8n goes on, or the step is untested. */
+  private answerOfN8n(
+    from: FromN8n,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+    why: ShownReason | null,
+    show: (reason: ShownReason) => Answered,
+  ): Answered {
+    const known = this.gave(from, node, rows);
+    if (why !== null && why !== 'depends' && why !== 'program') {
+      const shown = show(why);
+      if (known === null) return shown;
+      const rehearsed = { ...(shown.about.rehearsed as object), unknown: false };
+      return {
+        ...shown,
+        answer: known,
+        about: { ...shown.about, rehearsed, asked: 'n8n', stored: true },
+      };
+    }
+    if (known !== null) return wentOnWith(node, known);
+    const reason = from.steps.find(({ nodeId }) => nodeId === node.id)?.why ?? '';
+    return untested(node, reason === '' ? NO_ANSWER : reason);
+  }
+
+  /** What n8n got for a step, once: a step that comes again is another question. */
+  private gave(
+    from: FromN8n,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): string | null {
+    if (rows.some(({ nodeId }) => nodeId === node.id)) return null;
+    return from.steps.find(({ nodeId }) => nodeId === node.id)?.gave ?? null;
+  }
+
+  /** For a step that is not finished: the answer of n8n, when the test has it.
+   * Without one the run stops there, as every other run does. */
+  knownAnswer(
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): Answered | null {
+    const id = run.execution?.trial?.exampleId;
+    const from = this.examples.find((one) => one.id === id)?.fromN8n;
+    const known = from === undefined ? null : this.gave(from, node, rows);
+    return known === null ? null : wentOnWith(node, known);
+  }
+
+  private besideN8n(
+    from: FromN8n,
+    workflow: Workflow,
+    run: StoredRun | undefined,
+    outcome: Outcome,
+  ): Beside {
+    const rows = run === undefined ? [] : this.host.rows(run.id);
+    const stopped = (outcome.problem ?? '') !== '';
+    const did = (id: string): Did => {
+      const node = workflow.nodes.find((one) => one.id === id);
+      if (node === undefined) return 'gone';
+      const row = [...rows].reverse().find(({ nodeId }) => nodeId === id);
+      if (row === undefined || row.status === 'skipped' || row.status === 'cancelled')
+        return stopped ? 'stopped' : 'nothing';
+      const shown = held(row);
+      if (shown?.untested !== undefined) return { untested: shown.untested };
+      if (about(row).stored === true)
+        return {
+          untested: missingIn(node) === undefined ? ANSWER_USED : UNFINISHED_USED,
+        };
+      if (row.status === 'failed')
+        return missingIn(node) === undefined
+          ? 'stopped'
+          : { untested: stoppedText(node) };
+      if (shown?.reason === 'depends') return { untested: USES_UNTESTED };
+      if (shown?.unknown === true) return { untested: ONLY_SHOWN };
+      if (node.type === 'approval') return { untested: 'A test does not ask you.' };
+      if (node.type === 'wait') return { untested: 'A test does not wait.' };
+      return { gave: row.stdout };
     };
+    const finals = finalStepIds(workflow);
+    const last = stopped
+      ? undefined
+      : [...rows]
+          .reverse()
+          .find((row) => row.status === 'succeeded' && finals.has(row.nodeId))?.nodeId;
+    const seen = beside(from, did, last);
+    const more = besideUntested(seen, outcome.untested ?? []);
+    if (more.length > 0) outcome.untested = [...(outcome.untested ?? []), ...more];
+    return seen;
   }
 
   private leftOut(
@@ -371,7 +495,8 @@ export class MockTrials {
           },
         });
       }
-      if (over || row.status !== 'succeeded') return;
+      // A step that is not finished only took the answer of n8n.
+      if (over || row.status !== 'succeeded' || missingIn(node) !== undefined) return;
       const act = this.act(workflow, run, node, before);
       if (act === null) return;
       if (corrections.has(row.id))
@@ -384,7 +509,10 @@ export class MockTrials {
     };
     if (untested.length > 0) outcome.untested = untested;
     if (run.status === 'failed') {
-      const failed = [...rows].reverse().find((row) => row.status === 'failed');
+      const all = [...rows].reverse().filter((row) => row.status === 'failed');
+      // The row of the run itself says only which step it was.
+      const failed =
+        all.find((row) => workflow.nodes.some(({ id }) => id === row.nodeId)) ?? all[0];
       const node = workflow.nodes.find(({ id }) => id === failed?.nodeId);
       outcome.problem =
         failed === undefined || node === undefined
@@ -495,6 +623,12 @@ export class MockTrials {
       if ((example.answers ?? []).length === 0 && same) {
         if (old.answers !== undefined) example.answers = old.answers;
         if (old.memory !== undefined) example.memory = old.memory;
+      }
+      // A list does not show what n8n gave, and other values make it an example
+      // like any other.
+      if (example.fromN8n !== undefined) {
+        if (old.fromN8n !== undefined && same) example.fromN8n = old.fromN8n;
+        else delete example.fromN8n;
       }
       this.examples[at] = example;
     }
@@ -627,7 +761,9 @@ export class MockTrials {
       throw new Error(
         'Only a result that was tested to its end can become the right one.',
       );
-    return this.save({ ...example, expected: structuredClone(now) });
+    // From now on it is about this workflow, and not about n8n.
+    const { fromN8n: _from, ...own } = example;
+    return this.save({ ...own, expected: structuredClone(now) });
   }
 
   private async go(trial: Trial): Promise<void> {
@@ -654,7 +790,13 @@ export class MockTrials {
       const free = { ask: false, read: false };
       const old = await this.through('', trial.before, example, free);
       one.before = old.outcome;
-      one.was = verdictOf(old.outcome, outcomeChanges(example.expected, old.outcome));
+      one.was =
+        example.fromN8n === undefined
+          ? verdictOf(old.outcome, outcomeChanges(example.expected, old.outcome))
+          : besideVerdict(
+              this.besideN8n(example.fromN8n, trial.before, old.run, old.outcome),
+              old.outcome,
+            );
       if (old.run !== undefined) this.host.remove(old.run.id);
     }
     const { workflow } = trial;
@@ -662,11 +804,19 @@ export class MockTrials {
       trial.id,
       workflow,
       example,
-      trial.allowed,
+      // What n8n did is all that such an example compares with.
+      example.fromN8n === undefined ? trial.allowed : { ask: false, read: false },
     );
     one.now = outcome;
-    one.changes = outcomeChanges(example.expected, outcome);
-    one.verdict = verdictOf(outcome, one.changes, one.broken);
+    if (example.fromN8n === undefined) {
+      one.changes = outcomeChanges(example.expected, outcome);
+      one.verdict = verdictOf(outcome, one.changes, one.broken);
+    } else {
+      const seen = this.besideN8n(example.fromN8n, workflow, run, outcome);
+      one.n8n = seen;
+      one.changes = besideChanges(seen);
+      one.verdict = besideVerdict(seen, outcome);
+    }
     if (run === undefined) return;
     one.runId = run.id;
     const rows = this.host.rows(run.id);

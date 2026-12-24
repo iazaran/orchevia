@@ -31,9 +31,11 @@ pub mod examples;
 pub mod fact_check;
 pub mod feedback;
 pub mod file_step;
+pub mod from_n8n;
 pub mod generation;
 pub mod git;
 pub mod github;
+pub mod imports;
 pub mod keys;
 pub mod login_start;
 pub mod lookout;
@@ -82,6 +84,7 @@ pub mod ticket;
 pub mod tools;
 pub mod trust;
 pub mod undo;
+pub mod unfinished;
 pub mod updates;
 pub mod usage;
 pub mod values;
@@ -130,3 +133,5 @@ mod run_control_tests;
 mod sending_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(test)]
+mod unfinished_tests;

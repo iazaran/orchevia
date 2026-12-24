@@ -1572,6 +1572,14 @@ pub fn compile_assistance_proposal(
                 }
                 node.config.extend_on_output = old.config.extend_on_output;
                 node.config.include_memory = old.config.include_memory;
+                // Only the person says that a step is finished. A command that
+                // an AI wrote into it is shown for review like any other.
+                if node.kind == old.kind {
+                    node.config.unfinished = old.config.unfinished.clone();
+                    if crate::unfinished::problem(node).is_some() {
+                        node.config.unfinished = None;
+                    }
+                }
                 if node.config.publishes.is_none() {
                     node.config.publishes = old.config.publishes;
                 }

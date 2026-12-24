@@ -188,6 +188,12 @@ pub(super) async fn dispatch(
             arg!("id"),
             arg!("happened"),
         )?),
+        "get_import_report" => encode(commands::get_import_report(state, arg!("workflowId"))?),
+        "save_import_report" => encode(commands::save_import_report(
+            state,
+            arg!("workflowId"),
+            arg!("report"),
+        )?),
         "list_examples" => encode(commands::list_examples(state, arg!("workflowId"))?),
         "keep_example" => encode(commands::keep_example(state, arg!("runId"))?),
         "save_example" => encode(commands::save_example(state, arg!("example"))?),

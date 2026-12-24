@@ -17,6 +17,7 @@ import {
   templatesOf,
   variablesIn,
 } from './outside';
+import { missingIn } from './unfinished';
 import { isFullPath } from './paths';
 import {
   checkCron,
@@ -350,6 +351,8 @@ export function workflowRisks(
   const risks = new Set<RiskCategory>(['readOnly']);
   for (const node of [workflow, ...below].flatMap((w) => w.nodes)) {
     const config = node.config;
+    // A run stops before it does anything.
+    if (missingIn(node) !== undefined) continue;
     // Marked by the person, or by the workflow's author.
     if (node.type !== 'workflow' && config.publishes === true && isPublicationStep(node))
       risks.add('remoteWrite');
