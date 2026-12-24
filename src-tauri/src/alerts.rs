@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use orchevia_core::db::SqliteDb;
+use orchevia_core::language::say;
 use orchevia_core::notify::{Delivered, Message, Outgoing, Receipt, Received};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -408,15 +409,15 @@ impl Alerts {
         let event = if channel.kind == ChannelKind::Browser {
             Outgoing {
                 kind: "sample".into(),
-                title: "Sample: approval needed".into(),
-                body: "This is how a workflow asks for you. Tap to see it.".into(),
+                title: say("Sample: approval needed"),
+                body: say("This is how a workflow asks for you. Tap to see it."),
                 run_id: None,
             }
         } else {
             Outgoing {
                 kind: "test".into(),
-                title: "Orchevia is connected".into(),
-                body: "You get a message here when a workflow needs you.".into(),
+                title: say("Orchevia is connected"),
+                body: say("You get a message here when a workflow needs you."),
                 run_id: None,
             }
         };

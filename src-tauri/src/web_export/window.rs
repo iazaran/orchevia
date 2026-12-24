@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use orchevia_core::language::say;
 use orchevia_core::web_export::{
     may_open, site_name, site_of, Act, Event, Look, RawList, Showing, Site, Stop, Target, Thing,
     WebsiteList, Why,
@@ -369,7 +370,7 @@ impl Site for Page {
     async fn look(&mut self) -> Result<Look, Stop> {
         let ask = json!({
             "mode": self.mode.name(),
-            "bar": { "text": self.bar.0, "label": self.bar.1 },
+            "bar": { "text": say(&self.bar.0), "label": self.bar.1.map(say) },
         });
         let answer = self.ask("look", &ask, ANSWER).await?;
         let looked: Looked = answer

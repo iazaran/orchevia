@@ -5,6 +5,7 @@
 //! macOS, silent no-op when absent). Users configure *which* events notify;
 //! routine successes never spam.
 
+use crate::language::say;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -419,11 +420,16 @@ pub(crate) fn show(
 ) -> Result<(), String> {
     db.push_notification(kind, title, body, run_id)
         .map_err(|error| error.to_string())?;
-    show_on_screen(db, title, body);
+    // The words of a message step are the person's own.
+    if kind == "message" {
+        show_on_screen(db, title, body);
+    } else {
+        show_on_screen(db, &say(title), &say(body));
+    }
     Ok(())
 }
 
-fn show_on_screen(db: &crate::db::SqliteDb, title: &str, body: &str) {
+pub(crate) fn show_on_screen(db: &crate::db::SqliteDb, title: &str, body: &str) {
     let on = db.get_setting("notifications.os").ok().flatten();
     if on.is_some_and(|v| v == "1") {
         dispatch_os(title, body);
@@ -454,15 +460,17 @@ pub fn announce(
     body: &str,
     run_id: Option<&str>,
 ) {
+    // The Inbox keeps English and shows it in the language of its reader.
+    let (title, body) = (say(title), say(body));
     if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
         forward(Outgoing {
             kind: kind.to_string(),
-            title: title.to_string(),
-            body: body.to_string(),
+            title: title.clone(),
+            body: body.clone(),
             run_id: run_id.map(str::to_string),
         });
     }
-    show_on_screen(db, title, body);
+    show_on_screen(db, &title, &body);
 }
 
 /// Check prefs, persist to the Notification Center and announce the event.
