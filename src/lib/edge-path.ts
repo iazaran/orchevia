@@ -50,6 +50,8 @@ export function runsSideways(
 const GAP = 20;
 const CORNER = 10;
 const BETWEEN = 14;
+/** Places are fractions: without this, a line can be “too near” forever. */
+const NEAR = 0.01;
 
 const laneOf = (box: Box, horizontal: boolean): Lane =>
   horizontal
@@ -137,9 +139,9 @@ export function edgeRoutes(
         lanes.some((lane) => lane !== source && lane !== target && covers(lane, point)),
       );
     if (!hidden) continue;
-    const gap = isBack ? GAP : Math.min(GAP, (to.along - from.along) / 3);
-    const start = Math.min(from.along + gap, to.along - gap);
-    const end = Math.max(from.along + gap, to.along - gap);
+    const most = isBack ? GAP : Math.min(GAP, (to.along - from.along) / 3);
+    const start = Math.min(from.along + most, to.along - most);
+    const end = Math.max(from.along + most, to.along - most);
     const beside = lanes.filter((lane) => lane.end > start && lane.start < end);
     // Outward from the straight way, step by step, until nothing is there.
     const free = (side: 1 | -1): number => {
@@ -147,7 +149,7 @@ export function edgeRoutes(
       for (let moved = true; moved;) {
         moved = false;
         for (const lane of beside)
-          if (across > lane.low - GAP && across < lane.high + GAP) {
+          if (across > lane.low - GAP + NEAR && across < lane.high + GAP - NEAR) {
             across = side === 1 ? lane.high + GAP : lane.low - GAP;
             moved = true;
           }
@@ -156,7 +158,7 @@ export function edgeRoutes(
             other.target !== edge.target &&
             other.end > start &&
             other.start < end &&
-            Math.abs(other.across - across) < BETWEEN
+            Math.abs(other.across - across) < BETWEEN - NEAR
           ) {
             across = other.across + side * BETWEEN;
             moved = true;
@@ -164,18 +166,54 @@ export function edgeRoutes(
       }
       return across;
     };
-    const cost = (across: number): number =>
-      Math.abs(across - from.across) + Math.abs(across - to.across);
-    const right = free(1);
-    const left = free(-1);
-    const across = cost(left) < cost(right) ? left : right;
+    const around = (side: 1 | -1): { across: number; out: number; into: number } => {
+      const across = free(side);
+      const inTheWay =
+        (one: number) =>
+        (lane: Lane): boolean =>
+          Math.max(one, across) > lane.low && Math.min(one, across) < lane.high;
+      // It turns in the free room before the next step and after the last one.
+      const turn = (one: number, room: (lane: Lane) => number): number =>
+        lanes
+          .filter(inTheWay(one))
+          .map(room)
+          .filter((space) => space > NEAR)
+          .reduce((least, space) => Math.min(least, space / 2), most);
+      return {
+        across,
+        out: from.along + turn(from.across, (lane) => lane.start - from.along),
+        into: to.along - turn(to.across, (lane) => to.along - lane.end),
+      };
+    };
+    // A step in the way weighs more than any detour.
+    const cost = ({ across, out, into }: ReturnType<typeof around>): number =>
+      [
+        { along: out, one: from.across },
+        { along: into, one: to.across },
+      ].reduce(
+        (sum, { along, one }) =>
+          sum +
+          Math.abs(across - one) +
+          100_000 *
+            lanes.filter(
+              (lane) =>
+                along > lane.start &&
+                along < lane.end &&
+                Math.max(one, across) > lane.low &&
+                Math.min(one, across) < lane.high,
+            ).length,
+        0,
+      );
+    const right = around(1);
+    const left = around(-1);
+    const { across, out, into } = cost(left) < cost(right) ? left : right;
     taken.push({ across, start, end, target: edge.target });
     const points = [
       from,
-      { along: from.along + gap, across: from.across },
-      { along: from.along + gap, across },
-      { along: to.along - gap, across },
-      { along: to.along - gap, across: to.across },
+      { along: out, across: from.across },
+      { along: out, across },
+      { along: into, across },
+      { along: into, across: to.across },
       to,
     ];
     const middle = { along: (start + end) / 2, across };

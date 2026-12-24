@@ -356,6 +356,29 @@ it('does not remember a picture that nobody moved', () => {
   expect(localStorage.getItem(key)).toBeNull();
 });
 
+it('never keeps a move that the canvas makes itself, also after one of a person', () => {
+  const key = 'orchevia.canvasViewport.v1';
+  localStorage.removeItem(key);
+  const workflow = createEmptyWorkflow('Moved twice');
+  render(<WorkflowCanvas workflow={workflow} />);
+  const props = flow.current as unknown as {
+    onMoveStart: (event: unknown) => void;
+    onMoveEnd: (event: unknown, viewport: { x: number; y: number; zoom: number }) => void;
+  };
+  act(() => {
+    props.onMoveStart({});
+    props.onMoveEnd({}, { x: 12, y: 34, zoom: 0.8 });
+  });
+  const kept = localStorage.getItem(key);
+  expect(kept).toContain('0.8');
+  act(() => {
+    props.onMoveStart(null);
+    props.onMoveEnd(null, { x: 1, y: 2, zoom: 0.5 });
+  });
+  expect(localStorage.getItem(key)).toBe(kept);
+  localStorage.removeItem(key);
+});
+
 it('replaces corrupt viewport storage when the user moves the canvas', () => {
   const key = 'orchevia.canvasViewport.v1';
   localStorage.setItem(key, 'not-json{');

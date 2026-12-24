@@ -252,8 +252,11 @@ export function WorkflowCanvas({
   if (readOnly && picker !== null) setPicker(null);
   const needsFit = useRef(false);
   const touched = useRef(false);
+  // The move that goes on now is a person's.
+  const byPerson = useRef(false);
   const markTouched = useCallback((): void => {
     touched.current = true;
+    byPerson.current = true;
   }, []);
   const toolbarRef = useRef<HTMLFieldSetElement | null>(null);
   const [toolbarHeight, setToolbarHeight] = useState(0);
@@ -580,8 +583,10 @@ export function WorkflowCanvas({
       top < above ||
       left + 230 * zoom > rect.width - 16 ||
       top + 130 * zoom > rect.height - 16
-    )
+    ) {
+      byPerson.current = false;
       void flow.setCenter(position.x + 110, position.y + 60, { zoom, duration: 200 });
+    }
   }, []);
 
   const addStep = useCallback(
@@ -881,15 +886,16 @@ export function WorkflowCanvas({
             }}
             onMoveStart={(event) => {
               // Only a person's move has an event.
-              if (event !== null) touched.current = true;
+              if (event !== null) markTouched();
             }}
             onMoveEnd={(_, viewport) => {
               // Remember this editable workflow's pan/zoom under its own stable
               // id. Snapshots never persist, and the closure id can never leak
               // one workflow's viewport into another. A picture that nobody moved
               // is not remembered: it fits anew into the room that there is then.
-              if (!readOnly && !narrow && touched.current)
+              if (!readOnly && !narrow && byPerson.current)
                 writeWorkflowViewport(workflow.id, { ...viewport });
+              byPerson.current = false;
             }}
             onNodeMouseEnter={(_, node) => {
               setHoveredNodeId(node.id);

@@ -62,6 +62,24 @@ describe('edgeRoutes', () => {
     expect(route?.y).toBe(250);
   });
 
+  it('comes to an end where places are fractions', () => {
+    const boxes = [0, 140, 280, 420].map((y, at) => ({
+      ...box(String(at), 14.4, y),
+      width: 210,
+    }));
+    const routes = edgeRoutes(boxes, [edge('0', '2'), edge('0', '3')]);
+    const ways = ['0-2', '0-3'].map((id) => Math.round(routes.get(id)?.x ?? 0));
+    expect(ways).toEqual([244, -6]);
+  });
+
+  it('turns before the next step, however near it is', () => {
+    const boxes = [box('a', 0, 0), box('b', 0, 90), box('c', 0, 280)];
+    const turns = corners(edgeRoutes(boxes, [edge('a', 'c')]).get('a-c')?.path ?? '');
+    expect(turns).toHaveLength(4);
+    for (const [, y] of turns.slice(0, 2)) expect(y > 80 && y < 90).toBe(true);
+    for (const [, y] of turns.slice(2)) expect(y > 170 && y < 280).toBe(true);
+  });
+
   it('goes to the side where less is in the way', () => {
     const boxes = [...column, box('e', 220, 140), box('f', 440, 140)];
     const lane = corners(edgeRoutes(boxes, [edge('a', 'd')]).get('a-d')?.path ?? '')[1];
