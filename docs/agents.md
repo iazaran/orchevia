@@ -1,11 +1,13 @@
 # AI CLI adapters & Agent Profiles
 
-Orchevia works with your AI in two ways:
+Orchevia works with your AI in three ways:
 
 - **An AI program (CLI) on your computer**, with its own sign-in and your plan. This needs no
   key.
 - **An AI service with a key, or a model on your computer.** There is nothing else to install:
   see [Agents without a program](#agents-without-a-program).
+- **An agent that you have in another system**, such as Dify, n8n or any agent that speaks A2A: see
+  [Use an agent from another system](./agents-elsewhere.md).
 
 Orchevia itself needs no account. Your AI gets the text of its steps and the files it reads.
 You can hide personal data first, or let nothing leave your computer: see

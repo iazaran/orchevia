@@ -4,7 +4,7 @@
  * and no mailbox: made-up things come, and a test says what the person did.
  */
 import { profileProviderName, type AgentProfile } from './agents';
-import { connectionHost, staysHere } from './ai-services';
+import { connectionHost, isElsewhere, staysHere } from './ai-services';
 import {
   countItems,
   countsAsNew,
@@ -1123,7 +1123,7 @@ function asked(step: string, profile: AgentProfile): Asked {
       connection === undefined
         ? (companies[profile.adapter] ?? '')
         : (connectionHost(connection) ?? ''),
-    here: connection !== undefined && staysHere(connection),
+    here: connection !== undefined && staysHere(connection) && !isElsewhere(connection),
   };
 }
 

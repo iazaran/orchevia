@@ -24,6 +24,7 @@ fn line(service: &str) -> Line {
         client: reqwest::Client::new(),
         address: "https://ai.example.com/v1".into(),
         key: Some("sk-secret-123456".into()),
+        hosts: Vec::new(),
         service: super::super::service(service).unwrap(),
     }
 }

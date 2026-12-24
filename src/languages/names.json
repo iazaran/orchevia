@@ -44,6 +44,9 @@
  "Ask {0} at {1}. It can only write its answer.": [
   1
  ],
+ "Ask {0} at {1}. It can {2}.": [
+  1
+ ],
  "Asking {0}…": [
   0
  ],

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import cases from '../test/rehearsal.json';
 import { createDefaultProfile, type AdapterKind } from './agents';
+import type { AiConnection } from './ai-services';
 import { __setMockBackendForTests, type Backend } from './backend';
 import {
   addressActs,
@@ -52,9 +53,10 @@ describe('what a rehearsal only shows', () => {
   it.each(cases.steps.map((step) => [JSON.stringify(step), step] as const))(
     'matches the engine for %s',
     (_name, step) => {
-      const { adapter, executable } = step as {
+      const { adapter, executable, connection } = step as {
         adapter?: AdapterKind;
         executable?: string;
+        connection?: AiConnection;
       };
       expect(
         shownReason(
@@ -66,7 +68,11 @@ describe('what a rehearsal only shows', () => {
           },
           adapter === undefined
             ? undefined
-            : { adapter, ...(executable !== undefined && { executable }) },
+            : {
+                adapter,
+                ...(executable !== undefined && { executable }),
+                ...(connection !== undefined && { connection }),
+              },
         ),
       ).toBe(step.shown);
     },

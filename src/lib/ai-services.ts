@@ -20,9 +20,14 @@ export interface AiService {
   local?: boolean;
   /** Absent means yes. */
   tools?: boolean;
+  /** An agent of another system, and what it speaks. */
+  agent?: OutsideSpeech;
   /** Models worth offering before the list is read. */
   suggested?: string[];
 }
+
+/** How an agent of another system is spoken to (Rust `Speaks`). */
+export type OutsideSpeech = 'a2a' | 'mistral' | 'dify' | 'n8n' | 'flowise' | 'langflow';
 
 /** The AI service of a profile and what its model may do (Rust `Connection`). */
 export interface AiConnection {
@@ -34,6 +39,22 @@ export interface AiConnection {
   web?: boolean;
   /** Ids of saved apps (MCP servers). */
   apps?: string[];
+  /** For an agent of another system: the person says that it only answers. */
+  answersOnly?: boolean | undefined;
+  /** The site that an A2A agent takes its messages at, which the person saw. */
+  sendsTo?: string | undefined;
+}
+
+/** What an agent says about itself before it gets anything (Rust `Card`). */
+export interface AgentCard {
+  name: string;
+  about: string;
+  provider: string;
+  skills: string[];
+  /** `other`: a way to sign in that Orchevia does not have. */
+  signIn: 'none' | 'key' | 'other';
+  /** The site that the messages go to. */
+  sendsTo: string;
 }
 
 export interface AiModel {
@@ -48,7 +69,7 @@ export interface LocalAi {
   models: AiModel[];
 }
 
-export const AI_SERVICES: readonly AiService[] = list;
+export const AI_SERVICES: readonly AiService[] = list as readonly AiService[];
 
 export function aiService(id: string | undefined): AiService | undefined {
   return AI_SERVICES.find((service) => service.id === id);
@@ -59,6 +80,14 @@ export function serviceName(id: string | undefined): string {
   const service = aiService(id);
   return service?.name.split(' (')[0] ?? 'AI service';
 }
+
+/** Whether this is an agent of another system, with tools of its own. */
+export const isElsewhere = (connection: AiConnection | undefined): boolean =>
+  aiService(connection?.service)?.agent !== undefined;
+
+/** Whether it can do things that Orchevia neither sees nor holds back. */
+export const mayAct = (connection: AiConnection | undefined): boolean =>
+  isElsewhere(connection) && connection?.answersOnly !== true;
 
 /** A model that may read and write the files of its step, and nothing else. */
 export function newConnection(service: AiService): AiConnection {
@@ -166,7 +195,11 @@ export function connectionProblems(
     service.address !== ''
   )
     problems.push(`${name} needs a key.`);
-  if ((model ?? '').trim() === '') problems.push('Choose a model.');
+  const named = (model ?? '').trim() !== '';
+  if (service.agent === undefined && !named) problems.push('Choose a model.');
+  if (service.agent === 'mistral' && !named) problems.push('Choose an agent.');
+  if (service.agent === 'a2a' && (connection.sendsTo ?? '').trim() === '')
+    problems.push('Look this agent up first, to see where it takes its messages.');
   if (effort !== undefined && !service.efforts.includes(effort))
     problems.push(`${name} does not know this effort.`);
   const uses =
@@ -182,6 +215,7 @@ export function connectionProblems(
 export function connectionOnlyAnswers(connection: AiConnection | undefined): boolean {
   return (
     connection !== undefined &&
+    !mayAct(connection) &&
     (connection.files ?? 'none') === 'none' &&
     connection.web !== true &&
     (connection.apps ?? []).length === 0
@@ -190,6 +224,7 @@ export function connectionOnlyAnswers(connection: AiConnection | undefined): boo
 
 /** What the model may do, in a few words. */
 export function connectionAccess(connection: AiConnection): string {
+  if (mayAct(connection)) return 'Can change things in its own system';
   const may = [
     connection.files === 'write'
       ? 'reads and changes files'
@@ -205,6 +240,18 @@ export function connectionAccess(connection: AiConnection): string {
 
 /** One line instead of a command (Rust `Connection::shown`). */
 export function connectionShown(connection: AiConnection, model: string): string {
+  if (isElsewhere(connection)) {
+    const found = connectionAddress(connection);
+    const host =
+      'address' in found
+        ? new URL(found.address).hostname
+        : serviceName(connection.service);
+    return `Ask ${model.trim() || 'the agent'} at ${host}. ${
+      mayAct(connection)
+        ? 'It works in its own system and can change things there.'
+        : 'It only answers.'
+    }`;
+  }
   const may = [
     connection.files === 'write'
       ? 'read and change files'

@@ -10,7 +10,7 @@
  */
 import { appActionTitle } from './business-apps';
 import { fileText } from './file-step';
-import { serviceName } from './ai-services';
+import { connectionHost, isElsewhere, serviceName } from './ai-services';
 import { websiteText } from './web-export';
 import { dataChangeText } from './plain-steps';
 import { replyDraftText } from './outlook';
@@ -448,6 +448,16 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
           )
           .join('');
         const prompt = (c.prompt ?? '') + context;
+        if (isElsewhere(profile?.connection)) {
+          const host = connectionHost(profile?.connection ?? { service: '' });
+          nodes.push(
+            placeholder(
+              node,
+              `Ask the agent “${profile?.name ?? ''}” at ${host ?? 'its address'} with this prompt:\n\n${prompt}`,
+            ),
+          );
+          break;
+        }
         if (adapter === 'direct') {
           const model = profile?.model ?? 'the model you like';
           nodes.push(

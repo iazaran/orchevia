@@ -16,6 +16,7 @@ import {
   connectionHost,
   isThisComputer,
   serviceName,
+  isElsewhere,
   staysHere,
 } from './ai-services';
 import { businessApp } from './business-apps';
@@ -193,7 +194,8 @@ export function providerOf(profile: AgentProfile): Provider {
     const own = host !== null && service?.address === '';
     return {
       name: own ? host : host !== null && !known && !here ? `${name} (${host})` : name,
-      here: here && !isCloudModel(profile.model ?? ''),
+      // An agent has a system of its own behind it, wherever it answers.
+      here: here && !isCloudModel(profile.model ?? '') && !isElsewhere(connection),
       opensFiles: false,
     };
   }
@@ -292,6 +294,12 @@ export function conflictOf(
             problem: `${to.name} opens files by itself, and Orchevia cannot hide anything in them.`,
             fix: 'Choose an AI service for this step, which gets its files through Orchevia, or allow it under “What may leave this computer”.',
           };
+    if (isElsewhere(profile.connection))
+      return {
+        code: 'local-ai-outside',
+        problem: `The AI '${profile.name}' is an agent of another system, and Orchevia cannot see what that does with its texts.`,
+        fix: 'Choose an AI on this computer for this step, such as Ollama or LM Studio.',
+      };
     if (!to.here)
       return {
         code: 'local-ai-outside',

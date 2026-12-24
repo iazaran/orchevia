@@ -124,6 +124,13 @@ pub(crate) fn conflict(
             let profile = profile?;
             let to = provider(profile);
             let connection = profile.connection.as_ref();
+            if connection.is_some_and(crate::direct::Connection::is_elsewhere) {
+                return Some(Conflict::new(
+                    "local-ai-outside",
+                    format!("The AI '{}' is an agent of another system, and Orchevia cannot see what that does with its texts.", profile.name),
+                    "Choose an AI on this computer for this step, such as Ollama or LM Studio.",
+                ));
+            }
             if !to.here {
                 return Some(Conflict::new(
                     "local-ai-outside",

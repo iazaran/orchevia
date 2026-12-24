@@ -125,7 +125,7 @@ fn every_service_of_the_list_can_be_used() {
     assert!(all.len() > 20);
     for service in all {
         assert!(
-            service.id.chars().all(|c| c.is_ascii_lowercase()),
+            (service.id.chars()).all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
             "{}",
             service.id
         );
@@ -134,11 +134,13 @@ fn every_service_of_the_list_can_be_used() {
         assert!(!service.address.ends_with('/'), "{}", service.id);
         let connection = Connection {
             service: service.id.clone(),
-            address: (service.id == "other").then(|| "https://ai.example.com/v1/".into()),
+            address: (service.address.is_empty()).then(|| "https://ai.example.com/v1/".into()),
             key: Some("mine".into()),
             ..Connection::default()
         };
         assert!(connection.base().is_ok() || service.local, "{}", service.id);
+        // Orchevia gives an agent of another system no tools.
+        assert!(service.agent.is_none() || !service.tools, "{}", service.id);
         for effort in &service.efforts {
             let levels =
                 crate::agents::AgentEffort::descriptions(crate::agents::AdapterKind::Direct);

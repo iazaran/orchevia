@@ -5,6 +5,7 @@
 //! [`PROGRAM`] with one job in JSON, and what it does comes out in the events
 //! of Claude Code, so runs, limits, costs and checks need no second way.
 
+mod elsewhere;
 mod shade;
 mod tools;
 mod wire;
@@ -37,7 +38,11 @@ const KEY_LIMIT: Duration = Duration::from_secs(120);
 pub struct Service {
     pub id: String,
     pub name: String,
+    #[serde(default)]
     pub protocol: Protocol,
+    /// An agent of another system, and what it speaks.
+    #[serde(default)]
+    pub agent: Option<elsewhere::Speaks>,
     /// Empty for a service that a person enters the address of.
     pub address: String,
     pub efforts: Vec<String>,
@@ -146,6 +151,14 @@ pub struct Connection {
     /// The ids of the apps (MCP servers) that it may use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub apps: Vec<String>,
+    /// For an agent of another system: the person says that it only answers.
+    /// Without that, a step with it counts as one that changes things.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answers_only: bool,
+    /// The site that an A2A agent takes its messages at. Its card names it, and
+    /// the person saw it. Nothing is sent to another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends_to: Option<String>,
     /// The saved setups of `apps`, filled in when a profile is prepared for a
     /// run. Never stored.
     #[serde(skip)]
@@ -200,6 +213,16 @@ impl Connection {
         })
     }
 
+    /// Whether this is an agent of another system, with tools of its own.
+    pub fn is_elsewhere(&self) -> bool {
+        service(&self.service).is_some_and(|service| service.agent.is_some())
+    }
+
+    /// Whether it can do things that Orchevia neither sees nor holds back.
+    pub fn may_act(&self) -> bool {
+        self.is_elsewhere() && !self.answers_only
+    }
+
     /// Whether the model can only answer: no files, web pages or apps.
     pub fn is_text_only(&self) -> bool {
         self.files == FileAccess::None && !self.web && self.apps.is_empty()
@@ -238,8 +261,17 @@ impl Connection {
         if self.key_name().is_none() && !service.local && !service.address.is_empty() {
             problems.push(format!("{} needs a key.", service.short_name()));
         }
-        if model.is_none_or(|model| model.trim().is_empty()) {
-            problems.push("Choose a model.".into());
+        let named = model.is_some_and(|model| !model.trim().is_empty());
+        match service.agent {
+            None if !named => problems.push("Choose a model.".into()),
+            Some(elsewhere::Speaks::Mistral) if !named => {
+                problems.push("Choose an agent.".into());
+            }
+            Some(elsewhere::Speaks::A2a) if self.site().is_none() => {
+                problems
+                    .push("Look this agent up first, to see where it takes its messages.".into());
+            }
+            _ => {}
         }
         if effort.is_some_and(|effort| !service.efforts.iter().any(|one| one == effort)) {
             problems.push(format!(
@@ -255,6 +287,13 @@ impl Connection {
             ));
         }
         problems
+    }
+
+    fn site(&self) -> Option<&str> {
+        self.sends_to
+            .as_deref()
+            .map(str::trim)
+            .filter(|site| !site.is_empty())
     }
 
     /// Why a run cannot start: a key or an app that is no longer there.
@@ -280,7 +319,22 @@ impl Connection {
 
     /// One line for a person instead of a command.
     fn shown(&self, model: &str) -> String {
-        let name = service(&self.service).map_or(self.service.as_str(), Service::short_name);
+        let service = service(&self.service);
+        let name = service.map_or(self.service.as_str(), Service::short_name);
+        if self.is_elsewhere() {
+            let base = self.base().unwrap_or_default();
+            let url = reqwest::Url::parse(&base).ok();
+            let host = url.as_ref().and_then(|url| url.host_str());
+            let who = match model.trim() {
+                "" => "the agent",
+                model => model,
+            };
+            let may = match self.answers_only {
+                true => "It only answers.",
+                false => "It works in its own system and can change things there.",
+            };
+            return format!("Ask {who} at {}. {may}", host.unwrap_or(name));
+        }
         let may = [
             match self.files {
                 FileAccess::None => None,
@@ -463,6 +517,9 @@ impl Step {
         let host = reqwest::Url::parse(&line.address).ok();
         let host = host.as_ref().and_then(|url| url.host_str());
         self.own = host.is_some_and(crate::web_request::names_own_network);
+        if line.service.agent.is_some() {
+            return self.elsewhere(job, &line, prompt).await;
+        }
         if let Some(problem) = job.connection.missing_app(&job.servers) {
             return End::Failed(problem);
         }
@@ -493,6 +550,29 @@ impl Step {
             }
         }
         self.talk(job, &line, &toolbox, prompt).await
+    }
+
+    /// An agent of another system gets the task as it is. It has rules, files
+    /// and tools of its own.
+    async fn elsewhere(&mut self, job: &Job, line: &Line, prompt: &str) -> End {
+        let listener = Arc::clone(&self.listener);
+        let alive = move || listener(Said::Alive);
+        let reply = elsewhere::ask(line, &job.connection, &job.model, prompt, &alive).await;
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(trouble) => return End::Failed(trouble.words()),
+        };
+        let turn = Turn {
+            text: reply.text,
+            calls: Vec::new(),
+            searches: Vec::new(),
+            stop: Stop::Done,
+            used: reply.used,
+            model: reply.model,
+        };
+        self.count(line.service, &job.model, &turn);
+        self.report(&turn);
+        End::Answer(turn.text)
     }
 
     async fn talk(&mut self, job: &Job, line: &Line, toolbox: &Toolbox, prompt: &str) -> End {
@@ -790,6 +870,7 @@ async fn open(connection: &Connection, stop: &Arc<AtomicBool>) -> Result<Line, S
     let service = service(&connection.service).ok_or("Choose an AI service.")?;
     let address = connection.base()?;
     let mut key = None;
+    let mut hosts = Vec::new();
     if let Some(name) = connection.key_name() {
         let (wanted, stop) = (name.to_string(), Arc::clone(stop));
         // The computer may first ask the person to unlock its store.
@@ -803,18 +884,22 @@ async fn open(connection: &Connection, stop: &Arc<AtomicBool>) -> Result<Line, S
             .and_then(|url| url.host_str())
             .unwrap_or_default();
         if !crate::keys::may_go_to(&saved.hosts, host) {
-            return Err(format!(
-                "The key '{name}' may not go to {host}. Add this address to the key in Settings under Keys if you trust it."
-            ));
+            return Err(not_there(name, host));
         }
+        hosts = saved.hosts;
         key = Some(saved.value);
     }
     Ok(Line {
         client: client(&address)?,
         address,
         key,
+        hosts,
         service,
     })
+}
+
+fn not_there(key: &str, host: &str) -> String {
+    format!("The key '{key}' may not go to {host}. Add this address to the key in Settings under Keys if you trust it.")
 }
 
 /// Run a command, or do the step here when it is [`PROGRAM`]. For callers that
@@ -928,11 +1013,37 @@ pub struct ModelInfo {
     pub name: String,
 }
 
+pub use elsewhere::{look_up, Card};
+
+/// [`look_up`] for callers that wait. `None`: this is no agent with a card.
+pub(crate) fn look_up_now(
+    connection: &Connection,
+    limit: Duration,
+) -> Option<Result<Card, String>> {
+    let service = service(&connection.service)?;
+    if service.agent != Some(elsewhere::Speaks::A2a) {
+        return None;
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let Ok(runtime) = runtime else {
+        return Some(Err("The connection could not be prepared.".into()));
+    };
+    let found = runtime.block_on(async { tokio::time::timeout(limit, look_up(connection)).await });
+    Some(found.unwrap_or_else(|_| Err("It did not answer in time. Try again.".into())))
+}
+
 /// The models of a service, newest first. This also shows whether the service
 /// can be reached, and for most of them whether the key works.
 pub async fn models(connection: &Connection) -> Result<Vec<ModelInfo>, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let line = open(connection, &stop).await?;
+    match line.service.agent {
+        Some(elsewhere::Speaks::Mistral) => return elsewhere::agents(&line).await,
+        Some(_) => return Err("This agent has no list to choose from.".into()),
+        None => {}
+    }
     if !line.service.models.is_empty() {
         let own = line.service.models.iter();
         return Ok(own

@@ -710,6 +710,10 @@ fn model_of(profile: &AgentProfile) -> String {
 /// Who makes the model of an AI. `None`: its name does not say it, which is so
 /// for many models on this computer and in services with models of others.
 pub fn maker(profile: &AgentProfile) -> Option<&'static str> {
+    // The name of an agent says nothing about the model behind it.
+    if (profile.connection.as_ref()).is_some_and(crate::direct::Connection::is_elsewhere) {
+        return None;
+    }
     let model = model_of(profile);
     let named = makers().models.iter().find(|(word, _)| {
         model.match_indices(word.as_str()).any(|(at, _)| {

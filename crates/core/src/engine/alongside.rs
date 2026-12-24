@@ -185,7 +185,7 @@ fn asked(step: String, profile: &AgentProfile) -> Asked {
         }
         let url = (connection.base().ok()).and_then(|base| reqwest::Url::parse(&base).ok());
         if let Some(url) = url {
-            here = crate::web_request::is_this_computer(&url);
+            here = crate::web_request::is_this_computer(&url) && !connection.is_elsewhere();
             place = url.host_str().unwrap_or_default().to_string();
         }
     }

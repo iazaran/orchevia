@@ -1,6 +1,6 @@
 import { appActionTitle } from './business-apps';
 import { writesFile } from './file-step';
-import { connectionOnlyAnswers } from './ai-services';
+import { connectionOnlyAnswers, mayAct } from './ai-services';
 import { messageTarget, siteOf } from './plain-steps';
 import { draftPlace } from './outlook';
 import {
@@ -277,7 +277,13 @@ export function reviewDraft(
           : (c.workingDir ?? wf.defaults?.repoDir);
     const directory = dir ? { directory: dir } : {};
     const below = node.type === 'workflow' ? find(c.workflowId ?? '') : undefined;
-    if (publishes(node, find) || hint?.publishes) publishers.add(node);
+    const acts = node.type === 'agent' && mayAct(profile?.connection);
+    if (publishes(node, find) || hint?.publishes || acts) publishers.add(node);
+    if (acts)
+      risks.add(
+        step +
+          ' works in another system. Orchevia cannot see what its agent changes there.',
+      );
     if (
       node.type === 'agent' &&
       profile?.workingDirMode === 'inherit' &&

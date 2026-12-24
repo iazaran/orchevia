@@ -5,6 +5,7 @@ import {
 } from './GenerationProgress';
 import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../lib/go-on';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
+import { isElsewhere } from '../lib/ai-services';
 import { AlongsideCard } from './Alongside';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
@@ -467,9 +468,14 @@ export function WorkflowsView(): React.JSX.Element {
   const installedAdapters = BUILTIN_ADAPTERS.filter((a) =>
     tools.some((t) => t.id === a && t.installed),
   );
-  // What a failed step printed goes only to an AI that is held to reading.
+  // What a failed step printed goes only to an AI that is held to reading. An
+  // agent of another system only does steps.
   const drafters = useMemo(
-    () => (repairedRun === null ? profiles : profiles.filter(canOnlyRead)),
+    () =>
+      profiles.filter(
+        (one) =>
+          !isElsewhere(one.connection) && (repairedRun === null || canOnlyRead(one)),
+      ),
     [repairedRun, profiles],
   );
   const mayDraft = (choice: DrafterChoice): boolean =>

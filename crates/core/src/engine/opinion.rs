@@ -288,6 +288,7 @@ impl<'a> Look<'a> {
             crate::private_mode::provider(writer).opens_files
                 || writer.connection.as_ref().is_some_and(|one| {
                     one.web
+                        || one.is_elsewhere()
                         || !one.apps.is_empty()
                         || !one.servers.is_empty()
                         || one.files != crate::direct::FileAccess::None

@@ -17,6 +17,8 @@ import {
   connectionAddress,
   connectionHost,
   connectionShown,
+  mayAct,
+  type AgentCard,
   type AiConnection,
   type AiModel,
   type LocalAi,
@@ -1164,6 +1166,8 @@ export interface Backend {
   findRegistryApps(query: string): Promise<RegistryApp[]>;
   /** The models that an AI service offers, newest first. */
   listAiModels(connection: AiConnection): Promise<AiModel[]>;
+  /** What an agent of another system says about itself. It gets no task. */
+  lookUpAgent(connection: AiConnection): Promise<AgentCard>;
   /** AI programs that answer on this computer right now. */
   findLocalAi(): Promise<LocalAi[]>;
   listKeys(): Promise<KeyInfo[]>;
@@ -2239,6 +2243,9 @@ class TauriBackend implements Backend {
   }
   listAiModels(connection: AiConnection): Promise<AiModel[]> {
     return this.invoke('list_ai_models', { connection });
+  }
+  lookUpAgent(connection: AiConnection): Promise<AgentCard> {
+    return this.invoke('look_up_agent', { connection });
   }
   findLocalAi(): Promise<LocalAi[]> {
     return this.invoke('find_local_ai');
@@ -3559,9 +3566,13 @@ class MockBackend implements Backend {
     };
     this.runs.unshift(run);
     this.results.set(runId, []);
-    const snapshot = structuredClone(wf.definition);
+    const snapshot = this.asKept(wf.definition);
     this.runWorkflows.set(runId, snapshot);
-    if (below.length > 0) this.nestedDefinitions.set(runId, structuredClone(below));
+    if (below.length > 0)
+      this.nestedDefinitions.set(
+        runId,
+        below.map((one) => this.asKept(one)),
+      );
     // Simulate async execution node by node.
     this.persist();
     void this.simulate(snapshot, runId);
@@ -5746,9 +5757,12 @@ class MockBackend implements Backend {
       execution,
     });
     this.results.set(childId, []);
-    this.runWorkflows.set(childId, structuredClone(workflow));
+    this.runWorkflows.set(childId, this.asKept(workflow));
     if (below !== undefined && below.length > 0)
-      this.nestedDefinitions.set(childId, below);
+      this.nestedDefinitions.set(
+        childId,
+        below.map((one) => this.asKept(one)),
+      );
     // A feedback correction superseded the results before it.
     const current = currentResults(rows);
     const invalidated = recoveryInvalidated(workflow, current, changed);
@@ -9209,7 +9223,8 @@ class MockBackend implements Backend {
     return mockRegistryApps(query);
   }
 
-  async listAiModels(connection: AiConnection): Promise<AiModel[]> {
+  /** Mirrors what Rust `direct::open` refuses. Returns the site it leads to. */
+  private openAi(connection: AiConnection): string {
     const found = connectionAddress(connection);
     if ('problem' in found) throw new Error(found.problem);
     const missing = this.missingKey(connection);
@@ -9220,7 +9235,34 @@ class MockBackend implements Backend {
       throw new Error(
         `The key '${key.name}' may not go to ${host}. Add this address to the key in Settings under Keys if you trust it.`,
       );
+    return host;
+  }
+
+  /** The preview asks nobody: it shows what a card can hold. */
+  async lookUpAgent(connection: AiConnection): Promise<AgentCard> {
+    const sendsTo = this.openAi(connection);
+    if (aiService(connection.service)?.agent !== 'a2a')
+      throw new Error('Only an agent that speaks A2A says what it is.');
+    return {
+      name: 'Example agent',
+      about: 'In the browser preview nobody is asked. In the app you see its own card.',
+      provider: '',
+      skills: ['Find a trip', 'Compare prices'],
+      signIn: 'none',
+      sendsTo,
+    };
+  }
+
+  async listAiModels(connection: AiConnection): Promise<AiModel[]> {
+    this.openAi(connection);
     const service = aiService(connection.service);
+    if (service?.agent === 'mistral')
+      return [
+        { id: 'ag_example_1', name: 'Travel planner' },
+        { id: 'ag_example_2', name: 'Contract reader' },
+      ];
+    if (service?.agent !== undefined)
+      throw new Error('This agent has no list to choose from.');
     const ids = service?.suggested ?? ['example-large', 'example-small'];
     return ids.map((id) => ({ id, name: id }));
   }
@@ -9228,6 +9270,19 @@ class MockBackend implements Backend {
   /** The preview looks for nothing on this computer. */
   async findLocalAi(): Promise<LocalAi[]> {
     return [];
+  }
+
+  /** A copy for a run (Rust `Db::as_kept`): a step whose agent of another system
+   * can change things there says so. */
+  private asKept(workflow: Workflow): Workflow {
+    const kept = structuredClone(workflow);
+    for (const node of kept.nodes)
+      if (
+        node.type === 'agent' &&
+        mayAct(this.profiles.get(node.config.agentProfileId ?? '')?.connection)
+      )
+        node.config.publishes = true;
+    return kept;
   }
 
   /** Mirrors Rust `direct::missing` for the agent of a step. */

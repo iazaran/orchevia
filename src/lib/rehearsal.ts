@@ -1,6 +1,7 @@
 import { appActionChanges, appActionSaves } from './business-apps';
 import { writesFile } from './file-step';
 import type { AgentProfile } from './agents';
+import { mayAct } from './ai-services';
 import { referencedVariables } from './agents';
 import { nestedBelow, nestedProgress } from './nested';
 import rules from './rehearsal-rules.json';
@@ -129,11 +130,12 @@ function readingTool(name: string): boolean {
   );
 }
 
-type Program = Pick<AgentProfile, 'adapter' | 'executable'>;
+type Program = Pick<AgentProfile, 'adapter' | 'executable' | 'connection'>;
 
 /** Whether Orchevia can hold this AI to reading. */
 export const canOnlyRead = (profile: Program): boolean =>
-  profile.adapter === 'direct' ||
+  // The person can say that an agent of another system only answers.
+  (profile.adapter === 'direct' && !mayAct(profile.connection)) ||
   ((profile.adapter === 'claude' || profile.adapter === 'codex') &&
     // A path can lead to any program with that name.
     !/[/\\]/.test(profile.executable ?? '') &&

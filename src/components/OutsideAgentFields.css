@@ -1,0 +1,21 @@
+.outside-agent-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+
+.outside-agent-card p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.outside-agent-card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

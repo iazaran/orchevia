@@ -1090,9 +1090,11 @@ export function serviceProfile(
   const profile: AgentProfile = {
     ...createDefaultProfile('direct'),
     connection: newConnection(service),
-    role: existing.some((p) => p.role === 'generalPurpose')
-      ? undefined
-      : 'generalPurpose',
+    // An agent of another system is only for the steps that name it.
+    role:
+      service.agent !== undefined || existing.some((p) => p.role === 'generalPurpose')
+        ? undefined
+        : 'generalPurpose',
   };
   return { ...profile, name: serviceProfileName(profile, existing) };
 }

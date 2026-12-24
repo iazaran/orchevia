@@ -3,6 +3,7 @@
  * so it only shows what one would get.
  */
 import { composeAgentContext, renderPromptLenient, type AgentProfile } from './agents';
+import { isElsewhere } from './ai-services';
 import {
   conflictOf,
   EVERYTHING,
@@ -257,6 +258,7 @@ export class MockPrivacy {
         getsMore:
           to.opensFiles ||
           connection?.web === true ||
+          isElsewhere(connection) ||
           (connection?.apps ?? []).length > 0 ||
           (connection !== undefined && (connection.files ?? 'none') !== 'none'),
         refused: refused === null ? null : `${refused.problem} ${refused.fix}`,

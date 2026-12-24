@@ -1360,6 +1360,14 @@ fn direct_command(
     text: bool,
 ) -> Result<CommandSpec, String> {
     let connection = profile.connection.as_ref().ok_or("Choose an AI service.")?;
+    // Drafts, repairs and summaries ask for the text alone. They hold words of
+    // others, and nobody can hold such an agent to answering.
+    if text && connection.is_elsewhere() {
+        return Err(
+            "An agent of another system only does steps of a workflow. Choose another AI for this."
+                .into(),
+        );
+    }
     let model = profile.model.as_deref().unwrap_or_default();
     Ok(CommandSpec {
         executable: crate::direct::PROGRAM.into(),

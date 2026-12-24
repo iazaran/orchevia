@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isElsewhere } from '../lib/ai-services';
 import { locale } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -69,7 +70,12 @@ function newMemoryId(): string {
  * end; older notes fold into an editable summary.
  */
 export function RunMemoryView(): React.JSX.Element {
-  const profiles = useAppStore((s) => s.profiles);
+  const all = useAppStore((s) => s.profiles);
+  // An agent of another system only does steps.
+  const profiles = useMemo(
+    () => all.filter((one) => !isElsewhere(one.connection)),
+    [all],
+  );
   const openRunInRuns = useAppStore((s) => s.openRunInRuns);
   const [memories, setMemories] = useState<Memory[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);

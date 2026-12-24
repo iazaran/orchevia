@@ -16,11 +16,12 @@ const MAX_ANSWER: usize = 60_000_000;
 const LAST_NUMBERS: Duration = Duration::from_secs(5);
 const TRIES: u32 = 5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Protocol {
     Messages,
     Responses,
+    #[default]
     Chat,
 }
 
@@ -136,6 +137,8 @@ pub struct Line {
     /// Without `/` at its end.
     pub address: String,
     pub key: Option<String>,
+    /// Where the key may go.
+    pub hosts: Vec<String>,
     pub service: &'static Service,
 }
 
@@ -221,7 +224,7 @@ pub const FULL: &str = "The task is longer than this model can read. Shorten wha
 
 /// The message inside the error of a service, or the start of the text.
 /// `hide` takes the key out before anything is cut: a part of it would stay.
-fn said(text: &str, hide: &dyn Fn(&str) -> String) -> String {
+pub fn said(text: &str, hide: &dyn Fn(&str) -> String) -> String {
     let value: Value = serde_json::from_str(text).unwrap_or_default();
     // Google puts it into a list.
     let value = value.get(0).cloned().unwrap_or(value);
@@ -865,7 +868,7 @@ fn without_thoughts(text: &str) -> &str {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Piece {
+pub enum Piece {
     Event(Value),
     /// `[DONE]`: nothing follows.
     End,
@@ -874,13 +877,13 @@ enum Piece {
 
 /// Splits what arrives into the events of a stream.
 #[derive(Default)]
-struct Lines {
+pub struct Lines {
     rest: Vec<u8>,
     data: String,
 }
 
 impl Lines {
-    fn read(&mut self, chunk: &[u8]) -> Vec<Piece> {
+    pub fn read(&mut self, chunk: &[u8]) -> Vec<Piece> {
         let mut events = Vec::new();
         for byte in chunk {
             if *byte != b'\n' {
@@ -920,7 +923,7 @@ impl Lines {
         })
     }
 
-    fn rest(mut self) -> Option<Piece> {
+    pub fn rest(mut self) -> Option<Piece> {
         let line = String::from_utf8_lossy(&std::mem::take(&mut self.rest)).into_owned();
         let first = self.line(line.trim_end_matches('\r'));
         first.or_else(|| self.take())

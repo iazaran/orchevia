@@ -297,6 +297,29 @@
       "config": {
         "prompt": "x"
       },
+      "adapter": "direct",
+      "connection": {
+        "service": "n8n-agent"
+      },
+      "shown": "program"
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
+      "adapter": "direct",
+      "connection": {
+        "service": "n8n-agent",
+        "answersOnly": true
+      },
+      "shown": null
+    },
+    {
+      "type": "agent",
+      "config": {
+        "prompt": "x"
+      },
       "adapter": "gemini",
       "shown": "program"
     },
@@ -370,7 +393,9 @@
           "app": "odoo",
           "action": "find-customer",
           "account": "Shop",
-          "fields": { "name": "a" }
+          "fields": {
+            "name": "a"
+          }
         }
       },
       "shown": null

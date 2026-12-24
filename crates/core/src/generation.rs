@@ -1987,6 +1987,8 @@ pub fn build_profile_context(
                 "preset": preset.map(|preset| preset.label()),
                 "textOnly": preset.is_some_and(|preset| preset.text_only)
                     || p.connection.as_ref().is_some_and(crate::direct::Connection::is_text_only),
+                "agentOfAnotherSystem": p.connection.as_ref().is_some_and(crate::direct::Connection::is_elsewhere)
+                    .then_some("Use it only for work that the goal gives to it by name."),
                 "preferredFor": preferred,
                 "bestFor": hint,
                 "alreadyAllowed": allowed_apps(p),

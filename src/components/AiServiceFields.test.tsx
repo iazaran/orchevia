@@ -38,6 +38,88 @@ const change = (label: string, value: string): void => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
 
+describe('connecting an agent of another system', () => {
+  it('shows who the agent is before it can be saved', async () => {
+    open('a2a');
+    expect(save()).toBeUndefined();
+    change('Address', 'https://agents.example.com');
+    expect(save()).toBeUndefined();
+    expect(screen.getByRole('alert')).toHaveTextContent('Look this agent up first');
+    vi.spyOn(backend, 'lookUpAgent').mockResolvedValue({
+      name: 'Travel desk',
+      about: 'Books trips',
+      provider: 'Blue Bay',
+      skills: ['Find a trip'],
+      signIn: 'key',
+      sendsTo: 'api.example.com',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    expect(await screen.findByText('Books trips')).toBeInTheDocument();
+    expect(screen.getByText('It wants a key. Choose one above.')).toBeInTheDocument();
+    expect(screen.getByText('api.example.com')).toBeInTheDocument();
+    const profile = save();
+    expect(profile).toMatchObject({
+      name: 'Travel desk',
+      connection: {
+        service: 'a2a',
+        address: 'https://agents.example.com',
+        sendsTo: 'api.example.com',
+      },
+    });
+    // Only the steps that name it use it, and nobody holds it to answering.
+    expect(profile?.role).toBeUndefined();
+    expect(profile?.connection?.answersOnly).toBeUndefined();
+
+    // Another address is another agent.
+    change('Address', 'https://other.example.com');
+    expect(screen.queryByText('Books trips')).toBeNull();
+    saved.mockReset();
+    expect(save()).toBeUndefined();
+  });
+
+  it('says why an agent was not found', async () => {
+    open('a2a');
+    change('Address', 'https://agents.example.com');
+    vi.spyOn(backend, 'lookUpAgent').mockRejectedValue(
+      new Error('Orchevia found no agent at agents.example.com.'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Look it up' }));
+    expect(
+      await screen.findByText('Orchevia found no agent at agents.example.com.'),
+    ).toBeInTheDocument();
+  });
+
+  it('chooses an agent of Mistral by its name', async () => {
+    await backend.saveKey('mine', 'secret-value', ['api.mistral.ai']);
+    open('mistral-agent');
+    await screen.findByRole('option', { name: 'mine' });
+    change('Key', 'mine');
+    await screen.findByRole('option', { name: 'Travel planner' });
+    change('Agent', 'ag_example_1');
+    fireEvent.click(screen.getByRole('radio', { name: 'It only answers' }));
+    expect(save()).toMatchObject({
+      name: 'Travel planner',
+      model: 'ag_example_1',
+      connection: { service: 'mistral-agent', key: 'mine', answersOnly: true },
+    });
+  });
+
+  it('takes the kind of work away when an AI becomes such an agent', () => {
+    open();
+    change('AI service', 'dify');
+    change('Address', 'https://api.dify.ai/v1');
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    expect(save()).toMatchObject({
+      name: 'Dify',
+      role: undefined,
+      connection: { service: 'dify', address: 'https://api.dify.ai/v1' },
+    });
+    const work = screen.getByLabelText('Kind of work');
+    expect(work).toHaveTextContent('Researcher');
+    expect(work).not.toHaveTextContent('Workflow generator');
+  });
+});
+
 describe('connecting an AI service', () => {
   it('needs a key and a model, and nothing else', async () => {
     await backend.saveKey('claude', 'secret-value', ['api.anthropic.com']);

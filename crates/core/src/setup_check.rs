@@ -170,8 +170,36 @@ fn check_program(
     true
 }
 
+/// An agent of another system could act on a task that only tries it. One that
+/// has a card is asked for that alone.
+fn read_card(profile: &AgentProfile, timeout: Duration) -> Option<SetupCheckItem> {
+    let connection = profile.connection.as_ref()?;
+    let found = crate::direct::look_up_now(connection, timeout)?;
+    Some(match found {
+        Ok(card) if Some(card.sends_to.as_str()) == connection.sends_to.as_deref() => item(
+            "answered",
+            ANSWERED,
+            CheckStatus::Passed,
+            format!("Found “{}”. It gets its first task from a step.", card.name),
+        ),
+        Ok(card) => with_hint(
+            item(
+                "answered",
+                ANSWERED,
+                CheckStatus::Failed,
+                format!("It takes its messages at {} now.", card.sends_to),
+            ),
+            "Look it up again in the form of this AI, to agree to that.",
+        ),
+        Err(problem) => item("answered", ANSWERED, CheckStatus::Failed, clip(&problem)),
+    })
+}
+
 fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> {
     let mut items = Vec::new();
+    if let Some(found) = read_card(profile, timeout) {
+        return vec![found];
+    }
     // A program can always try to use files. The model of an AI service only
     // gets what its profile allows.
     let files = files_of(profile);

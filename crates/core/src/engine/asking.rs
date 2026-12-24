@@ -259,7 +259,10 @@ pub fn preview(
     let limits = workflow.limits.clone().unwrap_or_default();
     let gets_more = to.to.opens_files
         || profile.connection.as_ref().is_some_and(|one| {
-            one.web || !one.apps.is_empty() || one.files != crate::direct::FileAccess::None
+            one.web
+                || one.is_elsewhere()
+                || !one.apps.is_empty()
+                || one.files != crate::direct::FileAccess::None
         });
     let text = match refused {
         Some(_) => String::new(),

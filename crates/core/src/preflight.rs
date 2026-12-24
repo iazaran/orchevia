@@ -1676,7 +1676,8 @@ impl<'a> Look<'a> {
         };
         let host = url.host_str().unwrap_or_default().to_string();
         if let Some(key) = connection.key_name() {
-            if !self.key(here, key, &host) {
+            let sent = connection.sends_to.as_deref().unwrap_or(&host);
+            if !self.key(here, key, &host) || (sent != host && !self.key(here, key, sent)) {
                 return;
             }
         }

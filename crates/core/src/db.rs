@@ -1535,6 +1535,35 @@ impl SqliteDb {
 
     /// [`Self::create_run_with_execution`] with the workflows below it, and
     /// linked to the step that starts it when `execution.nested` names one.
+    /// A workflow as a run keeps it: a step whose AI is an agent of another
+    /// system says that it changes things there. So it gets a line under "Sent
+    /// and changed", and is never repeated without a decision.
+    pub(crate) fn as_kept<'a>(
+        &self,
+        workflow: &'a Workflow,
+    ) -> DbResult<std::borrow::Cow<'a, Workflow>> {
+        let mut kept = std::borrow::Cow::Borrowed(workflow);
+        for (at, node) in workflow.nodes.iter().enumerate() {
+            let id = (node.kind == crate::workflow::NodeKind::Agent)
+                .then_some(node.config.agent_profile_id.as_deref())
+                .flatten();
+            let Some(profile) = id.map(|id| self.get_agent_profile(id)).transpose()? else {
+                continue;
+            };
+            let connection = profile.and_then(|profile| profile.connection);
+            if connection.is_some_and(|one| one.may_act()) {
+                kept.to_mut().nodes[at].config.publishes = Some(true);
+            }
+        }
+        Ok(kept)
+    }
+
+    pub(crate) fn tree_as_kept(&self, tree: &crate::nested::Tree) -> DbResult<crate::nested::Tree> {
+        tree.iter()
+            .map(|(id, one)| Ok((id.clone(), self.as_kept(one)?.into_owned())))
+            .collect()
+    }
+
     pub(crate) fn create_run_with_nested(
         &self,
         id: &str,
@@ -1549,13 +1578,13 @@ impl SqliteDb {
         let workflow_id = &workflow.id;
         let below = match nested.is_empty() {
             true => None,
-            false => Some(serde_json::to_string(nested)?),
+            false => Some(serde_json::to_string(&self.tree_as_kept(nested)?)?),
         };
         let origin = execution.nested.as_ref();
         let now = Utc::now();
         let inputs_json = serde_json::to_string(inputs)?;
         let execution_json = serde_json::to_string(execution)?;
-        let definition = serde_json::to_string(workflow)?;
+        let definition = serde_json::to_string(self.as_kept(workflow)?.as_ref())?;
         let conn = self
             .conn
             .lock()
@@ -2339,6 +2368,9 @@ impl SqliteDb {
         request_id: &str,
         below: Option<&crate::nested::Tree>,
     ) -> DbResult<String> {
+        let workflow = &self.as_kept(workflow)?;
+        let below = below.map(|tree| self.tree_as_kept(tree)).transpose()?;
+        let below = below.as_ref();
         let mut conn = self
             .conn
             .lock()

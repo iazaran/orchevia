@@ -462,7 +462,7 @@ export function AgentsView(): React.JSX.Element {
     label: 'AI services',
     executable: 'Your key, or a model on this computer',
     notes:
-      'Orchevia talks to the service itself, so you install nothing. Choose one of the services, or a model that runs on this computer with Ollama or LM Studio.',
+      'Orchevia talks to the service itself, so you install nothing. Choose one of the services, or a model that runs on this computer with Ollama or LM Studio. An agent that you have in another system can do steps too, such as one in Dify, n8n or Mistral, or any agent that speaks A2A.',
     profiles: [],
     create: () => emptyForm('direct', profiles, tools),
   });

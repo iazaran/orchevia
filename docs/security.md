@@ -381,6 +381,11 @@ got, and none sees the words behind the stand-ins.
   workflow cannot add a host to a key. A web step can reach your local network, as any program
   you start can; the risks shown before an automation starts name it as **Contact web
   addresses**, and a step that sends as **Publish, push or send data to a service**.
+- **Agents of other systems (1.2.0).** An [agent in another system](./agents-elsewhere.md) gets the text
+  of its step and no tool of Orchevia. Orchevia cannot see what it does there, so its steps are written
+  down, held back in rehearsals and never repeated without a decision, unless you say that it only
+  answers. An A2A agent is asked only at the site that you saw when you looked it up, over https, and
+  a card from the internet cannot lead into your own network.
 - **Business apps (1.2.0).** A step names a [connection](./business-apps.md), never its key. The key
   is only in the credential store and goes only to the addresses of that app, which a workflow
   cannot change. A connection belongs to one company, and where the app tells which one, Orchevia

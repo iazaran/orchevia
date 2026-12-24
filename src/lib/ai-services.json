@@ -204,5 +204,59 @@
     "page": "",
     "efforts": ["low", "medium", "high"],
     "echo": ["reasoning_content"]
+  },
+  {
+    "id": "a2a",
+    "name": "An agent that speaks A2A",
+    "agent": "a2a",
+    "address": "",
+    "page": "https://a2a-protocol.org",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "mistral-agent",
+    "name": "Mistral agent",
+    "agent": "mistral",
+    "address": "https://api.mistral.ai/v1",
+    "page": "https://console.mistral.ai/api-keys",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "dify",
+    "name": "Dify",
+    "agent": "dify",
+    "address": "",
+    "page": "https://docs.dify.ai",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "n8n-agent",
+    "name": "n8n",
+    "agent": "n8n",
+    "address": "",
+    "page": "https://docs.n8n.io",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "flowise",
+    "name": "Flowise",
+    "agent": "flowise",
+    "address": "",
+    "page": "https://docs.flowiseai.com",
+    "efforts": [],
+    "tools": false
+  },
+  {
+    "id": "langflow",
+    "name": "Langflow",
+    "agent": "langflow",
+    "address": "",
+    "page": "https://docs.langflow.org",
+    "efforts": [],
+    "tools": false
   }
 ]

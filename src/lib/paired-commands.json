@@ -102,6 +102,7 @@
   "service_action": "live",
   "find_registry_apps": "live",
   "list_ai_models": "live",
+  "look_up_agent": "live",
   "find_local_ai": "live",
   "list_keys": "read",
   "save_key": "local",

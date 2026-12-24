@@ -1,7 +1,7 @@
 //! Online services by name (`orchevia_core::services`) for the interface.
 
 use orchevia_core::app_registry::{self, RegistryApp};
-use orchevia_core::direct::{self, Connection, LocalAi, ModelInfo};
+use orchevia_core::direct::{self, Card, Connection, LocalAi, ModelInfo};
 use orchevia_core::services::{self, ActionForm, Found, ServiceInfo};
 use tauri::{AppHandle, Manager};
 
@@ -45,6 +45,12 @@ pub async fn find_registry_apps(query: String) -> Result<Vec<RegistryApp>> {
 #[tauri::command]
 pub async fn list_ai_models(connection: Connection) -> Result<Vec<ModelInfo>> {
     direct::models(&connection).await
+}
+
+/// What an agent of another system says about itself. It gets no task.
+#[tauri::command]
+pub async fn look_up_agent(connection: Connection) -> Result<Card> {
+    direct::look_up(&connection).await
 }
 
 /// AI programs that answer on this computer right now.

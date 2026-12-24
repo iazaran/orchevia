@@ -13,7 +13,7 @@ import {
 } from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
 import { changeStep } from '../lib/save-step';
-import { canOnlyRead } from '../lib/rehearsal';
+import { canCheckAnswers } from '../lib/second-opinion';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
 import type { NodeConfig, StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -116,7 +116,7 @@ export function FailedRun({
     saved !== undefined &&
     !help.outside &&
     // With no AI yet, the form sets one up.
-    (profiles.length === 0 || profiles.some(canOnlyRead));
+    (profiles.length === 0 || profiles.some(canCheckAnswers));
 
   const goOn = (withChanges: boolean, config?: Partial<NodeConfig>): void => {
     if (busy || waiting) return;

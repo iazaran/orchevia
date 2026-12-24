@@ -27,6 +27,13 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   name, and a text says in plain words which results it uses.
 - **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
 
+**Your AIs, wherever they are**
+
+- **Use an agent from another system** ([guide](./docs/agents-elsewhere.md)). A step can ask an agent
+  that you made in Dify, n8n, Flowise, Langflow or Mistral, or any agent that speaks A2A. Orchevia
+  cannot see what it does there, so each task stands under **Sent and changed**, is never repeated
+  without your yes, and is only shown in a rehearsal.
+
 **Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))
 
 - **Web page or service** reads a page as clean text, finds the newest entries of a news site,

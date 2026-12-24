@@ -6,6 +6,7 @@
  */
 import makers from './ai-makers.json';
 import { profileModelName, type AgentProfile } from './agents';
+import { isElsewhere } from './ai-services';
 import { plainLetter } from './checks';
 import {
   MAX_LABEL_CHARS,
@@ -431,7 +432,8 @@ export function noteLooks(
 // -- Who is independent ------------------------------------------------------
 
 /** An AI that Orchevia can hold to only answering. */
-export const canCheckAnswers = (profile: AgentProfile): boolean => canOnlyRead(profile);
+export const canCheckAnswers = (profile: AgentProfile): boolean =>
+  canOnlyRead(profile) && !isElsewhere(profile.connection);
 
 /** Mirrors `NEEDS_A_READER` in `second_opinion.rs`. */
 export const NEEDS_A_CHECKER =
@@ -450,6 +452,8 @@ function modelOf(profile: AgentProfile): string {
 
 /** Who makes the model of an AI, or null when its name does not say it. */
 export function makerOf(profile: AgentProfile): string | null {
+  // The name of an agent says nothing about the model behind it.
+  if (isElsewhere(profile.connection)) return null;
   const model = modelOf(profile);
   for (const [word = '', maker = ''] of makers.models)
     for (let at = model.indexOf(word); at !== -1; at = model.indexOf(word, at + 1))

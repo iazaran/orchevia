@@ -4,7 +4,7 @@
  * never taken for a low one.
  */
 import type { AgentProfile } from './agents';
-import { staysHere } from './ai-services';
+import { isElsewhere, staysHere } from './ai-services';
 import type { Outcome, Trial, TrialCase } from './examples';
 import { formatUsd } from './usage';
 import type { Workflow } from './workflow';
@@ -32,7 +32,8 @@ export const withAi = (
 export const isLocalAi = (profile: AgentProfile | undefined): boolean =>
   profile?.adapter === 'direct' &&
   profile.connection !== undefined &&
-  staysHere(profile.connection);
+  staysHere(profile.connection) &&
+  !isElsewhere(profile.connection);
 
 // -- What the person would still change ------------------------------------------
 

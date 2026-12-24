@@ -5,6 +5,7 @@
 
 use crate::agents::{AdapterKind, AgentProfile};
 use crate::db::StoredNodeResult;
+use crate::direct::Connection;
 use crate::workflow::{
     classify_edge_label, program_name, EdgeKind, GitHubOp, GitOp, Node, NodeKind, Workflow,
 };
@@ -348,7 +349,9 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
 /// profile starts that program and not one of the person's own.
 pub fn can_only_read(profile: &AgentProfile) -> bool {
     match profile.adapter {
-        AdapterKind::Direct => true,
+        // An agent of another system has tools that Orchevia does not see. The
+        // person can say that it only answers.
+        AdapterKind::Direct => !(profile.connection.as_ref()).is_some_and(Connection::may_act),
         AdapterKind::Claude | AdapterKind::Codex => {
             // A path can lead to any program with that name.
             let program = profile.effective_executable();
@@ -368,6 +371,9 @@ pub fn reading_profile(profile: AgentProfile) -> Option<AgentProfile> {
         return None;
     }
     let connection = profile.connection.clone();
+    if connection.as_ref().is_some_and(Connection::is_elsewhere) {
+        return Some(profile);
+    }
     let mut reads = crate::run_memory::summarizer_profile(profile);
     let args: &[&str] = match reads.adapter {
         AdapterKind::Direct => {
@@ -415,7 +421,9 @@ pub fn reading_profile(profile: AgentProfile) -> Option<AgentProfile> {
 /// step printed. It can read files, and has nothing that sends or changes
 /// anything, whatever those words ask for.
 pub fn offline_profile(profile: AgentProfile) -> Result<AgentProfile, String> {
-    let mut reads = reading_profile(profile).ok_or(NEEDS_A_READER)?;
+    let elsewhere = (profile.connection.as_ref()).is_some_and(Connection::is_elsewhere);
+    let reads = (!elsewhere).then(|| reading_profile(profile)).flatten();
+    let mut reads = reads.ok_or(NEEDS_A_READER)?;
     if let Some(connection) = &mut reads.connection {
         connection.web = false;
     }
@@ -648,7 +656,8 @@ mod tests {
             .unwrap();
             let profile = case["adapter"].as_str().map(|adapter| {
                 serde_json::from_value(serde_json::json!({"id": "p", "name": "P",
-                    "adapter": adapter, "executable": case["executable"]}))
+                    "adapter": adapter, "executable": case["executable"],
+                    "connection": case["connection"]}))
                 .unwrap()
             });
             let why = serde_json::to_value(shown(&node, profile.as_ref())).unwrap();

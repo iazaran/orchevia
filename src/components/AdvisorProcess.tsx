@@ -1,5 +1,6 @@
 // A process in the words of the person, split into steps that they correct.
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
+import { isElsewhere } from '../lib/ai-services';
 import { MOST_STEPS, stepOf, type By, type ProcessStep } from '../lib/advisor';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -42,7 +43,12 @@ export function AdvisorProcess({
   onDone: (title: string, steps: ProcessStep[]) => void;
 }): React.JSX.Element {
   const id = useId();
-  const profiles = useAppStore((s) => s.profiles);
+  const all = useAppStore((s) => s.profiles);
+  // An agent of another system only does steps.
+  const profiles = useMemo(
+    () => all.filter((one) => !isElsewhere(one.connection)),
+    [all],
+  );
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);

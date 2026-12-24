@@ -1644,10 +1644,10 @@ impl Engine {
         let known = run
             .is_some_and(|run| run.execution.options.rehearsal && run.workflow_id == workflow.id);
         let whole = known
-            && self
-                .db
-                .get_run_snapshot(rehearsal)?
-                .is_some_and(|then| then == *workflow);
+            && self.db.get_run_snapshot(rehearsal)?.is_some_and(|then| {
+                then == *self.db.as_kept(workflow).as_deref().unwrap_or(workflow)
+            });
+        let below = &self.db.tree_as_kept(below)?;
         if whole && self.db.nested_definitions(rehearsal)? == *below {
             return Ok(());
         }
@@ -5578,6 +5578,15 @@ async fn execute_agent_task(
         return agent_failure(db, task, node_id, &problem);
     }
     let rehearsal = task.execution.options.rehearsal;
+    // The run began while this AI only answered, so nothing would be noted.
+    let acts = (profile.connection.as_ref()).is_some_and(crate::direct::Connection::may_act);
+    if acts && !task.execution.options.practice() && sending::kind_of(&task.node).is_none() {
+        let problem = format!(
+            "The AI '{}' was changed after this run began: now it can change things in its own system. Start the workflow again.",
+            profile.name
+        );
+        return agent_failure(db, task, node_id, &problem);
+    }
     if rehearsal {
         profile = match crate::rehearsal::reading_profile(profile) {
             Some(reads) => reads,

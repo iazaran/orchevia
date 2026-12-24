@@ -224,6 +224,57 @@
         "here": false,
         "opensFiles": true
       }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Travel desk",
+        "adapter": "direct",
+        "connection": {
+          "service": "n8n-agent",
+          "address": "http://localhost:5678/webhook/1/chat",
+          "answersOnly": true
+        }
+      },
+      "to": {
+        "name": "localhost",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Agent",
+        "adapter": "direct",
+        "connection": {
+          "service": "a2a",
+          "address": "https://agents.example.com",
+          "sendsTo": "api.example.com"
+        }
+      },
+      "to": {
+        "name": "agents.example.com",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Agent",
+        "adapter": "direct",
+        "model": "ag_1",
+        "connection": {
+          "service": "mistral-agent",
+          "key": "mine"
+        }
+      },
+      "to": {
+        "name": "Mistral agent",
+        "here": false,
+        "opensFiles": false
+      }
     }
   ],
   "steps": [
@@ -444,6 +495,31 @@
       }
     },
     {
+      "name": "agent of another system, also one here",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Travel desk",
+        "adapter": "direct",
+        "connection": {
+          "service": "n8n-agent",
+          "address": "http://localhost:5678/webhook/1/chat",
+          "answersOnly": true
+        }
+      },
+      "local": {
+        "code": "local-ai-outside",
+        "problem": "The AI 'Travel desk' is an agent of another system, and Orchevia cannot see what that does with its texts.",
+        "fix": "Choose an AI on this computer for this step, such as Ollama or LM Studio."
+      }
+    },
+    {
       "name": "AI not chosen yet",
       "step": {
         "id": "s",
@@ -521,7 +597,9 @@
             "app": "odoo",
             "action": "find-customer",
             "account": "Shop",
-            "fields": { "name": "Ann" }
+            "fields": {
+              "name": "Ann"
+            }
           }
         }
       },
@@ -855,7 +933,9 @@
         "name": "Service with a key",
         "adapter": "direct",
         "model": "claude-sonnet-5",
-        "connection": { "service": "anthropic" }
+        "connection": {
+          "service": "anthropic"
+        }
       },
       "local": {
         "code": "local-ai-outside",
@@ -870,12 +950,19 @@
         "name": "Reader",
         "adapter": "direct",
         "model": "tiny",
-        "connection": { "service": "ollama", "web": true }
+        "connection": {
+          "service": "ollama",
+          "web": true
+        }
       }
     },
     {
       "name": "AI program",
-      "profile": { "id": "p", "name": "Claude Code", "adapter": "claude" },
+      "profile": {
+        "id": "p",
+        "name": "Claude Code",
+        "adapter": "claude"
+      },
       "hide": {
         "code": "private-opens-files",
         "problem": "Claude Code, which checks the answer, can open files by itself, and Orchevia cannot hide anything in them.",

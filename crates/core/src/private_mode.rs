@@ -314,7 +314,8 @@ pub fn provider(profile: &AgentProfile) -> Provider {
                 Some(host) if !named && !loopback => format!("{name} ({host})"),
                 _ => name.to_string(),
             },
-            here: loopback && !cloud,
+            // An agent has a system of its own behind it, wherever it answers.
+            here: loopback && !cloud && !connection.is_elsewhere(),
             opens_files: false,
         };
     }

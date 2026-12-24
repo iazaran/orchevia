@@ -13,7 +13,7 @@ import {
   type AgentProfile,
   type AppPermissionDefault,
 } from './agents';
-import { connectionHost } from './ai-services';
+import { connectionHost, mayAct } from './ai-services';
 import type { AlertChannel } from './alerts';
 import { knownAction } from './business-apps';
 import { factCheckOf } from './data-change';
@@ -154,6 +154,8 @@ function agentTouches(
     else if (connection?.files !== 'none') add('changes', 'Can change files in', folder);
     if (usesBrowser(profile))
       add('sends', 'Uses your browser and the sites you are signed in to', who);
+    if (mayAct(connection))
+      add('sends', 'Can change things in the system of an agent', who);
     if (connection?.web === true) add('reads', 'Searches and reads the web', who);
     for (const app of connection?.apps ?? [])
       add('sends', 'Can use your apps', appName(app, names));

@@ -346,6 +346,7 @@ pub(super) async fn dispatch(
         ),
         "find_registry_apps" => encode(crate::services::find_registry_apps(arg!("query")).await?),
         "list_ai_models" => encode(crate::services::list_ai_models(arg!("connection")).await?),
+        "look_up_agent" => encode(crate::services::look_up_agent(arg!("connection")).await?),
         "find_local_ai" => encode(crate::services::find_local_ai().await?),
         "try_web_request" => {
             encode(crate::keys::try_web_request(arg!("request"), arg!("vars")).await?)
