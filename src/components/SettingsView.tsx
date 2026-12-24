@@ -20,6 +20,7 @@ import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { SharedReports } from './SharedReports';
 import { Notice, useNoticeMessage } from './Notice';
+import { LanguageSelect } from './LanguageSelect';
 import { ThemeToggle } from './ThemeToggle';
 import type { ThemeChoice } from '../lib/theme';
 import { version } from '../../package.json';
@@ -350,6 +351,23 @@ export function GeneralSettings({
               <dd>{labels(profile.apps, WORK_APPS).join(', ') || '—'}</dd>
             </dl>
           )}
+        </section>
+
+        <section className="settings-card" aria-labelledby="settings-language-title">
+          <h2 id="settings-language-title" className="section-title">
+            Language
+          </h2>
+          <LanguageSelect
+            label="Language of the app"
+            onError={(error) => {
+              setMessage(errorMessage(error), 'error');
+            }}
+          />
+          <p className="field-hint">
+            {pairedBrowser() === null
+              ? 'Alerts on your phone and in other apps use it too. An AI answers in the language of its task.'
+              : 'Only for this browser. The computer keeps its own language.'}
+          </p>
         </section>
 
         <section className="settings-card" aria-labelledby="settings-look-title">

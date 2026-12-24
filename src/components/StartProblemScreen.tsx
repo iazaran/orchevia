@@ -8,6 +8,7 @@ import {
   type AutomaticCopy,
   type StartProblem,
 } from '../lib/start-problem';
+import { useLanguage } from '../lib/language';
 import { applyTheme, loadThemeLocal } from '../lib/theme';
 import { formatTime } from '../lib/time';
 import { RECOVERY_URL } from '../lib/updates';
@@ -30,6 +31,7 @@ export function StartProblemScreen({
 }: {
   children: React.ReactNode;
 }): React.ReactNode {
+  useLanguage();
   const [problem, setProblem] = useState<StartProblem | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [message, setMessage, variant, eventId] = useNoticeMessage('error');

@@ -22,7 +22,7 @@ export class ViewErrorBoundary extends Component<
         <div className="view">
           <Notice variant="error">
             <strong>This view crashed instead of rendering.</strong>
-            <div className="tool-version" style={{ marginTop: 6 }}>
+            <div dir="auto" className="tool-version" style={{ marginTop: 6 }}>
               {this.state.error}
             </div>
             <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>

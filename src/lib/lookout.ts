@@ -1,3 +1,4 @@
+import { locale } from './language';
 import { formatDate } from './time';
 import type { Workflow } from './workflow';
 
@@ -91,7 +92,10 @@ function isToday(iso: string, now: number): boolean {
 }
 
 function timeOfDay(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleTimeString(locale(), {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 /** `14:05` today, with the date on other days. */

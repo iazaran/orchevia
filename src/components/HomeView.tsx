@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { locale } from '../lib/language';
 import { useAppStore } from '../store';
 import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { Icon, type IconName } from './Icon';
@@ -239,7 +240,7 @@ function useMonthUsage(refreshKey: string): MonthUsage | 'error' | null {
 }
 
 function formatCompact(value: number): string {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat(locale(), {
     notation: 'compact',
     maximumFractionDigits: 1,
   }).format(value);
@@ -364,12 +365,12 @@ function ActivityChart({ days }: { days: ActivityDay[] }): React.JSX.Element {
           const label =
             index === lastIndex
               ? 'Today'
-              : date.toLocaleDateString([], { weekday: 'narrow' });
+              : date.toLocaleDateString(locale(), { weekday: 'narrow' });
           return (
             <div
               key={day.day}
               className={`home-chart-col${index === lastIndex ? ' today' : ''}`}
-              title={`${date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}: ${String(total)} run${total === 1 ? '' : 's'} (${String(day.succeeded)} succeeded, ${String(day.failed)} failed${day.other > 0 ? `, ${String(day.other)} other` : ''})`}
+              title={`${date.toLocaleDateString(locale(), { weekday: 'long', month: 'short', day: 'numeric' })}: ${String(total)} run${total === 1 ? '' : 's'} (${String(day.succeeded)} succeeded, ${String(day.failed)} failed${day.other > 0 ? `, ${String(day.other)} other` : ''})`}
             >
               <div
                 className="home-chart-bar"
@@ -406,7 +407,7 @@ function ActivityChart({ days }: { days: ActivityDay[] }): React.JSX.Element {
           {days.map((day) => (
             <tr key={day.day}>
               <th scope="row">
-                {new Date(`${day.day}T12:00:00`).toLocaleDateString([], {
+                {new Date(`${day.day}T12:00:00`).toLocaleDateString(locale(), {
                   weekday: 'long',
                   month: 'short',
                   day: 'numeric',
@@ -1038,7 +1039,7 @@ export function HomeView(): React.JSX.Element {
           <div className="home-hero-head">
             <div>
               <p className="home-date">
-                {today.toLocaleDateString([], {
+                {today.toLocaleDateString(locale(), {
                   weekday: 'long',
                   month: 'long',
                   day: 'numeric',

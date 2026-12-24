@@ -46,6 +46,7 @@ import { EditOnly } from './EditOnly';
 import { mergeActiveRuns, workflowHighlights } from '../lib/dashboard';
 import { statusWords, stepsText } from '../lib/run-status';
 import { runFoldersLeaving } from '../lib/leaving-folders';
+import { shown } from '../lib/language';
 import { NESTED_CODES, workflowsUsing } from '../lib/nested';
 import {
   DRAFTER_STORAGE_KEY,
@@ -699,7 +700,7 @@ export function WorkflowsView(): React.JSX.Element {
   const requestLength = useMemo(() => Array.from(request).length, [request]);
 
   const createWorkflow = (): void => {
-    const wf = createEmptyWorkflow(`Untitled ${String(workflows.length + 1)}`);
+    const wf = createEmptyWorkflow(shown(`Untitled ${String(workflows.length + 1)}`));
     updateActiveWorkflowAfterCreate(wf);
   };
 
@@ -2992,7 +2993,7 @@ export function WorkflowsView(): React.JSX.Element {
                   {preview.explanation.length > 220 && (
                     <details className="preview-details">
                       <summary>Read all that the AI said</summary>
-                      <p>{preview.explanation}</p>
+                      <p dir="auto">{preview.explanation}</p>
                     </details>
                   )}
                 </div>

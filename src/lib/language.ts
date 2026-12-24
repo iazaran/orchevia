@@ -30,6 +30,20 @@ const CHOICE = 'orchevia.language.v1';
 export const isLanguage = (value: unknown): value is Language =>
   LANGUAGES.some(({ id }) => id === value);
 
+/** Mirrors `language::SETTING` in the core. */
+export const LANGUAGE_SETTING = 'ui.language';
+/**
+ * `de`, or `system:de` on a computer that speaks German: the core does not have
+ * to find out for itself. `null` for anything else.
+ */
+export function parseLanguageSetting(value: string | null): LanguageChoice | null {
+  if (isLanguage(value)) return value;
+  const [system, language, more] = value?.split(':') ?? [];
+  return system === 'system' && isLanguage(language) && more === undefined
+    ? 'system'
+    : null;
+}
+
 /** The language that `system` stands for here. */
 export function systemLanguage(
   wanted: readonly string[] = navigator.languages,
@@ -55,7 +69,7 @@ let region = '';
 let asked = 0;
 const listeners = new Set<() => void>();
 
-function use(language: Language, list: Words | null, choice: LanguageChoice): void {
+function speak(language: Language, list: Words | null, choice: LanguageChoice): void {
   words = list === null ? null : new Map(Object.entries(list));
   patterns = null;
   known = new Map();
@@ -69,7 +83,7 @@ function use(language: Language, list: Words | null, choice: LanguageChoice): vo
 
 /** Show the app in another language, from now on and on the next start. */
 export async function setLanguage(choice: LanguageChoice): Promise<void> {
-  writeLocal(CHOICE, choice);
+  writeLocal(CHOICE, choice, true);
   await load(choice);
 }
 
@@ -85,19 +99,19 @@ async function load(choice: LanguageChoice): Promise<void> {
         );
   if (mine !== asked) return;
   // Without its list, the app stays as it is and says so nowhere: it is readable.
-  if (list === undefined) use('en', null, choice);
-  else use(language, list, choice);
+  if (list === undefined) speak('en', null, choice);
+  else speak(language, list, choice);
 }
 
 /** For tests: a language with a list of its own. */
 export function setWordsForTests(language: Language, list: Words | null): void {
   asked++;
-  use(language, list, language);
+  speak(language, list, language);
 }
 
 function snapshot(): State {
   if (state === null) {
-    const saved = readLocal(CHOICE);
+    const saved = readLocal(CHOICE, true);
     const choice = isLanguage(saved) ? saved : 'system';
     const language = choice === 'system' ? systemLanguage() : choice;
     state = { choice, language, ready: language === 'en' };
@@ -106,6 +120,8 @@ function snapshot(): State {
   }
   return state;
 }
+/** The choice and the language that it stands for now. */
+export const currentLanguage = (): State => snapshot();
 const subscribe = (tell: () => void): (() => void) => {
   listeners.add(tell);
   return () => {
@@ -132,6 +148,16 @@ export function locale(): string {
   return region;
 }
 
+/** A number with a fixed count of decimals: `0.50`, in German `0,50`. */
+export const decimals = (value: number, digits: number): string =>
+  snapshot().language === 'en'
+    ? value.toFixed(digits)
+    : value.toLocaleString(locale(), {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+        useGrouping: false,
+      });
+
 // --- Texts that the build found -----------------------------------------------
 
 type Tag = (inside: ReactNode) => ReactNode;
@@ -153,6 +179,12 @@ const asText = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 
 /** Put the parts of a message where the language wants them. */
+export function t(message: string, args: readonly (string | number)[]): string;
+export function t(
+  message: string,
+  args?: readonly unknown[],
+  tags?: readonly Tag[],
+): ReactNode;
 export function t(
   message: string,
   args: readonly unknown[] = [],
@@ -273,10 +305,9 @@ function look(text: string, depth: number): string | null {
   if (exact !== undefined) return exact;
   if (words === null || text.length > LONGEST || !/\p{L}/u.test(text)) return null;
   patterns ??= buildPatterns(words);
-  let best: Pattern | null = null;
-  let parts: string[] = [];
+  const best: { is: Pattern | null; parts: string[] } = { is: null, parts: [] };
   const attempt = (one: Pattern): void => {
-    if (best !== null && one.weight <= best.weight) return;
+    if (best.is !== null && one.weight <= best.is.weight) return;
     const found = fits(one, text);
     if (found === null) return;
     if (
@@ -285,23 +316,24 @@ function look(text: string, depth: number): string | null {
       found.some((part) => !/^[\d.,:\s]+$/.test(part))
     )
       return;
-    best = one;
-    parts = found;
+    best.is = one;
+    best.parts = found;
   };
   for (const word of new Set(text.match(WORD)))
     patterns.byWord.get(word)?.forEach(attempt);
   patterns.others.forEach(attempt);
   // `A failed. B failed` is two messages, not one about `A failed. B`.
-  if (best === null || parts.some((part) => /[.!?:]["”’)]? |\n| · |, /.test(part))) {
-    const pieces = inPieces(text, depth, best === null);
+  const { is, parts } = best;
+  if (is === null || parts.some((part) => /[.!?:]["”’)]? |\n| · |, /.test(part))) {
+    const pieces = inPieces(text, depth, is === null);
     if (pieces !== null) return pieces;
   }
   // The end of a list of messages has a full stop of its own.
-  if (best === null) {
+  if (is === null) {
     const inner = depth > 0 && text.endsWith('.') ? look(text.slice(0, -1), depth) : null;
     return inner === null ? null : `${inner}.`;
   }
-  const { parts: fixed, text: target } = best as Pattern;
+  const { parts: fixed, text: target } = is;
   return target.replace(NUMBERS, (_, number: string) => {
     const at = Number(number);
     const part = parts[at] ?? '';
@@ -316,23 +348,22 @@ function look(text: string, depth: number): string | null {
 function inPieces(text: string, depth: number, partly: boolean): string | null {
   if (depth >= DEEPEST) return null;
   const every = (pieces: string[], between: string[]): string | null => {
-    let missing = false;
-    let some = false;
-    const out = pieces.map((piece, at) => {
-      const found = /\p{L}/u.test(piece) ? look(piece, depth + 1) : piece;
-      if (found === null) missing = true;
-      else if (found !== piece) some = true;
-      return (found ?? piece) + (between[at] ?? '');
-    });
-    return some && (partly || !missing) ? out.join('') : null;
+    const found = pieces.map((piece) =>
+      /\p{L}/u.test(piece) ? look(piece, depth + 1) : piece,
+    );
+    if (found.every((one, at) => one === null || one === pieces[at])) return null;
+    if (!partly && found.includes(null)) return null;
+    return found
+      .map((one, at) => (one ?? pieces[at] ?? '') + (between[at] ?? ''))
+      .join('');
   };
   const split = text
-    .replace(/([.!?:]["”’)]?) (?=[\p{Lu}\d“‘"'])/gu, '$1\u0001')
-    .split(/(\u0001|\s*\n\s*| · )/);
+    .replace(/([.!?:]["”’)]?) (?=[\p{Lu}\d“‘"'])/gu, '$1\ue000')
+    .split(/(\ue000|\s*\n\s*| · )/);
   if (split.length > 1)
     return every(
       split.filter((_, at) => at % 2 === 0),
-      split.filter((_, at) => at % 2 === 1).map((one) => (one === '\u0001' ? ' ' : one)),
+      split.filter((_, at) => at % 2 === 1).map((one) => (one === '\ue000' ? ' ' : one)),
     );
   // A list only when every word of it is known. Else it can be a sentence.
   const list = text.split(', ');

@@ -612,7 +612,7 @@ function Chosen({
                       )
                     }
                   />
-                  <span>
+                  <span dir="auto">
                     {part} = {value}
                   </span>
                 </label>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { locale } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -676,8 +677,8 @@ export function RunMemoryView(): React.JSX.Element {
                   <summary>
                     What the next run reads{' '}
                     <span className="field-hint">
-                      {previewLength.toLocaleString()} of{' '}
-                      {memory.budgetChars.toLocaleString()} characters
+                      {previewLength.toLocaleString(locale())} of{' '}
+                      {memory.budgetChars.toLocaleString(locale())} characters
                     </span>
                   </summary>
                   <meter
@@ -737,7 +738,9 @@ export function RunMemoryView(): React.JSX.Element {
                             }}
                           />
                           <details>
-                            <summary>{memoryEntryHeadline(entry.text)}</summary>
+                            <summary dir="auto">
+                              {memoryEntryHeadline(entry.text)}
+                            </summary>
                             <pre className="log-block memory-entry-text">
                               {entry.text}
                             </pre>

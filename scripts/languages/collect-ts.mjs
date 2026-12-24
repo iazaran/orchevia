@@ -202,6 +202,21 @@ export function collectTs(code, file, options) {
         return;
       }
     }
+    // `t('Run {0}', [name])` is a message that is written out by hand.
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 't') {
+      const [text, values] = node.arguments;
+      if (text && isText(text)) {
+        const parts =
+          values && ts.isArrayLiteralExpression(values) ? values.elements : [];
+        found(text.text, {
+          where: 't',
+          parts: parts.map((one) => one.getText(source).replace(/\s+/g, ' ')),
+          tags: [],
+        });
+        parts.forEach(look);
+        return;
+      }
+    }
     if (!buildsText(node)) {
       ts.forEachChild(node, look);
       return;
@@ -212,7 +227,9 @@ export function collectTs(code, file, options) {
     const texts = list.map(({ parts }) => message(parts).text);
     if (where.how !== 'page' && texts.some((text) => /\p{L}{2}/u.test(text))) {
       const skipped = skip.some((name) => inside.includes(name) || name === where.name);
-      if (!skipped && texts.some((text) => fits(text, where, inside))) take(list, where);
+      const looked = where.how === 'call' && /^(?:shown|findable)$/.test(where.name);
+      if (looked || (!skipped && texts.some((text) => fits(text, where, inside))))
+        take(list, where);
       else if (!skipped)
         for (const text of texts) left(text, { ...where, inside: inside[0] ?? '' });
     }

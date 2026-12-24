@@ -580,6 +580,7 @@ import {
   RECORD_VALUES,
   tooLong,
 } from './file-step';
+import { LANGUAGE_SETTING, parseLanguageSetting } from './language';
 import { makesValue, OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
 import { rowsFor, tableFile, type NewRows } from './table-file';
 import {
@@ -8568,6 +8569,7 @@ class MockBackend implements Backend {
         'background.mode',
         KEEP_AWAKE_SETTING,
         'notifications.os',
+        LANGUAGE_SETTING,
         'ui.theme',
         'ui.sidebarCollapsed',
         'updates.check',
@@ -8595,6 +8597,8 @@ class MockBackend implements Backend {
       throw new Error("Update checks are on ('1') or off ('0').");
     if (key === UNDO_SETTING && value !== '0' && value !== '1')
       throw new Error("Copies for undoing are on ('1') or off ('0').");
+    if (key === LANGUAGE_SETTING && parseLanguageSetting(value) === null)
+      throw new Error('Orchevia does not speak this language.');
     if (key === KEEP_AWAKE_SETTING && parseKeepAwake(value) !== value)
       throw new Error("Keep awake is 'never', 'runs' or 'always'.");
     if (key === 'updates.dismissedVersion' && parseVersion(value) === null)

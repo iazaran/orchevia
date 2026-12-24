@@ -501,7 +501,12 @@ function ReportText({ text }: { text: string }): React.JSX.Element {
 function ReportBody({ text }: { text: string }): React.JSX.Element {
   // Formatted fields/links are for ordinary prose. Preserve machine output,
   // command traces and very large logs without building a tree of anchors.
-  if (rawReport(text)) return <div className="log-block">{text}</div>;
+  if (rawReport(text))
+    return (
+      <div dir="auto" className="log-block">
+        {text}
+      </div>
+    );
   const { fields, rest } = reportFields(text);
   return (
     <>
@@ -509,7 +514,7 @@ function ReportBody({ text }: { text: string }): React.JSX.Element {
         <dl className="report-fields">
           {fields.map((field, index) => (
             <div key={`${field.key}-${String(index)}`}>
-              <dt>{field.key}</dt>
+              <dt dir="auto">{field.key}</dt>
               <dd
                 className={field.value.includes('\n') ? 'report-field-lines' : undefined}
               >
@@ -584,7 +589,9 @@ function OutputBlock({
         {rich === true && isMarkdown(text) ? (
           <MarkdownText text={shown} allowRaw={open} />
         ) : (
-          <div className="log-block">{shown}</div>
+          <div dir="auto" className="log-block">
+            {shown}
+          </div>
         )}
       </div>
       {collapsible && (
@@ -627,7 +634,7 @@ function ReviewFindings({
         <article key={g.finding.fingerprint} className="tool-card finding-card">
           <div className="finding-head">
             <span className="status-pill status-paused">{g.finding.severity}</span>
-            <strong>{g.finding.title.replace(/^#{1,4}\s*/, '')}</strong>
+            <strong dir="auto">{g.finding.title.replace(/^#{1,4}\s*/, '')}</strong>
           </div>
           <p className="finding-source field-hint">
             {g.finding.file && (
@@ -691,12 +698,15 @@ function ReviewRounds({
         return (
           <details key={entry.id} className="tool-card finding-card">
             <summary>
-              <strong>{last.finding.title}</strong> · {FINDING_STATES[entry.state]} ·{' '}
+              <strong dir="auto">{last.finding.title}</strong> ·{' '}
+              {FINDING_STATES[entry.state]} ·{' '}
               {entry.previousSeverity === undefined
                 ? last.finding.severity
                 : `${entry.previousSeverity} → ${last.finding.severity}`}
             </summary>
-            <p className="field-hint">{last.finding.source}</p>
+            <p dir="auto" className="field-hint">
+              {last.finding.source}
+            </p>
             <ol className="review-occurrences" aria-label="Reported visits">
               {entry.occurrences.map((occurrence) => (
                 <li key={occurrence.resultId}>
@@ -2141,7 +2151,7 @@ export function RunsView(): React.JSX.Element {
                           <div className="modal-body">
                             {full.parts.map(({ heading, text, own: ours }, index) => (
                               <Fragment key={index}>
-                                {heading !== undefined && <h4>{heading}</h4>}
+                                {heading !== undefined && <h4 dir="auto">{heading}</h4>}
                                 {ours ? (
                                   <MarkdownText text={text} allowRaw={false} />
                                 ) : (
@@ -2531,7 +2541,9 @@ export function RunsView(): React.JSX.Element {
                             r.error !== '' &&
                             (r.status === 'paused' ? (
                               // An approval's prompt, not an error.
-                              <p className="field-hint">{r.error}</p>
+                              <p dir="auto" className="field-hint">
+                                {r.error}
+                              </p>
                             ) : (
                               <Notice inline variant="error">
                                 {r.error}

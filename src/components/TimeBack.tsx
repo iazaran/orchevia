@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { locale } from '../lib/language';
 import { getBackend, mayEdit } from '../lib/backend';
 import { formatSpan, type RunStamp } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
@@ -59,7 +60,7 @@ export function TimeBack({
   const rows = workflows
     .filter(({ id }) => worked.has(id) || byHand[id] !== undefined)
     .map(({ id, name }) => ({ id, name, count: worked.get(id) ?? 0 }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, locale()));
   const answer = (id: string, value: number): void => {
     const turn = (last.current.get(id) ?? 0) + 1;
     last.current.set(id, turn);

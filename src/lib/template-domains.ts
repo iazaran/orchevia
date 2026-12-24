@@ -2,6 +2,7 @@
  * Template domains (v0.4.0): the kinds of work templates do, for the
  * Templates filter, the Home use-case tiles and what a template needs.
  */
+import { findable } from './language';
 import type { WorkflowTemplate } from './generation';
 import type { ToolStatus } from './workflow';
 
@@ -102,6 +103,7 @@ export function matchesTemplateSearch(
     domainLabel(templateDomain(template.category)),
     ...(template.workflow.inputs ?? []).flatMap((i) => [i.name, i.label ?? '']),
   ]
+    .map(findable)
     .join(' ')
     .toLowerCase();
   return words.every((word) => haystack.includes(word));

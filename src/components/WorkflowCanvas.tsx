@@ -48,6 +48,7 @@ import {
   type WorkflowNode,
 } from '../lib/workflow';
 import { statusWords } from '../lib/run-status';
+import { stepInYourWords } from '../lib/your-words';
 import { usualProfile } from '../lib/step-choices';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
@@ -599,7 +600,7 @@ export function WorkflowCanvas({
     (step: NewStep, place: StepPlace | null) => {
       const inserted = insertStep(
         workflow,
-        step,
+        stepInYourWords(step),
         place,
         middle(),
         appliedDirection === 'horizontal',

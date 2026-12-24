@@ -1,3 +1,4 @@
+import { locale } from './language';
 import type { ProviderPlans } from './usage';
 
 /** Mirrors `crates/core/src/budget.rs`. */
@@ -57,7 +58,7 @@ export function monthName(month: string): string {
   const time = Date.parse(`${month}-01T00:00:00Z`);
   return Number.isNaN(time)
     ? month
-    : new Date(time).toLocaleDateString('en', {
+    : new Date(time).toLocaleDateString(locale(), {
         month: 'long',
         year: 'numeric',
         timeZone: 'UTC',

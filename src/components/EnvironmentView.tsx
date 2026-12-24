@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { findable } from '../lib/language';
 import { uniqueName } from '../lib/unique-name';
 import { argsWithKeys, argsWithoutKeys, type RegistryApp } from '../lib/app-registry';
 import { findAppChoices } from '../lib/app-choices';
@@ -975,7 +976,9 @@ function McpPresetPicker({
       (showUsed || !used.has(preset.id)) &&
       (category === 'all' || preset.category === category) &&
       (needle === '' ||
-        `${preset.name} ${preset.summary} ${preset.category}`
+        [preset.name, preset.summary, preset.category]
+          .map(findable)
+          .join(' ')
           .toLowerCase()
           .includes(needle)),
   );

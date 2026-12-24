@@ -42,6 +42,7 @@ import {
   templateNeedsRepository,
   templateRoleSteps,
 } from '../lib/templates';
+import { inYourWords } from '../lib/your-words';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { DirPicker } from './DirPicker';
 import { CopyButton } from './CopyButton';
@@ -333,7 +334,7 @@ export function TemplatesView(): React.JSX.Element {
         );
         const workflow = sentTo(
           setWorkflowDefaults(
-            preview.workflow,
+            builtin ? inYourWords(preview.workflow) : preview.workflow,
             repoDir,
             preview.workflow.defaults?.branch ?? '',
           ),

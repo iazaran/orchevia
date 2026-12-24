@@ -3,13 +3,14 @@
  * `2026-09-23T20:34:45.483763133Z`) are precise but unreadable in lists, so
  * UI rows show the locale form and keep the exact value in `title`.
  */
+import { locale } from './language';
 
 /** Locale form of an ISO/RFC3339 timestamp; returns the input on parse failure. */
 export function formatTime(iso: string): string {
   try {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
-    return date.toLocaleString();
+    return date.toLocaleString(locale());
   } catch {
     return iso;
   }
@@ -20,7 +21,7 @@ export function formatDate(iso: string): string {
   try {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
-    return date.toLocaleDateString();
+    return date.toLocaleDateString(locale());
   } catch {
     return iso;
   }
@@ -37,7 +38,7 @@ export function formatRelative(iso: string, now: number = Date.now()): string {
   if (!Number.isFinite(time)) return iso;
   const diff = time - now;
   const minutes = Math.round(Math.abs(diff) / 60_000);
-  const clock = new Date(time).toLocaleTimeString([], {
+  const clock = new Date(time).toLocaleTimeString(locale(), {
     hour: '2-digit',
     minute: '2-digit',
   });
@@ -61,6 +62,6 @@ export function formatRelative(iso: string, now: number = Date.now()): string {
   if (dayOffset === 0) return `today ${clock}`;
   if (dayOffset === 1) return `tomorrow ${clock}`;
   if (dayOffset < 7)
-    return `${date.toLocaleDateString([], { weekday: 'short' })} ${clock}`;
+    return `${date.toLocaleDateString(locale(), { weekday: 'short' })} ${clock}`;
   return formatDate(iso);
 }

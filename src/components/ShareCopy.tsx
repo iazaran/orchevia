@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { locale } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { evidenceMarkdown, type Evidence } from '../lib/evidence';
@@ -155,7 +156,7 @@ export function ShareCopy({
   const sorted = [...all].sort(
     (a, b) =>
       Object.keys(KINDS).indexOf(a.kind) - Object.keys(KINDS).indexOf(b.kind) ||
-      a.word.localeCompare(b.word, undefined, { numeric: true }),
+      a.word.localeCompare(b.word, locale(), { numeric: true }),
   );
   return (
     <Modal

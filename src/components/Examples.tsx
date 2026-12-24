@@ -142,7 +142,7 @@ export function CaseView({
             <ul className="preview-checklist">
               {untested.map((step, at) => (
                 <li key={String(at)}>
-                  <strong>{step.step}</strong> was not tested. {step.why}
+                  <strong dir="auto">{step.step}</strong> was not tested. {step.why}
                 </li>
               ))}
             </ul>
@@ -210,8 +210,10 @@ function AskAnew({
       <p>
         The change asks the AI something else, so its answer of then does not count. The
         texts of {count === 1 ? 'this example go' : 'these examples go'} to{' '}
-        <strong>{who.length > 0 ? who.join(', ') : 'the AI of the step'}</strong>. It can
-        read, and cannot send or change anything.
+        <strong dir="auto">
+          {who.length > 0 ? who.join(', ') : 'the AI of the step'}
+        </strong>
+        . It can read, and cannot send or change anything.
       </p>
       <p className="field-hint">For each example:</p>
       <AttemptEstimate workflow={asked} />
@@ -494,8 +496,8 @@ function ExampleCard({
               <dl className="example-values">
                 {values.map(([key, value]) => (
                   <div key={key}>
-                    <dt>{key}</dt>
-                    <dd>{value}</dd>
+                    <dt dir="auto">{key}</dt>
+                    <dd dir="auto">{value}</dd>
                   </div>
                 ))}
               </dl>
@@ -635,7 +637,9 @@ function PastRuns({
           <li key={run.id} className="example-card">
             <div className="example-row" style={{ paddingInlineStart: 10 }}>
               <span className="example-open" style={{ cursor: 'auto' }}>
-                <span className="example-name">{runName(workflow, run)}</span>
+                <span dir="auto" className="example-name">
+                  {runName(workflow, run)}
+                </span>
                 <small className="field-hint">{formatRelative(run.startedAt)}</small>
               </span>
               <button

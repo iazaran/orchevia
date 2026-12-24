@@ -145,7 +145,9 @@ export function TouchList({ label }: { label: Label }): React.JSX.Element {
               .map((one) => (
                 <dd key={one.what}>
                   {one.what}{' '}
-                  {one.where.length > 0 && <strong>{one.where.join(', ')}</strong>}
+                  {one.where.length > 0 && (
+                    <strong dir="auto">{one.where.join(', ')}</strong>
+                  )}
                   {one.asks && <span className="touch-asks">only after your yes</span>}
                 </dd>
               ))}

@@ -1,5 +1,6 @@
 // Finding a business app and what a step should do in it (v1.2.0).
 import { useId, useState } from 'react';
+import { locale } from '../lib/language';
 import { findAppChoices, isConnected, type AppChoice } from '../lib/app-choices';
 import {
   APPS_CHECKED,
@@ -94,7 +95,7 @@ export function AppPicker({
   const shown = app === null && typed === '' ? [] : inApp;
   const title =
     app === null ? 'Choose a business app' : `What should it do in ${app.name}?`;
-  const day = new Date(`${APPS_CHECKED}T12:00:00`).toLocaleDateString(undefined, {
+  const day = new Date(`${APPS_CHECKED}T12:00:00`).toLocaleDateString(locale(), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

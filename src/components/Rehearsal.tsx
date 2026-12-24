@@ -13,7 +13,7 @@ const names = (steps: readonly PlannedStep[]): React.JSX.Element => (
   <ul>
     {steps.map((step) => (
       <li key={step.key}>
-        <strong>{step.label}</strong>
+        <strong dir="auto">{step.label}</strong>
         {step.shown !== undefined && <> — {SHOWN_WHY[step.shown]}</>}
         {step.marked === true && <> — marked as “only reads”</>}
       </li>

@@ -1,4 +1,5 @@
 /** How the interface says when a schedule runs (v1.2.0). */
+import { locale } from './language';
 import { WEEKDAYS, weeklyTimes, type WeekdayDto } from './schedule-times';
 import type { ScheduleKind } from './scheduler';
 import { formatTime } from './time';
@@ -16,7 +17,7 @@ export const DAY_NAMES: Record<WeekdayDto, string> = {
 
 /** "9:00 AM" or "09:00", as this computer writes times. */
 export const clockText = (at: { hour: number; minute: number }): string =>
-  new Date(2026, 0, 1, at.hour, at.minute).toLocaleTimeString([], {
+  new Date(2026, 0, 1, at.hour, at.minute).toLocaleTimeString(locale(), {
     hour: 'numeric',
     minute: '2-digit',
   });

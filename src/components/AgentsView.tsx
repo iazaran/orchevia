@@ -1,5 +1,6 @@
 import './AgentsView.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { byName, findable } from '../lib/language';
 import { getBackend } from '../lib/backend';
 import {
   ADAPTER_LABELS,
@@ -535,7 +536,7 @@ export function AgentsView(): React.JSX.Element {
           p.connection === undefined ? effectiveExecutable(p) : profileProviderName(p),
           profileModelName(p),
           p.bestFor,
-          roleLabel(p.role ?? ''),
+          findable(roleLabel(p.role ?? '')),
           p.role,
         ].join(' '),
       ),
@@ -575,7 +576,7 @@ export function AgentsView(): React.JSX.Element {
         Number(b.profiles.length > 0) - Number(a.profiles.length > 0) ||
         Number(needsRepair(b)) - Number(needsRepair(a)) ||
         Number(b.tool?.installed === true) - Number(a.tool?.installed === true) ||
-        a.label.localeCompare(b.label),
+        byName(a.label, b.label),
     );
   const selected =
     visible.find((agent) => agent.id === (discovering ? discoveryId : providerId)) ??
@@ -604,7 +605,7 @@ export function AgentsView(): React.JSX.Element {
             <h4 title={p.name}>{p.name}</h4>
             <div className="profile-sub">
               <span>{p.role ? roleLabel(p.role) : 'For any work'}</span>
-              <span className="provider-model" title={model}>
+              <span dir="auto" className="provider-model" title={model}>
                 {model}
               </span>
               {p.speed === 'fast' && (
@@ -1235,6 +1236,7 @@ function ModelCatalog({
             >
               {modelSuggestions(adapter, catalog(adapter)).map((m) => (
                 <span
+                  dir="auto"
                   key={m}
                   className="status-pill status-cancelled"
                   title={
@@ -1721,6 +1723,7 @@ function ProfileEditor({
           >
             {suggestions.map((m) => (
               <button
+                dir="auto"
                 key={m}
                 type="button"
                 className={`tool-chip${(form.model ?? '') === m ? ' selected' : ''}`}
