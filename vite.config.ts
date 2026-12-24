@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { languages } from './scripts/languages/plugin.mjs';
 
 // Tauri names the system it builds for: `windows`, `darwin` or `linux`.
 const system = process.env.TAURI_ENV_PLATFORM;
@@ -10,7 +11,7 @@ const target = system === 'windows' ? 'chrome105' : 'safari15';
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [languages(), react()],
   clearScreen: false,
   server: {
     port: 1420,
