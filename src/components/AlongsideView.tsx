@@ -184,7 +184,7 @@ function Standing({
           <strong>{resultLine(counts)}</strong>
         </p>
         <p>
-          {stageLine(view)} {countLine(counts)} {ask}
+          {stageLine(view)} {counts.items > 0 && countLine(counts)} {ask}
         </p>
       </div>
       {trouble !== undefined && isOpen(stage) && (

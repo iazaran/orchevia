@@ -76,6 +76,20 @@ export function stepValues(
   ];
 }
 
+/** The values that a text uses, in its order and each once. */
+export function usedValues<T extends { value: string }>(
+  text: string,
+  values: readonly T[],
+): T[] {
+  const inText = new Set(
+    [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(([, name]) => `{{${name ?? ''}}}`),
+  );
+  return [...inText].flatMap((name) => {
+    const found = values.find(({ value }) => value === name);
+    return found === undefined ? [] : [found];
+  });
+}
+
 /** Answers of **Try it**, until the app closes. They are never saved. */
 const tried = new Map<string, { text: string; values: Record<string, unknown> }>();
 const listeners = new Set<() => void>();

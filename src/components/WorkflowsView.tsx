@@ -292,6 +292,10 @@ function usedBy(id: string, workflows: StoredWorkflow[]): string {
 }
 
 /** Whether the access of this window includes an entry of the workflow menu. */
+/** Without the start and the end, which do nothing themselves. */
+const stepCount = ({ nodes }: Workflow): number =>
+  nodes.filter(({ type }) => type !== 'start' && type !== 'end').length;
+
 function allowedAction({ id }: MenuItem): boolean {
   if (
     mayEdit() ||
@@ -2181,9 +2185,7 @@ export function WorkflowsView(): React.JSX.Element {
               <small>
                 {current ? (
                   <>
-                    {current.nodes.length} {current.nodes.length === 1 ? 'step' : 'steps'}{' '}
-                    · {current.edges.length}{' '}
-                    {current.edges.length === 1 ? 'connection' : 'connections'}
+                    {stepCount(current)} {stepCount(current) === 1 ? 'step' : 'steps'}
                   </>
                 ) : (
                   'Workflows'

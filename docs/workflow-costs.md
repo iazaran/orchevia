@@ -258,6 +258,11 @@ model in every AI profile. CLIs that report no cost, such as Codex, give no rang
 This part is about tokens and costs. What the work brought, what a change would do, and how to
 measure it with a pilot is in [What if, and what it brought](./what-if-and-benefit.md).
 
+The page has three parts. **Costs** is what your AIs used, **Results** is
+[what the work brought](./what-if-and-benefit.md), and **Plans** holds what you pay
+and the monthly budget. The days and the workflow that you choose count for the
+first two.
+
 **Settings → Usage & costs** aggregates run history in the backend over
 every stored run — never a capped recent list — with date presets and range,
 workflow, AI provider and model filters, a daily chart, and a tabbed Workflow, AI
@@ -292,7 +297,7 @@ and shown, so a budget is a guide and not a billing limit. Deleting runs does no
 lower the amount of the month.
 
 **Estimated cost** follows **Your plans**. In **Settings → AI agents**,
-choose **Plan & usage** on an agent's card, or open **Usage & costs → Your plans**.
+choose **Plan & usage** on an agent's card, or open **Usage & costs → Plans**.
 Choose a monthly plan with the fee and optional name, pay per use, free/local,
 or leave billing unset. The editor covers detected CLIs, configured profiles
 and attributable history in the selected date range. Saved Claude Code and

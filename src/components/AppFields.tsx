@@ -151,6 +151,7 @@ function OneField({
         workflow={workflow}
         nodeId={nodeId}
         label={`Insert a result or input into ${field.label}…`}
+        text={value}
         onPick={(picked) => onChange(choices ? picked : value + picked)}
       />
     </div>
@@ -333,6 +334,7 @@ function PairsField(props: FieldProps): React.JSX.Element {
             workflow={workflow}
             nodeId={nodeId}
             label={`Insert a result into ${pair.name || `column ${String(at + 1)}`}…`}
+            text={pair.value}
             onPick={(picked) => change(at, { value: pair.value + picked })}
           />
           <button

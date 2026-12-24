@@ -1167,8 +1167,8 @@ export function HomeView(): React.JSX.Element {
                     Browse templates
                   </button>
                   <span className="field-hint home-shortcut">
-                    A task with several steps? Draft a workflow (Ctrl/⌘ + Enter) and check
-                    it before it runs.
+                    A task with several steps? Draft a workflow <kbd>Ctrl/⌘ + Enter</kbd>{' '}
+                    and check it before it runs.
                   </span>
                 </div>
                 {goal.trim() !== '' && agent !== undefined && (

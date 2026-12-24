@@ -56,7 +56,7 @@ The same question always gives the same numbers, because the chance in it is fix
 
 ## What it brought
 
-**Settings → Usage & costs** has a part **What it brought**. It follows the days and the workflow that
+**Settings → Usage & costs → Results** shows **What it brought**. It follows the days and the workflow that
 you chose at the top of the page. Under **All numbers, and the runs behind them** there are two groups
 that are never mixed:
 

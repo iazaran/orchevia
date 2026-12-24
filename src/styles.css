@@ -10435,3 +10435,65 @@ textarea.textarea,
   width: auto;
   justify-self: start;
 }
+
+/* Adding a result to a text: small, because it stands under every field. */
+.insert-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 4px;
+}
+.insert-value > .input {
+  width: auto;
+  max-width: 100%;
+  min-height: 32px;
+  padding-block: 4px;
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--accent);
+  font-size: 13px;
+}
+.insert-value > .input:hover,
+.insert-value > .input:focus-visible {
+  border-color: var(--border);
+}
+.insert-value-used {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+.value-chip {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  color: var(--text-0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (pointer: coarse) {
+  .insert-value > .input {
+    min-height: 44px;
+  }
+  .home-shortcut kbd {
+    display: none;
+  }
+}
+
+.usage-parts {
+  margin-bottom: 14px;
+}
+.usage-more-filters > summary {
+  color: var(--text-1);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.usage-more-filters[open] > summary {
+  margin-bottom: 12px;
+}

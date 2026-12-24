@@ -273,6 +273,7 @@ export function FileStepEditor({
               <InsertValue
                 workflow={workflow}
                 nodeId={node.id}
+                text={text}
                 onPick={(value) =>
                   save({
                     text:

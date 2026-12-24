@@ -27,6 +27,7 @@ import {
   appActionReferences,
   givesAppValue,
   type AppAction,
+  knownAction,
 } from './business-apps';
 import type { NotReady } from './fact-check';
 import { websiteStepProblems, type WebsiteUse } from './web-export';
@@ -2807,19 +2808,32 @@ export const NODE_KIND_META: Record<
   },
 };
 
-/** What a step is called. A message that only becomes a draft says so. */
-export const stepMeta = ({
+/**
+ * What a step is called. A message that only becomes a draft says so, and a
+ * step in a business app has the name of the app.
+ */
+export function stepMeta({
   type,
   config,
-}: Pick<WorkflowNode, 'type' | 'config'>): (typeof NODE_KIND_META)[NodeKind] =>
-  type === 'message' && config.draft !== undefined
-    ? {
-        ...NODE_KIND_META.message,
-        label: 'Prepare a reply draft',
-        description:
-          'It waits in Outlook, in the same conversation. You send it yourself.',
-      }
-    : NODE_KIND_META[type];
+}: Pick<WorkflowNode, 'type' | 'config'>): (typeof NODE_KIND_META)[NodeKind] {
+  if (type === 'message' && config.draft !== undefined)
+    return {
+      ...NODE_KIND_META.message,
+      label: 'Prepare a reply draft',
+      description: 'It waits in Outlook, in the same conversation. You send it yourself.',
+    };
+  const known =
+    type === 'http' && config.appAction !== undefined
+      ? knownAction(config.appAction)
+      : null;
+  return known === null
+    ? NODE_KIND_META[type]
+    : {
+        ...NODE_KIND_META.http,
+        label: known.app.name,
+        description: known.deed.help,
+      };
+}
 
 /**
  * Demo multi-agent workflow (Milestone 2):

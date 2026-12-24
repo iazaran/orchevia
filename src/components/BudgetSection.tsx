@@ -68,8 +68,8 @@ export function BudgetSection({
     >
       <h2 id="usage-budget-title">Monthly budget</h2>
       <p className="field-hint section-hint">
-        Counts the cost that your CLIs report. Tools with a monthly fee or free use in
-        Your plans do not count. Orchevia tells you at 80 and 100 percent.
+        Counts the cost that your AIs report. An AI with a monthly fee or free use under
+        Your plans does not count. Orchevia tells you at 80 and 100 percent.
       </p>
       <p>
         <strong>{formatUsd(status.spentUsd)}</strong>

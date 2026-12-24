@@ -23,6 +23,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **A Home of your own**: what waits for you comes first, then shortcuts to what you use often and
   at which day, and ideas from your own work. Keep a shortcut with one click.
 - **Help** on every page says what it is for, how to do the usual things, and shows you where.
+- **Usage & costs** has three parts: costs, results and plans. Steps in a business app carry its
+  name, and a text says in plain words which results it uses.
 - **On a phone** the pages are at the bottom, with their names, and a workflow opens as steps.
 
 **Steps that need no AI and no program** ([guide](./docs/steps-without-ai.md))

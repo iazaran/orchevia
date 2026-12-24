@@ -1695,6 +1695,7 @@ export function NodeInspector(): React.JSX.Element | null {
               workflow={workflow}
               nodeId={node.id}
               label="Insert a result or an answer…"
+              text={node.config.prompt ?? ''}
               onPick={(value) => {
                 const before = node.config.prompt ?? '';
                 patch(
@@ -1911,6 +1912,7 @@ export function NodeInspector(): React.JSX.Element | null {
             workflow={workflow}
             nodeId={node.id}
             label="Show a result or an answer…"
+            text={node.config.message ?? ''}
             onPick={(value) => {
               const before = node.config.message ?? '';
               patch(

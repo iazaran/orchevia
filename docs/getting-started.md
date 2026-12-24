@@ -638,5 +638,5 @@ reviewers fresh. Existing saved workflows opt in. See [workflow cost controls](w
 ## See whether it helps
 
 After some real runs, **More → What if** in a workflow shows where work waits and what a change
-would do. **Settings → Usage & costs** shows what the work brought, and a pilot measures it. See
+would do. **Settings → Usage & costs → Results** shows what the work brought, and a pilot measures it. See
 [What if, and what it brought](what-if-and-benefit.md).

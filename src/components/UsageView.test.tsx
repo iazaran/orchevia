@@ -13,7 +13,7 @@ import {
   type UsageSummary,
 } from '../lib/usage';
 
-const look = (part: 'Costs' | 'Results' | 'Plans and budget'): void => {
+const look = (part: 'Costs' | 'Results' | 'Plans'): void => {
   fireEvent.click(screen.getByRole('radio', { name: part }));
 };
 
@@ -37,7 +37,7 @@ it('edits a detected preset and a configured local CLI while preserving an exist
   );
   const user = userEvent.setup();
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   await waitFor(() => expect(screen.getByLabelText('Cursor CLI')).toBeEnabled());
   await user.selectOptions(screen.getByLabelText('Cursor CLI'), 'api');
   await user.selectOptions(screen.getByLabelText('Local writer · local'), 'free');
@@ -247,7 +247,7 @@ it('shows a heavy day at its plan cost, beside the API value it bought', async (
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(plannedDaySummary());
   useAppStore.setState({ workflows: [] });
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   const user = userEvent.setup();
   await user.selectOptions(await screen.findByLabelText('Claude Code'), 'subscription');
   const suggested = (provider: string): (string | null)[] =>
@@ -320,7 +320,7 @@ it('waits for Save before naming a missing plan amount', async () => {
   const backend = __setMockBackendForTests();
   useAppStore.setState({ workflows: [] });
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   const user = userEvent.setup();
   await user.selectOptions(await screen.findByLabelText('Claude Code'), 'subscription');
   expect(screen.queryByRole('alert')).toBeNull();
@@ -367,7 +367,7 @@ it("saves only what a provider's billing shows", async () => {
   const backend = __setMockBackendForTests();
   useAppStore.setState({ workflows: [] });
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   const user = userEvent.setup();
   const claude = await screen.findByLabelText('Claude Code');
   await user.selectOptions(claude, 'subscription');
@@ -391,7 +391,7 @@ it('reads saved plans and share back into the form', async () => {
   await backend.setSetting('usage.planShare', '60');
   useAppStore.setState({ workflows: [] });
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   await waitFor(() => expect(screen.getByLabelText('Codex')).toHaveValue('api'));
   expect(screen.getByLabelText('Claude Code')).toHaveValue('');
   expect(screen.getByLabelText(/Orchevia's share/)).toHaveValue(60);
@@ -445,7 +445,7 @@ it('aggregates mock history with honest unknown coverage and separate money lane
   // Thin history offers no fabricated rates.
   expect(screen.getByText(/There is not enough to compare yet/)).toBeInTheDocument();
   // What you pay and what the CLI reports stay visibly separate.
-  look('Plans and budget');
+  look('Plans');
   expect(screen.getByRole('heading', { name: 'Your plans' })).toBeInTheDocument();
   expect(screen.queryByText('Workflow runs')).toBeNull();
   look('Results');
@@ -611,7 +611,7 @@ it('keeps plan drafts and reports failure without claiming success', async () =>
   render(<UsageView />);
   const user = userEvent.setup();
   await screen.findByText(/No runs on these days/);
-  look('Plans and budget');
+  look('Plans');
   await user.selectOptions(screen.getByLabelText('Claude Code'), 'subscription');
   await user.type(screen.getByLabelText('You pay per month (USD)'), '120');
   await user.type(screen.getByLabelText(/Orchevia's share/), '50');
@@ -785,7 +785,7 @@ it('retries failed plan loading before allowing edits and saves', async () => {
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(emptyUsageSummary());
   vi.spyOn(backend, 'getSetting').mockRejectedValueOnce(new Error('read failed'));
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   expect(await screen.findByRole('alert')).toHaveTextContent('read failed');
   expect(screen.getByLabelText('Claude Code')).toBeDisabled();
   const user = userEvent.setup();
@@ -808,7 +808,7 @@ it('locks plan drafts during loading and saving', async () => {
       }),
   );
   render(<UsageView />);
-  look('Plans and budget');
+  look('Plans');
   expect(screen.getByLabelText('Claude Code')).toBeDisabled();
   await act(async () => {
     finishLoad(null);

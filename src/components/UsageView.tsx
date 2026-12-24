@@ -16,6 +16,7 @@ import { errorMessage } from '../lib/errors';
 import { estimateRangeUsd } from '../lib/run-controls';
 import { formatTime } from '../lib/time';
 import { useSimple } from '../lib/ui-mode';
+import { PHONE, useMedia } from '../lib/use-media';
 import {
   DEFAULT_PLAN_PROVIDERS,
   emptyUsageSummary,
@@ -431,6 +432,8 @@ export function UsageView(): React.JSX.Element {
     const pending = useAppStore.getState().pendingSettingsSection;
     return pending === null || pending === 'settings-section-title' ? 'costs' : 'plans';
   });
+  const phone = useMedia(PHONE);
+  const [filtersOpen, setFiltersOpen] = useState(!simple && !phone);
   const openPlans = (): void => {
     setPart('plans');
     setTimeout(() => {
@@ -697,7 +700,7 @@ export function UsageView(): React.JSX.Element {
           options={[
             { value: 'costs', label: 'Costs' },
             { value: 'results', label: 'Results' },
-            { value: 'plans', label: 'Plans and budget' },
+            { value: 'plans', label: 'Plans' },
           ]}
         />
         {part !== 'plans' && (
@@ -713,8 +716,10 @@ export function UsageView(): React.JSX.Element {
                       : 'custom'
                 }
                 onChange={(next) => {
-                  if (next === 'custom') document.getElementById('usage-from')?.focus();
-                  else applyPreset(Number(next));
+                  if (next === 'custom') {
+                    setFiltersOpen(true);
+                    setTimeout(() => document.getElementById('usage-from')?.focus());
+                  } else applyPreset(Number(next));
                 }}
                 options={[
                   { value: '7', label: 'Last 7 days' },
@@ -722,120 +727,128 @@ export function UsageView(): React.JSX.Element {
                   { value: 'custom', label: 'Custom', title: 'Pick dates below' },
                 ]}
               />
-              <button
-                className="btn btn-ghost"
-                onClick={resetFilters}
-                disabled={!filtersCustomized}
-                title="Back to the last 30 days, without filters"
-              >
-                Clear filters
-              </button>
+              {filtersCustomized && (
+                <button
+                  className="btn btn-ghost"
+                  onClick={resetFilters}
+                  title="Back to the last 30 days, without filters"
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
-            <div className="usage-filters">
-              <div className="field">
-                <label className="field-label" htmlFor="usage-from">
-                  First day
-                </label>
-                <input
-                  id="usage-from"
-                  type="date"
-                  className="input"
-                  value={from}
-                  max={to !== '' ? to : undefined}
-                  onChange={(e) => setFrom(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="usage-to">
-                  Last day
-                </label>
-                <input
-                  id="usage-to"
-                  type="date"
-                  className="input"
-                  value={to}
-                  min={from !== '' ? from : undefined}
-                  onChange={(e) => setTo(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="usage-workflow">
-                  Workflow
-                </label>
-                <select
-                  id="usage-workflow"
-                  className="input"
-                  value={workflowId}
-                  onChange={(e) => setWorkflowId(e.target.value)}
-                >
-                  <option value="">All workflows</option>
-                  {workflows.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="usage-provider">
-                  Service
-                </label>
-                <select
-                  id="usage-provider"
-                  className="input"
-                  value={selectedProvider?.key ?? adapter}
-                  onChange={(e) => {
-                    const key = e.target.value;
-                    const label = planProviders.get(key);
-                    if (
-                      label !== undefined &&
-                      !ADAPTER_KINDS.some((kind) => kind === key)
-                    ) {
-                      setSelectedProvider({ key, label });
-                      setAdapter('');
-                    } else {
-                      setSelectedProvider(null);
-                      setAdapter(key);
-                    }
-                  }}
-                >
-                  <option value="">All services</option>
-                  {ADAPTER_KINDS.map((id) => (
-                    <option key={id} value={id}>
-                      {id === 'custom'
-                        ? 'All programs you added yourself'
-                        : providerLabel(id)}
-                    </option>
-                  ))}
-                  {[...planProviders]
-                    .filter(([key]) => !ADAPTER_KINDS.some((kind) => kind === key))
-                    .map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
+            <details
+              className="usage-more-filters"
+              open={filtersOpen}
+              onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
+            >
+              <summary>Choose days, a workflow or an AI</summary>
+              <div className="usage-filters">
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-from">
+                    First day
+                  </label>
+                  <input
+                    id="usage-from"
+                    type="date"
+                    className="input"
+                    value={from}
+                    max={to !== '' ? to : undefined}
+                    onChange={(e) => setFrom(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-to">
+                    Last day
+                  </label>
+                  <input
+                    id="usage-to"
+                    type="date"
+                    className="input"
+                    value={to}
+                    min={from !== '' ? from : undefined}
+                    onChange={(e) => setTo(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-workflow">
+                    Workflow
+                  </label>
+                  <select
+                    id="usage-workflow"
+                    className="input"
+                    value={workflowId}
+                    onChange={(e) => setWorkflowId(e.target.value)}
+                  >
+                    <option value="">All workflows</option>
+                    {workflows.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
                       </option>
                     ))}
-                  <option value="unknown">Unknown (from an old version)</option>
-                </select>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-provider">
+                    Service
+                  </label>
+                  <select
+                    id="usage-provider"
+                    className="input"
+                    value={selectedProvider?.key ?? adapter}
+                    onChange={(e) => {
+                      const key = e.target.value;
+                      const label = planProviders.get(key);
+                      if (
+                        label !== undefined &&
+                        !ADAPTER_KINDS.some((kind) => kind === key)
+                      ) {
+                        setSelectedProvider({ key, label });
+                        setAdapter('');
+                      } else {
+                        setSelectedProvider(null);
+                        setAdapter(key);
+                      }
+                    }}
+                  >
+                    <option value="">All services</option>
+                    {ADAPTER_KINDS.map((id) => (
+                      <option key={id} value={id}>
+                        {id === 'custom'
+                          ? 'All programs you added yourself'
+                          : providerLabel(id)}
+                      </option>
+                    ))}
+                    {[...planProviders]
+                      .filter(([key]) => !ADAPTER_KINDS.some((kind) => kind === key))
+                      .map(([key, label]) => (
+                        <option key={key} value={key}>
+                          {label}
+                        </option>
+                      ))}
+                    <option value="unknown">Unknown (from an old version)</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label" htmlFor="usage-model">
+                    Model
+                  </label>
+                  <input
+                    id="usage-model"
+                    className="input"
+                    list="usage-model-options"
+                    value={model}
+                    placeholder="All models"
+                    onChange={(e) => setModel(e.target.value)}
+                  />
+                  <datalist id="usage-model-options">
+                    {modelOptions.map((name) => (
+                      <option key={name} value={name} />
+                    ))}
+                  </datalist>
+                </div>
               </div>
-              <div className="field">
-                <label className="field-label" htmlFor="usage-model">
-                  Model
-                </label>
-                <input
-                  id="usage-model"
-                  className="input"
-                  list="usage-model-options"
-                  value={model}
-                  placeholder="All models"
-                  onChange={(e) => setModel(e.target.value)}
-                />
-                <datalist id="usage-model-options">
-                  {modelOptions.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </div>
-            </div>
+            </details>
             {filterError !== null && (
               <p className="form-error" role="alert">
                 {filterError}

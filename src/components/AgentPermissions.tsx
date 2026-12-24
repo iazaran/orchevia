@@ -12,6 +12,7 @@ import {
   workflowAgentProfiles,
 } from '../lib/permissions';
 import type { Workflow } from '../lib/workflow';
+import { PHONE, useMedia } from '../lib/use-media';
 import { useAppStore } from '../store';
 import { Notice } from './Notice';
 
@@ -174,12 +175,29 @@ export function AgentAccessChoice({
   const [switchOwn, setSwitchOwn] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const phone = useMedia(PHONE);
+  const [asked, setAsked] = useState(false);
   if (
     appDefault !== null ||
     workflowAgentProfiles(workflow, profiles, roleMap).length === 0
   )
     return null;
   const limiting = profilesLimitingFullAccess(profiles);
+  // On a phone the workflow comes first: the question is one line until it is opened.
+  if (phone && !asked && onDismiss !== undefined)
+    return (
+      <Notice
+        inline
+        variant="info"
+        onDismiss={onDismiss}
+        dismissLabel="Close the question"
+      >
+        May your AIs do everything without asking?{' '}
+        <button type="button" className="btn btn-inline" onClick={() => setAsked(true)}>
+          Decide
+        </button>
+      </Notice>
+    );
 
   const choose = (level: AppPermissionDefault): void => {
     setBusy(true);
