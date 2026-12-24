@@ -625,7 +625,9 @@ async fn an_input_for_several_files_is_given_once_for_each_file() {
     // One that is not there stops the run before it starts.
     let gone = home.dir.path().join("gone.txt").display().to_string();
     let line = format!("papers={gone}");
-    let done = home.call(&["run", "w", "--input", &a, "--input", &line]).await;
+    let done = home
+        .call(&["run", "w", "--input", &a, "--input", &line])
+        .await;
     assert_eq!(done.code, NOT_STARTED);
     assert!(done.err.contains("is not there"), "{}", done.err);
 }
