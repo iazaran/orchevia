@@ -359,7 +359,9 @@ it('filters templates by kind and search, and content needs no repository', asyn
   );
   // What it can touch is about the folder that is chosen here.
   fireEvent.change(folder, { target: { value: '/home/me/blog' } });
-  await waitFor(() => expect(dialog).toHaveTextContent(/(?!Empty).*\/home\/me\/blog/));
+  await waitFor(() =>
+    expect(dialog.querySelector('.touch-details')).toHaveTextContent('files in blog'),
+  );
 });
 
 it('lets each kind of step pick its profile, falling back to the Maker', async () => {

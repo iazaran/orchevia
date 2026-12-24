@@ -892,8 +892,8 @@ export function TemplatesView(): React.JSX.Element {
                   />
                   <p className="field-hint">
                     The steps work here: your AI changes and checks this repository. An AI
-                    with a folder of its own works there. You can choose another one later
-                    in the settings of the workflow.
+                    whose settings name another folder works there. You can choose another
+                    one later in the settings of the workflow.
                   </p>
                 </>
               )}
@@ -1140,7 +1140,8 @@ export function TemplatesView(): React.JSX.Element {
                   />
                   <p className="field-hint">
                     Choose one when your AI should work with the files in it. Else it
-                    works in a new folder. An AI with a folder of its own works there.
+                    works in a new folder. An AI whose settings name another folder works
+                    there.
                   </p>
                 </details>
               )}

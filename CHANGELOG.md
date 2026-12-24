@@ -83,9 +83,10 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 
 - **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
   and asks the real AI, but holds back what would send or change something. You see every message,
-  request and command it would have done, with the exact text, and **Run it for real** does it. Only
-  commands that Orchevia knows to be reading run, checked with every option and value filled in, and
-  Claude Code and Codex get no apps, plug-ins or hooks.
+  request and command it would have done, with the exact text, and **Run it for real** does it. The
+  only commands that run are the ones that Orchevia knows to be reading, checked with every option
+  and value filled in, and the ones that you marked as only reading. Claude Code and Codex get no
+  apps, plug-ins or hooks.
 
 - **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
   page lists the files that an AI or a command changed, made or deleted. Put all of them back, or

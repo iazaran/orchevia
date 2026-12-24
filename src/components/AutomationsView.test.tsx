@@ -53,10 +53,13 @@ describe('watcher status', () => {
 });
 
 it.each([
-  ['deferred: run limit reached', 'It waits until another run is finished.'],
-  ['deferred: the monthly AI budget is used up', /The budget of this month is used up/],
-  ['deferred: an update is installing', 'It starts after the update.'],
-  ['deferred: something new', 'It waits for its turn.'],
+  ['deferred: run limit reached', /As many runs as may work at once are open/],
+  [
+    'deferred: the monthly AI budget is used up',
+    /The AI budget of this month is used up/,
+  ],
+  ['deferred: an update is installing', /An update was being installed/],
+  ['deferred: something new', /It waits for its turn/],
 ])('says why a start is held back: %s', async (lastStatus, says) => {
   __setMockBackendForTests();
   const at = '2026-10-05T08:00:00Z';

@@ -93,14 +93,14 @@ function loginHint(
 
 /** Why a start is held back, for what the computer writes down (`defer`). */
 const HELD_BACK: Readonly<Record<string, string>> = {
-  'run limit reached': 'It waits until another run is finished.',
+  'run limit reached': 'As many runs as may work at once are open.',
   'the monthly AI budget is used up':
-    'The budget of this month is used up. It starts next month, or when you raise the budget.',
-  'workflow already active': 'It waits until the open run of this workflow is finished.',
-  'an update is installing': 'It starts after the update.',
-  'another run is starting': 'It waits while another run starts.',
+    'The AI budget of this month is used up. You can raise it in Usage.',
+  'workflow already active': 'An earlier run of this workflow is still open.',
+  'an update is installing': 'An update was being installed.',
+  'another run is starting': 'Another run was starting.',
   'a run is still open in its workspace folder':
-    'It waits until the run that works in the same folder is finished.',
+    'Another run is still open in the same folder.',
 };
 
 /** A slot in the past that has not run yet: held back, or waiting for the next check. */
@@ -109,7 +109,7 @@ function overdueNote(schedule: Schedule): string | null {
   if (Date.parse(schedule.nextRunAt) > Date.now()) return null;
   const why = schedule.lastStatus?.replace(/^deferred: /, '') ?? '';
   return schedule.deferredSlot !== undefined
-    ? (HELD_BACK[why] ?? 'It waits for its turn.')
+    ? `Held back. ${HELD_BACK[why] ?? 'It waits for its turn.'}`
     : 'It starts with the next look, within a minute, unless a limit holds it.';
 }
 
