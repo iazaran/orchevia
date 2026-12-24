@@ -708,6 +708,41 @@ async function renderLiveOutput(
   return result;
 }
 
+it('says which AI did a step in the place of another one', async () => {
+  const row = await renderLiveOutput('');
+  const first = { id: 'a', name: 'Claude' };
+  const by = { id: 'b', name: 'Ollama' };
+  const why = 'planLimit';
+  const raw = 'Claude reached its limit, so the step goes on with Ollama.';
+  act(() =>
+    useAppStore.setState({
+      profiles: [{ ...createDefaultProfile('claude'), ...by }],
+      runResults: {
+        [row.runId]: [
+          {
+            ...row,
+            status: 'retrying',
+            error: raw,
+            structuredJson: JSON.stringify({ noAnswer: { why, first, next: by } }),
+          },
+          {
+            ...row,
+            id: 502,
+            status: 'succeeded',
+            stdout: 'Soup.',
+            structuredJson: JSON.stringify({ standsIn: { why, first, by } }),
+          },
+        ],
+      },
+    }),
+  );
+  // Once, and not as an error.
+  expect(await screen.findAllByText(raw)).toHaveLength(1);
+  expect(screen.queryByRole('alert')).toBeNull();
+  const did = screen.getByText('Claude reached its limit, so Ollama did this step.');
+  expect(did.closest('li')).toHaveTextContent('via Ollama (claude)');
+});
+
 it('expands full live output without claiming a count of visual lines', async () => {
   const text = Array.from(
     { length: 30 },

@@ -9,6 +9,7 @@
 
 use super::wire::{Line, Lines, Piece, Used};
 use super::Connection;
+use crate::no_answer::Why;
 use reqwest::header::{HeaderValue, CONTENT_TYPE, RETRY_AFTER};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -42,6 +43,8 @@ const NOT_JSON: &str = "gave an answer that Orchevia cannot read";
 pub(super) enum Trouble {
     /// Nothing was done there: it was not reached, or it turned the task away.
     Untouched(String),
+    /// The same for a reason that another AI does not have.
+    NoAnswer(Why, String),
     /// The task arrived, and nobody knows what became of it.
     Unsure(String),
     /// It said itself that this did not work.
@@ -83,7 +86,9 @@ pub enum SignIn {
 /// Read what an agent says about itself.
 pub async fn look_up(connection: &Connection) -> Result<Card, String> {
     let stop = std::sync::Arc::default();
-    let line = super::open(connection, &stop).await?;
+    let line = super::open(connection, &stop)
+        .await
+        .map_err(|(_, problem)| problem)?;
     if line.service.agent != Some(Speaks::A2a) {
         return Err("Only an agent that speaks A2A says what it is.".into());
     }
@@ -123,7 +128,17 @@ pub async fn look_up(connection: &Connection) -> Result<Card, String> {
 impl Trouble {
     pub(super) fn words(self) -> String {
         match self {
-            Self::Untouched(text) | Self::Unsure(text) | Self::Failed(text) => text,
+            Self::Untouched(text)
+            | Self::NoAnswer(_, text)
+            | Self::Unsure(text)
+            | Self::Failed(text) => text,
+        }
+    }
+
+    pub(super) fn why(&self) -> Option<Why> {
+        match self {
+            Self::NoAnswer(why, _) => Some(*why),
+            _ => None,
         }
     }
 }
@@ -249,9 +264,12 @@ async fn send(
             .send()
             .await
             .map_err(|error| match error.is_connect() {
-                true => Trouble::Untouched(format!(
-                    "{name} cannot be reached. Check the address and the internet connection."
-                )),
+                true => Trouble::NoAnswer(
+                    Why::Unreachable,
+                    format!(
+                        "{name} cannot be reached. Check the address and the internet connection."
+                    ),
+                ),
                 false => lost(),
             })?;
         alive();
@@ -286,15 +304,26 @@ fn turned_away(line: &Line, status: u16, text: &str) -> Trouble {
         false => format!("{text} It said: {said}"),
     };
     match status {
-        401 | 403 => Trouble::Untouched(quote(match line.key {
-            Some(_) => format!("{name} did not accept the key. Check it in Settings under Keys."),
-            None => format!("{name} needs a key. Choose one in Settings under AI agents."),
-        })),
-        402 => Trouble::Untouched(quote(format!("There is no credit left with {name}."))),
+        401 | 403 => {
+            let problem = match line.key {
+                Some(_) => {
+                    format!("{name} did not accept the key. Check it in Settings under Keys.")
+                }
+                None => format!("{name} needs a key. Choose one in Settings under AI agents."),
+            };
+            Trouble::NoAnswer(Why::NoKey, quote(problem))
+        }
+        402 => Trouble::NoAnswer(
+            Why::NoCredit,
+            quote(format!("There is no credit left with {name}.")),
+        ),
         404 | 405 => Trouble::Untouched(quote(format!(
             "There is no agent at this address of {name}. Check it in Settings under AI agents."
         ))),
-        429 | 503 => Trouble::Untouched(quote(format!("{name} is busy. Try again later."))),
+        429 | 503 => Trouble::NoAnswer(
+            Why::Busy,
+            quote(format!("{name} is busy. Try again later.")),
+        ),
         // Something there gave up while the agent was working.
         500.. => Trouble::Unsure(quote(format!(
             "{name} has a problem of its own ({status}). It may have done a part of the work: look there before you run this step again."
@@ -383,10 +412,13 @@ async fn read_card(line: &Line) -> Heard<Value> {
             let call = signed(line.client.get(&place), "authorization", key)?
                 .timeout(Duration::from_secs(30));
             let response = call.send().await.map_err(|_| {
-                Trouble::Untouched(format!(
-                    "{} cannot be reached. Check the address and the internet connection.",
-                    line.name()
-                ))
+                Trouble::NoAnswer(
+                    Why::Unreachable,
+                    format!(
+                        "{} cannot be reached. Check the address and the internet connection.",
+                        line.name()
+                    ),
+                )
             })?;
             let status = response.status().as_u16();
             let text = body(response, MAX_CARD, &|| {}).await.unwrap_or_default();

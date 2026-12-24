@@ -34,6 +34,49 @@ const help = (
     'linux',
   );
 
+describe('an AI that did not answer', () => {
+  const failed = (
+    why: string,
+    profile = claude,
+    config: WorkflowNode['config'] = {},
+    more: Record<string, unknown> = {},
+  ): ReturnType<typeof failureHelp> =>
+    failureHelp(
+      {
+        row: row({ structuredJson: JSON.stringify({ noAnswer: { why }, ...more }) }),
+        reason: undefined,
+      },
+      node('agent', config),
+      profile,
+      'linux',
+    );
+
+  it.each([
+    ['notInstalled', /is not on this computer/],
+    ['signedOut', /Writer is signed out/],
+    ['planLimit', /limit of your AI plan/],
+    ['noCredit', /no credit left/],
+    ['noKey', /did not accept the sign-in/],
+    ['noModel', /cannot use its model/],
+    ['busy', /too busy/],
+    ['unreachable', /connection did not work/],
+  ])('says what is wrong for %s, and offers another AI', (why, title) => {
+    const found = failed(why);
+    expect(found.title).toMatch(title);
+    expect(found.second).toContain('when Writer does not answer');
+  });
+
+  it('offers no other AI where one is chosen or none can help', () => {
+    expect(failed('planLimit', { ...claude, secondChoice: 'x' }).second).toBeUndefined();
+    expect(failed('planLimit', claude, { sessionGroup: 'g' }).second).toBeUndefined();
+    const one = { id: 'a', name: 'A' };
+    const standsIn = { why: 'busy', first: one, by: one };
+    expect(failed('planLimit', claude, {}, { standsIn }).second).toBeUndefined();
+    // Without the mark it may have done something before.
+    expect(help('agent', { stderr: 'usage limit reached' }).second).toBeUndefined();
+  });
+});
+
 describe('why a step failed', () => {
   it.each([
     ['approval', { status: 'rejected' }, /declined/, true],

@@ -289,7 +289,9 @@ pub(crate) fn rights<'a>(
     for node in workflows.flat_map(|workflow| &workflow.nodes) {
         let config = &node.config;
         let checkers = config.second_opinion.iter().flat_map(|one| &one.by);
-        for id in (config.agent_profile_id.iter()).chain(checkers) {
+        // The second choice of its AI can do the step in its place.
+        let asked = crate::no_answer::with_seconds(&config.agent_profile_id, &profiles);
+        for id in asked.into_iter().chain(checkers) {
             let profile = profiles.iter().find(|profile| profile.id == *id);
             if let Some(connection) = profile.and_then(|one| one.connection.as_ref()) {
                 keys.extend(connection.key.clone());

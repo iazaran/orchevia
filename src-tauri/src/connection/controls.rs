@@ -7,7 +7,7 @@ use chrono::Utc;
 use orchevia_core::{
     connected::{digest, State},
     engine::Engine,
-    scheduler, Workflow,
+    no_answer, scheduler, Workflow,
 };
 use orchevia_core::{schedule::Schedule, workflow::NodeKind, workspace};
 use ring::hmac;
@@ -49,15 +49,19 @@ fn execution_of(db: &SqliteDb, w: &Workflow) -> Result<String> {
         profiles = db
             .list_effective_agent_profiles()
             .map_err(|_| "Cannot read profiles.")?;
-        profiles.retain(|p| {
+        let mut used = profiles.clone();
+        used.retain(|p| {
             agents.iter().any(|n| {
                 let checkers = n.config.second_opinion.iter().flat_map(|one| &one.by);
-                (n.config.agent_profile_id.iter())
+                // The second choice of its AI can do the step in its place.
+                no_answer::with_seconds(&n.config.agent_profile_id, &profiles)
+                    .into_iter()
                     .chain(checkers)
                     .any(|id| *id == p.id)
                     || (n.config.agent_role.is_some() && n.config.agent_role == p.role)
             })
         });
+        profiles = used;
     }
     let mut servers = vec![];
     for id in w
@@ -624,6 +628,35 @@ mod tests {
         assert_eq!(execution(&db, &top).unwrap(), before);
         flow("deep", command("two"));
         assert_ne!(execution(&db, &top).unwrap(), before);
+    }
+    /// The second choice of its AI can do a step too, so a grant ends when that
+    /// one changes.
+    #[test]
+    fn what_a_grant_covers_includes_the_second_choice_of_an_ai() {
+        let db = SqliteDb::open_in_memory().unwrap();
+        let save = |id: &str, second: Option<&str>, model: &str| {
+            let profile = json!({"id":id,"name":id,"adapter":"claude","model":model,
+              "secondChoice":second});
+            let profile = serde_json::from_value(profile).unwrap();
+            db.upsert_agent_profile(&profile).unwrap();
+        };
+        let w = json!({"schemaVersion":6,"id":"w","name":"w",
+          "nodes":[{"id":"a","type":"start"},
+            {"id":"b","type":"agent","config":{"agentProfileId":"first","prompt":"Hi"}},
+            {"id":"c","type":"end"}],
+          "edges":[{"id":"ab","source":"a","target":"b"},{"id":"bc","source":"b","target":"c"}]});
+        let w = Workflow::from_json(&w.to_string()).unwrap();
+        db.upsert_workflow(&w).unwrap();
+        save("other", None, "opus");
+        save("first", None, "opus");
+        let alone = execution(&db, &w).unwrap();
+        save("other", None, "sonnet");
+        assert_eq!(execution(&db, &w).unwrap(), alone);
+        save("first", Some("other"), "opus");
+        let both = execution(&db, &w).unwrap();
+        assert_ne!(both, alone);
+        save("other", None, "opus");
+        assert_ne!(execution(&db, &w).unwrap(), both);
     }
     #[tokio::test]
     async fn persistent_starts_are_local_and_never_authorize_schedule_or_approval_actions() {

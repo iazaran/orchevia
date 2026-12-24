@@ -12,6 +12,7 @@ import {
   showStarted,
 } from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
+import { standsInOf } from '../lib/no-answer';
 import { changeStep } from '../lib/save-step';
 import { canCheckAnswers } from '../lib/second-opinion';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
@@ -57,7 +58,9 @@ export function FailedRun({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const node = workflow?.nodes.find((n) => n.id === row?.nodeId);
-  const profile = profiles.find((p) => p.id === node?.config.agentProfileId);
+  const standsIn = row === undefined ? null : standsInOf(row);
+  const asked = standsIn?.by.id ?? node?.config.agentProfileId;
+  const profile = profiles.find((p) => p.id === asked);
   const help = failureHelp(ending, node, profile, system);
   const reason = ending.reason ?? (row === undefined ? '' : failureReason(row));
   const below = isNestedRun(run);
@@ -203,6 +206,7 @@ export function FailedRun({
         </div>
       </div>
       <p>{help.advice}</p>
+      {mayEdit() && help.second !== undefined && <p dir="auto">{help.second}</p>}
       {reason !== '' && (
         <details className="failed-run-said" open={reason.length <= 200}>
           <summary>What it said</summary>
@@ -295,6 +299,14 @@ export function FailedRun({
                 }}
               >
                 {help.open.label}
+              </button>
+            )}
+            {mayEdit() && help.second !== undefined && (
+              <button
+                className="btn btn-ghost"
+                onClick={() => useAppStore.getState().setView('agents')}
+              >
+                Choose an AI for such a case
               </button>
             )}
             <button className="btn btn-ghost" disabled={off} onClick={onChoose}>

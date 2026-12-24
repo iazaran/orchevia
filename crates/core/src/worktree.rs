@@ -750,14 +750,9 @@ pub(crate) fn check_step(
     node: &Node,
     dir: Option<&str>,
 ) -> Result<(), String> {
-    let Some(worktree) = execution.worktree.as_ref().filter(|w| !w.path.is_empty()) else {
+    let Some(worktree) = its_worktree(execution, node, dir) else {
         return Ok(());
     };
-    if !works_in_project(node.kind)
-        || !dir.is_some_and(|dir| Path::new(dir).starts_with(&worktree.path))
-    {
-        return Ok(());
-    }
     verify(worktree)?;
     if node.kind == NodeKind::Agent {
         let id = node.config.agent_profile_id.as_deref().unwrap_or("");
@@ -766,6 +761,30 @@ pub(crate) fn check_step(
         }
     }
     Ok(())
+}
+
+/// The worktree of the run, when this step works in it.
+fn its_worktree<'a>(
+    execution: &'a RunExecution,
+    node: &Node,
+    dir: Option<&str>,
+) -> Option<&'a RunWorktree> {
+    let worktree = execution.worktree.as_ref().filter(|w| !w.path.is_empty())?;
+    let inside = dir.is_some_and(|dir| Path::new(dir).starts_with(&worktree.path));
+    (works_in_project(node.kind) && inside).then_some(worktree)
+}
+
+/// The same for an AI that the step does not name: it follows the folder too.
+pub(crate) fn check_ai(
+    execution: &RunExecution,
+    node: &Node,
+    dir: Option<&str>,
+    profile: &AgentProfile,
+) -> Result<(), String> {
+    match its_worktree(execution, node, dir) {
+        Some(_) => check_profile(profile),
+        None => Ok(()),
+    }
 }
 
 /// A run goes on in the place where it began. When the changed workflow wants

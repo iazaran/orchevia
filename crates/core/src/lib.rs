@@ -57,6 +57,7 @@ pub mod mcp;
 pub mod memory;
 mod motif;
 pub mod nested;
+pub mod no_answer;
 pub mod notify;
 pub mod once;
 pub mod other_ais;
@@ -161,6 +162,8 @@ mod rehearsal_tests;
 mod restart_tests;
 #[cfg(test)]
 mod run_control_tests;
+#[cfg(all(test, unix))]
+mod second_choice_engine_tests;
 #[cfg(all(test, unix))]
 mod second_opinion_engine_tests;
 #[cfg(test)]

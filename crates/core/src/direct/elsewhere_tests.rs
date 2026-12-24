@@ -281,7 +281,7 @@ async fn a_busy_agent_turned_the_task_away_so_it_is_asked_again() {
     let agent = Agent::start(|_, _, _| ("401 Unauthorized", String::new()));
     let trouble = give(&agent, "Go").await.unwrap_err();
     assert!(
-        matches!(&trouble, Trouble::Untouched(text) if text.contains("needs a key")),
+        matches!(&trouble, Trouble::NoAnswer(Why::NoKey, text) if text.contains("needs a key")),
         "{trouble:?}"
     );
 }

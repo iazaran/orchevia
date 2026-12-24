@@ -1,5 +1,7 @@
 import { agentSignIn, type AgentProfile } from './agents';
 import { brokenIn } from './checks';
+import { mayAct } from './ai-services';
+import { noAnswerOf, standsInOf, type Why } from './no-answer';
 import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
@@ -23,6 +25,8 @@ export interface FailureHelp {
   fix?: { label: string; config: Partial<NodeConfig> };
   /** The page where the cause can be solved. */
   open?: { label: string; view: 'apps' | 'keys' | 'agents' | 'tools' | 'websites' };
+  /** Another AI could do the step in such a case, and none is chosen yet. */
+  second?: string;
   /**
    * The cause is not in the workflow: a changed step cannot solve it, so no AI
    * is asked for a repair.
@@ -97,6 +101,32 @@ const namedByTheRun = (url: string): boolean =>
  * The first cause that fits, without asking an AI.
  */
 export function failureHelp(
+  ending: Ending,
+  node: WorkflowNode | undefined,
+  /** The AI that was asked last. */
+  profile: AgentProfile | undefined,
+  system: System | null,
+): FailureHelp {
+  const help = causeOf(ending, node, profile, system);
+  const { row, reason } = ending;
+  const couldAsk =
+    row !== undefined &&
+    reason === undefined &&
+    noAnswerOf(row) !== null &&
+    standsInOf(row) === null &&
+    profile !== undefined &&
+    (profile.secondChoice ?? '') === '' &&
+    !mayAct(profile.connection) &&
+    node?.config.sessionGroup === undefined;
+  return couldAsk
+    ? {
+        ...help,
+        second: `Another AI can do a step when ${profile.name} does not answer. Choose it in the settings of this AI, under “If it does not answer, ask”.`,
+      }
+    : help;
+}
+
+function causeOf(
   { row, reason }: Ending,
   node: WorkflowNode | undefined,
   profile: AgentProfile | undefined,
@@ -162,11 +192,16 @@ export function failureHelp(
     };
   const text = failureText(row);
   const has = (pattern: RegExp): boolean => pattern.test(text);
+  // What the engine knows for sure counts more than words that look like it.
+  const why = noAnswerOf(row)?.why;
+  const is = (one: Why, pattern: RegExp): boolean =>
+    why === undefined ? has(pattern) : why === one;
   const type = node?.type;
   const agent = type === 'agent';
 
   if (
-    has(
+    is(
+      'noCredit',
       /there is no credit left|credit balance is too low|insufficient[_ ](quota|balance)/i,
     )
   )
@@ -177,7 +212,10 @@ export function failureHelp(
       outside: true,
     };
   if (
-    has(/reached its limit for now|usage limit|rate limit|too many requests|\b429\b/i) &&
+    is(
+      'planLimit',
+      /reached its limit for now|usage limit|rate limit|too many requests|\b429\b/i,
+    ) &&
     (agent || type === 'http')
   )
     return {
@@ -238,7 +276,7 @@ export function failureHelp(
       outside: true,
     };
   if (
-    has(/did not accept the key|needs a key/i) ||
+    is('noKey', /did not accept the key|needs a key/i) ||
     (type === 'http' && has(/ answered 40[13]\b/))
   )
     return {
@@ -248,7 +286,10 @@ export function failureHelp(
       open: { label: 'Open Keys', view: 'keys' },
       outside: true,
     };
-  if (agent && has(/not logged in|\/login\b|not signed in|please (log|sign) in|\b401\b/i))
+  if (
+    agent &&
+    is('signedOut', /not logged in|\/login\b|not signed in|please (log|sign) in|\b401\b/i)
+  )
     return {
       title: `${profile?.name ?? 'The AI tool'} is signed out.`,
       advice: `${
@@ -258,6 +299,20 @@ export function failureHelp(
           ? 'Sign in to it again in a terminal.'
           : agentSignIn(profile.adapter, system)
       } Then go on from this step.`,
+      outside: true,
+    };
+  if (why === 'noModel')
+    return {
+      title: 'The AI cannot use its model.',
+      advice:
+        'Choose another model in the settings of this AI, or choose another AI for this step. Then go on.',
+      open: { label: 'Open AI agents', view: 'agents' },
+      outside: true,
+    };
+  if (why === 'busy')
+    return {
+      title: 'The AI was too busy, or had a problem of its own.',
+      advice: 'Wait a little, then go on from this step.',
       outside: true,
     };
   const timedOut = /timed out after (\d+)s and was killed/.exec(text);
@@ -297,7 +352,8 @@ export function failureHelp(
       outside: true,
     };
   if (
-    has(
+    is(
+      'notInstalled',
       /was not found on PATH|command not found|is not recognized as an internal|\bENOENT\b/i,
     )
   )
@@ -339,7 +395,8 @@ export function failureHelp(
       outside: false,
     };
   if (
-    has(
+    is(
+      'unreachable',
       /cannot be reached|did not answer in time|broke off\.|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|could not resolve host|network is unreachable|connection (refused|reset|timed out)|a problem (?:of its own )?right now/i,
     ) ||
     (type === 'http' && has(/ answered 5\d\d\b/))

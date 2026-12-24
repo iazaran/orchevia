@@ -256,6 +256,24 @@ describe('what a workflow can touch', () => {
     expect(label.touches.length).toBe(alone.touches.length + 2);
   });
 
+  it('counts what the second choice of an AI can touch', () => {
+    const profiles = [
+      profile('claude', { permissionLevel: 'cliSettings', secondChoice: 'codex' }),
+      profile('codex', {
+        adapter: 'codex',
+        permissionLevel: 'fullAccess',
+        secondChoice: 'third',
+      }),
+      profile('third', { adapter: 'gemini' }),
+    ];
+    const step: NodeConfig = { agentProfileId: 'claude', prompt: 'Go' };
+    const label = touchLabel(chain('w', ['a', 'agent', step]), names({ profiles }));
+    const what = label.touches.map((one) => `${one.what} ${one.where.join(', ')}`);
+    expect(what).toContain('Gives texts to an AI Claude Code, Codex');
+    expect(what.join()).toContain('Can do anything on this computer');
+    expect(what.join()).not.toContain('Gemini');
+  });
+
   it('names the files and the mailbox that a check of facts reads', () => {
     const workflow = chain('guests', [
       'check',

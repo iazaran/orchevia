@@ -7,6 +7,7 @@ import { referencedVariables, renderPromptLenient, type AgentProfile } from './a
 import { stoppedByCheck } from './checks';
 import { actsByItself } from './exact-steps';
 import type { MockJudge } from './mock-checks';
+import { standsInOf } from './no-answer';
 import {
   answersOf,
   ANSWERED,
@@ -353,7 +354,9 @@ class Check {
   async through(): Promise<Checked> {
     if (this.afterThePerson()) return 'done';
     const { node, profiles, ais, files } = this.host;
-    const writer = profiles.find(({ id }) => id === node.config.agentProfileId);
+    // Another one than the step names can have done it.
+    const by = standsInOf(this.draft)?.by.id ?? node.config.agentProfileId;
+    const writer = profiles.find(({ id }) => id === by);
     const opinions: Opinions = {
       writer: writer?.name ?? '',
       by: checkersOf(this.setting, writer, profiles),
@@ -361,15 +364,21 @@ class Check {
       ...(files && { files }),
     };
     let answer = this.draft.stdout;
+    const others = opinions.by.filter((one) => one.id !== writer?.id);
+    for (const one of opinions.by) {
+      if (others.includes(one)) continue;
+      one.state = 'noAnswer';
+      one.problem = 'It wrote this answer itself, so it does not check it.';
+    }
     // Each for itself: nobody hears what another one said.
     const first = await this.ask<RawPoint[]>(
-      this.setting.by.map((id) => this.question(id, 'opinion', [], 0)),
+      others.map(({ id }) => this.question(id, 'opinion', [], 0)),
       answer,
       (ai, asked, at) => ais.checks(ai, at, asked),
     );
     if (first === null) return this.stop;
     const cut = this.isCut(answer);
-    opinions.by.forEach((one, at) => {
+    others.forEach((one, at) => {
       const { said, problem } = first[at] ?? { problem: 'It did not answer.' };
       if (problem !== undefined) {
         one.state = 'noAnswer';

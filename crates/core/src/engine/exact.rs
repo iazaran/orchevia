@@ -241,10 +241,8 @@ impl<'a> Asking<'a> {
                     node.kind,
                     NodeKind::Command | NodeKind::Agent | NodeKind::Git | NodeKind::File
                 );
-                let id = node.config.agent_profile_id.as_deref().unwrap_or("");
-                let profile = || self.db.get_effective_agent_profile(id).ok().flatten();
                 node.kind == NodeKind::Workflow
-                    || (own && crate::rehearsal::shown(node, profile().as_ref()).is_some())
+                    || (own && crate::no_answer::may_change(self.db, node))
             })
     }
 
@@ -341,9 +339,9 @@ fn unseen(db: &SqliteDb, node: &Node) -> Option<&'static str> {
     if !matches!(node.kind, NodeKind::Agent | NodeKind::Command) {
         return None;
     }
-    let id = node.config.agent_profile_id.as_deref().unwrap_or("");
-    let profile = db.get_effective_agent_profile(id).ok().flatten();
-    crate::rehearsal::shown(node, profile.as_ref())?;
+    if !crate::no_answer::may_change(db, node) {
+        return None;
+    }
     Some(if node.kind == NodeKind::Agent {
         "An AI does this step and may change things, so what it does exists only when it runs."
     } else {

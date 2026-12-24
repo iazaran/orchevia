@@ -444,10 +444,15 @@ pub fn run_review_findings(
             {
                 return None;
             }
+            let about: serde_json::Value =
+                serde_json::from_str(&row.structured_json).unwrap_or_default();
             Some(ReviewVisit {
                 node_id: &row.node_id,
                 result_id: row.id,
-                source: source.clone(),
+                source: match crate::no_answer::stood_in(&about) {
+                    Some(mark) => format!("{} ({})", row.node_id, mark.by.name),
+                    None => source.clone(),
+                },
                 stdout: &row.stdout,
             })
         })

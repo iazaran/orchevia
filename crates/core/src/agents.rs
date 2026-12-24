@@ -534,6 +534,10 @@ pub struct AgentProfile {
     /// [`AdapterKind::Direct`] only: the AI service and what its model may do.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connection: Option<crate::direct::Connection>,
+    /// The id of the AI that does a step when this one does not answer, for
+    /// example because its plan reached its limit (`no_answer.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_choice: Option<String>,
 }
 
 fn default_timeout() -> u64 {
@@ -599,6 +603,9 @@ impl AgentProfile {
         }
         if self.id.trim().is_empty() {
             errors.push("Profile id must not be empty.".to_string());
+        }
+        if self.second_choice.as_ref() == Some(&self.id) {
+            errors.push("An AI cannot be asked in its own place. Choose another one.".into());
         }
         if !(1..=crate::workflow::MAX_TIMEOUT_SECS).contains(&self.default_timeout_secs) {
             errors
@@ -1659,6 +1666,7 @@ mod tests {
     fn claude_profile() -> AgentProfile {
         AgentProfile {
             connection: None,
+            second_choice: None,
             id: "p1".to_string(),
             name: "Claude — Implementation".to_string(),
             adapter: AdapterKind::Claude,

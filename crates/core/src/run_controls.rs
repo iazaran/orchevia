@@ -508,6 +508,9 @@ impl RunOptions {
                         "feedbackCheck",
                         "nested",
                         "secondOpinion",
+                        crate::no_answer::MARK,
+                        crate::no_answer::STANDS_IN,
+                        crate::no_answer::UNTOUCHED,
                     ]
                     .iter()
                     .any(|k| o.contains_key(*k))

@@ -64,6 +64,7 @@ esac
     let db = Arc::new(SqliteDb::open_in_memory().expect("db"));
     db.upsert_agent_profile(&AgentProfile {
         connection: None,
+        second_choice: None,
         id: "fake".into(),
         name: "Fake Claude".into(),
         adapter: AdapterKind::Claude,

@@ -186,6 +186,11 @@ pub fn workflow_risks_with_profiles(
                                 && profile.role == node.config.agent_role
                         }
                     })
+                    // Its second choice can do the step in its place.
+                    .flat_map(|first| {
+                        let second = crate::no_answer::second_of(first, profiles);
+                        std::iter::once(first).chain(second)
+                    })
                     .any(test)
             })
     };

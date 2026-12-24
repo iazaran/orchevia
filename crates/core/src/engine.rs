@@ -13,6 +13,7 @@
 //!   directory; executable + args are passed separately (no shell).
 
 use crate::nested::Tree;
+use crate::no_answer::Why;
 use crate::run_controls::{self, RecoveryChoice, RecoveryPlan, RunExecution, RunOptions};
 use crate::{
     agent_output::AgentOutput,
@@ -50,6 +51,7 @@ mod proof;
 mod recording;
 mod rehearse;
 mod reply_draft;
+mod second_choice;
 mod sending;
 pub(crate) mod simulate;
 mod steps;
@@ -4988,6 +4990,7 @@ async fn run_check_attempt(
         agent_meta: Some(&profile),
         policy: None,
         extra_meta: None,
+        second: false,
         check: Some(Mark {
             key: Mark::FEEDBACK,
             value: marker.clone(),
@@ -5320,6 +5323,7 @@ async fn execute_node_task(
                 agent_meta: None,
                 policy: None,
                 extra_meta: None,
+                second: false,
                 check: None,
                 draft: None,
                 questions: None,
@@ -5336,7 +5340,7 @@ async fn execute_node_task(
                 Ok(line) => line,
                 Err(problem) => return agent_failure(&db, &task, &node_id, &problem),
             };
-            let outcome = execute_agent_task(&db, &task, &node_id, &flag).await;
+            let outcome = second_choice::execute(&db, &task, &node_id, &flag).await;
             sending::program_ended(&db, &task, line, &outcome);
             proof::after_ai(&db, &task).await;
             match outcome {
@@ -5567,19 +5571,16 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
     }
 }
 
-async fn execute_agent_task(
+/// The turn of one AI in an AI step: its own, or the one that stands in.
+async fn execute_agent_turn(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
     node_id: &str,
     flag: &Arc<AtomicBool>,
+    turn: &second_choice::Turn<'_>,
 ) -> TaskOutcome {
-    let profile_id = task
-        .node
-        .config
-        .agent_profile_id
-        .clone()
-        .unwrap_or_default();
-    let mut profile: AgentProfile = match db.get_effective_agent_profile(&profile_id) {
+    let profile_id = turn.profile_id;
+    let mut profile: AgentProfile = match db.get_effective_agent_profile(profile_id) {
         Ok(Some(profile)) => profile,
         _ => {
             return agent_failure(
@@ -5601,20 +5602,16 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e);
         }
     }
-    if !is_executable_available(&profile.effective_executable()) {
-        return agent_failure(
-            db,
-            task,
-            node_id,
-            &format!(
-                "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
-                profile.name,
-                profile.effective_executable()
-            ),
+    let program = profile.effective_executable();
+    if !is_executable_available(&program) {
+        let problem = format!(
+            "The AI '{}' needs '{program}', which was not found on PATH.{PATH_HINT}",
+            profile.name
         );
+        return agent_away(db, task, node_id, Some(Why::NotInstalled), &problem);
     }
-    if let Some(problem) = crate::direct::missing(db, &profile) {
-        return agent_failure(db, task, node_id, &problem);
+    if let Some((why, problem)) = crate::no_answer::not_ready(db, &profile) {
+        return agent_away(db, task, node_id, why, &problem);
     }
     let rehearsal = task.execution.options.rehearsal;
     // The run began while this AI only answered, so nothing would be noted.
@@ -5894,7 +5891,15 @@ async fn execute_agent_task(
             limits: &task.execution.resolved_limits,
             chosen: &chosen,
         }),
-        extra_meta: correction.map(|correction| correction.meta),
+        extra_meta: match turn.stands_in {
+            Some(mark) => {
+                let mut meta = correction.map_or_else(|| serde_json::json!({}), |one| one.meta);
+                meta[crate::no_answer::STANDS_IN] = serde_json::json!(mark);
+                Some(meta)
+            }
+            None => correction.map(|correction| correction.meta),
+        },
+        second: turn.second,
         check: None,
         draft,
         questions: question_round,
@@ -5987,6 +5992,26 @@ fn agent_failure(db: &SqliteDb, task: &TaskInput, node_id: &str, error: &str) ->
     TaskOutcome::Failed
 }
 
+/// The same when the AI cannot be asked, with the reason if another one could
+/// do the step.
+fn agent_away(
+    db: &SqliteDb,
+    task: &TaskInput,
+    node_id: &str,
+    why: Option<Why>,
+    error: &str,
+) -> TaskOutcome {
+    let mut about = serde_json::json!({ "notDispatched": true });
+    if let Some(why) = why {
+        about[crate::no_answer::MARK] = second_choice::mark(why);
+    }
+    let _ = db.record_node_result(NewNodeResult {
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple(&task.run_id, node_id, "failed", None, Some(error))
+    });
+    TaskOutcome::Failed
+}
+
 /// What the steps of a workflow need on this computer and do not find: their
 /// AI, their program, their app, their key and the place of their message.
 /// `check_start` refuses a start for it, and `preflight` says it before.
@@ -6039,7 +6064,11 @@ pub(crate) fn missing_for_steps(
                     }
                 }
                 let exe = profile.effective_executable();
-                if !is_executable_available(&exe) {
+                let privacy = crate::private_mode::of(db, workflow);
+                let replaced = crate::no_answer::replaced(db, node, &profile, &privacy);
+                if !motif && replaced.is_some() {
+                    // Its second choice does the step. `preflight` says so.
+                } else if !is_executable_available(&exe) {
                     issues.push(crate::workflow::ValidationIssue {
                         code: "agent-cli-unavailable".to_string(),
                         message: format!(
@@ -8152,6 +8181,9 @@ struct RetryRequest<'a> {
     policy: Option<AgentPolicy<'a>>,
     /// Merged into every finished row's metadata (a correction's feedback).
     extra_meta: Option<serde_json::Value>,
+    /// Another AI goes on when this one cannot answer, so what no other try
+    /// can fix is not tried again.
+    second: bool,
     /// A feedback check or a second opinion: its mark is stored on the row from
     /// the start, and every row it writes closes as `checked`, never as a visit
     /// of the step.
@@ -8354,6 +8386,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         agent_meta,
         policy,
         extra_meta,
+        second,
         check,
         draft,
         questions,
@@ -8499,6 +8532,12 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         if let (Some(id), Some(mark)) = (live_id, &check) {
             let _ = db.merge_result_metadata(id, mark.key, &mark.value);
         }
+        let stands_in = extra_meta
+            .as_ref()
+            .map(|extra| &extra[crate::no_answer::STANDS_IN]);
+        if let (Some(id), Some(mark)) = (live_id, stands_in.filter(|mark| mark.is_object())) {
+            let _ = db.merge_result_metadata(id, crate::no_answer::STANDS_IN, mark);
+        }
         let (policy_spec, prompt) = policy_spec.unzip();
         let said = match (live_id, asks) {
             (Some(result_id), Some((to, question))) => {
@@ -8573,9 +8612,16 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 let mut metadata = serde_json::json!({});
                 let mut incomplete = false;
                 let mut denied: Option<String> = None;
+                let mut no_answer = None;
+                let mut untouched = false;
+                let read = policy.as_ref().filter(|_| started && !timed_out);
                 if let Some(Ok(mut decoded)) = stream.as_ref().filter(|_| started).map(|s| s.lock())
                 {
                     decoded.finish();
+                    if let Some(policy) = read {
+                        (no_answer, untouched) =
+                            second_choice::read_try(policy.node, Some(&decoded), &stdout, &stderr);
+                    }
                     // A local process timeout is an existing retriable failure.
                     // Explicit provider caps remain incomplete even if the
                     // wrapper subsequently stalls and reaches that timeout.
@@ -8626,6 +8672,11 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         ));
                     }
                 }
+                if let Some(policy) = read.filter(|_| stream.is_none() && code != Some(0)) {
+                    (no_answer, untouched) =
+                        second_choice::read_try(policy.node, None, &stdout, &stderr);
+                }
+                let no_answer = no_answer.filter(|_| code != Some(0) && check.is_none());
                 if let Some((to, _)) = asks.filter(|_| started) {
                     let mut texts = vec![&mut stdout, &mut stderr];
                     texts.extend(denied.as_mut());
@@ -8648,8 +8699,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 if let Some(severity) = crate::review::reported_severity(&stdout) {
                     metadata["severity"] = serde_json::json!(severity);
                 }
+                if let Some(why) = no_answer {
+                    metadata[crate::no_answer::MARK] = second_choice::mark(why);
+                }
                 stamp(&mut metadata);
-                let structured = metadata.to_string();
                 if incomplete {
                     metadata["incomplete"] = serde_json::json!(true);
                     persist_command_result(db, live_id, NewNodeResult {
@@ -8675,6 +8728,9 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     });
                 if let Some(round) = asked {
                     metadata["questions"] = serde_json::json!(round);
+                    if untouched {
+                        metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
+                    }
                     persist_command_result(
                         db,
                         live_id,
@@ -8711,6 +8767,9 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         Some(_) if more => "retrying",
                         Some(_) => "failed",
                     };
+                    if untouched && status == "retrying" {
+                        metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
+                    }
                     let draft = draft.as_ref().filter(|_| status == "succeeded");
                     if let Some(mark) = draft {
                         metadata[crate::second_opinion::KEY] = mark.clone();
@@ -8746,7 +8805,12 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 }
                 // A refusal is not retried: the same profile would be
                 // refused again. Failure routes and recovery still apply.
-                let last = attempt == max_attempts || denied.is_some();
+                // With another AI ready, neither is what no other try can fix.
+                let hopeless = second && no_answer.is_some_and(|why| !why.passes());
+                let last = attempt == max_attempts || denied.is_some() || hopeless;
+                if untouched && !last {
+                    metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
+                }
                 let error = if let Some(message) = denied {
                     message
                 } else if last {
@@ -8776,7 +8840,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         error: Some(&error),
                         attempt,
                         duration_ms,
-                        structured_json: &structured,
+                        structured_json: &metadata.to_string(),
                     },
                 );
                 if last {
@@ -9614,6 +9678,8 @@ fn attempts_used_this_visit(db: &SqliteDb, run_id: &str, node_id: &str) -> u32 {
     rows.iter()
         .filter(|row| row.node_id == node_id)
         .fold(0, |used, row| match row.status.as_str() {
+            // The next AI has its own tries.
+            "retrying" if second_choice::handed_over(row) => 0,
             "retrying" => used + 1,
             "running" => used,
             _ => 0,
@@ -10512,6 +10578,7 @@ mod tests {
     fn echo_profile(id: &str) -> crate::agents::AgentProfile {
         crate::agents::AgentProfile {
             connection: None,
+            second_choice: None,
             id: id.to_string(),
             name: format!("Echo {id}"),
             adapter: crate::agents::AdapterKind::Claude,

@@ -23,24 +23,27 @@ export function AttemptEstimate({
   workflow,
   limit,
   inputs,
+  test = false,
 }: {
   workflow: Workflow;
   /** The values given so far; a list among them has a known length. */
   inputs?: Readonly<Record<string, string>>;
   /** The attempt limit that applies to this run. */
   limit?: number | undefined;
+  /** A test is about one AI, so nobody is asked in its place. */
+  test?: boolean;
 }): React.JSX.Element | null {
   const profiles = useAppStore((s) => s.profiles);
   const workflows = useAppStore((s) => s.workflows);
-  const { groups, below, openList } = useMemo(
+  const { groups, below, openList, seconds } = useMemo(
     () =>
       countAttempts(
         workflow,
-        profiles,
+        test ? profiles.map(({ secondChoice: _, ...one }) => one) : profiles,
         (id) => workflows.find((w) => w.id === id)?.definition,
         inputs,
       ),
-    [workflow, profiles, workflows, inputs],
+    [workflow, profiles, workflows, inputs, test],
   );
   // The models alone decide what to ask; editing a prompt asks nothing.
   const key = JSON.stringify(
@@ -97,6 +100,8 @@ export function AttemptEstimate({
         : below
           ? ', counting every branch, loop, retry, round of questions and workflow it runs. Most runs need fewer. '
           : ', counting every branch, loop, retry and round of questions. Most runs need fewer. '}
+      {seconds === true &&
+        'The second choice of an AI is counted too, for when the first one does not answer. '}
       {openList &&
         `A list counts as one item until its length is known. Each further item adds its own attempts, for up to ${String(MAX_NESTED_ITEMS)} items. `}
       {limited &&

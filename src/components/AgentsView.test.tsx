@@ -678,6 +678,50 @@ describe('CLI setup help', () => {
 });
 
 describe('agent profile browser', () => {
+  it('keeps a second choice, and says before a delete that it is one', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const writer = { ...createDefaultProfile('claude'), id: 'w', name: 'Writer' };
+    const other = { ...createDefaultProfile('codex'), id: 'o', name: 'Other' };
+    await backend.saveAgentProfile(writer);
+    await backend.saveAgentProfile(other);
+    useAppStore.setState({
+      profiles: [writer, other],
+      adapters: [],
+      tools: FOUND_CLIS,
+      knownFolders: [],
+    });
+    const user = userEvent.setup();
+    render(
+      <>
+        <AgentsView />
+        <ConfirmHost />
+      </>,
+    );
+    await user.click(screen.getByRole('button', { name: /^Claude/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const field = screen.getByLabelText('If it does not answer, ask');
+    expect(field.closest('details')).toHaveClass('more-settings');
+    await user.selectOptions(field, 'Other');
+    await user.click(screen.getByRole('button', { name: 'Save AI' }));
+    await waitFor(() =>
+      expect(useAppStore.getState().profiles.find(({ id }) => id === 'w')).toMatchObject({
+        secondChoice: 'o',
+      }),
+    );
+    expect(screen.getByText('If it does not answer, ask')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^Codex/ }));
+    await user.click(screen.getByRole('button', { name: "Delete 'Other'" }));
+    const question = await screen.findByRole('alertdialog');
+    expect(question).toHaveTextContent(
+      'It is also the second choice of Writer. That choice is cleared too.',
+    );
+    await user.click(within(question).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(useAppStore.getState().profiles).toHaveLength(1));
+    expect(useAppStore.getState().profiles[0]).not.toHaveProperty('secondChoice');
+  });
+
   it('follows the app default, and confirms before a profile uses the browser', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();

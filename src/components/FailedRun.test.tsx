@@ -110,6 +110,20 @@ it('asks an AI for a repair of this run', async () => {
   });
 });
 
+it('offers to choose another AI for the next time', async () => {
+  const writer = { ...createDefaultProfile('claude'), id: 'writer', name: 'Writer' };
+  useAppStore.setState({ profiles: [writer] });
+  const workflow = structuredClone(stored.definition);
+  const step = workflow.nodes.find((n) => n.id === 'fetch');
+  if (step === undefined) throw new Error('fixture');
+  Object.assign(step, { type: 'agent', config: { agentProfileId: 'writer' } });
+  const noAnswer = { why: 'planLimit' };
+  show({ structuredJson: JSON.stringify({ noAnswer }) }, workflow);
+  expect(screen.getByText(/under “If it does not answer, ask”/)).toBeInTheDocument();
+  await userEvent.click(button('Choose an AI for such a case'));
+  expect(useAppStore.getState().view).toBe('agents');
+});
+
 it('offers no repair for a cause outside of the workflow', () => {
   show({ stderr: 'write: No space left on device' });
   expect(screen.queryByRole('button', { name: 'Suggest a repair' })).toBeNull();

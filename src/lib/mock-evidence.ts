@@ -12,6 +12,7 @@ import type {
   CheckedAnswer,
   Decision,
   Disagreement,
+  DoneInstead,
   Evidence,
   OpenThing,
   Statement,
@@ -22,6 +23,7 @@ import { keepsRecords, readsInvoices } from './file-step';
 import type { ToldOfInvoices } from './invoice-step';
 import { OPEN_STATUSES, ROUND_NODE, type RunFeedback } from './feedback';
 import { readableOutput } from './nested';
+import { standsInOf } from './no-answer';
 import type { RunFile } from './outputs';
 import {
   ANSWERED,
@@ -388,6 +390,20 @@ function opinionsOf({ run, workflow, rows }: SimulatedRun, name: Name): CheckedA
   });
 }
 
+/** Each step once, as it was done last. */
+function insteadOf({ workflow, rows }: SimulatedRun, name: Name): DoneInstead[] {
+  return workflow.nodes.flatMap(({ id }): DoneInstead[] => {
+    const row = rows
+      .filter((one) => one.nodeId === id && one.status === 'succeeded')
+      .at(-1);
+    const mark = row === undefined ? null : standsInOf(row);
+    if (row === undefined || mark === null) return [];
+    const { why, first, by } = mark;
+    const at = row.finishedAt ?? row.startedAt;
+    return [{ step: name(id), at, why, first: first.name, by: by.name }];
+  });
+}
+
 function openOpinions(opinions: readonly CheckedAnswer[]): OpenThing[] {
   return opinions
     .filter((one) => one.waits !== true)
@@ -513,6 +529,7 @@ export function simulatedEvidence(from: SimulatedRun): Evidence {
   const statements = statementsOf(from, checks, name);
   const disagreements = disagreementOf(statements);
   const opinions = opinionsOf(from, name);
+  const instead = insteadOf(from, name);
   const open = [
     ...openOf(from, checks, statements, disagreements, name),
     ...openOpinions(opinions),
@@ -554,6 +571,7 @@ export function simulatedEvidence(from: SimulatedRun): Evidence {
     statements,
     disagreements,
     ...(opinions.length > 0 && { opinions }),
+    ...(instead.length > 0 && { instead }),
     decisions: decisionsOf(from, name),
     outside: outside.map((one) => ({
       id: one.id,

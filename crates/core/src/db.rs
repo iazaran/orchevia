@@ -114,6 +114,8 @@ pub struct StepState {
     pub error: Option<String>,
     pub attempt: u32,
     pub duration_ms: u64,
+    /// Another AI goes on with the step.
+    pub handed_over: bool,
 }
 
 /// A run's outcome and times, without its inputs or execution settings.
@@ -2077,7 +2079,10 @@ impl SqliteDb {
     pub fn list_step_states(&self, run_id: &str) -> DbResult<Vec<StepState>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(
-            "SELECT id, node_id, status, exit_code, error, attempt, duration_ms
+            "SELECT id, node_id, status, exit_code, error, attempt, duration_ms,
+                    CASE WHEN json_valid(structured_json)
+                         THEN json_type(structured_json, '$.noAnswer.next') IS NOT NULL
+                         ELSE 0 END
              FROM node_results WHERE run_id = ?1 ORDER BY id",
         )?;
         let rows = stmt.query_map([run_id], |row| {
@@ -2089,6 +2094,7 @@ impl SqliteDb {
                 error: row.get(4)?,
                 attempt: row.get(5)?,
                 duration_ms: row.get::<_, i64>(6)?.max(0) as u64,
+                handed_over: row.get(7)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -3238,6 +3244,26 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Say more about a step that failed just now: another AI goes on with it,
+    /// or why none does.
+    pub(crate) fn rewrite_failed_result(
+        &self,
+        id: i64,
+        status: &str,
+        error: &str,
+        structured_json: &str,
+    ) -> DbResult<()> {
+        let changed = self.connection()?.execute(
+            "UPDATE node_results SET status = ?1, error = ?2, structured_json = ?3 \
+             WHERE id = ?4 AND status = 'failed'",
+            params![status, error, structured_json, id],
+        )?;
+        match changed {
+            0 => Err(DbError::NotFound(format!("failed node result {id}"))),
+            _ => Ok(()),
+        }
+    }
+
     pub fn record_node_result(&self, input: NewNodeResult<'_>) -> DbResult<()> {
         let conn = self.connection()?;
         Ok(Self::record_result_in(&conn, input)?)
@@ -3480,16 +3506,21 @@ impl SqliteDb {
     }
 
     pub fn delete_agent_profile(&self, id: &str) -> DbResult<bool> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let changed = conn.execute("DELETE FROM agent_profiles WHERE id = ?1", params![id])?;
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        let changed = tx.execute("DELETE FROM agent_profiles WHERE id = ?1", params![id])?;
         // A memory that summarized with it goes back to shortening older runs.
-        conn.execute(
+        tx.execute(
             "UPDATE memories SET summarizer_profile_id = NULL WHERE summarizer_profile_id = ?1",
             params![id],
         )?;
+        // Nobody is asked any more in the place of those that had chosen it.
+        tx.execute(
+            "UPDATE agent_profiles SET definition = json_remove(definition, '$.secondChoice') \
+             WHERE json_valid(definition) AND json_extract(definition, '$.secondChoice') = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
         Ok(changed > 0)
     }
 
@@ -5000,6 +5031,7 @@ mod tests {
         let db = SqliteDb::open_in_memory().expect("open");
         let profile = AgentProfile {
             connection: None,
+            second_choice: None,
             id: "prof-1".to_string(),
             name: "Claude — Implementation".to_string(),
             adapter: AdapterKind::Claude,
@@ -5049,6 +5081,7 @@ mod tests {
         let db = SqliteDb::open_in_memory().expect("open");
         let profile = |id: &str, permission_level| AgentProfile {
             connection: None,
+            second_choice: None,
             id: id.to_string(),
             name: id.to_string(),
             adapter: AdapterKind::Claude,
@@ -5116,6 +5149,7 @@ mod tests {
         let db = SqliteDb::open_in_memory().expect("open");
         db.upsert_agent_profile(&AgentProfile {
             connection: None,
+            second_choice: None,
             id: "c".into(),
             name: "C".into(),
             adapter: AdapterKind::Claude,
@@ -5166,6 +5200,7 @@ mod tests {
         let db = SqliteDb::open_in_memory().expect("open");
         let profile = AgentProfile {
             connection: None,
+            second_choice: None,
             id: "bad".to_string(),
             name: "   ".to_string(),
             adapter: AdapterKind::Codex,

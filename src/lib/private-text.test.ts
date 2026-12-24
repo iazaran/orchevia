@@ -4,11 +4,10 @@ import { findPrivate, kindName, kindNames, kindOne, PRIVATE_KINDS } from './priv
 
 describe('private texts', () => {
   it('names several kinds inside a sentence', () => {
-    const kinds = ['Bank accounts (IBAN)', 'Names of people', 'IP addresses'].map(
-      (name) => PRIVATE_KINDS.find((kind) => kindName(kind) === name) ?? 'word',
-    );
+    const names = ['Names of people', 'Bank accounts (IBAN)', 'IP addresses'];
+    const kinds = PRIVATE_KINDS.filter((kind) => names.includes(kindName(kind)));
     expect(kindNames(kinds)).toBe(
-      'Bank accounts (IBAN), names of people and IP addresses',
+      'Names of people, bank accounts (IBAN) and IP addresses',
     );
   });
 

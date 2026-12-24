@@ -188,7 +188,12 @@ pub fn step_uses_workspace(
         .agent_profile_id
         .as_deref()
         .and_then(|id| profiles.iter().find(|p| p.id == id))
-        .is_none_or(|p| p.working_dir_mode == crate::agents::WorkingDirMode::Node)
+        .is_none_or(|p| {
+            let follows = |p: &crate::agents::AgentProfile| {
+                p.working_dir_mode == crate::agents::WorkingDirMode::Node
+            };
+            follows(p) || crate::no_answer::second_of(p, profiles).is_some_and(follows)
+        })
 }
 
 /// Whether any of a workflow's steps works in its workspace folder.

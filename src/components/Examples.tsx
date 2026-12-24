@@ -216,7 +216,7 @@ function AskAnew({
         . It can read, and cannot send or change anything.
       </p>
       <p className="field-hint">For each example:</p>
-      <AttemptEstimate workflow={asked} />
+      <AttemptEstimate workflow={asked} test />
       <div>
         <button type="button" className="btn btn-primary" disabled={busy} onClick={onAsk}>
           Ask the AI for {count === 1 ? 'it' : `these ${String(count)}`}

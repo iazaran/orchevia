@@ -1,8 +1,9 @@
 //! Incremental decoding for managed CLI conversations. No provider calls here.
 use crate::agents::AdapterKind;
+use crate::no_answer::Why;
 use crate::permissions::{claude_denials, denial_message, PermissionDenial};
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -577,6 +578,12 @@ pub(crate) struct AgentOutput {
     /// no verified equivalent shape, so Codex subagents stay unobserved.
     subagents: u64,
     tool_ids: HashSet<String>,
+    /// It began to use a tool, or anything else that is more than words.
+    touched: bool,
+    /// It said something in its own form, not only in lines of text.
+    spoke: bool,
+    /// Why an AI service gave no answer, as Orchevia itself found out.
+    no_answer: Option<Why>,
     /// What the CLI did, from its own events (see [`AgentDigest`]).
     pub digest: AgentDigest,
     pending_tools: HashMap<String, PendingTool>,
@@ -606,6 +613,9 @@ impl AgentOutput {
             tool_calls: 0,
             subagents: 0,
             tool_ids: HashSet::new(),
+            touched: false,
+            spoke: false,
+            no_answer: None,
             digest: AgentDigest::default(),
             pending_tools: HashMap::new(),
         }
@@ -681,6 +691,47 @@ impl AgentOutput {
         if self.adapter == AdapterKind::Claude {
             self.usage["observed_subagents"] = serde_json::json!(self.subagents);
         }
+    }
+
+    /// Why the AI did not answer, when it did nothing before that. `errors` is
+    /// what its program wrote there.
+    pub fn no_answer(&self, errors: &str) -> Option<Why> {
+        if self.touched || self.limit_exhausted || !self.permission_denials.is_empty() {
+            return None;
+        }
+        if self.direct {
+            return self.no_answer;
+        }
+        if self.spoke {
+            // Without its last event nobody knows why it ended.
+            let known = self.complete || self.codex_notice;
+            return crate::no_answer::read(self.error.as_deref().filter(|_| known)?);
+        }
+        crate::no_answer::read(&format!("{}\n{errors}", self.activity))
+    }
+
+    /// It said what it did, and that was only words.
+    pub fn untouched(&self) -> bool {
+        self.spoke && !self.touched
+    }
+
+    /// Everything in an event that is more than words.
+    fn notice_work(&mut self, value: &Value) {
+        self.touched |= match self.adapter {
+            AdapterKind::Codex => {
+                let kind = value["type"].as_str().unwrap_or_default();
+                kind.starts_with("item.")
+                    && !matches!(
+                        value["item"]["type"].as_str(),
+                        Some("agent_message" | "reasoning" | "error" | "todo_list")
+                    )
+            }
+            _ => {
+                let content = value.pointer("/message/content").and_then(Value::as_array);
+                let mut kinds = content.into_iter().flatten().map(|block| &block["type"]);
+                kinds.any(|kind| kind.as_str().is_some_and(|kind| kind.ends_with("tool_use")))
+            }
+        };
     }
 
     fn observe_tools(&mut self, value: &Value) {
@@ -1078,6 +1129,8 @@ impl AgentOutput {
         };
         // Count observable descendant tools, but never replace top-level
         // response, session or token totals with a descendant's envelope.
+        self.spoke = true;
+        self.notice_work(&value);
         self.observe_tools(&value);
         self.digest_event(&value);
         // Subagent events cannot replace the top-level response/session.
@@ -1135,6 +1188,8 @@ impl AgentOutput {
             (AdapterKind::Claude, "sum") if self.direct => self.claude_usage(&value),
             (AdapterKind::Claude, "result") => {
                 self.complete = true;
+                let why = &value[crate::no_answer::MARK];
+                self.no_answer = Why::deserialize(why).ok().filter(|_| self.direct);
                 if let Some(text) = value.get("result").and_then(Value::as_str) {
                     self.response(text);
                 }

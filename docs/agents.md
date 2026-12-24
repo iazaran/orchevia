@@ -342,6 +342,59 @@ A provider may fall back to standard service. **Runs** shows the requested and
 reported speeds separately. The effective speed is unknown when the CLI omits
 it, including in Codex JSONL output that reports only token counts.
 
+## When an AI does not answer
+
+An AI can reach the limit of its plan or be signed out in the middle of a run. Under
+**If it does not answer, ask** you choose another AI that does the step then. You find the
+choice in **Settings → AI agents** when you add or edit an AI: under **More settings** for a
+program, and under **Name, kind of work and more** for an AI service. **Nobody, the step fails**
+is the default.
+
+The second AI gets the same text as the first one, with the files and pictures of the step. Choose
+one that may see it. When the first one works on this computer and the second one does not,
+Orchevia says so next to the choice.
+
+These reasons count:
+
+- Its program is not installed on this computer.
+- It is signed out.
+- Its plan reached its limit.
+- It has no credit left.
+- Its key is missing or not accepted, or it cannot use the chosen model.
+- The service is too busy, has a problem of its own or cannot be reached.
+
+The last reason can pass by itself, so the first AI gets its usual tries before the second one is
+asked. The others do not pass, and the second one is asked at once. It then gets as many tries as
+the step has. The limit **AI attempts in one run, at most** counts the tries of both.
+
+The second AI is not asked:
+
+- after a bad answer, a failed check, a refusal, a time-out or a step that you stopped;
+- when the first one already used a tool or changed something. Of a program that does not say what
+  it does, Orchevia only knows that when the program failed before it wrote anything;
+- in a step with a name under **Keep one conversation**, because only the first AI knows that
+  conversation;
+- when [what may leave this computer](./security.md#what-may-leave-this-computer-v120) does not
+  allow it for this step. The step then fails with the first reason and says why nobody else was
+  asked;
+- in a dry run, in a test of one AI, for drafts and repairs, and for the notes that a workflow
+  keeps;
+- when it does not answer either. Nobody comes after the second one.
+
+An agent that works in its own system, such as an assistant of another company, never has a second
+choice and never is one: nobody can see here what it already did.
+
+In **Runs** the step says who did it and why, for example “Claude reached its limit, so Ollama did
+this step.” The page with [what is certain](./execution.md#what-is-certain-v120) lists the same, and
+the costs count for the AI that did the work. When other AIs check the answer, the one that wrote
+it is not among them.
+
+The second AI also counts before a run: in
+[what a workflow can touch](./execution.md#what-a-workflow-can-touch), in the check before a run and
+in an approval that covers what comes after it. When you change the choice, an approval that learned
+asks you again. The choice belongs to the AI on your computer and is not part of a workflow that you
+export or share. When you delete an AI that is a second choice, that choice is cleared.
+
 ## Tool permissions
 
 Headless Claude Code and Codex cannot stop and ask for permission while a workflow

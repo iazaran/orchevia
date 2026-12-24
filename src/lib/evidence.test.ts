@@ -143,12 +143,14 @@ it('leaves empty groups out and puts what is open first', () => {
     'checks',
     'disagreements',
     'statements',
+    'instead',
     'decisions',
     'outside',
     'about',
   ]);
+  const { instead: _, ...rest } = evidence;
   const none = { open: [], checks: [], disagreements: [], statements: [], decisions: [] };
-  expect(proofGroups({ ...evidence, ...none, outside: [], about: [] })).toEqual([]);
+  expect(proofGroups({ ...rest, ...none, outside: [], about: [] })).toEqual([]);
 });
 
 it('lists what other AIs say, with their quotes and what became of it', () => {
@@ -211,7 +213,8 @@ it('writes everything as a text that cannot turn into something else', () => {
   expect(text).toContain(
     'These are statements of an AI. They are not results that Orchevia saw.',
   );
-  expect(text.match(/^#+ .*$/gm)).toHaveLength(8);
+  expect(text.match(/^#+ .*$/gm)).toHaveLength(9);
+  expect(text).toContain('- Claude reached its limit, so Ollama did this step.');
 });
 
 it('names a row of a table by its words, and entries are never just “passed”', () => {

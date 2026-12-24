@@ -88,7 +88,14 @@ fn identity(db: &SqliteDb, id: &str) -> (Option<AgentProfile>, serde_json::Value
     let profile = db.get_effective_agent_profile(id).ok().flatten();
     let mut ai = serde_json::to_value(&profile).unwrap_or_default();
     if let Some(all) = ai.as_object_mut() {
-        for name in ["id", "name", "bestFor", "role", "defaultTimeoutSecs"] {
+        for name in [
+            "id",
+            "name",
+            "bestFor",
+            "role",
+            "defaultTimeoutSecs",
+            "secondChoice",
+        ] {
             all.remove(name);
         }
     }

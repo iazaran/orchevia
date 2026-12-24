@@ -280,6 +280,15 @@
       "settled": true
     }
   ],
+  "instead": [
+    {
+      "step": "Second reviewer",
+      "at": "2026-11-03T09:13:00+00:00",
+      "why": "planLimit",
+      "first": "Claude",
+      "by": "Ollama"
+    }
+  ],
   "decisions": [
     {
       "kind": "answered",

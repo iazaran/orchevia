@@ -1393,23 +1393,30 @@ pub fn validate_watcher_definition(
             .and_then(|defaults| defaults.repo_dir.as_deref())
             .map(str::trim)
             .filter(|dir| !dir.is_empty());
-        let directory = match node.kind {
-            NodeKind::Git | NodeKind::GitHub | NodeKind::Command => explicit.or(fallback),
-            NodeKind::Agent => profiles
-                .iter()
-                .find(|profile| Some(&profile.id) == node.config.agent_profile_id.as_ref())
-                .and_then(|profile| match profile.working_dir_mode {
-                    WorkingDirMode::Node => explicit,
-                    WorkingDirMode::Profile => profile.working_dir.as_deref(),
-                    WorkingDirMode::Inherit => None,
-                }),
-            _ => None,
+        let directories: Vec<&str> = match node.kind {
+            NodeKind::Git | NodeKind::GitHub | NodeKind::Command => {
+                explicit.or(fallback).into_iter().collect()
+            }
+            // The second choice of its AI can do the step too.
+            NodeKind::Agent => {
+                crate::no_answer::with_seconds(&node.config.agent_profile_id, &profiles)
+                    .into_iter()
+                    .filter_map(|id| profiles.iter().find(|profile| profile.id == *id))
+                    .filter_map(|profile| match profile.working_dir_mode {
+                        WorkingDirMode::Node => explicit,
+                        WorkingDirMode::Profile => profile.working_dir.as_deref(),
+                        WorkingDirMode::Inherit => None,
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
         };
-        if let Some(directory) = directory {
+        for directory in &directories {
             if scope(directory)? != expected {
                 return Err(format!("The step '{}' works in another folder than the one that is watched. Choose the watched folder there, or in the settings of the workflow.", node.id));
             }
-        } else if matches!(node.kind, NodeKind::Git | NodeKind::GitHub) {
+        }
+        if directories.is_empty() && matches!(node.kind, NodeKind::Git | NodeKind::GitHub) {
             return Err(format!("The step '{}' needs the watched folder. Choose it there, or in the settings of the workflow.", node.id));
         }
     }

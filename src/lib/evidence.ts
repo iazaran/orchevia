@@ -2,6 +2,7 @@
  * What is certain about a run (mirror of `orchevia-core` `evidence.rs`), and
  * the sentences for it. The page and the copy to share use the same ones.
  */
+import { didInstead, type Why } from './no-answer';
 import { opinionLine, opinionNotes, pointState, quoteState } from './opinion-words';
 import { checkerName, saidNow, type OpinionPoint, type Opinions } from './second-opinion';
 import {
@@ -208,6 +209,15 @@ export interface OpenThing {
   count?: number;
 }
 
+/** A step that another AI did, because the first one did not answer. */
+export interface DoneInstead {
+  step: string;
+  at: string;
+  why: Why;
+  first: string;
+  by: string;
+}
+
 export interface Evidence {
   runId: string;
   workflowName: string;
@@ -229,6 +239,8 @@ export interface Evidence {
   disagreements: Disagreement[];
   /** Not there when no other AI was to check an answer. */
   opinions?: CheckedAnswer[];
+  /** Not there when every AI answered. */
+  instead?: DoneInstead[];
   decisions: Decision[];
   outside: SentOutside[];
   open: OpenThing[];
@@ -351,6 +363,7 @@ export type ProofGroupId =
   | 'opinions'
   | 'disagreements'
   | 'statements'
+  | 'instead'
   | 'decisions'
   | 'outside'
   | 'about';
@@ -947,6 +960,15 @@ function openLine(one: OpenThing, index: number): ProofLine {
   };
 }
 
+const insteadLine = (one: DoneInstead, index: number): ProofLine => ({
+  key: `instead ${String(index)}`,
+  ours: true,
+  title: didInstead(one.why, { name: one.first }, { name: one.by }),
+  about: [one.step],
+  at: one.at,
+  notes: [],
+});
+
 /** What the page shows, without empty groups. The open things come first. */
 export function proofGroups(evidence: Evidence): ProofGroup[] {
   const checks = new Map(evidence.checks.map((check) => [check.key, check]));
@@ -973,6 +995,11 @@ export function proofGroups(evidence: Evidence): ProofGroup[] {
       title: 'What an AI says',
       hint: 'These are statements of an AI. They are not results that Orchevia saw.',
       lines: evidence.statements.map((one, index) => statementLine(one, index, checks)),
+    },
+    {
+      id: 'instead',
+      title: 'Where another AI did the step',
+      lines: (evidence.instead ?? []).map(insteadLine),
     },
     {
       id: 'decisions',

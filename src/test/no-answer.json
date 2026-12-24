@@ -1,0 +1,135 @@
+[
+  {
+    "says": "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 5:12 PM.",
+    "why": "planLimit"
+  },
+  {
+    "says": "You've hit your usage limit for gpt-6-codex. Switch to another model now, or try again later.",
+    "why": "planLimit"
+  },
+  { "says": "You've reached your usage limit. Try again tomorrow.", "why": "planLimit" },
+  { "says": "Claude AI usage limit reached|1798128000", "why": "planLimit" },
+  {
+    "says": "You've hit your session limit · resets 3pm (Europe/Paris)",
+    "why": "planLimit"
+  },
+  { "says": "You've hit your org's monthly spend limit", "why": "planLimit" },
+  { "says": "5-hour limit reached ∙ resets 9pm", "why": "planLimit" },
+  { "says": "You hit your spend cap for this workspace.", "why": "planLimit" },
+  { "says": "Quota exceeded. Check your plan and billing details.", "why": "planLimit" },
+  {
+    "says": "[API Error: You have exhausted your capacity on this model. Your quota will reset after 7h12m.]",
+    "why": "planLimit",
+    "printed": ""
+  },
+  {
+    "says": "You exceeded your current quota, please check your plan and billing details.",
+    "why": "planLimit",
+    "printed": ""
+  },
+  { "says": "Credit balance is too low", "why": "noCredit" },
+  {
+    "says": "[\"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.\"]",
+    "why": "noCredit"
+  },
+  { "says": "You're out of usage credits", "why": "noCredit" },
+  {
+    "says": "Your workspace is out of credits. Ask an owner to add more.",
+    "why": "noCredit"
+  },
+  { "says": "You're out of extra usage · resets Friday", "why": "noCredit" },
+  {
+    "says": "There is no credit left with OpenAI. Add some on its website.",
+    "why": "noCredit"
+  },
+  { "says": "{\"error\":{\"code\":\"insufficient_quota\"}}", "why": "noCredit" },
+  { "says": "Not logged in · Please run /login", "why": "signedOut" },
+  { "says": "Error: Not logged in", "why": "signedOut" },
+  { "says": "OAuth token revoked · Please run /login", "why": "signedOut" },
+  { "says": "Your session has expired. Please run /login", "why": "signedOut" },
+  {
+    "says": "Failed to authenticate: OAuth session expired and could not be refreshed",
+    "why": "signedOut"
+  },
+  {
+    "says": "Your access token could not be refreshed because you have since logged out or signed in to another account. Please log out and sign in again.",
+    "why": "signedOut"
+  },
+  { "says": "unexpected status 401 Unauthorized: Missing bearer", "why": "signedOut" },
+  {
+    "says": "\u001b[31mPlease set an Auth method in your settings.json or specify GEMINI_API_KEY\u001b[0m",
+    "why": "signedOut",
+    "printed": ""
+  },
+  { "says": "Invalid API key · Fix external API key", "why": "noKey" },
+  { "says": "Missing environment variable: `OPENROUTER_API_KEY`.", "why": "noKey" },
+  { "says": "API key not valid. Please pass a valid API key.", "why": "noKey" },
+  {
+    "says": "There's an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it.",
+    "why": "noModel"
+  },
+  {
+    "says": "The 'gpt-9' model is not supported when using Codex with a ChatGPT account.",
+    "why": "noModel"
+  },
+  {
+    "says": "Error: ProviderModelNotFoundError: model not found: ollama/llama9",
+    "why": "noModel",
+    "printed": ""
+  },
+  { "says": "Repeated 529 Overloaded errors", "why": "busy" },
+  {
+    "says": "API Error: Request rejected (429) · this may be a temporary capacity issue",
+    "why": "busy"
+  },
+  { "says": "API Error: 500 Internal server error", "why": "busy" },
+  { "says": "exceeded retry limit, last status: 503 Service Unavailable", "why": "busy" },
+  {
+    "says": "Selected model is at capacity. Please try a different model.",
+    "why": "busy"
+  },
+  {
+    "says": "We're currently experiencing high demand, which may cause temporary errors.",
+    "why": "busy"
+  },
+  { "says": "Unable to connect to API (ConnectionRefused)", "why": "unreachable" },
+  { "says": "API Error: Connection error.", "why": "unreachable" },
+  {
+    "says": "stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)",
+    "why": "unreachable"
+  },
+  {
+    "says": "TypeError: fetch failed\n  cause: getaddrinfo ENOTFOUND api.example.com",
+    "why": "unreachable",
+    "printed": ""
+  },
+  {
+    "says": "stream disconnected before completion: Incomplete response returned, reason: content_filter",
+    "why": null
+  },
+  { "says": "Prompt is too long", "why": null },
+  {
+    "says": "Codex ran out of room in the model's context window. Start a new thread.",
+    "why": null
+  },
+  { "says": "The model declined this task.", "why": null },
+  { "says": "The tests failed: 3 of 12", "why": null },
+  { "says": "Command exited with status 1.", "why": null },
+  { "says": "The page says that 500 people came.", "why": null },
+  { "says": "", "why": null },
+  {
+    "says": "You've hit your usage limit.",
+    "why": null,
+    "printed": "I changed three files."
+  },
+  {
+    "says": "| Edit src/main.rs\nError: usage limit reached",
+    "why": null,
+    "printed": ""
+  },
+  {
+    "says": "Attempt 1 failed with status 429. Retrying with backoff...\nError: ENOENT: no such file",
+    "why": null,
+    "printed": ""
+  }
+]

@@ -639,6 +639,7 @@ mod tests {
     fn profile(adapter: AdapterKind, executable: String, level: PermissionLevel) -> AgentProfile {
         AgentProfile {
             connection: None,
+            second_choice: None,
             id: "p1".into(),
             name: "Checked".into(),
             adapter,

@@ -3,6 +3,7 @@
 //! others). The rest of the app sees only [`Turn`] and [`Output`].
 
 use super::Service;
+use crate::no_answer::Why;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -111,6 +112,8 @@ pub struct Problem {
     pause: Option<Duration>,
     /// The answer of the service to a request that it did not accept.
     refused: Option<String>,
+    /// Set when another AI could answer in its place.
+    pub why: Option<Why>,
 }
 
 impl Problem {
@@ -120,6 +123,7 @@ impl Problem {
             again: false,
             pause: None,
             refused: None,
+            why: None,
         }
     }
 
@@ -194,9 +198,7 @@ impl Line {
             false => format!("{text} It said: {said}"),
         };
         quote(match status {
-            _ if status == 402
-                || has(&["insufficient_quota", "credit balance", "insufficient balance"]) =>
-            {
+            _ if status == 402 || has(NO_CREDIT) => {
                 format!("There is no credit left with {name}. Add some on its website.")
             }
             401 => match self.key {
@@ -205,7 +207,7 @@ impl Line {
             },
             403 => format!("{name} does not let this key use '{model}'. Choose another model, or check what the key may do on its website."),
             404 => format!("{name} does not know the model '{model}', or this key may not use it. Choose another one."),
-            _ if has(&["context_length", "context length", "context window", "too many tokens", "prompt is too long"]) => FULL.into(),
+            _ if has(TOO_LONG) => FULL.into(),
             413 => FULL.into(),
             429 => format!("{name} is busy, or this key reached its limit for now. Try again later."),
             _ if has(&["support tool", "tool use", "tool calling", "tools is not supported", "function calling"]) => format!(
@@ -219,6 +221,40 @@ impl Line {
         })
     }
 }
+
+impl Line {
+    /// Whether another AI could answer after this error: nothing was done, and
+    /// neither the task nor its words are the reason.
+    fn no_answer(&self, status: u16, text: &str) -> Option<Why> {
+        let said = said(text, &|text| self.hide(text)).to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
+        match status {
+            _ if has(&["moderation", "flagged", "content filter", "content_filter"]) => None,
+            _ if status == 402 || has(NO_CREDIT) => Some(Why::NoCredit),
+            401 => Some(Why::NoKey),
+            400 if has(&["api key not valid", "api key expired", "invalid api key"]) => {
+                Some(Why::NoKey)
+            }
+            _ if has(TOO_LONG) => None,
+            403 | 404 => Some(Why::NoModel),
+            408 | 429 | 500.. => Some(Why::Busy),
+            _ => None,
+        }
+    }
+}
+
+const NO_CREDIT: &[&str] = &[
+    "insufficient_quota",
+    "credit balance",
+    "insufficient balance",
+];
+const TOO_LONG: &[&str] = &[
+    "context_length",
+    "context length",
+    "context window",
+    "too many tokens",
+    "prompt is too long",
+];
 
 pub const FULL: &str = "The task is longer than this model can read. Shorten what the step gets, or choose a model that reads more.";
 
@@ -475,6 +511,7 @@ impl Talk {
         // A program that is not running here does not start by itself.
         let away = |error: reqwest::Error| Problem {
             again: !(line.service.local && error.is_connect()),
+            why: Some(Why::Unreachable),
             ..Problem::new(unreachable(line))
         };
         let mut response = call.send().await.map_err(away)?;
@@ -499,11 +536,15 @@ impl Talk {
                 again: matches!(status, 408 | 409 | 429 | 500 | 502..=504 | 529)
                     && !message.starts_with("There is no credit"),
                 pause,
+                why: line.no_answer(status, &text),
                 refused: (status == 400 || status == 422).then_some(text),
                 message,
             });
         }
-        let broke = |_| Problem::passing(format!("The connection to {name} broke off."));
+        let broke = |_| Problem {
+            why: Some(Why::Unreachable),
+            ..Problem::passing(format!("The connection to {name} broke off."))
+        };
         let mut reader = Reader::new(self.service.protocol);
         let mut lines = Lines::default();
         let mut size = 0;
@@ -555,9 +596,10 @@ impl Talk {
                 .map_err(|problem| self.said_so(line, problem))?;
         }
         if !reader.ended {
-            return Err(Problem::passing(format!(
-                "{name} stopped in the middle of its answer."
-            )));
+            return Err(Problem {
+                why: Some(Why::Unreachable),
+                ..Problem::passing(format!("{name} stopped in the middle of its answer."))
+            });
         }
         Ok(self.keep(reader))
     }
@@ -583,6 +625,7 @@ impl Talk {
         };
         Problem {
             again: status != 400,
+            why: line.no_answer(status, &text),
             ..Problem::new(line.explain(status, &text, &self.model))
         }
     }

@@ -59,7 +59,7 @@ pub(super) fn draft_mark(
 }
 
 /// The rows of a step since its last result.
-fn visit_of(rows: Vec<StoredNodeResult>, node_id: &str) -> Vec<StoredNodeResult> {
+pub(super) fn visit_of(rows: Vec<StoredNodeResult>, node_id: &str) -> Vec<StoredNodeResult> {
     let mut visit = Vec::new();
     for row in rows.into_iter().filter(|row| row.node_id == node_id) {
         // Stopping a run does not end what its step has done so far.
@@ -161,7 +161,7 @@ fn copy(db: &SqliteDb, task: &TaskInput, row: &StoredNodeResult) -> crate::db::D
 /// A sample answer of a dry run: nobody is asked, and its result says so.
 pub(super) fn of_sample(db: &SqliteDb, task: &TaskInput, metadata: &mut Value) {
     if let Some(setting) = second::on(&task.node) {
-        let (writer, by) = who(db, &task.node, setting);
+        let (writer, by) = who(db, &task.node, setting, None);
         let opinions = Opinions {
             writer: writer.map(|one| one.name).unwrap_or_default(),
             by,
@@ -177,14 +177,20 @@ fn marked(opinions: &Opinions, part: &str) -> Value {
     mark
 }
 
-/// The AI of a step, and those that check it.
+/// The AI that wrote the answer of a step, and those that check it. Another
+/// one than the step names can have done it (`second_choice.rs`).
 fn who(
     db: &SqliteDb,
     node: &Node,
     setting: &second::SecondOpinion,
+    draft: Option<&StoredNodeResult>,
 ) -> (Option<AgentProfile>, Vec<Checker>) {
     let find = |id: &str| db.get_effective_agent_profile(id).ok().flatten();
-    let writer = node.config.agent_profile_id.as_deref().and_then(find);
+    let stood_in = draft.and_then(|draft| crate::no_answer::stood_in(&about(draft)));
+    let writer = match &stood_in {
+        Some(mark) => find(&mark.by.id),
+        None => node.config.agent_profile_id.as_deref().and_then(find),
+    };
     let by = second::checkers(setting, writer.as_ref(), find);
     (writer, by)
 }
@@ -283,7 +289,7 @@ impl<'a> Look<'a> {
             task.execution.memory.as_ref(),
             told,
         );
-        let writer = who(db, &task.node, setting).0;
+        let writer = who(db, &task.node, setting, Some(&draft)).0;
         let tools = writer.as_ref().is_some_and(|writer| {
             crate::private_mode::provider(writer).opens_files
                 || writer.connection.as_ref().is_some_and(|one| {
@@ -323,7 +329,8 @@ impl<'a> Look<'a> {
         if let Some(outcome) = self.after_the_person()? {
             return Ok(outcome);
         }
-        let (writer, by) = who(self.db, &self.task.node, self.setting);
+        let (writer, by) = who(self.db, &self.task.node, self.setting, Some(&self.draft));
+        let own = writer.as_ref().map(|one| one.id.clone());
         let mut opinions = Opinions {
             writer: writer.map(|one| one.name).unwrap_or_default(),
             by,
@@ -333,15 +340,25 @@ impl<'a> Look<'a> {
         let mut answer = self.draft.stdout.clone();
         let texts = self.quotable();
         // Each for itself: nobody hears what another one said.
-        let first = (self.setting.by.iter())
-            .map(|id| Question {
-                ai: self.ai(id),
+        // The second choice of the first AI can be one of them.
+        for one in &mut opinions.by {
+            if own.as_ref() == Some(&one.id) {
+                one.state = State::NoAnswer;
+                one.problem = "It wrote this answer itself, so it does not check it.".into();
+            }
+        }
+        let mut others: Vec<_> = (opinions.by.iter_mut())
+            .filter(|one| own.as_ref() != Some(&one.id))
+            .collect();
+        let first = (others.iter())
+            .map(|one| Question {
+                ai: self.ai(&one.id),
                 ask: Ask::First,
                 answer: answer.clone(),
                 round: 0,
             })
             .collect();
-        for (one, heard) in opinions.by.iter_mut().zip(self.ask(first).await?) {
+        for (one, heard) in others.iter_mut().zip(self.ask(first).await?) {
             match heard
                 .said
                 .as_deref()
@@ -778,7 +795,13 @@ impl<'a> Look<'a> {
 fn name_of(ai: &AgentProfile, question: &str) -> String {
     let mut who = json!(ai);
     if let Some(all) = who.as_object_mut() {
-        for name in ["name", "bestFor", "role", "defaultTimeoutSecs"] {
+        for name in [
+            "name",
+            "bestFor",
+            "role",
+            "defaultTimeoutSecs",
+            "secondChoice",
+        ] {
             all.remove(name);
         }
     }
@@ -876,6 +899,7 @@ impl Line {
             agent_meta: Some(&profile),
             policy: None,
             extra_meta: None,
+            second: false,
             check: Some(Mark {
                 key: KEY,
                 value: mark,

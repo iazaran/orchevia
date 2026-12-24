@@ -438,7 +438,7 @@ export function CompareAis({
             {picked.length > 0 && (
               <div className="field-hint">
                 For each of the {times(examples, 'example')}:
-                <AttemptEstimate workflow={estimate} />
+                <AttemptEstimate workflow={estimate} test />
                 The AI of today is asked only where its earlier answer fits no more.
               </div>
             )}

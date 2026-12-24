@@ -243,9 +243,9 @@ test('what is left out still exists in the source', () => {
       else assert.ok(new RegExp(`\\b${one}\\b`).test(code), `${file} has no ${one}`);
   }
   for (const [file, list] of Object.entries(ALSO)) {
-    const code = readFileSync(join(ROOT, file), 'utf8').replace(/\s+/g, ' ');
+    const code = readFileSync(join(ROOT, file), 'utf8').toLowerCase();
     for (const text of list)
-      for (const word of text.match(/\p{L}{3,}/gu))
+      for (const word of text.toLowerCase().match(/\p{L}{3,}/gu))
         assert.ok(code.includes(word), `${file} does not say ${word} any more`);
   }
 });

@@ -2,6 +2,7 @@ import { WorkspaceLoader } from './WorkspaceLoader';
 import { NestedRuns, StartedBy } from './NestedRuns';
 import { RunTimeline } from './RunTimeline';
 import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nested';
+import { insteadLine, noAnswerOf, standsInOf } from '../lib/no-answer';
 import { draftOf } from '../lib/outlook';
 import { WrittenReplyDraft } from './ReplyDraft';
 import { unfinished } from '../lib/dashboard';
@@ -2260,7 +2261,12 @@ export function RunsView(): React.JSX.Element {
                     const context = agentContextDetails(r.structuredJson);
                     const denied = permissionDeniedFrom(r.structuredJson);
                     const textUsageHints = extractUsageHints(r.stdout, r.stderr);
-                    const profile = profileForNode(r.nodeId, opinionPart(r)?.by);
+                    const standsIn = standsInOf(r);
+                    const instead = insteadLine(r);
+                    const profile = profileForNode(
+                      r.nodeId,
+                      opinionPart(r)?.by ?? standsIn?.by.id,
+                    );
                     const nested = node?.type === 'workflow' ? nestedProgress(r) : null;
                     // The last step (usually the report) opens expanded; the rest
                     // collapse long logs behind a toggle.
@@ -2595,8 +2601,15 @@ export function RunsView(): React.JSX.Element {
                             stepNumber={(id) => stepNumber.get(id)}
                             labelOf={(id) => stepLabel(id, nodeFor(id)?.label)}
                           />
+                          {instead !== null && (
+                            <div className="step-purpose" dir="auto">
+                              {instead}
+                            </div>
+                          )}
                           {r.error !== undefined &&
                             r.error !== '' &&
+                            // The line above says it.
+                            noAnswerOf(r)?.goesOn === undefined &&
                             (r.status === 'paused' ? (
                               // An approval's prompt, not an error.
                               <p dir="auto" className="field-hint">
@@ -2610,7 +2623,9 @@ export function RunsView(): React.JSX.Element {
                           {denied !== null && (
                             <PermissionDenials
                               denied={denied}
-                              profileId={workflowNode?.config.agentProfileId}
+                              profileId={
+                                standsIn?.by.id ?? workflowNode?.config.agentProfileId
+                              }
                             />
                           )}
                           <SentToAi runId={activeRun.id} row={r} />

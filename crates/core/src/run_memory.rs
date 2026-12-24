@@ -2088,6 +2088,7 @@ mod tests {
     fn the_summarizer_runs_without_tools_or_bypass() {
         let mut profile = crate::agents::AgentProfile {
             connection: None,
+            second_choice: None,
             id: "s".into(),
             name: "S".into(),
             adapter: crate::agents::AdapterKind::Claude,
@@ -2435,6 +2436,7 @@ mod tests {
         let db = SqliteDb::open_in_memory().unwrap();
         let profile = crate::agents::AgentProfile {
             connection: None,
+            second_choice: None,
             id: "sum".into(),
             name: "Summarizer".into(),
             adapter: crate::agents::AdapterKind::Claude,
@@ -2489,6 +2491,7 @@ mod tests {
         let db = SqliteDb::open_in_memory().unwrap();
         let mut profile = crate::agents::AgentProfile {
             connection: None,
+            second_choice: None,
             id: "sum".into(),
             name: "Summarizer".into(),
             adapter: crate::agents::AdapterKind::Claude,

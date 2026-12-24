@@ -421,7 +421,10 @@ impl Engine {
                     (None, NodeKind::Agent) => {
                         let id = node.config.agent_profile_id.as_deref().unwrap_or("");
                         let by = crate::second_opinion::on(node);
+                        let first = profile(id);
+                        let second = first.as_ref().and_then(crate::no_answer::chosen);
                         let ids = std::iter::once(id)
+                            .chain(second)
                             .chain(by.iter().flat_map(|one| one.by.iter().map(String::as_str)));
                         asks.extend(
                             ids.filter_map(profile)

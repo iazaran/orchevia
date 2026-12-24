@@ -32,6 +32,9 @@
  "Alongside you: {0}": [
   0
  ],
+ "Another AI can do a step when {0} does not answer. Choose it in the settings of this AI, under “If it does not answer, ask”.": [
+  0
+ ],
  "Anything left after {0}?": [
   0
  ],
@@ -175,6 +178,10 @@
  ],
  "Handled by {0}.": [
   0
+ ],
+ "If {0} does not answer, {1} is not asked for this step. {2}": [
+  0,
+  1
  ],
  "Install the tool for {0} on Your AI, then choose Check again.": [
   0
@@ -446,6 +453,9 @@
  "This AI sends its texts to {0} now. Look at it again and say yes to that first.": [
   0
  ],
+ "This AI works on this computer, and {0} does not. The texts of a step then go to {1}.": [
+  0
+ ],
  "This file cannot be opened: {0}": [
   0
  ],
@@ -559,7 +569,29 @@
  "{0} by {1}": [
   0
  ],
+ "{0} cannot be reached, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} cannot be reached, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} cannot be reached.": [
+  0
+ ],
  "{0} cannot open files. Choose another AI below, or paste the text into the box.": [
+  0
+ ],
+ "{0} cannot use its model, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} cannot use its model, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} cannot use its model.": [
   0
  ],
  "{0} checks again {1}.": [
@@ -568,8 +600,16 @@
  "{0} could not be looked at.": [
   0
  ],
+ "{0} could not be reached, so {1} did this step.": [
+  0,
+  1
+ ],
  "{0} could not be read.": [
   0
+ ],
+ "{0} could not use its model, so {1} did this step.": [
+  0,
+  1
  ],
  "{0} did not give the file (error {1}).": [
   0
@@ -602,6 +642,14 @@
  "{0} from {1}": [
   1
  ],
+ "{0} had no credit left, so {1} did this step.": [
+  0,
+  1
+ ],
+ "{0} had no key that works, so {1} did this step.": [
+  0,
+  1
+ ],
  "{0} has a matching tool. Choose it for a step below.": [
   0
  ],
@@ -612,6 +660,28 @@
   0
  ],
  "{0} has more. These are the first {1}.": [
+  0
+ ],
+ "{0} has no credit left, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} has no credit left, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} has no credit left.": [
+  0
+ ],
+ "{0} has no key that works, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} has no key that works, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} has no key that works.": [
   0
  ],
  "{0} has no matching tools for these steps.": [
@@ -650,6 +720,21 @@
  "{0} is not a regular file.": [
   0
  ],
+ "{0} is not installed on this computer, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} is not installed on this computer, so {1} did this step.": [
+  0,
+  1
+ ],
+ "{0} is not installed on this computer, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} is not installed on this computer.": [
+  0
+ ],
  "{0} is not there for Orchevia": [
   0
  ],
@@ -665,10 +750,29 @@
  "{0} is saved. Press “Read now” to try it.": [
   0
  ],
+ "{0} is signed out, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} is signed out, so {1} does this step.": [
+  0,
+  1
+ ],
  "{0} is switched off. Switch it on in Settings under Alerts.": [
   0
  ],
  "{0} is there (Orchevia never shows it)": [
+  0
+ ],
+ "{0} is too busy or has a problem of its own, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} is too busy or has a problem of its own, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} is too busy or has a problem of its own.": [
   0
  ],
  "{0} just changed: {1}. If that is right, choose Do it now once more.": [
@@ -727,6 +831,21 @@
  "{0} questions to {1}": [
   1
  ],
+ "{0} reached its limit, so the step goes on with {1}.": [
+  0,
+  1
+ ],
+ "{0} reached its limit, so {1} did this step.": [
+  0,
+  1
+ ],
+ "{0} reached its limit, so {1} does this step.": [
+  0,
+  1
+ ],
+ "{0} reached its limit.": [
+  0
+ ],
  "{0} reads {1} from {2}.": [
   1
  ],
@@ -746,6 +865,14 @@
  "{0} succeeded {1}": [
   0
  ],
+ "{0} was signed out, so {1} did this step.": [
+  0,
+  1
+ ],
+ "{0} was too busy or had a problem of its own, so {1} did this step.": [
+  0,
+  1
+ ],
  "{0} wasn’t found. Choose another helper on the draft screen or go back to Your AI to install it.": [
   0
  ],
@@ -753,6 +880,9 @@
   0
  ],
  "{0} {1} has the change, so it is not done again.": [
+  1
+ ],
+ "{0} {1} was not asked instead. {2}": [
   1
  ],
  "{0} · comes from what starts it": [

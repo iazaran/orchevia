@@ -1,6 +1,7 @@
 /** "What if" in the browser copy (twin of `what_if.rs` and
  * `what_if/history.rs`). It reads the simulated runs and saves nothing. */
 import { nestedBelow, nestedSteps } from './nested';
+import { noAnswerOf, standsInOf } from './no-answer';
 import { isPractice, isRecord, resultMetadata } from './run-controls';
 import { stepLabel } from './run-report';
 import { opinionPart } from './second-opinion';
@@ -164,6 +165,8 @@ function realRows(rows: readonly StoredNodeResult[]): Row[] {
       !reused &&
       about.rehearsed === undefined &&
       ![about.simulated, about.stored].includes(true) &&
+      // An AI that did not answer says nothing about its work.
+      noAnswerOf(row)?.goesOn === undefined &&
       (part !== undefined || about.notDispatched !== true);
     const measured = row.durationMs ?? 0;
     const ms = measured > 0 ? measured : (apart(row.startedAt, row.finishedAt)[0] ?? 0);
@@ -316,7 +319,7 @@ function stepsOf(
       items: [],
     }));
     const visit = getOr(visits, row.nodeId, () => noVisit());
-    const profile = then?.config.agentProfileId;
+    const profile = standsInOf(one.row)?.by.id ?? then?.config.agentProfileId;
     if (tested) {
       if (node.type === 'agent' && profile !== undefined)
         attempt(getOr(seen.tests, profile, noAttempts), visit, index, one);

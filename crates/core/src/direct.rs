@@ -11,6 +11,7 @@ mod tools;
 mod wire;
 
 use crate::mcp::McpServerConfig;
+use crate::no_answer::Why;
 use crate::private_mode::Veil;
 use crate::process::{CommandObserver, CommandSpec, ProcessError, ProcessResult};
 use serde::{Deserialize, Serialize};
@@ -360,6 +361,13 @@ pub fn missing(db: &crate::db::SqliteDb, profile: &crate::agents::AgentProfile) 
     Some(format!("The AI '{}': {problem}", profile.name))
 }
 
+/// Whether it is the key of the profile that is missing here.
+pub(crate) fn missing_key(db: &crate::db::SqliteDb, profile: &crate::agents::AgentProfile) -> bool {
+    let name = profile.connection.as_ref().and_then(Connection::key_name);
+    let keys = crate::keys::list(db).unwrap_or_default();
+    name.is_some_and(|name| !keys.iter().any(|key| key.name == name))
+}
+
 /// Everything one step needs, except the prompt and the value of the key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -480,6 +488,17 @@ enum End {
     /// A limit of the model or of Orchevia, with the part that is there.
     Limit(&'static str, String),
     Failed(String),
+    /// The same for a reason that another AI does not have.
+    NoAnswer(Why, String),
+}
+
+impl End {
+    fn of(why: Option<Why>, problem: String) -> Self {
+        match why {
+            Some(why) => Self::NoAnswer(why, problem),
+            None => Self::Failed(problem),
+        }
+    }
 }
 
 struct Step {
@@ -527,7 +546,7 @@ impl Step {
     ) -> End {
         let line = match open(&job.connection, stop).await {
             Ok(line) => line,
-            Err(problem) => return End::Failed(problem),
+            Err((why, problem)) => return End::of(why, problem),
         };
         self.key.clone_from(&line.key);
         let host = reqwest::Url::parse(&line.address).ok();
@@ -577,7 +596,7 @@ impl Step {
         let reply = elsewhere::ask(line, &job.connection, &job.model, prompt, &alive).await;
         let reply = match reply {
             Ok(reply) => reply,
-            Err(trouble) => return End::Failed(trouble.words()),
+            Err(trouble) => return End::of(trouble.why(), trouble.words()),
         };
         let turn = Turn {
             text: reply.text,
@@ -610,7 +629,7 @@ impl Step {
         for _ in 0..MAX_ROUNDS {
             let turn = match talk.ask(line, &alive).await {
                 Ok(turn) => turn,
-                Err(problem) => return End::Failed(problem.message),
+                Err(problem) => return End::of(problem.why, problem.message),
             };
             self.count(line.service, &job.model, &turn);
             self.report(&turn);
@@ -794,6 +813,10 @@ impl Step {
     fn end(&self, end: End) -> i32 {
         let mut event = json!({"type": "result", "subtype": "success", "is_error": false});
         self.sum(&mut event);
+        let why = match &end {
+            End::NoAnswer(why, _) => Some(*why),
+            _ => None,
+        };
         let (code, said) = match end {
             End::Answer(answer) => {
                 let answer = self.hide(&answer);
@@ -813,8 +836,11 @@ impl Step {
                 }
                 (1, Some(limit_reached(limit).to_string()))
             }
-            End::Failed(problem) => {
+            End::Failed(problem) | End::NoAnswer(_, problem) => {
                 let problem = self.hide(&problem);
+                if let Some(why) = why {
+                    event[crate::no_answer::MARK] = json!(why);
+                }
                 event["subtype"] = "error_during_execution".into();
                 event["is_error"] = true.into();
                 event["result"] = problem.clone().into();
@@ -886,9 +912,14 @@ fn client(address: &str) -> Result<reqwest::Client, String> {
 }
 
 /// Read the key and check that it may go there.
-async fn open(connection: &Connection, stop: &Arc<AtomicBool>) -> Result<Line, String> {
-    let service = service(&connection.service).ok_or("Choose an AI service.")?;
-    let address = connection.base()?;
+async fn open(
+    connection: &Connection,
+    stop: &Arc<AtomicBool>,
+) -> Result<Line, (Option<Why>, String)> {
+    let other = |problem: String| (None, problem);
+    let service =
+        service(&connection.service).ok_or_else(|| other("Choose an AI service.".into()))?;
+    let address = connection.base().map_err(other)?;
     let mut key = None;
     let mut hosts = Vec::new();
     if let Some(name) = connection.key_name() {
@@ -897,20 +928,23 @@ async fn open(connection: &Connection, stop: &Arc<AtomicBool>) -> Result<Line, S
         let read = tokio::task::spawn_blocking(move || {
             crate::keys::read_within(&wanted, KEY_LIMIT, &stop)
         });
-        let saved = read.await.map_err(|_| "The key could not be read.")??;
+        let no_key = |problem: String| (Some(Why::NoKey), problem);
+        let saved = (read.await)
+            .map_err(|_| no_key("The key could not be read.".into()))?
+            .map_err(no_key)?;
         let url = reqwest::Url::parse(&address).ok();
         let host = url
             .as_ref()
             .and_then(|url| url.host_str())
             .unwrap_or_default();
         if !crate::keys::may_go_to(&saved.hosts, host) {
-            return Err(not_there(name, host));
+            return Err(other(not_there(name, host)));
         }
         hosts = saved.hosts;
         key = Some(saved.value);
     }
     Ok(Line {
-        client: client(&address)?,
+        client: client(&address).map_err(other)?,
         address,
         key,
         hosts,
@@ -1058,7 +1092,9 @@ pub(crate) fn look_up_now(
 /// can be reached, and for most of them whether the key works.
 pub async fn models(connection: &Connection) -> Result<Vec<ModelInfo>, String> {
     let stop = Arc::new(AtomicBool::new(false));
-    let line = open(connection, &stop).await?;
+    let line = open(connection, &stop)
+        .await
+        .map_err(|(_, problem)| problem)?;
     match line.service.agent {
         Some(elsewhere::Speaks::Mistral) => return elsewhere::agents(&line).await,
         Some(_) => return Err("This agent has no list to choose from.".into()),

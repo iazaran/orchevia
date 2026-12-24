@@ -485,6 +485,15 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResu
                     let id = config.agent_profile_id.as_deref().unwrap_or("");
                     match db.get_effective_agent_profile(id)? {
                         None => say(format!("The AI '{id}' is not there any more.")),
+                        // Its second choice does the step then.
+                        Some(profile)
+                            if crate::no_answer::replaced(
+                                db,
+                                node,
+                                &profile,
+                                &crate::private_mode::of(db, workflow),
+                            )
+                            .is_some() => {}
                         Some(profile) => {
                             let program = profile.effective_executable();
                             if !crate::engine::is_executable_available(&program) {

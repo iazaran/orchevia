@@ -688,6 +688,8 @@ export interface AgentProfile {
   browser?: boolean | undefined;
   /** `direct` only: the AI service and what its model may do. */
   connection?: AiConnection | undefined;
+  /** The AI that does a step when this one does not answer (`no-answer.ts`). */
+  secondChoice?: string | undefined;
 }
 
 export interface AdapterInfo {
@@ -1396,6 +1398,8 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   )
     errors.push('Best for must be one line up to 160 characters, without credentials.');
   if (profile.id.trim() === '') errors.push('Profile id must not be empty.');
+  if (profile.secondChoice !== undefined && profile.secondChoice === profile.id)
+    errors.push('An AI cannot be asked in its own place. Choose another one.');
   if (
     !Number.isInteger(profile.defaultTimeoutSecs) ||
     profile.defaultTimeoutSecs < 1 ||

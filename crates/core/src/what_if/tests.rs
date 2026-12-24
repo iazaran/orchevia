@@ -633,6 +633,34 @@ fn practice_and_tests_and_runs_of_others_are_no_pieces_of_work() {
 }
 
 #[test]
+fn a_step_that_the_second_choice_did_counts_for_that_ai() {
+    let db = database();
+    let wf = with_ai();
+    invoices(&db, &wf, 6);
+    let ai = |id: &str| json!({"id": id, "name": id});
+    let gave_up =
+        json!({"noAnswer": {"why": "planLimit", "first": ai("big"), "next": ai("small")}});
+    let mut did = paid(0.01);
+    did["standsIn"] = json!({"why": "planLimit", "first": ai("big"), "by": ai("small")});
+    Past::of(&db, &wf).run(
+        "other",
+        "succeeded",
+        now() - Duration::hours(3),
+        &[
+            ("read", "retrying", 0, 900, gave_up),
+            ("read", "succeeded", 1_000, 7_000, did),
+        ],
+    );
+    let view = assume(&db, Vec::new()).view;
+    let read = &view.steps[0];
+    // A limit of a plan says nothing about how well or how fast it works.
+    assert_eq!(read.took.unwrap().count, 6);
+    assert_eq!(read.fails, Some(Count { yes: 0, of: 6 }));
+    assert_eq!(read.others[0].profile_id, "small");
+    assert_eq!(read.others[0].runs, 1);
+}
+
+#[test]
 fn another_ai_brings_the_times_and_costs_it_had_here() {
     let db = database();
     let wf = with_ai();

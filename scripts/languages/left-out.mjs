@@ -115,6 +115,9 @@ const TO_A_PROGRAM = {
   'crates/core/src/direct/elsewhere.rs': [/^(?:Basic|Bearer) /],
   'crates/core/src/direct/wire.rs': [
     'has',
+    'no_answer',
+    'NO_CREDIT',
+    'TOO_LONG',
     /^(?:Basic|Bearer) /,
     // How the services say it, in lower case.
     /^(?:context|credit|insufficient|function|tool) (?:length|window|balance|calling|use)$/,
@@ -264,8 +267,12 @@ const TO_A_PROGRAM = {
   'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS'],
 };
 
-/** Not from here: the built-in workflows come from `builtin-templates.json`. */
+/**
+ * Not from here: the built-in workflows come from `builtin-templates.json`, and
+ * `src/lib/no-answer.ts` has the whole sentences that the core puts together.
+ */
 const FROM_ELSEWHERE = {
+  'crates/core/src/no_answer.rs': ['half', 'says', 'goes_on', 'would_go_on'],
   'src/lib/repeated-work.ts': ['demoRepeatedWork'],
   'crates/core/src/templates.rs': true,
   'crates/core/src/templates/business.rs': true,

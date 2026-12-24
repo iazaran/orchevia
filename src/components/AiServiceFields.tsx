@@ -34,6 +34,7 @@ import { FormError, useSubmitValidation } from './FormValidation';
 import { KeyPicker } from './KeyPicker';
 import { Notice } from './Notice';
 import { OutsideAgentFields } from './OutsideAgentFields';
+import { SecondChoiceField } from './SecondChoiceField';
 import { Segmented } from './Segmented';
 
 /** Orchevia asks for the text alone here, and an agent of another system could act. */
@@ -556,6 +557,12 @@ export function AiServiceEditor({
               onChange={(e) => change({ bestFor: e.target.value || undefined })}
             />
           </div>
+          <SecondChoiceField
+            id={`${id}-second`}
+            profile={form}
+            profiles={profiles}
+            onChange={(secondChoice) => change({ secondChoice })}
+          />
           <label className="check-row">
             <input
               type="checkbox"

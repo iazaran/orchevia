@@ -1587,9 +1587,14 @@ impl<'a> Look<'a> {
                 "Answer in the Inbox or on your phone, or turn its questions off in the step.",
             );
         }
-        let Some(profile) = self.profile(node).cloned() else {
+        let Some(mut profile) = self.profile(node).cloned() else {
             return;
         };
+        if ready && !crate::motif::enabled(here.workflow) {
+            if let Some(second) = self.second_choice(here, node, &profile) {
+                profile = second;
+            }
+        }
         let mode = profile.working_dir_mode;
         let changes = needs(&node.config.required_tools, FILE_TOOLS);
         if mode == WorkingDirMode::Node {
@@ -1614,6 +1619,43 @@ impl<'a> Look<'a> {
             );
         }
         self.reached(here, &profile);
+    }
+
+    /// What the second choice of its AI means for this step. Gives that one when
+    /// the first is not ready here, so the other does the step.
+    fn second_choice(
+        &mut self,
+        here: Here<'_>,
+        node: &Node,
+        first: &AgentProfile,
+    ) -> Option<AgentProfile> {
+        use crate::no_answer::{replaced, second, Second};
+        let privacy = crate::private_mode::of(self.db, here.workflow);
+        let about = Finding {
+            profile_id: Some(first.id.clone()),
+            ..self.finding(here, "ai-second-choice", Kind::Ai, Place::Agents)
+        };
+        if let Some((why, second)) = replaced(self.db, node, first, &privacy) {
+            self.say(
+                about,
+                Severity::Fine,
+                why.would_go_on(&first.name, &second.name),
+                "Make the first AI ready in Settings → AI agents, or choose the other one in the step.",
+            );
+            return Some(second);
+        }
+        if let Second::Refused(second, because) = second(self.db, node, first, &privacy) {
+            self.say(
+                about,
+                Severity::Fine,
+                format!(
+                    "If {} does not answer, {} is not asked for this step. {because}",
+                    first.name, second.name
+                ),
+                "Choose another AI for such a case in Settings → AI agents.",
+            );
+        }
+        None
     }
 
     /// Whether the service or the program of an AI is there.

@@ -21,6 +21,7 @@ import type { McpServerConfig } from './integrations';
 import { shown, t } from './language';
 import { draftPlace, type OutlookAccount } from './outlook';
 import { nestedBelow, nestedSteps, type WorkflowLookup } from './nested';
+import { secondOf } from './no-answer';
 import { readableText } from './plain-condition';
 import { messageTarget, siteOf } from './plain-steps';
 import {
@@ -132,7 +133,10 @@ function agentTouches(
     add('thinks', 'Asks an AI', shown('the one you choose'));
     add('changes', 'Can change files in', own);
   }
-  for (const saved of found) {
+  // So can the one that does the step when the first one does not answer.
+  const others = names.profiles.filter((one) => !mayAct(one.connection));
+  const seconds = found.flatMap((one) => secondOf(one, others) ?? []);
+  for (const saved of new Set([...found, ...seconds])) {
     const profile = resolveForRun(
       saved,
       names.permissionDefault ?? null,

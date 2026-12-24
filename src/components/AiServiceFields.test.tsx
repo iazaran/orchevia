@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { aiService } from '../lib/ai-services';
-import { serviceProfile, type AgentProfile } from '../lib/agents';
+import { createDefaultProfile, serviceProfile, type AgentProfile } from '../lib/agents';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { useAppStore } from '../store';
 import { AiServiceEditor } from './AiServiceFields';
@@ -121,6 +121,21 @@ describe('connecting an agent of another system', () => {
 });
 
 describe('connecting an AI service', () => {
+  it('keeps who is asked when it does not answer', async () => {
+    const other = { ...createDefaultProfile('claude'), id: 'claude', name: 'Claude' };
+    useAppStore.setState({ profiles: [other] });
+    await backend.saveKey('mine', 'secret-value', ['api.anthropic.com']);
+    open();
+    const more = screen.getByText('Name, kind of work and more').closest('details');
+    expect(more).not.toHaveAttribute('open');
+    expect(more).toContainElement(screen.getByLabelText('If it does not answer, ask'));
+    change('If it does not answer, ask', 'claude');
+    await screen.findByRole('option', { name: 'mine' });
+    change('Key', 'mine');
+    fireEvent.click(await screen.findByRole('button', { name: 'claude-sonnet-5-6' }));
+    expect(save()).toMatchObject({ secondChoice: 'claude' });
+  });
+
   it('needs a key and a model, and nothing else', async () => {
     await backend.saveKey('claude', 'secret-value', ['api.anthropic.com']);
     open();

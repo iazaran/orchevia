@@ -662,6 +662,36 @@ async fn a_start_that_cannot_be_isolated_is_refused() {
     assert!(error.contains("inside a Git repository"), "{error}");
 }
 
+/// It would work on the person's own checkout.
+#[tokio::test]
+async fn a_second_choice_with_a_folder_of_its_own_is_not_asked() {
+    let b = Bench::new();
+    for (id, program, more) in [
+        ("p", "/nowhere/ai", json!({"secondChoice": "s"})),
+        (
+            "s",
+            "true",
+            json!({"workingDirMode": "profile", "workingDir": b.dir()}),
+        ),
+    ] {
+        let mut profile = json!({"id": id, "name": id, "adapter": "custom", "executable": program});
+        for (key, value) in more.as_object().unwrap() {
+            profile[key] = value.clone();
+        }
+        let profile: AgentProfile = serde_json::from_value(profile).unwrap();
+        b.db.upsert_agent_profile(&profile).unwrap();
+    }
+    let wf = b.workflow(&[("ai", "agent", json!({"agentProfileId":"p","prompt":"Hi"}))]);
+    b.run(&wf, "r").await;
+    assert_eq!(b.status("r"), RunStatus::Failed);
+    let errors = b.errors("r");
+    assert!(
+        errors.contains("s was not asked instead. AI agent 's' uses a folder of its own"),
+        "{errors}"
+    );
+    b.assert_project_untouched();
+}
+
 /// A letter that is saved elsewhere first says nothing about the project.
 #[tokio::test]
 async fn the_folder_of_a_file_step_is_not_the_project() {

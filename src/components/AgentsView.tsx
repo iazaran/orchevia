@@ -2,7 +2,7 @@ import './AgentsView.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { byName, findable } from '../lib/language';
 import { getBackend } from '../lib/backend';
-import { aisOf } from '../lib/second-opinion';
+import { aisOf, namesOf } from '../lib/second-opinion';
 import {
   ADAPTER_LABELS,
   ADAPTERS,
@@ -79,6 +79,8 @@ import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { MoreSettings } from './MoreSettings';
+import { SecondChoiceField } from './SecondChoiceField';
+import { secondFor, secondOf } from '../lib/no-answer';
 import { durationText } from '../lib/duration';
 import { errorMessage } from '../lib/errors';
 import { LinesTextarea } from './DraftText';
@@ -370,10 +372,17 @@ export function AgentsView(): React.JSX.Element {
   };
 
   const remove = (id: string, name: string): void => {
+    const waiting = secondFor(id, profiles);
     void confirmDialog({
       title: `Delete '${name}'?`,
-      message:
+      message: [
         'The program stays installed. A workflow that uses it needs another AI before it can run.',
+        ...(waiting.length === 0
+          ? []
+          : [
+              `It is also the second choice of ${namesOf(waiting)}. That choice is cleared too.`,
+            ]),
+      ].join(' '),
       confirmLabel: 'Delete',
       danger: true,
     }).then((ok) => {
@@ -592,6 +601,7 @@ export function AgentsView(): React.JSX.Element {
     );
     const issue = validateProfile(p, cli?.catalog)[0] ?? modelNotice(p, cli?.catalog);
     const count = workflowUse.get(p.id) ?? 0;
+    const second = secondOf(p, profiles);
     return (
       <section className="profile-card agent-profile-row" key={p.id} aria-label={p.name}>
         <div className="profile-head">
@@ -715,6 +725,12 @@ export function AgentsView(): React.JSX.Element {
               <dt>Stops after</dt>
               <dd>{durationText(p.defaultTimeoutSecs)}</dd>
             </div>
+            {second !== undefined && (
+              <div>
+                <dt>If it does not answer, ask</dt>
+                <dd dir="auto">{second.name}</dd>
+              </div>
+            )}
             {p.adapter === 'claude' && (
               <div>
                 <dt>Browser</dt>
@@ -1503,6 +1519,7 @@ function ProfileEditor({
 
   const changedSettings = [
     ...((form.bestFor ?? '').trim() === '' ? [] : ['what it is best for']),
+    ...(form.secondChoice === undefined ? [] : ['the second AI']),
     ...(form.adapter === 'custom' || (form.executable ?? '').trim() === ''
       ? []
       : ['where the program is']),
@@ -1783,6 +1800,12 @@ function ProfileEditor({
             drafts workflows reads it, so leave out private things.
           </span>
         </div>
+        <SecondChoiceField
+          id="prof-second"
+          profile={form}
+          profiles={profiles}
+          onChange={(secondChoice) => set({ secondChoice })}
+        />
         <div className="profile-editor-grid">
           {form.adapter !== 'custom' && executableField}
           <div className="field">

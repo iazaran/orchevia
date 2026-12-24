@@ -118,12 +118,15 @@ struct Row {
     talk: bool,
     /// The part of this row when other AIs check the answer.
     part: Option<String>,
+    /// The AI that did it in the place of the one that the step names.
+    by: Option<String>,
 }
 
 /// What a row says about itself, without its texts.
 const ABOUT: &str = "json_extract(n.structured_json, '$.branch', '$.reusedFrom.runId',
     '$.simulated', '$.notDispatched', '$.agentUsage.reported_cost_usd',
-    '$.stored', '$.sent', '$.secondOpinion.part')";
+    '$.stored', '$.sent', '$.secondOpinion.part', '$.standsIn.by.id',
+    '$.noAnswer.next.id')";
 const TYPES: &str = "json_type(n.structured_json, '$.standing') IS NOT NULL,
     json_type(n.structured_json, '$.rehearsed') IS NOT NULL,
     json_type(n.structured_json, '$.feedbackCheck') IS NOT NULL,
@@ -213,7 +216,9 @@ fn rows_of(db: &SqliteDb, ids: &[String]) -> DbResult<Vec<Vec<Row>>> {
                 && !practice
                 && (part.is_some() || (about[3] != true && about[3] != 1))
                 && about[5] != true
-                && about[5] != 1;
+                && about[5] != 1
+                // An AI that did not answer says nothing about its work.
+                && about[9].is_null();
             let (started_at, finished_at) = (time(row.get(2)?), time(row.get(3)?));
             let measured = row.get::<_, Option<f64>>(4)?.filter(|ms| *ms > 0.0);
             let one = Row {
@@ -233,6 +238,7 @@ fn rows_of(db: &SqliteDb, ids: &[String]) -> DbResult<Vec<Vec<Row>>> {
                 by_itself: row.get::<_, bool>(6)? || about[6] == true || about[6] == 1,
                 talk: row.get(8)?,
                 part,
+                by: about[8].as_str().map(str::to_string),
                 items: row.get(9)?,
             };
             Ok(real.then_some(one))
@@ -336,8 +342,8 @@ impl History {
             }
             let seen = self.steps.entry(row.node_id.clone()).or_default();
             let visit = visits.entry(row.node_id.as_str()).or_default();
-            let ai = then
-                .and_then(|then| then.config.agent_profile_id.clone())
+            let ai = (row.by.clone())
+                .or_else(|| then.and_then(|then| then.config.agent_profile_id.clone()))
                 .filter(|id| now.config.agent_profile_id.as_ref() != Some(id));
             if run.tested {
                 if now.kind != NodeKind::Agent {

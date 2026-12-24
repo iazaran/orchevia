@@ -117,3 +117,17 @@ it('counts the workflows a step runs, and says when a list has no known length',
   expect(screen.getByText(/USD 12\.00/)).toBeInTheDocument();
   expect(read).toHaveBeenCalledOnce();
 });
+
+it('counts the second choice of an AI, but not in a test of one AI', () => {
+  __setMockBackendForTests();
+  const second = { ...profile, id: 'other', name: 'Other' };
+  useAppStore.setState({ profiles: [{ ...profile, secondChoice: 'other' }, second] });
+  const { rerender } = render(<AttemptEstimate workflow={looping()} />);
+  expect(screen.getByText('Up to 8 AI attempts')).toBeInTheDocument();
+  expect(
+    screen.getByText(/second choice of an AI is counted too, for when the first one/),
+  ).toBeInTheDocument();
+  rerender(<AttemptEstimate workflow={looping()} test />);
+  expect(screen.getByText('Up to 4 AI attempts')).toBeInTheDocument();
+  expect(screen.queryByText(/second choice/)).toBeNull();
+});

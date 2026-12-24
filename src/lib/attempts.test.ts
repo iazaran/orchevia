@@ -44,6 +44,37 @@ it('counts the AIs that check an answer, each with its own model', () => {
   ]);
 });
 
+it('counts the second choice of an AI, which gets the tries of the step again', () => {
+  const claude = {
+    ...createDefaultProfile('claude'),
+    id: 'c',
+    model: 'opus',
+    secondChoice: 'x',
+  };
+  const codex = { ...createDefaultProfile('codex'), id: 'x', model: 'gpt-6' };
+  const workflow = createEmptyWorkflow('Second');
+  const count = (config: NodeConfig): ReturnType<typeof countAttempts> => {
+    const position = { x: 0, y: 0 };
+    const step = { id: 'a', type: 'agent' as const, position, config };
+    return countAttempts(
+      { ...workflow, nodes: [{ ...step, config: { agentProfileId: 'c', ...config } }] },
+      [claude, codex],
+      () => undefined,
+    );
+  };
+  const retry = { maxAttempts: 3, delayMs: 0 };
+  const both = count({ retry, secondOpinion: { by: ['c'] } });
+  expect(both.seconds).toBe(true);
+  // The first answers and replies to its critic, or the second does.
+  expect(both.groups.map(({ attempts, model }) => [attempts, model?.name])).toEqual([
+    [6, 'opus'],
+    [3, 'gpt-6'],
+  ]);
+  const alone = count({ retry, sessionGroup: 'g' });
+  expect(alone).not.toHaveProperty('seconds');
+  expect(alone.groups.map(({ attempts }) => attempts)).toEqual([3]);
+});
+
 it('groups AI steps by model and leaves unknown models apart', () => {
   const claude = { ...createDefaultProfile('claude'), id: 'c', model: 'opus' };
   const twin = { ...claude, id: 'c2' };

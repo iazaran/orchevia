@@ -2,6 +2,7 @@ import { renderPromptStrict, type AdapterKind, type AgentProfile } from './agent
 import { checksOn, isTested } from './checks';
 import { actsByItself } from './exact-steps';
 import { listItems, type WorkflowLookup } from './nested';
+import { secondOf } from './no-answer';
 import { allowedRounds } from './questions';
 import { estimateRangeUsd } from './run-controls';
 import { opinionAttempts, opinionOn } from './second-opinion';
@@ -29,17 +30,19 @@ export function stepAttempts(config: NodeConfig, writesAgain = false): number {
 const writesAgain = (node: WorkflowNode): boolean =>
   checksOn(node).some(isTested) && !actsByItself(node);
 
-/** The most attempts of one step for each AI: its own, and those that check its
- * answer. */
-export function attemptsOf(node: WorkflowNode): { id: string | null; most: number }[] {
+/** The most attempts of one step for each AI: its own, the second choice of that
+ * one, and those that check its answer. */
+export function attemptsOf(
+  node: WorkflowNode,
+  second?: AgentProfile,
+): { id: string | null; most: number }[] {
   const { config } = node;
   const visits = visitsOf(config);
   const opinions = opinionAttempts(node, actsByItself(node));
+  const own = stepAttempts(config, writesAgain(node));
   return [
-    {
-      id: config.agentProfileId ?? null,
-      most: stepAttempts(config, writesAgain(node)) + visits * opinions.writer,
-    },
+    { id: config.agentProfileId ?? null, most: own + visits * opinions.writer },
+    ...(second === undefined ? [] : [{ id: second.id, most: own }]),
     ...(opinionOn(node)?.by ?? []).map((id) => ({ id, most: visits * opinions.each })),
   ];
 }
@@ -59,6 +62,8 @@ export interface AttemptCount {
   below: boolean;
   /** A list whose items only the run knows: it counts as one item here. */
   openList: boolean;
+  /** An AI has a second choice, whose attempts are counted too. */
+  seconds?: true;
 }
 
 /** The items a step goes through, or null when only the run knows. */
@@ -97,7 +102,14 @@ export function countAttempts(
     for (const node of current.nodes) {
       const { type, config } = node;
       if (type === 'agent') {
-        for (const { id, most } of attemptsOf(node)) {
+        const first = profiles.find((p) => p.id === config.agentProfileId);
+        // A conversation is known to the first one only.
+        const second =
+          first === undefined || config.sessionGroup !== undefined
+            ? undefined
+            : secondOf(first, profiles);
+        if (second !== undefined) count.seconds = true;
+        for (const { id, most } of attemptsOf(node, second)) {
           const profile = profiles.find((p) => p.id === id);
           const name = profile?.model?.trim() ?? '';
           const known =

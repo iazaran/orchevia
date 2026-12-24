@@ -1,0 +1,103 @@
+[
+  {
+    "why": null,
+    "says": [
+      "content[_ -]filter",
+      "context[_ -](?:window|length)",
+      "prompt is too long",
+      "too many tokens"
+    ]
+  },
+  {
+    "why": "noCredit",
+    "says": [
+      "credit balance is too low",
+      "no credits? left",
+      "insufficient[_ ](?:quota|balance|credits?|funds)",
+      "out of (?:usage |extra |api )?credits",
+      "out of (?:extra )?usage\\b",
+      "requires usage credits",
+      "\\b402 payment required"
+    ]
+  },
+  {
+    "why": "planLimit",
+    "says": [
+      "\\b(?:usage|session|weekly|daily|monthly|plan|5-hour) limit (?:has been )?reached",
+      "\\bhit your\\b[^.\\n]{0,60}\\b(?:limit|spend cap)\\b",
+      "\\breached your\\b[^.\\n]{0,60}\\blimit\\b",
+      "quota exceeded",
+      "exceeded your (?:current |daily |monthly )?quota",
+      "exhausted your (?:daily |monthly )?(?:quota|capacity)",
+      "quota will reset"
+    ]
+  },
+  {
+    "why": "signedOut",
+    "says": [
+      "\\bnot (?:logged|signed) in\\b",
+      "please run /login",
+      "\\blogin (?:has )?expired",
+      "session (?:has )?expired",
+      "oauth token (?:has )?(?:been )?(?:expired|revoked)",
+      "(?:access|refresh) token (?:could not be refreshed|has expired|was revoked)",
+      "please (?:log|sign) (?:in|out)\\b",
+      "failed to authenticate",
+      "\\bauthentication[_ ](?:error|failed)\\b",
+      "\\b401 unauthorized\\b",
+      "please set an auth method"
+    ]
+  },
+  {
+    "why": "noKey",
+    "says": [
+      "invalid (?:x-)?api[- ]key",
+      "incorrect api key",
+      "api key (?:is )?(?:not valid|invalid|missing|not found|expired)",
+      "missing api key",
+      "missing environment variable",
+      "\\bapi_key\\b[^\\n]{0,40}\\b(?:not set|not found|missing)"
+    ]
+  },
+  {
+    "why": "noModel",
+    "says": [
+      "issue with the selected model",
+      "model is not supported",
+      "\\bmodel\\b[^\\n]{0,80}\\bdoes not exist\\b",
+      "\\bmodel ?not ?found",
+      "unknown model\\b"
+    ]
+  },
+  {
+    "why": "busy",
+    "says": [
+      "\\boverloaded\\b",
+      "overloaded_error",
+      "\\brate[_ -]limit",
+      "too many requests",
+      "resource_exhausted",
+      "(?:status|error|code|rejected):? ?\\(?(?:429|5[0-9][0-9])\\b",
+      "internal server error",
+      "service unavailable",
+      "bad gateway",
+      "gateway time-?out",
+      "\\bat capacity\\b",
+      "experiencing high (?:demand|load)"
+    ]
+  },
+  {
+    "why": "unreachable",
+    "says": [
+      "unable to connect to (?:the )?(?:api|anthropic)",
+      "\\bconnection (?:error|failed|refused|reset|timed out)\\b",
+      "can(?:not|'t) (?:be reached|reach the api)",
+      "\\b(?:econnrefused|econnreset|enotfound|etimedout|eai_again)\\b",
+      "\\bfetch failed\\b",
+      "network is unreachable",
+      "could not resolve host",
+      "error sending request",
+      "stream disconnected before completion"
+    ]
+  }
+]

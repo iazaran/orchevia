@@ -36,6 +36,7 @@ import { errorMessage } from './errors';
 import { isFullPath } from './paths';
 import { isOutlookId } from './outlook';
 import { nestedSteps } from './nested';
+import { secondOf } from './no-answer';
 import { MAY_LEAVE, type Privacy } from './private-mode';
 import { isSeenToRead, shownSteps } from './rehearsal';
 import { opinionOn } from './second-opinion';
@@ -316,7 +317,9 @@ export class MockAlongside {
           heldSteps.add(node);
           held.push(name);
         } else if (why === undefined && node.type === 'agent') {
-          for (const id of [node.config.agentProfileId, ...(opinionOn(node)?.by ?? [])]) {
+          const second = profile && secondOf(profile, profiles)?.id;
+          const checkers = opinionOn(node)?.by ?? [];
+          for (const id of [profile?.id, second, ...checkers]) {
             const one = profiles.find((known) => known.id === id);
             if (one !== undefined) asks.push(asked(name, one));
           }

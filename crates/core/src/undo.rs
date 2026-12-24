@@ -1627,12 +1627,18 @@ pub(crate) fn left_by(db: &SqliteDb, run_id: &str) -> Found<(Vec<Left>, bool)> {
 
 /// Whether a step of this run changed files in the folder that it worked in.
 pub(crate) fn changed_by(db: &SqliteDb, run_id: &str, step: &str) -> bool {
+    changed_since(db, run_id, step, DateTime::<Utc>::MIN_UTC)
+}
+
+/// The same for what it changed at this time or later.
+pub(crate) fn changed_since(db: &SqliteDb, run_id: &str, step: &str, since: DateTime<Utc>) -> bool {
     let record = Store::of(db)
         .filter(|store| store.0.is_dir())
         .zip(first_run(db, run_id))
         .and_then(|(store, first)| store.settled(&first.run.id).ok().flatten());
     record.is_some_and(|record| {
-        let mut steps = record.changes.values().flat_map(|change| &change.steps);
+        let changes = record.changes.values().filter(|one| one.until >= since);
+        let mut steps = changes.flat_map(|change| &change.steps);
         steps.any(|(run, by)| run == run_id && by == step)
     })
 }

@@ -486,6 +486,18 @@ pub struct Sent {
     pub at: String,
 }
 
+/// A step that another AI did, because the first one did not answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Instead {
+    pub step: String,
+    pub at: String,
+    pub why: crate::no_answer::Why,
+    /// The names of both, as they were then.
+    pub first: String,
+    pub by: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OpenKind {
@@ -578,6 +590,8 @@ pub struct Evidence {
     pub disagreements: Vec<Disagreement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub opinions: Vec<Opinion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instead: Vec<Instead>,
     pub decisions: Vec<Decision>,
     pub outside: Vec<Sent>,
     pub open: Vec<Open>,
@@ -751,6 +765,7 @@ pub fn of_run(db: &SqliteDb, run_id: &str) -> Result<Evidence, String> {
         statements: Vec::new(),
         disagreements: Vec::new(),
         opinions: Vec::new(),
+        instead: Vec::new(),
         decisions: Vec::new(),
         outside: Vec::new(),
         open: Vec::new(),
@@ -824,7 +839,28 @@ fn add(all: &mut Evidence, one: &mut One<'_>) -> DbResult<()> {
     all.statements.extend(statements);
     all.disagreements.extend(disagreements);
     all.opinions.extend(opinions);
+    all.instead.extend(done_instead(one));
     Ok(())
+}
+
+/// Each step once, as it was done last.
+fn done_instead(one: &One<'_>) -> Vec<Instead> {
+    let mut found: Vec<(&str, Instead)> = Vec::new();
+    for row in one.rows.iter().filter(|row| row.status == "succeeded") {
+        found.retain(|(id, _)| *id != row.node_id);
+        let about = one.about.get(&row.id).unwrap_or(NOTHING);
+        if let Some(mark) = crate::no_answer::stood_in(about) {
+            let instead = Instead {
+                step: one.step(&row.node_id),
+                at: row.finished_at.unwrap_or(row.started_at).to_rfc3339(),
+                why: mark.why,
+                first: mark.first.name,
+                by: mark.by.name,
+            };
+            found.push((&row.node_id, instead));
+        }
+    }
+    found.into_iter().map(|(_, instead)| instead).collect()
 }
 
 impl Evidence {
@@ -890,6 +926,7 @@ impl Evidence {
         cut(self.open.len());
         cut(self.decisions.len());
         cut(self.opinions.len());
+        cut(self.instead.len());
         self.about.truncate(MOST_LINES);
         self.checks.truncate(MOST_LINES);
         self.statements.truncate(MOST_LINES);
@@ -897,6 +934,7 @@ impl Evidence {
         self.open.truncate(MOST_LINES);
         self.decisions.truncate(MOST_LINES);
         self.opinions.truncate(MOST_LINES);
+        self.instead.truncate(MOST_LINES);
         self.left_out += left_out;
     }
 }

@@ -17,6 +17,7 @@ const EMPTY: Evidence = {
   checks: [],
   statements: [],
   disagreements: [],
+  instead: [],
   decisions: [],
   outside: [],
   open: [],

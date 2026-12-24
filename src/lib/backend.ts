@@ -53,6 +53,7 @@ import {
   type NestedProgress,
   type WorkflowLookup,
 } from './nested';
+import { goesOn, secondForStep, secondOf, standsInOf, type Why } from './no-answer';
 import {
   LIMITED_ABOVE,
   MAX_NESTED_RUNS,
@@ -3510,7 +3511,9 @@ class MockBackend implements Backend {
               this.websites.list(),
               this.apps.list(),
             ) ??
-            this.missingForAgent(node) ??
+            (!isMotif(each) && this.replaced(node, this.privacy.of(each)) !== null
+              ? null
+              : this.missingForAgent(node)) ??
             this.missingCheckers(node)[0]?.message ??
             null;
           if (problem !== null) throw new Error(problem);
@@ -4972,13 +4975,36 @@ class MockBackend implements Backend {
           if (!(await this.checkedByOthers(workflow, run, node))) return;
           continue;
         }
-        const live = this.startResult(runId, nodeId, 'Agent is running (browser mock).');
-        await new Promise((resolve) => {
-          this.timers.set(runId, setTimeout(resolve, 350));
-        });
-        const stillRunning = this.runs.find((r) => r.id === runId)?.status === 'running';
-        if (!stillRunning) return;
-        const profileId = node.config.agentProfileId ?? '';
+        const says = 'Agent is running (browser mock).';
+        const worked = async (): Promise<boolean> => {
+          await new Promise((resolve) => {
+            this.timers.set(runId, setTimeout(resolve, 350));
+          });
+          return this.runs.find((r) => r.id === runId)?.status === 'running';
+        };
+        let live = this.startResult(runId, nodeId, says);
+        if (!(await worked())) return;
+        // An AI without its key does not answer, so its second choice does the step.
+        const other = isMotif(workflow)
+          ? null
+          : this.replaced(node, this.privacyOfRun(run));
+        if (other !== null) {
+          const { why } = other;
+          const [first, by] = [other.first, other.by].map(({ id, name }) => ({
+            id,
+            name,
+          }));
+          this.completeResult(live, 'retrying', '');
+          live.error = goesOn(why, other.first, other.by);
+          live.structuredJson = JSON.stringify({
+            notDispatched: true,
+            noAnswer: { why, first, next: by },
+          });
+          live = this.startResult(runId, nodeId, says);
+          live.structuredJson = JSON.stringify({ standsIn: { why, first, by } });
+          if (!(await worked())) return;
+        }
+        const profileId = other?.by.id ?? node.config.agentProfileId ?? '';
         const profile = this.profiles.get(profileId);
         if (profile === undefined) {
           this.completeResult(
@@ -6739,7 +6765,9 @@ class MockBackend implements Backend {
         // An AI that only checked the answer of a step is another one.
         const checked = isRecord(meta.secondOpinion) ? meta.secondOpinion.by : undefined;
         const profileId =
-          typeof checked === 'string' ? checked : (agentProfiles.get(row.nodeId) ?? null);
+          typeof checked === 'string'
+            ? checked
+            : (standsInOf(row)?.by.id ?? agentProfiles.get(row.nodeId) ?? null);
         const profile: (typeof summary.byProfile)[number] = profiles.get(profileId) ?? {
           profileId,
           runs: 0,
@@ -7306,7 +7334,13 @@ class MockBackend implements Backend {
   private rightsOf(workflows: Workflow[]): unknown {
     const profiles = this.effectiveProfiles();
     const steps = workflows.flatMap((workflow) => workflow.nodes);
-    const agents = [...new Set(steps.flatMap((s) => s.config.agentProfileId ?? []))]
+    // The second choice of an AI can do its step in its place.
+    const asked = steps.flatMap((s) => {
+      const first = profiles.find((one) => one.id === s.config.agentProfileId);
+      const second = first && secondOf(first, profiles)?.id;
+      return [s.config.agentProfileId ?? [], second ?? []].flat();
+    });
+    const agents = [...new Set(asked)]
       .sort()
       .map((id) => [id, profiles.find((profile) => profile.id === id) ?? null] as const);
     const connections = agents.flatMap(([, profile]) => profile?.connection ?? []);
@@ -7659,7 +7693,10 @@ class MockBackend implements Backend {
     if ((workflow.defaults?.repoDir ?? '').trim() !== '') return false;
     if (node.type !== 'agent') return true;
     const profile = this.profiles.get(node.config.agentProfileId ?? '');
-    return profile === undefined || profile.workingDirMode === 'node';
+    const second = profile && secondOf(profile, [...this.profiles.values()]);
+    return [profile, second ?? profile].some(
+      (one) => one === undefined || one.workingDirMode === 'node',
+    );
   }
 
   /** The workspace folder a new run records, or null when no step uses it. */
@@ -8438,6 +8475,8 @@ class MockBackend implements Backend {
 
   async deleteAgentProfile(id: string): Promise<boolean> {
     const removed = this.profiles.delete(id);
+    for (const profile of this.profiles.values())
+      if (profile.secondChoice === id) delete profile.secondChoice;
     // A memory that summarized with it goes back to shortening older runs.
     for (const memory of this.memories.values())
       if (memory.summarizerProfileId === id) delete memory.summarizerProfileId;
@@ -9077,6 +9116,8 @@ class MockBackend implements Backend {
           this.websites.list(),
           this.apps.list(),
         ) ?? this.missingForAgent(node),
+      missingFor: (profile) => this.missingFor(profile),
+      noAnswer: this.noAnswer,
       checkers: (node) => this.missingCheckers(node),
       held: budget?.holdAutomations === true && spentUsd >= budget.monthlyUsd,
       hasMailbox: (workflowId) =>
@@ -9410,8 +9451,14 @@ class MockBackend implements Backend {
   /** Mirrors Rust `direct::missing` for the agent of a step. */
   private missingForAgent(node: WorkflowNode): string | null {
     const profile = this.profiles.get(node.config.agentProfileId ?? '');
-    if (node.type !== 'agent' || profile?.connection === undefined) return null;
+    return node.type !== 'agent' || profile === undefined
+      ? null
+      : this.missingFor(profile);
+  }
+
+  private missingFor(profile: AgentProfile): string | null {
     const { connection } = profile;
+    if (connection === undefined) return null;
     const app = (connection.apps ?? []).some(
       (id) => this.mcpServers.get(id)?.enabled !== true,
     );
@@ -9421,6 +9468,25 @@ class MockBackend implements Backend {
         ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.'
         : null);
     return problem === null ? null : `The AI '${profile.name}': ${problem}`;
+  }
+
+  /** Why nobody would get an answer of this AI. A browser only knows the keys. */
+  private noAnswer = ({ connection }: AgentProfile): Why | null =>
+    connection !== undefined && this.missingKey(connection) !== null ? 'noKey' : null;
+
+  /** Who does this step because its AI is not ready (Rust `no_answer::replaced`). */
+  private replaced(
+    node: WorkflowNode,
+    privacy: Privacy,
+  ): { why: Why; first: AgentProfile; by: AgentProfile } | null {
+    const all = this.effectiveProfiles();
+    const first = all.find((one) => one.id === node.config.agentProfileId);
+    const why = first === undefined ? null : this.noAnswer(first);
+    if (node.type !== 'agent' || first === undefined || why === null) return null;
+    const second = secondForStep(node, first, all, privacy, (one) =>
+      this.missingFor(one),
+    );
+    return second.is === 'ready' ? { why, first, by: second.by } : null;
   }
 
   /** Mirrors Rust `second_opinion::missing`, as far as a browser can see it. */

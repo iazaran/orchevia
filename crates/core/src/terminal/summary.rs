@@ -394,6 +394,11 @@ impl Progress {
                 "running" => format!("{name}: started{again}"),
                 "succeeded" => format!("{name}: done in {time}"),
                 "failed" => format!("{name}: failed after {time}{code}"),
+                // Another AI goes on, and the row says why.
+                "retrying" if state.handed_over => {
+                    let why = state.error.as_deref().unwrap_or_default();
+                    format!("{name}: {}", without_secrets(why, &HashMap::new()))
+                }
                 "retrying" => format!("{name}: failed after {time}{code}, tries again"),
                 "cancelled" => format!("{name}: cancelled"),
                 "approved" => format!("{name}: approved"),

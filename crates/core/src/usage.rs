@@ -698,7 +698,9 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
             // An AI that only checked the answer of a step is another one.
             let checked = meta.pointer("/secondOpinion/by");
             let checked = checked.and_then(serde_json::Value::as_str);
-            let profile_id = match checked {
+            // So is the one that did the step in the place of the first.
+            let stood_in = crate::no_answer::stood_in(&meta).map(|mark| mark.by.id);
+            let profile_id = match checked.or(stood_in.as_deref()) {
                 Some(id) => Some(id.to_string()),
                 None => agent_profiles.get(&row.node_id).cloned().flatten(),
             };

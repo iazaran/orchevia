@@ -15,6 +15,7 @@ import { keyMayGoTo, type KeyInfo } from './keys';
 import type { McpServerConfig } from './integrations';
 import { telling } from './mock-private';
 import { checkNested, nestedBelow, type WorkflowLookup } from './nested';
+import { secondForStep, wouldGoOn, type Why } from './no-answer';
 import type { Finding, FixPlace, PreflightReport, Starter } from './preflight';
 import {
   conflictsIn,
@@ -35,6 +36,7 @@ import { checkersOf, opinionOn, type MissingChecker, type Same } from './second-
 import { missingIn } from './unfinished';
 import {
   classifyEdgeLabel,
+  isMotif,
   resolveRunInputs,
   validateWorkflowLocal,
   type ValidationIssue,
@@ -49,6 +51,10 @@ export interface PreflightHost {
   server: (id: string) => McpServerConfig | undefined;
   /** What this computer lacks for a step, with what to do after it. */
   missing: (node: WorkflowNode) => string | null;
+  /** The same for the AI of a step alone. */
+  missingFor: (profile: AgentProfile) => string | null;
+  /** Whether that is a reason to ask the second choice of the AI. */
+  noAnswer: (profile: AgentProfile) => Why | null;
   /** The AIs that should check its answer and cannot. */
   checkers: (
     node: WorkflowNode,
@@ -207,7 +213,8 @@ export function mockPreflight(
           ...here,
         });
       const missing = host.missing(node);
-      if (missing !== null) {
+      const other = secondChoice(each, node, privacy, here, missing === null);
+      if (missing !== null && other === null) {
         const [code, kind, place] = setupPlace(node);
         const fix = 'Open the AI in Settings → AI agents.';
         add({ code, kind, severity: 'stops', ...inTwo(missing, fix), place, ...here });
@@ -225,7 +232,7 @@ export function mockPreflight(
             ...here,
           });
       }
-      if (node.type === 'agent') agent(node, here);
+      if (node.type === 'agent') agent(node, here, other);
       if (node.type === 'mcp' || node.type === 'ticket') app(node, here);
       if (node.type === 'http' && node.config.appAction !== undefined) {
         appStep(node.config.appAction, here);
@@ -322,7 +329,49 @@ export function mockPreflight(
     }
   }
 
-  function agent(node: WorkflowNode, here: Partial<Finding>): void {
+  /**
+   * What the second choice of its AI means for this step. Gives that one when
+   * the first is not ready here, so the other does the step.
+   */
+  function secondChoice(
+    within: Workflow,
+    node: WorkflowNode,
+    privacy: Privacy,
+    here: Partial<Finding>,
+    ready: boolean,
+  ): AgentProfile | null {
+    const first = host.profiles.find((one) => one.id === node.config.agentProfileId);
+    if (node.type !== 'agent' || first === undefined || isMotif(within)) return null;
+    const { profiles, missingFor } = host;
+    const second = secondForStep(node, first, profiles, privacy, missingFor);
+    const why = host.noAnswer(first);
+    const note = { code: 'ai-second-choice', kind: 'ai', severity: 'fine' } as const;
+    if (second.is === 'refused' && ready)
+      add({
+        ...note,
+        problem: `If ${first.name} does not answer, ${second.by.name} is not asked for this step. ${second.because}`,
+        fix: 'Choose another AI for such a case in Settings → AI agents.',
+        place: 'agents',
+        profileId: first.id,
+        ...here,
+      });
+    if (second.is !== 'ready' || why === null) return null;
+    add({
+      ...note,
+      problem: wouldGoOn(why, first, second.by),
+      fix: 'Make the first AI ready in Settings → AI agents, or choose the other one in the step.',
+      place: 'agents',
+      profileId: first.id,
+      ...here,
+    });
+    return second.by;
+  }
+
+  function agent(
+    node: WorkflowNode,
+    here: Partial<Finding>,
+    other: AgentProfile | null,
+  ): void {
     secondOpinion(node, here);
     if (node.config.askQuestions === true && by.kind !== 'person')
       add({
@@ -363,7 +412,7 @@ export function mockPreflight(
         });
       return;
     }
-    signIn(profile, here);
+    signIn(other ?? profile, here);
   }
 
   function signIn(profile: AgentProfile, here: Partial<Finding>): void {

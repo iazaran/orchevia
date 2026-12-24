@@ -90,6 +90,10 @@ the same policy. A Claude node whose tool calls were refused
 retries, because the same profile would be refused again. Its failure route still
 runs.
 
+When the AI of a step does not answer, for example because its plan reached its limit, the step can
+go on with [another AI that you chose](agents.md#when-an-ai-does-not-answer). That one gets the
+retries of the step again.
+
 ## Loops
 
 Review/fix pattern: `… → review → condition(true → fix → review, false → end)`.
