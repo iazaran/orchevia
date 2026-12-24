@@ -56,6 +56,7 @@ import { setupQuestionsLeft } from '../lib/onboarding';
 import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
 import { TIME_BACK_DAYS } from '../lib/time-back';
+import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TimeBack } from './TimeBack';
@@ -610,6 +611,7 @@ function ForYou({
 }
 
 export function HomeView(): React.JSX.Element {
+  const advisor = useAdvisorCard();
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
@@ -1242,7 +1244,8 @@ export function HomeView(): React.JSX.Element {
             {!firstResultOpen && <WhatsNew />}
             {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
             <ForYou profile={personal} onDraft={draft} />
-            <RepeatedWork />
+            {advisor.offered && <AdvisorCard onDismiss={advisor.dismiss} />}
+            <RepeatedWork offer={!advisor.offered} />
           </>
         )}
 

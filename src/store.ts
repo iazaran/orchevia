@@ -98,6 +98,7 @@ export type AutomationIntent =
 
 export type View =
   | 'home'
+  | 'advisor'
   | 'workflows'
   | 'runs'
   | 'inbox'
@@ -1381,6 +1382,7 @@ const NOT_INCLUDED =
 /** Pages that show something without changing it. */
 const SHOWN: readonly View[] = [
   'home',
+  'advisor',
   'workflows',
   'runs',
   'automations',

@@ -1,0 +1,321 @@
+/* What could be prepared for a person, and how each number is calculated. */
+.advisor-view {
+  display: grid;
+  align-content: start;
+  gap: 28px;
+}
+.advisor-view > *,
+.advisor-part > *,
+.advisor-group > *,
+.advisor-work > *,
+.advisor-place > *,
+.advisor-process > *,
+.advisor-steps > * {
+  min-width: 0;
+}
+.advisor-part,
+.advisor-group,
+.advisor-process,
+.advisor-process-ai,
+.advisor-steps {
+  display: grid;
+  gap: 12px;
+}
+.advisor-view :is(h2, h3, h4, p, ul, ol, dl),
+.advisor-answers p {
+  margin: 0;
+}
+.advisor-view h2 {
+  font-size: 18px;
+}
+.advisor-view h2:focus,
+.advisor-question :is(h3, p):focus {
+  outline: none;
+}
+.advisor-view h3 {
+  font-size: 15px;
+}
+.advisor-view h4 {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.advisor-view p {
+  max-width: 76ch;
+  overflow-wrap: anywhere;
+}
+.advisor-view summary {
+  min-height: 32px;
+  align-content: center;
+  cursor: pointer;
+}
+.advisor-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.advisor-sources {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+.advisor-place > .check-row {
+  justify-self: start;
+}
+.advisor-missing {
+  color: var(--danger);
+}
+.advisor-looking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.advisor-view :is(.advisor-looks, .advisor-who, .advisor-evidence, .advisor-numbers ul) {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+.advisor-looks {
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+/* A process, step by step. */
+.advisor-process-ai {
+  padding-block-start: 8px;
+}
+.advisor-steps ol {
+  display: grid;
+  gap: 8px;
+  padding-inline-start: 24px;
+}
+.advisor-steps li > * {
+  vertical-align: middle;
+}
+.advisor-steps li {
+  display: list-item;
+}
+.advisor-steps li > .input {
+  width: auto;
+  max-width: 100%;
+  margin-block: 2px;
+  margin-inline-end: 8px;
+}
+.advisor-steps li > input.input {
+  width: min(420px, 100%);
+}
+.advisor-steps li > select.input {
+  width: min(240px, 100%);
+}
+
+/* The questions. */
+.advisor-question {
+  max-width: 760px;
+}
+.advisor-answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.advisor-answer > .input {
+  width: auto;
+}
+.advisor-answer > input.input {
+  width: 110px;
+}
+.advisor-answers {
+  display: grid;
+  gap: 14px;
+}
+
+/* One kind of work. */
+.advisor-total {
+  border-color: var(--accent);
+}
+.advisor-total > strong {
+  font-size: 17px;
+  line-height: 1.4;
+}
+.advisor-group {
+  margin-block-start: 8px;
+}
+.advisor-work {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--border-card);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
+}
+.advisor-work.is-maybe {
+  border-inline-start-color: var(--warning);
+}
+.advisor-work.is-leave {
+  border-inline-start-color: var(--border);
+}
+.advisor-work > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.advisor-work > header > h4 {
+  min-width: 0;
+}
+.advisor-month {
+  font-size: 16px;
+  font-weight: 600;
+}
+.advisor-follow {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-m);
+  background: var(--bg-0);
+}
+.advisor-against {
+  display: grid;
+  gap: 4px;
+}
+.advisor-work :is(.advisor-against > ul, details > ul:not([class])),
+.advisor-who ul {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 20px;
+}
+.advisor-who {
+  padding-block: 6px;
+}
+.advisor-who .field-hint {
+  display: block;
+}
+.advisor-sum {
+  max-width: 640px;
+  padding-block: 6px;
+}
+.advisor-sum > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding-block: 5px;
+}
+.advisor-sum > div + div {
+  border-block-start: 1px solid var(--border-soft);
+}
+.advisor-sum dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+/* What nobody measured never looks like something that was measured. */
+.advisor-assumed {
+  padding-inline: 6px;
+  border: 1px dashed var(--warning);
+  border-radius: var(--radius-s);
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.advisor-lines {
+  display: grid;
+  max-height: 55vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.advisor-lines > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 8px 4px;
+  font-size: 13px;
+}
+.advisor-lines > li + li {
+  border-block-start: 1px solid var(--border-soft);
+}
+.advisor-lines > li > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.advisor-lines > li > span {
+  color: var(--text-2);
+}
+.advisor-lines > li > span:first-child {
+  min-width: 10em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The assumptions. */
+.advisor-numbers > summary {
+  font-weight: 600;
+}
+.advisor-numbers[open] > * {
+  margin-block-end: 12px;
+}
+.advisor-numbers form {
+  display: grid;
+  gap: 12px;
+}
+.advisor-numbers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  max-width: 720px;
+}
+.advisor-range,
+.advisor-range label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.advisor-range .input {
+  width: 76px;
+}
+.advisor-range > span {
+  min-width: 52px;
+}
+.advisor-forget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--border-soft);
+}
+.advisor-preview {
+  max-height: 46vh;
+}
+
+.advisor-card .advisor-buttons {
+  flex: 0 1 auto;
+}
+
+@media (max-width: 640px) {
+  .advisor-view summary,
+  .advisor-view .btn:not(.btn-inline),
+  .advisor-place .btn.btn-inline,
+  .advisor-follow .btn.btn-inline,
+  .advisor-card .btn {
+    min-height: 44px;
+  }
+  .advisor-view .input {
+    min-height: 44px;
+  }
+  .advisor-card .home-for-you-offer {
+    flex-wrap: wrap;
+  }
+}

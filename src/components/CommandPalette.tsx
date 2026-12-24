@@ -24,6 +24,7 @@ export interface PaletteCommand {
 /** Views the palette can open, in sidebar order. */
 export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'advisor', label: 'What could Orchevia do for you?', icon: 'search' },
   { id: 'workflows', label: 'Workflows', icon: 'workflows' },
   { id: 'templates', label: 'Templates', icon: 'templates' },
   { id: 'runs', label: 'Runs', icon: 'runs' },
@@ -44,6 +45,8 @@ export const PALETTE_VIEWS: { id: View; label: string; icon: IconName }[] = [
 
 /** Old page names people may still type. */
 const VIEW_KEYWORDS: Partial<Record<View, string>> = {
+  advisor:
+    'advisor automate repeat find ideas save time potential estimate mailbox folder process',
   sent: 'messages comments files record log history outside actions twice',
   records:
     'records review invoices orders csv duplicates changed missing unclear exceptions',

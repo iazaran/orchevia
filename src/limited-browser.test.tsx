@@ -18,6 +18,7 @@ import { useAppStore, viewAllowed, type View } from './store';
 const kinds = commands as Record<string, string>;
 const PAGES: View[] = [
   'home',
+  'advisor',
   'workflows',
   'runs',
   'automations',
@@ -331,4 +332,39 @@ it('looks less often when little is left, and never on a hidden page', () => {
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
   expect(mayRefresh(0)).toBe(false);
   hidden.mockRestore();
+});
+
+it('shows a view-only browser what the advisor found, but lets it look nowhere', async () => {
+  const look = { source: 'folder', path: '/home/demo/Documents' } as const;
+  await getBackend().lookWithAdvisor(look, true);
+  browser.level = 'view';
+  watch('view');
+  render(<App />);
+  act(() => {
+    useAppStore.getState().setView('advisor');
+  });
+  const found = await screen.findByRole('article', { name: 'Invoice … Mill.pdf' });
+  expect(found).toHaveTextContent('How this is calculated');
+  expect(screen.getByRole('button', { name: 'Report for others' })).toBeEnabled();
+  const offered = actions().join('|');
+  for (const name of [
+    'A folder',
+    'A mailbox',
+    'Use this',
+    'Your numbers',
+    'Forget',
+    'Show what was seen',
+  ])
+    expect(offered).not.toContain(name);
+  expect(refused).toEqual([]);
+});
+
+it('keeps the questions to an AI on the computer, also with full control', async () => {
+  browser.level = 'full';
+  render(<App />);
+  act(() => {
+    useAppStore.getState().setView('advisor');
+  });
+  expect(await screen.findByRole('button', { name: /^A folder/ })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: /^Your questions to an AI/ })).toBeNull();
 });
