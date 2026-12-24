@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  askEachTime,
   inputOf,
   nameOf,
+  partsOf,
   regularStarts,
   repeatText,
   rhythmOf,
@@ -127,6 +129,52 @@ describe('workflows that a person starts like a clock', () => {
     expect(
       find(runs(() => ({ execution: { options: {}, recoveredFrom: 'run-0' } }))),
     ).toBe(0);
+  });
+});
+
+it('names a task after the site of an address, not after all of it', () => {
+  expect(nameOf('Read https://www.shop.example/new?a=1 and write a post')).toBe(
+    'Read shop.example and write a post',
+  );
+});
+
+describe('what can be another one the next time', () => {
+  it('finds the links, addresses, dates and quoted words', () => {
+    expect(
+      partsOf(
+        'Read https://shop.example/a?b=1. Then tell jo@shop.example about “the big sale” of 2026-07-01, not {{input.link}} "x".',
+      ),
+    ).toEqual([
+      { kind: 'link', last: 'https://shop.example/a?b=1' },
+      { kind: 'mail', last: 'jo@shop.example' },
+      { kind: 'text', last: 'the big sale' },
+      { kind: 'date', last: '2026-07-01' },
+    ]);
+    expect(partsOf('Say hello.')).toEqual([]);
+  });
+
+  it('asks for a part everywhere it stands, and only there', () => {
+    const first = askEachTime('Write to Ana. Ana likes bananas, not Anas.', ' Ana ');
+    expect(first).toEqual({
+      prompt: 'Write to {{input.text}}. {{input.text}} likes bananas, not Anas.',
+      part: { name: 'text', kind: 'text', last: 'Ana' },
+    });
+    const second = askEachTime(first?.prompt ?? '', 'bananas');
+    expect(second?.part.name).toBe('text2');
+    const link = askEachTime(
+      'See https://a.example/x and https://a.example/x/y',
+      'https://a.example/x',
+    );
+    expect(link).toEqual({
+      prompt: 'See {{input.link}} and https://a.example/x/y',
+      part: { name: 'link', kind: 'link', last: 'https://a.example/x' },
+    });
+    expect(askEachTime('Take 12 of them (a+b)', '12')?.part.kind).toBe('number');
+    expect(askEachTime('Take 12 of them (a+b)', '(a+b)')?.prompt).toBe(
+      'Take 12 of them {{input.text}}',
+    );
+    for (const words of ['', '  ', 'missing', '{{input.text}}'])
+      expect(askEachTime(first?.prompt ?? '', words)).toBeNull();
   });
 });
 

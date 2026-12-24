@@ -116,10 +116,14 @@ pub struct StepState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunStamp {
+    pub workflow_id: String,
     pub status: RunStatus,
     pub started_at: DateTime<Utc>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<DateTime<Utc>>,
+    /// It only showed what it would do.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub practice: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1013,6 +1017,11 @@ impl SqliteDb {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?;
+        // Saving a task that was done once keeps it: now it is in the list.
+        let kept = tx.execute(
+            "UPDATE workflows SET file_path = NULL WHERE id = ?1 AND file_path = ?2",
+            params![workflow.id, crate::once::NO_FILE],
+        )? > 0;
         if let Some(stamp) = expected {
             if existing
                 .as_ref()
@@ -1041,7 +1050,9 @@ impl SqliteDb {
                 });
             }
         }
-        workflow_history::keep(tx, workflow, change, now)?;
+        if !kept {
+            workflow_history::keep(tx, workflow, change, now)?;
+        }
         let created_at = existing.map(|r| r.0).unwrap_or_else(|| now.to_rfc3339());
         tx.execute(
             "INSERT INTO workflows (id, name, definition, created_at, updated_at, remote_at)
@@ -1655,18 +1666,24 @@ impl SqliteDb {
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        let mut stmt = conn
-            .prepare("SELECT status, started_at, finished_at FROM runs WHERE parent_run_id IS NULL ORDER BY started_at DESC")?;
+        let mut stmt = conn.prepare(
+            "SELECT status, started_at, finished_at, workflow_id,
+                        COALESCE(json_extract(execution_json, '$.options.dryRun'), 0)
+                          OR COALESCE(json_extract(execution_json, '$.options.rehearsal'), 0)
+                      FROM runs WHERE parent_run_id IS NULL ORDER BY started_at DESC",
+        )?;
         let rows = stmt.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?,
+                row.get(3)?,
+                row.get(4)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (status, started_at, finished_at) = row?;
+            let (status, started_at, finished_at, workflow_id, practice) = row?;
             // An unreadable start belongs to no window; skip it rather than
             // guess, and keep scanning (no early stop on text order).
             let Ok(started_at) = started_at.parse::<DateTime<Utc>>() else {
@@ -1676,9 +1693,11 @@ impl SqliteDb {
                 continue;
             }
             out.push(RunStamp {
+                workflow_id,
                 status: RunStatus::parse_status(&status),
                 started_at,
                 finished_at: finished_at.and_then(|s| s.parse().ok()),
+                practice,
             });
         }
         out.sort_by_key(|stamp| std::cmp::Reverse(stamp.started_at));
@@ -1774,7 +1793,7 @@ impl SqliteDb {
     pub(crate) fn workspace_run_stamps(
         &self,
         workflows: &[&str],
-    ) -> DbResult<Vec<(String, String, RunStamp)>> {
+    ) -> DbResult<Vec<(String, RunStamp)>> {
         let conn = self.connection()?;
         let mut stmt = conn.prepare(
             "WITH watched AS (SELECT value FROM json_each(?1))
@@ -1794,13 +1813,15 @@ impl SqliteDb {
                 continue;
             };
             let stamp = RunStamp {
+                workflow_id: row.get(1)?,
+                practice: false,
                 status: RunStatus::parse_status(&row.get::<_, String>(2)?),
                 started_at,
                 finished_at: row
                     .get::<_, Option<String>>(4)?
                     .and_then(|s| s.parse().ok()),
             };
-            out.push((row.get(0)?, row.get(1)?, stamp));
+            out.push((row.get(0)?, stamp));
         }
         Ok(out)
     }
@@ -5104,6 +5125,17 @@ mod run_stamp_tests {
         .expect("insert odd");
         drop(conn);
         let since = now - chrono::Duration::days(14);
+        for kind in ["dryRun", "rehearsal"] {
+            let conn = db.connection().expect("lock");
+            conn.execute(
+                "UPDATE runs SET execution_json = ?1 WHERE id = 'r1'",
+                params![serde_json::json!({"options": {kind: true}}).to_string()],
+            )
+            .expect("practice");
+            drop(conn);
+            let stamps = db.list_run_stamps(since).expect("stamps");
+            assert_eq!(stamps.iter().filter(|s| s.practice).count(), 1, "{kind}");
+        }
         let stamps = db.list_run_stamps(since).expect("stamps");
         assert_eq!(stamps.len(), 150);
         assert!(stamps
@@ -5120,7 +5152,8 @@ mod run_stamp_tests {
         let json = serde_json::to_value(&stamps[0]).expect("json");
         assert_eq!(json["status"], "failed");
         assert!(json["startedAt"].is_string() && json["finishedAt"].is_string());
-        assert_eq!(json.as_object().map(|o| o.len()), Some(3));
+        assert_eq!(json["workflowId"], "w");
+        assert_eq!(json.as_object().map(|o| o.len()), Some(4));
     }
 }
 

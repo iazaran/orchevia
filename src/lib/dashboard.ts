@@ -13,6 +13,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run's outcome and times (Rust `db::RunStamp`); a `StoredRun` is one too. */
 export interface RunStamp {
+  workflowId: string;
+  /** It only showed what it would do. */
+  practice?: boolean;
   status: RunStatus;
   startedAt: string;
   finishedAt?: string;
@@ -99,8 +102,6 @@ export interface WeekStats {
   succeeded: number;
   /** Percent of finished runs that succeeded; null when none finished. */
   successRate: number | null;
-  /** Wall-clock time of this week's finished runs, waits for approval included. */
-  runTimeMs: number;
 }
 
 /**
@@ -116,7 +117,6 @@ export function weekStats(runs: RunStamp[], now: number): WeekStats {
     finished: 0,
     succeeded: 0,
     successRate: null,
-    runTimeMs: 0,
   };
   for (const run of runs) {
     const started = Date.parse(run.startedAt);
@@ -130,9 +130,6 @@ export function weekStats(runs: RunStamp[], now: number): WeekStats {
       stats.finished += 1;
       if (run.status === 'succeeded') stats.succeeded += 1;
     }
-    const finished = run.finishedAt === undefined ? NaN : Date.parse(run.finishedAt);
-    if (Number.isFinite(finished) && finished >= started)
-      stats.runTimeMs += finished - started;
   }
   if (stats.finished > 0)
     stats.successRate = Math.round((100 * stats.succeeded) / stats.finished);

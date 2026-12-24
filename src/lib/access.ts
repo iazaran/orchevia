@@ -70,6 +70,7 @@ const ACTIONS = new Map(
     'access.paused': 'New browsers were paused',
     'access.resumed': 'New browsers were allowed again',
     run_workflow: 'Started a run',
+    do_once: 'Started a task',
     start_form: 'Started a run',
     recover_run: 'Continued a run',
     go_on_with_run: 'Continued a run',

@@ -231,6 +231,50 @@ export function inputOf(part: Changing): WorkflowInput {
   };
 }
 
+/** What can be another one the next time, as it reads in a text. */
+const PARTS: readonly (readonly [string, RegExp])[] = [
+  ['link', /https?:\/\/[^\s"“”«»<>()]+[^\s"“”«»<>().,;:!?]/g],
+  ['mail', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
+  ['text', /(?<=")[^"\n]{2,80}(?=")|(?<=“)[^”\n]{2,80}(?=”)|(?<=«)[^»\n]{2,80}(?=»)/g],
+  ['date', /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g],
+];
+
+/** The links, addresses, dates and quoted words of a task. */
+export function partsOf(prompt: string): Pick<Changing, 'kind' | 'last'>[] {
+  const found = new Map<string, { kind: string; last: string; at: number }>();
+  let rest = prompt.replace(/\{\{[^}]*\}\}/g, (mark) => ' '.repeat(mark.length));
+  for (const [kind, pattern] of PARTS)
+    rest = rest.replace(pattern, (last: string, ...more: unknown[]) => {
+      const at = more.find((one) => typeof one === 'number') ?? 0;
+      if (last.trim() !== '' && !found.has(last)) found.set(last, { kind, last, at });
+      return ' '.repeat(last.length);
+    });
+  return [...found.values()]
+    .sort((a, b) => a.at - b.at)
+    .slice(0, 5)
+    .map(({ kind, last }) => ({ kind, last }));
+}
+
+/** Asks for this part of the task at every start. */
+export function askEachTime(
+  prompt: string,
+  words: string,
+): { prompt: string; part: Changing } | null {
+  const last = words.trim();
+  if (last === '' || /\{\{|\}\}/.test(last)) return null;
+  const kind =
+    PARTS.find(([, pattern]) => last.replace(pattern, '') === '')?.[0] ??
+    (/^\d+$/.test(last) ? 'number' : 'text');
+  const free = (name: string): boolean => !prompt.includes(`{{input.${name}}}`);
+  let name = kind;
+  for (let more = 2; !free(name); more++) name = `${kind}${String(more)}`;
+  // Not in the middle of a longer word or address.
+  const pattern = last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const whole = new RegExp(`(?<![\\p{L}\\p{N}_])${pattern}(?![\\p{L}\\p{N}_/])`, 'gu');
+  const next = prompt.replace(whole, () => `{{input.${name}}}`);
+  return next === prompt ? null : { prompt: next, part: { name, kind, last } };
+}
+
 /**
  * The words of a question without what was in it the last time: a name is seen
  * in lists, exports and shared workflows, and a link or a letter does not belong
@@ -251,6 +295,8 @@ export function nameOf(text: string): string {
       .map((part) => part.trim())
       .find(Boolean)
       ?.replace(/^(?:please|can you|could you|i want you to)\s+/i, '')
+      // An address is long, and its site says enough.
+      .replace(/https?:\/\/(?:www\.)?([^/\s]+)\S*/gi, '$1')
       // The first sentence is enough.
       .split(/[.!?:;]\s/)[0] ?? '';
   const words = line.split(/\s+/);
@@ -270,8 +316,11 @@ export function taskWorkflow(task: {
   inputs: WorkflowInput[];
   profileId: string;
   folder?: string | undefined;
+  /** The workflow that did it once and that is kept now. */
+  id?: string | undefined;
 }): Workflow {
-  const workflow = createEmptyWorkflow(task.name);
+  const empty = createEmptyWorkflow(task.name);
+  const workflow = { ...empty, id: task.id ?? empty.id };
   const [start, end] = workflow.nodes;
   const [edge] = workflow.edges;
   if (start === undefined || end === undefined || edge === undefined) return workflow;

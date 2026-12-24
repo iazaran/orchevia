@@ -1878,6 +1878,14 @@ impl Engine {
                 run_controls::resolve_limits(workflow.limits.as_ref(), options),
             ),
         };
+        let file = self
+            .db
+            .workflow_file_path(&workflow.id)?
+            .map(|path| run_controls::RunFile {
+                name: workflow.name.clone(),
+                path,
+            });
+        let once = file.as_ref().is_some_and(run_controls::RunFile::is_once);
         self.db.create_run_with_nested(
             run_id,
             workflow,
@@ -1886,7 +1894,7 @@ impl Engine {
                 worktree,
                 options: options.clone(),
                 resolved_limits,
-                workspace_is_new: options.rehearsal
+                workspace_is_new: (options.rehearsal || once)
                     && workspace
                         .as_ref()
                         .is_some_and(|folder| !std::path::Path::new(folder).exists()),
@@ -1894,13 +1902,7 @@ impl Engine {
                 memory,
                 nested,
                 event: event.cloned(),
-                file: self
-                    .db
-                    .workflow_file_path(&workflow.id)?
-                    .map(|path| run_controls::RunFile {
-                        name: workflow.name.clone(),
-                        path,
-                    }),
+                file,
                 ..RunExecution::default()
             },
             &below,

@@ -667,6 +667,7 @@ mod tests {
             "export_memory",
             "scan_work_signals",
             "generate_workflow",
+            "do_once",
             "unknown",
         ] {
             assert!(!Level::Operate.allows(cmd), "{cmd}");

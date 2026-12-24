@@ -93,13 +93,17 @@ export interface RunExecution {
   nested?: NestedOrigin;
   /** Paused because a run that a step started waits for the person (v1.1.0). */
   childPause?: ChildPause;
-  /** The file this run was started from, when its workflow is not saved in Orchevia. */
+  /**
+   * The file this run was started from, when its workflow is not saved in
+   * Orchevia, or a task that is done once (`isOnce` in `do-once.ts`).
+   */
   file?: RunFile;
 }
 /** Mirrors `RunFile`. */
 export interface RunFile {
   /** The name of the workflow in it. */
   name: string;
+  /** Empty for a task that is done once. */
   path: string;
 }
 /** Mirrors `RunWorktree` in `crates/core/src/worktree.rs`. */

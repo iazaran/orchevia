@@ -84,6 +84,7 @@ pub(super) async fn dispatch(
         }
         "preview_recovery" => encode(commands::preview_recovery(state, arg!("runId"))?),
         "ways_on" => encode(commands::ways_on(state, arg!("runId"))?),
+        "do_once" => encode(commands::do_once(state, arg!("workflow")).await?),
         "go_on_with_run" => encode(
             commands::go_on_with_run(
                 state,

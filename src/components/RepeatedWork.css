@@ -46,6 +46,9 @@
 .repeated-work-export .field-hint {
   margin: 8px 0;
 }
+.task-form textarea {
+  font-family: var(--font-sans);
+}
 .task-changes {
   margin-top: 8px;
 }
@@ -71,4 +74,65 @@
 .task-when .field-hint {
   display: block;
   margin: 2px 0 0;
+}
+.task-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+}
+.task-parts .filter-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.do-again {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-m);
+  background: var(--bg-1);
+}
+.do-again h3 {
+  margin: 0 0 2px;
+  font-size: 14px;
+}
+.do-again p {
+  margin: 0;
+}
+.time-back p {
+  margin: 0 0 12px;
+}
+.time-back ul {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.time-back li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.time-back li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.time-back li .field-hint {
+  display: block;
+}
+.time-back select {
+  flex: 0 0 150px;
+  width: 150px;
+}
+.time-back .time-back-total {
+  margin: 0;
+  font-weight: 600;
 }

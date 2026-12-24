@@ -9,8 +9,10 @@ import {
   type TemplateDomain,
 } from '../lib/template-domains';
 import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
+import { doTask } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
+import { isPractice } from '../lib/run-controls';
 import { runProgress, type RunProgress } from '../lib/run-report';
 import {
   activityByDay,
@@ -51,11 +53,29 @@ import {
 import { setupQuestionsLeft } from '../lib/onboarding';
 import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
+import { TIME_BACK_DAYS } from '../lib/time-back';
 import { RepeatedWork } from './RepeatedWork';
+import { TimeBack } from './TimeBack';
 import { WhatsNew } from './WhatsNew';
 
 /** Goals a first-time visitor can start from with one click. */
 export const EXAMPLE_GOALS = [
+  [
+    'Write some posts',
+    'Write three short posts about our summer offer: one for Instagram, one for Facebook and one for LinkedIn.',
+  ],
+  [
+    'Tidy a folder',
+    'Look at the files in my Downloads folder and suggest which ones I can delete. Delete nothing.',
+  ],
+  [
+    'Turn meeting notes into actions',
+    'Turn meeting notes into action items and a follow-up email',
+  ],
+  [
+    'Plan a video',
+    'Turn my notes into a video outline, a shot list and a script for review.',
+  ],
   [
     'Review a pull request',
     'Review a pull request with two agents and combine their findings into a checklist for me to approve.',
@@ -63,18 +83,6 @@ export const EXAMPLE_GOALS = [
   [
     'Investigate a bug',
     'Reproduce a bug, identify the root cause and write a regression test. Ask me before applying the fix.',
-  ],
-  [
-    'Plan a video',
-    'Turn my notes into a video outline, a shot list and a script for review.',
-  ],
-  [
-    'Prepare a handover',
-    'Summarize completed work, open decisions and next steps for the person taking over.',
-  ],
-  [
-    'Turn meeting notes into actions',
-    'Turn meeting notes into action items and a follow-up email',
   ],
 ] as const;
 
@@ -158,7 +166,7 @@ function useLiveProgress(runIds: string[]): Record<string, RunProgress> {
 }
 
 /**
- * Every run of the last two weeks (status and times only), read again when
+ * Every run of the last 30 days (status and times only), read again when
  * the recent list changes: the figures count the whole window, not the
  * store's capped list. Null until the first answer; 'error' if it failed.
  */
@@ -168,9 +176,9 @@ function useRunStamps(refreshKey: string): RunStamp[] | 'error' | null {
     let alive = true;
     const load = async (): Promise<void> => {
       try {
-        // The chart's first day starts at local midnight; count from there
-        // (a fixed 14 × 24 h can start an hour late across a DST change).
-        const since = new Date(localDayStart(Date.now(), DASHBOARD_DAYS - 1));
+        // The first day starts at local midnight; count from there (a fixed
+        // number of hours can start an hour late across a DST change).
+        const since = new Date(localDayStart(Date.now(), TIME_BACK_DAYS - 1));
         const result = await getBackend().runStamps(since.toISOString());
         if (alive) setStamps(result);
       } catch {
@@ -629,6 +637,7 @@ export function HomeView(): React.JSX.Element {
   const { personal, questionsLeft } = usePersonalProfile();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const [goal, setGoal] = useState('');
+  const [doing, setDoing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // The recent list plus older runs that still work or wait.
   const runsCurrent = useAppStore((s) => s.runsCurrent);
@@ -693,7 +702,13 @@ export function HomeView(): React.JSX.Element {
   const monthKey = new Date(now).toISOString().slice(0, 7);
   const stamps = useRunStamps(runsKey);
   // Until the window arrives (or if it cannot be read) count what is listed.
-  const counted = Array.isArray(stamps) ? stamps : runs;
+  const counted = useMemo(
+    () =>
+      Array.isArray(stamps)
+        ? stamps
+        : runs.map((run) => ({ ...run, practice: isPractice(run) })),
+    [stamps, runs],
+  );
   const stats = weekStats(counted, now);
   const delta = weekDelta(stats);
   const activity = useMemo(
@@ -773,6 +788,28 @@ export function HomeView(): React.JSX.Element {
     if (trimmed === '') return;
     setPendingIntent({ kind: 'generate', goal: trimmed });
     setView('workflows');
+  };
+  /** One AI does it now. A task that comes back is kept on the page of its run. */
+  const doNow = (): void => {
+    if (doing || goal.trim() === '') return;
+    setDoing(true);
+    void (async () => {
+      try {
+        const runId = await doTask(goal);
+        if (runId === null) {
+          const content = 'First connect an AI that does the work.';
+          pushUiNotice({ content, text: content, variant: 'info' });
+          setView('agents');
+          return;
+        }
+        await openRunInRuns(runId);
+      } catch (err) {
+        const message = errorMessage(err);
+        pushUiNotice({ content: message, text: message, variant: 'error' });
+      } finally {
+        setDoing(false);
+      }
+    })();
   };
   /**
    * Show a run in Runs. An Inbox entry it came from is marked read once the
@@ -977,7 +1014,7 @@ export function HomeView(): React.JSX.Element {
                 className="home-goal"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  draft(goal);
+                  doNow();
                 }}
               >
                 <label className="sr-only" htmlFor="home-goal">
@@ -989,7 +1026,7 @@ export function HomeView(): React.JSX.Element {
                   className="textarea"
                   rows={2}
                   value={goal}
-                  placeholder="Review my branch for regressions and suggest tests, or describe any other goal…"
+                  placeholder="Write a friendly answer to a guest who asks for a late check-out…"
                   onChange={(e) => {
                     setGoal(e.target.value);
                   }}
@@ -1004,7 +1041,17 @@ export function HomeView(): React.JSX.Element {
                   <button
                     type="submit"
                     className="btn btn-primary"
+                    title="Your AI does it once, right away"
+                    disabled={goal.trim() === '' || doing}
+                  >
+                    {doing ? 'Starting…' : 'Do it now'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    title="An AI plans the steps, and you check them before anything runs"
                     disabled={goal.trim() === ''}
+                    onClick={() => draft(goal)}
                   >
                     <Icon name="sparkle" size={15} /> Draft a workflow
                   </button>
@@ -1020,7 +1067,8 @@ export function HomeView(): React.JSX.Element {
                     Browse templates
                   </button>
                   <span className="field-hint home-shortcut">
-                    Draft with your own AI CLI (Ctrl/⌘ + Enter). Review before running.
+                    A task with several steps? Draft a workflow (Ctrl/⌘ + Enter) and check
+                    it before it runs.
                   </span>
                 </div>
                 <SimilarStarts
@@ -1107,22 +1155,7 @@ export function HomeView(): React.JSX.Element {
                   : `${String(stats.succeeded)} of ${String(stats.finished)} finished runs`}
               </span>
             </button>
-            <button
-              type="button"
-              className="home-stat"
-              onClick={() => {
-                setView('runs');
-              }}
-            >
-              <span className="home-stat-label">Run time, last 7 days</span>
-              <span className="home-stat-row">
-                <span className="home-stat-value">{formatSpan(stats.runTimeMs)}</span>
-                <span className="home-stat-icon" aria-hidden="true">
-                  <Icon name="clock" size={20} />
-                </span>
-              </span>
-              <span className="home-stat-hint">Start to finish, waits included</span>
-            </button>
+            <TimeBack stamps={counted} now={now} />
             <button
               type="button"
               className="home-stat"

@@ -91,8 +91,8 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
-    /// A rehearsal whose workspace folder was not there before (v1.2.0). It
-    /// goes again when nothing is in it.
+    /// A rehearsal or a one-time task whose workspace folder was not there
+    /// before (v1.2.0). It goes again when nothing is in it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub workspace_is_new: bool,
     /// The run's own Git worktree (v1.1.0), when the workflow asks for one.
@@ -116,7 +116,7 @@ pub struct RunExecution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_pause: Option<crate::nested::ChildPause>,
     /// The file this run was started from, when its workflow is not saved in
-    /// Orchevia (v1.1.0).
+    /// Orchevia (v1.1.0), or a task that is done once (v1.2.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<RunFile>,
 }
@@ -139,7 +139,14 @@ pub struct StartEvent {
 pub struct RunFile {
     /// The name of the workflow in it.
     pub name: String,
+    /// Empty for a task that is done once.
     pub path: String,
+}
+impl RunFile {
+    /// A task that is done once, see `once.rs`.
+    pub fn is_once(&self) -> bool {
+        self.path == crate::once::NO_FILE
+    }
 }
 /// When a run paused for answers (see `RunExecution::questions_pause`).
 #[derive(Debug, Clone, Serialize, Deserialize)]

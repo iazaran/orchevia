@@ -1,16 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
+import { capital } from '../lib/capital';
 import { errorMessage } from '../lib/errors';
 import {
+  askEachTime,
   inputOf,
   nameOf,
+  partsOf,
   rhythmText,
+  scheduleKindOf,
   scheduleOf,
   taskWorkflow,
   withoutParts,
   type Changing,
   type Rhythm,
 } from '../lib/repeated-work';
+import { scheduleText } from '../lib/schedule-text';
+import { WEEKDAYS } from '../lib/schedule-times';
 import { uniqueName } from '../lib/unique-name';
 import { useAppStore } from '../store';
 import { Notice } from './Notice';
@@ -23,7 +29,13 @@ export interface Task {
   changing: Changing[];
   rhythm: Rhythm | null;
   folder?: string | undefined;
+  /** It was done once: the workflow that did it and when. */
+  once?: { id: string; at: Rhythm };
+  /** The AI that did it. */
+  profileId?: string | undefined;
 }
+
+type When = 'rhythm' | 'daily' | 'weekly' | 'event' | 'hand';
 
 /** The input as it reads in the text of the task. */
 const mark = (name: string): string => `{{input.${name}}}`;
@@ -36,8 +48,10 @@ export function TaskForm({
   task,
   onBack,
   onClose,
+  backLabel = 'Back',
 }: {
   task: Task;
+  backLabel?: string;
   onBack: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -53,9 +67,13 @@ export function TaskForm({
     ),
   );
   const [prompt, setPrompt] = useState(task.prompt);
-  const [profileId, setProfileId] = useState<string | null>(null);
+  const promptField = useRef<HTMLTextAreaElement>(null);
+  const [asked, setAsked] = useState<Changing[]>([]);
+  const [profileId, setProfileId] = useState<string | null>(task.profileId ?? null);
   const [usual, setUsual] = useState<string | null>(null);
-  const [byItself, setByItself] = useState(true);
+  const [when, setWhen] = useState<When>(
+    task.rhythm !== null ? 'rhythm' : task.once !== undefined ? 'daily' : 'hand',
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -77,9 +95,56 @@ export function TaskForm({
       ? usual
       : (profiles[0]?.id ?? null);
   // Only what the text still names is asked for.
-  const changing = task.changing.filter((part) => prompt.includes(mark(part.name)));
-  // A schedule has nobody to ask.
-  const rhythm = changing.length === 0 ? task.rhythm : null;
+  const changing = [...task.changing, ...asked].filter((part) =>
+    prompt.includes(mark(part.name)),
+  );
+  const parts = task.cut === true ? [] : partsOf(prompt);
+  const at = task.once?.at ?? { days: ['mon'], hour: 8, minute: 0 };
+  const daily: Rhythm = { ...at, days: [...WEEKDAYS] };
+  // Nobody is there to ask when it starts by itself.
+  const start: When = changing.length === 0 ? when : 'hand';
+  const rhythm =
+    start === 'rhythm'
+      ? task.rhythm
+      : start === 'daily'
+        ? daily
+        : start === 'weekly'
+          ? at
+          : null;
+  const choices: { value: When; label: string; hint?: string }[] = [
+    ...(task.rhythm !== null
+      ? [
+          {
+            value: 'rhythm' as const,
+            label: `By itself, ${rhythmText(task.rhythm)}`,
+            hint: 'You check the time on the next page.',
+          },
+        ]
+      : [
+          {
+            value: 'daily' as const,
+            label: capital(scheduleText(scheduleKindOf(daily))),
+          },
+          { value: 'weekly' as const, label: capital(scheduleText(scheduleKindOf(at))) },
+        ]),
+    {
+      value: 'event',
+      label: 'When something happens',
+      hint: 'Such as a new email, a new file in a folder or a change of a web page. You choose it on the next page.',
+    },
+    { value: 'hand', label: 'Only when I start it' },
+  ];
+
+  const ask = (words: string): void => {
+    const next = askEachTime(prompt, words);
+    if (next === null) {
+      setError('First select the words in the text above that are other ones each time.');
+      return;
+    }
+    setError(null);
+    setPrompt(next.prompt);
+    setAsked((all) => [...all.filter((one) => one.name !== next.part.name), next.part]);
+  };
 
   const create = (): void => {
     if (chosen === null || busy) return;
@@ -95,6 +160,7 @@ export function TaskForm({
       inputs: changing.map(inputOf),
       profileId: chosen,
       folder: task.folder,
+      id: task.once?.id,
     });
     void (async () => {
       const stored = await getBackend().saveWorkflow(workflow);
@@ -102,11 +168,14 @@ export function TaskForm({
       await store.refreshWorkflows();
       store.selectWorkflow(stored.id);
       onClose();
-      if (rhythm !== null && byItself) {
+      if (rhythm !== null) {
         setPendingAutomation({
           kind: 'schedule',
           schedule: scheduleOf(stored.definition, rhythm),
         });
+        setView('automations');
+      } else if (start === 'event') {
+        setPendingAutomation({ kind: 'watcher', workflowId: stored.id });
         setView('automations');
       } else setView('workflows');
     })().catch((err: unknown) => {
@@ -137,6 +206,7 @@ export function TaskForm({
           </label>
           <textarea
             id="task-prompt"
+            ref={promptField}
             className="textarea"
             rows={6}
             value={prompt}
@@ -150,10 +220,7 @@ export function TaskForm({
           )}
           {changing.length > 0 && (
             <div className="task-changes">
-              <p className="field-hint">
-                This was another one each time, so Orchevia asks you for it at every
-                start:
-              </p>
+              <p className="field-hint">Orchevia asks you for this at every start:</p>
               <ul>
                 {changing.map((part) => (
                   <li key={part.name}>
@@ -182,6 +249,30 @@ export function TaskForm({
               </ul>
             </div>
           )}
+          <div className="task-parts">
+            <span className="field-hint">Is something different each time?</span>
+            {parts.map(({ last }) => (
+              <button
+                key={last}
+                type="button"
+                className="filter-chip"
+                title={last}
+                onClick={() => ask(last)}
+              >
+                Ask me for “{last.length > 40 ? `${last.slice(0, 40)}…` : last}”
+              </button>
+            ))}
+            <button
+              type="button"
+              className="btn btn-ghost btn-inline"
+              onClick={() => {
+                const field = promptField.current;
+                ask(prompt.slice(field?.selectionStart ?? 0, field?.selectionEnd ?? 0));
+              }}
+            >
+              Ask me for the words I select
+            </button>
+          </div>
         </div>
         {profiles.length === 0 ? (
           <Notice inline variant="warn">
@@ -216,30 +307,27 @@ export function TaskForm({
             </select>
           </div>
         )}
-        {rhythm !== null && (
+        {changing.length > 0 ? (
+          <p className="field-hint">
+            You start this workflow yourself, because it asks you for something.
+          </p>
+        ) : (
           <fieldset className="field task-when">
-            <legend className="field-label">When</legend>
-            <label className="check-row">
-              <input
-                type="radio"
-                name="task-when"
-                checked={byItself}
-                onChange={() => setByItself(true)}
-              />
-              <span>
-                By itself, {rhythmText(rhythm)}
-                <span className="field-hint">You check the time on the next page.</span>
-              </span>
-            </label>
-            <label className="check-row">
-              <input
-                type="radio"
-                name="task-when"
-                checked={!byItself}
-                onChange={() => setByItself(false)}
-              />
-              <span>Only when I start it</span>
-            </label>
+            <legend className="field-label">When does it start?</legend>
+            {choices.map(({ value, label, hint }) => (
+              <label className="check-row" key={value}>
+                <input
+                  type="radio"
+                  name="task-when"
+                  checked={start === value}
+                  onChange={() => setWhen(value)}
+                />
+                <span>
+                  {label}
+                  {hint !== undefined && <span className="field-hint">{hint}</span>}
+                </span>
+              </label>
+            ))}
           </fieldset>
         )}
         {error !== null && (
@@ -255,7 +343,9 @@ export function TaskForm({
           disabled={busy || chosen === null}
           onClick={create}
         >
-          Create workflow
+          {rhythm !== null || start === 'event'
+            ? 'Create and set the start'
+            : 'Create workflow'}
         </button>
         <button
           type="button"
@@ -270,7 +360,7 @@ export function TaskForm({
           Plan more steps with AI
         </button>
         <button type="button" className="btn btn-ghost" onClick={onBack}>
-          Back
+          {backLabel}
         </button>
       </div>
     </>

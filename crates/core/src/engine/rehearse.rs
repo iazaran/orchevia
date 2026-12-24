@@ -81,7 +81,8 @@ fn vars_of(db: &SqliteDb, task: &TaskInput) -> Result<HashMap<String, String>, S
     .map_err(|error| error.to_string())
 }
 
-/// A rehearsal leaves no folder behind that it made and did not use.
+/// A rehearsal, or a task that is done once, leaves no folder behind that it
+/// made and did not use. After a failure the person may go on.
 pub(super) fn tidy(db: &SqliteDb, run_id: &str) {
     let Some(run) = db.get_run(run_id).ok().flatten() else {
         return;
@@ -92,6 +93,9 @@ pub(super) fn tidy(db: &SqliteDb, run_id: &str) {
                 .any(|other| other.workflow_id == run.workflow_id)
         })
     };
+    if !run.execution.options.rehearsal && run.status != RunStatus::Succeeded {
+        return;
+    }
     if let (true, Some(folder)) = (run.execution.workspace_is_new, &run.execution.workspace) {
         if !others() {
             // Only an empty folder can be removed like this.

@@ -447,6 +447,24 @@ pub async fn run_workflow(
     )
 }
 
+/// Do a task now, once. Its workflow is not in the list until the person
+/// keeps it.
+#[tauri::command]
+pub async fn do_once(state: State<'_, AppState>, workflow: Workflow) -> Result<RunStarted, String> {
+    orchevia_core::once::register(&state.db, &workflow)?;
+    let id = workflow.id.clone();
+    start_saved(
+        &state,
+        workflow,
+        Default::default(),
+        Default::default(),
+        None,
+    )
+    .inspect_err(|_| {
+        let _ = orchevia_core::once::forget(&state.db, &id);
+    })
+}
+
 pub(crate) fn start_saved(
     state: &AppState,
     workflow: Workflow,
@@ -1634,6 +1652,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
     orchevia_core::undo::SETTING,
+    orchevia_core::by_hand::SETTING,
     // The release whose What's new card on Home was closed.
     "whatsNew.seen",
 ];
@@ -1763,6 +1782,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::workspace::MAX_ROOT_BYTES
     } else if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::MAX_PERSONAL_BYTES
+    } else if key == orchevia_core::by_hand::SETTING {
+        orchevia_core::by_hand::MAX_BYTES
     } else {
         200
     };
@@ -1780,6 +1801,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::validate_personal_setting(value)?;
+    }
+    if key == orchevia_core::by_hand::SETTING {
+        orchevia_core::by_hand::validate(value)?;
     }
     orchevia_core::usage::validate_usage_setting(key, value)?;
     db.set_setting(key, value).map_err(|e| e.to_string())
@@ -3337,6 +3361,9 @@ mod tests {
         let long = format!(r#"{{"ideas":["{}"]}}"#, "x".repeat(8000));
         assert!(super::set_setting_for_db(&db, key, &long).is_err());
         assert_eq!(db.get_setting(key).unwrap().as_deref(), Some(value));
+        let key = orchevia_core::by_hand::SETTING;
+        super::set_setting_for_db(&db, key, r#"{"wf-a":15}"#).unwrap();
+        assert!(super::set_setting_for_db(&db, key, r#"{"wf-a":0}"#).is_err());
     }
 
     #[test]

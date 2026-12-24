@@ -91,7 +91,7 @@ it('turns a question that comes back into a workflow that asks for what changes'
   );
   expect(screen.getByLabelText('Which AI does it')).toHaveDisplayValue('My Claude');
   // Nobody is there to paste the review when it starts by itself.
-  expect(screen.queryByRole('group', { name: 'When' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'When does it start?' })).toBeNull();
   await user.click(button('Create workflow'));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   const { workflows, activeWorkflowId, view } = useAppStore.getState();
@@ -108,11 +108,14 @@ it('plans the time when nothing changes', async () => {
     await screen.findByRole('button', { name: /^Automate it: Write the weekly/ }),
   );
   expect(
-    within(screen.getByRole('group', { name: 'When' })).getByRole('radio', {
-      name: /^By itself, every \w+ around/,
-    }),
+    within(screen.getByRole('group', { name: 'When does it start?' })).getByRole(
+      'radio',
+      {
+        name: /^By itself, every \w+ around/,
+      },
+    ),
   ).toBeChecked();
-  await user.click(button('Create workflow'));
+  await user.click(button('Create and set the start'));
   await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
   expect(useAppStore.getState().pendingAutomation).toMatchObject({ kind: 'schedule' });
 });

@@ -9,6 +9,7 @@ import { UndoFiles } from './UndoFiles';
 import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
+import { DoAgain } from './DoAgain';
 import { FailedRun } from './FailedRun';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
 import {
@@ -85,6 +86,7 @@ import { RememberRunButton, RunMemoryChip } from './RememberRun';
 import { ShareReportDialog } from './SharedReports';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
+import { isOnce } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { endingOf } from '../lib/failure-help';
 import { countAgentAttempts, reportedSpend } from '../lib/run-controls';
@@ -260,7 +262,7 @@ function RunFacts({
           {counts.cancelled > 0 && <> · {String(counts.cancelled)} cancelled</>}
         </dd>
       </div>
-      {run.execution?.file !== undefined && (
+      {run.execution?.file !== undefined && !isOnce(run) && (
         <div>
           <dt>Workflow file</dt>
           <dd style={{ overflowWrap: 'anywhere' }}>{run.execution.file.path}</dd>
@@ -1310,6 +1312,7 @@ export function RunsView(): React.JSX.Element {
   }, [runs, workflows, activeRunId]);
   const runWorkflowName = (run: StoredRun): string =>
     workflows.find((w) => w.id === run.workflowId)?.name ??
+    run.execution?.file?.name ??
     savedNames[run.id] ??
     (run.id === activeRunId ? runWorkflow?.name : undefined) ??
     run.workflowId;
@@ -2203,6 +2206,13 @@ export function RunsView(): React.JSX.Element {
                     </>
                   );
                 })()}
+                {activeRun.status === 'succeeded' && !updatingFinalSteps && (
+                  <DoAgain
+                    key={`again-${activeRun.id}`}
+                    run={activeRun}
+                    workflow={runWorkflow}
+                  />
+                )}
                 <RunFilesPanel
                   key={activeRun.id}
                   run={activeRun}

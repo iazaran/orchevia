@@ -418,6 +418,7 @@ fn open_app() {
             commands::detect_tools,
             commands::inspect_agent_executable,
             commands::run_workflow,
+            commands::do_once,
             commands::preview_recovery,
             commands::recover_run,
             commands::go_on_with_run,

@@ -93,6 +93,28 @@ its run setup separately.
 
 ![Home with a workflow prompt, suggested goals and the next scheduled run](./images/home.webp)
 
+## Do a task once, then let it repeat
+
+You do not need a workflow to begin:
+
+1. On **Home**, write what you want done and choose **Do it now**. Your AI starts at once, and **Runs**
+   shows its answer. The AI of the role **General purpose** does it, with the permissions that you gave
+   it. Files go into a folder of this task.
+2. Was it good, and do you need it more often? Choose **Let it repeat** below the report.
+3. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
+   words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
+4. Choose when it starts: every day, every week, when something happens (a new mail, file or page), or
+   only when you start it. The next page has the details filled in.
+
+A task that you do not keep stays out of your workflows. It is only in **Runs**, until you delete it
+there. A task with several steps, or one that needs your yes in between, is better as a workflow:
+choose **Draft a workflow** instead.
+
+**Time given back** on Home shows what your workflows saved you. Select it and say how long you would
+need by hand for one run. Orchevia multiplies that by the runs that worked in the last 30 days.
+Rehearsals and runs you deleted do not count. The answers stay on this computer and are not a part of
+the workflow.
+
 ## Everyday helpers
 
 **Templates → Everyday helpers** holds nine workflows that start by themselves:

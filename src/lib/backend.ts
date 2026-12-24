@@ -436,6 +436,7 @@ import {
   type BudgetStatus,
 } from './budget';
 import { localDay, localMinute, type RunStamp } from './dashboard';
+import { BY_HAND_SETTING, MAX_BY_HAND_BYTES, readByHand } from './time-back';
 import {
   fileList,
   filePath,
@@ -556,6 +557,11 @@ export interface Backend {
     updatedAt?: string,
     rehearsed?: string,
   ): Promise<{ runId: string }>;
+  /**
+   * Does a task now, once. Its workflow joins the list only when the person
+   * keeps it, by saving it under the same id. `doTask` in `do-once.ts` calls it.
+   */
+  doOnce(workflow: Workflow): Promise<{ runId: string }>;
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   /**
    * Go on where a failed run stopped, in a new run: finished steps keep their
@@ -1118,6 +1124,9 @@ class TauriBackend implements Backend {
       // Only sent when it is used: a browser refuses names it does not know.
       ...(rehearsed !== undefined && { rehearsed }),
     });
+  }
+  doOnce(workflow: Workflow): Promise<{ runId: string }> {
+    return this.invoke('do_once', { workflow });
   }
   goOnWithRun(
     runId: string,
@@ -2406,6 +2415,18 @@ class MockBackend implements Backend {
     return { runId: this.startRun(wf, inputs, options ?? {}) };
   }
 
+  async doOnce(workflow: Workflow): Promise<{ runId: string }> {
+    if (
+      this.workflows.has(workflow.id) ||
+      this.runs.some((run) => run.workflowId === workflow.id)
+    )
+      throw new Error('This task was started already. Look for it in Runs.');
+    const file = { name: workflow.name, path: '' };
+    return {
+      runId: this.startRun({ definition: workflow }, undefined, {}, undefined, file),
+    };
+  }
+
   /** Only what was rehearsed runs for real (`check_rehearsed`). */
   private checkRehearsed(rehearsal: string, workflow: Workflow): void {
     const run = this.runs.find((r) => r.id === rehearsal);
@@ -2498,6 +2519,7 @@ class MockBackend implements Backend {
     inputs: Record<string, string> | undefined,
     runOptions: RunOptions,
     nested?: { origin: NestedOrigin; limits: ResolvedLimits },
+    file?: RunExecution['file'],
   ): string {
     const workflowId = wf.definition.id;
     const below = this.checkStart(
@@ -2569,6 +2591,7 @@ class MockBackend implements Backend {
         ...(workspace === null ? {} : { workspace }),
         ...(worktree === undefined ? {} : { worktree }),
         ...(memory === null ? {} : { memory }),
+        ...(file === undefined ? {} : { file }),
       },
       status: 'running',
       startedAt: new Date().toISOString(),
@@ -5130,8 +5153,10 @@ class MockBackend implements Backend {
       })
       .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
       .map((run) => ({
+        workflowId: run.workflowId,
         status: run.status,
         startedAt: run.startedAt,
+        ...(isPractice(run) && { practice: true }),
         ...(run.finishedAt === undefined ? {} : { finishedAt: run.finishedAt }),
       }));
   }
@@ -7176,6 +7201,7 @@ class MockBackend implements Backend {
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,
         UNDO_SETTING,
+        BY_HAND_SETTING,
         WHATS_NEW_SETTING,
       ].includes(key)
     )
@@ -7201,7 +7227,9 @@ class MockBackend implements Backend {
           ? MAX_WORKSPACE_ROOT_BYTES
           : key === PERSONAL_SETTING
             ? MAX_PERSONAL_BYTES
-            : 200;
+            : key === BY_HAND_SETTING
+              ? MAX_BY_HAND_BYTES
+              : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {
@@ -7209,6 +7237,7 @@ class MockBackend implements Backend {
       if (problem !== null) throw new Error(problem);
     }
     if (key === PERSONAL_SETTING) validatePersonalSetting(value);
+    if (key === BY_HAND_SETTING) readByHand(value);
     validateUsageSetting(key, value);
     if (key === UNDO_SETTING && value !== (this.settings.get(key) ?? '1')) {
       // Off deletes the copies, and runs without copies never get any.

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import {
   EMPTY_PROFILE,
@@ -75,6 +76,35 @@ it('drafts a typed goal in the generator and starts from a kind of work', () => 
   fireEvent.click(screen.getByRole('button', { name: /Media & design/ }));
   expect(useAppStore.getState().templateDomain).toBe('media');
   expect(useAppStore.getState().view).toBe('templates');
+});
+
+it('does a task once, right away, without adding a workflow', async () => {
+  seed();
+  const backend = __setMockBackendForTests();
+  render(<HomeView />);
+  const now = screen.getByRole('button', { name: 'Do it now' });
+  expect(now).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer this guest.\nKeep {{their}} name.' },
+  });
+  const before = await backend.listWorkflows();
+  // Without an AI there is nobody to do it.
+  vi.spyOn(backend, 'listAgentProfiles').mockResolvedValueOnce([]);
+  fireEvent.click(now);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('agents'));
+  useAppStore.setState({ view: 'home' });
+  const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+  fireEvent.click(now);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+  const [run] = await backend.listRuns();
+  expect(run?.execution?.file).toEqual({ name: 'Answer this guest', path: '' });
+  expect(useAppStore.getState().activeRunId).toBe(run?.id);
+  const step = (await backend.getRunWorkflow(run?.id ?? ''))?.nodes[1];
+  expect(step?.config).toMatchObject({
+    agentProfileId: profile.id,
+    prompt: 'Answer this guest.\nKeep \\{{their}} name.',
+  });
+  expect(await backend.listWorkflows()).toEqual(before);
 });
 
 it('shows what is already there for a goal before an AI drafts something new', () => {
@@ -310,6 +340,7 @@ it('counts the whole window from the backend, not the capped recent list', async
   const backend = __setMockBackendForTests();
   const startedAt = new Date().toISOString();
   const stamps = Array.from({ length: 150 }, () => ({
+    workflowId: 'w',
     status: 'succeeded' as const,
     startedAt,
     finishedAt: startedAt,
@@ -321,9 +352,9 @@ it('counts the whole window from the backend, not the capped recent list', async
   await waitFor(() => {
     expect(runs).toHaveTextContent('150');
   });
-  // From local midnight of the chart's first day.
+  // From local midnight of the first of 30 days.
   const since = Date.parse(window.mock.calls[0]?.[0] ?? '');
-  expect(since).toBe(localDayStart(Date.now(), 13));
+  expect(since).toBe(localDayStart(Date.now(), 29));
   // No plans: the cost tile says so instead of showing the API value.
   expect(screen.getByRole('button', { name: /Cost this month/ })).toHaveTextContent(
     'Enter your plans in Usage for an estimate',
@@ -563,19 +594,19 @@ it('shows ideas and ready-made workflows for the person’s work', async () => {
   expect(useAppStore.getState().view).toBe('workflows');
 });
 
-it('offers editable developer goals first and opens a saved workflow without running it', () => {
+it('offers editable goals for any work and opens a saved workflow without running it', () => {
   seed();
   render(<HomeView />);
   const examples = within(
     screen.getByRole('group', { name: 'Example goals' }),
   ).getAllByRole('button');
-  expect(examples[0]).toHaveTextContent('Review a pull request');
-  expect(examples[1]).toHaveTextContent('Investigate a bug');
+  expect(examples[0]).toHaveTextContent('Write some posts');
+  expect(examples.at(-1)).toHaveTextContent('Investigate a bug');
   fireEvent.click(examples[0]!);
   const goal = screen.getByLabelText('Describe what you want done');
   expect(goal).toHaveFocus();
   expect(goal).toHaveValue(
-    'Review a pull request with two agents and combine their findings into a checklist for me to approve.',
+    'Write three short posts about our summer offer: one for Instagram, one for Facebook and one for LinkedIn.',
   );
   const cards = within(screen.getByRole('region', { name: 'Your workflows' }));
   const open = cards.getByRole('button', { name: 'Weekly report' });
