@@ -356,7 +356,13 @@ fn answer_from_file(
         return Some(rehearse::show_apart(db, task, reason, found));
     }
     if let Some(found) = found {
-        return Some(stored(db, task, found));
+        // Nobody asks an AI again here, so an answer that breaks a check of the
+        // workflow goes on and says so.
+        let judge = checking::Judge::of(node, rehearse::vars_of(db, task).unwrap_or_default());
+        let judge = judge.filter(|_| found.result.status == "succeeded");
+        let broken = judge.as_ref();
+        let broken = broken.map_or_else(Vec::new, |judge| judge.broken(&found.result.stdout));
+        return Some(stored(db, task, found, judge.as_ref(), &broken));
     }
     let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
     let unknown = workflow

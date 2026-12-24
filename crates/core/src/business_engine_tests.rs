@@ -241,6 +241,7 @@ async fn an_exact_approval_shows_the_company_and_every_field() {
     let reviewed = crate::exact::Reviewed {
         seen: exact.seen,
         edits: edit("Line 1, Price without tax, for one, in EUR", "ninety"),
+        allow: Vec::new(),
     };
     let refused =
         bench
