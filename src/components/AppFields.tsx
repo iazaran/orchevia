@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import type { AppField } from '../lib/business-apps';
 import { appFieldProblem, fieldOfRows, rowsOfField } from '../lib/business-fields';
 import type { Workflow } from '../lib/workflow';
+import { BrowseButton } from './DirPicker';
 import { InsertValue } from './InsertValue';
 
 interface FieldProps {
@@ -127,16 +128,26 @@ function OneField({
         {field.label}
         {optional ? ' (optional)' : ''}
       </label>
-      <PlainInput
-        id={id}
-        field={field}
-        value={value}
-        {...(described !== '' && { 'aria-describedby': described })}
-        aria-invalid={problem !== null}
-        aria-required={!optional && (field.default ?? '') === ''}
-        onBlur={() => setTouched(true)}
-        onChange={onChange}
-      />
+      <div className="with-browse">
+        <PlainInput
+          id={id}
+          field={field}
+          value={value}
+          {...(described !== '' && { 'aria-describedby': described })}
+          aria-invalid={problem !== null}
+          aria-required={!optional && (field.default ?? '') === ''}
+          onBlur={() => setTouched(true)}
+          onChange={onChange}
+        />
+        {(field.type === 'file' || field.type === 'folder') && (
+          <BrowseButton
+            pick={field.type}
+            value={value}
+            label={`Browse for ${field.label}`}
+            onPicked={onChange}
+          />
+        )}
+      </div>
       {help !== '' && (
         <span className="field-hint" id={`${id}-help`}>
           {help}

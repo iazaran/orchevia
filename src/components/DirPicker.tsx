@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { t } from '../lib/language';
 import { isFullPath } from '../lib/paths';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -60,7 +61,12 @@ export function BrowseButton({
   } | null>(null);
   const [error, setError] = useState('');
   const [marked, setMarked] = useState<string[]>([]);
-  const what = pick === 'files' ? 'files' : 'a ' + pick;
+  const title =
+    pick === 'files'
+      ? 'Choose files'
+      : pick === 'file'
+        ? 'Choose a file'
+        : 'Choose a folder';
   const close = (): void => {
     setError('');
     setFolders(null);
@@ -110,19 +116,15 @@ export function BrowseButton({
         style={{ whiteSpace: 'nowrap' }}
         disabled={busy || disabled}
         onClick={browse}
-        title={
-          browser
-            ? 'Browse on ' + browser.device
-            : 'Choose ' + what + ' with the system picker'
-        }
+        title={browser ? t('Browse on {0}', [browser.device]) : title}
         {...(label === undefined ? {} : { 'aria-label': label })}
       >
         {busy ? '…' : text}
       </button>
       {browser && (folders || error) && (
-        <Modal label={'Choose ' + what} onClose={close} closeDisabled={busy}>
+        <Modal label={title} onClose={close} closeDisabled={busy}>
           <h2 className="modal-title">
-            Choose {what} · {browser.device}
+            {title} · <span translate="no">{browser.device}</span>
           </h2>
           <div className="modal-body">
             {error && <Notice variant="error">{error}</Notice>}
@@ -267,7 +269,7 @@ export function DirPicker({
       <label className="field-label" htmlFor={id}>
         {label}
       </label>
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div className="with-browse">
         <input
           id={id}
           className="input"

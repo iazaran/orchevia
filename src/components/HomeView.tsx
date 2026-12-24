@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { locale, shown } from '../lib/language';
+import { locale, shown, t } from '../lib/language';
 import { useAppStore } from '../store';
 import { WorkspaceShortcut } from './ConnectedWorkspace';
 import { AssistantsOffer } from './AssistantsOffer';
@@ -11,7 +11,7 @@ import {
   type TemplateDomain,
 } from '../lib/template-domains';
 import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
-import { doTask, taskAgent, toldAbout, whatChanged } from '../lib/do-once';
+import { doTask, opensFiles, taskAgent, toldAbout, whatChanged } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
@@ -64,6 +64,7 @@ import { TIME_BACK_DAYS } from '../lib/time-back';
 import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
+import { TaskFiles } from './TaskFiles';
 import { TimeBack } from './TimeBack';
 import { WhatsNew } from './WhatsNew';
 import { madeFrom } from '../lib/your-words';
@@ -780,8 +781,18 @@ export function HomeView(): React.JSX.Element {
   const draft = (text: string): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
+    // Only the names: the workflow asks for the files when it starts.
+    const { homeFiles } = useAppStore.getState();
+    const names = homeFiles.slice(0, 5).map((path) => path.split(/[\\/]/).at(-1) ?? '');
     setGoal('');
-    setPendingIntent({ kind: 'generate', goal: trimmed });
+    useAppStore.setState({ homeFiles: [] });
+    setPendingIntent({
+      kind: 'generate',
+      goal:
+        names.length === 0
+          ? trimmed
+          : `${trimmed}\n\n${t('It works with files such as {0}, which it asks for at the start.', [names.join(', ')])}`,
+    });
     setView('workflows');
   };
   /** One AI does it now. A task that comes back is kept on the page of its run. */
@@ -822,9 +833,17 @@ export function HomeView(): React.JSX.Element {
           pushUiNotice({ content, text: content, variant: 'info' });
           return;
         }
-        const runId = await doTask(task, by);
+        const files = seen.homeFiles;
+        if (files.length > 0 && !opensFiles(fresh)) {
+          setAgentId(by);
+          return;
+        }
+        const runId = await doTask(task, by, files);
         // The next task can be in the box already.
-        if (useAppStore.getState().homeTask === task) setGoal('');
+        if (useAppStore.getState().homeTask === task) {
+          setGoal('');
+          useAppStore.setState({ homeFiles: [] });
+        }
         await openRunInRuns(runId);
       } catch (err) {
         const message = errorMessage(err);
@@ -1135,6 +1154,7 @@ export function HomeView(): React.JSX.Element {
                     }
                   }}
                 />
+                <TaskFiles agent={agent} />
                 <div className="home-goal-actions">
                   <button
                     type="submit"

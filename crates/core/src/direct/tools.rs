@@ -42,7 +42,7 @@ const SKIPPED: [&str; 6] = [
 ];
 
 /// Files that hold keys. No step sends them to a service.
-fn is_private(path: &Path) -> bool {
+pub(crate) fn is_private(path: &Path) -> bool {
     path.components().any(|part| {
         let Component::Normal(name) = part else {
             return false;
@@ -104,6 +104,8 @@ struct Files {
     media: Arc<AtomicU64>,
     /// Private values are hidden from the model.
     shade: Option<Shade>,
+    /// What the person chose for this run, without links: to read only.
+    chosen: Vec<PathBuf>,
 }
 
 pub struct Toolbox {
@@ -142,6 +144,7 @@ impl Toolbox {
                 stop: Arc::clone(stop),
                 media: Arc::default(),
                 shade: None,
+                chosen: Vec::new(),
             });
         let mut toolbox = Self {
             stop: Arc::clone(stop),
@@ -169,6 +172,25 @@ impl Toolbox {
 
     pub fn hides(&self) -> bool {
         self.veil.is_some()
+    }
+
+    /// Let the model read the files and folders that the person chose for this
+    /// run (`chosen_files.rs`). A file that can hold keys stays closed.
+    pub fn also_reads(&mut self, places: &[String]) {
+        let Some(files) = &mut self.files else {
+            return;
+        };
+        files.chosen = (places.iter())
+            .map(Path::new)
+            .filter(|place| place.is_absolute() && !is_private(place))
+            .filter_map(|place| crate::paths::real(place).ok())
+            .filter(|place| !is_private(place))
+            .collect();
+        self.list = self.own_tools();
+    }
+
+    pub fn reads_chosen(&self) -> bool {
+        self.files.as_ref().is_some_and(|f| !f.chosen.is_empty())
     }
 
     /// An answer before it is shortened, so that no value is cut in two.
@@ -201,11 +223,28 @@ impl Toolbox {
                 Protocol::Chat => "",
                 _ => " Also shows a picture or a PDF.",
             };
+            let chosen = !files.chosen.is_empty();
+            let path = match chosen {
+                true => {
+                    "Path inside the working folder, or the full path of a file that the task names"
+                }
+                false => "Path inside the working folder",
+            };
+            // The other two look through the working folder, or through one that
+            // the person chose.
+            let with_folder = |mut fields: Value| {
+                if files.chosen.iter().any(|place| place.is_dir()) {
+                    fields["folder"] = field(
+                        "Only for a folder that the task names: its full path. Without it, the working folder",
+                    );
+                }
+                fields
+            };
             list.push(tool(
                 "Read",
                 &format!("Read a file in the working folder. A long file comes in parts: use offset and limit for the next lines.{media}"),
                 json!({
-                    "file_path": field("Path inside the working folder"),
+                    "file_path": field(path),
                     "offset": number("First line to read, counted from 1"),
                     "limit": number("How many lines to read, up to 2000")
                 }),
@@ -214,16 +253,16 @@ impl Toolbox {
             list.push(tool(
                 "Glob",
                 "List files in the working folder by name, such as **/*.csv or notes/*.",
-                json!({"pattern": field("Pattern with *, ** and ?")}),
+                with_folder(json!({"pattern": field("Pattern with *, ** and ?")})),
                 &["pattern"],
             ));
             list.push(tool(
                 "Grep",
                 "Find the lines that match a regular expression in the files of the working folder.",
-                json!({
+                with_folder(json!({
                     "pattern": field("Regular expression"),
                     "glob": field("Only files with this name pattern, such as *.md")
-                }),
+                })),
                 &["pattern"],
             ));
         }
@@ -396,8 +435,18 @@ impl Files {
         let folder = self.folder.as_path();
         match (name, self.access) {
             ("Read", _) => self.read(input),
-            ("Glob", _) => find(folder, input, &self.stop, self.shade.as_ref()),
-            ("Grep", _) => search(folder, input, &self.stop, self.shade.as_ref()),
+            ("Glob", _) => find(
+                self.looks_in(input)?,
+                input,
+                &self.stop,
+                self.shade.as_ref(),
+            ),
+            ("Grep", _) => search(
+                self.looks_in(input)?,
+                input,
+                &self.stop,
+                self.shade.as_ref(),
+            ),
             ("Write", FileAccess::Write) => write(folder, input, &self.stop, self.shade.as_ref()),
             ("Edit", FileAccess::Write) => edit(folder, input, &self.stop, self.shade.as_ref()),
             ("Write" | "Edit", _) => Err("This agent may not change files.".into()),
@@ -405,8 +454,68 @@ impl Files {
         }
     }
 
-    fn read(&self, input: &Value) -> Answer {
+    /// The full path that the model gave, as this computer knows it.
+    fn full(&self, given: &str) -> Option<PathBuf> {
+        let given = match &self.shade {
+            Some(shade) => shade.veil.recover(given.trim()),
+            None => given.trim().to_string(),
+        };
+        // Windows signs in at another computer as soon as it looks there.
+        if crate::paths::is_elsewhere(&given) || !Path::new(&given).is_absolute() {
+            return None;
+        }
+        Some(PathBuf::from(given))
+    }
+
+    /// The working folder, or a folder that the person chose for this run.
+    fn looks_in(&self, input: &Value) -> Result<&Path, String> {
+        let given = input["folder"].as_str().unwrap_or_default();
+        if given.trim().is_empty() {
+            return Ok(&self.folder);
+        }
+        let real = self.full(given).and_then(|at| crate::paths::real(at).ok());
+        let real = real.ok_or(NOT_CHOSEN)?;
+        let known = (self.chosen.iter()).find(|place| **place == real && place.is_dir());
+        match known {
+            Some(place) => Ok(place),
+            None if real == self.folder => Ok(&self.folder),
+            None => Err(NOT_CHOSEN.into()),
+        }
+    }
+
+    /// The file that the model wants to read, and the folder that it may not
+    /// leave: the working folder, or what the person chose for this run.
+    fn to_read(&self, input: &Value) -> Result<(PathBuf, PathBuf), String> {
+        let at = self.full(wanted(input, "file_path")?);
+        if let Some(chosen) = at.and_then(|at| self.chosen_at(&at)) {
+            return chosen;
+        }
         let path = named(&self.folder, input, self.shade.as_ref())?;
+        Ok((path, self.folder.clone()))
+    }
+
+    /// The same for a full path, when the person chose it or a folder above it.
+    fn chosen_at(&self, at: &Path) -> Option<Result<(PathBuf, PathBuf), String>> {
+        let real = crate::paths::real(at).ok();
+        self.chosen.iter().find_map(|place| {
+            if !place.is_dir() {
+                let folder = place.parent()?.to_path_buf();
+                return (real.as_ref() == Some(place)).then(|| Ok((place.clone(), folder)));
+            }
+            let below = at.strip_prefix(place).ok();
+            let below = below.or_else(|| real.as_deref()?.strip_prefix(place).ok())?;
+            let below = below.to_str()?;
+            // The names in a folder can hold a hidden value of their own.
+            let below = match &self.shade {
+                Some(shade) => shade.path(&below.replace('\\', "/")),
+                None => below.to_string(),
+            };
+            Some(inside(place, &below).map(|path| (path, place.clone())))
+        })
+    }
+
+    fn read(&self, input: &Value) -> Answer {
+        let (path, folder) = self.to_read(input)?;
         let about = std::fs::metadata(&path).map_err(|e| failed("read", &e))?;
         if about.is_dir() {
             return Err("This is a folder. Use Glob to list its files.".into());
@@ -434,7 +543,7 @@ impl Files {
                     MAX_ALL_MEDIA / 1_000_000
                 ));
             }
-            let bytes = load(&self.folder, &path, MAX_MEDIA)?;
+            let bytes = load(&folder, &path, MAX_MEDIA)?;
             self.media.fetch_add(bytes.len() as u64, Ordering::SeqCst);
             return Ok(Output {
                 media: Some(Media {
@@ -444,7 +553,7 @@ impl Files {
                 ..Output::default()
             });
         }
-        let mut content = load_text(&self.folder, &path)?;
+        let mut content = load_text(&folder, &path)?;
         if let Some(shade) = &self.shade {
             content = shade.veil.cover(&content)?;
         }
@@ -604,6 +713,8 @@ fn inside(folder: &Path, given: &str) -> Result<PathBuf, String> {
 }
 
 const AWAY: &str = "Only files in the working folder can be used.";
+const NOT_CHOSEN: &str =
+    "Only the working folder and the folders that the task names can be looked through.";
 
 /// Whether a real place is in the folder and holds no keys.
 fn may_use(folder: &Path, path: &Path) -> Result<(), String> {

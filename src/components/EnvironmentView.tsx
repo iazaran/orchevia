@@ -1277,6 +1277,24 @@ function BusinessAppSetup({
   );
 }
 
+/** The file or folder that a ready setup needs, while its arguments still fit. */
+function pathOf(
+  preset: McpPreset | undefined,
+  args: readonly string[],
+): { at: number; value: string; placeholder: string; pick: 'file' | 'folder' } | null {
+  const placeholder = preset?.placeholder;
+  if (placeholder?.startsWith('/path/to/') !== true) return null;
+  const at = preset?.args.indexOf(placeholder) ?? -1;
+  const value = args[at];
+  if (value === undefined || args.length !== preset?.args.length) return null;
+  return {
+    at,
+    value: value === placeholder ? '' : value,
+    placeholder,
+    pick: /\.\w+$/.test(placeholder) ? 'file' : 'folder',
+  };
+}
+
 export function McpEditor({
   initial,
   servers,
@@ -1306,6 +1324,7 @@ export function McpEditor({
     ...(preset?.placeholder === undefined ? [] : [preset.placeholder]),
     ...(found?.placeholders ?? []),
   ];
+  const ownPath = pathOf(preset, form.args);
   const validation = useSubmitValidation([
     ...validateMcpServer(form),
     ...placeholders
@@ -1437,6 +1456,22 @@ export function McpEditor({
           });
         }}
       />
+      {ownPath !== null && (
+        <DirPicker
+          id={`${idPrefix}-path`}
+          label={
+            ownPath.pick === 'file'
+              ? 'The file that it uses'
+              : 'The folder that it may use'
+          }
+          pick={ownPath.pick}
+          value={ownPath.value}
+          onChange={(path) => {
+            const next = path === '' ? ownPath.placeholder : path;
+            set({ args: form.args.map((arg, at) => (at === ownPath.at ? next : arg)) });
+          }}
+        />
+      )}
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-args`}>
           What the command gets (one per line, no keys)

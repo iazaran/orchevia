@@ -121,7 +121,7 @@ its run setup separately.
 
 You do not need a workflow to begin:
 
-1. On **Home**, write what you want done and choose **Do it now**. Your AI starts at once, and **Runs**
+1. On **Home**, write what you want done, add files if it needs any, and choose **Do it now**. Your AI starts at once, and **Runs**
    shows its answer. The AI of the role **General purpose** does it, with the permissions that you gave
    it. When no AI has this role, Orchevia asks you once which one does your tasks. Below the box you
    read who does it and where it works; **Change** chooses another one. Files go into a new folder of

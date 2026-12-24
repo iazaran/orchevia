@@ -19,10 +19,13 @@ import {
 } from './scheduler';
 import {
   createEmptyWorkflow,
+  inputFiles,
+  listOfFiles,
   type StoredRun,
   type StoredWorkflow,
   type Workflow,
   type WorkflowInput,
+  type WorkflowNode,
 } from './workflow';
 
 /** A part of a question that is another one each time (Rust `Changing`). */
@@ -347,6 +350,26 @@ export function nameOf(text: string): string {
   return name === '' ? 'My task' : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** The files that go with a task: an input, so that a later start can take others. */
+const TASK_FILES = 'files';
+const FILES_NOTE = `\n\nFiles that belong to it. Read them first:\n{{input.${TASK_FILES}}}`;
+
+/** A task that was done once, as `taskWorkflow` got it. */
+export function taskOf(
+  workflow: Workflow,
+): { prompt: string; files: readonly string[]; step: WorkflowNode } | null {
+  const step = workflow.nodes.find((node) => node.type === 'agent');
+  if (step === undefined) return null;
+  const input = workflow.inputs?.find(({ name }) => name === TASK_FILES);
+  const prompt = step.config.prompt ?? '';
+  const whole = input?.kind === 'files' && prompt.endsWith(FILES_NOTE);
+  return {
+    prompt: whole ? prompt.slice(0, -FILES_NOTE.length) : prompt,
+    files: whole ? inputFiles(input.default ?? '') : [],
+    step,
+  };
+}
+
 /** One AI step that does a task. */
 export function taskWorkflow(task: {
   name: string;
@@ -356,7 +379,22 @@ export function taskWorkflow(task: {
   folder?: string | undefined;
   /** The workflow that did it once and that is kept now. */
   id?: string | undefined;
+  /** Full paths of files that the AI reads first. */
+  files?: readonly string[] | undefined;
 }): Workflow {
+  const files = task.files ?? [];
+  const inputs: WorkflowInput[] =
+    files.length === 0
+      ? task.inputs
+      : [
+          ...task.inputs,
+          {
+            name: TASK_FILES,
+            label: 'Files for it',
+            kind: 'files',
+            default: listOfFiles(files),
+          },
+        ];
   const empty = createEmptyWorkflow(task.name);
   const workflow = { ...empty, id: task.id ?? empty.id };
   const [start, end] = workflow.nodes;
@@ -374,7 +412,7 @@ export function taskWorkflow(task: {
         position: { x: 80, y: 200 },
         config: {
           agentProfileId: task.profileId,
-          prompt: task.prompt,
+          prompt: files.length === 0 ? task.prompt : task.prompt + FILES_NOTE,
           ...(task.folder !== undefined && { workingDir: task.folder }),
         },
       },
@@ -384,7 +422,7 @@ export function taskWorkflow(task: {
       { ...edge, target: id },
       { id: `${edge.id}-end`, source: id, target: end.id },
     ],
-    ...(task.inputs.length > 0 && { inputs: task.inputs }),
+    ...(inputs.length > 0 && { inputs }),
   };
 }
 

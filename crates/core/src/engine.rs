@@ -5649,6 +5649,17 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e);
         }
     };
+    // Choosing a file for this run lets the AI read it.
+    let chosen = if crate::chosen_files::asks_first(&profile) {
+        match db.get_run_workflow(&task.run_id) {
+            Ok(Some(workflow)) => {
+                crate::chosen_files::of_run(&workflow, &task.inputs, &task.origins)
+            }
+            _ => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    };
     let mut managed = None;
     let mut group_guard = None;
     // A shared session would go on with what a rehearsal may not do.
@@ -5776,6 +5787,7 @@ async fn execute_agent_task(
             turn,
         });
     }
+    crate::chosen_files::allow(&mut spec, &chosen);
     if let Some(dir) = spec.working_dir.as_deref() {
         let _ = db.touch_known_folder(dir);
     }
@@ -5847,6 +5859,7 @@ async fn execute_agent_task(
             prompt: &rendered,
             node: &task.node,
             limits: &task.execution.resolved_limits,
+            chosen: &chosen,
         }),
         extra_meta: correction.map(|correction| correction.meta),
         check: None,
@@ -8135,6 +8148,9 @@ struct AgentPolicy<'a> {
     prompt: &'a str,
     node: &'a Node,
     limits: &'a crate::run_controls::ResolvedLimits,
+    /// The places that the person chose for this run, when the AI has to be
+    /// told that it may read them.
+    chosen: &'a [String],
 }
 
 fn current_agent_prompt(
@@ -8385,7 +8401,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         None => prompt.push_str(again),
                     }
                 }
-                let spec = match agent {
+                let mut spec = match agent {
                     Some(a) => build_session_command(
                         &a.profile,
                         &prompt,
@@ -8398,6 +8414,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     ),
                     None => build_agent_command(policy.profile, &prompt, working_dir),
                 }?;
+                crate::chosen_files::allow(&mut spec, policy.chosen);
                 Ok::<_, String>((spec, prompt))
             })
             .transpose()

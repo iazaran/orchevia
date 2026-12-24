@@ -29,7 +29,7 @@ use crate::file_step::FileAction;
 use crate::pick::{Picks, Place, Shape};
 use crate::templates::{builtin_templates, Template};
 use crate::values::{DayOrder, Decimals};
-use crate::workflow::{Node, NodeKind, Workflow};
+use crate::workflow::{file_list, Node, NodeKind, Workflow};
 
 /// The links name workflows and never hold on to them: a workflow can be
 /// deleted at any time.
@@ -1273,7 +1273,7 @@ pub fn task(
     db.link_job(id, TASK, &workflow.id).map_err(say)?;
     let inputs = HashMap::from([
         ("task".to_string(), text.to_string()),
-        ("taskFiles".to_string(), paths.join("\n")),
+        ("taskFiles".to_string(), file_list(&paths)),
     ]);
     Ok((workflow, inputs))
 }

@@ -62,7 +62,7 @@ import {
 } from '../lib/agents';
 import { ProfilePlan } from './ProfilePlan';
 import { profilesToCreate } from '../lib/personal';
-import { DirPicker } from './DirPicker';
+import { BrowseButton, DirPicker } from './DirPicker';
 import { DurationField } from './DurationField';
 import { ToolRulesField } from './ToolRulesField';
 import { confirmDialog } from './ConfirmDialog';
@@ -1521,18 +1521,26 @@ function ProfileEditor({
           ? 'The program, with its full path'
           : 'Where the program is'}
       </label>
-      <input
-        id="prof-exe"
-        className="input"
-        value={form.executable ?? ''}
-        onChange={(e) => {
-          set({ executable: e.target.value === '' ? undefined : e.target.value });
-        }}
-        placeholder={
-          effectiveExecutable({ ...form, executable: undefined }) ||
-          '/home/user/.local/bin/aichat'
-        }
-      />
+      <div className="with-browse">
+        <input
+          id="prof-exe"
+          className="input"
+          value={form.executable ?? ''}
+          onChange={(e) => {
+            set({ executable: e.target.value === '' ? undefined : e.target.value });
+          }}
+          placeholder={
+            effectiveExecutable({ ...form, executable: undefined }) ||
+            '/home/user/.local/bin/aichat'
+          }
+        />
+        <BrowseButton
+          pick="file"
+          value={form.executable ?? ''}
+          label="Browse for the program"
+          onPicked={(executable) => set({ executable })}
+        />
+      </div>
       {cli?.path && (
         <span className="field-hint cli-path">
           {cli.path} · {cli.version ?? 'version unknown'}

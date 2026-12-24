@@ -78,7 +78,11 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **Pick values out of a text** takes names, dates and numbers out of texts that always look the
   same, checks them, and gives each one a name for the later steps.
 - **Several files at once.** A workflow can ask for a file, a folder or, new, several files that
-  you pick one by one. An AI gets all of them, and a step without AI reads their texts.
+  you pick one by one. An AI gets all of them, and a step without AI reads their texts. **Add
+  files…** on Home gives them to a task that you do once.
+- **An AI may read the files that you choose.** Claude Code asks before it opens a file outside of
+  its folder, and in a run nobody answers. Choosing the file is your yes now, for that file only.
+- **Browse** is there wherever a file or a folder is asked for, so no path has to be typed.
 - **Read or save a file** saves a result with the date in its name, adds a row to a table for
   Excel or Google Sheets, reads a text and lists what is in a folder. Nothing is overwritten
   unless you ask for it, and **Undo file changes** takes it back.

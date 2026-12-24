@@ -19,6 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+pub(crate) use tools::is_private;
 use tools::Toolbox;
 use wire::{Line, Output, Protocol, Stop, Talk, Turn, Used};
 
@@ -378,6 +379,9 @@ struct Job {
     /// `Connection::rehearses`, which is never stored with a profile.
     #[serde(default)]
     rehearses: bool,
+    /// The files and folders that the person chose for this run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chosen: Vec<String>,
 }
 
 /// The job in the arguments of [`arguments`].
@@ -406,9 +410,24 @@ pub fn arguments(
         model: model.trim().to_string(),
         effort: effort.map(str::to_string),
         text,
+        chosen: Vec::new(),
     };
     let job = serde_json::to_string(&job).map_err(|_| "This agent could not be prepared.")?;
     Ok(vec![job])
+}
+
+/// Let the model of this command read what the person chose for the run.
+pub(crate) fn let_read(args: &mut [String], places: &[String]) {
+    let Some((at, mut job)) = args.first_mut().and_then(|at| {
+        let job: Job = serde_json::from_str(at).ok()?;
+        Some((at, job))
+    }) else {
+        return;
+    };
+    job.chosen = places.to_vec();
+    if let Ok(job) = serde_json::to_string(&job) {
+        *at = job;
+    }
 }
 
 /// What a person sees in place of the command.
@@ -537,6 +556,7 @@ impl Step {
         if let Some(veil) = &self.veil {
             toolbox.hide(veil);
         }
+        toolbox.also_reads(&job.chosen);
         if !job.servers.is_empty() {
             let (servers, stop) = (job.servers.clone(), Arc::clone(stop));
             let opened = tokio::task::spawn_blocking(move || {
@@ -841,6 +861,9 @@ fn system(job: &Job, toolbox: &Toolbox) -> String {
         ));
         if job.connection.files == FileAccess::Read {
             text.push_str(" You can read its files, not change them.");
+        }
+        if toolbox.reads_chosen() {
+            text.push_str(" You can also read what the task names with its full path.");
         }
     }
     text

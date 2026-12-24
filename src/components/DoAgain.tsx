@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { mayEdit } from '../lib/backend';
 import { isOnce, timeOf } from '../lib/do-once';
+import { taskOf } from '../lib/repeated-work';
 import type { StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Modal } from './Modal';
@@ -16,8 +17,9 @@ export function DoAgain({
 }): React.JSX.Element | null {
   const [open, setOpen] = useState(false);
   const listed = useAppStore((s) => s.workflows.some((w) => w.id === run.workflowId));
-  const step = workflow?.nodes.find((node) => node.type === 'agent');
-  if (!isOnce(run) || listed || !mayEdit() || step === undefined) return null;
+  const task = workflow && taskOf(workflow);
+  if (!isOnce(run) || listed || !mayEdit() || !task) return null;
+  const { prompt, files, step } = task;
   const close = (): void => setOpen(false);
   return (
     <section className="do-again" aria-labelledby="do-again-title">
@@ -40,7 +42,8 @@ export function DoAgain({
         >
           <TaskForm
             task={{
-              prompt: step.config.prompt ?? '',
+              prompt,
+              files,
               changing: [],
               rhythm: null,
               folder: step.config.workingDir,

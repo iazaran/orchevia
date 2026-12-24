@@ -10,6 +10,7 @@ fn files(access: FileAccess) -> (tempfile::TempDir, Files) {
         stop: Arc::default(),
         media: Arc::default(),
         shade: None,
+        chosen: Vec::new(),
     };
     (dir, files)
 }
@@ -364,4 +365,73 @@ async fn pages_of_the_own_network_are_not_read() {
             .await
             .failed
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chosen_file_is_read_and_its_neighbours_are_not() {
+    let work = tempfile::tempdir().unwrap();
+    let mine = tempfile::tempdir().unwrap();
+    let root = crate::paths::real(mine.path()).unwrap();
+    std::fs::create_dir_all(root.join("orders/may")).unwrap();
+    for (name, text) in [
+        ("price list.txt", "lamp 20"),
+        ("diary.txt", "mine"),
+        ("orders/may/one.txt", "two lamps"),
+        ("orders/.env", "KEY=1"),
+        ("id_rsa", "key"),
+    ] {
+        std::fs::write(root.join(name), text).unwrap();
+    }
+    let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+    let make = |access| {
+        let folder = crate::paths::real(work.path()).unwrap();
+        Toolbox::new(Some(folder), access, None, Protocol::Chat, &Arc::default())
+    };
+    let mut toolbox = make(FileAccess::Write);
+    let before = serde_json::to_string(&json!(toolbox
+        .list
+        .iter()
+        .map(|t| &t.schema)
+        .collect::<Vec<_>>()));
+    toolbox.also_reads(&[
+        path("price list.txt"),
+        path("orders"),
+        path("id_rsa"),
+        "x.txt".into(),
+    ]);
+    assert!(toolbox.reads_chosen());
+    assert!(!before.unwrap().contains("\"folder\""));
+    assert!(toolbox.list[1].schema["properties"]["folder"].is_object());
+    let chosen = toolbox.files.clone().unwrap();
+    let read = |name: &str| chosen.run("Read", &json!({"file_path": path(name)}));
+    assert_eq!(ok(read("price list.txt")).trim(), "lamp 20");
+    assert_eq!(ok(read("orders/may/one.txt")).trim(), "two lamps");
+    for closed in [
+        "diary.txt",
+        "orders/.env",
+        "id_rsa",
+        "orders/../diary.txt",
+        ".",
+    ] {
+        assert!(read(closed).is_err(), "{closed}");
+    }
+    // It can be looked through, and nothing else can.
+    let list = |folder: &str| chosen.run("Glob", &json!({"pattern": "**/*.txt", "folder": folder}));
+    assert!(ok(list(&path("orders"))).contains("may/one.txt"));
+    assert!(!ok(list("")).contains("one.txt"));
+    assert!(list(&path("")).is_err() && list("/").is_err());
+    // Nothing of it can be changed.
+    let write = json!({"file_path": path("price list.txt"), "content": "lamp 1"});
+    assert!(chosen.run("Write", &write).is_err());
+    let edit = json!({"file_path": path("price list.txt"), "old_string": "20", "new_string": "1"});
+    assert!(chosen.run("Edit", &edit).is_err());
+    assert_eq!(
+        std::fs::read_to_string(root.join("price list.txt")).unwrap(),
+        "lamp 20"
+    );
+    // An AI without files gets none.
+    let mut none = make(FileAccess::None);
+    none.also_reads(&[path("price list.txt")]);
+    assert!(none.list.is_empty() && !none.reads_chosen());
 }

@@ -141,19 +141,22 @@ textarea {
   outline: none;
 }
 
+/* Above the window until the keyboard reaches it. A place far to one side would
+   make the page as wide as that when it is read from right to left. */
 .skip-link {
   position: absolute;
-  left: -9999px;
+  inset-inline-start: 0;
   top: 0;
+  transform: translateY(-110%);
   background: var(--accent-strong);
   color: white;
   padding: 8px 12px;
-  border-radius: 0 0 8px 0;
+  border-radius: 0 0 8px 8px;
   z-index: 100;
 }
 
 .skip-link:focus-visible {
-  left: 0;
+  transform: none;
   outline-offset: -2px;
 }
 
@@ -6980,6 +6983,26 @@ details[open] > .gen-summary::after {
   font-size: 15px;
   min-height: 64px;
   resize: vertical;
+  background: color-mix(in srgb, var(--bg-0) 35%, var(--bg-1));
+}
+/* A field for a path with its Browse button. */
+.with-browse {
+  display: flex;
+  gap: 8px;
+}
+.with-browse > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.home-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  justify-items: start;
+}
+.home-files > .files-picked,
+.home-files > .notice {
+  width: 100%;
   background: color-mix(in srgb, var(--bg-0) 35%, var(--bg-1));
 }
 .home-goal-actions {

@@ -6,6 +6,7 @@ import {
   type AppPermissionDefault,
 } from './agents';
 import type { AppAbilities } from './abilities';
+import { isElsewhere } from './ai-services';
 import { getBackend } from './backend';
 import { nameOf, taskWorkflow, type Rhythm } from './repeated-work';
 import { WEEKDAYS, type WeekdayDto } from './schedule-times';
@@ -109,8 +110,21 @@ export const keepTaskAgent = (profileId: string): Promise<unknown> =>
     note: 'Chosen for the tasks of Home.',
   });
 
+/**
+ * Whether this AI can open a file that the person chose. A program on this
+ * computer can. A model of an AI service can when its profile lets it read
+ * files, and an agent of another system never sees this computer.
+ */
+export const opensFiles = (profile: AgentProfile): boolean =>
+  profile.adapter !== 'direct' ||
+  ((profile.connection?.files ?? 'none') !== 'none' && !isElsewhere(profile.connection));
+
 /** Lets this AI do a task now. Gives the run. */
-export async function doTask(task: string, profileId: string): Promise<string> {
+export async function doTask(
+  task: string,
+  profileId: string,
+  files: readonly string[] = [],
+): Promise<string> {
   const { runId } = await getBackend().doOnce(
     taskWorkflow({
       name: nameOf(task),
@@ -118,6 +132,7 @@ export async function doTask(task: string, profileId: string): Promise<string> {
       prompt: task.trim().replace(/\{\{/g, '\\{{'),
       inputs: [],
       profileId,
+      files,
     }),
   );
   return runId;

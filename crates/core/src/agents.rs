@@ -819,6 +819,11 @@ impl AgentProfile {
         None
     }
 
+    /// Whether its own options say what it may do.
+    pub(crate) fn sets_permissions(&self) -> bool {
+        self.permission_argument().is_some()
+    }
+
     /// The first extra argument that sets permissions itself, if any.
     fn permission_argument(&self) -> Option<&String> {
         self.extra_args.iter().find(|arg| {

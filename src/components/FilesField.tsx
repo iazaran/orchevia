@@ -10,6 +10,44 @@ import { CloseButton } from './CloseButton';
 import { BrowseButton, canBrowse } from './DirPicker';
 import './FilesField.css';
 
+/** The files that a person picked, each with a button that takes it away. */
+export function PickedFiles({
+  label,
+  files,
+  onRemove,
+  disabled = false,
+}: {
+  label: string;
+  files: readonly string[];
+  onRemove: (path: string) => void;
+  disabled?: boolean;
+}): React.JSX.Element | null {
+  if (files.length === 0) return null;
+  return (
+    <ul className="files-picked" aria-label={label}>
+      {files.map((path) => {
+        const name = path.split(/[\\/]/).at(-1) ?? path;
+        return (
+          <li key={path}>
+            <span title={path} dir="auto">
+              <strong>{name}</strong>
+              <small className="field-hint">
+                {path.slice(0, path.length - name.length)}
+              </small>
+            </span>
+            <CloseButton
+              variant="ghost"
+              label={`Remove ${name}`}
+              disabled={disabled}
+              onClose={() => onRemove(path)}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** Several files that a person picks one by one, or writes one in each line. */
 export function FilesField({
   id,
@@ -51,33 +89,16 @@ export function FilesField({
           {...described}
         />
       ) : (
-        files.length > 0 && (
-          <ul className="files-picked" aria-label={`Files for ${label}`}>
-            {files.map((path) => {
-              const name = path.split(/[\\/]/).at(-1) ?? path;
-              return (
-                <li key={path}>
-                  <span title={path} dir="auto">
-                    <strong>{name}</strong>
-                    <small className="field-hint">
-                      {path.slice(0, path.length - name.length)}
-                    </small>
-                  </span>
-                  <CloseButton
-                    variant="ghost"
-                    label={`Remove ${name}`}
-                    disabled={disabled}
-                    onClose={() => {
-                      // The button goes with its file, so the focus moves on.
-                      document.getElementById(id)?.focus({ preventScroll: true });
-                      keep(files.filter((one) => one !== path));
-                    }}
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )
+        <PickedFiles
+          label={`Files for ${label}`}
+          files={files}
+          disabled={disabled}
+          onRemove={(path) => {
+            // The button goes with its file, so the focus moves on.
+            document.getElementById(id)?.focus({ preventScroll: true });
+            keep(files.filter((one) => one !== path));
+          }}
+        />
       )}
       {canBrowse() && (
         <div className="step-row">

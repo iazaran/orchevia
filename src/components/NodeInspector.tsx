@@ -50,7 +50,7 @@ import { profileGrants } from '../lib/permissions';
 import { SecondOpinionEditor } from './SecondOpinionEditor';
 import { ChecksEditor } from './ChecksEditor';
 import { ConditionEditor } from './ConditionEditor';
-import { DirPicker } from './DirPicker';
+import { BrowseButton, DirPicker } from './DirPicker';
 import { DurationField } from './DurationField';
 import { FileStepEditor } from './FileStepEditor';
 import { InsertValue } from './InsertValue';
@@ -73,6 +73,7 @@ import { Segmented } from './Segmented';
 import { CloseButton } from './CloseButton';
 import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
+import { joinPath } from '../lib/paths';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { withDraftInputs } from '../lib/outlook';
@@ -199,6 +200,13 @@ export function GitEditor({
     }
     patchNode(config, node.label);
   };
+  const folder = commandWorkingFolder(node.config, workflow.defaults);
+  const addPaths = (picked: string[]): void => {
+    if (op.op !== 'stage') return;
+    const paths = (op.paths ?? []).filter((path) => path.trim() !== '');
+    const own = picked.map((path) => scriptPathFromPicked(path, folder));
+    setOp({ ...op, paths: [...new Set([...paths, ...own])] });
+  };
   return (
     <>
       <div className="field">
@@ -277,6 +285,21 @@ export function GitEditor({
               setOp({ ...op, paths });
             }}
           />
+          <div className="step-row">
+            <BrowseButton
+              pick="files"
+              className="btn btn-inline"
+              text="Add files…"
+              onPicked={(path) => addPaths([path])}
+              onPickedAll={addPaths}
+            />
+            <BrowseButton
+              pick="folder"
+              className="btn btn-inline"
+              text="Add a folder…"
+              onPicked={(path) => addPaths([path])}
+            />
+          </div>
         </div>
       )}
       {op.op === 'commit' && (
@@ -294,6 +317,10 @@ export function GitEditor({
             label="Folder for the copy"
             value={op.path}
             placeholder="/tmp/wt-DEV-1234"
+            hint="A new folder: Browse chooses where it goes."
+            browse={(path) =>
+              joinPath(path, op.path.split(/[\\/]/).filter(Boolean).at(-1) ?? 'copy')
+            }
             onChange={(path) => setOp({ ...op, path })}
           />
           <GitTextField
@@ -310,6 +337,7 @@ export function GitEditor({
         <GitTextField
           label="Folder of the copy"
           value={op.path}
+          browse={(path) => path}
           placeholder="/tmp/wt-DEV-1234"
           onChange={(path) => setOp({ ...op, path })}
         />
@@ -356,9 +384,12 @@ function GitTextField({
   onChange,
   textarea,
   hint,
+  browse,
 }: {
   label: string;
   hint?: string;
+  /** For the path of a folder: what to keep of the one that was picked. */
+  browse?: (path: string) => string;
   value: string;
   placeholder: string;
   onChange: (v: string) => void;
@@ -382,15 +413,25 @@ function GitTextField({
           }}
         />
       ) : (
-        <input
-          id={id}
-          className="input"
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => {
-            onChange(e.target.value);
-          }}
-        />
+        <div className="with-browse">
+          <input
+            id={id}
+            className="input"
+            placeholder={placeholder}
+            value={value}
+            onChange={(e) => {
+              onChange(e.target.value);
+            }}
+          />
+          {browse !== undefined && (
+            <BrowseButton
+              pick="folder"
+              value={value}
+              label={`Browse for ${label}`}
+              onPicked={(path) => onChange(browse(path))}
+            />
+          )}
+        </div>
       )}
       {hint !== undefined && <span className="field-hint">{hint}</span>}
     </div>
@@ -437,6 +478,7 @@ export function GitHubEditor({
   const setOp = (next: typeof op): void => {
     patchNode({ ...node.config, githubOp: next }, node.label);
   };
+  const folder = commandWorkingFolder(node.config, workflow.defaults);
   return (
     <>
       <div className="field">
@@ -622,6 +664,7 @@ export function GitHubEditor({
           <GitTextField
             label="Save its files to this folder of the repository (optional)"
             value={op.artifactsDir ?? ''}
+            browse={(path) => scriptPathFromPicked(path, folder)}
             placeholder="build-artifacts"
             onChange={(dir) => {
               const next = { ...op };
@@ -1600,21 +1643,33 @@ export function NodeInspector(): React.JSX.Element | null {
               <label className="field-label" htmlFor="node-exe">
                 Program
               </label>
-              <input
-                id="node-exe"
-                className="input"
-                placeholder="e.g. git, gh, echo"
-                value={node.config.executable ?? ''}
-                onChange={(e) => {
-                  patch({ ...node.config, executable: e.target.value }, node.label);
-                }}
-                onBlur={() => {
-                  refreshPreview();
-                }}
-                onFocus={() => {
-                  refreshPreview();
-                }}
-              />
+              <div className="with-browse">
+                <input
+                  id="node-exe"
+                  className="input"
+                  placeholder="e.g. git, gh, echo"
+                  value={node.config.executable ?? ''}
+                  onChange={(e) => {
+                    patch({ ...node.config, executable: e.target.value }, node.label);
+                  }}
+                  onBlur={() => {
+                    refreshPreview();
+                  }}
+                  onFocus={() => {
+                    refreshPreview();
+                  }}
+                />
+                <BrowseButton
+                  pick="file"
+                  value={node.config.executable ?? ''}
+                  label="Browse for the program"
+                  onPicked={(executable) => {
+                    const config = { ...node.config, executable };
+                    patch(config, node.label);
+                    refreshPreview(config);
+                  }}
+                />
+              </div>
               <span className="field-hint">
                 Only its name or path. What follows it goes below, line by line, and no
                 shell reads it. For a longer script, choose Script file.

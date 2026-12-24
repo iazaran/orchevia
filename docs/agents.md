@@ -27,7 +27,8 @@ setup (v1.2.0).
    works for every model: **Check setup** asks a real question.
 4. **Choose what it may do.** Nothing, or read, or read and change the files in the folder of
    its step. It can also read web pages and use the apps (MCP) that you choose. Everything
-   else is not there for it: it cannot start programs or leave the folder.
+   else is not there for it: it cannot start programs, and outside of the folder it reads only
+   [files that you choose for a run](#files-that-you-choose-for-a-run).
 
 One agent is enough to start. An agent for **General purpose** does every kind of work that has
 no agent of its own.
@@ -297,6 +298,20 @@ Orchevia keeps the outcome and time of the last check of each profile on this co
 **Check again** appears when the profile, the path or version of its CLI, or the
 signed-in account changed since. Only the outcome, the time and short codes for those
 settings are kept. A remembered check never replaces the checks before a run.
+
+### Files that you choose for a run
+
+A step works in one folder. When a workflow asks for a file, several files or a folder, or you add
+files to a task on Home, the AI may also read exactly those:
+
+- Claude Code gets a rule for reading each of them, on top of its own settings. It is not needed
+  with Full access, and not added when the profile sets its permissions itself.
+- A model of an AI service gets them when its profile may read files.
+- Codex reads the whole disk by itself. Other programs decide for themselves.
+
+This opens nothing around a chosen file, and does not let the AI change it. Files with keys or passwords, such
+as `.env` and `.ssh`, stay closed. A path from a mail, a website or another AI is never a choice of
+yours, so it opens nothing. A file that a watched folder brings may be read.
 
 Claude and Codex receive the prompt on **stdin**, so prompt text can never become
 flags, is not limited by the operating system's argument size (128 KiB per argument

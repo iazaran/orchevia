@@ -19,6 +19,7 @@ import { scheduleText } from '../lib/schedule-text';
 import { WEEKDAYS } from '../lib/schedule-times';
 import { uniqueName } from '../lib/unique-name';
 import { useAppStore } from '../store';
+import { PickedFiles } from './FilesField';
 import { Notice } from './Notice';
 
 /** A task that an AI did before, and that a workflow should take over. */
@@ -29,6 +30,8 @@ export interface Task {
   changing: Changing[];
   rhythm: Rhythm | null;
   folder?: string | undefined;
+  /** Files that the AI reads first, with their full paths. */
+  files?: readonly string[] | undefined;
   /** It was done once: the workflow that did it and when. */
   once?: { id: string; at: Rhythm };
   /** The AI that did it. */
@@ -67,6 +70,7 @@ export function TaskForm({
     ),
   );
   const [prompt, setPrompt] = useState(task.prompt);
+  const [files, setFiles] = useState(task.files ?? []);
   const promptField = useRef<HTMLTextAreaElement>(null);
   const [asked, setAsked] = useState<Changing[]>([]);
   const [profileId, setProfileId] = useState<string | null>(task.profileId ?? null);
@@ -163,6 +167,7 @@ export function TaskForm({
       profileId: chosen,
       folder: task.folder,
       id: task.once?.id,
+      files,
     });
     void (async () => {
       const stored = await getBackend().saveWorkflow(
@@ -283,6 +288,20 @@ export function TaskForm({
             </button>
           </div>
         </div>
+        {files.length > 0 && (
+          <div className="field">
+            <span className="field-label">Files for it</span>
+            <PickedFiles
+              label="Files for it"
+              files={files}
+              onRemove={(path) => setFiles(files.filter((one) => one !== path))}
+            />
+            <span className="field-hint">
+              It reads these files each time. When you start it yourself, you can choose
+              others.
+            </span>
+          </div>
+        )}
         {profiles.length === 0 ? (
           <Notice inline variant="warn">
             First connect an AI that does the work.{' '}

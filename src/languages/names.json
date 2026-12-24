@@ -50,9 +50,6 @@
  "Asking {0}…": [
   0
  ],
- "Browse for {0}": [
-  0
- ],
  "Cannot read the folder {0}: {1}": [
   0
  ],
@@ -563,6 +560,9 @@
   0
  ],
  "{0} by {1}": [
+  0
+ ],
+ "{0} cannot open files. Choose another AI below, or paste the text into the box.": [
   0
  ],
  "{0} checks again {1}.": [

@@ -34,7 +34,13 @@ import { csvLine } from './table-file';
 import type { WorkflowTemplate } from './generation';
 import { dayOrderOf, decimalsOf } from './values';
 import type { Schedule, Watcher } from './scheduler';
-import type { StoredRun, StoredWorkflow, Workflow, WorkflowNode } from './workflow';
+import {
+  listOfFiles,
+  type StoredRun,
+  type StoredWorkflow,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
 
 const MAX_TEXT = 20_000;
 const MAX_FACT = 2_000;
@@ -658,7 +664,7 @@ export class MockAssistants {
     const link = { assistant: id, job: TASK_JOB, workflowId: workflow.id };
     this.links.push(link);
     try {
-      const inputs = { task: text, taskFiles: files.join('\n') };
+      const inputs = { task: text, taskFiles: listOfFiles(files) };
       const runId = this.host.start(workflow, inputs);
       this.host.persist();
       return { runId };

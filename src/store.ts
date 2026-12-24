@@ -207,6 +207,8 @@ interface AppState {
   /** What is typed in the box of Home. It stays there while other pages are open. */
   homeTask: string;
   setHomeTask: (task: string) => void;
+  /** The files that go with it, with their full paths. */
+  homeFiles: readonly string[];
   /** The task that is being started: Home can be left in the meantime. */
   startingTask: boolean;
   /** Whether the first screen with a ready sample is open (first start, Home). */
@@ -497,6 +499,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setHomeTask: (homeTask) => {
     set({ homeTask });
   },
+  homeFiles: [],
   startingTask: false,
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
