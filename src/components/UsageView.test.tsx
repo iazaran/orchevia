@@ -45,7 +45,7 @@ it('edits a detected preset and a configured local CLI while preserving an exist
     }),
   );
   const usage = vi.spyOn(backend, 'usageSummary');
-  await user.selectOptions(screen.getByLabelText('Provider'), 'cli-cursor');
+  await user.selectOptions(screen.getByLabelText('Service'), 'cli-cursor');
   expect(usage).toHaveBeenCalledWith(
     expect.objectContaining({ planProviders: ['cli-cursor'] }),
   );
@@ -126,9 +126,9 @@ it('shows profile usage with current names, saved IDs and explicit unknown USD c
   };
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(summary);
   render(<UsageView />);
-  const tab = await screen.findByRole('tab', { name: 'AI profile' });
+  const tab = await screen.findByRole('tab', { name: 'AI' });
   await userEvent.setup().click(tab);
-  const section = await screen.findByRole('tabpanel', { name: 'By AI profile' });
+  const section = await screen.findByRole('tabpanel', { name: 'By AI' });
   const current = within(section).getByRole('row', { name: /Renamed profile/ });
   expect(current).toHaveTextContent('current name');
   expect(current).toHaveTextContent('USD 1.25');
@@ -157,7 +157,7 @@ it('keeps the newest usage response after filters change', async () => {
   );
   render(<UsageView />);
   await waitFor(() => expect(requests).toHaveLength(1));
-  await userEvent.selectOptions(screen.getByLabelText('Provider'), 'codex');
+  await userEvent.selectOptions(screen.getByLabelText('Service'), 'codex');
   await waitFor(() => expect(requests).toHaveLength(2));
   const latest = emptyUsageSummary();
   latest.runsScanned = 1;
@@ -230,9 +230,7 @@ it('asks for plans instead of passing API value off as the cost', async () => {
   const card = (await screen.findByText('Estimated cost')).closest('.usage-card');
   expect(card).toHaveTextContent('Not set');
   expect(card).toHaveTextContent('Enter your plans to see it');
-  expect(
-    await screen.findByText(/comes from the CLI's usage report/),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/is what they report themselves/)).toBeInTheDocument();
   const value = screen.getByText('API value', { selector: '.usage-card-label' });
   expect(value.closest('.usage-card')).toHaveTextContent('USD 62.88');
 });
@@ -269,7 +267,7 @@ it('shows a heavy day at its plan cost, beside the API value it bought', async (
       .getByText('API value', { selector: '.usage-card-label' })
       .closest('.usage-card'),
   ).not.toHaveTextContent('your estimated cost');
-  const providers = screen.getByRole('region', { name: 'Cost by provider' });
+  const providers = screen.getByRole('region', { name: 'Cost by service' });
   const claude = within(providers).getByRole('row', { name: /Claude Code/ });
   expect(claude).toHaveTextContent('Max 5× · USD 124.00/month');
   expect(claude).toHaveTextContent('USD 4.00');
@@ -346,10 +344,10 @@ it('says why an estimate is partial', async () => {
       .closest('.usage-card'),
   ).not.toHaveTextContent('your estimated cost');
   // The day's own estimate says it is partial too.
-  fireEvent.change(screen.getByLabelText('From (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('First day'), {
     target: { value: '2026-10-23' },
   });
-  await userEvent.setup().click(await screen.findByText(/Daily table/));
+  await userEvent.setup().click(await screen.findByText(/Day by day/));
   expect(screen.getByRole('row', { name: /2026-10-23/ })).toHaveTextContent(
     'USD 4.00 partial',
   );
@@ -427,16 +425,16 @@ it('aggregates mock history with honest unknown coverage and separate money lane
   await waitFor(() => expect(screen.getByText('Workflow runs')).toBeInTheDocument());
   // Mock agent rows carry no CLI usage envelope: attempts exist, USD unknown.
   // The label appears on the overview card and the daily table header.
-  expect(screen.getAllByText('Agent attempts', { exact: true })).toHaveLength(2);
+  expect(screen.getAllByText('AI attempts', { exact: true })).toHaveLength(2);
   expect(screen.getByText('API value', { selector: '.usage-card-label' })).toBeVisible();
   expect(
     screen.getByText(/Unknown provider or model for 1 attempt\./),
   ).toBeInTheDocument();
   // What you pay and what the CLI reports stay visibly separate.
   expect(screen.getByRole('heading', { name: 'Your plans' })).toBeInTheDocument();
-  expect(screen.getByText(/API-equivalent target/)).toBeInTheDocument();
+  expect(screen.getByText(/What a budget is enough for/)).toBeInTheDocument();
   // Thin history offers no fabricated rates.
-  expect(screen.getByText(/Insufficient history/)).toBeInTheDocument();
+  expect(screen.getByText(/There is not enough to compare yet/)).toBeInTheDocument();
 });
 
 function usageSummaryWithDays(): UsageSummary {
@@ -471,14 +469,14 @@ it('fills sparse days with explicit zeroes, draws no bar for zero, and tables ex
   useAppStore.setState({ workflows: [] });
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(usageSummaryWithDays());
   const { container } = render(<UsageView />);
-  fireEvent.change(screen.getByLabelText('From (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('First day'), {
     target: { value: '2026-10-01' },
   });
-  fireEvent.change(screen.getByLabelText('To (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('Last day'), {
     target: { value: '2026-10-05' },
   });
   const chart = await screen.findByRole('img', {
-    name: /Agent attempts per UTC day from 2026-10-01 to 2026-10-05/,
+    name: /AI attempts per day from 2026-10-01 to 2026-10-05/,
   });
   // Only nonzero days produce a bar; zero days have no positive-looking rect.
   const bars = container.querySelectorAll('rect.usage-bar');
@@ -488,22 +486,20 @@ it('fills sparse days with explicit zeroes, draws no bar for zero, and tables ex
   expect(titles.some((t) => t.includes('2026-10-03'))).toBe(false);
   // Visible axes: zero baseline tick plus horizontal date labels.
   expect(within(chart).getByText('0')).toBeInTheDocument();
-  expect(
-    screen.getByText(/Metric: agent attempts per UTC calendar day/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/How often an AI worked on each day/)).toBeInTheDocument();
   // The gap day is labeled on the axis and tabulated with exact values.
   expect(within(chart).getByText('10-03')).toBeInTheDocument();
-  const tableToggle = screen.getByText(/Daily table \(5 days, UTC\)/);
+  const tableToggle = screen.getByText(/Day by day \(5 days, UTC\)/);
   await userEvent.setup().click(tableToggle);
   const table = screen.getByRole('table', {
-    name: /reported API value per UTC day/i,
+    name: /reported API value on each day/i,
   });
   const gapRow = within(table).getByRole('row', { name: /2026-10-03/ });
   expect(gapRow).toHaveTextContent('0');
   expect(within(table).getByRole('row', { name: /2026-10-01/ })).toHaveTextContent(
     'USD 1.50',
   );
-  expect(screen.getAllByText(/missing reports excluded/)).toHaveLength(2);
+  expect(screen.getByText(/adds up what the AIs reported/)).toBeInTheDocument();
 });
 
 it('renders a bounded single-day chart without giant blocks', async () => {
@@ -526,14 +522,14 @@ it('renders a bounded single-day chart without giant blocks', async () => {
   ];
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(summary);
   const { container } = render(<UsageView />);
-  fireEvent.change(screen.getByLabelText('From (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('First day'), {
     target: { value: '2026-10-07' },
   });
-  fireEvent.change(screen.getByLabelText('To (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('Last day'), {
     target: { value: '2026-10-07' },
   });
   await screen.findByRole('img', {
-    name: /Agent attempts per UTC day from 2026-10-07 to 2026-10-07/,
+    name: /AI attempts per day from 2026-10-07 to 2026-10-07/,
   });
   const bars = container.querySelectorAll('rect.usage-bar');
   expect(bars).toHaveLength(1);
@@ -553,18 +549,18 @@ it('rejects reversed dates with inline validation before requesting', async () =
   const usage = vi.spyOn(backend, 'usageSummary').mockResolvedValue(emptyUsageSummary());
   render(<UsageView />);
   await waitFor(() => expect(usage).toHaveBeenCalledTimes(1));
-  fireEvent.change(screen.getByLabelText('From (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('First day'), {
     target: { value: '2026-10-10' },
   });
   await waitFor(() => expect(usage).toHaveBeenCalledTimes(2));
-  fireEvent.change(screen.getByLabelText('To (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('Last day'), {
     target: { value: '2026-10-05' },
   });
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Start date must be on or before the end date.',
+    'The first day must be before the last day.',
   );
   expect(usage).toHaveBeenCalledTimes(2);
-  fireEvent.change(screen.getByLabelText('To (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('Last day'), {
     target: { value: '2026-10-12' },
   });
   await waitFor(() => expect(usage).toHaveBeenCalledTimes(3));
@@ -581,15 +577,13 @@ it('applies date presets and resets every filter', async () => {
   expect(screen.getByRole('radio', { name: 'Last 30 days' })).toBeChecked();
   await user.click(screen.getByRole('radio', { name: 'Last 7 days' }));
   const weekAgo = new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10);
-  await waitFor(() =>
-    expect(screen.getByLabelText('From (inclusive)')).toHaveValue(weekAgo),
-  );
+  await waitFor(() => expect(screen.getByLabelText('First day')).toHaveValue(weekAgo));
   expect(screen.getByRole('radio', { name: 'Last 7 days' })).toBeChecked();
   expect(screen.getByRole('radio', { name: 'Last 30 days' })).not.toBeChecked();
-  await user.selectOptions(screen.getByLabelText('Provider'), 'codex');
+  await user.selectOptions(screen.getByLabelText('Service'), 'codex');
   await user.type(screen.getByLabelText('Model'), 'gpt-x');
-  await user.click(screen.getByRole('button', { name: 'Reset filters' }));
-  expect(screen.getByLabelText('Provider')).toHaveValue('');
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByLabelText('Service')).toHaveValue('');
   expect(screen.getByLabelText('Model')).toHaveValue('');
 });
 
@@ -601,7 +595,7 @@ it('keeps plan drafts and reports failure without claiming success', async () =>
   vi.spyOn(backend, 'setSetting').mockRejectedValueOnce(new Error('disk full'));
   render(<UsageView />);
   const user = userEvent.setup();
-  await screen.findByText(/No runs in this range/);
+  await screen.findByText(/No runs on these days/);
   await user.selectOptions(screen.getByLabelText('Claude Code'), 'subscription');
   await user.type(screen.getByLabelText('You pay per month (USD)'), '120');
   await user.type(screen.getByLabelText(/Orchevia's share/), '50');
@@ -702,9 +696,9 @@ it('separates partial, unknown and measured-zero provider figures without invent
   render(<UsageView />);
   await userEvent
     .setup()
-    .click(await screen.findByRole('tab', { name: 'Provider & model' }));
+    .click(await screen.findByRole('tab', { name: 'Service and model' }));
   const section = await screen.findByRole('tabpanel', {
-    name: 'By provider and model',
+    name: 'By service and model',
   });
   const full = within(section).getByRole('row', { name: /opus-full/ });
   // Thousands separators and full-report values render plainly.
@@ -713,7 +707,7 @@ it('separates partial, unknown and measured-zero provider figures without invent
   // Reasoning reported 2/4 is genuinely partial; fully-reported subagents with
   // value 0 render as measured zero, not Unknown.
   expect(full).toHaveTextContent('partial');
-  expect(full).toHaveTextContent('Observed subagents0');
+  expect(full).toHaveTextContent('Helpers of the AIs0');
   const partial = within(section).getByRole('row', { name: /gpt-partial/ });
   // Partial input coverage is flagged; missing USD is unknown, not zero.
   expect(partial).toHaveTextContent('partial');
@@ -732,7 +726,7 @@ it('shows an empty state when no runs exist in range', async () => {
   useAppStore.setState({ workflows: [] });
   render(<UsageView />);
   await waitFor(() =>
-    expect(screen.getByText(/No runs in this range/)).toBeInTheDocument(),
+    expect(screen.getByText(/No runs on these days/)).toBeInTheDocument(),
   );
 });
 
@@ -746,8 +740,8 @@ it('distinguishes unknown overview counters from measured zero and no attempts',
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(summary);
   render(<UsageView />);
   const overview = await screen.findByRole('region', { name: 'Overview' });
-  const tools = within(overview).getByText('Observed tool calls').closest('.usage-card');
-  const subs = within(overview).getByText('Observed subagents').closest('.usage-card');
+  const tools = within(overview).getByText('Tools used').closest('.usage-card');
+  const subs = within(overview).getByText('Helpers of the AIs').closest('.usage-card');
   expect(tools?.querySelector('.usage-card-value')).toHaveTextContent('Unknown');
   expect(subs?.querySelector('.usage-card-value')).toHaveTextContent('0');
 });
@@ -757,10 +751,10 @@ it('keeps a year-long chart coordinate width bounded so its axes remain readable
   const backend = __setMockBackendForTests();
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(usageSummaryWithDays());
   render(<UsageView />);
-  fireEvent.change(screen.getByLabelText('From (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('First day'), {
     target: { value: '2026-01-01' },
   });
-  fireEvent.change(screen.getByLabelText('To (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('Last day'), {
     target: { value: '2026-12-31' },
   });
   const chart = await screen.findByRole('img', { name: /from 2026-01-01 to 2026-12-31/ });
@@ -778,7 +772,7 @@ it('retries failed plan loading before allowing edits and saves', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('read failed');
   expect(screen.getByLabelText('Claude Code')).toBeDisabled();
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Retry loading your plans' }));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(screen.getByLabelText(/Orchevia's share/)).toBeEnabled());
   await user.type(screen.getByLabelText(/Orchevia's share/), '50');
   await user.click(screen.getByRole('button', { name: 'Save plans' }));
@@ -830,11 +824,11 @@ it('supports keyboard navigation between breakdown tabs', async () => {
   const workflow = await screen.findByRole('tab', { name: 'Workflow' });
   workflow.focus();
   await userEvent.setup().keyboard('{ArrowRight}');
-  const profile = screen.getByRole('tab', { name: 'AI profile' });
+  const profile = screen.getByRole('tab', { name: 'AI' });
   expect(profile).toHaveFocus();
   expect(profile).toHaveAttribute('aria-selected', 'true');
   expect(workflow).toHaveAttribute('tabindex', '-1');
-  expect(screen.getByRole('tabpanel', { name: 'By AI profile' })).toHaveAttribute(
+  expect(screen.getByRole('tabpanel', { name: 'By AI' })).toHaveAttribute(
     'id',
     profile.getAttribute('aria-controls'),
   );
@@ -854,14 +848,14 @@ it('keeps later active dates available in the daily table when the chart span is
   });
   vi.spyOn(backend, 'usageSummary').mockResolvedValue(summary);
   render(<UsageView />);
-  fireEvent.change(screen.getByLabelText('From (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('First day'), {
     target: { value: '2026-10-01' },
   });
-  fireEvent.change(screen.getByLabelText('To (inclusive)'), {
+  fireEvent.change(screen.getByLabelText('Last day'), {
     target: { value: '2027-10-02' },
   });
   await screen.findByRole('img');
-  await userEvent.setup().click(screen.getByText(/Daily table \(/));
+  await userEvent.setup().click(screen.getByText(/Day by day \(/));
   const row = screen.getByRole('row', { name: /2027-10-02/ });
   expect(row).toHaveTextContent('2');
   expect(within(row).getByTitle('USD 0.000001')).toBeInTheDocument();

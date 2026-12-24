@@ -86,10 +86,10 @@ it('shows repository validation before allowing an enabled watcher save', async 
   const save = screen.getByRole('button', { name: 'Save watcher' });
   // The scope check finishes before Save is offered; its problem waits for Save.
   await waitFor(() => expect(save).toBeEnabled());
-  expect(screen.queryByText(/Watcher repository does not match/)).toBeNull();
+  expect(screen.queryByText(/works in another folder/)).toBeNull();
   await user.click(save);
   expect(await screen.findByRole('alert')).toHaveTextContent(
-    /Watcher repository does not match workflow node/,
+    /works in another folder than the one that is watched/,
   );
   expect((await backend.listWatchers())[0]?.enabled).toBe(false);
 });

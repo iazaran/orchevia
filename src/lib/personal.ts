@@ -102,7 +102,7 @@ export const MAX_PERSONAL_BYTES = 8000;
 
 /** Mirror of Rust `validate_personal_setting`: an object of text lists. */
 export function validatePersonalSetting(value: string): void {
-  const invalid = 'The work profile must be a JSON object of text lists.';
+  const invalid = 'What you do must be a JSON object of text lists.';
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);

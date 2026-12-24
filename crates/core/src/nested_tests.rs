@@ -499,7 +499,7 @@ async fn a_start_is_refused_when_a_workflow_below_cannot_run() {
     assert!(error.contains("'GONE' is not ready to run"), "{error}");
     bench.saved("gone", vec![ask("ai", json!({}))]);
     let error = bench.start(&top, "").expect_err("no helper");
-    assert!(error.contains("'GONE': Unknown Agent Profile"), "{error}");
+    assert!(error.contains("'GONE': The AI '"), "{error}");
     assert!(bench.db.list_all_runs().expect("runs").is_empty());
 }
 

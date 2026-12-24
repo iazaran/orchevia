@@ -171,7 +171,7 @@ pub(crate) fn compose_agent_context(
                     "succeeded" | "failed" | "cancelled" | "skipped"
                 )
             })
-            .ok_or_else(|| format!("Context reference '{id}' needs a completed node result."))?;
+            .ok_or_else(|| format!("The result of '{id}' is not there yet."))?;
         let text = if row.stderr.is_empty() {
             row.stdout.clone()
         } else {

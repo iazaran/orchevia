@@ -269,14 +269,17 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
             }
         }
         NodeKind::Git => {
-            let op = config.git_op.as_ref().ok_or("Git node has no operation.")?;
+            let op = config
+                .git_op
+                .as_ref()
+                .ok_or("This step does not say what to do with Git.")?;
             git(&apply_git_branch_default(render_git_op(op, vars)?, task))
         }
         NodeKind::GitHub => {
             let op = config
                 .github_op
                 .as_ref()
-                .ok_or("GitHub node has no operation.")?;
+                .ok_or("This step does not say what to do on GitHub.")?;
             let op = render_github_op(&resolve_pr_number(op, &task.inputs)?, vars)?;
             github(&apply_github_branch_default(op, task))
         }

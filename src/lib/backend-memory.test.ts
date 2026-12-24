@@ -153,7 +153,7 @@ describe('mock run memory', () => {
     );
     await expect(
       backend.saveMemory({ ...other, summarizerProfileId: 'nobody' }),
-    ).rejects.toThrow("Unknown Agent Profile 'nobody'.");
+    ).rejects.toThrow("The AI 'nobody' is not there any more.");
     const saved = await backend.saveMemory({ ...other, summary: '  Goal: ship.  ' });
     expect(saved.summary).toBe('Goal: ship.');
     expect((await backend.getMemory(other.id))?.preview).toContain(
@@ -181,7 +181,7 @@ describe('mock run memory', () => {
     const memory = (await backend.listMemories())[0];
     if (memory === undefined) throw new Error('expected a memory');
     await expect(backend.summarizeMemory(memory.id)).rejects.toThrow(
-      'Choose a profile to summarize with.',
+      'Choose the AI that sums it up.',
     );
     // A summary already at its limit gives way, so folded runs are in it.
     await backend.saveMemory({ ...memory, summary: 'x'.repeat(4_000) });

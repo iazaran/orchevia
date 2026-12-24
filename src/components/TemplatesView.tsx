@@ -28,6 +28,7 @@ import { withRoles } from '../lib/touch';
 import { errorMessage } from '../lib/errors';
 import { messageTarget } from '../lib/plain-steps';
 import {
+  issueLine,
   inputPathKind,
   isMotif,
   programName,
@@ -354,7 +355,7 @@ export function TemplatesView(): React.JSX.Element {
               ),
             );
             throw new Error(
-              `A selected helper changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Choose a profile again.`,
+              `The AI changed for ${changed.map(({ step }) => `“${step}”`).join(', ')}. Choose one again.`,
             );
           }
         }
@@ -395,7 +396,7 @@ export function TemplatesView(): React.JSX.Element {
         }
         const remaining = validateWorkflowLocal(workflow)
           .filter((issue) => issue.severity === 'error')
-          .map((issue) => issue.message);
+          .map((issue) => issueLine(workflow, issue));
         const setupItems = [...new Set(remaining)];
         const chosen = [
           ...new Set(
@@ -408,7 +409,7 @@ export function TemplatesView(): React.JSX.Element {
           const profile = profiles.find((p) => p.id === id);
           return profile
             ? profileOptionLabel(profile)
-            : `Missing profile: ${id ?? 'none'}`;
+            : `The AI is not there: ${id ?? 'none'}`;
         });
         const stored = await backend.saveWorkflow(workflow);
         session.current++;
@@ -480,7 +481,7 @@ export function TemplatesView(): React.JSX.Element {
 
   const doImport = (): void => {
     if (importText.trim() === '') {
-      setMessage('Paste workflow or template JSON first, then Import.', 'warn');
+      setMessage('Paste a workflow or template first, then choose Import.', 'warn');
       return;
     }
     const prepared = importPrepared;
@@ -556,10 +557,7 @@ export function TemplatesView(): React.JSX.Element {
           {template.workflow.nodes.some(
             (n) => n.type === 'mcp' || n.type === 'ticket',
           ) && (
-            <span
-              className="tag tag-mcp"
-              title="Needs an MCP server from Settings → Apps (MCP)"
-            >
+            <span className="tag tag-mcp" title="Needs a connected app (Settings → Apps)">
               MCP
             </span>
           )}
@@ -610,7 +608,7 @@ export function TemplatesView(): React.JSX.Element {
         </button>
         <button
           className="btn btn-ghost"
-          title="Copy this template as Orchevia or n8n JSON (validated, secrets refused)"
+          title="Copy this template as a text for Orchevia or n8n, without keys"
           onClick={() => doExport(template, builtin)}
         >
           Export JSON
@@ -629,7 +627,7 @@ export function TemplatesView(): React.JSX.Element {
         <div className="topbar-actions">
           <button
             className="btn btn-primary"
-            title="Paste workflow or template JSON to add a new template to your library"
+            title="Paste a workflow or template to add it to your library"
             onClick={() => {
               setImportText('');
               setIoModal({ mode: 'import' });
@@ -762,7 +760,7 @@ export function TemplatesView(): React.JSX.Element {
             <>
               {builtins.length === 0 && mine.length === 0 && (
                 <div className="empty-state">
-                  <strong>No templates match.</strong>
+                  <strong>No template fits.</strong>
                   <p className="field-hint">
                     Try another word or start from your own idea.
                   </p>
@@ -827,8 +825,8 @@ export function TemplatesView(): React.JSX.Element {
               <h2 className="section-title">Mine ({mine.length})</h2>
               {userTemplates.length === 0 && (
                 <p className="field-hint">
-                  Save any workflow as a template from the Workflows tab, or import JSON
-                  below.
+                  Save a workflow as a template on the Workflows page, or import one
+                  above.
                 </p>
               )}
               <div className="tool-grid">{mine.map((t) => renderCard(t, false))}</div>
@@ -900,16 +898,15 @@ export function TemplatesView(): React.JSX.Element {
                     }}
                   />
                   <p className="field-hint">
-                    Every step works here: AI agents edit and review this repository, and
-                    commands, Git and GitHub steps run in it. You can change it later in
-                    the workflow settings.
+                    Every step works here: your AI changes and checks this repository. You
+                    can choose another one later in the settings of the workflow.
                   </p>
                 </>
               )}
               {savedSteps.length > 0 && (
                 <div className="field">
                   <span className="field-label">
-                    Saved connections, helpers and workflows
+                    Saved connections, AIs and workflows
                   </span>
                   <ul className="preview-checklist">
                     {savedSteps.map((node) => {
@@ -997,7 +994,7 @@ export function TemplatesView(): React.JSX.Element {
                   {expectedSetups.length > 0 && (
                     <p className="field-hint">
                       Expects the <strong>{expectedSetups.join(' or ')}</strong> setup
-                      from Settings → Apps (MCP) → + New MCP server.
+                      from Settings → Apps (MCP) → + Add an app.
                     </p>
                   )}
                 </div>
@@ -1035,7 +1032,7 @@ export function TemplatesView(): React.JSX.Element {
                       type="button"
                       onClick={loadProfiles}
                     >
-                      Retry profiles
+                      Try again
                     </button>{' '}
                     <button
                       className="btn btn-inline"
@@ -1047,21 +1044,21 @@ export function TemplatesView(): React.JSX.Element {
                   </Notice>
                 ) : (
                   <p role="status" className="field-hint">
-                    Checking your profiles…
+                    Looking for your AIs…
                   </p>
                 ))}
               {useRoleMap !== undefined && roleSteps.length > 0 && (
                 <div
                   className="field"
                   role="group"
-                  aria-label="Profiles for this template"
+                  aria-label="The AIs for this template"
                 >
                   <span className="field-label">Who does each kind of step</span>
                   {eligible.length === 0 ? (
                     <p className="field-hint">
                       {isBriefing
-                        ? 'Choose a Claude Code profile in AI agents or use Motif · Local change report without AI.'
-                        : 'Add a profile in Settings → AI agents to use this template.'}{' '}
+                        ? 'Add Claude Code under Settings, AI agents, or use Motif · Local change report, which needs no AI.'
+                        : 'Add an AI under Settings, AI agents, to use this template.'}{' '}
                       <button
                         className="btn btn-inline"
                         type="button"
@@ -1089,13 +1086,13 @@ export function TemplatesView(): React.JSX.Element {
                             }}
                           >
                             <option value="" disabled>
-                              Choose a profile…
+                              Choose an AI…
                             </option>
                             {profilesForRole(eligible, role).map((p) => (
                               <option key={p.id} value={p.id}>
                                 {profileOptionLabel(p)}
                                 {profileInstalled(p, tools) === false
-                                  ? ' — CLI not found here'
+                                  ? ' (not on this computer)'
                                   : ''}
                               </option>
                             ))}
@@ -1105,9 +1102,8 @@ export function TemplatesView(): React.JSX.Element {
                           )}
                           {selected && profilePreset(selected)?.textOnly && (
                             <small className="field-hint">
-                              Text only. This helper can use pasted text and previous
-                              answers. Choose a different helper for files, web searches
-                              or commands.
+                              This AI reads and writes texts only. Choose another one for
+                              files, web pages or commands.
                             </small>
                           )}
                         </div>
@@ -1116,8 +1112,8 @@ export function TemplatesView(): React.JSX.Element {
                   )}
                   <p className="field-hint">
                     {isBriefing
-                      ? 'Motif sends only the selected change report to a tool-free Claude Code session. The 24-hour allowance defaults to zero.'
-                      : 'Choose a helper with access to the tools its steps need. You can change individual steps on the canvas.'}
+                      ? 'Claude Code gets only the report of the changes and can do nothing else. It may cost nothing in 24 hours until you allow it.'
+                      : 'You can choose another AI for a single step on the canvas.'}
                   </p>
                 </div>
               )}
@@ -1133,8 +1129,7 @@ export function TemplatesView(): React.JSX.Element {
                   }
                 >
                   <summary>
-                    Project folder ·{' '}
-                    {useTarget.repoDir.trim() || 'Use a separate workspace'}
+                    Project folder · {useTarget.repoDir.trim() || 'A folder of its own'}
                   </summary>
                   <DirPicker
                     id="tpl-repo"
@@ -1142,16 +1137,16 @@ export function TemplatesView(): React.JSX.Element {
                     value={useTarget.repoDir}
                     placeholder={
                       workspaceRoot === null
-                        ? 'Blank: a new folder for this workflow'
-                        : `Blank: a new folder in ${workspaceRoot}`
+                        ? 'Empty: a new folder for this workflow'
+                        : `Empty: a new folder in ${workspaceRoot}`
                     }
                     onChange={(repoDir) => {
                       setUseTarget({ ...useTarget, repoDir });
                     }}
                   />
                   <p className="field-hint">
-                    Leave this blank for a separate workspace. Choose a folder if your AI
-                    needs to work with files there.
+                    Choose one when your AI should work with the files in it. Else it gets
+                    a new folder.
                   </p>
                 </details>
               )}
@@ -1185,7 +1180,7 @@ export function TemplatesView(): React.JSX.Element {
               )}
               {unassignedRoles.length > 0 && eligible.length > 0 && (
                 <p className="field-hint" role="status">
-                  Choose a profile for{' '}
+                  Choose an AI for{' '}
                   {unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')} to
                   continue.
                 </p>
@@ -1206,7 +1201,7 @@ export function TemplatesView(): React.JSX.Element {
                 folderMissing
                   ? 'Choose the folder this workflow works in'
                   : unassignedRoles.length > 0
-                    ? `Choose a profile for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
+                    ? `Choose an AI for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
                     : start === undefined
                       ? 'Create the workflow and open it on the canvas'
                       : 'Create the workflow and set when it starts'
@@ -1243,15 +1238,14 @@ export function TemplatesView(): React.JSX.Element {
               <h3 className="modal-title">Import template JSON</h3>
               <div className="modal-body">
                 <p className="field-hint">
-                  Paste Simple JSON, Advanced workflow JSON, an exported template, or an{' '}
-                  <strong>n8n workflow</strong>. A new template is created directly;
-                  configuration and role references are preserved. Invalid JSON and
-                  secrets are refused.
+                  Paste a workflow or template of Orchevia, or an{' '}
+                  <strong>n8n workflow</strong>. It becomes a new template. A text with
+                  keys or passwords is refused.
                 </p>
                 <div className="field">
                   <div className="field-row">
                     <label className="field-label" htmlFor="tpl-import">
-                      Workflow or template JSON
+                      The workflow or template
                     </label>
                     {importText.trim() !== '' && (
                       <span
@@ -1304,8 +1298,8 @@ export function TemplatesView(): React.JSX.Element {
               <div className="modal-body">
                 <p className="field-hint">
                   {exportFormat === 'n8n'
-                    ? 'n8n workflow JSON: paste it onto an n8n canvas (Ctrl+V or ⌘V) or import it from a file.'
-                    : 'Portable JSON — no secrets inside by construction. Copy and share it, or import it on another machine.'}
+                    ? 'Paste it onto the canvas of n8n (Ctrl+V or ⌘V), or import it there from a file.'
+                    : 'It holds no keys. Copy and share it, or import it on another computer.'}
                 </p>
                 <Segmented
                   label="Export format"

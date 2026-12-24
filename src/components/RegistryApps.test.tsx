@@ -19,7 +19,7 @@ describe('apps of the public registry', () => {
   const open = async (name: RegExp): Promise<ReturnType<typeof vi.fn>> => {
     const saved = vi.fn();
     render(<McpEditor initial={BLANK} servers={[]} onCancel={vi.fn()} onSave={saved} />);
-    fireEvent.change(screen.getByLabelText('Search MCP setups'), {
+    fireEvent.change(screen.getByLabelText('Search apps'), {
       target: { value: 'calendar' },
     });
     fireEvent.click(
@@ -32,14 +32,14 @@ describe('apps of the public registry', () => {
   it('says who published one and saves its fixed version', async () => {
     const saved = await open(/Calendar files by GitHub account someone/);
     expect(screen.getByText(/runs on this computer and can do/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
     // The folder is still to be filled in.
     expect(saved).not.toHaveBeenCalled();
     expect(screen.getByText(/Replace <folder>/)).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Arguments/), {
+    fireEvent.change(screen.getByLabelText(/What the command gets/), {
       target: { value: '-y\ncalendar-files@1.2.0\n/home/me' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
     expect(saved).toHaveBeenCalledWith({
       ...BLANK,
       name: 'Calendar files',
@@ -78,12 +78,12 @@ describe('apps of the public registry', () => {
       keys,
     };
     render(<McpEditor initial={server} servers={[]} onCancel={vi.fn()} onSave={saved} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
     expect(saved).toHaveBeenLastCalledWith(server);
     fireEvent.change(screen.getByLabelText('ORCHEVIA_CALENDAR_KEY'), {
       target: { value: '' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
     expect(saved).toHaveBeenLastCalledWith(
       expect.objectContaining({ args: [...app.args] }),
     );
@@ -93,7 +93,7 @@ describe('apps of the public registry', () => {
     render(
       <McpEditor initial={BLANK} servers={[]} onCancel={vi.fn()} onSave={vi.fn()} />,
     );
-    fireEvent.change(screen.getByLabelText('Search MCP setups'), {
+    fireEvent.change(screen.getByLabelText('Search apps'), {
       target: { value: 'calendar' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Search the public registry/ }));

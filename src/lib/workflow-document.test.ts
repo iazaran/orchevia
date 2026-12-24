@@ -355,7 +355,7 @@ it('resolves exact reviewers and preserves all configurable fields', () => {
       wf,
       session.nodeIds,
     ),
-  ).toThrow('ambiguous');
+  ).toThrow('More than one AI');
 });
 
 it('opens a workflow that names a helper this computer lacks (mirrors workflow_document.rs)', () => {

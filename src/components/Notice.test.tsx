@@ -87,7 +87,7 @@ it('publishes repeated action errors after dismissal and while a prior one is vi
     const [message, setMessage, variant, eventId] = useNoticeMessage('error');
     return (
       <>
-        <button onClick={() => setMessage('Pick a repository')}>Create</button>
+        <button onClick={() => setMessage('Choose a project')}>Create</button>
         {message !== null && (
           <Notice variant={variant} eventId={eventId}>
             {message}
@@ -100,18 +100,18 @@ it('publishes repeated action errors after dismissal and while a prior one is vi
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   fireEvent.click(screen.getByRole('button', { name: 'Dismiss message' }));
   await act(() => vi.advanceTimersByTime(200));
-  expect(screen.queryByText('Pick a repository')).toBeNull();
+  expect(screen.queryByText('Choose a project')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   const dismiss = screen.getByRole('button', { name: 'Dismiss message' });
-  const text = screen.getByText('Pick a repository');
+  const text = screen.getByText('Choose a project');
   dismiss.focus();
   fireEvent.click(screen.getByRole('button', { name: 'Create' }));
   // Only the text is replaced, so the live region announces it again.
-  expect(screen.getByText('Pick a repository')).not.toBe(text);
-  expect(screen.getByText('Pick a repository')).toHaveClass('notice-repeated');
+  expect(screen.getByText('Choose a project')).not.toBe(text);
+  expect(screen.getByText('Choose a project')).toHaveClass('notice-repeated');
   // The repeat updates the visible message in place (v0.3.2): one copy, and a
   // focused Dismiss button keeps its focus while a failing action repeats.
-  expect(screen.getAllByText('Pick a repository')).toHaveLength(1);
+  expect(screen.getAllByText('Choose a project')).toHaveLength(1);
   expect(screen.getByRole('button', { name: 'Dismiss message' })).toBe(dismiss);
   expect(dismiss).toHaveFocus();
 });

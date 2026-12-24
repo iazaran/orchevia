@@ -303,7 +303,7 @@ pub fn missing(db: &crate::db::SqliteDb, profile: &crate::agents::AgentProfile) 
     let connection = profile.connection.as_ref()?;
     let keys = crate::keys::list(db).unwrap_or_default();
     let problem = connection.missing(&keys)?;
-    Some(format!("Agent Profile '{}': {problem}", profile.name))
+    Some(format!("The AI '{}': {problem}", profile.name))
 }
 
 /// Everything one step needs, except the prompt and the value of the key.

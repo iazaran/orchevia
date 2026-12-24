@@ -282,7 +282,7 @@ function DailyChart({ days }: { days: UsageDay[] }): React.JSX.Element {
         viewBox={`0 0 ${String(width)} ${String(height)}`}
         preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label={`Agent attempts per UTC day from ${firstDay} to ${lastDay}`}
+        aria-label={`AI attempts per day from ${firstDay} to ${lastDay}`}
         style={{ width: '100%', height: 240 }}
       >
         {ticks.map((tick) => (
@@ -342,8 +342,8 @@ function DailyChart({ days }: { days: UsageDay[] }): React.JSX.Element {
         })}
       </svg>
       <p className="field-hint">
-        Metric: agent attempts per UTC calendar day. Days without runs show no bar (zero),
-        never a gap in the date sequence.
+        How often an AI worked on each day. A day without a bar had none. Days are counted
+        in UTC.
       </p>
     </div>
   );
@@ -351,12 +351,10 @@ function DailyChart({ days }: { days: UsageDay[] }): React.JSX.Element {
 
 /** Inline validation for the date filters; the summary request never fires while set. */
 function dateRangeError(from: string, to: string): string | null {
-  if (from !== '' && !isDayString(from))
-    return 'Start date must be a valid calendar date (YYYY-MM-DD).';
-  if (to !== '' && !isDayString(to))
-    return 'End date must be a valid calendar date (YYYY-MM-DD).';
+  if (from !== '' && !isDayString(from)) return 'Choose a first day.';
+  if (to !== '' && !isDayString(to)) return 'Choose a last day.';
   if (from !== '' && to !== '' && from > to)
-    return 'Start date must be on or before the end date.';
+    return 'The first day must be before the last day.';
   return null;
 }
 
@@ -377,13 +375,12 @@ function CoveredValue({
   format: (value: number) => string;
 }): React.JSX.Element {
   if (attempts === 0) return <>—</>;
-  if (reported === 0)
-    return <span title="No attempts reported this metric">Unknown</span>;
+  if (reported === 0) return <span title="Nobody reported this">Unknown</span>;
   const text = format(value);
   if (reported < attempts)
     return (
       <span
-        title={`${formatCount(reported)} of ${formatCount(attempts)} attempts reported this metric; missing reports excluded`}
+        title={`${formatCount(reported)} of ${formatCount(attempts)} attempts reported this. The others are not counted.`}
       >
         {text} <span className="coverage-flag">partial</span>
       </span>
@@ -418,8 +415,8 @@ function UsageMetric({
 type BreakdownTab = 'workflow' | 'profile' | 'model';
 const BREAKDOWN_TABS: [BreakdownTab, string][] = [
   ['workflow', 'Workflow'],
-  ['profile', 'AI profile'],
-  ['model', 'Provider & model'],
+  ['profile', 'AI'],
+  ['model', 'Service and model'],
 ];
 
 export function UsageView(): React.JSX.Element {
@@ -694,15 +691,15 @@ export function UsageView(): React.JSX.Element {
               className="btn btn-ghost"
               onClick={resetFilters}
               disabled={!filtersCustomized}
-              title="Restore the default 30-day range and clear filters"
+              title="Back to the last 30 days, without filters"
             >
-              Reset filters
+              Clear filters
             </button>
           </div>
           <div className="usage-filters">
             <div className="field">
               <label className="field-label" htmlFor="usage-from">
-                From (inclusive)
+                First day
               </label>
               <input
                 id="usage-from"
@@ -715,7 +712,7 @@ export function UsageView(): React.JSX.Element {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="usage-to">
-                To (inclusive)
+                Last day
               </label>
               <input
                 id="usage-to"
@@ -746,7 +743,7 @@ export function UsageView(): React.JSX.Element {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="usage-provider">
-                Provider
+                Service
               </label>
               <select
                 id="usage-provider"
@@ -767,10 +764,12 @@ export function UsageView(): React.JSX.Element {
                   }
                 }}
               >
-                <option value="">All providers</option>
+                <option value="">All services</option>
                 {ADAPTER_KINDS.map((id) => (
                   <option key={id} value={id}>
-                    {id === 'custom' ? 'All Custom CLIs' : providerLabel(id)}
+                    {id === 'custom'
+                      ? 'All programs you added yourself'
+                      : providerLabel(id)}
                   </option>
                 ))}
                 {[...planProviders]
@@ -780,7 +779,7 @@ export function UsageView(): React.JSX.Element {
                       {label}
                     </option>
                   ))}
-                <option value="unknown">Unknown (legacy)</option>
+                <option value="unknown">Unknown (from an old version)</option>
               </select>
             </div>
             <div className="field">
@@ -817,15 +816,14 @@ export function UsageView(): React.JSX.Element {
           <WorkspaceLoader>Loading usage…</WorkspaceLoader>
         ) : summary.runsScanned === 0 ? (
           <Notice inline>
-            No runs in this range. Runs appear here after explicit workflow executions —
-            dry runs never contribute to consumption totals.
+            No runs on these days. Every run shows here, but a dry run does not count.
           </Notice>
         ) : (
           <>
             <section aria-labelledby="usage-overview-title" className="usage-overview">
               <div className="usage-section-head">
                 <h2 id="usage-overview-title">Overview</h2>
-                <span className="field-hint">Grouped by UTC day</span>
+                <span className="field-hint">Days are counted in UTC</span>
               </div>
               <div className="usage-cards usage-key-metrics">
                 <UsageMetric
@@ -852,7 +850,7 @@ export function UsageView(): React.JSX.Element {
                     !plansEntered ? (
                       <a href="#usage-plans">Enter your plans to see it</a>
                     ) : cost.lines.length === 0 ? (
-                      'No agent work in this range'
+                      'No AI worked on these days'
                     ) : cost.complete ? (
                       'On your plans, for the days they were used'
                     ) : (
@@ -874,7 +872,7 @@ export function UsageView(): React.JSX.Element {
                   }
                   detail={
                     <>
-                      CLI estimates · {formatCount(totals.reportedUsdAttempts)}/
+                      Told by the AIs · {formatCount(totals.reportedUsdAttempts)}/
                       {formatCount(totals.agentAttempts)} reports
                       {cost.complete &&
                         cost.totalUsd !== null &&
@@ -888,20 +886,20 @@ export function UsageView(): React.JSX.Element {
                 />
                 <UsageMetric label="Workflow runs" value={formatCount(totals.runs)} />
                 <UsageMetric
-                  label="Agent attempts"
+                  label="AI attempts"
                   value={formatCount(totals.agentAttempts)}
-                  detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} retried`}
+                  detail={`${formatCount(totals.failedAttempts)} failed · ${formatCount(totals.retriedAttempts)} tried again`}
                 />
               </div>
               <div className="usage-cards usage-activity-metrics">
                 {[
                   {
-                    label: 'Observed tool calls',
+                    label: 'Tools used',
                     count: totals.observedToolCalls,
                     reported: totals.coverage.toolCalls,
                   },
                   {
-                    label: 'Observed subagents',
+                    label: 'Helpers of the AIs',
                     count: totals.observedSubagents,
                     reported: totals.coverage.subagents,
                   },
@@ -921,18 +919,18 @@ export function UsageView(): React.JSX.Element {
                   />
                 ))}
                 <UsageMetric
-                  label="Reused results"
+                  label="Results used again"
                   value={formatCount(totals.reusedResults)}
-                  detail={`${formatCount(totals.simulatedResults)} simulated · no new usage`}
+                  detail={`${formatCount(totals.simulatedResults)} from dry runs · cost nothing`}
                 />
               </div>
               <details className="field-hint usage-about">
-                <summary>How these totals are counted</summary>
+                <summary>How this is counted</summary>
                 <p>
-                  Your display timezone is {summary.timezone || 'UTC'}. Estimated cost
-                  allocates your plan fees over days with agent work. API value comes from
-                  the CLI&apos;s report. Reused, simulated and dry-run results add no new
-                  consumption. Missing dollar reports for{' '}
+                  Your time zone is {summary.timezone || 'UTC'}. The estimated cost
+                  spreads the fees of your plans over the days on which an AI worked. The
+                  API value is what the AI itself reports. Results that were used again
+                  and dry runs cost nothing. Missing dollar reports for{' '}
                   {formatCount(totals.unknownUsdAttempts)}{' '}
                   {totals.unknownUsdAttempts === 1 ? 'attempt' : 'attempts'}. Unknown
                   provider or model for {formatCount(totals.unknownModelAttempts)}{' '}
@@ -942,13 +940,13 @@ export function UsageView(): React.JSX.Element {
             </section>
             {!plansEntered && settingsLoaded && (
               <Notice inline>
-                <a href="#usage-plans">Enter your plans</a> to estimate what your agent
-                work cost. API value comes from the CLI's usage report.
+                <a href="#usage-plans">Enter your plans</a> to see what the work of your
+                AIs cost. The API value is what they report themselves.
               </Notice>
             )}
             {plansEntered && cost.lines.length > 0 && (
-              <section aria-label="Cost by provider">
-                <h2>Cost by provider</h2>
+              <section aria-label="Cost by service">
+                <h2>Cost by service</h2>
                 <div className="table-wrap">
                   <table>
                     <thead>
@@ -999,42 +997,40 @@ export function UsageView(): React.JSX.Element {
                   </table>
                 </div>
                 <p className="field-hint">
-                  A monthly plan costs its fee divided by the days in that month, for each
-                  day its CLI ran agents here
+                  A monthly plan costs its fee divided by the days of that month, for each
+                  day on which it worked here
                   {savedShare !== 100 ? `, times your ${String(savedShare)}% share` : ''}.
                   {splitsDays
-                    ? ' With a workflow or model filter, each day is split by agent time with everything else that provider ran on it.'
+                    ? ' With a filter, each day is split by the time that the AI worked.'
                     : ''}{' '}
                   Pay per use costs the API value. Days are UTC.
                 </p>
               </section>
             )}
             <section aria-label="Daily activity">
-              <h2>Daily activity — agent attempts</h2>
+              <h2>AI attempts on each day</h2>
               {chart.days.length === 0 ? (
-                <p className="field-hint">No agent attempts in this range.</p>
+                <p className="field-hint">No AI worked on these days.</p>
               ) : (
                 <>
                   <DailyChart days={chart.days} />
                   {chart.truncated && (
                     <p className="field-hint">
-                      The filled calendar span is capped at {String(MAX_CHART_DAYS)} days;
-                      later dates are omitted from the chart. The daily table includes
-                      every day with runs in the selected range.
+                      The chart shows at most {String(MAX_CHART_DAYS)} days. The table
+                      below has every day with runs.
                     </p>
                   )}
                   <details className="usage-daily-table">
                     <summary>
-                      Daily table ({formatCount(dailyRows.length)}{' '}
+                      Day by day ({formatCount(dailyRows.length)}{' '}
                       {dailyRows.length === 1 ? 'day' : 'days'}
                       {chart.truncated ? ' with runs' : ''}, UTC)
                     </summary>
                     <div className="table-wrap">
                       <table>
                         <caption className="sr-only">
-                          Agent attempts, runs, estimated cost on your plans and reported
-                          API value per UTC day. API value is a reported subtotal with
-                          missing reports excluded, not complete coverage.
+                          AI attempts, runs, estimated cost on your plans and reported API
+                          value on each day. An AI that reports no value is not in it.
                         </caption>
                         <thead>
                           <tr>
@@ -1043,7 +1039,7 @@ export function UsageView(): React.JSX.Element {
                               Runs
                             </th>
                             <th scope="col" className="num">
-                              Agent attempts
+                              AI attempts
                             </th>
                             {plansEntered && (
                               <th scope="col" className="num">
@@ -1085,9 +1081,8 @@ export function UsageView(): React.JSX.Element {
                       </table>
                     </div>
                     <p className="field-hint">
-                      Daily API value is the reported subtotal for that day (missing
-                      reports excluded), so it cannot prove complete coverage — see the
-                      report counts in the breakdown below.
+                      The API value adds up what the AIs reported. The tables below say
+                      how many did.
                     </p>
                   </details>
                 </>
@@ -1098,7 +1093,7 @@ export function UsageView(): React.JSX.Element {
               <div
                 className="segmented usage-tabs"
                 role="tablist"
-                aria-label="Breakdown views"
+                aria-label="What to group by"
               >
                 {BREAKDOWN_TABS.map(([tab, label], index) => (
                   <button
@@ -1141,7 +1136,7 @@ export function UsageView(): React.JSX.Element {
                   tabIndex={0}
                 >
                   {summary.byWorkflow.length === 0 ? (
-                    <p className="field-hint">No workflow activity in this range.</p>
+                    <p className="field-hint">No workflow ran on these days.</p>
                   ) : (
                     <div className="table-wrap">
                       <table>
@@ -1158,7 +1153,7 @@ export function UsageView(): React.JSX.Element {
                               API value
                             </th>
                             <th scope="col" className="num">
-                              Attempts missing USD
+                              Attempts without a value
                             </th>
                           </tr>
                         </thead>
@@ -1183,8 +1178,7 @@ export function UsageView(): React.JSX.Element {
                     </div>
                   )}
                   <p className="field-hint">
-                    Names are recorded when each run starts; renaming a workflow later
-                    does not rewrite history.
+                    The names are those from when the runs started.
                   </p>
                 </div>
               )}
@@ -1192,11 +1186,11 @@ export function UsageView(): React.JSX.Element {
                 <div
                   id="usage-panel-profile"
                   role="tabpanel"
-                  aria-label="By AI profile"
+                  aria-label="By AI"
                   tabIndex={0}
                 >
                   {summary.byProfile.length === 0 ? (
-                    <p className="field-hint">No AI profile activity in this range.</p>
+                    <p className="field-hint">No AI worked on these days.</p>
                   ) : (
                     <div className="table-wrap">
                       <table>
@@ -1281,13 +1275,11 @@ export function UsageView(): React.JSX.Element {
                 <div
                   id="usage-panel-model"
                   role="tabpanel"
-                  aria-label="By provider and model"
+                  aria-label="By service and model"
                   tabIndex={0}
                 >
                   {summary.byModel.length === 0 ? (
-                    <p className="field-hint">
-                      No identified model activity in this range.
-                    </p>
+                    <p className="field-hint">No model worked on these days.</p>
                   ) : (
                     <div className="table-wrap">
                       <table>
@@ -1353,7 +1345,7 @@ export function UsageView(): React.JSX.Element {
                                   <summary>Counters</summary>
                                   <dl className="usage-counters">
                                     <div>
-                                      <dt>Observed tools</dt>
+                                      <dt>Tools used</dt>
                                       <dd>
                                         <CoveredValue
                                           value={row.observedToolCalls}
@@ -1364,7 +1356,7 @@ export function UsageView(): React.JSX.Element {
                                       </dd>
                                     </div>
                                     <div>
-                                      <dt>Observed subagents</dt>
+                                      <dt>Helpers of the AIs</dt>
                                       <dd>
                                         <CoveredValue
                                           value={row.observedSubagents}
@@ -1376,7 +1368,7 @@ export function UsageView(): React.JSX.Element {
                                     </div>
                                     {row.coverage.cachedInputTokens > 0 && (
                                       <div>
-                                        <dt>Codex cached input</dt>
+                                        <dt>Codex: read from its cache</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.cachedInputTokens}
@@ -1389,7 +1381,7 @@ export function UsageView(): React.JSX.Element {
                                     )}
                                     {row.coverage.cacheReadInputTokens > 0 && (
                                       <div>
-                                        <dt>Claude cache read</dt>
+                                        <dt>Claude: read from its cache</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.cacheReadInputTokens}
@@ -1402,7 +1394,7 @@ export function UsageView(): React.JSX.Element {
                                     )}
                                     {row.coverage.cacheCreationInputTokens > 0 && (
                                       <div>
-                                        <dt>Claude cache write</dt>
+                                        <dt>Claude: written to its cache</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.cacheCreationInputTokens}
@@ -1417,7 +1409,7 @@ export function UsageView(): React.JSX.Element {
                                     )}
                                     {row.coverage.reasoningOutputTokens > 0 && (
                                       <div>
-                                        <dt>Reasoning output</dt>
+                                        <dt>Tokens for thinking</dt>
                                         <dd>
                                           <CoveredValue
                                             value={row.reasoningOutputTokens}
@@ -1433,9 +1425,9 @@ export function UsageView(): React.JSX.Element {
                                     Only reported metrics appear above. Identity is
                                     recorded at execution time; legacy rows without it
                                     stay “unknown”. Input totals include available Claude
-                                    cache read/write components; Codex cached input is
-                                    already included in its input count. Reasoning is a
-                                    separate reported subset of output.
+                                    cache read/write components; Codex: read from its
+                                    cache is already included in its input count.
+                                    Reasoning is a separate reported subset of output.
                                   </p>
                                 </details>
                               </td>
@@ -1460,9 +1452,8 @@ export function UsageView(): React.JSX.Element {
           >
             <h2>Your plans</h2>
             <p className="field-hint section-hint">
-              Enter the fee on your monthly bill, choose pay per use, or mark a CLI as
-              free or local. The fees you enter stay on this device. Check your provider
-              for remaining quota.
+              Say what you pay each month, or choose pay per use, free or local. It stays
+              on this device. How much of a plan is left, only its provider knows.
             </p>
             {settingsError !== null && (
               <Notice
@@ -1487,7 +1478,7 @@ export function UsageView(): React.JSX.Element {
                   setSettingsLoadAttempt((attempt) => attempt + 1);
                 }}
               >
-                Retry loading your plans
+                Try again
               </button>
             )}
             <fieldset
@@ -1509,9 +1500,7 @@ export function UsageView(): React.JSX.Element {
                   />
                 </div>
               )}
-              {visiblePlans.length === 0 && (
-                <p className="field-hint">No matching agents.</p>
-              )}
+              {visiblePlans.length === 0 && <p className="field-hint">No match.</p>}
               {visiblePlans.map(([provider, label]) => {
                 const entry = draft[provider] ?? EMPTY_PLAN;
                 const section = planSectionId(provider);
@@ -1606,7 +1595,7 @@ export function UsageView(): React.JSX.Element {
                     </div>
                     {entry.billing === 'api' && (
                       <p className="field-hint usage-plan-note">
-                        Cost is the API value the CLI reports for each attempt.
+                        The cost is what the AI reports for each attempt.
                         {provider === 'codex'
                           ? ' Codex does not report a dollar figure, so its cost stays unknown.'
                           : ''}
@@ -1636,10 +1625,9 @@ export function UsageView(): React.JSX.Element {
                   />
                 </div>
                 <p className="field-hint usage-plan-note">
-                  How much of your plan use runs through Orchevia. Blank counts a
-                  plan&apos;s whole daily fee on days Orchevia used it; if you also use
-                  these CLIs a lot on their own, a lower share keeps their part out of
-                  Orchevia&apos;s cost.
+                  How much of your plans you use through Orchevia. Empty: all of it, on
+                  days when Orchevia used the plan. If you also work with these AIs
+                  outside Orchevia, enter less.
                 </p>
               </div>
               <FormError error={planValidation.error} />
@@ -1665,10 +1653,10 @@ export function UsageView(): React.JSX.Element {
             </fieldset>
           </section>
         </EditOnly>
-        <section aria-label="API-equivalent target">
-          <h2>API-equivalent target (optional)</h2>
+        <section aria-label="What a budget is enough for">
+          <h2>What a budget is enough for (optional)</h2>
           <details className="field-hint usage-about">
-            <summary>When is this available?</summary>
+            <summary>How does this work?</summary>
             <p>
               A spend-control aid, not a subscription cap. Comparable measured history in
               one workflow/provider/model cohort offers an estimate range with its sample
@@ -1680,7 +1668,7 @@ export function UsageView(): React.JSX.Element {
           <div className="usage-form-grid">
             <div className="field field-narrow">
               <label className="field-label" htmlFor="usage-target">
-                Target USD
+                Budget in USD
               </label>
               <input
                 id="usage-target"
@@ -1696,9 +1684,8 @@ export function UsageView(): React.JSX.Element {
           </div>
           {estimate === undefined ? (
             <p className="field-hint" role="status">
-              Insufficient history: select one workflow/provider/model cohort with at
-              least 3 comparable attempts reporting USD. Mixed or unknown identities
-              cannot establish comparability.
+              Choose one workflow and one model above that worked at least 3 times and
+              reported a value. There is not enough to compare yet.
             </p>
           ) : (
             <p className="field-hint">

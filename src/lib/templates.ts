@@ -1,7 +1,7 @@
 import definitions from './builtin-templates.json';
 import type { InstantiationPreview, WorkflowTemplate } from './generation';
 import type { AgentProfile } from './agents';
-import { newId, SETUP_ISSUE_CODES, validateWorkflowLocal } from './workflow';
+import { issueLine, newId, SETUP_ISSUE_CODES, validateWorkflowLocal } from './workflow';
 import { decodeDocument, remapConfigReferences } from './workflow-document';
 import { templateDomain } from './template-domains';
 import { readStart, startProblem } from './template-start';
@@ -46,14 +46,15 @@ export function importTemplateDocument(
     if (node.config.agentRole?.trim()) delete node.config.agentProfileId;
     else
       throw new Error(
-        `Agent Profile '${node.config.agentProfileId}' is missing. Set a portable agentRole or configure the profile in Settings → AI agents.`,
+        `The AI '${node.config.agentProfileId}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole).`,
       );
   }
   if (!workflow.nodes.length) throw new Error('Template workflow has no nodes.');
   const blocking = validateWorkflowLocal(workflow).filter(
     (issue) => issue.severity === 'error' && !SETUP_ISSUE_CODES.includes(issue.code),
   );
-  if (blocking.length) throw new Error(blocking.map((issue) => issue.message).join('; '));
+  if (blocking.length)
+    throw new Error(blocking.map((issue) => issueLine(workflow, issue)).join('; '));
   const metadata = (key: string, fallback: string): string => {
     if (!envelope || value[key] === undefined) return fallback;
     if (typeof value[key] !== 'string')
@@ -120,12 +121,13 @@ export function instantiateTemplateLocal(
   }
   const errors = validateWorkflowLocal(workflow).filter((i) => i.severity === 'error');
   const blocking = errors.filter((i) => !SETUP_ISSUE_CODES.includes(i.code));
-  if (blocking.length) throw new Error(blocking.map((i) => i.message).join('; '));
+  if (blocking.length)
+    throw new Error(blocking.map((i) => issueLine(workflow, i)).join('; '));
   return {
     workflow,
     setupNeeded: errors
       .filter((i) => SETUP_ISSUE_CODES.includes(i.code))
-      .map((i) => i.message),
+      .map((i) => issueLine(workflow, i)),
   };
 }
 

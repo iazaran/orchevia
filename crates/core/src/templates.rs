@@ -165,9 +165,9 @@ pub fn instantiate(
     {
         // Machine-local configuration, not structural breakage.
         if crate::workflow::SETUP_ISSUE_CODES.contains(&issue.code.as_str()) {
-            setup_needed.push(issue.message.clone());
+            setup_needed.push(crate::workflow::issue_line(&workflow, issue));
         } else {
-            blocking.push(issue.message.clone());
+            blocking.push(crate::workflow::issue_line(&workflow, issue));
         }
     }
     if !blocking.is_empty() {
@@ -283,7 +283,7 @@ pub fn import_developer_template(
         {
             node.config.agent_profile_id = None;
         } else {
-            return Err(format!("Agent Profile '{id}' is missing. Set a portable agentRole or configure the profile in Settings → AI agents."));
+            return Err(format!("The AI '{id}' is not there. Add it in Settings → AI agents, or give the step a kind of work (agentRole)."));
         }
     }
     if workflow.nodes.is_empty() {
@@ -295,7 +295,7 @@ pub fn import_developer_template(
             issue.severity == crate::workflow::ValidationSeverity::Error
                 && !crate::workflow::SETUP_ISSUE_CODES.contains(&issue.code.as_str())
         })
-        .map(|issue| issue.message)
+        .map(|issue| crate::workflow::issue_line(&workflow, &issue))
         .collect();
     if !blocking.is_empty() {
         return Err(blocking.join("; "));
@@ -3137,7 +3137,7 @@ mod tests {
         reviewer.config.agent_role = None;
         let error =
             import_developer_template(&template.workflow.to_json().unwrap(), &[]).unwrap_err();
-        assert!(error.contains("missing"));
+        assert!(error.contains("is not there"));
         let reviewer = template
             .workflow
             .nodes

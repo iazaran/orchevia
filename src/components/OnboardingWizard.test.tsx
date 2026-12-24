@@ -415,7 +415,7 @@ it('turns desktop alerts on and shows the workspace folder', async () => {
   render(<OnboardingWizard onClose={() => {}} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Step 5: Safety' }));
-  expect(screen.getByLabelText(/Workspace folder/)).toBeInTheDocument();
+  expect(screen.getByLabelText(/Folder for the files of workflows/)).toBeInTheDocument();
   const alerts = screen.getByRole('switch', {
     name: 'Also send system desktop notifications',
   });
@@ -438,7 +438,7 @@ it('connects an app the person uses with its ready-made setup', async () => {
   expect(screen.queryByRole('heading', { name: 'GitHub' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Connect Notion' }));
   expect(screen.getByLabelText('Name')).toHaveValue('Notion');
-  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await user.click(screen.getByRole('button', { name: 'Save app' }));
   await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
   expect(await screen.findByText('Connected')).toBeInTheDocument();
 });
@@ -479,10 +479,10 @@ it('adds any MCP server without leaving setup, and shows GitHub to developers', 
   await user.click(screen.getByRole('button', { name: '+ Connect an app' }));
   await user.click(screen.getByRole('button', { name: `Set up ${preset.name}` }));
   expect(screen.getByLabelText('Name')).toHaveValue(preset.name);
-  await user.click(screen.getByRole('button', { name: 'Save server' }));
+  await user.click(screen.getByRole('button', { name: 'Save app' }));
   await waitFor(async () => expect(await backend.listMcpServers()).toHaveLength(1));
-  expect(await screen.findByRole('button', { name: 'Check server' })).toBeEnabled();
-  expect(screen.getByText(/Saved '.*'\. Choose Check server/)).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Check this app' })).toBeEnabled();
+  expect(screen.getByText(/Saved '.*'\. Choose Check this app/)).toBeInTheDocument();
 });
 
 it('creates and opens the First Workflow from the last step', async () => {

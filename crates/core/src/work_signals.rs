@@ -114,7 +114,7 @@ pub const MAX_PERSONAL_BYTES: usize = 8000;
 /// `ideas` are lists of text; the app drops unknown entries when it reads it
 /// (TypeScript `validatePersonalSetting`).
 pub fn validate_personal_setting(value: &str) -> Result<(), String> {
-    const INVALID: &str = "The work profile must be a JSON object of text lists.";
+    const INVALID: &str = "What you do must be a JSON object of text lists.";
     let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| INVALID.to_string())?;
     let object = parsed.as_object().ok_or_else(|| INVALID.to_string())?;
     for key in ["roles", "tasks", "apps", "ideas"] {

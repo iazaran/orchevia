@@ -606,7 +606,7 @@ it('never guesses an app and keeps the original bindings of assisted steps', () 
     wf,
   );
   expect(assist.workflow).toEqual(wf);
-  const warning = "Role 'writer' has no Agent Profile mapping.";
+  const warning = "No AI does the work 'writer' yet.";
   const locked = structuredClone(wf);
   locked.nodes.push({ ...agent, id: 'lost', config: { agentRole: 'writer' } });
   const unfinished = reviewAssignments(
@@ -636,7 +636,7 @@ it('never guesses an app and keeps the original bindings of assisted steps', () 
   expect(
     draft.workflow.nodes.find((n) => n.id === 'm')?.config.mcpServerId,
   ).toBeUndefined();
-  expect(draft.blocking.join()).toContain('needs a profile');
+  expect(draft.blocking.join()).toContain('needs an AI');
 });
 
 it('prefers a detected CLI over an unverified custom path when there is no explicit pick', () => {

@@ -869,11 +869,11 @@ export function validateWatcherScope(
     }
     if (directory !== undefined && projectScope(directory) !== expected)
       return [
-        `Watcher repository does not match workflow node '${node.id}'. Set its working directory (or applicable workflow/profile default) to the watched repository.`,
+        `The step '${node.id}' works in another folder than the one that is watched. Choose the watched folder there, or in the settings of the workflow.`,
       ];
     if (directory === undefined && (node.type === 'git' || node.type === 'github'))
       return [
-        `Workflow node '${node.id}' needs a repository directory matching the watcher; input.repoDir does not override directories.`,
+        `The step '${node.id}' needs the watched folder. Choose it there, or in the settings of the workflow.`,
       ];
   }
   return [];

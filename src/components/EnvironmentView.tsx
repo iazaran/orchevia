@@ -100,8 +100,8 @@ export function WorkspaceSection({
         await refreshWorkspaceRoot();
         setMessage(
           next.trim() === ''
-            ? 'Workspace folder set back to the default.'
-            : 'Workspace folder saved. New runs use it.',
+            ? 'New runs use the usual folder again.'
+            : 'Saved. New runs use this folder.',
           'info',
         );
       })
@@ -119,10 +119,9 @@ export function WorkspaceSection({
         Workspace
       </h2>
       <p className="field-hint section-hint">
-        Commands and agents in a workflow without a project folder run in{' '}
-        <code>{workspaceRoot ?? '…'}/&lt;Workflow name&gt; (&lt;id&gt;)</code>, created on
-        the first run. Each run in Runs lists the files its steps made. Workflows with a
-        project folder keep using it.
+        A workflow without a project folder keeps its files in{' '}
+        <code>{workspaceRoot ?? '…'}/&lt;Workflow name&gt; (&lt;id&gt;)</code>. The folder
+        is made at the first run, and each run shows the files that it made.
       </p>
       {message !== null && (
         <Notice
@@ -138,7 +137,7 @@ export function WorkspaceSection({
       <div>
         <DirPicker
           id={idPrefix === 'env' ? 'workspace-root' : `${idPrefix}-workspace-root`}
-          label="Workspace folder (blank = Documents/Orchevia in your home folder)"
+          label="Folder for the files of workflows (empty: Documents/Orchevia)"
           value={value}
           placeholder={workspaceRoot ?? undefined}
           example="folder"
@@ -162,7 +161,7 @@ export function WorkspaceSection({
               save('');
             }}
           >
-            Use the default
+            Use the usual folder
           </button>
         </div>
       </div>
@@ -263,7 +262,7 @@ export function AppsView(): React.JSX.Element {
   const saveServer = (server: McpServerConfig): void => {
     const errors = validateMcpServer(server);
     if (errors.length > 0) {
-      setMessage(errors[0] ?? 'Invalid server.', 'error');
+      setMessage(errors[0] ?? 'This app cannot be saved like this.', 'error');
       return;
     }
     void getBackend()
@@ -271,7 +270,7 @@ export function AppsView(): React.JSX.Element {
       .then(() => refreshIntegrations())
       .then(() => {
         setEditing(null);
-        setMessage(`Saved MCP server '${server.name}'.`);
+        setMessage(`Saved '${server.name}'.`);
       })
       .catch((err: unknown) => {
         setMessage(errorMessage(err), 'error');
@@ -280,9 +279,9 @@ export function AppsView(): React.JSX.Element {
 
   const removeServer = (id: string, name: string): void => {
     void confirmDialog({
-      title: `Delete MCP server '${name}'?`,
-      message: 'Workflows using it will fail validation.',
-      confirmLabel: 'Delete',
+      title: `Remove the app '${name}'?`,
+      message: 'Workflows that use it won’t run until you add it back.',
+      confirmLabel: 'Remove',
       danger: true,
     }).then((ok) => {
       if (!ok) return;
@@ -308,7 +307,7 @@ export function AppsView(): React.JSX.Element {
         actions={
           <>
             <button className="btn btn-primary" onClick={newServer}>
-              + New MCP server
+              + Add an app
             </button>
             <button className="btn" onClick={() => void refreshIntegrations()}>
               Refresh
@@ -330,28 +329,26 @@ export function AppsView(): React.JSX.Element {
           </Notice>
         )}
         <p className="field-hint section-hint">
-          Orchevia’s own servers for App tool and Ticket steps. Start from{' '}
-          {String(MCP_PRESETS.length)} ready-made setups such as Google Workspace, GitHub,
-          Slack, Jira, Notion and Microsoft 365; credentials stay in your shell. Agent
-          steps also reach the connectors set up in Claude Code or Codex (AI agents →
-          Abilities).{' '}
+          Apps that your workflows can read and use. There are{' '}
+          {String(MCP_PRESETS.length)} ready setups, such as Google Workspace, GitHub,
+          Slack, Jira, Notion and Microsoft 365. Your sign-ins stay on this computer. An
+          AI step can also use the apps that you connected in Claude Code or Codex.{' '}
           <button
             className="btn btn-ghost btn-inline"
             onClick={() => openGuide(MCP_SETUP_GUIDE)}
           >
-            MCP setup guide
+            Guide
           </button>
         </p>
 
         <section id="apps-yours" aria-labelledby="apps-yours-title" tabIndex={-1}>
           <h2 id="apps-yours-title" className="section-title">
-            Your MCP servers ({mcpServers.length})
+            Your apps ({mcpServers.length})
           </h2>
           {mcpServers.length === 0 ? (
             <div className="empty-inline">
-              No MCP servers yet. Pick a popular app below, or choose{' '}
-              <strong>+ New MCP server</strong> to search all {String(MCP_PRESETS.length)}{' '}
-              setups.
+              No apps yet. Choose one below, or <strong>+ Add an app</strong> to search
+              all {String(MCP_PRESETS.length)} setups.
             </div>
           ) : (
             <div className="tool-grid">
@@ -415,11 +412,11 @@ export function AppsView(): React.JSX.Element {
 
         {editing !== null && (
           <Modal
-            label="MCP server editor"
+            label="App"
             onClose={() => {
               setEditing(null);
             }}
-            closeLabel="Close server editor"
+            closeLabel="Close the form"
             onBackdrop={() => {
               setEditing(null);
             }}
@@ -461,7 +458,7 @@ export function ToolsView(): React.JSX.Element {
             className="btn"
             onClick={() => void Promise.all([refreshTools(), refreshIntegrations()])}
           >
-            Re-detect
+            Look again
           </button>
         }
       />
@@ -475,11 +472,11 @@ export function ToolsView(): React.JSX.Element {
             Git and GitHub
           </h2>
           <p className="field-hint section-hint">
-            Optional: the app works with or without them. Install and sign in to the tools
-            you use, then choose Re-detect. Your AI CLIs are under AI agents.
+            For software projects. Install what you use and sign in to it, then choose
+            Look again.
           </p>
           {tools.length === 0 ? (
-            <p className="field-hint">Detecting tools…</p>
+            <p className="field-hint">Looking…</p>
           ) : (
             <div className="tool-grid">
               {developerTools.map((tool) => (
@@ -498,8 +495,8 @@ export function ToolsView(): React.JSX.Element {
               Media and documents
             </h2>
             <p className="field-hint section-hint">
-              Content, image, audio and video templates use these through Command steps,
-              and agents use them when they are installed. Nothing here is required.
+              Some templates for texts, pictures, sound and video need these programs, and
+              your AI can use them too. You need none of them to begin.
             </p>
             <div className="tool-grid">
               {mediaTools.map((tool) => (
@@ -545,8 +542,7 @@ function LocalToolCard({
       )}
       {tool.id === 'git' && (
         <p className="field-hint" style={{ marginBottom: 0 }}>
-          Git steps run status, commits, branches and worktrees in the folder each step
-          names. Templates include a ready Commit + PR flow.
+          Git steps need it: saving changes, branches and copies of a project.
         </p>
       )}
       {tool.id === 'gh' && githubState !== null && tool.installed && (
@@ -563,10 +559,10 @@ function LocalToolCard({
       {tool.id === 'gh' && (
         <p className="field-hint" style={{ marginBottom: 0 }}>
           {!tool.installed
-            ? 'Install gh and run gh auth login yourself to enable GitHub steps. No tokens ever enter Orchevia.'
+            ? 'GitHub steps need it. Install gh, then run gh auth login in a terminal. Orchevia never sees your password.'
             : githubState !== null && !githubState.authenticated
-              ? 'Run gh auth login in a terminal. GitHub steps fail with a clear message until then.'
-              : 'GitHub steps open pull requests, read checks and post comments.'}
+              ? 'Run gh auth login in a terminal. Until then, GitHub steps cannot work.'
+              : 'Ready for GitHub steps: pull requests, checks and comments.'}
         </p>
       )}
       {media !== undefined && (
@@ -690,8 +686,8 @@ export function McpServerCard({
         </div>
         <CloseButton
           variant="card"
-          label={`Delete MCP server '${server.name}'`}
-          title={`Delete MCP server '${server.name}'`}
+          label={`Remove '${server.name}'`}
+          title={`Remove '${server.name}'`}
           onClose={onDelete}
         />
         <div
@@ -739,10 +735,10 @@ export function McpServerCard({
           ) : (
             <button
               className="btn btn-ghost"
-              title="Starts the server, lists its tools and compares them with your workflows. Never calls a tool."
+              title="Starts the app, asks what it can do and compares that with your workflows. It uses nothing."
               onClick={runCheck}
             >
-              Check server
+              Check this app
             </button>
           )}
           <button
@@ -790,8 +786,8 @@ export function McpServerCard({
               </p>
             )}
             <p className="field-hint" style={{ margin: '0 0 8px' }}>
-              Workflows keep using this server. After saving, choose Check server to see
-              that the tools they call are still there.
+              Workflows keep using this app. After saving, choose Check this app to see
+              that it still has what they need.
             </p>
             <button
               className="btn btn-inline"
@@ -808,13 +804,13 @@ export function McpServerCard({
         <div className="attached-details" aria-live="polite">
           {check.state === 'checking' && (
             <p className="field-hint">
-              Checking: starting the server and listing its tools (up to 45 s)…
+              Starting the app and asking what it can do. This can take 45 seconds…
             </p>
           )}
           {check.state === 'done' && (
             <>
               <CheckList
-                label={`Server check for ${check.report.serverName}`}
+                label={`Check of ${check.report.serverName}`}
                 items={check.report.items}
               />
               <button className="btn btn-ghost btn-inline" onClick={runCheck}>
@@ -838,8 +834,7 @@ export function McpServerCard({
           )}
           {tools.state === 'ready' && tools.tools.length === 0 && (
             <p className="field-hint">
-              No tools exposed — the server started but listed none. Check it implements
-              MCP tools/list and that its env vars are set.
+              It started, but has no tools. Often a key or a sign-in is missing.
             </p>
           )}
           {tools.state === 'ready' && tools.tools.length > 0 && (
@@ -902,7 +897,7 @@ function McpToolsList({
         />
       )}
       {visible.length === 0 ? (
-        <p className="field-hint">No tools match “{filter.trim()}”.</p>
+        <p className="field-hint">No tool fits “{filter.trim()}”.</p>
       ) : (
         <ul className="mcp-tools-list" aria-label="MCP tools">
           {visible.map((t) => (
@@ -934,7 +929,7 @@ function firstLine(text: string): string {
 
 const AUTH_LABEL: Record<McpPreset['auth'], string> = {
   none: 'No sign-in',
-  env: 'Token in your shell',
+  env: 'Needs a key',
   oauth: 'Browser sign-in',
   login: 'One-time login',
 };
@@ -968,20 +963,19 @@ function McpPresetPicker({
   const fields = (
     <div className="modal-body">
       <p className="field-hint">
-        Pick a ready-made setup to prefill the command and see how to sign in, or start
-        blank. Nothing runs until you save and choose Check server.
+        Choose an app. You see how to sign in, and nothing starts before you save it.
       </p>
       <div className="mcp-picker-bar">
         <input
           className="input"
           type="search"
-          aria-label="Search MCP setups"
+          aria-label="Search apps"
           placeholder="Search Google, GitHub, Slack, docs…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
         <Segmented
-          label="MCP setup category"
+          label="Kind of app"
           size="small"
           value={category}
           onChange={setCategory}
@@ -1025,16 +1019,16 @@ function McpPresetPicker({
             <Icon name="plus" size={20} />
           </span>
           <span className="mcp-tile-text">
-            <strong>Blank server</strong>
-            <span>Any stdio MCP server: a command and its arguments.</span>
+            <strong>Another app</strong>
+            <span>For developers: any MCP server that starts with a command.</span>
           </span>
         </button>
       </div>
       {list.length === 0 && (
         <p className="field-hint">
           {needle === ''
-            ? 'You already set up every setup here. Start from a blank server, or choose Add another one below.'
-            : `No ready-made setup matches “${query}”. Search the public registry below, or start from a blank server.`}
+            ? 'You have all of these. Choose Another app, or Add another one below.'
+            : `There is no ready setup for “${query}”. Search the public list below, or choose Another app.`}
         </p>
       )}
       <RegistrySearch query={query} onPick={onFound} />
@@ -1067,7 +1061,7 @@ function McpPresetPicker({
   );
   return (
     <>
-      <h3 className="modal-title">Add an MCP server</h3>
+      <h3 className="modal-title">Add an app</h3>
       {fields}
       <div className="modal-footer">
         <button className="btn btn-ghost" onClick={onCancel}>
@@ -1101,11 +1095,13 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
       </ol>
       {names.length > 0 && (
         <details className="mcp-guide-env">
-          <summary>Or keep them in your shell instead</summary>
+          <summary>Or keep them in your terminal instead</summary>
           {snippet !== '' && <div className="log-block">{snippet}</div>}
           <McpEnvironmentCheck
             names={names}
-            actions={snippet !== '' && <CopyButton text={snippet} label="Copy exports" />}
+            actions={
+              snippet !== '' && <CopyButton text={snippet} label="Copy the lines" />
+            }
           />
         </details>
       )}
@@ -1119,9 +1115,7 @@ function McpPresetGuide({ preset }: { preset: McpPreset }): React.JSX.Element {
               </li>
             ))}
           </ul>
-          <p className="field-hint">
-            Press List tools after saving to see every tool with its description.
-          </p>
+          <p className="field-hint">After saving, List tools shows all of them.</p>
         </details>
       )}
       <p className="field-hint mcp-guide-source">
@@ -1218,11 +1212,11 @@ export function McpEditor({
     <div className="modal-body">
       {preset !== undefined && olderMcpSetup(form) !== undefined && (
         <Notice inline variant="warn" style={{ marginBottom: 10 }}>
-          This server still runs the setup earlier versions offered (
+          This app still has the setup of an older version (
           <code>{[form.command, ...form.args].join(' ')}</code>). The guide below is for
           the current {preset.name} setup.{' '}
           {olderMcpSetup(form)?.note ??
-            'Its sign-in and tools may differ until you update it.'}
+            'Its sign-in and tools can differ until you update it.'}
         </Notice>
       )}
       {preset !== undefined && <McpPresetGuide preset={preset} />}
@@ -1290,7 +1284,7 @@ export function McpEditor({
       />
       <div className="field">
         <label className="field-label" htmlFor={`${idPrefix}-args`}>
-          Arguments (one per line, no secrets)
+          What the command gets (one per line, no keys)
         </label>
         <LinesTextarea
           id={`${idPrefix}-args`}
@@ -1332,7 +1326,7 @@ export function McpEditor({
             })
           }
         >
-          Save server
+          Save app
         </button>
         <button className="btn btn-ghost" onClick={onCancel}>
           Cancel
@@ -1372,7 +1366,7 @@ function McpEnvironmentCheck({
       <div className="modal-actions" style={{ marginTop: 0 }}>
         {actions}
         <button className="btn" disabled={checking} onClick={checkEnv}>
-          {checking ? 'Checking…' : 'Check what Orchevia sees'}
+          {checking ? 'Checking…' : 'Check if Orchevia sees them'}
         </button>
       </div>
       {envState !== null && (
@@ -1384,8 +1378,8 @@ function McpEnvironmentCheck({
                 className={`status-pill ${v.present ? 'status-succeeded' : 'status-cancelled'}`}
                 title={
                   v.present
-                    ? `${v.name} is visible to Orchevia (value never shown)`
-                    : `${v.name} is NOT visible to the running app`
+                    ? `${v.name} is there (Orchevia never shows it)`
+                    : `${v.name} is not there for Orchevia`
                 }
               >
                 {v.present ? '✓' : '✕'} {v.name}
@@ -1393,8 +1387,7 @@ function McpEnvironmentCheck({
             ))}
           </div>
           <p className="field-hint" style={{ marginTop: 6 }}>
-            Orchevia shows only whether these variables are present. If they are available
-            in your terminal, start{' '}
+            Orchevia looks only whether they are there. If your terminal has them, start{' '}
             <code>
               {system === 'macos'
                 ? '/Applications/Orchevia.app/Contents/MacOS/orchevia'

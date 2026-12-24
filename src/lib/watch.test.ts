@@ -169,7 +169,7 @@ describe('newer watcher kinds', () => {
       backend.saveWatcher({ ...draft, repoDir: "/home/ana/Bob's" }),
     ).rejects.toThrow('not safe in a workflow');
     expect(await backend.watcherScopeIssues({ ...draft, kind: 'newIssue' })).toEqual([
-      expect.stringContaining('does not match workflow node'),
+      expect.stringContaining('works in another folder'),
     ]);
   });
 });

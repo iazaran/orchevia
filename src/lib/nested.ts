@@ -6,7 +6,7 @@
 import { fileBeside } from './project-file-name';
 import { clauseOp } from './conditions';
 import { trimLikeRust } from './trim';
-import { validateWorkflowLocal } from './workflow';
+import { issueLine, validateWorkflowLocal } from './workflow';
 import type {
   ItemFailure,
   StoredNodeResult,
@@ -265,7 +265,7 @@ function notReady(
   seen.add(workflow.id);
   const steps = nestedSteps(workflow);
   const own = validateWorkflowLocal(workflow).find((i) => i.severity === 'error');
-  let problem = own?.message;
+  let problem = own && issueLine(workflow, own);
   for (const { node, id } of steps) {
     if (problem !== undefined) break;
     const target = tree.get(id);

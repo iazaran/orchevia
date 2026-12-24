@@ -1297,7 +1297,7 @@ export function NodeInspector(): React.JSX.Element | null {
                     detectBranch(workflow.defaults?.repoDir ?? '');
                   }}
                 >
-                  {detectingBranch ? 'Detecting…' : 'Detect current'}
+                  {detectingBranch ? 'Looking…' : 'Take the current one'}
                 </button>
               }
             />

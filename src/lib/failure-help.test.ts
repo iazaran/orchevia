@@ -129,7 +129,7 @@ describe('why a step failed', () => {
       row({ id: 2, nodeId: '__feedback' }),
       row({ id: 3, nodeId: 'run', error: reason }),
     ];
-    const only = "Node 'Test' failed with no failure route.";
+    const only = "'Test' failed, and no way is set for that.";
     expect(endingOf(null, rows(only))).toMatchObject({ row: { id: 1 } });
     expect(endingOf(null, rows(only)).reason).toBeUndefined();
     expect(endingOf(null, rows('Loop limit.')).reason).toBe('Loop limit.');

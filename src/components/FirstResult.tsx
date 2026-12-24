@@ -278,7 +278,7 @@ function ChooseSample({
                 {!toolsChecked || checking
                   ? 'Looking for your AI tools…'
                   : readers.length === 0
-                    ? 'Claude Code and Codex were not found, so this sample runs without AI. You can connect these or other AI tools later.'
+                    ? 'Claude Code and Codex are not on this computer, so this sample runs without AI. You can connect an AI later.'
                     : 'Orchevia could not confirm that you are signed in, so this sample runs without AI unless you choose otherwise.'}
               </p>
               {toolsChecked && (
@@ -339,7 +339,7 @@ function ChooseSample({
                 <dt>With</dt>
                 <dd>
                   {reader === undefined
-                    ? 'Ordinary commands. No AI and no cost.'
+                    ? 'Two or three commands of this computer. No AI and no cost.'
                     : `${reader.name}, one AI step. It uses your own plan, with the limits and charges of your provider.`}
                 </dd>
               </div>

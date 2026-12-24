@@ -497,7 +497,7 @@ describe('agent setup check', () => {
 
     expect(calls).toBe(0);
     await user.click(screen.getByRole('button', { name: 'Check setup' }));
-    const list = await screen.findByRole('list', { name: 'Setup check for Implementer' });
+    const list = await screen.findByRole('list', { name: 'Check of Implementer' });
     expect(calls).toBe(1);
     expect(screen.getByText('Works, with limits')).toBeInTheDocument();
     const items = within(list).getAllByRole('listitem');

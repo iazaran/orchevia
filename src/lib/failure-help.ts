@@ -58,7 +58,7 @@ export function endingOf(
     ),
     reason:
       said === undefined ||
-      /failed with no failure route\.$|its failure route already ran\.$|^The AI stopped before its work/.test(
+      /failed, and (?:no way is set for that|the way for that already ran)\.$|failed with no failure route\.$|its failure route already ran\.$|^The AI stopped before its work/.test(
         said,
       )
         ? undefined

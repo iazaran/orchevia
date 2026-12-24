@@ -1379,10 +1379,10 @@ pub fn validate_watcher_definition(
         };
         if let Some(directory) = directory {
             if scope(directory)? != expected {
-                return Err(format!("Watcher repository does not match workflow node '{}'. Set its working directory (or applicable workflow/profile default) to the watched repository.", node.id));
+                return Err(format!("The step '{}' works in another folder than the one that is watched. Choose the watched folder there, or in the settings of the workflow.", node.id));
             }
         } else if matches!(node.kind, NodeKind::Git | NodeKind::GitHub) {
-            return Err(format!("Workflow node '{}' needs a repository directory matching the watcher; input.repoDir does not override directories.", node.id));
+            return Err(format!("The step '{}' needs the watched folder. Choose it there, or in the settings of the workflow.", node.id));
         }
     }
     Ok(())
@@ -2948,7 +2948,9 @@ fi
             .await;
         assert!(concrete.inputs.lock().expect("inputs").is_empty());
         assert!(
-            notes.iter().any(|note| note.contains("repository")),
+            notes
+                .iter()
+                .any(|note| note.contains("works in another folder")),
             "{notes:?}"
         );
         assert!(Scheduler::new(db)

@@ -12,9 +12,9 @@
 
 use crate::trust::workflow_risks;
 use crate::workflow::{
-    is_known_role, resolve_agent_roles, validate_workflow, ConditionConfig, Edge, GitHubOp, GitOp,
-    Node, NodeConfig, NodeKind, Position, ValidationIssue, Workflow, CURRENT_SCHEMA_VERSION,
-    MAX_TIMEOUT_SECS,
+    is_known_role, issue_line, resolve_agent_roles, validate_workflow, ConditionConfig, Edge,
+    GitHubOp, GitOp, Node, NodeConfig, NodeKind, Position, ValidationIssue, Workflow,
+    CURRENT_SCHEMA_VERSION, MAX_TIMEOUT_SECS,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -682,14 +682,14 @@ fn compile_proposal_inner(
     workflow = resolved;
     if saved.is_empty() {
         for label in crate::agents::use_supported_sessions(&mut workflow, profiles) {
-            all_repairs.push(format!("'{label}' uses a fresh session because its profile cannot resume managed sessions."));
+            all_repairs.push(format!("'{label}' starts without the earlier conversation, because its AI cannot go on with one."));
         }
     }
     // 4. Full structural validation.
     let issues = validate_workflow(&workflow);
     let unavailable: Vec<String> = unmapped
         .iter()
-        .map(|role| format!("Role '{role}' has no Agent Profile mapping."))
+        .map(|role| format!("No AI does the work '{role}' yet."))
         .collect();
     // 5. Risk analysis for the preview.
     let risks = workflow_risks(&workflow);
@@ -719,7 +719,7 @@ fn compile_proposal_inner(
             i.severity == crate::workflow::ValidationSeverity::Error
                 && SETUP_ISSUE_CODES.contains(&i.code.as_str())
         })
-        .map(|i| i.message.clone())
+        .map(|i| issue_line(&workflow, i))
         .collect();
     for node in &workflow.nodes {
         if node.kind == NodeKind::Command {
@@ -817,7 +817,7 @@ fn default_cycle_bounds(workflow: &mut Workflow, repairs: &mut Vec<String>) {
         shown.push_str(&format!(" +{} more", on_cycle.len() - 5));
     }
     repairs.push(format!(
-        "Loop bounds defaulted to 2 visits on cycle nodes: {shown}."
+        "These steps are in a loop and may now run twice: {shown}."
     ));
 }
 
@@ -883,7 +883,7 @@ impl CompiledPreview {
                         *code == i.code && *node == i.node_id && *message == i.message
                     })
             })
-            .map(|i| i.message.clone())
+            .map(|i| issue_line(&self.workflow, i))
             .collect()
     }
 }
@@ -1058,12 +1058,12 @@ fn compile_node_config(
                     })
                 {
                     repairs.push(format!(
-                        "'{label}': shells out to an AI CLI inside bash and bypasses Agent Profiles; retained for explicit CLI restrictions or unsupported orchestration. Prefer an Agent when compatible with the goal."
+                        "'{label}': a command starts an AI by itself, so what you allowed your AIs does not count for it. An AI step is safer."
                     ));
                 }
                 if matches!(exe, "claude" | "codex") {
                     repairs.push(format!(
-                        "'{label}': direct AI CLI Command bypasses Agent Profiles; review its args and timeout."
+                        "'{label}': a command starts an AI by itself, so what you allowed your AIs does not count for it. Look at what it gets and how long it may run."
                     ));
                 }
                 if exe == "compose" {
@@ -1201,9 +1201,7 @@ fn compile_node_config(
                 out.ticket_key = Some(key.to_string());
             }
             out.working_dir = config.working_dir.clone();
-            repairs.push(format!(
-                "'{label}': ticket node kept — pick the MCP server in the inspector."
-            ));
+            repairs.push(format!("'{label}': choose the app that has the ticket."));
         }
         NodeKind::Mcp => {
             let tool = config.mcp_tool.as_deref().unwrap_or("").trim();
@@ -1230,7 +1228,7 @@ fn compile_node_config(
             }
             out.mcp_args = config.mcp_args.clone();
             repairs.push(format!(
-                "'{label}': MCP node kept — pick the server and verify tool arguments in the inspector."
+                "'{label}': choose its app, and look at what the tool gets."
             ));
         }
         NodeKind::Workflow => {
@@ -1305,7 +1303,7 @@ fn compile_node_config(
         if let Some(script) = &config.script_file {
             if !saved {
                 return Err(format!(
-                    "Only Command nodes run script files; '{label}' sets scriptFile '{script}'."
+                    "Only a command step runs a script file, but '{label}' names '{script}'."
                 ));
             }
             // Kept, never dropped: validation flags the saved misplacement.
@@ -1591,17 +1589,18 @@ pub fn compile_assistance_proposal(
     preview.unavailable = preview
         .unmapped_roles
         .iter()
-        .map(|role| format!("Role '{role}' has no Agent Profile mapping."))
+        .map(|role| format!("No AI does the work '{role}' yet."))
         .collect();
     preview
         .setup_needed
-        .retain(|item| !item.starts_with("Role '"));
+        .retain(|item| !item.starts_with("No AI does the work '"));
     for issue in &preview.issues {
+        let line = issue_line(&preview.workflow, issue);
         if issue.severity == crate::workflow::ValidationSeverity::Error
             && SETUP_ISSUE_CODES.contains(&issue.code.as_str())
-            && !preview.setup_needed.contains(&issue.message)
+            && !preview.setup_needed.contains(&line)
         {
-            preview.setup_needed.push(issue.message.clone());
+            preview.setup_needed.push(line);
         }
     }
     preview.risk_labels = workflow_risks(&preview.workflow)
@@ -2265,7 +2264,10 @@ mod tests {
         );
         // The person chooses it, so this is setup and does not block the draft.
         assert!(draft.blocking_errors().is_empty(), "{:?}", draft.issues);
-        assert_eq!(draft.setup_needed, ["Choose the workflow this step runs."]);
+        assert_eq!(
+            draft.setup_needed,
+            ["Translate each file: Choose the workflow this step runs."]
+        );
         assert!(draft
             .risky_nodes
             .contains(&"Translate each file".to_string()));
@@ -2766,7 +2768,7 @@ Good luck!"#;
         assert!(preview
             .repairs
             .iter()
-            .any(|note| note.contains("'Implement' uses a fresh session")));
+            .any(|note| note.contains("'Implement' starts without the earlier conversation")));
     }
 
     #[test]
@@ -3122,7 +3124,7 @@ Good luck!"#;
         assert!(preview
             .repairs
             .iter()
-            .any(|note| note.contains("Agent Profiles")));
+            .any(|note| note.contains("a command starts an AI by itself")));
     }
 
     #[test]
@@ -3288,12 +3290,15 @@ Good luck!"#;
             Some("DEV-1234")
         );
         assert!(
-            preview.repairs.iter().any(|r| r.contains("MCP server")),
+            preview.repairs.iter().any(|r| r.contains("choose the app")),
             "{:?}",
             preview.repairs
         );
         assert!(
-            preview.setup_needed.iter().any(|s| s.contains("MCP")),
+            preview
+                .setup_needed
+                .iter()
+                .any(|s| s.ends_with(": Choose the app.")),
             "{:?}",
             preview.setup_needed
         );
@@ -3421,8 +3426,8 @@ Good luck!"#;
             preview
                 .repairs
                 .iter()
-                .any(|r| r.contains("bypasses Agent Profiles")
-                    && r.contains("Prefer an Agent when compatible")),
+                .any(|r| r.contains("a command starts an AI by itself")
+                    && r.contains("An AI step is safer")),
             "{:?}",
             preview.repairs
         );
@@ -3702,7 +3707,7 @@ Good luck!"#;
             preview
                 .setup_needed
                 .iter()
-                .any(|m| m.contains("working directory")),
+                .any(|m| m.contains("Choose the folder of the project")),
             "{:?}",
             preview.setup_needed
         );
@@ -3735,7 +3740,10 @@ Good luck!"#;
             assert_eq!(node.config.max_visits, Some(2), "{id}");
         }
         assert!(
-            preview.repairs.iter().any(|r| r.contains("Loop bounds")),
+            preview
+                .repairs
+                .iter()
+                .any(|r| r.contains("may now run twice")),
             "{:?}",
             preview.repairs
         );

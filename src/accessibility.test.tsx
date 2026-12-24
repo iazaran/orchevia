@@ -520,7 +520,7 @@ describe('Workflows view', () => {
       await checkDialog(user, button('✦ Generate'), 'Generate workflow');
       await checkDialog(user, button('✦ Refine'), 'Refine workflow');
       await checkDialog(user, more, 'Save workflow as template', 'Save as template');
-      await checkDialog(user, more, 'Edit workflow as JSON', 'Edit as JSON');
+      await checkDialog(user, more, 'The workflow as text', 'Edit as JSON');
       await checkDialog(user, more, 'Usage limits', 'Usage limits');
       await checkDialog(user, button('Rehearse'), /^Rehearse · .+/);
       await checkDialog(user, more, /^Start run · .+/, 'Run options…');
@@ -610,7 +610,7 @@ describe('Setup check and in-place updates', () => {
       },
     });
     const user = await renderView(<AgentsView />);
-    await user.click(screen.getByRole('button', { name: 'Check every profile' }));
+    await user.click(screen.getByRole('button', { name: 'Check all of them' }));
     expect(await screen.findAllByText('Works, with limits')).not.toHaveLength(0);
     await expectNoAxeViolations();
     cleanup();
@@ -702,7 +702,9 @@ describe('Memory view', () => {
   it('is accessible with no memory', async () => {
     await emptyBackend();
     await renderView(<MemoryView />);
-    expect(screen.getByRole('textbox', { name: 'Preferences JSON' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: 'The preferences as text' }),
+    ).toBeInTheDocument();
     await expectNoAxeViolations();
   });
 
@@ -713,7 +715,7 @@ describe('Memory view', () => {
     await expectNoAxeViolations();
     const edit = screen.getAllByRole('button', { name: 'Edit' })[0];
     if (edit === undefined) throw new Error('fixture');
-    await checkDialog(user, edit, 'Edit preference');
+    await checkDialog(user, edit, 'Change this');
   });
 });
 
@@ -802,18 +804,12 @@ describe('Apps, Tools and General settings', () => {
     const user = await renderView(<AppsView />);
     expect(await screen.findByText('Files')).toBeInTheDocument();
     await expectNoAxeViolations();
-    const [check] = screen.getAllByRole('button', { name: 'Check server' });
+    const [check] = screen.getAllByRole('button', { name: 'Check this app' });
     if (check === undefined) throw new Error('an MCP server expected');
     await user.click(check);
-    expect(
-      await screen.findByRole('list', { name: /^Server check for / }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: /^Check of / })).toBeInTheDocument();
     await expectNoAxeViolations();
-    await checkDialog(
-      user,
-      screen.getByRole('button', { name: '+ New MCP server' }),
-      'MCP server editor',
-    );
+    await checkDialog(user, screen.getByRole('button', { name: '+ Add an app' }), 'App');
   });
 
   it('is accessible on Tools & folders', async () => {
@@ -832,8 +828,8 @@ describe('Apps, Tools and General settings', () => {
     await expectNoAxeViolations();
     await checkDialog(
       user,
-      screen.getByRole('button', { name: 'Export diagnostics bundle' }),
-      'Diagnostics bundle',
+      screen.getByRole('button', { name: 'Show the report' }),
+      'Report about a problem',
     );
   });
 });

@@ -1689,7 +1689,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             &mut issues,
             "single-start",
             format!(
-                "Workflow must have exactly one Start node, found {}.",
+                "A workflow needs exactly one start. This one has {}.",
                 starts.len()
             ),
             None,
@@ -1712,7 +1712,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 &mut issues,
                 "edge-unknown-source",
                 format!(
-                    "Edge '{}' references unknown source node '{}'.",
+                    "The connection '{}' comes from a step that is not there ('{}').",
                     edge.id, edge.source
                 ),
                 None,
@@ -1724,7 +1724,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 &mut issues,
                 "edge-unknown-target",
                 format!(
-                    "Edge '{}' references unknown target node '{}'.",
+                    "The connection '{}' leads to a step that is not there ('{}').",
                     edge.id, edge.target
                 ),
                 None,
@@ -1735,7 +1735,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_edge_error(
                 &mut issues,
                 "edge-self-loop",
-                format!("Edge '{}' connects a node to itself.", edge.id),
+                format!("The connection '{}' leads from a step to itself.", edge.id),
                 Some(edge.source.clone()),
                 edge,
             );
@@ -1752,7 +1752,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "command-executable-required",
-                        "Command node requires an executable or a script file.".to_string(),
+                        "Enter the command to run, or choose a script file.".to_string(),
                         Some(node.id.clone()),
                     );
                 } else if exe == "compose" {
@@ -1816,7 +1816,9 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         let checked = if name.contains('.') {
                             check_variable_ref(wf, &name, &node_ids)
                         } else {
-                            Err(format!("Session variable '{name}' needs a namespace; use node.{name}.output for a node output."))
+                            Err(format!(
+                                "'{name}' needs its step in front of it: node.{name}.output."
+                            ))
                         };
                         if let Err(message) = checked {
                             push_error(
@@ -1879,7 +1881,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "agent-profile-required",
-                        "AI Agent node requires an Agent Profile (or a role for templates/proposals).".to_string(),
+                        "Choose the AI that does this step.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -1896,7 +1898,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "agent-prompt-required",
-                        "AI Agent node requires a prompt/instruction.".to_string(),
+                        "Say what the AI should do in this step.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -1916,14 +1918,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         push_error(
                             &mut issues,
                             "agent-input-unknown",
-                            format!("AI Agent node references unknown node '{input}'."),
+                            format!("This step uses the result of a step that is not there ('{input}')."),
                             Some(node.id.clone()),
                         );
                     }
                 }
                 if let Some(n) = node.config.max_tool_calls {
                     if let Err(message) = crate::run_controls::validate_limit_value(
-                        "Node tool-call allowance",
+                        "The number of tool uses",
                         n,
                         crate::run_controls::MAX_TOOL_CALL_LIMIT,
                     ) {
@@ -1937,7 +1939,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 }
                 if let Some(n) = node.config.max_subagents {
                     if let Err(message) = crate::run_controls::validate_limit_value(
-                        "Node subagent allowance",
+                        "The number of helpers",
                         n,
                         crate::run_controls::MAX_SUBAGENT_LIMIT,
                     ) {
@@ -1968,7 +1970,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     None => push_error(
                         &mut issues,
                         "condition-required",
-                        "Condition node requires a condition expression.".to_string(),
+                        "Say what this condition looks at.".to_string(),
                         Some(node.id.clone()),
                     ),
                     Some(condition) => {
@@ -1976,7 +1978,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                             push_error(
                                 &mut issues,
                                 "condition-required",
-                                "Condition node requires at least one clause.".to_string(),
+                                "Say what this condition looks at.".to_string(),
                                 Some(node.id.clone()),
                             );
                         }
@@ -2024,7 +2026,8 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                             push_error(
                                 &mut issues,
                                 "condition-branches-required",
-                                "Condition node needs one 'true' and one 'false' outgoing edge (labels).".to_string(),
+                                "A condition needs two ways: one for yes and one for no."
+                                    .to_string(),
                                 Some(node.id.clone()),
                             );
                         }
@@ -2040,7 +2043,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     None => push_error(
                         &mut issues,
                         "git-op-required",
-                        "Git node requires an operation.".to_string(),
+                        "Choose what to do with Git.".to_string(),
                         Some(node.id.clone()),
                     ),
                     Some(op) => {
@@ -2078,7 +2081,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "git-dir-required",
-                        "Git node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).".to_string(),
+                        "Choose the folder of the project, in this step or in the settings of the workflow.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2089,7 +2092,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     None => push_error(
                         &mut issues,
                         "github-op-required",
-                        "GitHub node requires an operation.".to_string(),
+                        "Choose what to do on GitHub.".to_string(),
                         Some(node.id.clone()),
                     ),
                     Some(op) => validate_github_op(node, op, default_branch(wf), &mut issues),
@@ -2112,7 +2115,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "git-dir-required",
-                        "GitHub node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).".to_string(),
+                        "Choose the folder of the project, in this step or in the settings of the workflow.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2130,7 +2133,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "ticket-key-required",
-                        "Ticket node requires a ticket key ({{…}} templates allowed).".to_string(),
+                        "Enter which ticket, for example DEV-1234.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2145,7 +2148,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "ticket-server-required",
-                        "Ticket node requires an MCP server (Jira or Shortcut).".to_string(),
+                        "Choose the app that has the ticket (Jira or Shortcut).".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2163,7 +2166,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "mcp-server-required",
-                        "MCP node requires a server.".to_string(),
+                        "Choose the app.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2178,7 +2181,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     push_error(
                         &mut issues,
                         "mcp-tool-required",
-                        "MCP node requires a tool name.".to_string(),
+                        "Choose the tool of the app.".to_string(),
                         Some(node.id.clone()),
                     );
                 }
@@ -2239,7 +2242,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_error(
                 &mut issues,
                 "agent-allowance-misplaced",
-                "Tool-call and subagent allowances only apply to AI Agent nodes.".to_string(),
+                "Only an AI step has numbers of tool uses and helpers.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -2367,7 +2370,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "edge-label-unknown",
                     format!(
-                        "Edge '{}' has an unrecognized label '{}'; it will behave as a success edge.",
+                        "The connection '{}' has the unknown name '{}'. It is followed when the step worked.",
                         edge.id,
                         edge.label.as_deref().unwrap_or("")
                     ),
@@ -2385,7 +2388,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         &mut issues,
                         "edge-label-misplaced",
                         format!(
-                            "Edge '{}' uses a true/false label but its source is not a Condition node.",
+                            "The connection '{}' is for yes or no, but does not come from a condition.",
                             edge.id
                         ),
                         None,
@@ -2417,7 +2420,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "cycle-needs-condition",
                     format!(
-                        "Cycle through edge '{}' has no Condition node to guard it; loops must branch on a Condition.",
+                        "The loop over the connection '{}' has no way out. Put a condition in it that can leave it.",
                         edge.id
                     ),
                     Some(edge.source.clone()),
@@ -2430,7 +2433,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                         &mut issues,
                         "cycle-unbounded",
                         format!(
-                            "Node '{}' is on a cycle but has no explicit loop bound (set max visits >= 2).",
+                            "'{}' is in a loop. Say how often it may run, at least 2 times.",
                             node_label(node)
                         ),
                         Some(node.id.clone()),
@@ -2445,7 +2448,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "cycle-into-end",
                     format!(
-                        "Loop edge '{}' targets an End node, which terminates the run.",
+                        "The connection '{}' of a loop leads to the end, which stops the run.",
                         edge.id
                     ),
                     Some(edge.target.clone()),
@@ -2484,7 +2487,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     &mut issues,
                     "unreachable-node",
                     format!(
-                        "Node '{}' is unreachable from Start and will not execute.",
+                        "'{}' never runs: nothing leads to it from the start.",
                         node_label(node)
                     ),
                     Some(node.id.clone()),
@@ -2505,7 +2508,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 &mut issues,
                 "dead-end-node",
                 format!(
-                    "Node '{}' has no outgoing connection; the run will stop there.",
+                    "Nothing comes after '{}', so the run ends there.",
                     node_label(node)
                 ),
                 Some(node.id.clone()),
@@ -2560,6 +2563,28 @@ fn push_warning(
         node_id,
         edge_id: None,
     });
+}
+
+/// An issue in a list or an error, with the step it is about. Mirrored by
+/// `issueLine` of the UI.
+pub fn issue_line(wf: &Workflow, issue: &ValidationIssue) -> String {
+    let label = issue
+        .node_id
+        .as_deref()
+        .and_then(|id| wf.nodes.iter().find(|node| node.id == id))
+        .map(|node| {
+            node.label
+                .as_deref()
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .unwrap_or(&node.id)
+        });
+    match label {
+        Some(label) if !issue.message.contains(&format!("'{label}'")) => {
+            format!("{label}: {}", issue.message)
+        }
+        _ => issue.message.clone(),
+    }
 }
 
 fn node_label(node: &Node) -> String {
@@ -2827,7 +2852,7 @@ fn validate_max_visits(node: &Node, issues: &mut Vec<ValidationIssue>) {
             push_error(
                 issues,
                 "loop-limit-invalid",
-                "Node max visits must be between 1 and 100.".to_string(),
+                "How often a step may run must be between 1 and 100.".to_string(),
                 Some(node.id.clone()),
             );
         }
@@ -3008,9 +3033,9 @@ fn check_variable_ref(
         "node" => match parts.next() {
             Some(id) if node_ids.contains(id) => match parts.next() {
                 None | Some("output" | "status" | "exitCode" | "severity" | "visits") => Ok(()),
-                Some(field) => Err(format!("'{name}': node has no field '{field}'.")),
+                Some(field) => Err(format!("'{name}': a step gives no '{field}'.")),
             },
-            Some(id) => Err(format!("'{name}': no node '{id}'.")),
+            Some(id) => Err(format!("'{name}': there is no step '{id}'.")),
             None => Err(format!("'{name}': expected node.<id>[.field].")),
         },
         // Bare single-segment names are legacy shorthand for node outputs.
@@ -3019,7 +3044,7 @@ fn check_variable_ref(
                 Ok(())
             } else {
                 Err(format!(
-                    "'{name}': no node, input, or workflow field matches."
+                    "'{name}' is not a result, an answer or a value of this workflow."
                 ))
             }
         }
@@ -3044,7 +3069,7 @@ pub fn plan_execution_order(wf: &Workflow) -> Result<Vec<String>, String> {
     let mut current = start.id.clone();
     loop {
         if !visited.insert(current.clone()) {
-            return Err(format!("Cycle detected at node '{current}'."));
+            return Err(format!("The steps go in a circle at '{current}'."));
         }
         order.push(current.clone());
         let node = wf

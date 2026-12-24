@@ -173,7 +173,7 @@ impl CancellationRegistry {
 /// Appended to "not found on PATH" errors. The login shell `PATH` and common
 /// install locations were already searched.
 const PATH_HINT: &str = " Your login shell PATH and common install locations were checked; \
-set the full executable path in the profile or node, or install it and choose Refresh in Settings → AI agents (Re-detect in Settings → Tools & folders for other tools).";
+install it, or enter its full path in the AI or the step. Then choose Look again in Settings → AI agents, or for other tools in Settings → Tools & folders.";
 
 /// Default per-command timeout (generous; AI CLIs can run long).
 const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
@@ -218,7 +218,7 @@ impl Capture {
     }
 }
 /// How the message ends when a failed step ended the run.
-pub(crate) const NO_FAILURE_ROUTE: &str = "failed with no failure route.";
+pub(crate) const NO_FAILURE_ROUTE: &str = "failed, and no way is set for that.";
 
 /// Upper bound on concurrently executing nodes in one run.
 const MAX_PARALLEL_NODES: usize = 4;
@@ -1648,12 +1648,12 @@ impl Engine {
                     .unwrap_or(false)
                 {
                     issues.push(crate::workflow::ValidationIssue {
-                    code: "agent-role-unresolved".to_string(),
-                    message: "AI Agent node still references a role; resolve roles to profiles before running.".to_string(),
-                    severity: ValidationSeverity::Error,
-                    node_id: Some(node.id.clone()),
-                    edge_id: None,
-                });
+                        code: "agent-role-unresolved".to_string(),
+                        message: "Choose the AI that does this step.".to_string(),
+                        severity: ValidationSeverity::Error,
+                        node_id: Some(node.id.clone()),
+                        edge_id: None,
+                    });
                     continue;
                 }
                 let profile_id = node.config.agent_profile_id.as_deref().unwrap_or("");
@@ -1679,7 +1679,7 @@ impl Engine {
                             issues.push(crate::workflow::ValidationIssue {
                                 code: "agent-cli-unavailable".to_string(),
                                 message: format!(
-                                    "Agent Profile '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
+                                    "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
                                     profile.name, exe
                                 ),
                                 severity: ValidationSeverity::Error,
@@ -1689,7 +1689,7 @@ impl Engine {
                         } else if let Some(message) = crate::tools::wrong_program(&exe) {
                             issues.push(crate::workflow::ValidationIssue {
                                 code: "agent-cli-unavailable".to_string(),
-                                message: format!("Agent Profile '{}': {message}", profile.name),
+                                message: format!("The AI '{}': {message}", profile.name),
                                 severity: ValidationSeverity::Error,
                                 node_id: Some(node.id.clone()),
                                 edge_id: None,
@@ -1707,7 +1707,7 @@ impl Engine {
                     Ok(None) => issues.push(crate::workflow::ValidationIssue {
                         code: "agent-profile-missing".to_string(),
                         message: format!(
-                            "AI Agent node references unknown Agent Profile '{profile_id}'."
+                            "The AI of this step ('{profile_id}') is not there any more. Choose another one."
                         ),
                         severity: ValidationSeverity::Error,
                         node_id: Some(node.id.clone()),
@@ -1731,7 +1731,7 @@ impl Engine {
                 issues.push(crate::workflow::ValidationIssue {
                     code: "git-cli-unavailable".to_string(),
                     message: format!(
-                        "Git nodes need the 'git' CLI, which was not found on PATH.{PATH_HINT}"
+                        "Git steps need 'git', which was not found on PATH.{PATH_HINT}"
                     ),
                     severity: ValidationSeverity::Error,
                     node_id: None,
@@ -1742,7 +1742,7 @@ impl Engine {
                 issues.push(crate::workflow::ValidationIssue {
                     code: "gh-cli-unavailable".to_string(),
                     message: format!(
-                        "GitHub nodes need the 'gh' CLI, which was not found on PATH.{PATH_HINT}"
+                        "GitHub steps need 'gh', which was not found on PATH.{PATH_HINT}"
                     ),
                     severity: ValidationSeverity::Error,
                     node_id: None,
@@ -1781,7 +1781,7 @@ impl Engine {
                     }
                     Ok(None) => issues.push(crate::workflow::ValidationIssue {
                         code: "mcp-server-missing".to_string(),
-                        message: format!("Node references unknown MCP server '{server_id}'."),
+                        message: format!("The app of this step ('{server_id}') is not there any more. Choose another one."),
                         severity: ValidationSeverity::Error,
                         node_id: Some(node.id.clone()),
                         edge_id: None,
@@ -1799,7 +1799,7 @@ impl Engine {
             let msgs: Vec<String> = issues
                 .into_iter()
                 .filter(|i| i.severity == ValidationSeverity::Error)
-                .map(|i| i.message)
+                .map(|i| crate::workflow::issue_line(workflow, &i))
                 .collect();
             return Err(EngineError::Validation(msgs.join("; ")));
         }
@@ -2850,7 +2850,7 @@ impl Engine {
                     .map(|n| n.id.clone())
                     .collect();
                 let message = format!(
-                    "Scheduler deadlock: nodes never became ready: {}.",
+                    "The run cannot go on. These steps wait for something that never came: {}.",
                     stuck.join(", ")
                 );
                 let _ = self.record_simple(run_id, "run", "failed", None, Some(&message));
@@ -3113,9 +3113,9 @@ impl Engine {
                 .and_then(|n| n.label.clone())
                 .unwrap_or_else(|| node_id.to_string());
             effect.run_failed = Some(if taken_normal.is_empty() {
-                format!("Node '{label}' {NO_FAILURE_ROUTE}")
+                format!("'{label}' {NO_FAILURE_ROUTE}")
             } else {
-                format!("Node '{label}' failed and its failure route already ran.")
+                format!("'{label}' failed, and the way for that already ran.")
             });
         }
         // A loop that can no longer go round in this pass releases its exits.
@@ -4472,11 +4472,11 @@ async fn run_check_attempt(
         return fail(&error);
     }
     let Ok(Some(profile)) = db.get_effective_agent_profile(&profile_id) else {
-        return fail(&format!("Unknown Agent Profile '{profile_id}'."));
+        return fail(&format!("The AI '{profile_id}' is not there any more."));
     };
     if !is_executable_available(&profile.effective_executable()) {
         return fail(&format!(
-            "Agent Profile '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
+            "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
             profile.name,
             profile.effective_executable()
         ));
@@ -4892,7 +4892,7 @@ fn execute_condition_task(db: &Arc<SqliteDb>, task: &TaskInput, node_id: &str) -
                 node_id,
                 "failed",
                 None,
-                Some("Condition node has no expression."),
+                Some("This condition does not say what it looks at."),
             ));
             return TaskOutcome::Failed;
         }
@@ -4970,7 +4970,7 @@ async fn execute_agent_task(
                 db,
                 task,
                 node_id,
-                &format!("Unknown Agent Profile '{profile_id}'."),
+                &format!("The AI '{profile_id}' is not there any more."),
             );
         }
     };
@@ -4991,7 +4991,7 @@ async fn execute_agent_task(
             task,
             node_id,
             &format!(
-                "Agent Profile '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
+                "The AI '{}' needs '{}', which was not found on PATH.{PATH_HINT}",
                 profile.name,
                 profile.effective_executable()
             ),
@@ -5334,7 +5334,8 @@ fn resolve_repo_root(task: &TaskInput) -> Result<String, String> {
     }
     if dir.is_empty() {
         return Err(
-            "Git/GitHub nodes need a working directory: set it on the node or set a workflow default.".to_string(),
+            "Choose the folder of the project, in this step or in the settings of the workflow."
+                .to_string(),
         );
     }
     if !crate::paths::is_folder(dir) {
@@ -5586,7 +5587,7 @@ async fn execute_git_task(
                 node_id,
                 "failed",
                 None,
-                Some("Git node has no operation."),
+                Some("This step does not say what to do with Git."),
             ));
             return TaskOutcome::Failed;
         }
@@ -5781,7 +5782,7 @@ async fn execute_github_task(
                 node_id,
                 "failed",
                 None,
-                Some("GitHub node has no operation."),
+                Some("This step does not say what to do on GitHub."),
             ));
             return TaskOutcome::Failed;
         }
@@ -10923,7 +10924,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
             .start_run(&wf, "run-agent-2", &empty_inputs())
             .expect_err("must fail");
         assert!(matches!(err, EngineError::Validation(_)));
-        assert!(err.to_string().contains("unknown Agent Profile"));
+        assert!(err.to_string().contains("is not there any more"));
     }
 
     #[tokio::test]
@@ -15066,7 +15067,7 @@ done
         let err = engine
             .start_run(&wf, "run-ticket-2", &HashMap::new())
             .expect_err("must fail");
-        assert!(err.to_string().contains("unknown MCP server"));
+        assert!(err.to_string().contains("The app of this step ('nope')"));
     }
 
     #[test]

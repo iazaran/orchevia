@@ -2118,7 +2118,7 @@ describe('mock setup check', () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();
     await expect(backend.checkAgentSetup('missing')).rejects.toThrow(
-      "Unknown Agent Profile 'missing'.",
+      "The AI 'missing' is not there any more.",
     );
     const saved = await backend.saveAgentProfile({
       ...createDefaultProfile('codex'),

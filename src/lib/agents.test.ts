@@ -209,7 +209,7 @@ describe('prompt composition', () => {
     expect(rows[0]!.stdout).toBe(stdout);
     expect(() =>
       composeAgentContext('Work', ['n'], 256, [{ ...rows[0]!, status: 'running' }]),
-    ).toThrow('completed');
+    ).toThrow('is not there yet');
   });
   it('substitutes workflow and node variables', () => {
     const out = renderPromptLenient('Implement {{ticket.key}} for {{workflow.name}}', {

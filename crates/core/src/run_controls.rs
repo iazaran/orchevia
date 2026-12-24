@@ -235,10 +235,10 @@ pub fn validate_workflow_limits(limits: &WorkflowLimits) -> Result<(), String> {
         validate_limit_value("Agent attempt limit", n, MAX_ATTEMPTS_LIMIT)?;
     }
     if let Some(n) = limits.max_tool_calls {
-        validate_limit_value("Tool-call allowance", n, MAX_TOOL_CALL_LIMIT)?;
+        validate_limit_value("The number of tool uses", n, MAX_TOOL_CALL_LIMIT)?;
     }
     if let Some(n) = limits.max_subagents {
-        validate_limit_value("Subagent allowance", n, MAX_SUBAGENT_LIMIT)?;
+        validate_limit_value("The number of helpers", n, MAX_SUBAGENT_LIMIT)?;
     }
     if let Some(n) = limits.spend_limit_usd {
         if !n.is_finite() || n <= 0.0 {
@@ -408,10 +408,10 @@ impl RunOptions {
             validate_limit_value("Agent attempt limit", n, MAX_ATTEMPTS_LIMIT)?;
         }
         if let Some(n) = self.max_tool_calls {
-            validate_limit_value("Tool-call allowance", n, MAX_TOOL_CALL_LIMIT)?;
+            validate_limit_value("The number of tool uses", n, MAX_TOOL_CALL_LIMIT)?;
         }
         if let Some(n) = self.max_subagents {
-            validate_limit_value("Subagent allowance", n, MAX_SUBAGENT_LIMIT)?;
+            validate_limit_value("The number of helpers", n, MAX_SUBAGENT_LIMIT)?;
         }
         if !self.dry_run && !self.fixtures.is_empty() {
             return Err("Fixtures require Dry run.".into());
@@ -427,14 +427,14 @@ impl RunOptions {
                 .nodes
                 .iter()
                 .find(|n| n.id == *id)
-                .ok_or_else(|| format!("Unknown fixture node '{key}'."))?;
+                .ok_or_else(|| format!("There is no step '{key}' for this result."))?;
             if check.is_some() && node.kind != NodeKind::Agent {
                 return Err(format!(
                     "Feedback-check fixtures need an AI step; '{id}' is not one."
                 ));
             }
             if !effectful(node.kind) && node.kind != NodeKind::Approval {
-                return Err(format!("Node '{id}' does not accept fixtures."));
+                return Err(format!("'{id}' gives no result that you could write."));
             }
             if fixtures.len() > 1000 {
                 return Err("At most 1000 fixture attempts per node.".into());

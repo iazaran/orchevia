@@ -128,9 +128,11 @@ pub fn of(db: &SqliteDb, run_id: &str) -> DbResult<Option<RunSummary>> {
     let says_more = |s: &&StepState| {
         s.status == "failed"
             && !(s.node_id == "run"
-                && s.error
-                    .as_deref()
-                    .is_some_and(|e| e.ends_with(crate::engine::NO_FAILURE_ROUTE)))
+                && s.error.as_deref().is_some_and(|e| {
+                    e.ends_with(crate::engine::NO_FAILURE_ROUTE)
+                            // As versions before 1.2 wrote it.
+                            || e.ends_with("failed with no failure route.")
+                }))
     };
     let error = (run.status == RunStatus::Failed)
         .then(|| states.iter().rev().find(says_more))

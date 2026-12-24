@@ -371,12 +371,10 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
     await screen.findByRole('heading', { level: 2, name: 'Apps (MCP)' }),
   ).toHaveFocus();
   await user.tab();
-  const add = screen.getByRole('button', { name: '+ New MCP server' });
+  const add = screen.getByRole('button', { name: '+ Add an app' });
   expect(add).toHaveFocus();
   await user.keyboard('{Enter}');
-  expect(
-    await screen.findByRole('dialog', { name: 'MCP server editor' }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole('dialog', { name: 'App' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(add).toHaveFocus();
   await user.click(screen.getByRole('button', { name: 'General' }));

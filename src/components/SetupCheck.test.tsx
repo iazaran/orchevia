@@ -41,7 +41,7 @@ describe('SetupCheckPanel', () => {
     render(<SetupCheckPanel profiles={profiles} />);
 
     expect(order).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Check every profile' }));
+    await user.click(screen.getByRole('button', { name: 'Check all of them' }));
     await screen.findByText('Check failed');
     expect(order).toEqual(['ok', 'bad', 'broken']);
     const rows = screen
@@ -53,7 +53,7 @@ describe('SetupCheckPanel', () => {
     expect(ok!.querySelector('details')?.open).toBe(false);
     expect(within(bad!).getByText('Needs attention')).toBeInTheDocument();
     expect(bad!.querySelector('details')?.open).toBe(true);
-    expect(screen.getByRole('button', { name: 'Check every profile' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Check all of them' })).toBeEnabled();
   });
 
   it('looks for the CLI and the account again before it keeps a result', async () => {
@@ -81,7 +81,7 @@ describe('SetupCheckPanel', () => {
     const profiles = [usual, { ...usual, id: 'own', executable: '/opt/claude' }];
     const user = userEvent.setup();
     render(<SetupCheckPanel profiles={profiles} />);
-    await user.click(screen.getByRole('button', { name: 'Check every profile' }));
+    await user.click(screen.getByRole('button', { name: 'Check all of them' }));
     expect(await screen.findAllByText('Ready')).toHaveLength(2);
     expect(screen.queryByText('Check again')).toBeNull();
     const found = useAppStore.getState().checkedExecutables;
@@ -95,9 +95,7 @@ describe('SetupCheckPanel', () => {
   it('points to Agents when there is nothing to check', () => {
     __setMockBackendForTests();
     render(<SetupCheckPanel profiles={[]} />);
-    expect(
-      screen.getByText(/Create a profile for an AI CLI on this page/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Add an AI on this page/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });

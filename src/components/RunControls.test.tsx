@@ -266,7 +266,7 @@ it('rejects negative and non-numeric overrides without starting', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   await waitFor(() =>
     expect(
-      screen.getByText('Subagent allowance must be a whole number of at least 1.'),
+      screen.getByText('The number of helpers must be a whole number of at least 1.'),
     ).toBeInTheDocument(),
   );
   expect(start).not.toHaveBeenCalled();
@@ -578,7 +578,7 @@ it('names unfinished steps when Start is pressed and links to each', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'Start run' }));
   const alert = await screen.findByRole('alert');
   expect(alert).toHaveTextContent(
-    'Run tests: Command node requires an executable or a script file.',
+    'Run tests: Enter the command to run, or choose a script file.',
   );
   expect(start).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Show step' }));

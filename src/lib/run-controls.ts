@@ -183,7 +183,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
   if (options.rehearsal && isMotif(workflow))
     throw new Error('This workflow only reads. Run it instead of rehearsing it.');
   if (raw.fixtures !== undefined && !isRecord(raw.fixtures))
-    throw new Error('Fixtures must be an object keyed by node id.');
+    throw new Error('The results must be an object with the ids of steps.');
   if (
     options.spendLimitUsd !== undefined &&
     options.spendLimitUsd !== null &&
@@ -197,8 +197,13 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
       MAX_ATTEMPTS_LIMIT,
       'Agent attempt limit',
     ],
-    ['maxToolCalls', options.maxToolCalls, MAX_TOOL_CALL_LIMIT, 'Tool-call allowance'],
-    ['maxSubagents', options.maxSubagents, MAX_SUBAGENT_LIMIT, 'Subagent allowance'],
+    [
+      'maxToolCalls',
+      options.maxToolCalls,
+      MAX_TOOL_CALL_LIMIT,
+      'The number of tool uses',
+    ],
+    ['maxSubagents', options.maxSubagents, MAX_SUBAGENT_LIMIT, 'The number of helpers'],
   ] as const) {
     if (value === undefined || value === null) continue;
     const error = validateLimitValue(label, value, max);
@@ -245,7 +250,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
     if (check && node !== undefined && node.type !== 'agent')
       throw new Error(`Feedback-check fixtures need an AI step; '${id}' is not one.`);
     if (!node || (!isEffectful(node.type) && node.type !== 'approval'))
-      throw new Error(`Node '${id}' does not accept fixtures.`);
+      throw new Error(`'${id}' gives no result that you could write.`);
     if (!Array.isArray(fixtures) || fixtures.length > 1000)
       throw new Error('At most 1000 fixture attempts per node.');
     for (const fixture of fixtures) {
@@ -1231,8 +1236,8 @@ export function replayGraph(
       const label = node?.label ?? nodeId;
       failure =
         takenNormal.length === 0
-          ? `Node '${label}' failed with no failure route.`
-          : `Node '${label}' failed and its failure route already ran.`;
+          ? `'${label}' failed, and no way is set for that.`
+          : `'${label}' failed, and the way for that already ran.`;
     }
     releaseSettledExits();
     return failure;
@@ -1315,7 +1320,7 @@ export function replayGraph(
       });
     if (waiting.length === 0) {
       const stuck = workflow.nodes.filter((n) => !terminal.has(n.id)).map((n) => n.id);
-      error = `Scheduler deadlock: nodes never became ready: ${stuck.join(', ')}.`;
+      error = `The run cannot go on. These steps wait for something that never came: ${stuck.join(', ')}.`;
       break;
     }
     for (const { id, unresolved } of waiting) {

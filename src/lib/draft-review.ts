@@ -21,6 +21,7 @@ import { exerciseRoutes, type ExampleRoute } from './example-routes';
 import type { WorkflowLookup } from './nested';
 import { isFullPath } from './paths';
 import {
+  issueLine,
   classifyEdgeLabel,
   commandArgv,
   commandPublishes,
@@ -233,7 +234,7 @@ export function reviewDraft(
   if (loops.size)
     risks.add('Review loop exits and exhausted visit limits manually before scheduling.');
   for (const issue of validateWorkflowLocal(wf))
-    if (issue.severity === 'error') risks.add(issue.message);
+    if (issue.severity === 'error') risks.add(issueLine(wf, issue));
   const fileKey = (r: DraftResource): string =>
     JSON.stringify([
       isFullPath(r.name) ? '' : (r.directory ?? ''),

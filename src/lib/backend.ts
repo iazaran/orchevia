@@ -176,6 +176,7 @@ import {
   type RunFeedback,
 } from './feedback';
 import {
+  issueLine,
   comparisonJson,
   sameContent,
   resolveRunInputs,
@@ -2464,7 +2465,8 @@ class MockBackend implements Backend {
       ...validateWorkflowLocal(workflow),
       ...(nested ? [] : checkNested(workflow, this.savedWorkflow)),
     ].filter((i) => i.severity === 'error');
-    if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
+    if (structural.length)
+      throw new Error(structural.map((i) => issueLine(workflow, i)).join(' '));
     if (runOptions.dryRun !== true)
       for (const each of [workflow, ...below]) {
         // A rehearsal needs nothing for the steps it only shows.
@@ -2501,7 +2503,7 @@ class MockBackend implements Backend {
         /session|context/.test(issue.code),
     );
     if (contextIssues.length)
-      throw new Error(contextIssues.map((issue) => issue.message).join(' '));
+      throw new Error(contextIssues.map((issue) => issueLine(workflow, issue)).join(' '));
     for (const node of workflow.nodes) {
       if (
         runOptions.dryRun ||
@@ -3890,7 +3892,7 @@ class MockBackend implements Backend {
           this.completeResult(
             live,
             'failed',
-            `Unknown Agent Profile '${profileId}' (mock).`,
+            `The AI '${profileId}' is not there any more (mock).`,
           );
           const failed = this.runs.find((r) => r.id === runId);
           if (failed !== undefined) {
@@ -6683,7 +6685,8 @@ class MockBackend implements Backend {
     referencedVariables: string[];
   }> {
     const stored = this.profiles.get(profileId);
-    if (stored === undefined) throw new Error(`Unknown Agent Profile '${profileId}'.`);
+    if (stored === undefined)
+      throw new Error(`The AI '${profileId}' is not there any more.`);
     const profile = resolveForRun(stored, this.permissionDefault(), this.abilities());
     const error = validateProfile(profile)[0];
     if (error) throw new Error(error);
@@ -6772,7 +6775,8 @@ class MockBackend implements Backend {
 
   async checkAgentSetup(profileId: string): Promise<SetupCheckReport> {
     const profile = this.profiles.get(profileId);
-    if (profile === undefined) throw new Error(`Unknown Agent Profile '${profileId}'.`);
+    if (profile === undefined)
+      throw new Error(`The AI '${profileId}' is not there any more.`);
     // The browser preview runs no CLI, so the check stops at the first item,
     // as the desktop app does for a missing executable.
     const exe = effectiveExecutable(profile);
@@ -7353,7 +7357,7 @@ class MockBackend implements Backend {
       (app
         ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.'
         : null);
-    return problem === null ? null : `Agent Profile '${profile.name}': ${problem}`;
+    return problem === null ? null : `The AI '${profile.name}': ${problem}`;
   }
 
   /** Mirrors the key part of Rust `Connection::missing`. */
@@ -8132,8 +8136,9 @@ class MockBackend implements Backend {
     const memory = this.memories.get(memoryId);
     if (memory === undefined) throw new Error('That memory no longer exists.');
     const chosen = profileId ?? memory.summarizerProfileId;
-    if (chosen === undefined) throw new Error('Choose a profile to summarize with.');
-    if (!this.profiles.has(chosen)) throw new Error(`Unknown Agent Profile '${chosen}'.`);
+    if (chosen === undefined) throw new Error('Choose the AI that sums it up.');
+    if (!this.profiles.has(chosen))
+      throw new Error(`The AI '${chosen}' is not there any more.`);
     // Oldest first, as the engine reads them.
     const entries = [...(this.memoryEntries.get(memoryId) ?? [])].sort(
       (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
@@ -8226,7 +8231,7 @@ class MockBackend implements Backend {
     const name = cleanMemoryName(memory.name);
     const summarizer = memory.summarizerProfileId?.trim();
     if (summarizer !== undefined && summarizer !== '' && !this.profiles.has(summarizer))
-      throw new Error(`Unknown Agent Profile '${summarizer}'.`);
+      throw new Error(`The AI '${summarizer}' is not there any more.`);
     const other = this.findMemoryByName(name);
     if (other !== undefined && other.id !== memory.id)
       throw new Error(`A memory named '${other.name}' already exists.`);

@@ -295,7 +295,7 @@ fn not_ready(workflow: &Workflow, tree: &Tree, seen: &mut HashSet<String>) -> Op
     let own = validate_workflow(workflow)
         .into_iter()
         .find(|issue| issue.severity == ValidationSeverity::Error)
-        .map(|issue| issue.message);
+        .map(|issue| crate::workflow::issue_line(workflow, &issue));
     let problem = own.or_else(|| {
         steps(workflow).find_map(|(node, id)| match tree.get(id) {
             None => Some("A step runs a workflow that is not there.".to_string()),
@@ -484,16 +484,16 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResu
                 NodeKind::Agent => {
                     let id = config.agent_profile_id.as_deref().unwrap_or("");
                     match db.get_effective_agent_profile(id)? {
-                        None => say(format!("Unknown Agent Profile '{id}'.")),
+                        None => say(format!("The AI '{id}' is not there any more.")),
                         Some(profile) => {
                             let program = profile.effective_executable();
                             if !crate::engine::is_executable_available(&program) {
                                 say(format!(
-                                    "Agent Profile '{}' needs '{program}', which was not found.",
+                                    "The AI '{}' needs '{program}', which was not found.",
                                     profile.name
                                 ));
                             } else if let Some(problem) = crate::tools::wrong_program(&program) {
-                                say(format!("Agent Profile '{}': {problem}", profile.name));
+                                say(format!("The AI '{}': {problem}", profile.name));
                             } else if let Some(problem) = crate::direct::missing(db, &profile) {
                                 say(problem);
                             }

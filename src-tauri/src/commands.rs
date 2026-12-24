@@ -2177,7 +2177,7 @@ pub fn preview_agent_command(
         .db
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     // Render a note, not secrets: placeholders stay unresolved in preview.
     // Fallible throughout: a profile whose directory vanished reports the
     // problem instead of panicking (no expect() on production paths).
@@ -2210,7 +2210,7 @@ pub async fn check_agent_setup(
         .db
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     tauri::async_runtime::spawn_blocking(move || {
         orchevia_core::setup_check::check_agent_setup(&profile)
     })
@@ -2619,7 +2619,7 @@ pub async fn generate_workflow(
         .db
         .get_effective_agent_profile(&profile_id)
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     let repairs = assistance.as_ref().is_some_and(|a| a.run_id.is_some());
     let profile = if repairs {
         orchevia_core::rehearsal::offline_profile(profile)?
@@ -2631,8 +2631,8 @@ pub async fn generate_workflow(
     }
     if !cli_available(&profile.effective_executable()) {
         return Err(format!(
-            "Profile '{}' needs '{}', which was not found on PATH. Set the full executable \
-             path in the profile, or install it and choose Refresh in Settings → AI agents.",
+            "The AI '{}' needs '{}', which was not found on PATH. Set the full executable \
+             path in the profile, or install it and choose Look again in Settings → AI agents.",
             profile.name,
             profile.effective_executable()
         ));

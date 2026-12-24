@@ -976,7 +976,7 @@ impl SqliteDb {
             .filter(|id| !id.is_empty());
         if let Some(id) = summarizer {
             if self.get_agent_profile(id).map_err(db_error)?.is_none() {
-                return Err(format!("Unknown Agent Profile '{id}'."));
+                return Err(format!("The AI '{id}' is not there any more."));
             }
         }
         if let Some(other) = self.find_memory_by_name(&name)? {
@@ -1615,11 +1615,11 @@ fn compact_claimed(
     let profile_id = profile_id
         .map(str::to_string)
         .or_else(|| memory.summarizer_profile_id.clone())
-        .ok_or_else(|| "Choose a profile to summarize with.".to_string())?;
+        .ok_or_else(|| "Choose the AI that sums it up.".to_string())?;
     let profile = db
         .get_agent_profile(&profile_id)
         .map_err(db_error)?
-        .ok_or_else(|| format!("Unknown Agent Profile '{profile_id}'."))?;
+        .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     let profile = summarizer_profile(profile);
     let entries = db.list_memory_entries(memory_id)?;
     let Some((prompt, fold)) = compaction_prompt(&memory, &entries) else {
@@ -2362,7 +2362,7 @@ mod tests {
         assert!(db
             .save_memory(&edited)
             .unwrap_err()
-            .contains("Unknown Agent Profile"));
+            .contains("is not there any more"));
         edited.summarizer_profile_id = None;
         let saved = db.save_memory(&edited).unwrap();
         assert_eq!(saved.summary, "Goal: ship.");

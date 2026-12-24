@@ -241,9 +241,8 @@ impl AgentRole {
 
 /// Explicit names are portable, but must identify exactly one configured profile.
 pub fn resolve_profile_name(name: &str, profiles: &[AgentProfile]) -> Result<String, String> {
-    find_profile_by_name(name, profiles)?.ok_or_else(|| {
-        format!("No Agent Profile named '{name}'. Configure it in Settings → AI agents.")
-    })
+    find_profile_by_name(name, profiles)?
+        .ok_or_else(|| format!("There is no AI named '{name}'. Add it in Settings → AI agents."))
 }
 
 /// The profile a name picks: `Ok(None)` when no profile has the name, an
@@ -258,7 +257,7 @@ pub fn find_profile_by_name(
     };
     if matches.next().is_some() {
         return Err(format!(
-            "Agent Profile name '{name}' is ambiguous. Rename duplicate profiles."
+            "More than one AI is named '{name}'. Give each one its own name."
         ));
     }
     Ok(Some(profile.id.clone()))
@@ -649,7 +648,7 @@ impl AgentProfile {
                 }
             }
             (AdapterKind::Direct, None) => errors.push("Choose an AI service.".into()),
-            (_, Some(_)) => errors.push("Only an AI service profile has a connection.".into()),
+            (_, Some(_)) => errors.push("Only an AI service has a connection.".into()),
             _ => {}
         }
         if self.working_dir_mode == WorkingDirMode::Profile
@@ -1125,7 +1124,7 @@ fn prepare(
         let prefix = match profile.adapter {
             AdapterKind::Claude => "/",
             AdapterKind::Codex => "$",
-            _ => return Err("This CLI profile cannot invoke skills.".to_string()),
+            _ => return Err("This program cannot use skills.".to_string()),
         };
         format!(
             "{}\n\n{rendered_prompt}",
@@ -1380,7 +1379,7 @@ fn build_structured_command(
 ) -> Result<CommandSpec, String> {
     let direct = profile.adapter == AdapterKind::Direct;
     if !direct && !profile.adapter.supports_profile_controls() {
-        return Err("This CLI profile does not support structured output.".into());
+        return Err("This program cannot give an answer in fixed fields.".into());
     }
     let Prepared {
         working_dir,
@@ -1456,7 +1455,7 @@ pub fn use_supported_sessions(
 pub fn validate_session_profile(profile: &AgentProfile) -> Result<(), String> {
     if !profile.adapter.supports_profile_controls() {
         return Err(format!(
-            "{} profiles do not support session groups.",
+            "{} cannot go on with an earlier conversation.",
             profile.adapter.display_name()
         ));
     }

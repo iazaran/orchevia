@@ -564,7 +564,7 @@ function AiStep({
       </div>
       {visible.length === 0 && (
         <p className="field-hint">
-          No match. Add your own tool in Settings → AI agents → Custom CLI.
+          No match. You can add any other program later, under Settings, AI agents.
         </p>
       )}
       <div className="choice-grid choice-grid-compact" role="group" aria-label="AI tools">
@@ -632,7 +632,8 @@ function AiStep({
               </div>
               {ready ? (
                 <p className="field-hint">
-                  Found on this computer. Access hasn’t been checked. {rich(cli.signIn)}
+                  Found on this computer. Whether you are signed in shows when it first
+                  works. {rich(cli.signIn)}
                 </p>
               ) : (
                 <ol className="wizard-steps wizard-steps-big">
@@ -1005,7 +1006,7 @@ function SetupStep({
             No new AI helpers will be created.{' '}
             {profiles.length === 0
               ? 'Try the First Workflow on Ready, or choose an AI to run steps that need one.'
-              : 'Your existing profiles are still available.'}{' '}
+              : 'The AIs that you have stay as they are.'}{' '}
             <button
               className="btn btn-inline btn-ghost"
               type="button"
@@ -1017,10 +1018,10 @@ function SetupStep({
           </p>
         ) : (
           <p className="field-hint">
-            Create profiles for your work on <strong>{runsOn}</strong>.{' '}
+            AI helpers for your work, with <strong>{runsOn}</strong>.{' '}
             {newHelpers.length === 0
-              ? 'These profiles are already set up.'
-              : `${String(newHelpers.length)} new profile${newHelpers.length === 1 ? '' : 's'}.`}{' '}
+              ? 'These helpers are here already.'
+              : `${String(newHelpers.length)} new ${newHelpers.length === 1 ? 'helper' : 'helpers'}.`}{' '}
             Change models in Settings → AI agents.
             {needsInstall && (
               <>
@@ -1078,7 +1079,7 @@ function SetupStep({
         <section className="wizard-block" aria-labelledby="setup-ready-title">
           <h3 id="setup-ready-title">Ready-made workflows</h3>
           <p className="field-hint">
-            Add these now. Review required tools and inputs before running.
+            Choose the ones you want. Nothing runs before you start it.
           </p>
           <div className="pick-list">
             {offered.map((template) => (
@@ -1290,7 +1291,7 @@ function ConnectStep({
   const save = (server: McpServerConfig): void => {
     const errors = validateMcpServer(server);
     if (errors.length > 0) {
-      onMessage(errors[0] ?? 'Invalid server.', 'error');
+      onMessage(errors[0] ?? 'This app cannot be saved like this.', 'error');
       return;
     }
     void getBackend()
@@ -1298,9 +1299,7 @@ function ConnectStep({
       .then(() => refreshIntegrations())
       .then(() => {
         setEditing(null);
-        onMessage(
-          `Saved '${server.name}'. Choose Check server to start it and list its tools.`,
-        );
+        onMessage(`Saved '${server.name}'. Choose Check this app to see what it can do.`);
       })
       .catch((err: unknown) => {
         onMessage(errorMessage(err), 'error');
@@ -1901,8 +1900,8 @@ export function OnboardingWizard({
       message: helpersOnly
         ? 'Nothing is set up on this step yet. Creating your AI helpers is recommended: you can use them in a template or a new draft. Change them any time in Settings → AI agents.'
         : api.newHelpers === 0
-          ? 'Add the workflows you picked for review. You can connect any missing AI tools before running them.'
-          : 'Add your AI helpers and the workflows you picked for review.',
+          ? 'This adds the workflows that you picked. You can connect a missing AI before you run them.'
+          : 'This adds your AI helpers and the workflows that you picked.',
       confirmLabel: helpersOnly ? 'Create my AI helpers' : 'Set it up',
       cancelLabel: 'Skip for now',
     });

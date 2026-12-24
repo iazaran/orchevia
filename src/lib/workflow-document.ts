@@ -410,9 +410,7 @@ export function remapConfigReferences(
 export function findProfileByName(name: string, profiles: AgentProfile[]): string | null {
   const matches = profiles.filter((p) => p.name === name.trim());
   if (matches.length > 1)
-    throw new Error(
-      `Agent Profile name '${name}' is ambiguous. Rename duplicate profiles.`,
-    );
+    throw new Error(`More than one AI is named '${name}'. Give each one its own name.`);
   return matches[0]?.id ?? null;
 }
 export function encodeDocument(
@@ -448,7 +446,7 @@ export function encodeDocument(
         : profiles.find((p) => p.id === agentProfileId);
     if (agentProfileId !== undefined && profile === undefined)
       throw new Error(
-        `Agent Profile '${agentProfileId}' is missing. Use Advanced JSON or configure it in Settings → AI agents.`,
+        `The AI '${agentProfileId}' is not there. Add it in Settings → AI agents, or use Advanced JSON.`,
       );
     const role = agentRole ?? profile?.role;
     return {

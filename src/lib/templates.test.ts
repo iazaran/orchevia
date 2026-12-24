@@ -214,7 +214,7 @@ it('refuses machine-only profile bindings while allowing a portable role fallbac
     config: { agentProfileId: 'foreign-profile', prompt: 'Review' },
   });
   await expect(backend.importTemplate(JSON.stringify(workflow))).rejects.toThrow(
-    /profile.*missing/i,
+    /foreign-profile' is not there/,
   );
   const reviewer = workflow.nodes.at(-1);
   if (!reviewer) throw new Error('fixture');

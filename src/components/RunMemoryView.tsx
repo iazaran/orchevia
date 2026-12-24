@@ -139,7 +139,7 @@ export function RunMemoryView(): React.JSX.Element {
       } else {
         setDraft({ ...current, base: next.memory.summary });
         setMessage(
-          'A summarizer changed the summary while you edited it. Save keeps your text and replaces it; Discard changes shows the new one.',
+          'An AI changed the summary while you were writing. Save keeps your text. Discard changes shows the new one.',
           'warn',
         );
       }
@@ -370,8 +370,8 @@ export function RunMemoryView(): React.JSX.Element {
         await loadDetail(id, true);
         setMessage(
           selectedRef.current === id
-            ? 'Older runs are folded into the summary. Review it below.'
-            : `Older runs of '${name}' are folded into its summary.`,
+            ? 'The older runs are now in the summary. Read it below.'
+            : `The older runs of '${name}' are now in its summary.`,
         );
       })
       .catch((err: unknown) => {
@@ -453,11 +453,13 @@ export function RunMemoryView(): React.JSX.Element {
             </li>
             <li>
               <strong>AI steps read it</strong>
-              <span>The newest runs in full, older ones shortened, within a budget.</span>
+              <span>
+                The newest runs in full, older ones shortened, up to the length you allow.
+              </span>
             </li>
             <li>
-              <strong>Older runs fold into a summary</strong>
-              <span>Automatically with a summarizer profile, or when you choose.</span>
+              <strong>Older runs become a summary</strong>
+              <span>By an AI that you choose, or when you press the button.</span>
             </li>
           </ol>
         </section>
@@ -504,7 +506,7 @@ export function RunMemoryView(): React.JSX.Element {
                     )}
                   </span>
                   {m.summarizerProfileId !== undefined && (
-                    <span className="tag tag-blue">Auto-summary</span>
+                    <span className="tag tag-blue">Summed up by an AI</span>
                   )}
                 </button>
               ))}
@@ -588,7 +590,7 @@ export function RunMemoryView(): React.JSX.Element {
                         {draft.summarizer !== '' &&
                           !profiles.some((p) => p.id === draft.summarizer) && (
                             <option value={draft.summarizer}>
-                              A deleted profile (choose another)
+                              An AI that was deleted (choose another)
                             </option>
                           )}
                         {profiles.map((p) => (
@@ -598,9 +600,8 @@ export function RunMemoryView(): React.JSX.Element {
                         ))}
                       </select>
                       <span className="field-hint">
-                        With a profile, a run that pushes the memory past its budget asks
-                        that CLI to fold the older runs into the summary (one short prompt
-                        on your plan).
+                        When the memory gets too long, this AI sums up the older runs.
+                        That is one small task on your plan.
                       </span>
                     </div>
                   </div>

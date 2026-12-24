@@ -149,7 +149,7 @@ export function templateNeeds(
             ? `Runs ${tool.label} on your machine.`
             : status.installed
               ? `${tool.label} is installed.`
-              : `${tool.label} was not found: install it, then Re-detect in Settings → Tools & folders.`,
+              : `${tool.label} was not found: install it, then Look again in Settings → Tools & folders.`,
       });
     }
   }
@@ -168,7 +168,7 @@ export function templateNeeds(
           ? 'Agents compute with python3 on your machine.'
           : status.installed
             ? 'Python is installed.'
-            : 'Python was not found: install python3, then Re-detect in Settings → Tools & folders.',
+            : 'Python was not found: install python3, then Look again in Settings → Tools & folders.',
     });
   }
   if (rules.has('WebSearch') || rules.has('WebFetch'))

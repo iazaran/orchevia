@@ -448,7 +448,7 @@ export function validateWorkflowLimits(limits: WorkflowLimits): string | null {
   }
   if (limits.maxToolCalls !== undefined) {
     const error = validateLimitValue(
-      'Tool-call allowance',
+      'The number of tool uses',
       limits.maxToolCalls,
       MAX_TOOL_CALL_LIMIT,
     );
@@ -456,7 +456,7 @@ export function validateWorkflowLimits(limits: WorkflowLimits): string | null {
   }
   if (limits.maxSubagents !== undefined) {
     const error = validateLimitValue(
-      'Subagent allowance',
+      'The number of helpers',
       limits.maxSubagents,
       MAX_SUBAGENT_LIMIT,
     );
@@ -983,7 +983,8 @@ export function planExecutionOrder(wf: Workflow): string[] {
   const visited = new Set<string>();
   let current: string | undefined = start.id;
   while (current !== undefined) {
-    if (visited.has(current)) throw new Error(`Cycle detected at node '${current}'.`);
+    if (visited.has(current))
+      throw new Error(`The steps go in a circle at '${current}'.`);
     visited.add(current);
     order.push(current);
     const node = wf.nodes.find((n) => n.id === current);
@@ -999,6 +1000,14 @@ export function issueNodeLabel(wf: Workflow, issue: ValidationIssue): string | n
   const node = wf.nodes.find((n) => n.id === issue.nodeId);
   if (node === undefined) return null;
   return node.label?.trim() || node.id;
+}
+
+/** An issue in a list or an error, with the step it is about. Mirror of Rust `issue_line`. */
+export function issueLine(wf: Workflow, issue: ValidationIssue): string {
+  const label = issueNodeLabel(wf, issue);
+  return label === null || issue.message.includes(`'${label}'`)
+    ? issue.message
+    : `${label}: ${issue.message}`;
 }
 
 /** Steps that cannot publish anything. */
@@ -1546,16 +1555,16 @@ function variableRefProblem(
         : `'${name}': ticket has no field '${second}'.`;
     case 'node':
       if (second === undefined) return `'${name}': expected node.<id>[.field].`;
-      if (!nodeIds.has(second)) return `'${name}': no node '${second}'.`;
+      if (!nodeIds.has(second)) return `'${name}': there is no step '${second}'.`;
       return third === undefined || NODE_FIELDS.includes(third)
         ? null
-        : `'${name}': node has no field '${third}'.`;
+        : `'${name}': a step gives no '${third}'.`;
     default:
       // Bare single-segment names are legacy shorthand for node outputs.
       if (!name.includes('.'))
         return nodeIds.has(head)
           ? null
-          : `'${name}': no node, input, or workflow field matches.`;
+          : `'${name}' is not a result, an answer or a value of this workflow.`;
       return `'${name}': must start with workflow., input., or node..`;
   }
 }
@@ -1959,7 +1968,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   if (starts.length !== 1)
     error(
       'single-start',
-      `Workflow must have exactly one Start node, found ${String(starts.length)}.`,
+      `A workflow needs exactly one start. This one has ${String(starts.length)}.`,
     );
   if (!wf.nodes.some((n) => n.type === 'end'))
     error('end-required', 'Workflow must have at least one End node.');
@@ -1969,21 +1978,21 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (!nodeIds.has(edge.source))
       error(
         'edge-unknown-source',
-        `Edge '${edge.id}' references unknown source node '${edge.source}'.`,
+        `The connection '${edge.id}' comes from a step that is not there ('${edge.source}').`,
         undefined,
         edge.id,
       );
     if (!nodeIds.has(edge.target))
       error(
         'edge-unknown-target',
-        `Edge '${edge.id}' references unknown target node '${edge.target}'.`,
+        `The connection '${edge.id}' leads to a step that is not there ('${edge.target}').`,
         undefined,
         edge.id,
       );
     if (edge.source === edge.target)
       error(
         'edge-self-loop',
-        `Edge '${edge.id}' connects a node to itself.`,
+        `The connection '${edge.id}' leads from a step to itself.`,
         edge.source,
         edge.id,
       );
@@ -2010,7 +2019,11 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       maxVisits !== undefined &&
       (!Number.isInteger(maxVisits) || maxVisits < 1 || maxVisits > 100)
     )
-      error('loop-limit-invalid', 'Node max visits must be between 1 and 100.', at);
+      error(
+        'loop-limit-invalid',
+        'How often a step may run must be between 1 and 100.',
+        at,
+      );
 
     switch (node.type) {
       case 'command': {
@@ -2020,7 +2033,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (exe === '' && script === undefined)
           error(
             'command-executable-required',
-            'Command node requires an executable or a script file.',
+            'Enter the command to run, or choose a script file.',
             at,
           );
         else if (exe === 'compose')
@@ -2082,7 +2095,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           for (const name of referencedVariables(group)) {
             const problem = name.includes('.')
               ? variableRefProblem(wf, name, nodeIds)
-              : `Session variable '${name}' needs a namespace; use node.${name}.output for a node output.`;
+              : `'${name}' needs its step in front of it: node.${name}.output.`;
             if (problem !== null) error('agent-session-variable-invalid', problem, at);
           }
         }
@@ -2138,11 +2151,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         const profile = (config.agentProfileId ?? '').trim();
         const role = (config.agentRole ?? '').trim();
         if (profile === '' && role === '')
-          error(
-            'agent-profile-required',
-            'AI Agent node requires an Agent Profile (or a role for templates/proposals).',
-            at,
-          );
+          error('agent-profile-required', 'Choose the AI that does this step.', at);
         if (role !== '' && !(WELL_KNOWN_ROLES as readonly string[]).includes(role))
           warning(
             'agent-role-unknown',
@@ -2150,11 +2159,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
             at,
           );
         if ((config.prompt ?? '').trim() === '')
-          error(
-            'agent-prompt-required',
-            'AI Agent node requires a prompt/instruction.',
-            at,
-          );
+          error('agent-prompt-required', 'Say what the AI should do in this step.', at);
         if (!validTimeout(config.timeoutSecs))
           error(
             'agent-timeout-invalid',
@@ -2165,13 +2170,13 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
           if (!nodeIds.has(input))
             error(
               'agent-input-unknown',
-              `AI Agent node references unknown node '${input}'.`,
+              `This step uses the result of a step that is not there ('${input}').`,
               at,
             );
         }
         if (config.maxToolCalls !== undefined) {
           const problem = validateLimitValue(
-            'Node tool-call allowance',
+            'The number of tool uses',
             config.maxToolCalls,
             MAX_TOOL_CALL_LIMIT,
           );
@@ -2179,7 +2184,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         }
         if (config.maxSubagents !== undefined) {
           const problem = validateLimitValue(
-            'Node subagent allowance',
+            'The number of helpers',
             config.maxSubagents,
             MAX_SUBAGENT_LIMIT,
           );
@@ -2206,15 +2211,11 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       case 'condition': {
         const condition = config.condition;
         if (condition === undefined) {
-          error(
-            'condition-required',
-            'Condition node requires a condition expression.',
-            at,
-          );
+          error('condition-required', 'Say what this condition looks at.', at);
           break;
         }
         if (condition.clauses.length === 0)
-          error('condition-required', 'Condition node requires at least one clause.', at);
+          error('condition-required', 'Say what this condition looks at.', at);
         for (const clause of condition.clauses) {
           const problem = variableRefProblem(wf, clause.left, nodeIds);
           if (problem !== null)
@@ -2241,14 +2242,14 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (!hasTrue || !hasFalse)
           error(
             'condition-branches-required',
-            "Condition node needs one 'true' and one 'false' outgoing edge (labels).",
+            'A condition needs two ways: one for yes and one for no.',
             at,
           );
         break;
       }
       case 'git':
         if (config.gitOp === undefined)
-          error('git-op-required', 'Git node requires an operation.', at);
+          error('git-op-required', 'Choose what to do with Git.', at);
         else {
           for (const [code, message] of gitOpIssues(config.gitOp, defaultBranch))
             error(code, message, at);
@@ -2265,42 +2266,38 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         if (needsDir(node))
           error(
             'git-dir-required',
-            'Git node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).',
+            'Choose the folder of the project, in this step or in the settings of the workflow.',
             at,
           );
         break;
       case 'github':
         if (config.githubOp === undefined)
-          error('github-op-required', 'GitHub node requires an operation.', at);
+          error('github-op-required', 'Choose what to do on GitHub.', at);
         else
           for (const [code, message] of githubOpIssues(config.githubOp, defaultBranch))
             error(code, message, at);
         if (needsDir(node))
           error(
             'git-dir-required',
-            'GitHub node requires a working directory: set it on the node or set a workflow default (select the canvas background to edit Workflow settings).',
+            'Choose the folder of the project, in this step or in the settings of the workflow.',
             at,
           );
         break;
       case 'ticket':
         if ((config.ticketKey ?? '').trim() === '')
-          error(
-            'ticket-key-required',
-            'Ticket node requires a ticket key ({{…}} templates allowed).',
-            at,
-          );
+          error('ticket-key-required', 'Enter which ticket, for example DEV-1234.', at);
         if ((config.mcpServerId ?? '').trim() === '')
           error(
             'ticket-server-required',
-            'Ticket node requires an MCP server (Jira or Shortcut).',
+            'Choose the app that has the ticket (Jira or Shortcut).',
             at,
           );
         break;
       case 'mcp':
         if ((config.mcpServerId ?? '').trim() === '')
-          error('mcp-server-required', 'MCP node requires a server.', at);
+          error('mcp-server-required', 'Choose the app.', at);
         if ((config.mcpTool ?? '').trim() === '')
-          error('mcp-tool-required', 'MCP node requires a tool name.', at);
+          error('mcp-tool-required', 'Choose the tool of the app.', at);
         break;
       case 'workflow':
         for (const [code, message] of workflowStepIssues(wf, node, nodeIds))
@@ -2362,7 +2359,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     )
       error(
         'agent-allowance-misplaced',
-        'Tool-call and subagent allowances only apply to AI Agent nodes.',
+        'Only an AI step has numbers of tool uses and helpers.',
         at,
       );
     if (node.type !== 'agent' && (config.requiredTools ?? []).length > 0)
@@ -2414,7 +2411,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       push(
         'warning',
         'edge-label-unknown',
-        `Edge '${edge.id}' has an unrecognized label '${edge.label ?? ''}'; it will behave as a success edge.`,
+        `The connection '${edge.id}' has the unknown name '${edge.label ?? ''}'. It is followed when the step worked.`,
         undefined,
         edge.id,
       );
@@ -2424,7 +2421,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     ) {
       error(
         'edge-label-misplaced',
-        `Edge '${edge.id}' uses a true/false label but its source is not a Condition node.`,
+        `The connection '${edge.id}' is for yes or no, but does not come from a condition.`,
         undefined,
         edge.id,
       );
@@ -2443,7 +2440,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (!cycle.some((n) => n.type === 'condition'))
       error(
         'cycle-needs-condition',
-        `Cycle through edge '${edge.id}' has no Condition node to guard it; loops must branch on a Condition.`,
+        `The loop over the connection '${edge.id}' has no way out. Put a condition in it that can leave it.`,
         edge.source,
         edge.id,
       );
@@ -2452,7 +2449,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       unbounded.add(node.id);
       error(
         'cycle-unbounded',
-        `Node '${nodeLabel(node)}' is on a cycle but has no explicit loop bound (set max visits >= 2).`,
+        `'${nodeLabel(node)}' is in a loop. Say how often it may run, at least 2 times.`,
         node.id,
       );
     }
@@ -2461,7 +2458,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     if (byId.get(edge.target)?.type === 'end')
       error(
         'cycle-into-end',
-        `Loop edge '${edge.id}' targets an End node, which terminates the run.`,
+        `The connection '${edge.id}' of a loop leads to the end, which stops the run.`,
         edge.target,
         edge.id,
       );
@@ -2474,7 +2471,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       if (!reachable.has(node.id))
         warning(
           'unreachable-node',
-          `Node '${nodeLabel(node)}' is unreachable from Start and will not execute.`,
+          `'${nodeLabel(node)}' never runs: nothing leads to it from the start.`,
           node.id,
         );
     }
@@ -2482,7 +2479,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       if (node.type === 'end' || wf.edges.some((e) => e.source === node.id)) continue;
       warning(
         'dead-end-node',
-        `Node '${nodeLabel(node)}' has no outgoing connection; the run will stop there.`,
+        `Nothing comes after '${nodeLabel(node)}', so the run ends there.`,
         node.id,
       );
     }

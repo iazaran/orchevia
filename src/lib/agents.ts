@@ -815,7 +815,7 @@ export function composeAgentContext(
       .reverse()
       .find((r) => r.nodeId === id && r.status !== 'checked' && !isQuestionRow(r.status));
     if (!row || !['succeeded', 'failed', 'cancelled', 'skipped'].includes(row.status))
-      throw new Error(`Context reference '${id}' needs a completed node result.`);
+      throw new Error(`The result of '${id}' is not there yet.`);
     const chars = Array.from(
       row.stderr ? `${row.stdout}\n[stderr]\n${row.stderr}` : row.stdout,
     );
@@ -1434,7 +1434,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
     if (profile.extraArgs.length > 0 || profile.executable !== undefined)
       errors.push('An AI service has no program and no extra arguments.');
   } else if (profile.connection !== undefined) {
-    errors.push('Only an AI service profile has a connection.');
+    errors.push('Only an AI service has a connection.');
   }
   if (profile.workingDirMode === 'profile' && (profile.workingDir ?? '').trim() === '') {
     errors.push('Choose the folder it always works in.');
@@ -1595,7 +1595,9 @@ function renderPrompt(
 /** Managed nodes own these arguments; mirror the core adapter restrictions. */
 export function validateSessionProfile(profile: AgentProfile): string[] {
   if (!supportsProfileControls(profile.adapter))
-    return [`${ADAPTERS[profile.adapter].name} profiles do not support session groups.`];
+    return [
+      `${ADAPTERS[profile.adapter].name} cannot go on with an earlier conversation.`,
+    ];
   const flags =
     profile.adapter === 'claude'
       ? [

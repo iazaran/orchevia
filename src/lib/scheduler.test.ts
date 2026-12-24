@@ -148,7 +148,7 @@ it('rejects a watcher targeting a different repository from its native PR nodes'
   });
   await backend.saveWorkflow(workflow);
   await expect(backend.saveWatcher({ ...watcher, enabled: true })).rejects.toThrow(
-    'repository',
+    'works in another folder',
   );
 });
 

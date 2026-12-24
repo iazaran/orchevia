@@ -12,9 +12,9 @@ it('checks only the presence of the Slack token variables', async () => {
   const check = vi.spyOn(backend, 'mcpEnvPresent');
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
-  fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
   fireEvent.click(screen.getByRole('button', { name: 'Set up Slack' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Check what Orchevia sees' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Check if Orchevia sees them' }));
   expect(check).toHaveBeenCalledWith(['SLACK_MCP_XOXP_TOKEN', 'SLACK_MCP_XOXB_TOKEN']);
   expect(await screen.findByText(/✕ SLACK_MCP_XOXB_TOKEN/)).toBeInTheDocument();
 });
@@ -27,22 +27,22 @@ it('prefills Google Workspace in the server form and waits for Save and an expli
   render(<AppsView />);
   // The full list lives in the server form; the page offers popular ones as tiles.
   expect(screen.queryByRole('button', { name: 'Set up Google Workspace' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
-  const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
-  fireEvent.change(within(editor).getByLabelText('Search MCP setups'), {
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
+  const editor = screen.getByRole('dialog', { name: 'App' });
+  fireEvent.change(within(editor).getByLabelText('Search apps'), {
     target: { value: 'gmail' },
   });
   fireEvent.click(
     within(editor).getByRole('button', { name: 'Set up Google Workspace' }),
   );
   expect(within(editor).getByLabelText('Command')).toHaveValue('uvx');
-  expect(within(editor).getByLabelText(/Arguments/)).toHaveValue(
+  expect(within(editor).getByLabelText(/What the command gets/)).toHaveValue(
     'workspace-mcp\n--tools\ngmail\ndrive\ncalendar\ndocs\nsheets\n--read-only',
   );
   expect(within(editor).getByText(/export GOOGLE_OAUTH_CLIENT_ID=/)).toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
-  fireEvent.click(within(editor).getByRole('button', { name: 'Save server' }));
-  await screen.findByText("Saved MCP server 'Google Workspace'.");
+  fireEvent.click(within(editor).getByRole('button', { name: 'Save app' }));
+  await screen.findByText("Saved 'Google Workspace'.");
   expect(save).toHaveBeenCalledTimes(1);
   expect(check).not.toHaveBeenCalled();
 });
@@ -52,9 +52,9 @@ it('refuses to save a setup until its placeholder is replaced', async () => {
   const save = vi.spyOn(backend, 'saveMcpServer');
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
-  fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
   fireEvent.click(screen.getByRole('button', { name: 'Set up Filesystem' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save app' }));
   expect(
     await screen.findByText(/Replace \/path\/to\/folder in the arguments/),
   ).toBeInTheDocument();
@@ -73,7 +73,7 @@ it('shows the setup guide again when editing a server made from a preset', () =>
   useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-  const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
+  const editor = screen.getByRole('dialog', { name: 'App' });
   expect(within(editor).getByText('Fetch web pages')).toBeInTheDocument();
   expect(within(editor).getByLabelText('Name')).toHaveValue('Docs');
 });
@@ -92,8 +92,8 @@ it('checks an MCP server only when asked and shows what to do next', async () =>
   useAppStore.setState({ mcpServers: [server], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
   expect(check).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
-  const list = await screen.findByRole('list', { name: 'Server check for Jira MCP' });
+  fireEvent.click(screen.getByRole('button', { name: 'Check this app' }));
+  const list = await screen.findByRole('list', { name: 'Check of Jira MCP' });
   expect(check).toHaveBeenCalledWith('jira');
   expect(within(list).getByText('Program found')).toBeInTheDocument();
   expect(
@@ -130,8 +130,8 @@ it('leaves setups already connected out of the new server list, even under an ol
   };
   useAppStore.setState({ mcpServers: [jira], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
-  fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
-  const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
+  const editor = screen.getByRole('dialog', { name: 'App' });
   expect(
     within(editor).queryByRole('button', { name: 'Set up Jira & Confluence' }),
   ).toBeNull();
@@ -166,14 +166,14 @@ it('offers to update a server saved from an older setup, and saves it under the 
     'Command: uvx mcp-atlassian → becomes uvx mcp-atlassian --read-only',
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review the update' }));
-  const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
+  const editor = screen.getByRole('dialog', { name: 'App' });
   expect(within(editor).getByLabelText('Name')).toHaveValue('Jira & Confluence');
-  expect(within(editor).getByLabelText(/Arguments/)).toHaveValue(
+  expect(within(editor).getByLabelText(/What the command gets/)).toHaveValue(
     'mcp-atlassian\n--read-only',
   );
   expect(save).not.toHaveBeenCalled();
-  fireEvent.click(within(editor).getByRole('button', { name: 'Save server' }));
-  await screen.findByText("Saved MCP server 'Jira & Confluence'.");
+  fireEvent.click(within(editor).getByRole('button', { name: 'Save app' }));
+  await screen.findByText("Saved 'Jira & Confluence'.");
   expect(save).toHaveBeenCalledWith({
     id: 'mcp-old',
     name: 'Jira & Confluence',
@@ -218,10 +218,10 @@ it('hides a listed tool list and a check result again with the same button', asy
   expect(screen.queryByText('jira_get_issue')).toBeNull();
   expect(screen.getByRole('button', { name: 'List tools' })).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
-  await screen.findByRole('list', { name: 'Server check for Jira' });
+  fireEvent.click(screen.getByRole('button', { name: 'Check this app' }));
+  await screen.findByRole('list', { name: 'Check of Jira' });
   fireEvent.click(screen.getByRole('button', { name: 'Hide check' }));
-  expect(screen.queryByRole('list', { name: 'Server check for Jira' })).toBeNull();
+  expect(screen.queryByRole('list', { name: 'Check of Jira' })).toBeNull();
 });
 
 it('shows a new offer for a server after an earlier one was dismissed', () => {
@@ -263,9 +263,9 @@ it('says so when every setup of a category is already set up', () => {
   }));
   useAppStore.setState({ mcpServers: servers, tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
-  fireEvent.click(screen.getByRole('button', { name: '+ New MCP server' }));
+  fireEvent.click(screen.getByRole('button', { name: '+ Add an app' }));
   fireEvent.click(screen.getByRole('radio', { name: 'Code & tickets' }));
-  expect(screen.getByText(/You already set up every setup here/)).toBeInTheDocument();
+  expect(screen.getByText(/You have all of these/)).toBeInTheDocument();
   expect(screen.queryByText(/No setup matches/)).toBeNull();
 });
 
@@ -294,7 +294,7 @@ it('chooses where folderless steps run and lists media tools apart', async () =>
   expect(screen.getByText('sudo apt install ffmpeg')).toBeInTheDocument();
   expect(screen.queryByText(/brew|winget/)).toBeNull();
   const workspace = screen.getByRole('region', { name: 'Workspace' });
-  const field = within(workspace).getByLabelText(/Workspace folder/);
+  const field = within(workspace).getByLabelText(/Folder for the files of workflows/);
   fireEvent.change(field, { target: { value: 'relative/folder' } });
   fireEvent.click(within(workspace).getByRole('button', { name: 'Save folder' }));
   await waitFor(() => {
@@ -304,13 +304,15 @@ it('chooses where folderless steps run and lists media tools apart', async () =>
   fireEvent.change(field, { target: { value: '/data/orchevia' } });
   fireEvent.click(within(workspace).getByRole('button', { name: 'Save folder' }));
   await waitFor(() => {
-    expect(noticeTexts()).toContain('Workspace folder saved. New runs use it.');
+    expect(noticeTexts()).toContain('Saved. New runs use this folder.');
   });
   expect(await backend.getSetting('workspace.root')).toBe('/data/orchevia');
   expect(useAppStore.getState().workspaceRoot).toBe('/data/orchevia');
-  fireEvent.click(within(workspace).getByRole('button', { name: 'Use the default' }));
+  fireEvent.click(
+    within(workspace).getByRole('button', { name: 'Use the usual folder' }),
+  );
   await waitFor(() => {
-    expect(noticeTexts()).toContain('Workspace folder set back to the default.');
+    expect(noticeTexts()).toContain('New runs use the usual folder again.');
   });
   expect(useAppStore.getState().workspaceRoot).toBe('~/Documents/Orchevia');
 });
@@ -324,19 +326,19 @@ it('keeps page actions in the Settings header and the setup guide in the hint', 
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
   expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
-  const newServer = screen.getByRole('button', { name: '+ New MCP server' });
+  const newServer = screen.getByRole('button', { name: '+ Add an app' });
   expect(newServer.parentElement).toHaveClass('topbar-actions');
   const tabs = screen.getByRole('navigation', { name: 'Settings sections' });
   expect(within(tabs).getByRole('button', { name: /Apps \(MCP\)/ })).toHaveAttribute(
     'aria-current',
     'page',
   );
-  expect(
-    screen.getByRole('button', { name: 'MCP setup guide' }).closest('p'),
-  ).toHaveClass('section-hint');
+  expect(screen.getByRole('button', { name: 'Guide' }).closest('p')).toHaveClass(
+    'section-hint',
+  );
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Apps (MCP)', 'Your MCP servers (0)', 'Popular apps']);
+  ).toEqual(['Apps (MCP)', 'Your apps (0)', 'Popular apps']);
 });
 
 it('offers popular apps as one-click tiles until they are set up', () => {
@@ -346,7 +348,7 @@ it('offers popular apps as one-click tiles until they are set up', () => {
   const popular = screen.getByRole('region', { name: 'Popular apps' });
   expect(within(popular).getAllByRole('button')).toHaveLength(9);
   fireEvent.click(within(popular).getByRole('button', { name: 'Add GitHub' }));
-  const editor = screen.getByRole('dialog', { name: 'MCP server editor' });
+  const editor = screen.getByRole('dialog', { name: 'App' });
   expect(within(editor).getByLabelText('Name')).toHaveValue('GitHub');
   unmount();
 
@@ -371,7 +373,7 @@ it('offers popular apps as one-click tiles until they are set up', () => {
       name: new RegExp(`All ${String(MCP_PRESETS.length)} setups`),
     }),
   );
-  expect(screen.getByLabelText('Search MCP setups')).toBeInTheDocument();
+  expect(screen.getByLabelText('Search apps')).toBeInTheDocument();
 });
 
 it('lists Git, the media tools and the workspace folder on Tools & folders', () => {
@@ -412,7 +414,7 @@ it('places the tab heading and actions together after Settings navigation', () =
   render(<AppsView />);
   const nav = screen.getByRole('navigation', { name: 'Settings sections' });
   const section = screen.getByRole('heading', { name: 'Apps (MCP)', level: 2 });
-  const action = screen.getByRole('button', { name: '+ New MCP server' });
+  const action = screen.getByRole('button', { name: '+ Add an app' });
   expect(
     nav.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();

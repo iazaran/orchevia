@@ -45,7 +45,7 @@ export const SETTINGS_SECTIONS: {
     id: 'agents',
     label: 'AI agents',
     icon: 'agents',
-    hint: 'The AI CLIs you use, the job each does and what they may do',
+    hint: 'Who does your work: the AIs, the job of each one, and what they may do',
   },
   {
     id: 'apps',
@@ -57,7 +57,7 @@ export const SETTINGS_SECTIONS: {
     id: 'keys',
     label: 'Keys',
     icon: 'key',
-    hint: 'What online services gave you to sign in with, kept on this computer',
+    hint: 'Keys of online services, kept safely on this computer',
   },
   {
     id: 'tools',
@@ -69,13 +69,13 @@ export const SETTINGS_SECTIONS: {
     id: 'memory',
     label: 'Playbooks',
     icon: 'playbooks',
-    hint: 'What Orchevia should know about each project',
+    hint: 'What Orchevia knows about each of your projects',
   },
   {
     id: 'runMemory',
     label: 'Memory',
     icon: 'memory',
-    hint: 'What earlier runs carry into the next ones',
+    hint: 'What a run remembers for the next one',
   },
   {
     id: 'usage',
@@ -253,16 +253,16 @@ export function GeneralSettings({
               >
                 {newer === null
                   ? updateCheck?.updateAvailable !== false
-                    ? 'Local-first'
+                    ? 'On this computer'
                     : 'Up to date'
                   : `${newer} is ready`}
               </span>
             </div>
             <p className="field-hint">
               {pairedBrowser()
-                ? 'Workflows and run history stay on the selected computer. This browser uses an encrypted connection and can save pending edits locally.'
-                : 'Orchevia stores workflows and run history on this computer. No Orchevia account or telemetry.'}{' '}
-              Your CLIs and connected apps may send data to their providers.
+                ? 'Your workflows and runs stay on the computer you chose. This browser reaches it over an encrypted connection, and can keep edits that are not saved yet.'
+                : 'Your workflows and runs stay on this computer. There is no account, and nobody counts what you do.'}{' '}
+              Your AIs and connected apps get what a step gives them.
             </p>
             <div className="settings-row">
               {mayEdit() && (
@@ -365,7 +365,7 @@ export function GeneralSettings({
         >
           <div className="settings-card-head">
             <h2 id="settings-diagnostics-title" className="section-title">
-              Diagnostics
+              Help with a problem
             </h2>
             {/* It reads the whole computer, so only full access gets it. */}
             {mayEdit() && (
@@ -383,13 +383,14 @@ export function GeneralSettings({
                     });
                 }}
               >
-                Export diagnostics bundle
+                Show the report
               </button>
             )}
           </div>
           <p className="field-hint">
-            Local-only support bundle: versions, counts, tool availability, recent error
-            titles. No prompts, files, or credentials. Review it before sharing.
+            A report that you can read and send along when you report an issue: versions,
+            counts, which programs are there and the titles of the last errors. It has no
+            tasks, files or keys, and it stays here until you share it.
           </p>
         </section>
         {diagnostics !== null && (
@@ -429,23 +430,23 @@ function DiagnosticsModal({
   };
   return (
     <Modal
-      label="Diagnostics bundle"
+      label="Report about a problem"
       onClose={onClose}
       closeLabel="Close diagnostics"
       onBackdrop={onClose}
     >
-      <h3 className="modal-title">Diagnostics bundle</h3>
+      <h3 className="modal-title">Report about a problem</h3>
       <div className="modal-body">
         <p className="field-hint">
-          Local-only: versions, counts, tool availability, recent error titles. No
-          prompts, files, or credentials. Review before sharing.
+          Versions, counts, which programs are there and the titles of the last errors. No
+          tasks, files or keys. Read it before you share it.
         </p>
         <textarea
           className="textarea"
           rows={14}
           readOnly
           value={bundle}
-          aria-label="Diagnostics bundle preview"
+          aria-label="The report"
         />
       </div>
       <div className="modal-footer">

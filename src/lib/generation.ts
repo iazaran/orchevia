@@ -22,6 +22,7 @@ import { nestedBelow, nestedSaveProblem } from './nested';
 import type { TemplateStart } from './template-start';
 import { trimLikeRust } from './trim';
 import {
+  issueLine,
   commandArgv,
   comparisonJson,
   isValidInputName,
@@ -205,7 +206,7 @@ export function suggestedPicks(
 }
 
 function roleMappingMessage(role: string): string {
-  return `Role '${role}' has no Agent Profile mapping.`;
+  return `No AI does the work '${role}' yet.`;
 }
 
 /** Derive the approval view from the original on each change. Resetting a pick
@@ -256,7 +257,7 @@ export function reviewAssignments(
       const id = pick ?? fallback ?? node.config.agentProfileId;
       if (id === undefined) continue;
       if (!profiles.some((p) => p.id === id)) {
-        blocking.push(`${node.label ?? node.id} needs a profile. Choose another helper.`);
+        blocking.push(`${node.label ?? node.id} needs an AI. Choose another one.`);
         continue;
       }
       node.config.agentProfileId = id;
@@ -284,7 +285,7 @@ export function reviewAssignments(
   }
   for (const name of applySupportedSessions({ ...workflow, nodes: assigned }, profiles))
     repairs.push(
-      `${name} starts a fresh session because this profile cannot resume a managed session.`,
+      `${name} starts without the earlier conversation, because this AI cannot go on with one.`,
     );
   const pending = original.unmappedRoles.filter((role) =>
     workflow.nodes.some(
@@ -299,7 +300,9 @@ export function reviewAssignments(
     ].includes(i.code),
   );
   const setupNeeded = original.setupNeeded.filter((message) => {
-    const matching = choiceIssues.filter((i) => i.message === message);
+    const matching = choiceIssues.filter(
+      (i) => issueLine(original.workflow, i) === message,
+    );
     return (
       !matching.length || matching.some((i) => !i.nodeId || !connected.has(i.nodeId))
     );

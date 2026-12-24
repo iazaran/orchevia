@@ -169,7 +169,7 @@ it('preserves edits made while detecting a workflow branch', async () => {
     overlayRunId: null,
   });
   render(<NodeInspector />);
-  fireEvent.click(screen.getByRole('button', { name: 'Detect current' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Take the current one' }));
   fireEvent.change(screen.getByLabelText('Name'), {
     target: { value: 'New name while detecting' },
   });

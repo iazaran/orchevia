@@ -32,7 +32,7 @@ it('creates a template from pasted workflow JSON with no selected workflow', asy
     ],
     edges: [{ from: 'start', to: 'end' }],
   });
-  await user.click(screen.getByRole('textbox', { name: 'Workflow or template JSON' }));
+  await user.click(screen.getByRole('textbox', { name: 'The workflow or template' }));
   await user.paste(text);
   await user.click(screen.getByRole('button', { name: 'Import into my library' }));
   expect(
@@ -56,7 +56,7 @@ it('leaves invalid pasted JSON editable with a clear validation error', async ()
   render(<TemplatesView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
-  const input = screen.getByRole('textbox', { name: 'Workflow or template JSON' });
+  const input = screen.getByRole('textbox', { name: 'The workflow or template' });
   await user.click(input);
   const text = JSON.stringify({ version: 1, name: 'Broken', nodes: [], edges: [] });
   await user.paste(text);
@@ -86,7 +86,7 @@ it('lists declared tools the mapped profile lacks right after import', async () 
   render(<TemplatesView />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
-  await user.click(screen.getByRole('textbox', { name: 'Workflow or template JSON' }));
+  await user.click(screen.getByRole('textbox', { name: 'The workflow or template' }));
   await user.paste(
     JSON.stringify({
       version: 1,
@@ -340,7 +340,7 @@ it('filters templates by kind and search, and content needs no repository', asyn
   fireEvent.change(screen.getByLabelText('Search templates'), {
     target: { value: 'nothing-matches-this' },
   });
-  expect(screen.getByText('No templates match.')).toBeInTheDocument();
+  expect(screen.getByText('No template fits.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Search templates'), {
     target: { value: 'blog post from' },
   });
@@ -349,13 +349,13 @@ it('filters templates by kind and search, and content needs no repository', asyn
   // A content template never borrows a code repository.
   const folder = within(dialog).getByLabelText('Project folder (optional)');
   expect(folder).toHaveValue('');
-  const workspace = within(dialog).getByText('Project folder · Use a separate workspace');
+  const workspace = within(dialog).getByText('Project folder · A folder of its own');
   expect(workspace.closest('details')).not.toHaveAttribute('open');
   fireEvent.click(workspace);
   expect(workspace.closest('details')).toHaveAttribute('open');
   expect(folder).toHaveAttribute(
     'placeholder',
-    'Blank: a new folder in /home/me/Documents/Orchevia',
+    'Empty: a new folder in /home/me/Documents/Orchevia',
   );
 });
 
@@ -403,7 +403,7 @@ it('lets each kind of step pick its profile, falling back to the Maker', async (
     name: 'Use template Blog Post from a Brief',
   });
   const picks = await within(dialog).findByRole('group', {
-    name: 'Profiles for this template',
+    name: 'The AIs for this template',
   });
   // Writing steps use the Maker until a Writer profile exists.
   const writer = within(picks).getByLabelText(/Writer · Write the draft/);
@@ -465,7 +465,7 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
   expect(writer).toHaveValue('');
   const create = within(dialog).getByRole('button', { name: 'Create workflow' });
   expect(create).toBeDisabled();
-  expect(create).toHaveAttribute('title', 'Choose a profile for: Writer');
+  expect(create).toHaveAttribute('title', 'Choose an AI for: Writer');
   await user.selectOptions(writer, 'Reviewer (Claude Code)');
   expect(create).toBeEnabled();
 });
@@ -504,7 +504,7 @@ it('keeps the setup a new workflow still needs in view after the page changes', 
     .getState()
     .uiNotices.find((n) => n.text?.startsWith('Setup needed for Summarize a Web Page'));
   expect(notice?.variant).toBe('warn');
-  expect(notice?.text).toMatch(/MCP/);
+  expect(notice?.text).toMatch(/: Choose the app\./);
 });
 
 it('says which profiles cannot run here when picking them for a template', async () => {
@@ -542,8 +542,8 @@ it('says which profiles cannot run here when picking them for a template', async
   const labels = Array.from((picker as HTMLSelectElement).options).map(
     (o) => o.textContent,
   );
-  expect(labels.find((l) => l.startsWith('Codex'))).toMatch(/CLI not found here$/);
-  expect(labels.find((l) => l.startsWith('Claude — Maker'))).not.toMatch(/not found/);
+  expect(labels.find((l) => l.startsWith('Codex'))).toMatch(/\(not on this computer\)$/);
+  expect(labels.find((l) => l.startsWith('Claude — Maker'))).not.toMatch(/not on this/);
   useAppStore.setState({ tools: [] });
 });
 
@@ -683,7 +683,7 @@ it('recovers from a failed role lookup without losing the template and retries a
   expect(await dialog.findByText(/Could not read preferences/)).toBeVisible();
   const create = dialog.getByRole('button', { name: 'Create workflow' });
   expect(create).toBeDisabled();
-  await user.click(dialog.getByRole('button', { name: 'Retry profiles' }));
+  await user.click(dialog.getByRole('button', { name: 'Try again' }));
   await waitFor(() => expect(create).toBeEnabled());
   await user.click(create);
   expect(await dialog.findByText(/No space left/)).toBeVisible();
@@ -818,7 +818,7 @@ it('refreshes a changed helper in place and requires an explicit new selection',
     extraArgs: ['--test'],
   });
   await user.click(create);
-  expect(await dialog.findByText(/selected helper changed/i)).toBeVisible();
+  expect(await dialog.findByText(/the AI changed for/i)).toBeVisible();
   expect(save).not.toHaveBeenCalled();
   expect(create).toBeDisabled();
   await user.selectOptions(
