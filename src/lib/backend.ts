@@ -29,6 +29,7 @@ import { MockPrivacy } from './mock-private';
 import { OTHER_AIS_KIND, type OtherAis } from './other-ais';
 import {
   conflictsIn,
+  privacyBelow,
   providerOf,
   stricter,
   type AiPreview,
@@ -3493,11 +3494,11 @@ class MockBackend implements Backend {
     if (structural.length)
       throw new Error(structural.map((i) => issueLine(workflow, i)).join(' '));
     // A step of a test that is really done says itself what it lacks.
+    const top = this.privacy.of(workflow);
+    const chosen = privacyBelow(top, below, this.privacy.forAll());
     if (runOptions.dryRun !== true && !trial)
       for (const each of [workflow, ...below]) {
-        const top = this.privacy.of(workflow);
-        const privacy =
-          each.id === workflow.id ? top : stricter(this.privacy.of(each), top);
+        const privacy = chosen.get(each.id) ?? top;
         // A rehearsal needs nothing for the steps it only shows.
         const shown =
           runOptions.rehearsal === true
@@ -3521,7 +3522,7 @@ class MockBackend implements Backend {
             null;
           if (problem !== null) throw new Error(problem);
         }
-        const refused = this.privacyProblem(each, this.privacy.of(workflow), shown);
+        const refused = this.privacyProblem(each, privacy, shown);
         if (refused !== null) throw new Error(refused);
       }
     if (isMotif(workflow)) {
@@ -9090,10 +9091,10 @@ class MockBackend implements Backend {
   /** The first step that the choice of its workflow refuses. */
   private privacyProblem(
     workflow: Workflow,
-    top: Privacy,
+    privacy: Privacy,
     shown?: ReadonlyMap<string, unknown>,
   ): string | null {
-    const found = conflictsIn(stricter(this.privacy.of(workflow), top), workflow, {
+    const found = conflictsIn(privacy, workflow, {
       profiles: this.effectiveProfiles(),
       servers: [...this.mcpServers.values()],
     }).filter(({ node }) => shown?.has(node.id) !== true);

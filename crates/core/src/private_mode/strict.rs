@@ -320,20 +320,22 @@ pub(crate) fn conflicts<'a>(
 /// The same for the workflows that its steps run, one line for each step.
 pub(crate) fn conflicts_below(
     db: &SqliteDb,
-    above: &Privacy,
+    chosen: &HashMap<String, Privacy>,
     tree: &BTreeMap<String, Workflow>,
     rehearsal: bool,
 ) -> Vec<String> {
     let mut lines = Vec::new();
     for workflow in tree.values() {
-        let privacy = super::of(db, workflow).and(above.clone());
+        let Some(privacy) = chosen.get(&workflow.id) else {
+            continue;
+        };
         let only_shown = match rehearsal {
             true => crate::rehearsal::plan(workflow, |id| {
                 db.get_effective_agent_profile(id).ok().flatten()
             }),
             false => HashMap::new(),
         };
-        let found = conflicts(db, &privacy, workflow, |node| {
+        let found = conflicts(db, privacy, workflow, |node| {
             !only_shown.contains_key(&node.id) && crate::unfinished::missing(node).is_none()
         });
         for (node, conflict) in found {

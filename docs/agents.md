@@ -365,18 +365,19 @@ These reasons count:
 
 The last reason can pass by itself, so the first AI gets its usual tries before the second one is
 asked. The others do not pass, and the second one is asked at once. It then gets as many tries as
-the step has. The limit **AI attempts in one run, at most** counts the tries of both. When the first
-one already used up what the run may cost, the run waits, and goes on with the second one after you
-raise that limit.
+the step has. The limit **AI attempts in one run, at most** counts the tries of both. No try begins
+when the tries before it used up what the run may cost. The run waits then, and goes on with the same
+AI after you raise that limit.
 
 The second AI is not asked:
 
 - after a bad answer, a failed check, a refusal, a time-out or a step that you stopped;
 - when the first one already used a tool or changed something. Claude Code, Codex and the AI
   services report what they do. Of every other program Orchevia looks at the folder of the step
-  before and after. When a file there changed, when the folder is too large to look through, or when
-  the program may work anywhere on this computer, nobody else is asked. What such a program did on
-  the internet cannot be seen;
+  before and after. When a file there changed, something was added to Git, the folder is too large to
+  look through, or the program may work anywhere on this computer, nobody else is asked. The same
+  holds when something is different in a folder of packages or of a cache, where other programs write
+  too. What such a program did on the internet cannot be seen;
 - in a step with a name under **Keep one conversation**, because only the first AI knows that
   conversation;
 - when [what may leave this computer](./security.md#what-may-leave-this-computer-v120) does not

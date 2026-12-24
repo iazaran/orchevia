@@ -10,12 +10,13 @@ import {
   keepChoice,
   ownPrivacy,
   providerOf,
+  privacyBelow,
   stricter,
   tidy,
   withPrivacy,
   type Privacy,
 } from './private-mode';
-import { createEmptyWorkflow, type WorkflowNode } from './workflow';
+import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 
 const profile = (value: object): AgentProfile =>
   ({ extraArgs: [], ...value }) as unknown as AgentProfile;
@@ -107,6 +108,36 @@ describe('the choice', () => {
     expect(tidy({ mayLeave: 'local', shown: ['mail'], openFiles: true })).toEqual({
       mayLeave: 'local',
     });
+  });
+
+  it('counts for all that a workflow runs, also further down', () => {
+    const one = (id: string, mayLeave: Privacy['mayLeave'], runs?: string): Workflow => ({
+      ...withPrivacy(createEmptyWorkflow(id), { mayLeave }),
+      id,
+      nodes:
+        runs === undefined
+          ? []
+          : [
+              {
+                id: 'run',
+                type: 'workflow',
+                position: { x: 0, y: 0 },
+                config: { workflowId: runs },
+              },
+            ],
+    });
+    // The first one is read before the strict one above it is known.
+    const below = [
+      one('last', 'everything'),
+      one('middle', 'everything', 'last'),
+      one('strict', 'local', 'middle'),
+      one('beside', 'hide', 'strict'),
+    ];
+    const chosen = privacyBelow({ mayLeave: 'everything' }, below, {
+      mayLeave: 'everything',
+    });
+    const words = below.map(({ id }) => chosen.get(id)?.mayLeave);
+    expect(words).toEqual(['local', 'local', 'local', 'hide']);
   });
 
   it('is in the limits of a workflow, and leaves no empty ones', () => {

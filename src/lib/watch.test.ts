@@ -224,9 +224,10 @@ it('looks at the folder of a second choice too (Rust place_of)', () => {
   expect(fits(ai('first', here, 'second'), ai('second'), here)).toBe(true);
   expect(fits(ai('first', here, 'second'), ai('second'), there)).toBe(false);
   expect(fits(ai('first', here, 'second'), ai('second'), undefined, there)).toBe(false);
-  expect(fits(ai('first', undefined, 'second'), ai('second'), undefined, there)).toBe(
-    true,
-  );
+  // Without a folder of its own, an AI works in the folder of the workflow.
+  expect(fits(ai('first'), ai('second'), undefined, there)).toBe(false);
+  expect(fits(ai('first'), ai('second'), undefined, here)).toBe(true);
+  expect(fits(ai('first'), ai('second'), here, there)).toBe(true);
 });
 
 describe('what people see', () => {

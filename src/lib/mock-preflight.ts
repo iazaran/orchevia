@@ -21,7 +21,7 @@ import {
   conflictsIn,
   ownPrivacy,
   providerOf,
-  stricter,
+  privacyBelow,
   type AiPreview,
   type Privacy,
 } from './private-mode';
@@ -168,12 +168,10 @@ export function mockPreflight(
   startProblems(workflow, by, below, host).forEach(add);
   choice(workflow, by, host).forEach(add);
   issues(checkNested(workflow, host.lookup), workflow);
+  const chosen = privacyBelow(host.privacy, below, host.forAll);
   for (const each of [workflow, ...below]) {
     issues(validateWorkflowLocal(each), each);
-    const privacy =
-      each.id === workflow.id
-        ? host.privacy
-        : stricter(ownPrivacy(each) ?? host.forAll, host.privacy);
+    const privacy = chosen.get(each.id) ?? host.privacy;
     for (const { node, conflict } of conflictsIn(privacy, each, host))
       add({
         ...conflict,

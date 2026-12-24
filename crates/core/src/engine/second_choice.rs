@@ -93,13 +93,7 @@ pub(super) async fn execute(
         first: Named::of(&first),
         by: Named::of(&second),
     };
-    // What the first one cost can be all that the run may cost. The run waits
-    // then, and goes on with the second one.
-    match opinion::limit_reached(db, task) {
-        Ok(false) => stand_in(db, task, node_id, flag, &mark).await,
-        Ok(true) => TaskOutcome::UsageExhausted,
-        Err(error) => agent_failure(db, task, node_id, &error.to_string()),
-    }
+    stand_in(db, task, node_id, flag, &mark).await
 }
 
 /// The step, done by the second one.
@@ -234,13 +228,16 @@ fn no_answer_in(visit: &[StoredNodeResult]) -> Option<(Why, &StoredNodeResult)> 
     before.iter().all(idle).then_some((why, last))
 }
 
-/// The note on a try of a program that does not say what it does: whether the
-/// folder of the step was the same afterwards.
+/// The note on a try of a program that does not say what it does: `same` when
+/// it surely did nothing, `changed` when its folder was another one afterwards,
+/// and `unknown`.
 const FOLDER: &str = "folderAfter";
 
 /// The folder before such a program starts.
 pub(super) struct Before {
     folder: Option<crate::undo::Glance>,
+    /// It could also work somewhere else, where nobody looks.
+    anywhere: bool,
     /// The rows of the step until then.
     rows: HashSet<i64>,
 }
@@ -248,15 +245,23 @@ pub(super) struct Before {
 impl Before {
     pub(super) async fn look(request: &RetryRequest<'_>) -> Option<Self> {
         let says_nothing = request.decode.is_none() && request.agent.is_none();
-        if !(request.second && says_nothing && request.policy.is_some()) {
-            return None;
-        }
+        let policy = request
+            .policy
+            .as_ref()
+            .filter(|_| request.second && says_nothing)?;
+        // One of them names each tool in what it writes, which is read.
+        let anywhere = match policy.profile.adapter {
+            AdapterKind::OpenCode => false,
+            AdapterKind::Custom => true,
+            _ => policy.profile.has_full_access(),
+        };
         let folder = request.working_dir.map(str::to_string);
         let look = move || crate::undo::Glance::of(&folder?);
         let folder = tokio::task::spawn_blocking(look).await.ok().flatten();
         let rows = request.db.list_node_results(request.run_id).ok()?;
         Some(Self {
             folder,
+            anywhere,
             rows: rows.into_iter().map(|row| row.id).collect(),
         })
     }
@@ -264,13 +269,14 @@ impl Before {
     /// Note how the folder is now on every try since then.
     pub(super) async fn note(self, db: &SqliteDb, run_id: &str, node_id: &str) {
         let look = move || self.folder.and_then(|folder| folder.changed());
-        let Ok(Some(changed)) = tokio::task::spawn_blocking(look).await else {
-            return;
+        let how = match tokio::task::spawn_blocking(look).await {
+            Ok(Some(true)) => "changed",
+            Ok(Some(false)) if !self.anywhere => "same",
+            _ => "unknown",
         };
         let rows = db.list_node_results(run_id).unwrap_or_default();
         for row in rows {
             if row.node_id == node_id && !self.rows.contains(&row.id) {
-                let how = if changed { "changed" } else { "same" };
                 let _ = db.merge_result_metadata(row.id, FOLDER, &json!(how));
             }
         }
@@ -279,34 +285,27 @@ impl Before {
 
 /// Why the second one does not get the step although the first gave no answer.
 /// A program that does not say what it does can have worked before it gave up.
-/// Only its folder and what it may do show that it did not.
+/// The settings can be other ones since then, so each try has its own note.
 fn may_have_worked(first: &AgentProfile, visit: &[StoredNodeResult]) -> Option<String> {
-    if matches!(structured_output(first), StructuredOutput::Supported) {
-        return None;
-    }
-    let started = |row: &&StoredNodeResult| {
+    let says_nothing = !matches!(structured_output(first), StructuredOutput::Supported);
+    let mut unsure = false;
+    for row in visit {
         let about = about(row);
-        row.status != crate::questions::ANSWERED
-            && about["notDispatched"] != true
-            && about.get(Mark::FEEDBACK).is_none()
-    };
-    let started = visit.iter().filter(started);
-    let folders: Vec<Value> = started.map(|row| about(row)[FOLDER].clone()).collect();
-    if folders.is_empty() {
-        return None;
+        if row.status == crate::questions::ANSWERED
+            || about["notDispatched"] == true
+            || about.get(Mark::FEEDBACK).is_some()
+        {
+            continue;
+        }
+        match about[FOLDER].as_str() {
+            Some("changed") => return Some(format!("{} had already changed files.", first.name)),
+            Some("same") => {}
+            Some(_) => unsure = true,
+            // It said itself what it did, or nobody looked.
+            None => unsure |= says_nothing,
+        }
     }
-    if folders.iter().any(|how| how == "changed") {
-        return Some(format!("{} had already changed files.", first.name));
-    }
-    // It can also have worked somewhere else, unless it names each tool in what
-    // it writes (`no_answer::read_printed`).
-    let anywhere = match first.adapter {
-        AdapterKind::OpenCode => false,
-        AdapterKind::Custom => true,
-        _ => first.has_full_access(),
-    };
-    let sure = !anywhere && folders.iter().all(|how| how == "same");
-    (!sure).then(|| {
+    unsure.then(|| {
         format!(
             "Nobody can see whether {} had already done something.",
             first.name

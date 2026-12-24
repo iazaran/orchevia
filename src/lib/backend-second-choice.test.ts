@@ -146,6 +146,17 @@ describe('the second choice of an AI in the browser copy', () => {
         : node,
     );
     await expect(go({ ...above, nodes: top })).rejects.toThrow("The key 'work'");
+
+    // Also when only a workflow between them is the strict one.
+    await backend.saveWorkflow({ ...above, id: 'between', nodes: top });
+    const first = {
+      ...workflow(),
+      id: 'first-of-three',
+      nodes: top.map((node) =>
+        node.id === 'think' ? { ...node, config: { workflowId: 'between' } } : node,
+      ),
+    };
+    await expect(go(first)).rejects.toThrow("The key 'work'");
   });
 
   it('is only one step long', async () => {

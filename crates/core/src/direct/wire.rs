@@ -243,10 +243,20 @@ impl Line {
             401 => Some(Why::NoKey),
             _ if has(NO_KEY) => Some(Why::NoKey),
             _ if has(TOO_LONG) => None,
+            _ if has(NO_MODEL) => Some(Why::NoModel),
+            _ if has(BUSY) => Some(Why::Busy),
             403 | 404 => Some(Why::NoModel),
             408 | 429 | 500.. => Some(Why::Busy),
             _ => None,
         }
+    }
+
+    /// The same question would get the same error, whatever its number says.
+    fn is_final(&self, text: &str) -> bool {
+        let said = self.lower(text);
+        [DECLINED, NO_CREDIT, NO_KEY, TOO_LONG, NO_MODEL]
+            .iter()
+            .any(|words| words.iter().any(|word| said.contains(word)))
     }
 }
 
@@ -275,6 +285,12 @@ const NO_KEY: &[&str] = &[
     "api key not valid",
     "api key expired",
     "invalid api key",
+];
+const NO_MODEL: &[&str] = &["model_not_found", "model_not_available"];
+const BUSY: &[&str] = &[
+    "rate_limit_exceeded",
+    "rate_limit_error",
+    "overloaded_error",
 ];
 const TOO_LONG: &[&str] = &[
     "context_length",
@@ -579,15 +595,16 @@ impl Talk {
                 }
             }
             let text = String::from_utf8_lossy(&bytes).into_owned();
-            let message = line.explain(status, &text, &self.model);
+            let why = line.no_answer(status, &text);
+            let passes = matches!(status, 408 | 409 | 429 | 500 | 502..=504 | 529)
+                || (status < 500 && why == Some(Why::Busy));
             return Err(Problem {
                 // An empty account is also a 429 for some, and stays one.
-                again: matches!(status, 408 | 409 | 429 | 500 | 502..=504 | 529)
-                    && !message.starts_with("There is no credit"),
+                again: passes && !line.is_final(&text),
                 pause,
-                why: line.no_answer(status, &text),
+                why,
+                message: line.explain(status, &text, &self.model),
                 refused: (status == 400 || status == 422).then_some(text),
-                message,
             });
         }
         let mut reader = Reader::new(self.service.protocol);
@@ -695,7 +712,7 @@ impl Talk {
             400
         };
         Problem {
-            again: status != 400,
+            again: status != 400 && !line.is_final(&text),
             why: line.no_answer(status, &text),
             ..Problem::new(line.explain(status, &text, &self.model))
         }
@@ -1143,6 +1160,10 @@ impl Reader {
             || event["type"] == "response.failed"
             || event.get("error").is_some_and(|error| !error.is_null());
         if failed {
+            // It still says what it did and used until then.
+            if event["type"] == "response.failed" {
+                self.closing(&event["response"]);
+            }
             let inside = event
                 .get("response")
                 .filter(|inside| !inside["error"].is_null());
@@ -1241,6 +1262,7 @@ impl Reader {
     /// The counts of the others: what came from the cache is part of the input.
     fn count_all(&mut self, input: &Value, cached: &Value, output: &Value, cost: &Value) {
         let read = cached.as_u64().unwrap_or(0);
+        self.told = [input.is_u64(), output.is_u64()];
         self.used = Used {
             known: input.is_u64() && output.is_u64(),
             input: input.as_u64().unwrap_or(0).saturating_sub(read),
@@ -1266,23 +1288,29 @@ impl Reader {
             kind @ ("response.completed" | "response.incomplete") => {
                 self.whole = kind == "response.completed";
                 let response = &event["response"];
-                if let Some(items) = response["output"].as_array().filter(|all| !all.is_empty()) {
-                    self.items.clone_from(items);
-                }
-                self.model = response["model"].as_str().unwrap_or_default().into();
+                self.closing(response);
                 let why = response.pointer("/incomplete_details/reason");
                 self.stop = why.and_then(Value::as_str).unwrap_or_default().into();
-                let usage = &response["usage"];
-                let cached = &usage["input_tokens_details"]["cached_tokens"];
-                self.count_all(
-                    &usage["input_tokens"],
-                    cached,
-                    &usage["output_tokens"],
-                    &Value::Null,
-                );
                 self.ended = true;
             }
             _ => {}
+        }
+    }
+
+    /// What `responses` says at the end about the whole answer.
+    fn closing(&mut self, response: &Value) {
+        if let Some(items) = response["output"].as_array().filter(|all| !all.is_empty()) {
+            self.looking = false;
+            self.items.clone_from(items);
+        }
+        if let Some(model) = response["model"].as_str() {
+            self.model = model.into();
+        }
+        let usage = &response["usage"];
+        if usage.is_object() {
+            let cached = &usage["input_tokens_details"]["cached_tokens"];
+            let (input, output) = (&usage["input_tokens"], &usage["output_tokens"]);
+            self.count_all(input, cached, output, &Value::Null);
         }
     }
 

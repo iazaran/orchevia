@@ -382,6 +382,10 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   and Ubuntu 22.04. It installed there and did not start. `apt` now says what is missing.
 - Orchevia starts when the desktop cannot show its tray icon.
 - Escape closes a question, such as “Delete this run?”, and counts as no. Nothing happened before.
+- The limit for the cost of a run also holds between two tries of one step. It was only looked at
+  after the step.
+- A watcher of a repository also checks an AI step that works in the folder of the workflow. When
+  that is another repository, the watcher says so and does not start.
 
 ## [1.1.1] - 2026-12-23
 

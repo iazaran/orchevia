@@ -1323,3 +1323,57 @@ fn a_file_too_big_for_a_copy_takes_nothing_from_the_others() {
     // Elsewhere it is read, only to compare it later.
     assert_eq!(look.files[&big].hash.is_some(), !TIMES_TELL);
 }
+
+#[test]
+fn a_glance_tells_work_from_what_reading_leaves_behind() {
+    let bench = Bench::new();
+    let folder = bench.path("");
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let all = [&who[..], args].concat();
+        let done = std::process::Command::new("git")
+            .args(all)
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+    };
+    git(&["init", "-q"]);
+    bench.write("menu.txt", "Soup");
+    bench.write(".gitignore", "node_modules\n");
+    bench.write("node_modules/pan/index.js", "1");
+    git(&["add", "menu.txt", ".gitignore"]);
+    git(&["commit", "-q", "-m", "Menu"]);
+    bench.write("menu.txt", "Bread");
+    let after = |work: &dyn Fn()| {
+        let before = Glance::of(&folder).unwrap();
+        work();
+        before.changed()
+    };
+    assert_eq!(after(&|| {}), Some(false));
+    // Git writes down what it looked at.
+    let reads = || {
+        let index = File::options().append(true).open(bench.path(".git/index"));
+        index.unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
+        git(&["status", "--short"]);
+        bench.write(".git/FETCH_HEAD", "");
+    };
+    assert_eq!(after(&reads), Some(false));
+    assert_eq!(after(&|| git(&["add", "menu.txt"])), Some(true));
+    assert_eq!(after(&|| git(&["commit", "-q", "-m", "Bread"])), Some(true));
+    assert_eq!(after(&|| git(&["switch", "-q", "-c", "soup"])), Some(true));
+    // Also a program that has nothing to do with the step writes there.
+    assert_eq!(after(&|| git(&["tag", "one"])), None);
+    let packages = || bench.write("node_modules/pan/index.js", "22");
+    assert_eq!(after(&packages), None);
+    assert_eq!(after(&|| bench.write("menu.txt", "Rice")), Some(true));
+
+    // The other copy of a repository keeps this outside its folder.
+    let copy = bench.dir.path().join("copy");
+    let copy = copy.to_str().unwrap();
+    git(&["worktree", "add", "-q", copy]);
+    let before = Glance::of(copy).unwrap();
+    assert_eq!(before.changed(), Some(false));
+    git(&["-C", copy, "commit", "-q", "--allow-empty", "-m", "Empty"]);
+    assert_eq!(before.changed(), Some(true));
+}

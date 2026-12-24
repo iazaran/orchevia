@@ -757,7 +757,7 @@ impl<'a> Look<'a> {
             if self.flag.load(Ordering::SeqCst) {
                 return Err(Stop::Cancelled);
             }
-            if limit_reached(self.db, self.task)? {
+            if limit_reached(self.db, &self.task.run_id)? {
                 return Err(Stop::Limit);
             }
             let mut set = JoinSet::new();
@@ -796,11 +796,11 @@ impl<'a> Look<'a> {
 }
 
 /// Whether the run has spent what it may, with the runs below it.
-pub(super) fn limit_reached(db: &SqliteDb, task: &TaskInput) -> crate::db::DbResult<bool> {
-    let (run_id, execution) = (&task.run_id, &task.execution);
-    let Some(workflow) = db.get_run_workflow(run_id)? else {
+pub(super) fn limit_reached(db: &SqliteDb, run_id: &str) -> crate::db::DbResult<bool> {
+    let (Some(run), Some(workflow)) = (db.get_run(run_id)?, db.get_run_workflow(run_id)?) else {
         return Ok(false);
     };
+    let execution = run.execution;
     let rows = db.list_node_results(run_id)?;
     let below = crate::nested::Tick::read(db, &workflow, run_id, &rows)?;
     let limits = below.limits.as_ref().unwrap_or(&execution.resolved_limits);

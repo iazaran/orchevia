@@ -1412,17 +1412,12 @@ pub fn validate_watcher_definition(
             NodeKind::Agent => {
                 let id = node.config.agent_profile_id.as_deref();
                 let first = profiles.iter().find(|one| Some(one.id.as_str()) == id);
-                // Its second choice counts where it really works, also without
-                // a folder in the step. The first one could always work in the
-                // folder of the workflow, so then the second one may too.
+                // Its second choice can do the step as well.
+                let second = first.and_then(|first| crate::no_answer::second_of(first, &profiles));
                 let usual = explicit.or(fallback);
-                let place = first.and_then(|first| place_of(first, usual));
-                let second = first
-                    .and_then(|first| crate::no_answer::second_of(first, &profiles))
-                    .and_then(|second| place_of(second, usual))
-                    .filter(|own| place != Some(*own));
-                let first = first.and_then(|first| place_of(first, explicit));
-                first.into_iter().chain(second).collect()
+                let both = first.into_iter().chain(second);
+                both.filter_map(|profile| place_of(profile, usual))
+                    .collect()
             }
             _ => Vec::new(),
         };
@@ -3050,9 +3045,11 @@ fi
         assert!(check(here, None));
         assert!(!check(there, None));
         assert!(!check(None, there));
-        // Where the first one could always work, the second one may too.
-        save("first", "node", None, Some("second"));
-        assert!(check(None, there));
+        // The first one works in the folder of the workflow as well.
+        save("first", "node", None, None);
+        assert!(!check(None, there));
+        assert!(check(None, here));
+        assert!(check(here, there));
     }
 
     #[tokio::test]

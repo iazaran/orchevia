@@ -1899,12 +1899,11 @@ impl Engine {
             return Err(EngineError::Validation(msgs.join("; ")));
         }
         if !options.dry_run {
-            let mut missing = crate::nested::unavailable(&self.db, &below, options.rehearsal)?;
+            let chosen = crate::private_mode::below(&self.db, privacy, &below);
+            let rehearsal = options.rehearsal;
+            let mut missing = crate::nested::unavailable(&self.db, &below, &chosen, rehearsal)?;
             missing.extend(crate::private_mode::strict::conflicts_below(
-                &self.db,
-                privacy,
-                &below,
-                options.rehearsal,
+                &self.db, &chosen, &below, rehearsal,
             ));
             if !missing.is_empty() {
                 return Err(EngineError::Validation(missing.join("; ")));
@@ -5629,7 +5628,15 @@ async fn execute_agent_turn(
             None => return rehearse::show(db, task, crate::rehearsal::Reason::Program),
         };
     }
-    let to = match asking::Addressee::of(db, &task.run_id, task.privacy(db), &profile) {
+    let privacy = task.privacy(db);
+    // This is the AI that gets the text. Its settings can be other ones than
+    // when the step was looked at.
+    let conflict =
+        crate::private_mode::strict::conflict(&privacy, &task.node, Some(&profile), None);
+    if let Some(conflict) = conflict {
+        return agent_failure(db, task, node_id, &conflict.text());
+    }
+    let to = match asking::Addressee::of(db, &task.run_id, privacy, &profile) {
         Ok(to) => to,
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
@@ -8514,13 +8521,19 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         // earlier attempts is preserved; the run pauses durably.
         let started = Instant::now();
         let live_id = if let Some(gate) = usage.as_ref() {
-            match db.try_start_agent_attempt(
-                run_id,
-                node_id,
-                attempt,
-                &gate.agent_node_ids,
-                gate.max_attempts,
-            ) {
+            // What the tries before cost counts now, and not only after the step.
+            let claimed = match opinion::limit_reached(db, run_id) {
+                Ok(true) => Ok(None),
+                Ok(false) => db.try_start_agent_attempt(
+                    run_id,
+                    node_id,
+                    attempt,
+                    &gate.agent_node_ids,
+                    gate.max_attempts,
+                ),
+                Err(error) => Err(error),
+            };
+            match claimed {
                 Ok(Some(id)) => Some(id),
                 Ok(None) => return TaskOutcome::UsageExhausted,
                 Err(error) => {

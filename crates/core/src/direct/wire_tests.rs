@@ -334,7 +334,9 @@ fn the_code_of_an_error_counts_before_its_number() {
         (400, with("context_length_exceeded"), None),
         (400, with("invalid_api_key"), Some(Why::NoKey)),
         (403, with("model_not_found"), Some(Why::NoModel)),
+        (400, with("model_not_found"), Some(Why::NoModel)),
         (429, with("rate_limit_exceeded"), Some(Why::Busy)),
+        (400, with("rate_limit_exceeded"), Some(Why::Busy)),
         (
             400,
             json!({"error": {"message": "No.", "innererror": {"code": "ResponsibleAIPolicyViolation"}}})
@@ -402,6 +404,24 @@ async fn what_a_service_did_before_its_answer_broke_off_still_counts() {
     let found = read(Protocol::Responses, &[began]).so_far().unwrap();
     assert_eq!(found.searches, [""]);
     assert!(!found.used.known);
+    // It also says at the end of an answer that failed what it did.
+    let failed = json!({"type": "response.failed", "response": {
+        "model": "gpt", "error": {"code": "server_error", "message": "Down"},
+        "output": [{"type": "web_search_call", "action": {"type": "search", "query": "soup"}}],
+        "usage": {"input_tokens": 70, "output_tokens": 3}}});
+    let mut reader = Reader::new(Protocol::Responses);
+    assert_eq!(
+        reader.event(&failed).unwrap_err()["error"]["message"],
+        "Down"
+    );
+    let found = reader.so_far().unwrap();
+    assert_eq!(found.searches, ["soup"]);
+    let used = found.used;
+    assert_eq!((used.known, used.input, used.output), (true, 70, 3));
+    // Numbers without a word are something too.
+    let numbers = json!({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 1}});
+    let found = read(Protocol::Chat, &[numbers]).so_far().unwrap();
+    assert_eq!((found.used.known, found.used.input), (true, 9));
     // Nothing had begun.
     let created = json!({"type": "response.created", "response": {}});
     assert!(read(Protocol::Responses, &[created]).so_far().is_none());

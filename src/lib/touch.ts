@@ -29,7 +29,7 @@ import {
   EVERYTHING,
   ownPrivacy,
   providerOf,
-  stricter,
+  privacyBelow,
   type Privacy,
 } from './private-mode';
 import { isSeenToRead } from './rehearsal';
@@ -517,10 +517,10 @@ export function touchLabel(workflow: Workflow, names: TouchNames): TouchLabel {
   const found = new Collector(names);
   found.walk(workflow, startOf(workflow), false, true);
   const privacy = ownPrivacy(workflow) ?? names.privacy ?? EVERYTHING;
-  const all = [workflow, ...nestedBelow(workflow, names.lookup).values()];
-  const refused = all.flatMap((one) => {
-    const own = ownPrivacy(one) ?? names.privacy ?? EVERYTHING;
-    return conflictsIn(stricter(own, privacy), one, {
+  const below = [...nestedBelow(workflow, names.lookup).values()];
+  const chosen = privacyBelow(privacy, below, names.privacy ?? EVERYTHING);
+  const refused = [workflow, ...below].flatMap((one) =>
+    conflictsIn(chosen.get(one.id) ?? privacy, one, {
       profiles: names.profiles.map((profile) =>
         resolveForRun(
           profile,
@@ -529,8 +529,8 @@ export function touchLabel(workflow: Workflow, names: TouchNames): TouchLabel {
         ),
       ),
       ...(names.servers && { servers: names.servers }),
-    }).map(({ node }) => node.label?.trim() || node.id);
-  });
+    }).map(({ node }) => node.label?.trim() || node.id),
+  );
   return { ...found.label(), privacy, refused: [...new Set(refused)] };
 }
 

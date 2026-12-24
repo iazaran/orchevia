@@ -630,7 +630,10 @@ impl Step {
             let answer = talk.ask(line, &alive).await;
             // Also what a service did before its answer broke off has happened.
             for turn in talk.take_broken() {
-                self.count(line.service, &job.model, &turn);
+                // Without its numbers it says nothing about those of the others.
+                if turn.used.known {
+                    self.count(line.service, &job.model, &turn);
+                }
                 self.report(&turn);
             }
             let turn = match answer {

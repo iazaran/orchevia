@@ -25,6 +25,7 @@ import type { McpServerConfig } from './integrations';
 import { kindOne, PRIVATE_KINDS, type PrivateKind } from './private-text';
 import { commandOnlyReads } from './rehearsal';
 import { opinionOn } from './second-opinion';
+import { nestedSteps } from './nested';
 import { missingIn } from './unfinished';
 import { programName, type Workflow, type WorkflowNode } from './workflow';
 
@@ -139,6 +140,34 @@ export function tidy({ mayLeave, shown = [], openFiles = false }: Privacy): Priv
 /** The choice of a workflow itself. */
 export const ownPrivacy = (workflow: Workflow): Privacy | undefined =>
   workflow.limits?.privacy;
+
+/**
+ * What counts in each workflow that the steps of another one run, directly or
+ * further down: its own choice together with those of all that lead to it
+ * (`private_mode::below`).
+ */
+export function privacyBelow(
+  top: Privacy,
+  below: readonly Workflow[],
+  forAll: Privacy,
+): Map<string, Privacy> {
+  const all = new Map(
+    below.map((one) => [one.id, stricter(ownPrivacy(one) ?? forAll, top)]),
+  );
+  for (let again = true; again;) {
+    again = false;
+    for (const above of below)
+      for (const { id } of nestedSteps(above)) {
+        const [from, own] = [all.get(above.id), all.get(id)];
+        if (from === undefined || own === undefined) continue;
+        const both = stricter(own, from);
+        if (JSON.stringify(tidy(both)) === JSON.stringify(tidy(own))) continue;
+        all.set(id, both);
+        again = true;
+      }
+  }
+  return all;
+}
 
 /** Set it. `undefined`: the one for all counts. */
 export function withPrivacy(workflow: Workflow, privacy: Privacy | undefined): Workflow {

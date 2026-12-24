@@ -24,6 +24,7 @@ use crate::db::{DbResult, SqliteDb};
 use crate::private_text::{Kind, KINDS};
 use crate::workflow::Workflow;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 pub use store::SentText;
 pub(crate) use veil::Veil;
 
@@ -179,6 +180,37 @@ pub fn own(workflow: &Workflow) -> Option<&Privacy> {
 /// What counts for a workflow: its own choice, or the one for all.
 pub fn of(db: &SqliteDb, workflow: &Workflow) -> Privacy {
     own(workflow).cloned().unwrap_or_else(|| for_all(db))
+}
+
+/// What counts in each workflow that the steps of another one run, directly or
+/// further down: its own choice together with those of all that lead to it.
+pub(crate) fn below(
+    db: &SqliteDb,
+    top: &Privacy,
+    tree: &crate::nested::Tree,
+) -> HashMap<String, Privacy> {
+    let mut all: HashMap<String, Privacy> = tree
+        .iter()
+        .map(|(id, workflow)| (id.clone(), of(db, workflow).and(top.clone())))
+        .collect();
+    loop {
+        let mut again = false;
+        for (id, above) in tree {
+            for (_, inside) in crate::nested::steps(above) {
+                let (Some(from), Some(own)) = (all.get(id), all.get(inside)) else {
+                    continue;
+                };
+                let both = own.clone().and(from.clone());
+                if both != *own {
+                    all.insert(inside.to_string(), both);
+                    again = true;
+                }
+            }
+        }
+        if !again {
+            return all;
+        }
+    }
 }
 
 /// What counts for a run. One of an earlier version has no choice of its own

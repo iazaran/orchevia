@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs::{File, Metadata};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Error, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -34,6 +35,8 @@ const MAX_COPIED: u64 = 500 * 1024 * 1024;
 const MAX_ROOM: u64 = KEEP_BYTES + MAX_COPIED;
 const MAX_FILES: usize = 20_000;
 const MAX_VISITED: usize = 50_000;
+/// Of the folders that are only looked at to know whether they changed.
+const MAX_SUMMED: usize = 300_000;
 const MAX_TIME: Duration = Duration::from_secs(20);
 /// For files that are only read to compare them, where times do not tell.
 const COMPARE_TIME: Duration = Duration::from_secs(10);
@@ -843,28 +846,34 @@ fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&
     found
 }
 
-/// Which branch or commit a folder is on.
-fn head(folder: &Path) -> Option<String> {
-    let small = |path: &Path| {
-        let mut words = String::new();
-        open(path)
-            .ok()?
-            .take(4096)
-            .read_to_string(&mut words)
-            .ok()?;
-        Some(words)
-    };
-    let git = folder.ancestors().find_map(|dir| {
+/// The first part of a small file.
+fn small_text(path: &Path) -> Option<String> {
+    let mut words = String::new();
+    open(path)
+        .ok()?
+        .take(4096)
+        .read_to_string(&mut words)
+        .ok()?;
+    Some(words)
+}
+
+/// Where Git keeps what it knows about a folder.
+fn git_of(folder: &Path) -> Option<PathBuf> {
+    folder.ancestors().find_map(|dir| {
         let git = dir.join(".git");
         if std::fs::metadata(&git).ok()?.is_dir() {
             return Some(git);
         }
-        Some(dir.join(small(&git)?.strip_prefix("gitdir:")?.trim()))
-    })?;
-    let head = git.join("HEAD");
+        Some(dir.join(small_text(&git)?.strip_prefix("gitdir:")?.trim()))
+    })
+}
+
+/// Which branch or commit a folder is on.
+fn head(folder: &Path) -> Option<String> {
+    let head = git_of(folder)?.join("HEAD");
     match std::fs::read_link(&head) {
         Ok(branch) => text(&branch),
-        Err(_) => small(&head),
+        Err(_) => small_text(&head),
     }
 }
 
@@ -1257,6 +1266,11 @@ pub(crate) struct Glance {
     folder: PathBuf,
     head: Option<String>,
     look: Look,
+    /// What waits for the next commit, and when the last one was made. `None`
+    /// inside: Git does not say it.
+    git: Option<Option<[u64; 2]>>,
+    /// The folders of tools and the rest of what Git keeps, as one number.
+    rest: Option<u64>,
 }
 
 impl Glance {
@@ -1270,6 +1284,8 @@ impl Glance {
         read_fresh(&mut look, None);
         Some(Self {
             head: head(&folder),
+            git: git_of(&folder).map(|git| made_with(&folder, &git)),
+            rest: sum_of(&folder, &look),
             look,
             folder,
         })
@@ -1284,7 +1300,9 @@ impl Glance {
         let names = was.dirs != now.dirs
             || was.skipped != now.skipped
             || !was.files.keys().eq(now.files.keys());
-        if head(&self.folder) != self.head || (sure && names) {
+        let git = git_of(&self.folder).map(|git| made_with(&self.folder, &git));
+        let moved = matches!((self.git, git), (Some(Some(was)), Some(Some(now))) if was != now);
+        if head(&self.folder) != self.head || moved || (sure && names) {
             return Some(true);
         }
         let pairs = was.files.iter().filter_map(|(path, was)| {
@@ -1301,8 +1319,78 @@ impl Glance {
         if found.contains(&Some(true)) {
             return Some(true);
         }
-        (sure && !found.contains(&None)).then_some(false)
+        // Other programs also write there all the time, such as one that shows
+        // a website while it is made. So a difference proves nothing.
+        let quiet = self.rest.is_some() && self.rest == sum_of(&self.folder, &now);
+        let told = self.git == git && git != Some(None);
+        (sure && quiet && told && !found.contains(&None)).then_some(false)
     }
+}
+
+fn number_of(value: &impl Hash) -> u64 {
+    let mut number = DefaultHasher::new();
+    value.hash(&mut number);
+    number.finish()
+}
+
+/// What waits for the next commit, and the list of the commits made here.
+fn made_with(folder: &Path, git: &Path) -> Option<[u64; 2]> {
+    let staged = crate::git::git(
+        &text(folder)?,
+        &["diff", "--cached", "--raw", "--no-abbrev", "--no-renames"],
+        20,
+    )
+    .ok()?;
+    let made = std::fs::metadata(git.join("logs").join("HEAD")).ok();
+    let made = made.map(|made| (made.len(), change_times(&made)));
+    Some([number_of(&staged), number_of(&made)])
+}
+
+/// What only reading leaves behind: Git writes down the times of the files that
+/// it looked at, and that it asked for news.
+fn is_only_a_note(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let inside = path
+        .parent()
+        .is_some_and(|above| above.join("HEAD").is_file() && above.join("logs").is_dir());
+    inside && (name == "index" || name == "FETCH_HEAD" || name.ends_with(".lock"))
+}
+
+/// One number for all that a look leaves out, such as the packages of a project
+/// and what Git keeps. It says whether something is different there and never
+/// what. `None`: a part cannot be read, or it is too much.
+fn sum_of(folder: &Path, look: &Look) -> Option<u64> {
+    let end = Instant::now() + COMPARE_TIME;
+    let mut next: Vec<PathBuf> = look.skipped.iter().map(PathBuf::from).collect();
+    // Git can keep its own things outside the folder.
+    if let Some(git) = git_of(folder) {
+        let shared = small_text(&git.join("commondir"));
+        next.extend(shared.map(|shared| git.join(shared.trim())));
+        next.push(git);
+    }
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut sum = 0u64;
+    while let Some(path) = next.pop() {
+        let known = !seen.insert(path.clone());
+        if known || crate::paths::names_a_device(&path) || is_only_a_note(&path) {
+            continue;
+        }
+        if seen.len() > MAX_SUMMED || Instant::now() > end {
+            return None;
+        }
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        let about = if meta.is_dir() {
+            for item in std::fs::read_dir(&path).ok()? {
+                next.push(item.ok()?.path());
+            }
+            // Its times also change with a file that is there for a moment.
+            None
+        } else {
+            Some((meta.len(), change_times(&meta)))
+        };
+        sum = sum.wrapping_add(number_of(&(path, about)));
+    }
+    Some(sum)
 }
 
 /// Read the files whose times prove nothing.

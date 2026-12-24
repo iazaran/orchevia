@@ -464,7 +464,12 @@ pub fn running_runs(db: &SqliteDb) -> DbResult<usize> {
 /// What this computer lacks to run the workflows below, one message each.
 ///
 /// A rehearsal needs nothing for the steps it only shows.
-pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResult<Vec<String>> {
+pub(crate) fn unavailable(
+    db: &SqliteDb,
+    tree: &Tree,
+    chosen: &HashMap<String, crate::private_mode::Privacy>,
+    rehearsal: bool,
+) -> DbResult<Vec<String>> {
     let mut messages = Vec::new();
     for workflow in tree.values() {
         let mut say = |problem: String| messages.push(format!("'{}': {problem}", workflow.name));
@@ -487,13 +492,9 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResu
                         None => say(format!("The AI '{id}' is not there any more.")),
                         // Its second choice does the step then.
                         Some(profile)
-                            if crate::no_answer::replaced(
-                                db,
-                                node,
-                                &profile,
-                                &crate::private_mode::of(db, workflow),
-                            )
-                            .is_some() => {}
+                            if chosen.get(&workflow.id).is_some_and(|privacy| {
+                                crate::no_answer::replaced(db, node, &profile, privacy).is_some()
+                            }) => {}
                         Some(profile) => {
                             let program = profile.effective_executable();
                             if !crate::engine::is_executable_available(&program) {

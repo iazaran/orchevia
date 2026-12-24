@@ -1128,8 +1128,8 @@ impl AgentOutput {
             Ok(value) => value,
             Err(_) if self.tolerant => {
                 let line = String::from_utf8_lossy(&self.pending).into_owned();
-                // The start of an event, and not a line of another program.
-                self.touched |= line.trim_start().starts_with('{');
+                // A part of an event, and not a line of another program.
+                self.touched |= is_part_of_an_event(line.trim());
                 self.add_activity(line.trim_end());
                 return;
             }
@@ -1323,6 +1323,12 @@ impl AgentOutput {
             );
         }
     }
+}
+
+/// Whether a line that cannot be read was once an event: its start or its end is
+/// there, or a name with its value.
+fn is_part_of_an_event(line: &str) -> bool {
+    line.starts_with('{') || line.ends_with('}') || line.contains("\":")
 }
 
 #[cfg(test)]

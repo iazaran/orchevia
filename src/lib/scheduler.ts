@@ -909,13 +909,9 @@ export function validateWatcherScope(
       directories.push(usual);
     else if (node.type === 'agent') {
       const first = profiles.find(({ id }) => id === node.config.agentProfileId);
+      // Its second choice can do the step as well.
       const second = first && secondOf(first, profiles);
-      // Its second choice counts where it really works, also without a folder in
-      // the step. The first one could always work in the folder of the workflow,
-      // so then the second one may too.
-      const own = second && placeOf(second, usual);
-      directories.push(first && placeOf(first, explicit));
-      if (first !== undefined && own !== placeOf(first, usual)) directories.push(own);
+      directories.push(first && placeOf(first, usual), second && placeOf(second, usual));
     }
     const known = directories.filter((directory) => directory !== undefined);
     if (known.some((directory) => projectScope(directory) !== expected))

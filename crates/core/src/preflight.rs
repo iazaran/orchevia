@@ -316,7 +316,8 @@ impl<'a> Look<'a> {
         self.approval(top, &tree);
         let privacy = self.privacy(top, &values);
         self.leaves(top, &privacy);
-        self.privacy = privacy.clone();
+        let mut chosen = crate::private_mode::below(self.db, &privacy, &tree);
+        self.privacy = privacy;
         self.steps(top, values);
         for below in tree.values() {
             let here = Here {
@@ -324,8 +325,10 @@ impl<'a> Look<'a> {
                 below: true,
                 node: None,
             };
-            let own = crate::private_mode::of(self.db, below);
-            self.privacy = own.and(privacy.clone());
+            let Some(privacy) = chosen.remove(&below.id) else {
+                continue;
+            };
+            self.privacy = privacy;
             self.leaves(here, &self.privacy.clone());
             self.steps(here, given_from_above(below, workflow, &tree));
         }
