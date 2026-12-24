@@ -334,7 +334,7 @@ export function App(): React.JSX.Element {
             </div>
             <div className="brand-copy">
               <div className="brand-name">Orchevia</div>
-              <div className="brand-sub">v{version} · local-first</div>
+              <div className="brand-sub">v{version}</div>
             </div>
           </div>
           <button
@@ -404,7 +404,7 @@ export function App(): React.JSX.Element {
           );
         })}
         <div className="sidebar-foot">
-          {loading ? 'Loading…' : 'Local first · no telemetry'}
+          {loading ? 'Loading…' : 'Your work stays on your computer'}
         </div>
         <WorkspaceShortcut />
         <button

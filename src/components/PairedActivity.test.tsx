@@ -263,7 +263,7 @@ it('keeps the spend limit draft but blocks submission during failed polls and di
   await state().refreshRuns();
   await state().selectRun(spendRun.id);
   render(<RunsView />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Review spend pause' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Decide about the limit' }));
   const input = screen.getByLabelText('New limit of the API value in USD');
   fireEvent.change(input, { target: { value: '13' } });
   vi.spyOn(mock, 'listRuns').mockRejectedValueOnce(new Error('timeout'));

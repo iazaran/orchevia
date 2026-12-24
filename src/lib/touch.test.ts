@@ -205,11 +205,40 @@ describe('what a workflow can touch', () => {
     expect(label.touches).toEqual([
       {
         group: 'sends',
-        what: 'Asks, with texts of this run,',
+        what: 'Opens, with texts of this run in it,',
         where: ['other.example'],
         asks: false,
       },
     ]);
+  });
+
+  it('knows an address that the person gives from one that a run makes', () => {
+    const page = (url: string, query?: { name: string; value: string }[]): Workflow =>
+      chain('page', ['a', 'http', { http: { url, ...(query && { query }) } }]);
+    const groups = (workflow: Workflow, below?: Workflow): string[] =>
+      touchLabel(workflow, {
+        ...names(),
+        lookup: (id) => (id === below?.id ? below : undefined),
+      }).touches.map(({ group, where }) => `${group}: ${where.join()}`);
+    expect(groups(page('{{input.site}}'))).toEqual([
+      'reads: the address it is started with',
+    ]);
+    // Another workflow can put anything into it.
+    expect(
+      groups(
+        chain('top', ['b', 'workflow', { workflowId: 'page' }]),
+        page('{{input.site}}'),
+      ),
+    ).toEqual(['sends: an address from this run']);
+    expect(groups(page('{{node.a.output}}'))).toEqual([
+      'sends: an address from this run',
+    ]);
+    expect(groups(page('{{input.site}}?q={{node.a.output}}'))).toEqual([
+      'sends: an address from this run',
+    ]);
+    expect(
+      groups(page('{{input.site}}', [{ name: 'q', value: '{{node.a.output}}' }])),
+    ).toEqual(['sends: an address from this run']);
   });
 
   it('does not believe a workflow that says it only reads', () => {

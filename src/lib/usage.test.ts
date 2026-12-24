@@ -114,6 +114,9 @@ describe('usage helpers', () => {
     expect(formatDurationMs(0)).toBe('—');
     expect(formatDurationMs(1500)).toBe('2s');
     expect(formatDurationMs(120000)).toBe('2m');
+    expect(formatDurationMs(3_599_000)).toBe('59m 59s');
+    expect(formatDurationMs(14_939_000)).toBe('4h 8m');
+    expect(formatDurationMs(7_200_000)).toBe('2h');
   });
 });
 

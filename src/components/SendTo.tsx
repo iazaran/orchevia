@@ -62,17 +62,18 @@ export function SendTo({
         ))}
       </select>
       {services?.length === 0 && !pairedBrowser() && (
-        <span className="field-hint">
-          To get messages on your phone, in Slack, Discord or Teams, or by email,{' '}
+        <>
+          <span className="field-hint">
+            Messages can also reach your phone, Slack, Discord, Teams or your mail.
+          </span>
           <button
             type="button"
-            className="btn btn-ghost btn-inline"
+            className="btn btn-inline"
             onClick={() => setView('automations')}
           >
-            add a service in Automations
+            Add a service in Automations
           </button>
-          .
-        </span>
+        </>
       )}
     </div>
   );

@@ -394,7 +394,7 @@ export const FEATURED_AI: readonly AiSubscription[] = [
   {
     id: 'claude',
     label: 'Claude',
-    plans: 'Pro, Max, Team or Enterprise',
+    plans: 'Pro, Max, Ultra, Team or Enterprise',
     adapter: 'claude',
   },
   {

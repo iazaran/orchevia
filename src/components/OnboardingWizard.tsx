@@ -388,7 +388,8 @@ function ConnectAi(): React.JSX.Element {
       <h3 id="setup-connect-title">Or connect an AI and install nothing</h3>
       <p className="field-hint">
         Orchevia can talk to an AI service by itself. You need a key from the service, and
-        you pay it for what you use.
+        you pay it for what you use. An AI that runs on this computer, such as Ollama or
+        LM Studio, needs no key and costs nothing.
       </p>
       <div className="wizard-row">
         <button type="button" className="btn" onClick={() => start('')}>

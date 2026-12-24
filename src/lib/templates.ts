@@ -163,6 +163,10 @@ export function templateRoleSteps(
  * files in the workflow's workspace folder unless a folder is chosen. Any
  * template that runs Git needs a repository.
  */
+/** The AI of these steps cannot go on with an earlier conversation. */
+export const startsAloneText = (steps: readonly string[]): string =>
+  `${steps.map((step) => `“${step}”`).join(', ')} ${steps.length === 1 ? 'starts' : 'start'} without the earlier conversation, because this AI cannot go on with one. The results of earlier steps still reach ${steps.length === 1 ? 'it' : 'them'}.`;
+
 export function templateNeedsRepository(template: WorkflowTemplate): boolean {
   const domain = templateDomain(template.category);
   if (domain !== 'software' && domain !== 'other')

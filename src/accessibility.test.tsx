@@ -639,12 +639,12 @@ describe('Templates view', () => {
     expect(await screen.findByText('My review')).toBeInTheDocument();
     await expectNoAxeViolations();
     const use = screen.getAllByRole('button', { name: 'Use template' })[0];
-    const exportJson = screen.getAllByRole('button', { name: 'Export JSON' })[0];
+    const exportJson = screen.getAllByRole('button', { name: 'Share' })[0];
     if (use === undefined || exportJson === undefined) throw new Error('fixture');
     await checkDialog(user, use, /^Use template /);
     await checkDialog(
       user,
-      screen.getByRole('button', { name: 'Import JSON…' }),
+      screen.getByRole('button', { name: 'Import…' }),
       'Import template JSON',
     );
     await checkDialog(user, exportJson, 'Export template JSON');

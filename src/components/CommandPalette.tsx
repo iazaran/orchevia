@@ -215,6 +215,17 @@ export function CommandPalette({
       trimmed.length >= 8 && mayEdit()
         ? [
             {
+              id: 'action-do-now',
+              label: `Do it now: “${trimmed}”`,
+              group: 'Home',
+              icon: 'play',
+              // Home names the AI that does it and what it may do, then asks.
+              run: () => {
+                useAppStore.getState().setHomeTask(trimmed);
+                useAppStore.getState().setView('home');
+              },
+            },
+            {
               id: 'action-draft',
               label: `Draft a workflow: “${trimmed}”`,
               group: 'Generate',
@@ -282,7 +293,7 @@ export function CommandPalette({
       <ul className="palette-list" id={listId} role="listbox" aria-label="Results">
         {matches.length === 0 && (
           <li className="palette-empty" role="presentation">
-            Nothing found. Type a longer goal to draft a workflow from it.
+            Nothing found. Type a longer text to let an AI do it or to draft a workflow.
           </li>
         )}
         {matches.map((command, index) => (

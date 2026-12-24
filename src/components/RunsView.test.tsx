@@ -569,7 +569,9 @@ it('keeps paused runs and spend pauses current without refetching unchanged find
   await advance(4500);
   expect(results).toHaveBeenCalledTimes(4);
   expect(findings).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole('button', { name: 'Review spend pause' })).toBeInTheDocument();
+  expect(
+    screen.getByRole('button', { name: 'Decide about the limit' }),
+  ).toBeInTheDocument();
   rows = [...rows, resultRow('paused', 2)];
   await advance(1500);
   expect(findings).toHaveBeenCalledTimes(2);
@@ -2439,7 +2441,7 @@ it('shows a feedback pause apart from approvals and continues it', async () => {
     },
   );
   expect(screen.queryByRole('button', { name: 'Approve & continue' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Review feedback pause' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Decide about the corrections' }));
   const dialog = await screen.findByRole('dialog', {
     name: 'Feedback needs your attention',
   });

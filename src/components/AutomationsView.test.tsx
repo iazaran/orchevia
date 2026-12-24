@@ -635,7 +635,7 @@ it('edits declared inputs, clears them on a workflow change and saves only overr
   });
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   expect(screen.getByLabelText('tone')).toHaveValue('Long');
-  await user.click(screen.getByRole('button', { name: /Reset tone/ }));
+  await user.click(screen.getByRole('button', { name: /usual answer for tone/ }));
   expect(screen.getByLabelText('tone')).toHaveFocus();
   expect(screen.getByLabelText('tone')).toHaveValue('Short');
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));

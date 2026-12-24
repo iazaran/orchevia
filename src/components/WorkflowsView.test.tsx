@@ -1108,6 +1108,52 @@ it('starts the selected workflow when Home asks to run it', async () => {
   expect(useAppStore.getState().pendingIntent).toBeNull();
 });
 
+it('names one thing to finish and opens its step when a run cannot start', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const empty = createEmptyWorkflow('Not ready');
+  const [start, end] = empty.nodes;
+  if (!start || !end) throw new Error('fixture');
+  const stored = await backend.saveWorkflow({
+    ...empty,
+    nodes: [
+      start,
+      {
+        id: 'ask',
+        type: 'workflow',
+        position: { x: 0, y: 0 },
+        label: 'Others',
+        config: {},
+      },
+      { id: 'app', type: 'mcp', position: { x: 0, y: 0 }, label: 'My app', config: {} },
+      end,
+    ],
+    edges: [
+      { id: 'e1', source: start.id, target: 'ask' },
+      { id: 'e2', source: 'ask', target: 'app' },
+      { id: 'e3', source: 'app', target: end.id },
+    ],
+  });
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: null,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    pendingIntent: null,
+  });
+  const run = vi.spyOn(backend, 'runWorkflow');
+  render(<WorkflowsView />);
+  await userEvent.setup().click(screen.getByRole('button', { name: '▶ Run' }));
+  await waitFor(() => expect(useAppStore.getState().selectedNodeId).toBe('ask'));
+  const said = await screen.findByText(/^Others: Choose the workflow this step runs\./);
+  expect(said).toHaveTextContent('After that, 2 more things to finish.');
+  expect(said).not.toHaveTextContent('My app');
+  expect(run).not.toHaveBeenCalled();
+});
+
 it('handles a palette request while Workflows is already open', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
@@ -2088,7 +2134,7 @@ it('suggests the saved workflow a drafted step names and says what it still need
   const generate = vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
     ...emptyPreview(wf),
     stepWorkflows: { report: 'weekly report' },
-    setupNeeded: ['Choose the workflow this step runs.'],
+    setupNeeded: ['Report: Choose the workflow this step runs.'],
     issues: [
       {
         code: 'nested-workflow-required',

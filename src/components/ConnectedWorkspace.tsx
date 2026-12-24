@@ -1545,6 +1545,19 @@ function LocalWorkspace(): React.JSX.Element {
                 <h3>
                   <Icon name="users" /> Browser access
                 </h3>
+                {grant && view.members && (
+                  <BrowserList
+                    members={view.members}
+                    grant={grant}
+                    busy={busy}
+                    act={changeAccess}
+                    link={siteLink(
+                      view,
+                      '/app?computer=' + encodeURIComponent(data.deviceId),
+                    )}
+                    account={data.account}
+                  />
+                )}
                 <div className="browser-grants">
                   {(fullAccess ? [true] : [true, false]).map((full) => {
                     const enabled = Boolean(full ? fullAccess : data.inputAccess);
@@ -1666,19 +1679,6 @@ function LocalWorkspace(): React.JSX.Element {
                       Include other browsers
                     </button>
                   </div>
-                )}
-                {grant && view.members && (
-                  <BrowserList
-                    members={view.members}
-                    grant={grant}
-                    busy={busy}
-                    act={changeAccess}
-                    link={siteLink(
-                      view,
-                      '/app?computer=' + encodeURIComponent(data.deviceId),
-                    )}
-                    account={data.account}
-                  />
                 )}
                 {!fullAccess && (
                   <>

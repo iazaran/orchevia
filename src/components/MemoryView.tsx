@@ -658,7 +658,7 @@ export function MemoryView(): React.JSX.Element {
 
         <section className="card playbook-card" aria-labelledby="playbook-repo-title">
           <header className="card-head">
-            <h2 id="playbook-repo-title">Repository</h2>
+            <h2 id="playbook-repo-title">Project</h2>
           </header>
           <div className="playbook-repo-row">
             {savedRepos.length > 0 && (

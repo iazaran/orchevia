@@ -127,8 +127,8 @@ function emptyForm(
 const AGENT_FILTERS = [
   { value: 'all', label: 'All' },
   { value: 'installed', label: 'Installed' },
-  { value: 'configured', label: 'Configured' },
-  { value: 'missing', label: 'Missing' },
+  { value: 'configured', label: 'Added' },
+  { value: 'missing', label: 'Not found' },
 ] as const;
 
 interface CatalogAgent {
@@ -145,7 +145,7 @@ interface CatalogAgent {
 
 function cliStatus(tool: ToolStatus | undefined): string {
   if (tool === undefined) return 'Not checked';
-  return tool.installed ? 'Installed' : 'Missing';
+  return tool.installed ? 'Installed' : 'Not found';
 }
 
 export function AgentsView(): React.JSX.Element {
@@ -836,7 +836,7 @@ export function AgentsView(): React.JSX.Element {
               <summary>
                 {missing
                   ? agent.profiles.length > 0
-                    ? 'Repair installation'
+                    ? 'How to install it'
                     : 'How to install'
                   : 'Setup instructions'}
               </summary>
@@ -996,7 +996,9 @@ export function AgentsView(): React.JSX.Element {
                 ? 'Looking for AI programs…'
                 : discovering
                   ? `${String(visible.length)} available to install`
-                  : `${String(visible.length)} provider${visible.length === 1 ? '' : 's'}`}
+                  : visible.length === 1
+                    ? '1 to choose from'
+                    : `${String(visible.length)} to choose from`}
             </span>
             <button className="btn btn-ghost btn-inline" onClick={showDiscovery}>
               {discovering ? 'Back to my AIs' : 'Find an AI to install'}
@@ -1012,7 +1014,9 @@ export function AgentsView(): React.JSX.Element {
             <div className="provider-browser">
               <nav
                 className="provider-list"
-                aria-label={discovering ? 'AIs you can install' : 'AI providers'}
+                aria-label={
+                  discovering ? 'AIs you can install' : 'AI programs and services'
+                }
               >
                 {visible.map((agent) => {
                   const count = agent.profiles.length;

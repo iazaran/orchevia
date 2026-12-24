@@ -99,7 +99,9 @@ describe('provider browser', () => {
     });
     const user = userEvent.setup();
     render(<AgentsView />);
-    const providers = screen.getByRole('navigation', { name: 'AI providers' });
+    const providers = screen.getByRole('navigation', {
+      name: 'AI programs and services',
+    });
     expect(screen.getByRole('article', { name: 'Claude Code' })).toBeInTheDocument();
     expect(screen.queryByText('Morning review')).toBeNull();
     await user.click(within(providers).getByRole('button', { name: /Codex/ }));
@@ -143,7 +145,9 @@ describe('provider browser', () => {
     });
     const user = userEvent.setup();
     const view = render(<AgentsView />);
-    const providers = screen.getByRole('navigation', { name: 'AI providers' });
+    const providers = screen.getByRole('navigation', {
+      name: 'AI programs and services',
+    });
     const first = within(providers).getAllByRole('button')[0]!;
     expect(first).toHaveTextContent('Gemini CLI');
     expect(first).toHaveTextContent('Needed by workflows');
@@ -154,7 +158,7 @@ describe('provider browser', () => {
     expect(screen.getByRole('article', { name: 'Claude Code' })).toBeVisible();
     await user.tab({ shift: true });
     await user.keyboard('{Enter}');
-    const repair = screen.getByText('Repair installation');
+    const repair = screen.getByText('How to install it');
     for (const _provider of within(providers).getAllByRole('button')) await user.tab();
     expect(repair).toHaveFocus();
     await user.click(repair);

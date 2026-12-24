@@ -135,10 +135,15 @@ function agentTouches(
 const appName = (id: string | undefined, names: TouchNames): string =>
   names.servers?.find((server) => server.id === id)?.name ?? 'an app that you choose';
 
+/** The whole address is one answer from the start of the run. */
+const GIVEN = /^\{\{\s*input\.[\w-]+\s*\}\}$/;
+
 function stepTouches(
   node: WorkflowNode,
   folder: string,
   names: TouchNames,
+  /** The workflow itself, not one that another workflow fills in. */
+  top: boolean,
   add: Add,
 ): void {
   const { config } = node;
@@ -187,8 +192,14 @@ function stepTouches(
         );
       // An address can carry texts out of the run too.
       const { url, query, headers } = config.http ?? {};
+      if (
+        top &&
+        GIVEN.test((url ?? '').trim()) &&
+        !JSON.stringify([query, headers]).includes('{{')
+      )
+        return add('reads', 'Reads from the web', 'the address it is started with');
       return JSON.stringify([url, query, headers]).includes('{{')
-        ? add('sends', 'Asks, with texts of this run,', where)
+        ? add('sends', 'Opens, with texts of this run in it,', where)
         : add('reads', 'Reads from the web', where);
     }
     case 'command': {
@@ -337,7 +348,13 @@ class Collector {
       const asks = asked || (!isFree && all.has(node.id));
       const own = node.config.workingDir?.trim() ?? '';
       const add: Add = (group, what, where) => this.add(group, what, where, asks);
-      stepTouches(node, own === '' ? folder : folderName(own), this.names, add);
+      stepTouches(
+        node,
+        own === '' ? folder : folderName(own),
+        this.names,
+        above.length === 0,
+        add,
+      );
       const key = node.type === 'http' ? node.config.http?.auth?.key : undefined;
       if (key !== undefined && key !== '') this.keys.add(key);
       const goesOn = waits(node) === null;

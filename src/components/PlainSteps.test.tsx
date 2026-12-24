@@ -227,7 +227,7 @@ it('sends a message to one service, or leads to where one is added', async () =>
   );
   expect(stored.now).toEqual({ message: '{{node.news.output}}' });
   await user.click(
-    await screen.findByRole('button', { name: 'add a service in Automations' }),
+    await screen.findByRole('button', { name: 'Add a service in Automations' }),
   );
   expect(useAppStore.getState().view).toBe('automations');
   expect(await backend.listAlertChannels()).toEqual([]);

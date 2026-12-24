@@ -38,7 +38,7 @@ All notable changes are recorded here, following
   work. A **+** on the selected step does the same.
 - **30 more app setups** (123), all run by the companies themselves: Wix, Typeform, Jotform,
   Buffer, beehiiv, Evernote, Basecamp, PayPal, trivago, IFTTT and more.
-- **Search the public registry of apps (MCP)** from **New MCP server**, with thousands more.
+- **Search the public registry of apps (MCP)** from **+ Add an app**, with thousands more.
   Each result says who published it and where it runs, and a program from there is saved in
   one fixed version.
 - Apps (MCP) can use a saved key. You no longer have to edit shell files to connect one.
@@ -124,6 +124,18 @@ All notable changes are recorded here, following
 - A condition offers only results that are there when it runs, and can have a third way for when it
   gets no answer.
 - Automations shows what starts by itself first, and the settings below.
+- **The canvas is easier to follow.** A line goes around the steps between its two ends instead of
+  behind them. All steps have one width, and the picture opens below the toolbar.
+- A problem names its step. **Run** opens the first step that is not finished and says how many are
+  left.
+- A run that waits shows your answers first: approve, reject or decide about a limit.
+- Search (Ctrl or ⌘ + K) offers **Do it now** and a draft for what you type. A task that you typed
+  on Home stays there while you look at another page.
+- **Connected devices** starts with your devices. The switch for the whole access comes last.
+
+### Fixed
+
+- After **Arrange** from left to right, lines still left a step at its bottom.
 
 ## [1.1.1] - 2026-12-23
 

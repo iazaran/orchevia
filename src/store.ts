@@ -181,6 +181,9 @@ interface AppState {
   setPendingAutomation: (intent: AutomationIntent | null) => void;
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
+  /** What is typed in the box of Home. It stays there while other pages are open. */
+  homeTask: string;
+  setHomeTask: (task: string) => void;
   /** Whether the first screen with a ready sample is open (first start, Home). */
   firstResultOpen: boolean;
   setFirstResultOpen: (open: boolean) => void;
@@ -425,6 +428,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return;
     }
     set({ pendingAutomation });
+  },
+  homeTask: '',
+  setHomeTask: (homeTask) => {
+    set({ homeTask });
   },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {

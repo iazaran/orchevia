@@ -37,7 +37,11 @@ import {
   type Workflow,
   type WorkflowNode,
 } from '../lib/workflow';
-import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
+import {
+  startsAloneText,
+  templateNeedsRepository,
+  templateRoleSteps,
+} from '../lib/templates';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { DirPicker } from './DirPicker';
 import { CopyButton } from './CopyButton';
@@ -398,19 +402,6 @@ export function TemplatesView(): React.JSX.Element {
           .filter((issue) => issue.severity === 'error')
           .map((issue) => issueLine(workflow, issue));
         const setupItems = [...new Set(remaining)];
-        const chosen = [
-          ...new Set(
-            workflow.nodes
-              .filter((n) => n.type === 'agent')
-              .map((n) => n.config.agentProfileId),
-          ),
-        ];
-        const details = chosen.map((id) => {
-          const profile = profiles.find((p) => p.id === id);
-          return profile
-            ? profileOptionLabel(profile)
-            : `The AI is not there: ${id ?? 'none'}`;
-        });
         const stored = await backend.saveWorkflow(workflow);
         session.current++;
         setUseTarget(null);
@@ -432,12 +423,9 @@ export function TemplatesView(): React.JSX.Element {
           });
         // The form that comes next would hide it, and the choice was just made.
         const next = setupItems.length === 0 ? start : undefined;
-        if (details.length && next === undefined) {
-          const fresh = preview.freshSessionSteps?.join(', ');
-          useAppStore.getState().pushUiNotice({
-            content: `Template '${template.name}' uses Agent Profiles: ${details.join('; ')}.${fresh ? ` These steps use fresh sessions with the selected CLI: ${fresh}.` : ''}`,
-          });
-        }
+        const alone = preview.freshSessionSteps ?? [];
+        if (alone.length > 0 && next === undefined)
+          useAppStore.getState().pushUiNotice({ content: startsAloneText(alone) });
         try {
           await refreshWorkflows();
           if (useAppStore.getState().view === 'templates') {
@@ -561,9 +549,7 @@ export function TemplatesView(): React.JSX.Element {
               MCP
             </span>
           )}
-          <span className="tag">
-            {String(template.workflow.nodes.length)} steps · v{template.version}
-          </span>
+          <span className="tag">{String(template.workflow.nodes.length)} steps</span>
         </div>
       </div>
       <p className="template-desc">{template.description}</p>
@@ -611,7 +597,7 @@ export function TemplatesView(): React.JSX.Element {
           title="Copy this template as a text for Orchevia or n8n, without keys"
           onClick={() => doExport(template, builtin)}
         >
-          Export JSON
+          Share
         </button>
       </div>
     </div>
@@ -626,14 +612,14 @@ export function TemplatesView(): React.JSX.Element {
         </span>
         <div className="topbar-actions">
           <button
-            className="btn btn-primary"
-            title="Paste a workflow or template to add it to your library"
+            className="btn"
+            title="Paste a workflow or template, also one of n8n, to add it to your library"
             onClick={() => {
               setImportText('');
               setIoModal({ mode: 'import' });
             }}
           >
-            Import JSON…
+            Import…
           </button>
           <button className="btn" onClick={reload}>
             Refresh
@@ -756,6 +742,13 @@ export function TemplatesView(): React.JSX.Element {
             .sort((a, b) => order(a) - order(b));
           const mine = userTemplates.filter(shown);
           const grouped = domain === 'all' && query.trim() === '';
+          if (builtinTemplates.length === 0 && userTemplates.length === 0)
+            return (
+              <div className="empty-state" role="status">
+                <strong>Getting the templates…</strong>
+                <p>If this takes long, choose Refresh.</p>
+              </div>
+            );
           return (
             <>
               {builtins.length === 0 && mine.length === 0 && (
@@ -835,8 +828,8 @@ export function TemplatesView(): React.JSX.Element {
         })()}
         <p className="field-hint" style={{ marginTop: 20 }}>
           Tip: save any workflow as a template from the Workflows tab (“Save as
-          template”), or bring a portable template in with <strong>Import JSON…</strong>{' '}
-          above. Every card can also <strong>Export JSON</strong> for sharing.
+          template”), or bring a portable template in with <strong>Import…</strong> above.
+          To give one to somebody else, choose <strong>Share</strong> on its card.
         </p>
       </div>
       {useTarget !== null && (

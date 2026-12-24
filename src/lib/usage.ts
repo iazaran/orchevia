@@ -639,6 +639,11 @@ export function formatDurationMs(ms: number): string {
   const secs = Math.round(ms / 1000);
   if (secs < 60) return `${String(secs)}s`;
   const mins = Math.floor(secs / 60);
+  // Seconds say nothing any more after an hour.
+  if (mins >= 60) {
+    const over = mins % 60;
+    return `${String(Math.floor(mins / 60))}h${over === 0 ? '' : ` ${String(over)}m`}`;
+  }
   const rest = secs % 60;
   return rest === 0 ? `${String(mins)}m` : `${String(mins)}m ${String(rest)}s`;
 }

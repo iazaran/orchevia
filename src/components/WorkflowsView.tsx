@@ -90,6 +90,7 @@ import {
   type WorkflowNode,
   type StoredWorkflow,
 } from '../lib/workflow';
+import { startsAloneText } from '../lib/templates';
 import { selectActiveWorkflow, useAppStore, type WorkflowIntent } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { DirPicker } from './DirPicker';
@@ -116,11 +117,9 @@ import { useSystem } from './useSystem';
 function explainGenerationError(raw: string): string {
   if (raw.includes('Ticket nodes need a ticketKey')) {
     return (
-      'The AI proposed Ticket steps (great for Jira flows), but no Jira MCP server ' +
-      'or ticket key is configured, so the proposal was rejected. Either: (1) set up ' +
-      'Jira in Settings → Apps (MCP) and retry, or (2) rephrase ' +
-      'the goal without tickets — e.g. “implement in branch X, review with Codex”. ' +
-      `Details: ${raw}`
+      'The draft reads a ticket, but does not say which one. Name the ticket in your ' +
+      'text, or write it without tickets. For Jira or Shortcut, add the app in ' +
+      `Settings → Apps (MCP) first. Details: ${raw}`
     );
   }
   if (raw.includes('was not found on PATH')) {
@@ -128,11 +127,9 @@ function explainGenerationError(raw: string): string {
   }
   if (/not a model|unrecognized_model|unknown model/i.test(raw)) {
     return (
-      'The AI that drafts has a model that its program does not know. ' +
-      'Open Settings → AI agents → that profile → Model: clear it (blank = CLI default, always valid) ' +
-      'or type a name from `<cli> --help`. Orchevia passes the string through verbatim — ' +
-      'only the CLI decides what exists. ' +
-      `Details: ${raw}`
+      'The AI that drafts has a model that its program does not know. Open it in ' +
+      'Settings → AI agents and leave Model empty for its usual one, or enter ' +
+      `another name. Details: ${raw}`
     );
   }
   return raw;
@@ -709,11 +706,7 @@ export function WorkflowsView(): React.JSX.Element {
     });
     const fresh = applySupportedSessions(wf, profiles);
     updateActiveWorkflowAfterCreate(wf);
-    if (fresh.length > 0)
-      setRunMessage(
-        `These steps use fresh sessions with the selected CLI: ${fresh.join(', ')}.`,
-        'info',
-      );
+    if (fresh.length > 0) setRunMessage(startsAloneText(fresh), 'info');
   };
 
   /** PR review demo: load PR → parallel reviews → condition → draft note. */
@@ -834,7 +827,7 @@ export function WorkflowsView(): React.JSX.Element {
         if (blocking.length > 0) {
           const ok = await confirmDialog({
             title: `Save with ${String(blocking.length)} ${blocking.length === 1 ? 'problem' : 'problems'}?`,
-            message: `${blocking[0]?.message ?? 'Validation failed.'} You can save it, but it cannot run until this is fixed.`,
+            message: `${blocking[0] === undefined ? '' : `${issueLine(parsed, blocking[0])} `}You can save it, but it cannot run until this is fixed.`,
             confirmLabel: 'Save anyway',
           });
           if (!ok) return;
@@ -1019,10 +1012,15 @@ export function WorkflowsView(): React.JSX.Element {
         const blocking = (await getBackend().validateWorkflow(active.definition)).filter(
           (issue) => issue.severity === 'error',
         );
-        if (blocking.length > 0)
+        const [first] = blocking;
+        if (first !== undefined) {
+          // One thing at a time: the step opens, and the canvas lists the rest.
+          if (first.nodeId !== undefined) selectNode(first.nodeId);
+          const left = blocking.length - 1;
           throw new Error(
-            blocking.map((issue) => issueLine(active.definition, issue)).join(' '),
+            `${issueLine(active.definition, first)}${left > 0 ? ` After that, ${String(left)} more ${left === 1 ? 'thing' : 'things'} to finish.` : ''}`,
           );
+        }
       }
       const { runId } = await getBackend().runWorkflow(
         active.id,

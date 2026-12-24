@@ -435,21 +435,16 @@ export function RunMemoryView(): React.JSX.Element {
           <div>
             <h2 id="memory-intro-title">Continue work across runs</h2>
             <p>
-              A memory keeps what runs did: their inputs, what each step reported, the
-              files agents changed and the links they opened. Runs that continue it hand
-              it to every AI step, so an epic can move ticket by ticket, or a weekly
-              digest can skip what it covered last week. Orchevia keeps memories on this
-              computer, and you can read, edit or delete any of it; an AI step that reads
-              one sends it to its CLI like the rest of its prompt.
+              With a memory, a run knows what the runs before it did. A weekly digest
+              leaves out what it told you last week, and a big project goes on where it
+              stopped. You can read, change or delete all of it. It stays on this
+              computer, and only the AI of a step reads it.
             </p>
           </div>
           <ol className="playbook-steps">
             <li>
               <strong>Pick a memory when a run starts</strong>
-              <span>
-                Or give a workflow one in its settings, such as{' '}
-                <code>Epic {'{{input.epic}}'}</code>.
-              </span>
+              <span>Or choose one in the settings of a workflow, for all its runs.</span>
             </li>
             <li>
               <strong>AI steps read it</strong>

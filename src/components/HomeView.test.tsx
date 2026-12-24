@@ -21,6 +21,7 @@ afterEach(() => {
 
 function seed(): void {
   __setMockBackendForTests();
+  useAppStore.getState().setHomeTask('');
   const workflow = createEmptyWorkflow('Weekly report');
   const now = new Date().toISOString();
   useAppStore.setState({
@@ -119,7 +120,10 @@ it('does a task once, right away, without adding a workflow', async () => {
   );
   fireEvent.click(reader);
   await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
-  // The answer is kept, and the box says who does it, and where.
+  // The box is empty for the next task, and says who does it, and where.
+  const box = screen.getByLabelText('Describe what you want done');
+  expect(box).toHaveValue('');
+  fireEvent.change(box, { target: { value: 'Answer the next one' } });
   expect((await backend.roleMapDefault())['generalPurpose']).toBe(profile.id);
   expect(await screen.findByText(/does it now, in its folder/)).toHaveTextContent(
     'My reader does it now, in its folder /home/me/project and with full access to this computer. Change',

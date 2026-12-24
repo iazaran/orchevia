@@ -901,14 +901,17 @@ export function RunsView(): React.JSX.Element {
     const profileId = node.config.agentProfileId ?? '';
     const profile = profiles.find((p) => p.id === profileId);
     if (profile !== undefined) return `${profile.name} (${profile.adapter})`;
-    if (profileId !== '') return `Unknown profile '${profileId}'`;
-    return 'No profile';
+    if (profileId !== '') return 'an AI that is not there any more';
+    return 'no AI chosen';
   };
 
   const nodeFor = (nodeId: string): { label: string; type: string } | null => {
     const node = nodesById.get(nodeId);
     if (node === undefined) return null;
-    return { label: node.label ?? nodeId, type: node.type };
+    return {
+      label: node.label?.trim() || NODE_KIND_META[node.type].label,
+      type: node.type,
+    };
   };
 
   useEffect(() => {
@@ -1810,105 +1813,6 @@ export function RunsView(): React.JSX.Element {
                   </>
                 )}
                 <div id="run-actions" tabIndex={-1} className="run-actions">
-                  {mayRun() &&
-                    (activeRun.status === 'running' || activeRun.status === 'paused') && (
-                      <button
-                        className="btn"
-                        disabled={
-                          pendingRuns.includes(`cancel:${activeRun.id}`) ||
-                          (activeRun.status === 'paused' &&
-                            pendingRuns.includes(`decision:${activeRun.id}`))
-                        }
-                        onClick={() => void cancel(activeRun.id)}
-                      >
-                        Cancel run
-                      </button>
-                    )}
-                  {!isOnce(activeRun) && (
-                    <button
-                      className="btn btn-ghost"
-                      onClick={() => {
-                        void showRunOverlay(activeRun.id).catch((err: unknown) =>
-                          setActionError(errorMessage(err)),
-                        );
-                      }}
-                    >
-                      Show on canvas
-                    </button>
-                  )}
-                  {activeRun.execution?.childPause !== undefined &&
-                    activeRun.status === 'paused' && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const below = activeRun.execution?.childPause?.runId;
-                          if (below !== undefined) openRelated(below);
-                        }}
-                      >
-                        Open the waiting run
-                      </button>
-                    )}
-                  {mayEdit() && (
-                    <RememberRunButton
-                      run={activeRun}
-                      onMessage={(text, variant) => {
-                        setMessage(text, variant);
-                      }}
-                    />
-                  )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.spendPause && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const pause = activeRun.execution?.spendPause;
-                          if (pause) setSpendDecision({ runId: activeRun.id, pause });
-                        }}
-                      >
-                        Review spend pause
-                      </button>
-                    )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.feedback?.pause && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => setFeedbackPauseOpen(true)}
-                      >
-                        Review feedback pause
-                      </button>
-                    )}
-                  {mayRun() &&
-                    activeRun.status === 'paused' &&
-                    activeRun.execution?.usagePause && (
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => {
-                          const pause = activeRun.execution?.usagePause;
-                          if (pause) setUsageDecision({ runId: activeRun.id, pause });
-                        }}
-                      >
-                        Review usage pause
-                      </button>
-                    )}
-                  {mayRun() && activeRun.status === 'paused' && questionsPaused && (
-                    <button
-                      className="btn btn-primary"
-                      disabled={waitingQuestions.length === 0}
-                      onClick={() => {
-                        const first = waitingQuestions[0];
-                        if (first === undefined) return;
-                        const panel = document.getElementById(
-                          `questions-${String(first.resultId)}`,
-                        );
-                        panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-                        panel?.querySelector<HTMLElement>('.question-card')?.focus();
-                      }}
-                    >
-                      Answer questions
-                    </button>
-                  )}
                   {mayRun() && approvalWaits && (
                     <>
                       <button
@@ -1933,6 +1837,105 @@ export function RunsView(): React.JSX.Element {
                       </button>
                     </>
                   )}
+                  {activeRun.execution?.childPause !== undefined &&
+                    activeRun.status === 'paused' && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const below = activeRun.execution?.childPause?.runId;
+                          if (below !== undefined) openRelated(below);
+                        }}
+                      >
+                        Open the waiting run
+                      </button>
+                    )}
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.spendPause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const pause = activeRun.execution?.spendPause;
+                          if (pause) setSpendDecision({ runId: activeRun.id, pause });
+                        }}
+                      >
+                        Decide about the limit
+                      </button>
+                    )}
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.feedback?.pause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => setFeedbackPauseOpen(true)}
+                      >
+                        Decide about the corrections
+                      </button>
+                    )}
+                  {mayRun() &&
+                    activeRun.status === 'paused' &&
+                    activeRun.execution?.usagePause && (
+                      <button
+                        className="btn btn-primary"
+                        onClick={() => {
+                          const pause = activeRun.execution?.usagePause;
+                          if (pause) setUsageDecision({ runId: activeRun.id, pause });
+                        }}
+                      >
+                        Decide about the usage limit
+                      </button>
+                    )}
+                  {mayRun() && activeRun.status === 'paused' && questionsPaused && (
+                    <button
+                      className="btn btn-primary"
+                      disabled={waitingQuestions.length === 0}
+                      onClick={() => {
+                        const first = waitingQuestions[0];
+                        if (first === undefined) return;
+                        const panel = document.getElementById(
+                          `questions-${String(first.resultId)}`,
+                        );
+                        panel?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                        panel?.querySelector<HTMLElement>('.question-card')?.focus();
+                      }}
+                    >
+                      Answer questions
+                    </button>
+                  )}
+                  {!isOnce(activeRun) && (
+                    <button
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        void showRunOverlay(activeRun.id).catch((err: unknown) =>
+                          setActionError(errorMessage(err)),
+                        );
+                      }}
+                    >
+                      Show on canvas
+                    </button>
+                  )}
+                  {mayEdit() && (
+                    <RememberRunButton
+                      run={activeRun}
+                      onMessage={(text, variant) => {
+                        setMessage(text, variant);
+                      }}
+                    />
+                  )}
+                  {mayRun() &&
+                    (activeRun.status === 'running' || activeRun.status === 'paused') && (
+                      <button
+                        className="btn btn-ghost"
+                        disabled={
+                          pendingRuns.includes(`cancel:${activeRun.id}`) ||
+                          (activeRun.status === 'paused' &&
+                            pendingRuns.includes(`decision:${activeRun.id}`))
+                        }
+                        onClick={() => void cancel(activeRun.id)}
+                      >
+                        Cancel run
+                      </button>
+                    )}
                 </div>
                 {mayRun() &&
                   activeRun.status === 'paused' &&

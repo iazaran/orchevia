@@ -63,7 +63,7 @@ export function WorkflowInputFields({
         return (
           <div className="field" key={input.name}>
             <div className="field-label-row">
-              <label className="field-label" htmlFor={id}>
+              <label className="field-label own-words" htmlFor={id}>
                 {input.label ?? input.name}
                 {input.required ? ' (required)' : ''}
               </label>
@@ -71,13 +71,13 @@ export function WorkflowInputFields({
                 <button
                   type="button"
                   className="btn btn-ghost btn-inline"
-                  aria-label={`Reset ${label} to workflow default`}
+                  aria-label={`Use the usual answer for ${label}`}
                   onClick={() => {
                     document.getElementById(id)?.focus({ preventScroll: true });
                     onReset(input.name);
                   }}
                 >
-                  Reset to default
+                  Use the usual answer
                 </button>
               )}
               {!sources &&
@@ -199,7 +199,7 @@ export function WorkflowInputFields({
               input.default !== undefined &&
               input.default !== '' && (
                 <span className="field-hint input-default" title={input.default}>
-                  {overridden ? 'Workflow default' : 'Using workflow default'} ·{' '}
+                  {overridden ? 'Usual answer' : 'This is the usual answer'}:{' '}
                   {input.default}
                 </span>
               )}

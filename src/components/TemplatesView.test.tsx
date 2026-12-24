@@ -22,7 +22,7 @@ it('creates a template from pasted workflow JSON with no selected workflow', asy
   const before = await backend.listWorkflows();
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
   const text = JSON.stringify({
     version: 1,
     name: 'Direct template',
@@ -55,7 +55,7 @@ it('leaves invalid pasted JSON editable with a clear validation error', async ()
   });
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
   const input = screen.getByRole('textbox', { name: 'The workflow or template' });
   await user.click(input);
   const text = JSON.stringify({ version: 1, name: 'Broken', nodes: [], edges: [] });
@@ -85,7 +85,7 @@ it('lists declared tools the mapped profile lacks right after import', async () 
   });
   render(<TemplatesView />);
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Import JSON…' }));
+  await user.click(screen.getByRole('button', { name: 'Import…' }));
   await user.click(screen.getByRole('textbox', { name: 'The workflow or template' }));
   await user.paste(
     JSON.stringify({

@@ -630,7 +630,8 @@ export function HomeView(): React.JSX.Element {
   const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
   const { personal, questionsLeft } = usePersonalProfile();
   const goalInput = useRef<HTMLTextAreaElement>(null);
-  const [goal, setGoal] = useState('');
+  const goal = useAppStore((s) => s.homeTask);
+  const setGoal = useAppStore((s) => s.setHomeTask);
   const [doing, setDoing] = useState(false);
   // Who does a task, and the question for it: `start` goes on with the task.
   const [agentId, setAgentId] = useState<string | null>(null);
@@ -795,6 +796,7 @@ export function HomeView(): React.JSX.Element {
   const draft = (text: string): void => {
     const trimmed = text.trim();
     if (trimmed === '') return;
+    setGoal('');
     setPendingIntent({ kind: 'generate', goal: trimmed });
     setView('workflows');
   };
@@ -832,7 +834,9 @@ export function HomeView(): React.JSX.Element {
             return;
           }
         }
-        await openRunInRuns(await doTask(goal, by));
+        const runId = await doTask(goal, by);
+        setGoal('');
+        await openRunInRuns(runId);
       } catch (err) {
         const message = errorMessage(err);
         pushUiNotice({ content: message, text: message, variant: 'error' });
