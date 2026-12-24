@@ -503,6 +503,16 @@ fn folders(workflow: &Workflow, tree: &Tree, root: Option<&Path>) -> BTreeSet<Pa
     found
 }
 
+/// Several files can be typed one in each line. The run keeps them as a list.
+fn as_lists(workflow: &Workflow, values: &mut HashMap<String, String>) {
+    let several = (workflow.inputs.iter()).filter(|input| input.path_kind() == Some("files"));
+    for input in several {
+        if let Some(value) = values.get_mut(&input.name) {
+            *value = crate::workflow::file_list(&crate::workflow::input_files(value));
+        }
+    }
+}
+
 /// What a browser may look at.
 struct Seen<'a> {
     tree: &'a Tree,
@@ -536,7 +546,12 @@ impl Seen<'_> {
                     // A list of files is one for each of them.
                     !has_changed(template)
                         || match crate::file_step::listed(&path) {
-                            Some(files) if work.action == FileAction::Invoice => {
+                            Some(files)
+                                if matches!(
+                                    work.action,
+                                    FileAction::Invoice | FileAction::Read
+                                ) =>
+                            {
                                 files.iter().all(|path| one(path))
                             }
                             _ => one(&path),
@@ -577,6 +592,7 @@ impl Seen<'_> {
                         values.insert(name.clone(), value);
                     }
                 }
+                as_lists(below, &mut values);
                 now.is_empty() || self.files(below, &values, &now, level + 1)
             })
         })
@@ -724,6 +740,7 @@ pub fn check(
         .filter_map(|input| Some((input.name.clone(), input.default.clone()?)))
         .collect();
     values.extend(inputs.clone());
+    as_lists(workflow, &mut values);
     let seen = Seen { tree, home, root };
     if !changed.is_empty() && !seen.files(workflow, &values, &changed, 0) {
         return Err("With these values, a step would use a file that this browser may not see. Choose another name, or start this run on the computer.".into());

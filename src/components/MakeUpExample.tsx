@@ -4,7 +4,7 @@ import { errorMessage } from '../lib/errors';
 import type { Example } from '../lib/examples';
 import type { MadeUpWord } from '../lib/routine';
 import { KINDS } from '../lib/share-copy';
-import type { Workflow } from '../lib/workflow';
+import { inputInWords, type Workflow } from '../lib/workflow';
 import { Notice } from './Notice';
 
 /** The words with the values of the person, for texts on this page. */
@@ -158,7 +158,7 @@ export function MakeUpExample({
                 <dt dir="auto">
                   {workflow.inputs?.find((input) => input.name === key)?.label ?? key}
                 </dt>
-                <dd dir="auto">{swapped(value, words)}</dd>
+                <dd dir="auto">{swapped(inputInWords(value), words)}</dd>
               </div>
             ))}
             {text.trim() !== '' && (

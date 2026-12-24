@@ -113,7 +113,7 @@
     },
     {
       "code": "input-path-missing",
-      "reason": "Checked when a run starts: a file or folder input's full path must exist on this computer, which the browser cannot see."
+      "reason": "Checked when a run starts: the full paths of a file, files or folder input must exist on this computer, which the browser cannot see."
     },
     {
       "code": "agent-role-unresolved",

@@ -66,7 +66,7 @@ that nobody has tried on a real computer yet.
 - **PowerShell scripts.** Windows does not run `.ps1` files until you allow it, and the
   step then says that running scripts is disabled. Microsoft explains
   [how to allow it](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_execution_policies).
-- **Paths.** You can type `C:\work\notes` or `C:/work/notes`. A file or folder input
+- **Paths.** You can type `C:\work\notes` or `C:/work/notes`. An input for a file, for several files or for a folder
   reaches a workflow as `C:/work/notes`, because a shell reads `\` in another way. A
   workflow that names a folder of another system, such as `/home/me/project`, cannot run
   until you choose a folder of this computer. A path without its drive, such as

@@ -603,6 +603,33 @@ async fn secrets_stay_out_of_lists_and_errors() {
     assert!(!done.out.contains("private"), "{}", done.out);
 }
 
+#[tokio::test]
+async fn an_input_for_several_files_is_given_once_for_each_file() {
+    let home = Home::new();
+    let at = |name: &str| {
+        let path = home.dir.path().join(name);
+        std::fs::write(&path, name).unwrap();
+        crate::paths::with_slashes(&path)
+    };
+    let (one, two) = (at("one.txt"), at("two, 2.txt"));
+    let inputs = json!([{"name": "papers", "kind": "files", "required": true}]);
+    let node = shell("printf '%s' {{input.papers}}");
+    home.save("w", "W", inputs, &[("s", node)]);
+    let (a, b) = (format!("papers={one}"), format!("papers={two}"));
+    let done = home.call(&["run", "w", "--input", &a, "--input", &b]).await;
+    assert_eq!(done.code, SUCCEEDED, "{}", done.err);
+    let run = home.db().list_runs(1).unwrap().remove(0);
+    let run = home.db().get_run(&run.id).unwrap().unwrap();
+    let kept: Value = serde_json::from_str(&run.inputs["papers"]).unwrap();
+    assert_eq!(kept, json!([one, two]));
+    // One that is not there stops the run before it starts.
+    let gone = home.dir.path().join("gone.txt").display().to_string();
+    let line = format!("papers={gone}");
+    let done = home.call(&["run", "w", "--input", &a, "--input", &line]).await;
+    assert_eq!(done.code, NOT_STARTED);
+    assert!(done.err.contains("is not there"), "{}", done.err);
+}
+
 fn team_file(home: &Home) -> String {
     let folder = home.dir.path().join("repo/.orchevia/workflows");
     std::fs::create_dir_all(&folder).unwrap();
