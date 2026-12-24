@@ -1,7 +1,17 @@
 /* Connected mailboxes and reply drafts (v1.2.0). */
 .mail-ways {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
   margin-bottom: 14px;
+}
+.mail-ways > .field-label {
+  display: block;
+  margin-bottom: 6px;
+}
+.mail-ways > .choice-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.choice-grid + .mail-ways,
+.choice-grid + .field > .mail-ways {
+  margin-top: 16px;
 }
 
 .settings-card .mail-ways {

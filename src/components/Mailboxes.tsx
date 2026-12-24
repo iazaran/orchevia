@@ -72,25 +72,31 @@ export function MailWays({
   value?: MailWay;
   onPick: (way: MailWay) => void;
 }): React.JSX.Element {
+  const label = useId();
   return (
-    <div className="choice-grid mail-ways" role="group" aria-label="Which mailbox?">
-      {WAYS.map(({ id, title, help, icon }) => (
-        <button
-          key={id}
-          type="button"
-          className="choice-card"
-          aria-pressed={value === undefined ? undefined : value === id}
-          onClick={() => onPick(id)}
-        >
-          <span className="choice-card-icon">
-            <Icon name={icon} />
-          </span>
-          <span className="choice-card-text">
-            <strong>{title}</strong>
-            <span>{help}</span>
-          </span>
-        </button>
-      ))}
+    <div className="mail-ways" role="group" aria-labelledby={label}>
+      <span id={label} className={value === undefined ? 'sr-only' : 'field-label'}>
+        Which mailbox?
+      </span>
+      <div className="choice-grid">
+        {WAYS.map(({ id, title, help, icon }) => (
+          <button
+            key={id}
+            type="button"
+            className="choice-card"
+            aria-pressed={value === undefined ? undefined : value === id}
+            onClick={() => onPick(id)}
+          >
+            <span className="choice-card-icon">
+              <Icon name={icon} />
+            </span>
+            <span className="choice-card-text">
+              <strong>{title}</strong>
+              <span>{help}</span>
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

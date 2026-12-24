@@ -1,5 +1,6 @@
 import { useId, useState, type Dispatch, type SetStateAction } from 'react';
 import { inputPathKind, normalizePathInput, type WorkflowInput } from '../lib/workflow';
+import { isOwnId } from '../lib/watch-use';
 import { useAppStore } from '../store';
 import { BrowseButton } from './DirPicker';
 
@@ -43,6 +44,7 @@ export function WorkflowInputFields({
         }
         const overridden = Object.hasOwn(inputs, input.name);
         const value = (overridden ? inputs[input.name] : input.default) ?? '';
+        if (value === '' && isOwnId(input)) return null;
         const id = `${prefix}-input-${input.name}`;
         const hintId = `${id}-hint`;
         const sources =

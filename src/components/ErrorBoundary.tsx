@@ -3,11 +3,12 @@ import { errorMessage } from '../lib/errors';
 import { Notice } from './Notice';
 
 /**
- * Last-resort crash net: if any view throws during render, show a recoverable
- * message instead of a blank window. Keyed by view so switching views resets it.
+ * Last-resort crash net: when a page or a window throws while it is drawn, say
+ * so and offer a way on instead of an empty app. A page is keyed by its view, so
+ * going to another one resets it. A window goes away with `onClose`.
  */
 export class ViewErrorBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; onClose?: () => void },
   { error: string | null }
 > {
   state: { error: string | null } = { error: null };
@@ -17,32 +18,42 @@ export class ViewErrorBoundary extends Component<
   }
 
   render(): ReactNode {
-    if (this.state.error !== null) {
-      return (
-        <div className="view">
-          <Notice variant="error">
-            <strong>This view crashed instead of rendering.</strong>
-            <div className="tool-version" style={{ marginTop: 6 }}>
-              {this.state.error}
-            </div>
-            <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  window.location.reload();
-                }}
-              >
-                Reload app
+    const { error } = this.state;
+    const { children, onClose } = this.props;
+    if (error === null) return children;
+    return (
+      <div className={onClose ? 'window-problem' : 'view'}>
+        <Notice variant="error">
+          <strong>
+            {onClose
+              ? 'This window could not be shown.'
+              : 'This page could not be shown.'}
+          </strong>
+          <p>
+            Everything that you saved is still there. Load Orchevia again. If this comes
+            back, report it with the details below.
+          </p>
+          <div className="step-row">
+            <button
+              className="btn btn-primary"
+              onClick={() => {
+                window.location.reload();
+              }}
+            >
+              Load Orchevia again
+            </button>
+            {onClose && (
+              <button className="btn" onClick={onClose}>
+                Close
               </button>
-            </div>
-            <p className="field-hint">
-              Your workflows and history live in local SQLite — reloading loses nothing
-              saved.
-            </p>
-          </Notice>
-        </div>
-      );
-    }
-    return this.props.children;
+            )}
+          </div>
+          <details className="problem-details">
+            <summary>Details</summary>
+            <code dir="ltr">{error}</code>
+          </details>
+        </Notice>
+      </div>
+    );
   }
 }

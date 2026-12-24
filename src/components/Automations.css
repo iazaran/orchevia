@@ -4,7 +4,8 @@
   margin-bottom: 14px;
 }
 
-.automation-inputs h4 {
+.automation-inputs h4,
+.automation-inputs > .section-title {
   margin: 12px 0 6px;
 }
 

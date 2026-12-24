@@ -34,7 +34,7 @@ import {
 import { formatUsd } from '../lib/usage';
 import { isOutlookMailbox } from '../lib/watch';
 import { completeAddress, KINDS } from '../lib/watch-kinds';
-import { usesArrival } from '../lib/watch-use';
+import { isOwnId, usesArrival } from '../lib/watch-use';
 import type { StoredWorkflow, Workflow } from '../lib/workflow';
 import { AttemptEstimate } from './AttemptEstimate';
 import { DirPicker } from './DirPicker';
@@ -310,7 +310,9 @@ function Choose({
     source === null || source === 'paste'
       ? { [draft.paste]: undefined }
       : automationTriggerInputs(workflow, form);
-  const asked = inputs.filter(({ name }) => !Object.hasOwn(trigger, name));
+  const asked = inputs.filter(
+    (input) => !Object.hasOwn(trigger, input.name) && !isOwnId(input),
+  );
   const pick = (next: Source): void =>
     set({
       source: next,

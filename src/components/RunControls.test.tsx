@@ -632,6 +632,25 @@ it('offers choices, long text and help text, and refuses values outside the choi
   );
 });
 
+it('does not ask for an id that only a mail can fill in', () => {
+  const workflow = createEmptyWorkflow('Answer');
+  workflow.inputs = [
+    { name: 'mailText', label: 'Text of the mail' },
+    { name: 'mailId', label: 'Mail in Outlook' },
+    { name: 'mailAccount', label: 'Mailbox in Outlook' },
+  ];
+  render(
+    <StartRunDialog
+      workflow={workflow}
+      initialMode="live"
+      onStart={vi.fn()}
+      onClose={() => undefined}
+    />,
+  );
+  expect(screen.getByLabelText('Text of the mail')).toBeVisible();
+  expect(screen.queryByText(/in Outlook/)).toBeNull();
+});
+
 it('names the choices when a remembered value is no longer one of them', async () => {
   const workflow = createEmptyWorkflow('Choices');
   workflow.inputs = [{ name: 'size', options: ['Small', 'Large'] }];

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ViewErrorBoundary } from './ErrorBoundary';
 
 function Boom(): React.JSX.Element {
@@ -25,8 +25,31 @@ describe('view error boundary', () => {
         </ViewErrorBoundary>,
       );
       expect(screen.getByRole('alert')).toBeDefined();
-      expect(screen.getByText(/crashed instead of rendering/)).toBeDefined();
-      expect(screen.getByText('Reload app')).toBeDefined();
+      expect(screen.getByText('This page could not be shown.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Load Orchevia again' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+      expect(screen.getByText('canvas exploded')).toBeInTheDocument();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('lets a window go away and keeps the rest of the app', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const close = vi.fn();
+    try {
+      render(
+        <>
+          <span>the page behind it</span>
+          <ViewErrorBoundary onClose={close}>
+            <Boom />
+          </ViewErrorBoundary>
+        </>,
+      );
+      expect(screen.getByText('This window could not be shown.')).toBeVisible();
+      expect(screen.getByText('the page behind it')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(close).toHaveBeenCalledOnce();
     } finally {
       vi.restoreAllMocks();
     }

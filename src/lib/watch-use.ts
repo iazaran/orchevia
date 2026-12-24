@@ -55,6 +55,10 @@ export const brought = (kind: WatcherKind): readonly string[] => [
   ...(ALSO[kind] ?? []),
 ];
 
+/** An id of Orchevia itself, which only a start with a mail can fill in. */
+export const isOwnId = ({ name, required }: WorkflowInput): boolean =>
+  required !== true && (ALSO.newMail ?? []).includes(name);
+
 /** Whether a step reads anything of what arrives. */
 export function usesArrival(workflow: Workflow, kind: WatcherKind): boolean {
   const names = brought(kind);

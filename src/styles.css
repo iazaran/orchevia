@@ -1997,6 +1997,18 @@ details[open] > .gen-summary::after {
   background: var(--accent);
 }
 /* Pick cards: a whole card is the button; pressed ones carry the accent. */
+/* A window that could not be shown stands above the page. */
+.window-problem {
+  padding: 16px 16px 0;
+}
+.problem-details {
+  margin-top: 10px;
+}
+.problem-details code {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
 .choice-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));

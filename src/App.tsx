@@ -53,6 +53,9 @@ const NAV: { id: View; label: string; icon: IconName }[] = [
   { id: 'automations', label: 'Automations', icon: 'automations' },
 ];
 
+/** For what a button does later, outside of drawing. */
+const store = useAppStore.getState;
+
 export function App(): React.JSX.Element {
   const view = useAppStore((s) => s.view);
   const setView = useAppStore((s) => s.setView);
@@ -472,19 +475,48 @@ export function App(): React.JSX.Element {
         <UpdateBanner />
         <AccessNote keep={view === 'settings'} />
         <NoticeHost />
-        {firstResultOpen && <FirstResult />}
-        {wizardOpen && (
-          <OnboardingWizard
-            onClose={() => {
-              setWizardOpen(false);
-            }}
-          />
+        {firstResultOpen && (
+          <ViewErrorBoundary onClose={() => store().setFirstResultOpen(false)}>
+            <FirstResult />
+          </ViewErrorBoundary>
         )}
-        {repeatsOpen && <RepeatedWorkDialog onClose={() => setRepeatsOpen(false)} />}
-        {lookout && <Lookout key={lookout.kind} target={lookout} />}
-        {alongside && <AlongsideWindow key={alongside.kind} target={alongside} />}
-        {teachOpen && <TeachWindow />}
-        {demo !== null && <CatchDemosWindow first={demo} />}
+        {wizardOpen && (
+          <ViewErrorBoundary onClose={() => setWizardOpen(false)}>
+            <OnboardingWizard
+              onClose={() => {
+                setWizardOpen(false);
+              }}
+            />
+          </ViewErrorBoundary>
+        )}
+        {repeatsOpen && (
+          <ViewErrorBoundary onClose={() => setRepeatsOpen(false)}>
+            <RepeatedWorkDialog onClose={() => setRepeatsOpen(false)} />
+          </ViewErrorBoundary>
+        )}
+        {lookout && (
+          <ViewErrorBoundary key={lookout.kind} onClose={() => store().setLookout(null)}>
+            <Lookout target={lookout} />
+          </ViewErrorBoundary>
+        )}
+        {alongside && (
+          <ViewErrorBoundary
+            key={alongside.kind}
+            onClose={() => store().setAlongside(null)}
+          >
+            <AlongsideWindow target={alongside} />
+          </ViewErrorBoundary>
+        )}
+        {teachOpen && (
+          <ViewErrorBoundary onClose={() => store().setTeachOpen(false)}>
+            <TeachWindow />
+          </ViewErrorBoundary>
+        )}
+        {demo !== null && (
+          <ViewErrorBoundary key={demo} onClose={() => store().setDemo(null)}>
+            <CatchDemosWindow first={demo} />
+          </ViewErrorBoundary>
+        )}
         {shortcutsOpen && (
           <ShortcutsDialog
             onClose={() => {
