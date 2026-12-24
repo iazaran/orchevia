@@ -25,6 +25,7 @@ import type { DraftResource, ResourceState } from './draft-review';
 import { MockPrivacy } from './mock-private';
 import {
   conflictsIn,
+  providerOf,
   stricter,
   type AiPreview,
   type Hidden,
@@ -454,6 +455,16 @@ import {
   type MockPilotData,
 } from './mock-benefit';
 import type { Pilot, PilotChange, PilotResult } from './pilot';
+import type {
+  AdvisorChange,
+  AdvisorState,
+  AdvisorLooked,
+  Evidence as AdvisorEvidence,
+  Place as AdvisorPlace,
+  Split,
+} from './advisor';
+import { splitProcess } from './advisor-steps';
+import { MockAdvisor, type MockAdvisorData } from './mock-advisor';
 import {
   MAX_WORK_VALUE_BYTES,
   parseWorkValue,
@@ -939,6 +950,22 @@ export interface Backend {
   pilotResult(id: string): Promise<PilotResult>;
   /** Resolves to null when the pilot is deleted. */
   changePilot(change: PilotChange): Promise<Pilot | null>;
+  /** What the advisor knows so far. Nothing is looked at for it. */
+  getAdvice(): Promise<AdvisorState>;
+  /** The lines behind one task, if the person kept them. */
+  advisorEvidence(task: string): Promise<AdvisorEvidence[]>;
+  /** One look at the one place that the person allows with it. */
+  lookWithAdvisor(place: AdvisorPlace, keep: boolean): Promise<AdvisorLooked>;
+  /** End a look or a question to an AI. */
+  stopAdvisor(): Promise<boolean>;
+  changeAdvice(change: AdvisorChange): Promise<AdvisorState>;
+  /** Really deletes everything that the advisor kept. */
+  forgetAdvice(): Promise<AdvisorState>;
+  /** The steps of a described process, by rules on this computer. */
+  splitProcess(text: string): Promise<Split>;
+  readProcessDocument(path: string): Promise<string>;
+  /** The same by an AI. `to` is whom the person said yes to. */
+  splitProcessWithAi(profileId: string, text: string, to: string): Promise<Split>;
   /** The same after asking GitHub whether its pull requests changed. */
   lookAtEvidenceAgain(runId: string): Promise<RunEvidence>;
   /** What a person may not want to show in a text, before they share it. */
@@ -1866,6 +1893,33 @@ class TauriBackend implements Backend {
   }
   changePilot(change: PilotChange): Promise<Pilot | null> {
     return this.invoke('change_pilot', { change });
+  }
+  getAdvice(): Promise<AdvisorState> {
+    return this.invoke('get_advice');
+  }
+  advisorEvidence(task: string): Promise<AdvisorEvidence[]> {
+    return this.invoke('advisor_evidence', { task });
+  }
+  lookWithAdvisor(place: AdvisorPlace, keep: boolean): Promise<AdvisorLooked> {
+    return this.invoke('look_with_advisor', { place, keep });
+  }
+  stopAdvisor(): Promise<boolean> {
+    return this.invoke('stop_advisor');
+  }
+  changeAdvice(change: AdvisorChange): Promise<AdvisorState> {
+    return this.invoke('change_advice', { change });
+  }
+  forgetAdvice(): Promise<AdvisorState> {
+    return this.invoke('forget_advice');
+  }
+  splitProcess(text: string): Promise<Split> {
+    return this.invoke('split_process', { text });
+  }
+  readProcessDocument(path: string): Promise<string> {
+    return this.invoke('read_process_document', { path });
+  }
+  splitProcessWithAi(profileId: string, text: string, to: string): Promise<Split> {
+    return this.invoke('split_process_with_ai', { ask: { profileId, text, to } });
   }
   lookAtEvidenceAgain(runId: string): Promise<RunEvidence> {
     return this.invoke('look_at_evidence_again', { runId });
@@ -2910,9 +2964,11 @@ class MockBackend implements Backend {
         projectFiles?: MockProjectData;
         lookouts?: MockLookoutData;
         pilots?: MockPilotData;
+        advisor?: MockAdvisorData;
         alongside?: MockAlongsideData;
       };
       if (data.pilots) this.pilots.restore(data.pilots);
+      if (data.advisor) this.advisor.restore(data.advisor);
       if (data.lookouts) this.lookouts.restore(data.lookouts);
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.versions = new Map(data.versions ?? []);
@@ -3049,6 +3105,7 @@ class MockBackend implements Backend {
           projectFiles: this.projectFiles.data(),
           lookouts: this.lookouts.data(),
           pilots: this.pilots.data(),
+          advisor: this.advisor.data(),
           ...(this.alongside.data().length === 0
             ? {}
             : { alongside: this.alongside.data() }),
@@ -7616,6 +7673,72 @@ class MockBackend implements Backend {
     const changed = await this.pilots.change(structuredClone(change), new Date());
     this.persist();
     return changed;
+  }
+
+  private readonly advisor = new MockAdvisor({
+    benefit: this.benefitHost,
+    workflows: () => [...this.workflows.values()],
+    pilot: async (workflowId) => {
+      const pilot = this.pilots.list().find((one) => one.workflowId === workflowId);
+      if (pilot === undefined) return undefined;
+      return (await this.pilots.result(pilot.id, new Date())).judged.conclusion;
+    },
+    changed: () => {
+      this.persist();
+    },
+  });
+
+  getAdvice(): Promise<AdvisorState> {
+    return this.advisor.state(Date.now());
+  }
+
+  async advisorEvidence(task: string): Promise<AdvisorEvidence[]> {
+    return structuredClone(this.advisor.lines(task));
+  }
+
+  lookWithAdvisor(place: AdvisorPlace, keep: boolean): Promise<AdvisorLooked> {
+    return this.advisor.look(structuredClone(place), keep, Date.now());
+  }
+
+  async stopAdvisor(): Promise<boolean> {
+    return this.advisor.stop();
+  }
+
+  changeAdvice(change: AdvisorChange): Promise<AdvisorState> {
+    return this.advisor.change(structuredClone(change), Date.now());
+  }
+
+  forgetAdvice(): Promise<AdvisorState> {
+    return this.advisor.forget(Date.now());
+  }
+
+  async splitProcess(text: string): Promise<Split> {
+    return splitProcess(text);
+  }
+
+  async readProcessDocument(path: string): Promise<string> {
+    if (!/\.(txt|md|markdown|text|docx)$/iu.test(path.trim()))
+      throw new Error(
+        'This file cannot be read as text. Choose a .txt, .md or .docx file, or paste the text.',
+      );
+    // The browser preview opens no file.
+    return 'Orders by phone:\n1. Write down the order\n2. Check the stock\n3. Send the confirmation\n4. File the order';
+  }
+
+  async splitProcessWithAi(profileId: string, text: string, to: string): Promise<Split> {
+    const profile = this.profiles.get(profileId);
+    if (profile === undefined)
+      throw new Error('This AI is not there any more. Choose another one.');
+    const { name, here } = providerOf(profile);
+    if (this.privacy.forAll().mayLeave === 'local' && !here)
+      throw new Error(
+        `The AI '${profile.name}' sends its texts to ${name}, and here nothing may leave this computer. Choose an AI on this computer, such as Ollama or LM Studio.`,
+      );
+    if (name !== to)
+      throw new Error(
+        `This AI sends its texts to ${name} now. Look at it again and say yes to that first.`,
+      );
+    return this.advisor.askAi(text);
   }
 
   async runEvidence(runId: string): Promise<RunEvidence> {
