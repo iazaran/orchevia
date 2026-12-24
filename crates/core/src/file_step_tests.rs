@@ -313,6 +313,10 @@ fn only_the_person_chooses_the_folder() {
         ("a\nb.md", vec![]),
         ("report.PDF", vec![]),
         ("{{input.where}}", vec![("input.where", "x.docx")]),
+        // The folder alone would become the file.
+        ("docs/", vec![]),
+        ("docs/{{input.name}}", vec![("input.name", "")]),
+        ("docs/{{input.name}}", vec![("input.name", "..")]),
     ] {
         assert!(here(save(path), "", &vars).is_err(), "{path}");
     }
@@ -378,12 +382,30 @@ fn a_link_is_followed_only_when_the_person_named_it() {
 fn a_step_up_never_waits_for_a_folder_that_is_made_later() {
     let dir = tempfile::tempdir().unwrap();
     let root = crate::paths::real(dir.path()).unwrap();
-    assert_eq!(straight(&root.join("new/../a/./b.md")), root.join("a/b.md"));
+    assert_eq!(
+        straight(&root.join("new/../a/./b.md")),
+        Ok(root.join("a/b.md"))
+    );
     #[cfg(unix)]
     {
         std::fs::create_dir_all(root.join("far/deep")).unwrap();
         std::os::unix::fs::symlink(root.join("far/deep"), root.join("near")).unwrap();
-        assert_eq!(straight(&root.join("near/../b.md")), root.join("far/b.md"));
+        // `..` after a link is not the folder that it reads like.
+        let near = root.join("near/../b.md");
+        assert_eq!(straight(&near), Err(root.join("near")));
+        let work = |action| FileWork {
+            action,
+            ..FileWork::default()
+        };
+        assert_eq!(settled(&near, &work(FileAction::Read)), Ok(near.clone()));
+        let refused = settled(&near, &work(FileAction::Save)).unwrap_err();
+        assert!(refused.contains("is a link to another folder"), "{refused}");
+        // A link on the way that changes nothing is fine.
+        std::os::unix::fs::symlink(root.join("far"), root.join("also")).unwrap();
+        assert_eq!(
+            straight(&root.join("also/deep/../b.md")),
+            Ok(root.join("also/b.md"))
+        );
     }
 }
 

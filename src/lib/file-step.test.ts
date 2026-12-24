@@ -87,6 +87,19 @@ describe('where a file goes', () => {
         'node.ai': '...',
       }),
     ).toThrow('The file has no name');
+    expect(() => place('save', 'in/{{node.ai.output}}/../../b.md')).toThrow(
+      'cannot stand after a name',
+    );
+    expect(place('save', 'in/../{{node.ai.output}}.md')).toBe('in/../ssh-keys.md');
+  });
+
+  it('wants a name for the file that it writes', () => {
+    for (const path of ['/work/report.pdf/', 'notes/..', '.', 'notes\\ '])
+      expect(fileProblems({ action: 'save', path, text: 'x' }), path).toEqual([
+        'Write the name of the file after its folder.',
+      ]);
+    expect(fileProblems({ action: 'list', path: '/work/' })).toEqual([]);
+    expect(fileProblems({ action: 'save', path: '.env', text: 'x' })).toEqual([]);
   });
 
   it('knows when a text is not all the person’s own', () => {

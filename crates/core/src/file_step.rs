@@ -94,6 +94,13 @@ fn wrong_ending(path: &str) -> Option<String> {
     })
 }
 
+/// Without a name at the end, the folder itself would be taken for the file.
+fn no_name(path: &str) -> Option<String> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    (!path.is_empty() && matches!(name, "" | "." | ".."))
+        .then(|| "Write the name of the file after its folder.".to_string())
+}
+
 /// The settings that miss something or cannot work. Mirrors `fileProblems`.
 pub fn problems(work: &FileWork) -> Vec<String> {
     let mut found = Vec::new();
@@ -105,7 +112,7 @@ pub fn problems(work: &FileWork) -> Vec<String> {
         });
     }
     if work.writes() {
-        found.extend(wrong_ending(path));
+        found.extend(no_name(path).or_else(|| wrong_ending(path)));
         if work.text.as_deref().unwrap_or("").trim().is_empty() {
             found.push("Write what goes into the file.".into());
         }
@@ -269,24 +276,44 @@ fn folder_before<'a>(template: &'a str, names: &[String]) -> &'a str {
 }
 
 /// The same place without `..`. A folder that is not there yet would otherwise
-/// make it another place as soon as the folder is made.
-fn straight(path: &Path) -> PathBuf {
+/// make it another place as soon as the folder is made. `Err` is the link after
+/// which `..` leads somewhere else than it reads.
+fn straight(path: &Path) -> Result<PathBuf, PathBuf> {
     let mut plain = PathBuf::new();
+    let mut astray = None;
     for part in path.components() {
         match part {
             Component::CurDir => {}
             Component::ParentDir => {
                 // Above a link is above the folder that it leads to. Windows
                 // reads the names only.
-                if cfg!(unix) {
-                    plain = crate::paths::real(&plain).unwrap_or(plain);
-                }
+                let real = crate::paths::real(&plain).ok().filter(|_| cfg!(unix));
+                let link = plain.clone();
                 plain.pop();
+                if let Some(above) = real.as_deref().and_then(Path::parent) {
+                    if crate::paths::real(&plain).is_ok_and(|named| named != above) {
+                        astray = Some(link);
+                        break;
+                    }
+                }
             }
             part => plain.push(part),
         }
     }
-    plain
+    astray.map_or(Ok(plain), Err)
+}
+
+/// The place without `..`. A file that is written never gets out of a folder
+/// that way. What is read is read where the system finds it.
+fn settled(path: &Path, work: &FileWork) -> Result<PathBuf, String> {
+    match straight(path) {
+        Ok(plain) => Ok(plain),
+        Err(_) if !work.writes() => Ok(path.to_path_buf()),
+        Err(link) => Err(format!(
+            "'{}' is a link to another folder, so '..' after it leads somewhere else than it reads. Write the folder itself.",
+            shown(&link)
+        )),
+    }
 }
 
 /// The place of the file, with its values filled in.
@@ -335,8 +362,10 @@ pub(crate) fn place(
     if path.contains(['\n', '\r', '\0']) {
         return Err("The path has more than one line. It must be the path of one file.".into());
     }
-    if let Some(problem) = wrong_ending(path).filter(|_| work.writes()) {
-        return Err(problem);
+    if work.writes() {
+        if let Some(problem) = no_name(path).or_else(|| wrong_ending(path)) {
+            return Err(problem);
+        }
     }
     let path = if names.is_empty() {
         crate::workspace::clean_path_input(path)
@@ -369,7 +398,7 @@ pub(crate) fn place(
     };
     let Some(base) = within else {
         return Ok(Place {
-            path: straight(&full),
+            path: settled(&full, &work)?,
             within: None,
             copy: None,
         });
@@ -382,7 +411,7 @@ pub(crate) fn place(
                 .into(),
         );
     }
-    let base = straight(&base);
+    let base = settled(&base, &work)?;
     Ok(Place {
         path: base.join(rest),
         within: Some(base),

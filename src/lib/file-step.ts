@@ -80,6 +80,12 @@ export function fileList(
   };
 }
 
+/** Without a name at the end, the folder itself would be taken for the file. */
+const noName = (path: string): string | null =>
+  path !== '' && /(^|[/\\])\s*\.{0,2}\s*$/.test(path)
+    ? 'Write the name of the file after its folder.'
+    : null;
+
 /** The settings that miss something or cannot work. */
 export function fileProblems(work: FileWork): string[] {
   const path = work.path.trim();
@@ -89,8 +95,8 @@ export function fileProblems(work: FileWork): string[] {
       work.action === 'list' ? 'Choose the folder to list.' : 'Choose the file.',
     );
   if (writesFile(work)) {
-    const ending = wrongEnding(path);
-    if (ending !== null) found.push(ending);
+    const problem = noName(path) ?? wrongEnding(path);
+    if (problem !== null) found.push(problem);
     if ((work.text ?? '').trim() === '') found.push('Write what goes into the file.');
   }
   return found;
@@ -179,10 +185,30 @@ export function filePath(
   const path = result.rendered.trim();
   if (/[\n\r\0]/.test(path))
     throw new Error('The path has more than one line. It must be the path of one file.');
-  const ending = writesFile(work) ? wrongEnding(path) : null;
-  if (ending !== null) throw new Error(ending);
+  const problem = writesFile(work) ? (noName(path) ?? wrongEnding(path)) : null;
+  if (problem !== null) throw new Error(problem);
   if (path === '') throw new Error('Choose the file.');
+  if (climbs(work, origins, filled))
+    throw new Error(
+      "'..' cannot stand after a name that comes from elsewhere. Write the folder in front of it.",
+    );
   return path;
+}
+
+/** Whether the path goes up again after a name of others (`within`). */
+function climbs(
+  work: FileWork,
+  origins: Origins,
+  filled: Readonly<Record<string, string>>,
+): boolean {
+  const template = work.path.trim();
+  const free = Array.from(template.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)).find(
+    ([, name]) => onlyAName(work, origins, name ?? ''),
+  );
+  if (free === undefined) return false;
+  const from = template.slice(0, free.index).search(/[^/\\]*$/);
+  const rest = renderPromptStrict(template.slice(from), filled);
+  return 'rendered' in rest && rest.rendered.split(/[/\\]/).includes('..');
 }
 
 /** Whether a value in the text is not all the person's own (`needs_care`). */
