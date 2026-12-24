@@ -36,6 +36,7 @@ import { isTextField } from './lib/shortcuts';
 import { recordStep, takeStep, validSteps, type UndoSteps } from './lib/undo';
 import type { ReplaceReason } from './lib/workflow-history';
 import { lacksInstaller, type UpdateCheck } from './lib/updates';
+import type { DemoId } from './lib/catch-demos';
 import type { TemplateDomain } from './lib/template-domains';
 import type { LookoutTarget } from './lib/lookout';
 import { newTeachDraft, type TeachDraft } from './lib/taught';
@@ -213,6 +214,9 @@ interface AppState {
   /** The window that shows what is new in a folder or on a site. */
   lookout: LookoutTarget | null;
   setLookout: (target: LookoutTarget | null) => void;
+  /** The window with the demos, and the one that it starts with. */
+  demo: DemoId | null;
+  setDemo: (demo: DemoId | null) => void;
   /** The window that learns from examples, and what was written there. */
   teachOpen: boolean;
   setTeachOpen: (open: boolean) => void;
@@ -498,6 +502,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   lookout: null,
   setLookout: (lookout) => {
     set({ lookout: mayEdit() ? lookout : null });
+  },
+  demo: null,
+  setDemo: (demo) => {
+    set({ demo });
   },
   teachOpen: false,
   setTeachOpen: (open) => {

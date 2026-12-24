@@ -27,6 +27,7 @@ import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
 import { RepeatedWorkDialog } from './components/RepeatedWork';
 import { Lookout } from './components/Lookout';
+import { CatchDemosWindow } from './components/CatchDemosWindow';
 import { TeachWindow } from './components/TeachWindow';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
@@ -81,6 +82,7 @@ export function App(): React.JSX.Element {
   const repeatsOpen = useAppStore((s) => s.repeatsOpen);
   const lookout = useAppStore((s) => s.lookout);
   const teachOpen = useAppStore((s) => s.teachOpen);
+  const demo = useAppStore((s) => s.demo);
   const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
   const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
@@ -479,6 +481,7 @@ export function App(): React.JSX.Element {
         {repeatsOpen && <RepeatedWorkDialog onClose={() => setRepeatsOpen(false)} />}
         {lookout && <Lookout key={lookout.kind} target={lookout} />}
         {teachOpen && <TeachWindow />}
+        {demo !== null && <CatchDemosWindow first={demo} />}
         {shortcutsOpen && (
           <ShortcutsDialog
             onClose={() => {

@@ -158,6 +158,16 @@ export function CommandPalette({
         },
       },
       {
+        id: 'action-demos',
+        label: 'Watch it catch a mistake',
+        group: 'Action',
+        icon: 'eye' as const,
+        keywords: 'demo example try invoice review reply promise duplicate',
+        run: () => {
+          store().setDemo('reply');
+        },
+      },
+      {
         id: 'action-shortcuts',
         label: 'Keyboard shortcuts',
         group: 'Action',
