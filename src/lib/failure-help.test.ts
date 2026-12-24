@@ -94,6 +94,9 @@ describe('why a step failed', () => {
     expect(
       help('http', lost, { ...get, retry: { maxAttempts: 2, delayMs: 0 } }).fix,
     ).toBeUndefined();
+    // A workflow can say that it only reads, and send all the same.
+    const post = { http: { url: 'https://example.com', method: 'post' as const } };
+    expect(help('http', lost, { ...post, onlyReads: true }).fix).toBeUndefined();
     for (const config of [
       { http: { url: 'https://news.test', method: 'post' as const } },
       { ...get, publishes: true },

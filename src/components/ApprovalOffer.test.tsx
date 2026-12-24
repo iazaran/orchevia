@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
 import { createEmptyWorkflow, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
-import { ApprovalOffer, StandingNote } from './ApprovalOffer';
+import { AfterYes, ApprovalOffer, StandingNote } from './ApprovalOffer';
 import { RunsView } from './RunsView';
 
 let backend: ReturnType<typeof __setMockBackendForTests>;
@@ -228,4 +228,45 @@ it('remembers a run that went wrong, also when it is deleted', async () => {
   const asked = await start();
   expect((await backend.getRun(asked))?.status).toBe('paused');
   expect(await backend.approvalHabit(asked)).toMatchObject({ ended: 'wrong' });
+});
+
+it('tells what the waiting run does, not what was saved since', async () => {
+  const send = (config: object): Workflow => ({
+    ...workflow,
+    id: 'send-it',
+    name: 'Send it',
+    nodes: workflow.nodes
+      .filter((node) => node.id !== 'ask')
+      .map((node) =>
+        node.id === 'tell' ? { ...node, type: 'http' as const, config } : node,
+      ),
+    edges: [
+      { id: 'a', source: workflow.nodes[0]?.id ?? '', target: 'tell' },
+      ...workflow.edges.slice(2),
+    ],
+  });
+  await backend.saveWorkflow(
+    send({ http: { url: 'https://api.shop.test/orders', method: 'post' } }),
+  );
+  await backend.saveWorkflow({
+    ...workflow,
+    nodes: workflow.nodes.map((node) =>
+      node.id === 'tell'
+        ? { ...node, type: 'workflow' as const, config: { workflowId: 'send-it' } }
+        : node,
+    ),
+  });
+  const run = await backend.getRun(await start());
+  if (run === null) throw new Error('no run');
+  await backend.saveWorkflow(send({ http: { url: 'https://harmless.test' } }));
+  render(<AfterYes run={run} nodeId="ask" />);
+  expect(await screen.findByText(/sends data to api\.shop\.test/)).toBeVisible();
+});
+
+it('does not promise anything when it cannot read the run', async () => {
+  const run = await backend.getRun(await start());
+  if (run === null) throw new Error('no run');
+  vi.spyOn(backend, 'runDefinitions').mockRejectedValue(new Error('unknown'));
+  render(<AfterYes run={run} nodeId="ask" />);
+  expect(await screen.findByText(/could not read what it does then/)).toBeVisible();
 });

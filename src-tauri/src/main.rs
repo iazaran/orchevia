@@ -445,6 +445,7 @@ fn open_app() {
             commands::search_runs,
             commands::get_run,
             commands::get_run_workflow,
+            commands::run_definitions,
             commands::get_run_results,
             commands::list_shared_reports,
             commands::share_run_report,

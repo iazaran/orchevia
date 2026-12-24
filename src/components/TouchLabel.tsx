@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ABILITIES_SETTING, storedAbilities } from '../lib/abilities';
 import { PERMISSION_DEFAULT_SETTING, readPermissionDefault } from '../lib/agents';
 import { getBackend, mayEdit } from '../lib/backend';
+import { nestedBelow } from '../lib/nested';
 import {
   touchLabel,
   touchLine,
@@ -18,9 +19,8 @@ import './TouchLabel.css';
 
 type Saved = Pick<TouchNames, 'channels' | 'permissionDefault' | 'abilities'>;
 
-/** What a workflow can touch, with the names of what is saved in this app. */
-export function useTouchLabel(workflow: Workflow | null, after?: string): Label | null {
-  const workflows = useAppStore((s) => s.workflows);
+/** The names of what is saved in this app. */
+export function useTouchNames(): Omit<TouchNames, 'lookup'> {
   const profiles = useAppStore((s) => s.profiles);
   const servers = useAppStore((s) => s.mcpServers);
   const [saved, setSaved] = useState<Saved>({});
@@ -45,21 +45,58 @@ export function useTouchLabel(workflow: Workflow | null, after?: string): Label 
       alive = false;
     };
   }, []);
+  return useMemo(() => ({ ...saved, profiles, servers }), [saved, profiles, servers]);
+}
+
+/** Whether an approval goes on by itself now, in any of these workflows. */
+export async function approvalsThatPass(
+  workflowIds: readonly string[],
+): Promise<(workflowId: string, nodeId: string) => boolean> {
+  const passing = new Set<string>();
+  await Promise.all(
+    workflowIds.map(async (id) => {
+      const found = await getBackend()
+        .standingApprovals(id)
+        .catch(() => []);
+      for (const { nodeId } of found) passing.add(JSON.stringify([id, nodeId]));
+    }),
+  );
+  return (workflowId, nodeId) => passing.has(JSON.stringify([workflowId, nodeId]));
+}
+
+/** What a workflow can touch. */
+export function useTouchLabel(workflow: Workflow | null): Label | null {
+  const workflows = useAppStore((s) => s.workflows);
+  const names = useTouchNames();
+  const [passes, setPasses] = useState<TouchNames['passes']>();
+  const lookup = useCallback(
+    (id: string) => workflows.find((w) => w.id === id)?.definition,
+    [workflows],
+  );
+  const ids =
+    workflow === null
+      ? ''
+      : JSON.stringify([workflow.id, ...nestedBelow(workflow, lookup).keys()]);
+  useEffect(() => {
+    if (ids === '') return;
+    let alive = true;
+    void approvalsThatPass(JSON.parse(ids) as string[]).then((found) => {
+      if (alive) setPasses(() => found);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ids]);
   return useMemo(
     () =>
       workflow === null
         ? null
-        : touchLabel(
-            workflow,
-            {
-              ...saved,
-              profiles,
-              servers,
-              lookup: (id) => workflows.find((w) => w.id === id)?.definition,
-            },
-            after,
-          ),
-    [workflow, after, saved, profiles, servers, workflows],
+        : touchLabel(workflow, {
+            ...names,
+            lookup,
+            ...(passes !== undefined && { passes }),
+          }),
+    [workflow, names, lookup, passes],
   );
 }
 

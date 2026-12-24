@@ -141,12 +141,19 @@ export const canOnlyRead = (profile: Program): boolean =>
 export const NEEDS_A_READER =
   'What the failed step printed can hold words of others, so a repair needs an AI that Orchevia can hold to reading: Claude Code, Codex or an AI service.';
 
+/**
+ * Whether Orchevia itself sees that a step only reads. What a workflow says of
+ * itself with `onlyReads` does not count: it can come from somebody else.
+ */
+export function isSeenToRead(node: WorkflowNode): boolean {
+  const { onlyReads: _said, ...config } = node.config;
+  return shownReason({ ...node, config }, undefined) === null;
+}
+
 /** Whether it is up to the person to say that this step only reads. */
-export const mayOnlyRead = (node: WorkflowNode): boolean => {
-  if (!['command', 'http', 'mcp', 'ticket'].includes(node.type)) return false;
-  const { onlyReads, ...config } = node.config;
-  return onlyReads === true || shownReason({ ...node, config }, undefined) !== null;
-};
+export const mayOnlyRead = (node: WorkflowNode): boolean =>
+  ['command', 'http', 'mcp', 'ticket'].includes(node.type) &&
+  (node.config.onlyReads === true || !isSeenToRead(node));
 
 /** Why a rehearsal only shows this step, or null: it really does it. */
 export function shownReason(

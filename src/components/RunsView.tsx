@@ -1793,7 +1793,7 @@ export function RunsView(): React.JSX.Element {
                 )}
                 {approvalWaits && pendingApproval !== undefined && (
                   <>
-                    <AfterYes workflow={runWorkflow} nodeId={pendingApproval.nodeId} />
+                    <AfterYes run={activeRun} nodeId={pendingApproval.nodeId} />
                     <ApprovalOffer
                       key={`offer-${activeRun.id}-${String(pendingApproval.id)}`}
                       runId={activeRun.id}

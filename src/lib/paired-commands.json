@@ -104,6 +104,7 @@
   "search_runs": "read",
   "get_run": "read",
   "get_run_workflow": "read",
+  "run_definitions": "read",
   "get_run_results": "read",
   "list_shared_reports": "read",
   "share_run_report": "live",

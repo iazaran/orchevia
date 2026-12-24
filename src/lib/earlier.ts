@@ -10,7 +10,7 @@ import {
   type RecoveryChoice,
 } from './run-controls';
 import type { NestedItemResult, NestedProgress } from './nested';
-import { shownReason } from './rehearsal';
+import { isSeenToRead } from './rehearsal';
 import {
   isPublicationStep,
   sameContent,
@@ -95,11 +95,7 @@ export function getsOtherValues(
 /** Whether a step can change or send something, however it calls itself. */
 export function leavesAMark(node: WorkflowNode): boolean {
   if (node.type === 'workflow' || node.type === 'agent') return true;
-  const { onlyReads: _said, ...config } = node.config;
-  return (
-    isEffectful(node.type) &&
-    (isPublicationStep(node) || shownReason({ ...node, config }, undefined) !== null)
-  );
+  return isEffectful(node.type) && (isPublicationStep(node) || !isSeenToRead(node));
 }
 
 export const TOP: Again = { id: '', name: '' };

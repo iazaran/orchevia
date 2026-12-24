@@ -17,7 +17,7 @@ import type { AlertChannel } from './alerts';
 import type { McpServerConfig } from './integrations';
 import { nestedSteps, type WorkflowLookup } from './nested';
 import { siteOf } from './plain-steps';
-import { shownReason } from './rehearsal';
+import { isSeenToRead } from './rehearsal';
 import {
   commandPublishes,
   programName,
@@ -52,6 +52,19 @@ export interface TouchNames {
   permissionDefault?: AppPermissionDefault | null;
   abilities?: AppAbilities;
   lookup: WorkflowLookup;
+  /** Whether this approval goes on by itself now, as the person agreed. */
+  passes?: (workflowId: string, nodeId: string) => boolean;
+}
+
+/** An approval that waits, or a step of a run above that waits for it. */
+export interface Waiting {
+  workflow: Workflow;
+  /** The id of the step. */
+  after: string;
+  /** The steps that the run came to. Others may only wait for the answer. */
+  done?: ReadonlySet<string>;
+  /** The step does the same for more items after this one. */
+  more?: boolean;
 }
 
 /** The end of a path is enough to know the folder. */
@@ -64,7 +77,7 @@ type Add = (group: TouchGroup, what: string, where?: string) => void;
 
 function agentTouches(
   node: WorkflowNode,
-  folder: string,
+  own: string,
   names: TouchNames,
   add: Add,
 ): void {
@@ -75,7 +88,7 @@ function agentTouches(
   );
   if (found.length === 0) {
     add('thinks', 'Asks an AI', 'the one you choose');
-    add('changes', 'Can change files in', folder);
+    add('changes', 'Can change files in', own);
   }
   for (const saved of found) {
     const profile = resolveForRun(
@@ -83,6 +96,13 @@ function agentTouches(
       names.permissionDefault ?? null,
       names.abilities ?? NO_ABILITIES,
     );
+    // An AI can have a folder of its own, whatever the step says.
+    const folder =
+      profile.workingDirMode === 'node'
+        ? own
+        : profile.workingDirMode === 'profile' && profile.workingDir?.trim()
+          ? folderName(profile.workingDir.trim())
+          : 'the folder that Orchevia started in';
     const { connection } = profile;
     const host = connection?.address?.trim() ? connectionHost(connection) : null;
     const who = `${profileProviderName(profile)}${host === null ? '' : ` (${host})`}`;
@@ -116,7 +136,9 @@ function stepTouches(
   add: Add,
 ): void {
   const { config } = node;
-  const harmless = shownReason(node, undefined) === null;
+  const harmless = isSeenToRead(node);
+  // The workflow says so itself, and nobody checked it.
+  const said = !harmless && config.onlyReads === true;
   switch (node.type) {
     case 'agent':
       return agentTouches(node, folder, names, add);
@@ -146,7 +168,12 @@ function stepTouches(
       // The address itself, never the name of a service that a file can claim.
       const place = siteOf(config.http?.url ?? '');
       const where = place === '' ? 'an address that you enter' : place;
-      if (!harmless) return add('sends', 'Sends data to', where);
+      if (!harmless)
+        return add(
+          'sends',
+          said ? 'Should only read, but can send to' : 'Sends data to',
+          where,
+        );
       // An address can carry texts out of the run too.
       const { url, query, headers } = config.http ?? {};
       return JSON.stringify([url, query, headers]).includes('{{')
@@ -156,7 +183,11 @@ function stepTouches(
     case 'command': {
       const program = programName(config.executable ?? '') || 'a program that you choose';
       if (harmless) return add('reads', 'Looks things up with', program);
-      add('changes', 'Runs programs', program);
+      add(
+        'changes',
+        said ? 'Should only read, but can change things with' : 'Runs programs',
+        program,
+      );
       if (
         config.publishes === true ||
         commandPublishes(config.executable ?? '', config.args ?? [])
@@ -169,7 +200,7 @@ function stepTouches(
       const app = appName(config.mcpServerId, names);
       return harmless
         ? add('reads', 'Reads from your apps', app)
-        : add('sends', 'Can use your apps', app);
+        : add('sends', said ? 'Should only read from' : 'Can use your apps', app);
     }
     case 'git':
       return harmless
@@ -184,14 +215,18 @@ function stepTouches(
   }
 }
 
-/** The steps that come after `from`. With `free`, only those that can run
- * before the person said yes to anything. */
-function reach(workflow: Workflow, from: readonly string[], free: boolean): Set<string> {
+/** The steps that come after `from`, up to those that `stop`. */
+function reach(
+  workflow: Workflow,
+  from: readonly string[],
+  stop: (node: WorkflowNode) => boolean,
+): Set<string> {
   const reached = new Set(from);
   const open = [...from];
-  const kinds = new Map(workflow.nodes.map((node) => [node.id, node.type]));
+  const steps = new Map(workflow.nodes.map((node) => [node.id, node]));
   for (let id = open.pop(); id !== undefined; id = open.pop()) {
-    if (free && kinds.get(id) === 'approval') continue;
+    const step = steps.get(id);
+    if (step === undefined || stop(step)) continue;
     for (const edge of workflow.edges)
       if (edge.source === id && !reached.has(edge.target)) {
         reached.add(edge.target);
@@ -201,63 +236,119 @@ function reach(workflow: Workflow, from: readonly string[], free: boolean): Set<
   return reached;
 }
 
-/**
- * What a workflow and those that it runs can touch. With `after`, only what
- * follows this approval, up to the next one.
- */
-export function touchLabel(
-  workflow: Workflow,
-  names: TouchNames,
-  after?: string,
-): TouchLabel {
-  const found = new Map<string, Touch>();
-  const keys = new Set<string>();
-  const walk = (one: Workflow, asked: boolean, above: readonly string[]): void => {
-    const first =
-      after !== undefined && above.length === 0
-        ? one.edges.filter((edge) => edge.source === after).map((edge) => edge.target)
-        : one.nodes.filter((node) => node.type === 'start').map((node) => node.id);
-    const free = reach(one, first, true);
-    const all = reach(one, first, false);
+const startOf = (workflow: Workflow): string[] =>
+  workflow.nodes.filter((node) => node.type === 'start').map((node) => node.id);
+
+/** Collects what the steps touch, each kind once. */
+class Collector {
+  private readonly found = new Map<string, Touch>();
+  private readonly keys = new Set<string>();
+
+  constructor(private readonly names: TouchNames) {}
+
+  /** Whether the person is really asked at this step. */
+  readonly asksAt =
+    (workflow: Workflow) =>
+    (node: WorkflowNode): boolean =>
+      node.type === 'approval' && this.names.passes?.(workflow.id, node.id) !== true;
+
+  /** The steps from `first` on. With `only`, up to the next question. Returns
+   * whether the run can come to its end without one. */
+  walk(
+    one: Workflow,
+    first: readonly string[],
+    only: boolean,
+    asked = false,
+    above: readonly string[] = [],
+  ): boolean {
+    const free = reach(one, first, this.asksAt(one));
+    const all = reach(one, first, () => false);
     const below = new Map(nestedSteps(one).map(({ node, id }) => [node.id, id]));
     const root = one.defaults?.repoDir?.trim() ?? '';
     const folder = root === '' ? 'the folder of the run' : folderName(root);
+    let ends = false;
     for (const node of one.nodes) {
-      if (after !== undefined && above.length === 0 && !free.has(node.id)) continue;
-      const asks = asked || (!free.has(node.id) && all.has(node.id));
+      const isFree = free.has(node.id);
+      if (only && !isFree) continue;
+      const asks = asked || (!isFree && all.has(node.id));
       const own = node.config.workingDir?.trim() ?? '';
-      const add: Add = (group, what, where) => {
-        const known = found.get(`${group} ${what}`);
-        if (known === undefined)
-          found.set(`${group} ${what}`, {
-            group,
-            what,
-            where: where === undefined ? [] : [where],
-            asks,
-          });
-        else {
-          known.asks &&= asks;
-          if (where !== undefined && !known.where.includes(where))
-            known.where.push(where);
-        }
-      };
-      stepTouches(node, own === '' ? folder : folderName(own), names, add);
+      const add: Add = (group, what, where) => this.add(group, what, where, asks);
+      stepTouches(node, own === '' ? folder : folderName(own), this.names, add);
       const key = node.type === 'http' ? node.config.http?.auth?.key : undefined;
-      if (key !== undefined && key !== '') keys.add(key);
+      if (key !== undefined && key !== '') this.keys.add(key);
+      let goesOn = !this.asksAt(one)(node);
       const id = below.get(node.id);
-      const next = id === undefined ? undefined : names.lookup(id);
-      if (next !== undefined && id !== undefined && ![...above, one.id].includes(id))
-        walk(next, asks, [...above, one.id]);
+      if (id !== undefined && ![...above, one.id].includes(id)) {
+        const next = this.names.lookup(id);
+        if (next === undefined)
+          add('sends', 'Can do anything through', 'a workflow that is not here');
+        else goesOn = this.walk(next, startOf(next), only, asks, [...above, one.id]);
+      }
+      if (isFree && goesOn && !one.edges.some((edge) => edge.source === node.id))
+        ends = true;
     }
-  };
-  walk(workflow, false, []);
-  const order: TouchGroup[] = ['sends', 'changes', 'reads', 'thinks'];
-  return {
-    touches: [...found.values()].sort(
-      (a, b) => order.indexOf(a.group) - order.indexOf(b.group),
-    ),
-    keys: [...keys],
-  };
+    return ends;
+  }
+
+  private add(
+    group: TouchGroup,
+    what: string,
+    where: string | undefined,
+    asks: boolean,
+  ): void {
+    const known = this.found.get(`${group} ${what}`);
+    if (known === undefined) {
+      const names = where === undefined ? [] : [where];
+      this.found.set(`${group} ${what}`, { group, what, where: names, asks });
+      return;
+    }
+    known.asks &&= asks;
+    if (where !== undefined && !known.where.includes(where)) known.where.push(where);
+  }
+
+  label(): TouchLabel {
+    const order: TouchGroup[] = ['sends', 'changes', 'reads', 'thinks'];
+    return {
+      touches: [...this.found.values()].sort(
+        (a, b) => order.indexOf(a.group) - order.indexOf(b.group),
+      ),
+      keys: [...this.keys],
+    };
+  }
+}
+
+/** What a workflow and those that it runs can touch. */
+export function touchLabel(workflow: Workflow, names: TouchNames): TouchLabel {
+  const found = new Collector(names);
+  found.walk(workflow, startOf(workflow), false);
+  return found.label();
+}
+
+/**
+ * What a yes sets in motion, up to the next question: the steps after the
+ * approval, and when its run is done, what comes next in the runs above it.
+ */
+export function touchesAfter(waiting: readonly Waiting[], names: TouchNames): TouchLabel {
+  const found = new Collector(names);
+  let inside: Workflow | undefined;
+  for (const { workflow, after, done, more } of waiting) {
+    // The next item does the same from its beginning.
+    if (
+      more === true &&
+      inside !== undefined &&
+      !found.walk(inside, startOf(inside), true)
+    )
+      break;
+    const next = workflow.edges
+      .filter(
+        ({ source, target }) =>
+          source === after || (done?.has(source) === true && !done.has(target)),
+      )
+      .map((edge) => edge.target);
+    if (next.length > 0 && !found.walk(workflow, next, true)) break;
+    inside = workflow;
+  }
+  return found.label();
 }
 
 /** The workflow of a template with the AI that the person chose for each role. */

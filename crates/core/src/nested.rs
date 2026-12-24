@@ -1125,6 +1125,13 @@ impl SqliteDb {
             .transpose()
     }
 
+    /// The workflows that a run can start, as they were when the first run
+    /// began.
+    pub fn run_definitions(&self, run_id: &str) -> DbResult<Vec<Workflow>> {
+        let kept = self.nested_definitions(&self.first_run(run_id)?)?;
+        Ok(kept.into_values().collect())
+    }
+
     /// All workflows that a first run kept for the steps below it.
     pub(crate) fn nested_definitions(&self, first: &str) -> DbResult<Tree> {
         let kept: Option<String> = self

@@ -1824,6 +1824,12 @@ pub fn get_run_workflow(
         .map_err(|e| e.to_string())
 }
 
+/// The workflows that it runs, as they were when the first run began.
+#[tauri::command]
+pub fn run_definitions(state: State<AppState>, run_id: String) -> Result<Vec<Workflow>, String> {
+    state.db.run_definitions(&run_id).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn get_run_results(
     state: State<AppState>,

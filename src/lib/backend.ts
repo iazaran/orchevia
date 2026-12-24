@@ -613,6 +613,8 @@ export interface Backend {
   standingApprovals(workflowId: string): Promise<Standing[]>;
   getRun(runId: string): Promise<StoredRun | null>;
   getRunWorkflow(runId: string): Promise<Workflow | null>;
+  /** The workflows that it runs, as they were when the first run began. */
+  runDefinitions(runId: string): Promise<Workflow[]>;
   listRuns(limit?: number): Promise<StoredRun[]>;
   /** Runs still pending, running or waiting, however old, newest first. */
   listActiveRuns(): Promise<StoredRun[]>;
@@ -1132,6 +1134,10 @@ class TauriBackend implements Backend {
 
   standingApprovals(workflowId: string): Promise<Standing[]> {
     return this.invoke('standing_approvals', { workflowId });
+  }
+
+  runDefinitions(runId: string): Promise<Workflow[]> {
+    return this.invoke('run_definitions', { runId });
   }
   previewRecovery(runId: string): Promise<RecoveryPlan> {
     return this.invoke('preview_recovery', { runId });
@@ -5795,6 +5801,12 @@ class MockBackend implements Backend {
   async getRun(runId: string): Promise<StoredRun | null> {
     return structuredClone(this.runs.find((r) => r.id === runId) ?? null);
   }
+  async runDefinitions(runId: string): Promise<Workflow[]> {
+    const run = this.runs.find((r) => r.id === runId);
+    const kept = run && this.nestedDefinitions.get(this.firstRun(run).id);
+    return structuredClone(kept ?? []);
+  }
+
   async getRunWorkflow(runId: string): Promise<Workflow | null> {
     const run = this.runs.find((r) => r.id === runId);
     if (run === undefined) return null;

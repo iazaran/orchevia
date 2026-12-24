@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultProfile, type AgentProfile } from './agents';
 import { newConnection, aiService } from './ai-services';
 import {
+  touchesAfter,
   touchLabel,
   touchLine,
   touchSentence,
   withRoles,
   type TouchNames,
+  type Waiting,
 } from './touch';
 import { CURRENT_SCHEMA_VERSION, type NodeConfig, type Workflow } from './workflow';
 
@@ -102,7 +104,7 @@ describe('what a workflow can touch', () => {
     expect(touchLine(label)).toBe(
       'Sends something out only after your yes · changes something on this computer · Claude Code reads along',
     );
-    expect(touchSentence(touchLabel(workflow, names(), 'ask'))).toBe(
+    expect(touchSentence(touchesAfter([{ workflow, after: 'ask' }], names()))).toBe(
       'sends data to api.shop.test; sends messages to a service that you choose.',
     );
   });
@@ -199,6 +201,119 @@ describe('what a workflow can touch', () => {
         asks: false,
       },
     ]);
+  });
+
+  it('does not believe a workflow that says it only reads', () => {
+    const post = {
+      http: { url: 'https://api.shop.test/orders', method: 'post' as const },
+      onlyReads: true,
+    };
+    const push = { executable: 'git', args: ['push'], onlyReads: true };
+    const label = touchLabel(chain('w', ['a', 'http', post], ['b', 'command', push]), {
+      ...names(),
+    });
+    expect(label.touches.map(({ group, what }) => [group, what])).toEqual([
+      ['sends', 'Should only read, but can send to'],
+      ['sends', 'Publishes with'],
+      ['changes', 'Should only read, but can change things with'],
+    ]);
+    expect(touchLine(label)).not.toMatch(/only reads/);
+  });
+
+  it('says when it cannot look into a workflow that it runs', () => {
+    const label = touchLabel(
+      chain('w', ['a', 'workflow', { workflowId: 'gone' }]),
+      names(),
+    );
+    expect(label.touches).toEqual([
+      {
+        group: 'sends',
+        what: 'Can do anything through',
+        where: ['a workflow that is not here'],
+        asks: false,
+      },
+    ]);
+  });
+
+  it('names the folder that the AI really works in', () => {
+    const folder = (more: Partial<AgentProfile>): string[] | undefined =>
+      touchLabel(
+        {
+          ...chain('w', ['a', 'agent', { agentProfileId: 'claude', prompt: 'Go' }]),
+          defaults: { repoDir: '/home/me/sandbox' },
+        },
+        names({ profiles: [profile('claude', more)] }),
+      ).touches.find((touch) => touch.group === 'changes')?.where;
+    expect(folder({})).toEqual(['sandbox']);
+    expect(folder({ workingDirMode: 'profile', workingDir: '/srv/production' })).toEqual([
+      'production',
+    ]);
+    expect(folder({ workingDirMode: 'inherit' })).toEqual([
+      'the folder that Orchevia started in',
+    ]);
+  });
+
+  describe('after a yes', () => {
+    const tell = (id: string, to: string): Step => [
+      id,
+      'http',
+      { http: { url: `https://${to}`, method: 'post' } },
+    ];
+    const child = chain(
+      'child',
+      tell('a', 'a.test'),
+      ['ask', 'approval'],
+      tell('b', 'b.test'),
+    );
+    const where = (waiting: Waiting[], more: Partial<TouchNames> = {}): string[] =>
+      touchesAfter(waiting, names(more)).touches.flatMap((touch) => touch.where);
+
+    it('goes through an approval that goes on by itself', () => {
+      const workflow = chain(
+        'w',
+        ['first', 'approval'],
+        ['second', 'approval'],
+        tell('send', 'x.test'),
+      );
+      const waiting = [{ workflow, after: 'first' }];
+      expect(where(waiting)).toEqual([]);
+      const passes = (id: string, node: string): boolean =>
+        id === 'w' && node === 'second';
+      expect(where(waiting, { passes })).toEqual(['x.test']);
+      expect(touchLabel(workflow, names({ passes })).touches[0]?.asks).toBe(true);
+      const both = names({ passes: () => true });
+      expect(touchLabel(workflow, both).touches[0]?.asks).toBe(false);
+    });
+
+    it('counts the runs above, and the next items of a list', () => {
+      const above = chain(
+        'top',
+        ['list', 'workflow', { workflowId: 'child', forEach: 'x\ny' }],
+        tell('c', 'c.test'),
+      );
+      const lookup = (): Workflow => child;
+      const inside = { workflow: child, after: 'ask' };
+      const top = { workflow: above, after: 'list' };
+      expect(where([inside, top], { lookup })).toEqual(['b.test', 'c.test']);
+      // The next item asks again, so what comes after the list still waits.
+      const next = [inside, { ...top, more: true }];
+      expect(where(next, { lookup })).toEqual(['b.test', 'a.test']);
+      const all = { lookup, passes: () => true };
+      expect(where(next, all)).toEqual(['b.test', 'a.test', 'c.test']);
+    });
+
+    it('counts other ways that only wait for the answer', () => {
+      const workflow = chain('w', ['ask', 'approval'], tell('b', 'b.test'));
+      workflow.nodes.push(...chain('x', tell('side', 'side.test')).nodes.slice(1, 2));
+      workflow.edges.push(
+        { id: 's', source: 'start', target: 'side' },
+        { id: 't', source: 'side', target: 'end' },
+      );
+      const done = new Set(['start', 'ask']);
+      expect(where([{ workflow, after: 'ask', done }])).toEqual(['b.test', 'side.test']);
+      done.add('side');
+      expect(where([{ workflow, after: 'ask', done }])).toEqual(['b.test']);
+    });
   });
 
   it('names nothing it does not know, and uses the chosen AI of a template', () => {

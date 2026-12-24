@@ -349,6 +349,13 @@ step that you changed. A backup does not restore it. A paired browser needs **Fu
 that it runs are included. You find the label under **More workflow actions**, before a run, in every
 schedule and watcher, before you use a template and before you import a workflow.
 
+A step marked **This step only reads** is listed as **Should only read, but can…** when Orchevia
+cannot see that for itself, because a workflow from somebody else can carry this mark. An approval
+that goes on by itself now does not count as your yes.
+
+While a run waits for you, **After your yes** names what follows, up to the next question. It reads
+the workflows as they were when the run began, and it also counts the runs above this one.
+
 The label is read from the settings of the steps, and in doubt it says more, not less. It is no
 sandbox: a program or an AI with full access can do whatever you can do on this computer.
 

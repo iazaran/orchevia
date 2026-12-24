@@ -1,7 +1,7 @@
 import { agentSignIn, type AgentProfile } from './agents';
 import { permissionDeniedFrom } from './permissions';
 import { waitText } from './plain-steps';
-import { shownReason } from './rehearsal';
+import { isSeenToRead } from './rehearsal';
 import type { System } from './system';
 import {
   MAX_TIMEOUT_SECS,
@@ -281,7 +281,7 @@ export function failureHelp(
     const reads =
       type === 'http' &&
       node !== undefined &&
-      shownReason(node, undefined) === null &&
+      isSeenToRead(node) &&
       !namedByTheRun(node.config.http?.url ?? '');
     return {
       title: 'The connection did not work.',
