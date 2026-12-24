@@ -18,6 +18,7 @@
 }
 .examples-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -158,6 +159,8 @@
 .trial-case > summary .example-name {
   flex: 1 1 120px;
   min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .trial-changes {
   display: grid;
