@@ -151,8 +151,17 @@ export function AutomationsView(): React.JSX.Element {
   const refreshAutomations = useAppStore((s) => s.refreshAutomations);
   const refreshNotifications = useAppStore((s) => s.refreshNotifications);
 
-  const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
-  const [editingWatcher, setEditingWatcher] = useState<Watcher | null>(null);
+  // Another page may have begun one.
+  const [begun] = useState(() => useAppStore.getState().pendingAutomation);
+  const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(
+    begun?.kind === 'schedule' ? begun.schedule : null,
+  );
+  const [editingWatcher, setEditingWatcher] = useState<Watcher | null>(() =>
+    begun?.kind === 'watcher' ? emptyWatcher(begun.workflowId) : null,
+  );
+  useEffect(() => {
+    if (begun !== null) useAppStore.getState().setPendingAutomation(null);
+  }, [begun]);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [hintDismissed, setHintDismissed] = useState<boolean>(
     () => readLocal('orchevia.automationsHint.v1') === 'dismissed',

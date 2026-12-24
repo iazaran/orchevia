@@ -70,6 +70,9 @@ export type WorkflowIntent =
   | { kind: 'run' }
   | { kind: 'new' };
 
+export type AutomationIntent =
+  { kind: 'schedule'; schedule: Schedule } | { kind: 'watcher'; workflowId: string };
+
 export type View =
   | 'home'
   | 'workflows'
@@ -167,6 +170,9 @@ interface AppState {
    * view does once when it opens: draft a goal, start the selected
    * workflow, or create a new one.
    */
+  /** A schedule or watcher that another page began, for its form. */
+  pendingAutomation: AutomationIntent | null;
+  setPendingAutomation: (intent: AutomationIntent | null) => void;
   pendingIntent: WorkflowIntent | null;
   setPendingIntent: (intent: WorkflowIntent | null) => void;
   /** Whether the first screen with a ready sample is open (first start, Home). */
@@ -402,6 +408,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
   pendingSettingsSection: null,
   setPendingSettingsSection: (pendingSettingsSection) => {
     set({ pendingSettingsSection });
+  },
+  pendingAutomation: null,
+  setPendingAutomation: (pendingAutomation) => {
+    if (pendingAutomation !== null && !mayEdit()) {
+      get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
+      return;
+    }
+    set({ pendingAutomation });
   },
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {

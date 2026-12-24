@@ -2167,6 +2167,44 @@ pub async fn scan_work_signals(
         .map_err(|e| format!("Looking at your history failed to join: {e}"))?
 }
 
+/// What the person asked an AI again and again (v1.2.0): in the AI programs of
+/// this computer, or in an export of chats that they pick. Read here only when
+/// they ask; nothing is kept or sent anywhere. `None` when no file was picked.
+#[tauri::command]
+pub async fn find_repeated_work(
+    app: tauri::AppHandle,
+    source: RepeatSource,
+) -> Result<Option<orchevia_core::repeated_work::RepeatedWork>, String> {
+    use orchevia_core::repeated_work;
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        if source == RepeatSource::Programs {
+            return repeated_work::find().map(Some);
+        }
+        let picked = app
+            .dialog()
+            .file()
+            .add_filter("Export of ChatGPT or Claude", &["zip", "json"])
+            .blocking_pick_file();
+        let Some(picked) = picked else {
+            return Ok(None);
+        };
+        let path = picked
+            .into_path()
+            .map_err(|e| format!("Cannot read it: {e}"))?;
+        repeated_work::find_in_export(&path).map(Some)
+    })
+    .await
+    .map_err(|e| format!("Looking for repeated work failed to join: {e}"))?
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepeatSource {
+    Programs,
+    Export,
+}
+
 // -- Generation, templates, memory (Milestone 6) -------------------------------
 
 /// Role → profile map from configured profiles, completed by accepted

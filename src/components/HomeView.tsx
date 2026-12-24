@@ -51,6 +51,7 @@ import {
 import { setupQuestionsLeft } from '../lib/onboarding';
 import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
+import { RepeatedWork } from './RepeatedWork';
 import { WhatsNew } from './WhatsNew';
 
 /** Goals a first-time visitor can start from with one click. */
@@ -1145,6 +1146,7 @@ export function HomeView(): React.JSX.Element {
             {/* Read after the first screen closes, which marks it as seen. */}
             {!firstResultOpen && <WhatsNew />}
             <ForYou profile={personal} onDraft={draft} />
+            <RepeatedWork />
           </>
         )}
 

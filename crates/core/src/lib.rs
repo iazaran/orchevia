@@ -48,6 +48,7 @@ pub mod questions;
 #[cfg(windows)]
 mod registry;
 pub mod rehearsal;
+pub mod repeated_work;
 pub mod review;
 pub mod run_controls;
 pub mod run_memory;

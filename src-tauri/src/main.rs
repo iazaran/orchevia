@@ -469,6 +469,7 @@ fn open_app() {
             commands::check_agent_setup,
             commands::detect_agent_abilities,
             commands::scan_work_signals,
+            commands::find_repeated_work,
             commands::install_update,
             commands::list_known_folders,
             commands::git_current_branch,

@@ -1,0 +1,358 @@
+/**
+ * What a person does again and again, so that a workflow can take it over:
+ * what they ask an AI (`find_repeated_work`, Rust `repeated_work.rs`), and
+ * the workflows that they start by hand at the same time of the day.
+ */
+import type { SignalSource } from './personal';
+import { isPractice } from './run-controls';
+import { isNestedRun } from './nested';
+import { weeklyKind } from './schedule-times';
+import {
+  newScheduleId,
+  WEEKDAYS,
+  type ScheduleKind,
+  type Schedule,
+  type Watcher,
+  type WeekdayDto,
+} from './scheduler';
+import {
+  createEmptyWorkflow,
+  resolveRunInputs,
+  type StoredRun,
+  type StoredWorkflow,
+  type Workflow,
+  type WorkflowInput,
+} from './workflow';
+
+/** A part of a question that is another one each time (Rust `Changing`). */
+export interface Changing {
+  name: string;
+  kind: string;
+  last: string;
+}
+
+/** Something the person asked several times (Rust `Repeat`). */
+export interface Repeat {
+  id: string;
+  text: string;
+  /** The same with `{{input.…}}` for what changes. */
+  prompt: string;
+  changing: Changing[];
+  /** When it was asked, oldest first. */
+  at: string[];
+  days: number;
+  apps: string[];
+  folder?: string;
+}
+
+export interface RepeatedWork {
+  sources: SignalSource[];
+  repeats: Repeat[];
+}
+
+/** `programs` are the AI programs of this computer; an `export` is a file of
+ * ChatGPT or Claude that the person picks. */
+export type RepeatSource = 'programs' | 'export';
+
+/** On which days, and when, something was done. */
+export interface Rhythm {
+  days: WeekdayDto[];
+  hour: number;
+  minute: number;
+}
+
+const DAY_MS = 86_400_000;
+/** Older habits are not looked at. */
+const HABIT_DAYS = 60;
+const DAY_NAMES: Record<WeekdayDto, string> = {
+  mon: 'Monday',
+  tue: 'Tuesday',
+  wed: 'Wednesday',
+  thu: 'Thursday',
+  fri: 'Friday',
+  sat: 'Saturday',
+  sun: 'Sunday',
+};
+
+const localDay = (time: number): number => {
+  const date = new Date(time);
+  // The number of a day in the local calendar, whatever the clock change.
+  return Math.round(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS,
+  );
+};
+const weekdayOf = (day: number): WeekdayDto => WEEKDAYS[(day + 3) % 7] ?? 'mon';
+
+/**
+ * The habit behind some times: every day, every weekday or one day of the
+ * week, at about the same hour. Null when there is none.
+ */
+export function rhythmOf(times: readonly string[], now: number): Rhythm | null {
+  const recent = times
+    .map((time) => Date.parse(time))
+    .filter((time) => now - time < HABIT_DAYS * DAY_MS && time <= now)
+    .sort((a, b) => a - b);
+  // One time a day: the first.
+  const days = new Map<number, number>();
+  for (const time of recent)
+    if (!days.has(localDay(time))) days.set(localDay(time), time);
+  const all = [...days.keys()];
+  const [first, last] = [all[0], all[all.length - 1]];
+  if (first === undefined || last === undefined) return null;
+  // The clock: most of them within an hour and a half of the middle one.
+  const clock = [...days.values()].map((time) => {
+    const date = new Date(time);
+    return date.getHours() * 60 + date.getMinutes();
+  });
+  const middle = [...clock].sort((a, b) => a - b)[Math.floor(clock.length / 2)] ?? 0;
+  const near = clock.filter((time) => Math.abs(time - middle) <= 90).length;
+  if (near < clock.length * 0.7) return null;
+  // Full quarters of an hour read like a time that a person would choose.
+  const at = Math.floor(middle / 15) * 15;
+  const time = { hour: Math.floor(at / 60), minute: at % 60 };
+  const count = (day: WeekdayDto): number =>
+    all.filter((one) => weekdayOf(one) === day).length;
+  const [busiest = 'mon'] = [...WEEKDAYS].sort((a, b) => count(b) - count(a));
+  const weeks = (last - first) / 7 + 1;
+  if (count(busiest) >= 3 && count(busiest) >= all.length * 0.75)
+    return count(busiest) >= weeks * 0.6 ? { days: [busiest], ...time } : null;
+  if (all.length < 4) return null;
+  const between = Array.from({ length: last - first + 1 }, (_, index) => first + index);
+  const work = between.filter((day) => !['sat', 'sun'].includes(weekdayOf(day)));
+  if (count('sat') + count('sun') === 0)
+    return all.length >= work.length * 0.6
+      ? { days: ['mon', 'tue', 'wed', 'thu', 'fri'], ...time }
+      : null;
+  return all.length >= between.length * 0.6 ? { days: [...WEEKDAYS], ...time } : null;
+}
+
+const clockText = ({ hour, minute }: Rhythm): string =>
+  new Date(2026, 0, 1, hour, minute).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+/** "every weekday around 9:00 AM". */
+export function rhythmText(rhythm: Rhythm): string {
+  const [day] = rhythm.days;
+  const days =
+    rhythm.days.length === 7
+      ? 'every day'
+      : rhythm.days.length === 5
+        ? 'every weekday'
+        : `every ${DAY_NAMES[day ?? 'mon']}`;
+  return `${days} around ${clockText(rhythm)}`;
+}
+
+export const scheduleKindOf = (rhythm: Rhythm): ScheduleKind =>
+  rhythm.days.length === 7
+    ? { kind: 'daily', hour: rhythm.hour, minute: rhythm.minute }
+    : weeklyKind(rhythm);
+
+/** The schedule of a habit, for the person to check and save. */
+export function scheduleOf(
+  workflow: Pick<Workflow, 'id' | 'name'>,
+  rhythm: Rhythm,
+  inputs: Record<string, string> = {},
+): Schedule {
+  return {
+    id: newScheduleId('sched'),
+    name: workflow.name,
+    workflowId: workflow.id,
+    ...(Object.keys(inputs).length > 0 && { inputs }),
+    kind: scheduleKindOf(rhythm),
+    timezone: 'local',
+    enabled: true,
+    trusted: false,
+    missedPolicy: 'runOnce',
+  };
+}
+
+/** "7 times on 5 days, every Monday around 9:00 AM". */
+export function repeatText(repeat: Repeat, now: number): string {
+  const rhythm = rhythmOf(repeat.at, now);
+  return `Asked ${String(repeat.at.length)} times on ${String(repeat.days)} days${
+    rhythm === null ? '' : `, ${rhythmText(rhythm)}`
+  }`;
+}
+
+/** A workflow that the person starts by hand like a clock. */
+export interface RegularStart {
+  workflow: StoredWorkflow;
+  rhythm: Rhythm;
+  /** The answers that were the same each time. */
+  inputs: Record<string, string>;
+}
+
+/** Workflows without an automation that the person starts by hand at the same
+ * time, with the same answers. */
+export function regularStarts(
+  runs: readonly StoredRun[],
+  workflows: readonly StoredWorkflow[],
+  automations: readonly Pick<Schedule | Watcher, 'workflowId'>[],
+  now: number,
+): RegularStart[] {
+  const found: RegularStart[] = [];
+  for (const workflow of workflows) {
+    if (automations.some((one) => one.workflowId === workflow.id)) continue;
+    const own = runs.filter(
+      (run) => run.workflowId === workflow.id && !isPractice(run) && !isNestedRun(run),
+    );
+    const newest = Math.max(...own.map((run) => Date.parse(run.startedAt)));
+    // A habit that ended is none.
+    if (own.length < 4 || now - newest > 10 * DAY_MS) continue;
+    const rhythm = rhythmOf(
+      own.map((run) => run.startedAt),
+      now,
+    );
+    if (rhythm === null) continue;
+    const answers = own.map((run) => JSON.stringify(sorted(run.inputs)));
+    if (new Set(answers).size > 1) continue;
+    // Only what differs from the workflow has to be kept with the schedule.
+    const defaults = resolveRunInputs(workflow.definition.inputs ?? [], {});
+    const inputs = Object.fromEntries(
+      Object.entries(own[0]?.inputs ?? {}).filter(
+        ([name, value]) => defaults[name] !== value,
+      ),
+    );
+    found.push({ workflow, rhythm, inputs });
+  }
+  return found;
+}
+
+const sorted = (inputs: Record<string, string> | undefined): [string, string][] =>
+  Object.entries(inputs ?? {}).sort(([a], [b]) => a.localeCompare(b));
+
+const INPUT_LABELS: Record<string, string> = {
+  link: 'Web address',
+  mail: 'Email address',
+  text: 'Text',
+  file: 'File',
+  date: 'Date',
+  number: 'Number',
+};
+
+/** The field of the start form for a part that changes. */
+export function inputOf(part: Changing): WorkflowInput {
+  const number = /\d+$/.exec(part.name)?.[0];
+  const label = INPUT_LABELS[part.kind] ?? 'Text';
+  return {
+    name: part.name,
+    label: number === undefined ? label : `${label} ${number}`,
+    required: true,
+    ...(part.kind === 'text' && { multiline: true }),
+    ...(part.last !== '' && {
+      description: `Last time: ${part.last.length > 80 ? `${part.last.slice(0, 80)}…` : part.last}`,
+    }),
+  };
+}
+
+/** The first words of a task, as a name. */
+export function nameOf(text: string): string {
+  const line =
+    text
+      .split('\n')
+      .map((part) => part.trim())
+      .find(Boolean)
+      ?.replace(/^(?:please|can you|could you|i want you to)\s+/i, '')
+      .replace(/[\s:.,;!?]+$/, '') ?? '';
+  const words = line.split(/\s+/);
+  let name = '';
+  for (const word of words) {
+    if (name !== '' && name.length + word.length > 48) break;
+    name = name === '' ? word.slice(0, 48) : `${name} ${word}`;
+  }
+  return name === '' ? 'My task' : name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** One AI step that does a task. */
+export function taskWorkflow(task: {
+  name: string;
+  prompt: string;
+  inputs: WorkflowInput[];
+  profileId: string;
+  folder?: string | undefined;
+}): Workflow {
+  const workflow = createEmptyWorkflow(task.name);
+  const [start, end] = workflow.nodes;
+  const [edge] = workflow.edges;
+  if (start === undefined || end === undefined || edge === undefined) return workflow;
+  const id = `${start.id}-task`;
+  return {
+    ...workflow,
+    nodes: [
+      start,
+      {
+        id,
+        type: 'agent',
+        label: task.name,
+        position: { x: 80, y: 200 },
+        config: {
+          agentProfileId: task.profileId,
+          prompt: task.prompt,
+          ...(task.folder !== undefined && { workingDir: task.folder }),
+        },
+      },
+      end,
+    ],
+    edges: [
+      { ...edge, target: id },
+      { id: `${edge.id}-end`, source: id, target: end.id },
+    ],
+    ...(task.inputs.length > 0 && { inputs: task.inputs }),
+  };
+}
+
+/** What the browser preview shows: it reads no files. */
+export function demoRepeatedWork(source: RepeatSource, now: number): RepeatedWork {
+  const times = (count: number, every: number, hour: number): string[] =>
+    Array.from({ length: count }, (_, index) => {
+      const date = new Date(now - (count - index) * every * DAY_MS);
+      date.setHours(hour, 5 + index, 0, 0);
+      return date.toISOString();
+    });
+  const chats = source === 'export';
+  const app = chats ? 'ChatGPT' : 'Claude Code';
+  return {
+    sources: chats
+      ? [{ id: 'chatgpt', name: 'ChatGPT', found: true, items: 412 }]
+      : [
+          { id: 'claude', name: 'Claude Code', found: true, items: 184 },
+          { id: 'codex', name: 'Codex', found: true, items: 57 },
+          { id: 'gemini', name: 'Gemini CLI', found: false, items: 0 },
+        ],
+    repeats: [
+      {
+        id: 'demo-report',
+        text: 'Write the weekly report from my notes, with the three most important numbers first.',
+        prompt:
+          'Write the weekly report from my notes, with the three most important numbers first.',
+        changing: [],
+        at: times(6, 7, 9),
+        days: 6,
+        apps: [app],
+      },
+      {
+        id: 'demo-reply',
+        text: 'Write a friendly reply to this guest review. Thank them and answer every point:',
+        prompt:
+          'Write a friendly reply to this guest review. Thank them and answer every point:\n\n{{input.text}}',
+        changing: [
+          { name: 'text', kind: 'text', last: 'Lovely room, but the shower was cold.' },
+        ],
+        at: times(9, 3, 17),
+        days: 9,
+        apps: [app],
+      },
+      {
+        id: 'demo-video',
+        text: 'Turn https://example.com/post/18 into a script for a one-minute video.',
+        prompt: 'Turn {{input.link}} into a script for a one-minute video.',
+        changing: [{ name: 'link', kind: 'link', last: 'https://example.com/post/18' }],
+        at: times(4, 5, 14),
+        days: 4,
+        apps: [app],
+      },
+    ],
+  };
+}

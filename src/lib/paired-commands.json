@@ -128,6 +128,7 @@
   "check_agent_setup": "live",
   "detect_agent_abilities": "live",
   "scan_work_signals": "read",
+  "find_repeated_work": "local",
   "role_map_default": "read",
   "list_templates": "read",
   "save_user_template": "list_templates",

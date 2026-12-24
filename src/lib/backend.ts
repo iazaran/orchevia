@@ -338,6 +338,7 @@ import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
+import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import { setupProblem, waitText } from './plain-steps';
 import {
   NO_CHANGES,
@@ -642,6 +643,8 @@ export interface Backend {
    * they ask. No text is kept or sent; nothing chosen reads nothing.
    */
   scanWorkSignals(options: ScanOptions): Promise<WorkSignals>;
+  /** What the person asked an AI several times. Null when no file was picked. */
+  findRepeatedWork(source: RepeatSource): Promise<RepeatedWork | null>;
   listKnownFolders(limit?: number): Promise<string[]>;
   listCustomModels(adapter: string): Promise<string[]>;
   saveCustomModels(adapter: string, models: string[]): Promise<string[]>;
@@ -1258,6 +1261,9 @@ class TauriBackend implements Backend {
   }
   scanWorkSignals(options: ScanOptions): Promise<WorkSignals> {
     return this.invoke('scan_work_signals', { options });
+  }
+  findRepeatedWork(source: RepeatSource): Promise<RepeatedWork | null> {
+    return this.invoke('find_repeated_work', { source });
   }
   listKnownFolders(limit = 20): Promise<string[]> {
     return this.invoke('list_known_folders', { limit });
@@ -6019,6 +6025,10 @@ class MockBackend implements Backend {
     // The browser preview reads no files: demo counts, in the same shape and
     // with the same rule that nothing chosen reads nothing.
     return demoWorkSignals(options);
+  }
+
+  async findRepeatedWork(source: RepeatSource): Promise<RepeatedWork | null> {
+    return demoRepeatedWork(source, Date.now());
   }
 
   async listKnownFolders(): Promise<string[]> {
