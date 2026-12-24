@@ -120,7 +120,7 @@ fn texts_of_other_programs_are_read_and_the_rest_is_told() {
     let file = |name: &str, bytes: &[u8]| {
         let path = dir.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        read(&path)
+        read(&typed(&path))
     };
     let of = |done: Result<Done, String>| done.unwrap().text;
     assert_eq!(of(file("a.txt", "\u{feff}é".as_bytes())), "é");
@@ -134,10 +134,12 @@ fn texts_of_other_programs_are_read_and_the_rest_is_told() {
         let problem = file(name, bytes).unwrap_err();
         assert!(problem.contains("Let an AI step read it"), "{problem}");
     }
-    assert!(read(&dir.path().join("no.txt"))
+    assert!(read(&typed(&dir.path().join("no.txt")))
         .unwrap_err()
         .contains("There is no 'no.txt'"));
-    assert!(read(dir.path()).unwrap_err().contains("is a folder"));
+    assert!(read(&typed(dir.path()))
+        .unwrap_err()
+        .contains("is a folder"));
 }
 
 #[test]
@@ -343,6 +345,18 @@ fn a_link_is_followed_only_when_the_person_named_it() {
         }
         assert_eq!(follows(&real, action, false), Ok(()));
     }
+    // Not even one that came after the look at the folders.
+    let named = Place {
+        path: link.clone(),
+        within: Some(dir.path().to_path_buf()),
+    };
+    assert!(read(&named).is_err());
+    assert!(add(&named, "x", false, nobody).is_err());
+    save(&named, "own", true, false, nobody).unwrap();
+    assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert_eq!(text(&real), "three\n");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
     assert!(follows(&link, "save", true).is_err());
     assert!(follows(&folder.join("new.txt"), "save", false).is_err());
     // A new file beside the link is fine.
@@ -376,9 +390,9 @@ fn a_text_that_does_not_fit_is_told_and_never_cut() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("long.txt");
     std::fs::write(&file, "é".repeat(MAX_TEXT)).unwrap();
-    assert_eq!(read(&file).unwrap().text.chars().count(), MAX_TEXT);
+    assert_eq!(read(&typed(&file)).unwrap().text.chars().count(), MAX_TEXT);
     std::fs::write(&file, "é".repeat(MAX_TEXT + 1)).unwrap();
-    let problem = read(&file).unwrap_err();
+    let problem = read(&typed(&file)).unwrap_err();
     assert!(problem.contains("is longer than"), "{problem}");
     // A list of files with long names stays a whole list.
     std::fs::remove_file(&file).unwrap();

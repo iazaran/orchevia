@@ -50,8 +50,10 @@ export function previewWorktree(
   const filled = (dir?: string): string => dir?.trim() ?? '';
   const project =
     filled(workflow.defaults.repoDir) ||
+    // A file can be anywhere, so its folder counts when no other step has one.
     workflow.nodes
       .filter((n) => PROJECT_STEPS.includes(n.type))
+      .sort((a, b) => Number(a.type === 'file') - Number(b.type === 'file'))
       .map((n) => filled(n.config.workingDir))
       .find((dir) => dir !== '');
   if (project === undefined || project === '')

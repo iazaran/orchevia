@@ -204,11 +204,15 @@ export function cellsOf(text: string, split: string): string[][] {
     } else if (c !== '\r') cell += c;
   }
   endCell();
-  return rows.filter((row) => row.some((c) => c.trim() !== ''));
+  // An empty line is no row. One with empty cells is.
+  return rows.filter((row) => row.length > 1 || hasContent(row));
 }
 
+export const hasContent = (row: readonly string[]): boolean =>
+  row.some((cell) => cell.trim() !== '');
+
 function readCsv(text: string): Value {
-  const [first = [], ...rest] = cellsOf(text, cellSign(text));
+  const [first = [], ...rest] = cellsOf(text, cellSign(text)).filter(hasContent);
   const names = first.map((name, i) => name.trim() || `column${String(i + 1)}`);
   return rest.map((row) => {
     const item = new Row();

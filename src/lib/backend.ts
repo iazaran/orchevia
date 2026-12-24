@@ -436,7 +436,16 @@ import {
   type BudgetStatus,
 } from './budget';
 import { localDay, type RunStamp } from './dashboard';
-import { filePath, isTableFile, needsCare, numberedPath } from './file-step';
+import {
+  fileList,
+  filePath,
+  isTableFile,
+  isTooLong,
+  MAX_FILES_LISTED,
+  needsCare,
+  numberedPath,
+  tooLong,
+} from './file-step';
 import { makesValue, OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
 import { rowsFor, tableFile, type NewRows } from './table-file';
 import {
@@ -7441,9 +7450,17 @@ class MockBackend implements Backend {
       this.mockOrigins(workflow, run),
       vars,
     );
-    // The run's own copy of the project, also for a whole path into it.
-    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path))
-      return moved(run.execution?.worktree ?? {}, path) ?? path;
+    // The run's own copy of the project, or of the one that a run above works
+    // in, also for a whole path into it.
+    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) {
+      let copy = path;
+      for (let at: StoredRun | undefined = run; at !== undefined && copy === path;) {
+        copy = moved(at.execution?.worktree ?? {}, path) ?? path;
+        const above: string | undefined = at.execution?.nested?.parentRunId;
+        at = this.runs.find((one) => one.id === above);
+      }
+      return copy;
+    }
     const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
     if (folder === null)
       throw new Error('This step has no folder. Write the whole path of the file.');
@@ -7476,6 +7493,7 @@ class MockBackend implements Backend {
     const name = path.split(/[\\/]/).at(-1) ?? path;
     if (work.action === 'read') {
       const text = disk.get(path)?.text;
+      if (text !== undefined && isTooLong(text)) throw new Error(tooLong(name));
       this.pushResult(
         run.id,
         node.id,
@@ -7494,13 +7512,16 @@ class MockBackend implements Backend {
         (a, b) =>
           b.modifiedAt.localeCompare(a.modifiedAt) || a.relPath.localeCompare(b.relPath),
       );
-      const items = inside.map(({ relPath, modifiedAt, size, path: whole }) => ({
-        name: relPath,
-        path: whole,
-        changed: `${localDay(Date.parse(modifiedAt))} ${modifiedAt.slice(11, 16)}`,
-        size,
-      }));
-      this.pushResult(run.id, node.id, 'succeeded', JSON.stringify(items, null, 2));
+      const items = inside
+        .slice(0, MAX_FILES_LISTED)
+        .map(({ relPath, modifiedAt, size, path: whole }) => ({
+          name: relPath,
+          path: whole,
+          changed: `${localDay(Date.parse(modifiedAt))} ${modifiedAt.slice(11, 16)}`,
+          size,
+        }));
+      const { text, note } = fileList(items, inside.length);
+      this.pushResult(run.id, node.id, 'succeeded', text).stderr = note;
       return;
     }
     const rendered = renderPromptStrict(work.text ?? '', vars);

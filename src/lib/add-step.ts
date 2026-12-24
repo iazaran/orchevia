@@ -4,6 +4,7 @@
  */
 import {
   classifyEdgeLabel,
+  findLoopEdges,
   newId,
   NODE_KIND_META,
   type NodeConfig,
@@ -35,8 +36,13 @@ export interface NewStep {
 const nameOf = (node: WorkflowNode): string =>
   node.label?.trim() || NODE_KIND_META[node.type].label;
 
-/** Kinds that go on or stop, but do not fail by themselves. */
-const NO_FAILURE = new Set<NodeKind>(['start', 'end', 'condition', 'wait']);
+/** Kinds that go on or stop, but do not fail by themselves. A no to an approval
+ * ends the run, so nothing can follow it. */
+const NO_FAILURE = new Set<NodeKind>(['start', 'end', 'condition', 'wait', 'approval']);
+
+/** Whether a run comes to this place because the step before did not work. */
+export const isAfterFailure = (place: StepPlace): boolean =>
+  classifyEdgeLabel(place.label) === 'failure';
 
 /** Places from the first step to the last, as the canvas shows them. */
 export function stepPlaces(workflow: Workflow): StepPlace[] {
@@ -68,7 +74,7 @@ export function stepPlaces(workflow: Workflow): StepPlace[] {
     .filter((node) => !NO_FAILURE.has(node.type))
     .map((node): StepPlace => ({
       id: `${node.id}:failure`,
-      text: `If “${nameOf(node)}” ${node.type === 'approval' ? 'gets a no' : 'does not work'}`,
+      text: `If “${nameOf(node)}” does not work`,
       after: node.id,
       moves: out(node.id, (label) => classifyEdgeLabel(label) === 'failure'),
       label: 'failure',
@@ -101,7 +107,7 @@ export function usualPlace(
   selected: string | null,
 ): StepPlace | null {
   const free = (id: string): StepPlace | undefined => {
-    const own = places.filter((p) => p.after === id && !p.id.endsWith(':failure'));
+    const own = places.filter((p) => p.after === id && !isAfterFailure(p));
     return own.find((p) => p.moves.length === 0) ?? own[0];
   };
   const chosen = workflow.nodes.find((n) => n.id === selected);
@@ -118,7 +124,7 @@ export function usualPlace(
   // Nothing reaches the end: the last step that leads nowhere.
   return (
     places
-      .filter((p) => p.moves.length === 0 && !p.id.endsWith(':failure'))
+      .filter((p) => p.moves.length === 0 && !isAfterFailure(p))
       .sort((a, b) => y(b) - y(a))[0] ??
     places[0] ??
     null
@@ -138,7 +144,67 @@ const givesResult = (node: WorkflowNode): boolean =>
   (node.type === 'file' &&
     (node.config.file?.action === 'read' || node.config.file?.action === 'list'));
 
-/** The nearest step before this place that has a result, or one that passes `fits`. */
+/** More than this many forks are not looked through one by one. */
+const MAX_FORKS = 12;
+
+/**
+ * The steps that have surely worked when a run comes to this place, whichever
+ * way it took.
+ */
+function surelyDone(workflow: Workflow, place: StepPlace): Set<string> {
+  const back = findLoopEdges(workflow);
+  const edges = workflow.edges.filter((edge) => !back.has(edge.id));
+  const into = (id: string): WorkflowEdge[] => edges.filter((e) => e.target === id);
+  // Every step before this place, each one after those that lead to it.
+  const order: string[] = [];
+  const visit = (id: string, above: readonly string[]): void => {
+    if (order.includes(id) || above.includes(id)) return;
+    for (const edge of into(id)) visit(edge.source, [...above, id]);
+    order.push(id);
+  };
+  visit(place.after, []);
+  const isCondition = (id: string): boolean =>
+    workflow.nodes.find((n) => n.id === id)?.type === 'condition';
+  const wanted = classifyEdgeLabel(place.label);
+  const forks = order.filter(
+    (id) =>
+      isCondition(id) ||
+      (id === place.after && wanted === 'failure') ||
+      edges.some((e) => e.source === id && classifyEdgeLabel(e.label) === 'failure'),
+  );
+  if (forks.length > MAX_FORKS) return new Set(wanted === 'failure' ? [] : [place.after]);
+  let sure: Set<string> | undefined;
+  for (let ways = 0; ways < 2 ** forks.length; ways += 1) {
+    const good = (id: string): boolean => ((ways >> forks.indexOf(id)) & 1) === 0;
+    // Which connections a step takes after it ran.
+    const takes = (id: string, label: string | undefined): boolean => {
+      const kind = classifyEdgeLabel(label);
+      if (isCondition(id)) return kind === (good(id) ? 'true' : 'false');
+      const failed = forks.includes(id) && !good(id);
+      return failed ? kind === 'failure' : kind === 'success';
+    };
+    const ran = new Set<string>();
+    for (const id of order) {
+      const ways = into(id);
+      if (
+        ways.length === 0 ||
+        ways.some((edge) => ran.has(edge.source) && takes(edge.source, edge.label))
+      )
+        ran.add(id);
+    }
+    if (!ran.has(place.after) || !takes(place.after, place.label)) continue;
+    const worked = [...ran].filter(
+      (id) => isCondition(id) || !forks.includes(id) || good(id),
+    );
+    sure = new Set(sure === undefined ? worked : worked.filter((id) => sure?.has(id)));
+  }
+  return sure ?? new Set();
+}
+
+/**
+ * The nearest step before this place that has a result, or one that passes
+ * `fits`. None when only some of the ways here have it: the person chooses.
+ */
 export function resultBefore(
   workflow: Workflow,
   place: StepPlace | null,
@@ -146,16 +212,17 @@ export function resultBefore(
 ): WorkflowNode | null {
   if (place === null) return null;
   const seen = new Set<string>();
+  const sure = surelyDone(workflow, place);
   // A step that did not work has no result: look before it.
   let row = [place.after];
-  let skip = place.id.endsWith(':failure');
+  let skip = isAfterFailure(place);
   while (row.length > 0) {
     const nodes = row
       .filter((id) => !seen.has(id))
       .map((id) => workflow.nodes.find((n) => n.id === id))
       .filter((n) => n !== undefined);
-    const found = skip ? undefined : nodes.find((n) => givesResult(n) && fits(n));
-    if (found !== undefined) return found;
+    const found = skip ? [] : nodes.filter((n) => givesResult(n) && fits(n));
+    if (found.length > 0) return found.find((n) => sure.has(n.id)) ?? null;
     skip = false;
     for (const node of nodes) seen.add(node.id);
     row = workflow.edges

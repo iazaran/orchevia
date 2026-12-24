@@ -19,6 +19,7 @@ import { nestedSteps, type WorkflowLookup } from './nested';
 import { siteOf } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
 import {
+  classifyEdgeLabel,
   commandPublishes,
   programName,
   type Workflow,
@@ -245,7 +246,7 @@ function reach(
       if (
         edge.source === id &&
         !reached.has(edge.target) &&
-        (waits === null || edge.label === 'failure')
+        (waits === null || classifyEdgeLabel(edge.label) === 'failure')
       ) {
         reached.add(edge.target);
         open.push(edge.target);
@@ -253,6 +254,15 @@ function reach(
   }
   return reached;
 }
+
+/** A step that worked and that nothing follows: the run is done there. A way
+ * for a failure is not taken then. */
+const isLast = (workflow: Workflow, node: WorkflowNode): boolean =>
+  !workflow.edges.some(
+    (edge) =>
+      edge.source === node.id &&
+      ['success', 'true', 'false'].includes(classifyEdgeLabel(edge.label)),
+  );
 
 const startOf = (workflow: Workflow): string[] =>
   workflow.nodes.filter((node) => node.type === 'start').map((node) => node.id);
@@ -286,10 +296,7 @@ class Collector {
     const asks = this.asksAt(workflow, above);
     const free = reach(workflow, startOf(workflow), asks);
     return workflow.nodes.some(
-      (node) =>
-        free.has(node.id) &&
-        asks(node) === null &&
-        !workflow.edges.some((edge) => edge.source === node.id),
+      (node) => free.has(node.id) && asks(node) === null && isLast(workflow, node),
     );
   }
 
@@ -326,8 +333,7 @@ class Collector {
           add('sends', 'Can do anything through', 'a workflow that is not here');
         else this.walk(next, startOf(next), only, asks, [...above, one.id]);
       }
-      if (isFree && goesOn && !one.edges.some((edge) => edge.source === node.id))
-        ends = true;
+      if (isFree && goesOn && isLast(one, node)) ends = true;
     }
     return ends;
   }

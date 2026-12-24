@@ -197,11 +197,15 @@ fn project_folder(workflow: &Workflow) -> Option<&str> {
             .and_then(|d| d.repo_dir.as_deref()),
     )
     .or_else(|| {
-        workflow
-            .nodes
-            .iter()
-            .filter(|n| works_in_project(n.kind))
-            .find_map(|n| filled(n.config.working_dir.as_deref()))
+        // A file can be anywhere, so its folder counts when no other step has
+        // one.
+        [false, true].into_iter().find_map(|file| {
+            let mut steps = workflow.nodes.iter();
+            steps
+                .by_ref()
+                .filter(|n| works_in_project(n.kind) && (n.kind == NodeKind::File) == file)
+                .find_map(|n| filled(n.config.working_dir.as_deref()))
+        })
     })
 }
 
@@ -218,6 +222,21 @@ fn folders(workflow: &Workflow) -> impl Iterator<Item = &str> {
 fn moved(worktree: &RunWorktree, dir: &str) -> Option<String> {
     let target = in_copy(worktree, Path::new(dir.trim()))?;
     Some(target.to_string_lossy().into_owned())
+}
+
+/// The worktrees of the runs above this one, the nearest first. A run in
+/// between may have none, when no step of its own works in the project.
+pub(crate) fn above(
+    db: &SqliteDb,
+    origin: Option<&crate::nested::Origin>,
+) -> crate::db::DbResult<Vec<RunWorktree>> {
+    let mut found = Vec::new();
+    let mut next = origin.map(|origin| origin.parent_run_id.clone());
+    while let Some(run) = next.map(|id| db.get_run(&id)).transpose()?.flatten() {
+        found.extend(run.execution.worktree);
+        next = run.execution.nested.map(|origin| origin.parent_run_id);
+    }
+    Ok(found)
 }
 
 /// The same for a file or folder that may not be there yet.

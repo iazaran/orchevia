@@ -334,6 +334,9 @@ It asks again earlier when
   not change this.
 - you press **Ask me again**, in the run or on the approval step.
 
+When you change who gets a message while such a run is still on its way, the message is not sent and
+its step fails. The next run asks you.
+
 It never answers an approval that is asked again after a correction, and never in a rehearsal or dry
 run. When a failed run goes on, an approval that went on by itself is asked, and so is one before a
 step that you changed. A backup does not restore it. A paired browser needs **Full access** to turn it on.

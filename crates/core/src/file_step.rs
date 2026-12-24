@@ -354,7 +354,11 @@ fn folder_of(path: &Path) -> String {
     path.parent().unwrap_or(path).display().to_string()
 }
 
-pub(crate) fn read(path: &Path) -> Result<Done, String> {
+pub(crate) fn read(place: &Place) -> Result<Done, String> {
+    let path = &place.path;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    // A folder cannot be opened everywhere, so what it is comes first.
     let meta = std::fs::metadata(path).map_err(|error| why(path, &error))?;
     if meta.is_dir() {
         return Err(format!(
@@ -372,8 +376,12 @@ pub(crate) fn read(path: &Path) -> Result<Done, String> {
         ));
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(MAX_READ).read_to_end(&mut bytes))
+    let file = if place.within.is_some() {
+        crate::paths::open_itself(&mut options, path)
+    } else {
+        options.open(path)
+    };
+    file.and_then(|file| file.take(MAX_READ).read_to_end(&mut bytes))
         .map_err(|error| why(path, &error))?;
     let text = decoded(&bytes).ok_or_else(|| {
         format!(
@@ -508,14 +516,16 @@ pub(crate) fn list(folder: &Path) -> Result<Done, String> {
     })
 }
 
-/// Where a link of the person leads, or the file itself.
+/// Where a link of the person leads, or the file itself. Behind a name that is
+/// not theirs, [`Place::no_links`] has just looked, and nothing follows one that
+/// came since.
 fn target(place: &Place) -> Result<PathBuf, String> {
     match std::fs::symlink_metadata(&place.path) {
         Ok(meta) if meta.is_dir() => Err(format!(
             "'{}' is a folder. Add the name of the file.",
             shown(&place.path)
         )),
-        Ok(meta) if meta.file_type().is_symlink() => {
+        Ok(meta) if meta.file_type().is_symlink() && place.within.is_none() => {
             crate::paths::real(&place.path).map_err(|error| why(&place.path, &error))
         }
         _ => Ok(place.path.clone()),

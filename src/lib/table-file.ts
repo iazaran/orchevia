@@ -3,7 +3,7 @@
  * and `table_file` in `crates/core/src/data.rs`.
  */
 
-import { cellSign, cellsOf, tableOf } from './data-change';
+import { cellSign, cellsOf, hasContent, tableOf } from './data-change';
 
 export interface NewRows {
   /** With the names of the columns first when the table has none yet. */
@@ -48,7 +48,8 @@ export function rowsFor(
     guard ? row.map(noFormula) : [...row];
   const isNew = start.trim() === '';
   const own = sign === '\t' || isNew ? sign : cellSign(start);
-  const { names, rows } = tableOf(text, sign === '\t' || !isNew ? own : undefined);
+  const { names, rows: found } = tableOf(text, sign === '\t' || !isNew ? own : undefined);
+  const rows = names === null ? found.filter(hasContent) : found;
   if (isNew) {
     const all = names === null ? rows : [names, ...rows];
     return {
@@ -57,7 +58,7 @@ export function rowsFor(
       leftOut: [],
     };
   }
-  const columns = cellsOf(start, own)[0] ?? [];
+  const columns = cellsOf(start, own).find(hasContent) ?? [];
   const keys = columns.map(columnKey);
   const line = (row: readonly string[]): string => csvLine(clean(row), own);
   if (names === null) {

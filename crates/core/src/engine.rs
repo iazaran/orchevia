@@ -692,7 +692,7 @@ struct Start<'a> {
     /// The rehearsal that showed what this run will do.
     rehearsal: Option<&'a str>,
     /// The event of a watcher.
-    event: Option<&'a str>,
+    event: Option<&'a run_controls::StartEvent>,
 }
 
 /// What a feedback round decided for the scheduler.
@@ -1112,19 +1112,11 @@ impl Engine {
             .map_err(EngineError::from)
     }
 
-    /// The worktrees of the runs above this one, the nearest first. A run in
-    /// between may have none, when no step of its own works in the project.
     pub(crate) fn worktrees_above(
         &self,
         origin: Option<&crate::nested::Origin>,
     ) -> Result<Vec<crate::worktree::RunWorktree>, EngineError> {
-        let mut found = Vec::new();
-        let mut next = origin.map(|origin| origin.parent_run_id.clone());
-        while let Some(run) = next.map(|id| self.db.get_run(&id)).transpose()?.flatten() {
-            found.extend(run.execution.worktree);
-            next = run.execution.nested.map(|origin| origin.parent_run_id);
-        }
-        Ok(found)
+        Ok(crate::worktree::above(&self.db, origin)?)
     }
 
     /// Other processes start runs too. `None` without locks: then commands
@@ -1576,7 +1568,7 @@ impl Engine {
         workflow: &Workflow,
         run_id: &str,
         inputs: &HashMap<String, String>,
-        event: &str,
+        event: &run_controls::StartEvent,
     ) -> Result<(), EngineError> {
         let event = Some(event);
         let start = Start {
@@ -1901,7 +1893,7 @@ impl Engine {
                 workspace,
                 memory,
                 nested,
-                event: event.map(str::to_string),
+                event: event.cloned(),
                 file: self
                     .db
                     .workflow_file_path(&workflow.id)?
@@ -2625,8 +2617,8 @@ impl Engine {
                     } else {
                         crate::standing::pass(&self.db, run_id, approval)?
                     };
-                    if let Some(standing) = standing {
-                        let metadata = serde_json::json!({ "standing": standing }).to_string();
+                    if let Some(passed) = standing {
+                        let metadata = serde_json::to_string(&passed).unwrap_or_default();
                         self.db.record_node_result(NewNodeResult {
                             structured_json: &metadata,
                             ..NewNodeResult::simple(run_id, approval, "approved", Some(0), None)

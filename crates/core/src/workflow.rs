@@ -1007,6 +1007,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "condition-required",
     "condition-unknown-ref",
     "condition-verdict-invalid",
+    "condition-value-required",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -1194,6 +1195,10 @@ pub const SETUP_ISSUE_CODES: &[&str] = &[
     "mcp-server-required",
     "nested-workflow-required",
 ];
+
+/// Mirrored in `src/lib/workflow.ts`.
+const CONDITION_NEEDS_VALUE: &str =
+    "Write the word to look for. Without one, this always goes the same way.";
 
 /// Whether a script path names its own root (`/…`, `~/…` or `C:\…`) instead of
 /// resolving against the step's working folder. Purely textual, so validation
@@ -1989,6 +1994,19 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                                     &mut issues,
                                     "condition-verdict-invalid",
                                     "A strict condition compares with PASS or FAIL.".to_string(),
+                                    Some(node.id.clone()),
+                                );
+                            }
+                            // Every text contains an empty one.
+                            let looks_inside = matches!(
+                                clause.op,
+                                ConditionOp::Contains | ConditionOp::NotContains
+                            );
+                            if looks_inside && clause.right.is_empty() {
+                                push_error(
+                                    &mut issues,
+                                    "condition-value-required",
+                                    CONDITION_NEEDS_VALUE.to_string(),
                                     Some(node.id.clone()),
                                 );
                             }

@@ -360,6 +360,44 @@ describe('what a workflow can touch', () => {
     );
   });
 
+  it('knows every word for a failure, and a run that ends without a last step', () => {
+    const post = {
+      http: { method: 'post' as const, url: 'https://last.test' },
+    };
+    const calls = chain(
+      'top',
+      ['call', 'workflow', { workflowId: 'below' }],
+      ['last', 'http', post],
+    );
+    const below = chain(
+      'below',
+      ['get', 'http', { http: { url: 'https://a.test' } }],
+      ['ask', 'approval'],
+    );
+    const asks = (): boolean | undefined =>
+      touchLabel(
+        calls,
+        names({ lookup: (id) => (id === 'below' ? below : undefined) }),
+      ).touches.find((touch) => touch.where.includes('last.test'))?.asks;
+    const label = (workflow: Workflow, source: string, text?: string): void => {
+      workflow.edges = workflow.edges.map(({ id, source: from, target }) => ({
+        id,
+        source: from,
+        target,
+        ...(from === source && text !== undefined && { label: text }),
+      }));
+    };
+    expect(asks()).toBe(true);
+    // The run below can fail before it asks.
+    label(calls, 'call', 'On failure');
+    expect(asks()).toBe(false);
+    label(calls, 'call');
+    expect(asks()).toBe(true);
+    // When it only asks after a failure, it ends well without a question.
+    label(below, 'get', 'error');
+    expect(asks()).toBe(false);
+  });
+
   it('names nothing it does not know, and uses the chosen AI of a template', () => {
     const template = chain('t', ['a', 'agent', { agentRole: 'research', prompt: 'Go' }]);
     expect(touchLabel(template, names()).touches[1]?.where).toEqual([

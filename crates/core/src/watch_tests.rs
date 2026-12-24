@@ -25,9 +25,14 @@ pub(crate) struct Starter {
 }
 
 impl RunStarter for Starter {
-    fn start_event_run(&self, id: &str, inputs: &Inputs, event: &str) -> Result<String, String> {
+    fn start_event_run(
+        &self,
+        id: &str,
+        inputs: &Inputs,
+        event: &crate::run_controls::StartEvent,
+    ) -> Result<String, String> {
         let run = self.start_workflow_run(id, inputs)?;
-        self.db.note_event(&run, event);
+        self.db.note_event(&run, &event.id);
         Ok(run)
     }
 

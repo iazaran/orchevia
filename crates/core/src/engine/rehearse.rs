@@ -282,7 +282,7 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
         },
         NodeKind::Data => plain("Work on a list"),
         NodeKind::File => {
-            let (what, text) = steps::file_plan(task, vars)?;
+            let (what, text) = steps::file_plan(db, task, vars)?;
             Would { what, text }
         }
         NodeKind::Ticket => plain(&format!("Read a ticket in {}", app())),

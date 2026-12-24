@@ -39,6 +39,7 @@
     "condition-required",
     "condition-unknown-ref",
     "condition-verdict-invalid",
+    "condition-value-required",
     "condition-branches-required",
     "git-op-required",
     "motif-invalid",
@@ -1777,6 +1778,38 @@
       },
       "issues": [
         { "code": "condition-verdict-invalid", "severity": "error", "nodeId": "decide" }
+      ]
+    },
+    {
+      "name": "looking for a word needs one",
+      "workflow": {
+        "nodes": [
+          { "id": "s", "type": "start" },
+          {
+            "id": "decide",
+            "type": "condition",
+            "config": {
+              "condition": {
+                "logic": "or",
+                "clauses": [
+                  { "left": "workflow.name", "op": "contains", "right": "" },
+                  { "left": "workflow.name", "op": "contains", "right": "news" },
+                  { "left": "workflow.name", "op": "equals", "right": "" }
+                ]
+              }
+            }
+          },
+          { "id": "yes", "type": "end" },
+          { "id": "no", "type": "end" }
+        ],
+        "edges": [
+          { "id": "1", "source": "s", "target": "decide" },
+          { "id": "2", "source": "decide", "target": "yes", "label": "true" },
+          { "id": "3", "source": "decide", "target": "no", "label": "false" }
+        ]
+      },
+      "issues": [
+        { "code": "condition-value-required", "severity": "error", "nodeId": "decide" }
       ]
     },
     {

@@ -297,6 +297,7 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
 
 /// Where a File step works and what it writes there.
 fn file_place(
+    db: &SqliteDb,
     task: &TaskInput,
     vars: &HashMap<String, String>,
 ) -> Result<(crate::file_step::Place, String), String> {
@@ -304,9 +305,14 @@ fn file_place(
     let folder = command_working_dir(task);
     let mut place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
     place.no_links(&work)?;
-    // The run's own copy of the project, also for a whole path into it.
-    let worktree = task.execution.worktree.as_ref();
-    let copy = place.moved(|path| crate::worktree::in_copy(worktree?, path));
+    // The run's own copy of the project, also for a whole path into it. A run
+    // that another one started also stays out of the project of that one.
+    let above = crate::worktree::above(db, task.execution.nested.as_ref())
+        .map_err(|error| error.to_string())?;
+    let copy = place.moved(|path| {
+        (task.execution.worktree.iter().chain(&above))
+            .find_map(|worktree| crate::worktree::in_copy(worktree, path))
+    });
     if let Some(copy) = copy {
         copy.no_links(&work)?;
         if !work.writes() && !copy.path.exists() && place.path.exists() {
@@ -326,11 +332,12 @@ fn file_place(
 
 /// What a rehearsal says about a file that it does not write.
 pub(super) fn file_plan(
+    db: &SqliteDb,
     task: &TaskInput,
     vars: &HashMap<String, String>,
 ) -> Result<(String, String), String> {
     use crate::file_step::FileAction;
-    let (place, text) = file_place(task, vars)?;
+    let (place, text) = file_place(db, task, vars)?;
     let work = task.node.config.file.clone().unwrap_or_default();
     let does = match work.action {
         FileAction::Read => "Read",
@@ -353,7 +360,7 @@ pub(super) async fn file(
         return TaskOutcome::Cancelled;
     }
     let live = Live::start(db, task);
-    let (place, text) = match live.vars().and_then(|vars| file_place(task, &vars)) {
+    let (place, text) = match live.vars().and_then(|vars| file_place(db, task, &vars)) {
         Ok(found) => found,
         Err(problem) => return live.fail(&problem),
     };
@@ -368,8 +375,10 @@ pub(super) async fn file(
             if work.action.writes() && text.trim().is_empty() {
                 return Err("The text is empty, so there is nothing to write.".into());
             }
+            // Another program can have put a link there since.
+            place.no_links(&work)?;
             match work.action {
-                FileAction::Read => file_step::read(&place.path),
+                FileAction::Read => file_step::read(&place),
                 FileAction::List => file_step::list(&place.path),
                 FileAction::Save => file_step::save(&place, &text, work.replace, guard, follow),
                 FileAction::Add => file_step::add(&place, &text, guard, follow),
@@ -435,6 +444,13 @@ pub(super) async fn message(
         Err(problem) => return live.fail(&problem),
     };
     let to = config.send_to.as_deref().unwrap_or("").trim().to_string();
+    match crate::standing::same_receivers(db, &task.run_id, &to) {
+        Ok(true) => {}
+        Ok(false) => return live.fail(
+            "Who gets this message changed after the approval went on by itself. Nothing was sent. Run the workflow again: it asks you first.",
+        ),
+        Err(error) => return live.fail(&error.to_string()),
+    }
     let mut places = Vec::new();
     let mut missed = Vec::new();
     if to.is_empty() || to == "inbox" {

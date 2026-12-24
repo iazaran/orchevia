@@ -507,13 +507,20 @@ fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
         }
     }
     end_cell(&mut rows, &mut cell);
-    rows.retain(|row| row.iter().any(|cell| !cell.trim().is_empty()));
+    // An empty line is no row. One with empty cells is.
+    rows.retain(|row| row.len() > 1 || row.iter().any(|cell| !cell.trim().is_empty()));
     rows
+}
+
+fn has_content(row: &Cells) -> bool {
+    row.iter().any(|cell| !cell.trim().is_empty())
 }
 
 /// The first line names the columns.
 fn read_csv(text: &str) -> Value {
-    let mut rows = cells_of(text, cell_sign(text)).into_iter();
+    let mut rows = cells_of(text, cell_sign(text))
+        .into_iter()
+        .filter(has_content);
     let names: Vec<String> = rows
         .next()
         .unwrap_or_default()
@@ -744,7 +751,10 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
     } else {
         cell_sign(head)
     };
-    let (names, rows) = as_table(text, (sign == '\t' || !is_new).then_some(own))?;
+    let (names, mut rows) = as_table(text, (sign == '\t' || !is_new).then_some(own))?;
+    if names.is_none() {
+        rows.retain(has_content);
+    }
     if is_new {
         let rows: Vec<Vec<String>> = (names.into_iter().chain(rows))
             .map(|row| row.into_iter().map(clean).collect())
@@ -758,7 +768,10 @@ pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Resul
         });
     }
     let sign = own;
-    let columns = cells_of(head, sign).into_iter().next().unwrap_or_default();
+    let columns = cells_of(head, sign)
+        .into_iter()
+        .find(has_content)
+        .unwrap_or_default();
     let keys: Vec<String> = columns.iter().map(|name| column_key(name)).collect();
     let mut left_out = Vec::new();
     let rows: Vec<Vec<String>> = match names {

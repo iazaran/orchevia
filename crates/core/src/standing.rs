@@ -119,13 +119,30 @@ fn plain(workflow: &Workflow) -> serde_json::Value {
     value
 }
 
-fn digest(value: &serde_json::Value) -> String {
+pub(crate) fn digest(value: &serde_json::Value) -> String {
     let digest = Sha256::digest(value.to_string().as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Who gets the messages of the steps, by the `send_to` of the step.
+type Receivers = BTreeMap<String, String>;
+
+/// An approval that went on by itself, as its row keeps it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Passed {
+    pub standing: Standing,
+    /// As hashes. A message goes to nobody else after it.
+    #[serde(default)]
+    receivers: Receivers,
+}
+
 /// What a yes in this run stands for. `None` when the run is not there.
 pub(crate) fn asked(db: &SqliteDb, run_id: &str) -> DbResult<Option<Asked>> {
+    Ok(asked_now(db, run_id)?.map(|(asked, _)| asked))
+}
+
+fn asked_now(db: &SqliteDb, run_id: &str) -> DbResult<Option<(Asked, Receivers)>> {
     let (Some(run), Some(workflow)) = (db.get_run(run_id)?, db.get_run_snapshot(run_id)?) else {
         return Ok(None);
     };
@@ -143,25 +160,40 @@ pub(crate) fn asked(db: &SqliteDb, run_id: &str) -> DbResult<Option<Asked>> {
     if let Some(origin) = &run.execution.nested {
         inputs.retain(|name, _| !origin.outside.contains_key(*name));
         // What comes after the answer is also up to the workflow above.
-        above = asked(db, &origin.parent_run_id)?;
-        let does = above.as_ref().map(|above| above.does.as_str());
+        above = asked_now(db, &origin.parent_run_id)?;
+        let does = above.as_ref().map(|(above, _)| above.does.as_str());
         start = serde_json::json!([origin.node_id, does]);
-    } else if run.execution.event.is_some() {
-        // One that is gone brings nothing that is known.
-        let watcher = run.inputs.get("automationId");
-        let watcher = watcher.map(|id| db.get_watcher(id)).transpose()?.flatten();
-        if let Some(watcher) = watcher {
-            let brought = crate::scheduler::brought_by_event(&workflow, &watcher);
-            inputs.retain(|name, _| !brought.contains(name));
-            start = watcher.scope();
-        }
+    } else if let Some(event) = &run.execution.event {
+        // As it was then: the watcher can look for something else by now.
+        inputs.retain(|name, _| !event.brought.iter().any(|one| one == name));
+        start = event.scope.as_str().into();
     }
     let does = serde_json::json!([all().map(plain).collect::<Vec<_>>(), inputs, start]);
-    let with = serde_json::json!([rights(db, all())?, above.map(|above| above.with)]);
-    Ok(Some(Asked {
+    let rights = rights(db, all())?;
+    let (above, mut receivers) = above.map_or((None, Receivers::new()), |(above, receivers)| {
+        (Some(above.with), receivers)
+    });
+    receivers.extend(
+        (rights.iter())
+            .filter_map(|(name, who)| Some((name.strip_prefix(TO)?.to_string(), digest(who)))),
+    );
+    let asked = Asked {
         does: digest(&does),
-        with: digest(&with),
-    }))
+        with: digest(&serde_json::json!([rights, above])),
+    };
+    Ok(Some((asked, receivers)))
+}
+
+/// Whether a message goes to those who got it when the last approval before it
+/// went on by itself. The person answers for a yes of their own.
+pub(crate) fn same_receivers(db: &SqliteDb, run_id: &str, to: &str) -> DbResult<bool> {
+    let Some(passed) =
+        (db.last_yes(run_id)?).and_then(|about| serde_json::from_str::<Passed>(&about).ok())
+    else {
+        return Ok(true);
+    };
+    let then = passed.receivers.get(to);
+    Ok(then.is_none_or(|then| receivers(db, to).is_ok_and(|now| *then == digest(&now))))
 }
 
 /// Who gets the messages of a step: the service that it names, or all that are
@@ -196,12 +228,15 @@ fn receivers(db: &SqliteDb, to: &str) -> DbResult<serde_json::Value> {
     Ok(found.into())
 }
 
+/// In front of a `send_to` in the list of [`rights`].
+const TO: &str = "to ";
+
 /// Everything beside the workflows that decides what their steps may do and as
 /// whom.
 fn rights<'a>(
     db: &SqliteDb,
     workflows: impl Iterator<Item = &'a Workflow>,
-) -> DbResult<serde_json::Value> {
+) -> DbResult<BTreeMap<String, serde_json::Value>> {
     let profiles = db.list_effective_agent_profiles()?;
     let servers = db.list_mcp_servers()?;
     let (mut found, mut keys, mut apps) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
@@ -221,7 +256,7 @@ fn rights<'a>(
         }
         if node.kind == NodeKind::Message {
             let to = config.send_to.as_deref().unwrap_or("").trim();
-            found.insert(format!("to {to}"), receivers(db, to)?);
+            found.insert(format!("{TO}{to}"), receivers(db, to)?);
         }
     }
     for id in apps {
@@ -233,7 +268,7 @@ fn rights<'a>(
     let mut known = crate::keys::list(db).unwrap_or_default();
     known.retain(|key| keys.contains(&key.name));
     found.insert("keys".into(), serde_json::to_value(known)?);
-    Ok(serde_json::to_value(found)?)
+    Ok(found)
 }
 
 fn read(value: Option<&str>) -> Vec<Entry> {
@@ -395,8 +430,8 @@ pub(crate) fn pass(
     db: &SqliteDb,
     run_id: &str,
     node_id: &str,
-) -> DbResult<(Option<Standing>, Option<Asked>)> {
-    let (Some(run), Some(now)) = (db.get_run(run_id)?, asked(db, run_id)?) else {
+) -> DbResult<(Option<Passed>, Option<Asked>)> {
+    let (Some(run), Some((now, receivers))) = (db.get_run(run_id)?, asked_now(db, run_id)?) else {
         return Ok((None, None));
     };
     let mine = |one: &Entry| one.workflow_id == run.workflow_id && one.node_id == node_id;
@@ -435,7 +470,11 @@ pub(crate) fn pass(
         }
         Some(standing)
     })?;
-    Ok((standing, Some(now)))
+    let passed = standing.map(|standing| Passed {
+        standing,
+        receivers,
+    });
+    Ok((passed, Some(now)))
 }
 
 /// Ask from now on, as before. The yes that it rested on is used up.

@@ -9,6 +9,7 @@
 
 use crate::db::SqliteDb;
 use crate::github::{PrComment, PullRequest};
+use crate::run_controls::StartEvent;
 use crate::schedule::{CheckWindow, Schedule, ScheduleDecision, Watcher, WatcherKind};
 use crate::workflow::Workflow;
 use chrono::{DateTime, Utc};
@@ -29,7 +30,7 @@ pub trait RunStarter: Send + Sync {
         &self,
         workflow_id: &str,
         inputs: &HashMap<String, String>,
-        _event: &str,
+        _event: &StartEvent,
     ) -> Result<String, String> {
         self.start_workflow_run(workflow_id, inputs)
     }
@@ -1103,7 +1104,8 @@ impl Scheduler {
             .definition;
         validate_watcher_definition(&self.db, &workflow, watcher)?;
         let inputs = watcher_inputs(&workflow, watcher, Some(&event))?;
-        starter.start_event_run(&watcher.workflow_id, &inputs, id)
+        let event = event_of(id, &workflow, watcher);
+        starter.start_event_run(&watcher.workflow_id, &inputs, &event)
     }
 
     /// Start the run of new revisions and comments, and remember them once it
@@ -1458,6 +1460,17 @@ pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'stat
         WatcherKind::WorkflowFailed | WatcherKind::WorkflowFinished => {
             &["endedWorkflow", "endedRunId", "endedResult"]
         }
+    }
+}
+
+/// What is noted with the run that it starts.
+pub(crate) fn event_of(id: &str, workflow: &Workflow, watcher: &Watcher) -> StartEvent {
+    StartEvent {
+        id: id.to_string(),
+        scope: crate::standing::digest(&watcher.scope()),
+        brought: (brought_by_event(workflow, watcher).iter())
+            .map(|name| (*name).to_string())
+            .collect(),
     }
 }
 
@@ -3324,8 +3337,9 @@ fi
             &self,
             workflow: &str,
             inputs: &HashMap<String, String>,
-            event: &str,
+            event: &StartEvent,
         ) -> Result<String, String> {
+            let event = event.id.as_str();
             self.db.create_run(event, workflow, inputs).expect("run");
             self.db.note_event(event, event);
             self.db

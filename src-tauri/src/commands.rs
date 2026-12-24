@@ -1042,7 +1042,7 @@ impl orchevia_core::scheduler::RunStarter for EngineStarter {
         &self,
         workflow_id: &str,
         inputs: &std::collections::HashMap<String, String>,
-        event: &str,
+        event: &orchevia_core::run_controls::StartEvent,
     ) -> Result<String, String> {
         let stored = self
             .db
@@ -1058,7 +1058,7 @@ impl EngineStarter {
         workflow: Workflow,
         inputs: &std::collections::HashMap<String, String>,
         scheduled: bool,
-        event: Option<&str>,
+        event: Option<&orchevia_core::run_controls::StartEvent>,
     ) -> Result<String, String> {
         orchevia_core::scheduler::validate_dispatch_inputs(&self.db, &workflow, inputs)?;
         let source = if scheduled { "sched" } else { "remote" };

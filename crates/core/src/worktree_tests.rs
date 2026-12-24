@@ -662,6 +662,28 @@ async fn a_start_that_cannot_be_isolated_is_refused() {
     assert!(error.contains("inside a Git repository"), "{error}");
 }
 
+/// A letter that is saved elsewhere first says nothing about the project.
+#[tokio::test]
+async fn the_folder_of_a_file_step_is_not_the_project() {
+    let b = Bench::new();
+    let (kind, config) = command("pwd");
+    let mut wf = b.workflow(&[("work", kind, config)]);
+    let project = wf.defaults.as_mut().unwrap().repo_dir.take();
+    let work = (wf.nodes.iter().position(|node| node.id == "work")).unwrap();
+    wf.nodes[work].config.working_dir = project;
+    let mut letter = wf.nodes[work].clone();
+    letter.id = "letter".into();
+    letter.kind = NodeKind::File;
+    letter.config = serde_json::from_value(serde_json::json!({
+        "workingDir": b.workspace.path(),
+        "file": {"action": "save", "path": "letter.md", "text": "Dear"},
+    }))
+    .unwrap();
+    wf.nodes.insert(0, letter);
+    let planned = plan(&b.db, &wf, "run-x", &HashMap::new()).unwrap();
+    assert_eq!(planned.map(|one| one.repo), Some(b.dir()));
+}
+
 #[tokio::test]
 async fn a_project_folder_inside_the_repository_maps_to_the_same_folder() {
     let b = Bench::new();

@@ -780,7 +780,7 @@ fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&
                 continue;
             };
             let known = known.and_then(|known| known.files.get(&name));
-            if let Some(known) = known.filter(|known| known.untouched(&now)) {
+            if let Some(known) = known.filter(|known| TIMES_TELL && known.untouched(&now)) {
                 now.hash = known.hash.clone();
             } else if let Some(store) = store.filter(|_| {
                 now.link.is_none() && now.size <= MAX_FILE && copies + now.size <= MAX_COPIED

@@ -90,6 +90,8 @@ Excel, Numbers, LibreOffice and Google Sheets open it.
 
 - **You choose the folder.** What an AI, a page or a mail says can only become a part of the name of
   the file. It never leads to another folder, also not through a link in your folder.
+- When a run works in its own copy of a project, a file of that project goes into this copy, also
+  when you write the whole path and when another workflow started the run.
 - A cell that a stranger wrote cannot be a formula. It gets a `'` in front.
 - A text can have up to 200,000 characters. A longer one fails instead of being cut.
 - **Undo file changes** on the run page takes back what this step wrote.

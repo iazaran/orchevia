@@ -254,7 +254,9 @@ pub(crate) fn gets_other_values(
     names.extend((made.values()).flat_map(|config| crate::prompt::referenced_variables(config)));
     // `{{run.id}}` is another one in every run.
     Ok(names.iter().any(|name| {
-        name.starts_with("run.") || (name.starts_with("input.") && before.inputs != now.inputs)
+        name.starts_with("run.")
+            || (name == "workflow.name" && before.name != now.name)
+            || (name.starts_with("input.") && before.inputs != now.inputs)
     }))
 }
 

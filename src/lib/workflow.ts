@@ -1157,6 +1157,7 @@ export const VALIDATION_CODES = [
   'condition-required',
   'condition-unknown-ref',
   'condition-verdict-invalid',
+  'condition-value-required',
   'condition-branches-required',
   'git-op-required',
   'motif-invalid',
@@ -1401,6 +1402,10 @@ export function toCommandMode(config: NodeConfig): NodeConfig {
 export type EdgeKind = 'success' | 'failure' | 'true' | 'false' | 'unknown';
 
 /** Classify an edge label (trimmed, ASCII case-insensitive). Mirrors Rust `classify_edge_label`. */
+/** Mirrors `CONDITION_NEEDS_VALUE` in the core. */
+const CONDITION_NEEDS_VALUE =
+  'Write the word to look for. Without one, this always goes the same way.';
+
 export function classifyEdgeLabel(label?: string): EdgeKind {
   const value = (label ?? '').trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
   if (['', 'success', 'ok', 'on success', 'default'].includes(value)) return 'success';
@@ -2223,6 +2228,11 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
               'A strict condition compares with PASS or FAIL.',
               at,
             );
+          if (
+            ['contains', 'notContains'].includes(clauseOp(clause)) &&
+            clause.right === ''
+          )
+            error('condition-value-required', CONDITION_NEEDS_VALUE, at);
         }
         const outs = wf.edges.filter((e) => e.source === node.id);
         const hasTrue = outs.some((e) => classifyEdgeLabel(e.label) === 'true');

@@ -2107,6 +2107,37 @@ async fn a_run_never_leaves_one_of_two_worktrees_above_for_the_checkout() {
     assert!(!Path::new(&other).join("new.txt").exists());
 }
 
+/// A file of the project of a run above goes into the copy of that run, also
+/// when this run works in another project.
+#[tokio::test]
+async fn a_file_step_stays_out_of_the_project_of_a_run_above() {
+    let repo = Repo::new();
+    let other = repo.project.with_file_name("other");
+    std::fs::create_dir(&other).expect("other");
+    git(&other, "git init -q -b main");
+    let write = json!({"id": "write", "type": "file", "position": {"x": 0, "y": 0},
+        "config": {"file": {"action": "add", "text": "deep",
+            "path": format!("{}/{{{{input.topic}}}}.txt", crate::paths::with_slashes(&repo.project))}}});
+    let mut child = repo.saved("child", false, vec![write]);
+    child.defaults.as_mut().expect("defaults").repo_dir =
+        Some(other.to_string_lossy().into_owned());
+    repo.bench.save(&child);
+    let steps = vec![
+        runs("call", "child", each("all")),
+        place(
+            "last",
+            "cat all.txt; git checkout -qb done; git add .; git commit -qm all",
+        ),
+    ];
+    let top = repo.saved("parent", true, steps);
+    let run = repo.bench.run(&top, "top").await;
+    let last = repo.bench.row("top", "last");
+    assert_eq!(run.status, RunStatus::Succeeded, "{last:?}");
+    assert_eq!(last.stdout.trim(), "deep");
+    assert!(!repo.project.join("all.txt").exists());
+    repo.assert_project_untouched();
+}
+
 #[tokio::test]
 async fn a_worktree_reaches_through_a_run_that_has_none() {
     let repo = Repo::new();

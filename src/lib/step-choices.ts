@@ -2,7 +2,13 @@
  * What a new step can do, named by its outcome (v1.2.0). Each choice makes one
  * step that already uses the result of the step before it.
  */
-import { givesVerdict, resultBefore, type NewStep, type StepPlace } from './add-step';
+import {
+  givesVerdict,
+  isAfterFailure,
+  resultBefore,
+  type NewStep,
+  type StepPlace,
+} from './add-step';
 import type { AgentProfile } from './agents';
 import { READER_ROLE } from './first-result';
 import {
@@ -479,7 +485,7 @@ export function findChoices(query: string): { choices: StepChoice[]; known: bool
 /** What a step at this place can work with. */
 export function materialAt(workflow: Workflow, place: StepPlace | null): Material {
   const failed =
-    place?.id.endsWith(':failure') === true
+    place !== null && isAfterFailure(place)
       ? (workflow.nodes.find((n) => n.id === place.after)?.label ?? 'A step')
       : null;
   const inputs = place === null ? [] : (workflow.inputs ?? []);

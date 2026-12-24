@@ -108,10 +108,9 @@ pub struct RunExecution {
     /// The step of another run that started this one (v1.1.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nested: Option<crate::nested::Origin>,
-    /// The event of a watcher that started this run (v1.2.0), so that a restart
-    /// knows whether the event had its run.
+    /// The event of a watcher that started this run (v1.2.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub event: Option<String>,
+    pub event: Option<StartEvent>,
     /// Paused because a run this one started waits for the person. It goes on
     /// by itself after that; approving or answering here cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,6 +120,19 @@ pub struct RunExecution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<RunFile>,
 }
+/// What a watcher found, as it was when it started the run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartEvent {
+    /// After a restart it tells whether the event had its run.
+    pub id: String,
+    /// What the watcher looked for, as a hash. An approval that goes on by
+    /// itself holds only for that.
+    pub scope: String,
+    /// The inputs that the event brought. The others are the person's choice.
+    pub brought: Vec<String>,
+}
+
 /// Mirrors `RunFile` in `run-controls.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

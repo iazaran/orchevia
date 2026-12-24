@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import shared from '../test/file-step.json';
 import {
   asName,
+  fileList,
   filePath,
   fileProblems,
+  isTooLong,
   joinPlace,
   needsCare,
   numberedPath,
@@ -118,6 +120,22 @@ describe('the settings of the step', () => {
   ])('shows %j as a folder and a name', (path, folder, name) => {
     expect(splitPlace(path)).toEqual({ folder, name });
     expect(joinPlace(folder, name)).toBe(path);
+  });
+
+  it('gives a whole list, and says what is not in it', () => {
+    const files = Array.from({ length: 1200 }, (_, n) => ({ name: `${String(n)}.md` }));
+    const { text, note } = fileList(files, 1200);
+    expect(JSON.parse(text)).toHaveLength(1000);
+    expect(note).toBe(
+      'The folder has 200 more files. Only the newest 1000 are in the list.',
+    );
+    const long = files.slice(0, 1000).map(({ name }) => ({ name: name.padEnd(400) }));
+    const short = fileList(long, 1000);
+    expect(short.text.length).toBeLessThanOrEqual(200_000);
+    expect(JSON.parse(short.text)).toHaveLength(429);
+    expect(fileList([], 0)).toEqual({ text: '[]', note: '' });
+    expect(isTooLong('é'.repeat(200_000))).toBe(false);
+    expect(isTooLong('é'.repeat(200_001))).toBe(true);
   });
 
   it('counts files with the same name', () => {

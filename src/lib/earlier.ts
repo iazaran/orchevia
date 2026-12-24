@@ -94,7 +94,10 @@ export function getsOtherValues(
   const same = sameContent(before.inputs ?? [], now.inputs ?? []);
   // `{{run.id}}` is another one in every run.
   return names.some(
-    (name) => name.startsWith('run.') || (name.startsWith('input.') && !same),
+    (name) =>
+      name.startsWith('run.') ||
+      (name === 'workflow.name' && before.name !== now.name) ||
+      (name.startsWith('input.') && !same),
   );
 }
 

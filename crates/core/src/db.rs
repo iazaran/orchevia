@@ -2036,7 +2036,8 @@ impl SqliteDb {
     /// What `Engine::start_for_event` writes with a run.
     #[cfg(test)]
     pub(crate) fn note_event(&self, run: &str, event: &str) {
-        let sql = "UPDATE runs SET execution_json = json_set(execution_json, '$.event', ?2) WHERE id = ?1";
+        let sql = "UPDATE runs SET execution_json = json_set(execution_json, '$.event',
+                   json_object('id', ?2, 'scope', '', 'brought', json_array())) WHERE id = ?1";
         let changed = self
             .connection()
             .and_then(|c| Ok(c.execute(sql, params![run, event])?));
@@ -2046,7 +2047,7 @@ impl SqliteDb {
     /// Whether an event of a watcher had its run.
     pub(crate) fn has_event_run(&self, event: &str) -> DbResult<bool> {
         let found = self.connection()?.query_row(
-            "SELECT EXISTS (SELECT 1 FROM runs WHERE json_extract(execution_json, '$.event') = ?1)
+            "SELECT EXISTS (SELECT 1 FROM runs WHERE json_extract(execution_json, '$.event.id') = ?1)
                  OR EXISTS (SELECT 1 FROM settings, json_each(settings.value)
                             WHERE settings.key = ?2 AND json_each.value = ?1)",
             params![event, EVENTS_BEGAN],
@@ -2072,8 +2073,8 @@ impl SqliteDb {
         };
         let mut events: Vec<String> = tx
             .prepare(&format!(
-                "SELECT json_extract(execution_json, '$.event') FROM runs
-                 WHERE {going} AND json_extract(execution_json, '$.event') IS NOT NULL"
+                "SELECT json_extract(execution_json, '$.event.id') FROM runs
+                 WHERE {going} AND json_extract(execution_json, '$.event.id') IS NOT NULL"
             ))?
             .query_map(values, |row| row.get(0))?
             .collect::<Result<_, _>>()?;
@@ -3897,6 +3898,23 @@ impl SqliteDb {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// What is noted with the last yes in this run, or in any that belongs to
+    /// the same first one.
+    pub(crate) fn last_yes(&self, run_id: &str) -> DbResult<Option<String>> {
+        let first = self.first_run(run_id)?;
+        let conn = self.connection()?;
+        let sql = "WITH RECURSIVE tree(id) AS (
+               SELECT ?1 UNION
+               SELECT runs.id FROM runs JOIN tree ON runs.parent_run_id = tree.id)
+             SELECT n.structured_json FROM node_results n JOIN tree ON tree.id = n.run_id
+             WHERE n.status = 'approved'
+               AND json_extract(n.structured_json, '$.reusedFrom') IS NULL
+             ORDER BY n.id DESC LIMIT 1";
+        Ok(conn
+            .query_row(sql, params![first], |row| row.get(0))
+            .optional()?)
     }
 
     /// The runs that this approval let go on by itself since then, and how

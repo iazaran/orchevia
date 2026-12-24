@@ -491,15 +491,19 @@ impl Seen<'_> {
         changed: &BTreeSet<String>,
         level: usize,
     ) -> bool {
-        let given: HashMap<String, String> = (values.iter())
+        let mut given: HashMap<String, String> = (values.iter())
             .map(|(name, value)| (format!("input.{name}"), value.clone()))
             .collect();
+        // The run starts right after this.
+        let day = chrono::Local::now().format("%Y-%m-%d");
+        given.insert("run.date".into(), day.to_string());
         let has_changed = |text: &str| inputs_of(text).any(|name| changed.contains(&name));
         workflow.nodes.iter().all(|node| {
             if let Some(work) = config_of_file(node) {
                 // A value that is not known yet keeps its place as a name.
                 let path = crate::prompt::render_prompt_lenient(work.path.trim(), &given);
-                return !has_changed(&work.path) || self.file(workflow, node, &path);
+                return !has_changed(&work.path)
+                    || (is_known(work, &path) && self.file(workflow, node, &path));
             }
             let Some(below) = crate::nested::target(node).and_then(|id| self.tree.get(id)) else {
                 return true;
@@ -556,6 +560,16 @@ impl Seen<'_> {
                 None => stays_inside(Path::new(""), &path),
             }
     }
+}
+
+/// Whether enough of a path is known now to say where it leads. A folder that
+/// gets its name later can be a link, and so can a file. Only a new file gets a
+/// name that is free by then.
+fn is_known(work: &crate::file_step::FileWork, path: &str) -> bool {
+    use crate::file_step::FileAction;
+    let is_new = work.action == FileAction::Save && !work.replace;
+    let folder = path.rfind(['/', '\\']).map_or("", |at| &path[..at]);
+    !(if is_new { folder } else { path }).contains("{{")
 }
 
 /// A relative path that stays in the folder of its step, also through a link,
@@ -845,6 +859,17 @@ mod tests {
                 &none,
                 "link"
             ));
+        }
+        // A folder whose name comes later can be a link, and so can a file that
+        // is there. The day of the run is known.
+        for (action, path, fine) in [
+            ("add", "{{run.date}}/{{input.name}}.md", true),
+            ("save", "{{input.name}} {{node.say.output}}.md", true),
+            ("add", "{{input.name}} {{node.say.output}}.md", false),
+            ("save", "{{node.say.output}}/{{input.name}}.md", false),
+        ] {
+            let w = flow("w", json!([file(action, path)]));
+            assert_eq!(ok(&w, &none, "Offer"), fine, "{action} {path}");
         }
         // What the text only fills is free, and so is a saved value.
         let filled = flow("w", json!([file("save", "{{input.kept}}.md")]));

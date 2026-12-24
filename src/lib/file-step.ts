@@ -49,6 +49,37 @@ function wrongEnding(path: string): string | null {
     : null;
 }
 
+/** The most characters that a step can pass on. */
+const MAX_TEXT = 200_000;
+export const MAX_FILES_LISTED = 1000;
+
+export const isTooLong = (text: string): boolean =>
+  text.length > MAX_TEXT && Array.from(text).length > MAX_TEXT;
+
+export const tooLong = (name: string): string =>
+  `'${name}' is longer than the ${String(MAX_TEXT)} characters that a step can pass on. Let an AI step read it: write its path in the task. Or use a smaller file.`;
+
+/** The list that a step gives back, whole JSON however long the names are, and
+ * what is not in it. `found` is how many files the folder has. */
+export function fileList(
+  items: readonly unknown[],
+  found: number,
+): { text: string; note: string } {
+  let count = Math.min(items.length, MAX_FILES_LISTED);
+  let text = JSON.stringify(items.slice(0, count), null, 2);
+  while (isTooLong(text)) {
+    count = Math.floor((count * 9) / 10);
+    text = JSON.stringify(items.slice(0, count), null, 2);
+  }
+  return {
+    text,
+    note:
+      found > count
+        ? `The folder has ${String(found - count)} more files. Only the newest ${String(count)} are in the list.`
+        : '',
+  };
+}
+
 /** The settings that miss something or cannot work. */
 export function fileProblems(work: FileWork): string[] {
   const path = work.path.trim();

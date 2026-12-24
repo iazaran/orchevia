@@ -223,6 +223,65 @@ describe('a new step already uses what came before', () => {
     );
   });
 
+  it('says the same for a step on the way of a failure', () => {
+    const wf = build(['page', 'sum-up']);
+    const handled = insertStep(
+      wf,
+      step('Say so', 'message'),
+      placeOf(wf, 'sum-it-up:failure'),
+      FREE,
+    ).workflow;
+    const way = handled.edges.find((edge) => edge.label === 'failure');
+    const place = placeOnEdge(handled, way?.id ?? '');
+    expect(materialAt(handled, place)).toMatchObject({
+      text: '{{node.read-a-web-page.output}}',
+      failed: 'Sum it up',
+    });
+  });
+
+  it('offers no way after a no, because that ends the run', () => {
+    const wf = build(['page', 'ask-me']);
+    expect(stepPlaces(wf).filter((p) => p.text.startsWith('If “')).length).toBe(1);
+  });
+
+  it('uses only a result that every way to the new step has', () => {
+    const wf = build(['page', 'two-ways', 'sum-up']);
+    const sumUp = wf.nodes.find((n) => n.label === 'Sum it up');
+    const end = wf.nodes.find((n) => n.type === 'end');
+    if (sumUp === undefined || end === undefined) throw new Error('fixture');
+    // Yes sums up first, no goes straight on. Both meet again.
+    const joined = insertStep(wf, step('Pause'), placeOf(wf, sumUp.id), FREE);
+    for (const edge of joined.workflow.edges)
+      if (edge.label === 'false') edge.target = joined.id;
+    const after = joined.workflow;
+    expect(materialAt(after, placeOf(after, sumUp.id)).text).toBe(
+      `{{node.${sumUp.id}.output}}`,
+    );
+    expect(materialAt(after, placeOf(after, joined.id)).text).toBe('');
+    // A step before the fork has one, whichever way it went.
+    after.nodes = after.nodes.map((n) =>
+      n.id === sumUp.id ? { ...n, type: 'wait', config: { waitSecs: 5 } } : n,
+    );
+    expect(materialAt(after, placeOf(after, joined.id)).text).toBe(
+      '{{node.read-a-web-page.output}}',
+    );
+    // Nor when it is there only because another step did not work.
+    const plain = build(['page', 'sum-up', 'wait']);
+    const wait = plain.nodes.find((n) => n.type === 'wait')?.id ?? '';
+    const failed = insertStep(
+      plain,
+      step('Pause more'),
+      placeOf(plain, 'sum-it-up:failure'),
+      FREE,
+    );
+    for (const edge of failed.workflow.edges)
+      if (edge.source === failed.id) edge.target = wait;
+    expect(materialAt(failed.workflow, placeOf(failed.workflow, wait)).text).toBe('');
+    expect(materialAt(plain, placeOf(plain, wait)).text).toBe(
+      '{{node.sum-it-up.output}}',
+    );
+  });
+
   it('needs only what a person must decide', () => {
     // What is still open is a place, an address or a name, never a connection.
     const wf = build(['entries', 'only-new', 'sum-up', 'ask-me', 'save', 'tell']);

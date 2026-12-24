@@ -262,8 +262,9 @@ impl Bench {
         let inputs = (inputs.iter())
             .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
             .collect();
+        let watcher = event.then(|| self.db.get_watcher("x").unwrap().unwrap());
         let execution = crate::run_controls::RunExecution {
-            event: event.then(|| id.clone()),
+            event: watcher.map(|watcher| crate::scheduler::event_of(&id, &self.workflow, &watcher)),
             ..Default::default()
         };
         self.db
@@ -296,7 +297,8 @@ impl Bench {
     /// Whether a new run would go on by itself.
     fn look(&mut self, inputs: &[(&str, &str)]) -> Option<crate::standing::Standing> {
         let id = self.begin(inputs, false);
-        crate::standing::pass(&self.db, &id, "ask").unwrap().0
+        let passed = crate::standing::pass(&self.db, &id, "ask").unwrap().0;
+        passed.map(|passed| passed.standing)
     }
 }
 
@@ -420,23 +422,31 @@ fn an_event_may_bring_something_else_every_time() {
     // What the person chose for the watcher is not from the event.
     assert!(!b.event(&[("entryTitle", "Five"), ("tone", "long")]));
 
-    // Neither is what it looks for. Without its watcher nobody knows what an
-    // event brought.
-    for gone in [false, true] {
-        let mut b = Bench::new();
-        b.watch(news("jazz"));
-        b.let_events_pass([
-            &[("entryTitle", "One"), ("tone", "short")],
-            &[("entryTitle", "Two"), ("tone", "short")],
-            &[("entryTitle", "Three"), ("tone", "short")],
-        ]);
-        if gone {
-            b.db.delete_watcher("x").unwrap();
-        } else {
-            b.watch(news("rock"));
-        }
-        assert!(!b.event(&[("entryTitle", "Four"), ("tone", "short")]));
-    }
+    // Neither is what it looks for: as it was when the run began, whatever
+    // happens to the watcher after that.
+    let mut b = Bench::new();
+    b.watch(news("jazz"));
+    b.let_events_pass([
+        &[("entryTitle", "One"), ("tone", "short")],
+        &[("entryTitle", "Two"), ("tone", "short")],
+        &[("entryTitle", "Three"), ("tone", "short")],
+    ]);
+    let four = [
+        ("automationId", "x"),
+        ("entryTitle", "Four"),
+        ("tone", "short"),
+    ];
+    let jazz = [b.begin(&four, true), b.begin(&four, true)];
+    b.watch(news("rock"));
+    let rock = b.begin(&four, true);
+    let passes = |run: &str| {
+        let passed = crate::standing::pass(&b.db, run, "ask").unwrap().0;
+        passed.is_some()
+    };
+    assert!(passes(&jazz[0]));
+    b.db.delete_watcher("x").unwrap();
+    assert!(passes(&jazz[1]));
+    assert!(!passes(&rock));
 }
 
 /// The one pull request that a watcher follows is the person's choice.
@@ -497,7 +507,26 @@ fn a_new_receiver_of_the_messages_asks_again() {
     // Whether the last message arrived says nothing about who gets this one.
     set(&b, team(json!("It did not answer."), "Us"), phone(false));
     assert!(b.look(&[]).is_some());
+    // A run that went on by itself tells nobody else either.
+    let went = b.begin(&[], false);
+    let passed = crate::standing::pass(&b.db, &went, "ask").unwrap().0;
+    let note = serde_json::to_string(&passed.unwrap()).unwrap();
+    let approved = |about: &str| {
+        let row = NewNodeResult::simple(&went, "ask", "approved", Some(0), None);
+        b.db.record_node_result(NewNodeResult {
+            structured_json: about,
+            ..row
+        })
+        .unwrap();
+    };
+    approved(&note);
+    let same = |to: &str| crate::standing::same_receivers(&b.db, &went, to).unwrap();
+    assert!(same(""));
     set(&b, team(json!(null), "Team"), phone(true));
+    assert!(!same("") && same("inbox"));
+    // The person said yes since then.
+    approved("{}");
+    assert!(same(""));
     assert_eq!(b.look(&[]), None);
     let run = b.question(&[]);
     assert_eq!(b.ended(&run), Some(Ended::More));
