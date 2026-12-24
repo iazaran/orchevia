@@ -1,0 +1,158 @@
+import { describe, expect, it } from 'vitest';
+import {
+  inputOf,
+  nameOf,
+  regularStarts,
+  repeatText,
+  rhythmOf,
+  rhythmText,
+  scheduleKindOf,
+  scheduleOf,
+  taskWorkflow,
+  type Repeat,
+} from './repeated-work';
+import { validateWorkflowLocal, type StoredRun, type StoredWorkflow } from './workflow';
+import { createEmptyWorkflow } from './workflow';
+
+/** Thursday, 24 December 2026, at noon here. */
+const NOW = new Date(2026, 11, 24, 12).getTime();
+/** Some days ago, at this time. */
+const ago = (days: number, hour: number, minute = 0): string =>
+  new Date(2026, 11, 24 - days, hour, minute).toISOString();
+const many = (days: number[], hour: number): string[] =>
+  days.map((day, index) => ago(day, hour, index * 3));
+
+describe('the habit behind some times', () => {
+  it('finds one day of the week, every weekday and every day', () => {
+    // 21, 14, 7 December and 30 November are Mondays.
+    const mondays = rhythmOf(many([3, 10, 17, 24], 9), NOW);
+    expect(mondays).toEqual({ days: ['mon'], hour: 9, minute: 0 });
+    expect(rhythmText(mondays ?? never())).toMatch(/^every Monday around 9:00/);
+    const work = rhythmOf(many([1, 2, 3, 6, 7, 8, 9], 8), NOW);
+    expect(work?.days).toEqual(['mon', 'tue', 'wed', 'thu', 'fri']);
+    expect(rhythmText(work ?? never())).toMatch(/^every weekday around/);
+    const daily = rhythmOf(many([1, 2, 3, 4, 5, 6], 20), NOW);
+    expect(daily?.days).toHaveLength(7);
+    expect(scheduleKindOf(daily ?? never())).toEqual({
+      kind: 'daily',
+      hour: 20,
+      minute: 0,
+    });
+  });
+
+  it('finds none in single, scattered or old times', () => {
+    expect(rhythmOf([], NOW)).toBeNull();
+    expect(rhythmOf(many([1, 2, 3], 9), NOW)).toBeNull();
+    // At any time of the day.
+    expect(
+      rhythmOf([ago(1, 2), ago(2, 9), ago(3, 14), ago(4, 20), ago(5, 23)], NOW),
+    ).toBeNull();
+    // Now and then.
+    expect(rhythmOf(many([1, 9, 20, 34], 9), NOW)).toBeNull();
+    // A habit of last summer.
+    expect(rhythmOf(many([120, 127, 134, 141], 9), NOW)).toBeNull();
+    // Several times on one day are one time.
+    expect(rhythmOf([ago(1, 9), ago(1, 9, 5), ago(1, 9, 9), ago(1, 10)], NOW)).toBeNull();
+  });
+
+  it('says how often something was asked', () => {
+    const repeat = { at: many([3, 10, 17], 9), days: 3 } as Repeat;
+    expect(repeatText(repeat, NOW)).toMatch(
+      /^Asked 3 times on 3 days, every Monday around 9:00/,
+    );
+  });
+});
+
+const never = (): never => {
+  throw new Error('no habit was found');
+};
+
+describe('workflows that a person starts like a clock', () => {
+  const definition = {
+    ...createEmptyWorkflow('Weekly report'),
+    inputs: [
+      { name: 'team', required: true },
+      { name: 'style', default: 'short', required: false },
+    ],
+  };
+  const workflow: StoredWorkflow = {
+    id: definition.id,
+    name: definition.name,
+    definition,
+    createdAt: ago(60, 9),
+    updatedAt: ago(60, 9),
+  };
+  const runs = (
+    change: (index: number) => Partial<StoredRun> = () => ({}),
+  ): StoredRun[] =>
+    [3, 10, 17, 24].map((day, index) => ({
+      id: `run-${String(day)}`,
+      workflowId: workflow.id,
+      status: 'succeeded',
+      startedAt: ago(day, 9, index),
+      inputs: { team: 'Hotel', style: 'short' },
+      ...change(index),
+    }));
+
+  it('offers a schedule with the answers that were always the same', () => {
+    const [found, ...others] = regularStarts(runs(), [workflow], [], NOW);
+    expect(others).toEqual([]);
+    expect(found?.rhythm.days).toEqual(['mon']);
+    expect(found?.inputs).toEqual({ team: 'Hotel' });
+    const schedule = scheduleOf(definition, found?.rhythm ?? never(), found?.inputs);
+    expect(schedule).toMatchObject({
+      name: 'Weekly report',
+      workflowId: workflow.id,
+      inputs: { team: 'Hotel' },
+      enabled: true,
+      // The person says whether it may change something.
+      trusted: false,
+    });
+  });
+
+  it('offers nothing for other answers, rehearsals, old habits and automations', () => {
+    const find = (
+      all: StoredRun[],
+      automations: { workflowId: string }[] = [],
+      now = NOW,
+    ): number => regularStarts(all, [workflow], automations, now).length;
+    expect(find(runs((index) => ({ inputs: { team: String(index) } })))).toBe(0);
+    expect(find(runs(() => ({ execution: { options: { rehearsal: true } } })))).toBe(0);
+    expect(find(runs(), [{ workflowId: workflow.id }])).toBe(0);
+    expect(find(runs(), [], NOW + 14 * 86_400_000)).toBe(0);
+    expect(find(runs().slice(1))).toBe(0);
+  });
+});
+
+describe('a task as a workflow', () => {
+  it('names it with its first words', () => {
+    expect(nameOf('please write the weekly report.\nWith numbers.')).toBe(
+      'Write the weekly report',
+    );
+    expect(nameOf('  ')).toBe('My task');
+    expect(nameOf('word '.repeat(40)).length).toBeLessThanOrEqual(50);
+    expect(nameOf('x'.repeat(90))).toHaveLength(48);
+  });
+
+  it('asks for what changes and can run', () => {
+    const input = inputOf({ name: 'text2', kind: 'text', last: 'a'.repeat(100) });
+    expect(input).toMatchObject({ name: 'text2', label: 'Text 2', multiline: true });
+    expect(input.description).toBe(`Last time: ${'a'.repeat(80)}…`);
+    const workflow = taskWorkflow({
+      name: 'Reply to a review',
+      prompt: 'Reply to this: {{input.text2}}',
+      inputs: [input],
+      profileId: 'claude',
+      folder: '/home/me/hotel',
+    });
+    expect(
+      validateWorkflowLocal(workflow).filter((issue) => issue.severity === 'error'),
+    ).toEqual([]);
+    const [, step] = workflow.nodes;
+    expect(step?.config).toEqual({
+      agentProfileId: 'claude',
+      prompt: 'Reply to this: {{input.text2}}',
+      workingDir: '/home/me/hotel',
+    });
+  });
+});

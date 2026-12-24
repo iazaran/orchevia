@@ -17,7 +17,6 @@ import {
 } from './scheduler';
 import {
   createEmptyWorkflow,
-  resolveRunInputs,
   type StoredRun,
   type StoredWorkflow,
   type Workflow,
@@ -209,10 +208,10 @@ export function regularStarts(
     const answers = own.map((run) => JSON.stringify(sorted(run.inputs)));
     if (new Set(answers).size > 1) continue;
     // Only what differs from the workflow has to be kept with the schedule.
-    const defaults = resolveRunInputs(workflow.definition.inputs ?? [], {});
+    const asked = workflow.definition.inputs ?? [];
     const inputs = Object.fromEntries(
-      Object.entries(own[0]?.inputs ?? {}).filter(
-        ([name, value]) => defaults[name] !== value,
+      Object.entries(own[0]?.inputs ?? {}).filter(([name, value]) =>
+        asked.some((input) => input.name === name && (input.default ?? '') !== value),
       ),
     );
     found.push({ workflow, rhythm, inputs });
@@ -255,13 +254,15 @@ export function nameOf(text: string): string {
       .map((part) => part.trim())
       .find(Boolean)
       ?.replace(/^(?:please|can you|could you|i want you to)\s+/i, '')
-      .replace(/[\s:.,;!?]+$/, '') ?? '';
+      // The first sentence is enough.
+      .split(/[.!?:;]\s/)[0] ?? '';
   const words = line.split(/\s+/);
   let name = '';
   for (const word of words) {
     if (name !== '' && name.length + word.length > 48) break;
     name = name === '' ? word.slice(0, 48) : `${name} ${word}`;
   }
+  name = name.replace(/[\s:.,;!?]+$/, '');
   return name === '' ? 'My task' : name.charAt(0).toUpperCase() + name.slice(1);
 }
 

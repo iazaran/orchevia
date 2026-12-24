@@ -71,8 +71,10 @@ function useLastRuns(key: string): StoredRun[] {
  */
 export function RepeatedWork(): React.JSX.Element | null {
   // The histories are on the computer, and so is the file to pick.
-  return mayEdit() && pairedBrowser() === null ? <Card /> : null;
+  return mayFindRepeats() ? <Card /> : null;
 }
+
+export const mayFindRepeats = (): boolean => mayEdit() && pairedBrowser() === null;
 
 function Card(): React.JSX.Element | null {
   const workflows = useAppStore((s) => s.workflows);
@@ -83,7 +85,7 @@ function Card(): React.JSX.Element | null {
   const setPendingAutomation = useAppStore((s) => s.setPendingAutomation);
   const [hidden, hide] = useHidden();
   const [now] = useState(() => Date.now());
-  const [looking, setLooking] = useState<RepeatSource | null>(null);
+  const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
   const runs = useLastRuns(newest);
   const starts = useMemo(
     () =>
@@ -122,7 +124,7 @@ function Card(): React.JSX.Element | null {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => setLooking('programs')}
+              onClick={() => setRepeatsOpen(true)}
             >
               Look for it
             </button>
@@ -168,24 +170,19 @@ function Card(): React.JSX.Element | null {
           ))}
         </ul>
       )}
-      {looking !== null && (
-        <RepeatedWorkDialog first={looking} onClose={() => setLooking(null)} />
-      )}
     </section>
   );
 }
 
 export function RepeatedWorkDialog({
-  first = 'programs',
   onClose,
 }: {
-  first?: RepeatSource;
   onClose: () => void;
 }): React.JSX.Element {
   const [hidden, hide] = useHidden();
   const [now] = useState(() => Date.now());
   const [found, setFound] = useState<Found | null>(null);
-  const [busy, setBusy] = useState<RepeatSource | null>(first);
+  const [busy, setBusy] = useState<RepeatSource | null>('programs');
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<Repeat | null>(null);
   useEffect(() => {

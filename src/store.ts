@@ -182,6 +182,9 @@ interface AppState {
   wizardOpen: boolean;
   setWizardOpen: (open: boolean) => void;
   /** Whether the keyboard shortcuts sheet is open (?, Search, Settings). */
+  /** The dialog that looks for work the person repeats. */
+  repeatsOpen: boolean;
+  setRepeatsOpen: (open: boolean) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
@@ -433,6 +436,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   wizardOpen: false,
   setWizardOpen: (wizardOpen) => {
     set({ wizardOpen: wizardOpen && mayEdit() });
+  },
+  repeatsOpen: false,
+  setRepeatsOpen: (repeatsOpen) => {
+    set({ repeatsOpen });
   },
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => {

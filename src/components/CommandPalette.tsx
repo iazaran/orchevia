@@ -5,6 +5,7 @@ import { errorMessage } from '../lib/errors';
 import { mayEdit, mayRun } from '../lib/backend';
 import { useAppStore, viewAllowed, type View } from '../store';
 import { Icon, type IconName } from './Icon';
+import { mayFindRepeats } from './RepeatedWork';
 import { Modal } from './Modal';
 
 export interface PaletteCommand {
@@ -105,6 +106,16 @@ export function CommandPalette({
         run: () => {
           store().setPendingIntent({ kind: 'new' });
           go('workflows');
+        },
+      },
+      mayFindRepeats() && {
+        id: 'action-repeats',
+        label: 'Find the work you repeat',
+        group: 'Action',
+        icon: 'search' as const,
+        keywords: 'automate habits history chatgpt export save time',
+        run: () => {
+          store().setRepeatsOpen(true);
         },
       },
       {

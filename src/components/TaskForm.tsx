@@ -154,12 +154,12 @@ export function TaskForm({
                     <button
                       type="button"
                       className="btn btn-ghost"
-                      title={`Always use “${part.last}”`}
                       onClick={() =>
                         setPrompt((text) => text.split(mark(part.name)).join(part.last))
                       }
                     >
-                      Always use the last one
+                      Always use “
+                      {part.last.length > 30 ? `${part.last.slice(0, 30)}…` : part.last}”
                     </button>
                   </li>
                 ))}

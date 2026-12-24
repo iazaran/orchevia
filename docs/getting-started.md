@@ -178,6 +178,25 @@ confirm that a draft, review or other external action was submitted.
   Any AI step can do this with **Ask me questions before starting**; see
   [questions from an AI step](./execution.md#questions-from-an-ai-step-v053).
 
+## Find the work you repeat
+
+Not sure what to automate? Choose **Look for it** on Home, or type `repeat` in the search (Ctrl/⌘ +
+K). Orchevia compares what you asked your AI in the last four months and lists what you asked at least
+three times, on two days or more: "Asked 6 times, every Monday around 9:00".
+
+1. Press **Automate it** on a line.
+2. Check the text. What was another one each time, such as a link or a pasted mail, becomes a question
+   that Orchevia asks at every start. **Always use…** keeps the last one instead.
+3. Choose the AI and press **Create workflow**. With a regular time and nothing to ask, the schedule is
+   filled in for you to check. **Plan more steps with AI** makes a larger workflow of the same task.
+
+It reads the histories of Claude Code, Codex and Gemini CLI on this computer. Do you use ChatGPT or
+Claude in the browser? Ask for an export of your chats there, open **I use ChatGPT or Claude in the
+browser** and pick the ZIP file. Nothing is sent or kept, and no AI reads it.
+
+Home also notices workflows that you start yourself at the same time each day or week, with the same
+answers. **Let it start by itself** opens a schedule with that time. Nothing starts before you save it.
+
 ## Add the tools you need
 
 Setup is optional. Open it with **Answer setup questions** on the first screen or
