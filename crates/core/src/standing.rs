@@ -4,19 +4,17 @@
 //! some approvals in a row Orchevia offers to go on by itself the next times,
 //! and then asks again, so that somebody still looks now and then.
 //!
-//! It holds for one approval of one workflow as it was when the person
-//! decided. It ends early when the workflow, or one that it runs, changed;
-//! when a step may do more than then; and when the last run that went on by
-//! itself went wrong, was cancelled, or had its files put back.
+//! It holds for one approval of one workflow, with the same values at the start
+//! and the same rights as when the person decided. It ends early when any of
+//! that is not as it was, and when a run that went on by itself went wrong, was
+//! cancelled, or had its files put back.
 
 use crate::db::{DbResult, SqliteDb};
-use crate::nested::Tree;
-use crate::trust::{nested_risks, workflow_risks_with_profiles, RiskCategory};
-use crate::workflow::{Position, Workflow};
+use crate::workflow::{NodeKind, Position, Workflow};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Approvals in a row, without a note, before it is offered.
 pub const ASKED: usize = 3;
@@ -36,11 +34,26 @@ pub enum Ended {
     Used,
     /// The workflow, or one that it runs, is not as it was.
     Changed,
-    /// An AI or a workflow below may do more now.
+    /// An AI, a key or an app that it uses is not as it was.
     More,
-    /// The last run that went on by itself failed or was cancelled, or its
-    /// files were put back.
+    /// A run that went on by itself failed or was cancelled, or its files were
+    /// put back.
     Wrong,
+    /// The person wants to be asked. Not said again: they know.
+    Stopped,
+}
+
+/// What a yes stands for. Kept with the question, so that a later look at an
+/// old yes needs nothing but its row.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Asked {
+    /// The workflow as it began, with those that it can run and the values
+    /// that somebody chose for this start.
+    does: String,
+    /// The rights of its AI steps, its apps, and the keys that it uses. Never a
+    /// value of a key.
+    with: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,9 +61,10 @@ pub enum Ended {
 struct Entry {
     workflow_id: String,
     node_id: String,
-    /// The workflow as it was, without names and places.
-    print: String,
-    risks: Vec<RiskCategory>,
+    asked: Asked,
+    /// The yes that it rests on. One yes is enough for one time.
+    #[serde(default)]
+    by: i64,
     left: u32,
     since: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -83,43 +97,99 @@ pub struct Habit {
 
 /// One decision of a person.
 pub(crate) struct Decision {
+    pub id: i64,
     pub run_id: String,
     pub approved: bool,
     pub note: String,
+    pub asked: Option<Asked>,
 }
 
 fn plain(workflow: &Workflow) -> serde_json::Value {
     let mut workflow = workflow.clone();
-    workflow.name = String::new();
     for node in &mut workflow.nodes {
         node.position = Position::default();
         node.label = None;
     }
-    serde_json::to_value(&workflow).unwrap_or_default()
+    let name = std::mem::take(&mut workflow.name);
+    let mut value = serde_json::to_value(&workflow).unwrap_or_default();
+    // A step can write the name into what it sends.
+    if value.to_string().contains("workflow.name") {
+        value["name"] = name.into();
+    }
+    value
 }
 
-fn print_of(workflow: &Workflow, below: &Tree) -> String {
-    let all: Vec<_> = std::iter::once(workflow)
-        .chain(below.values())
-        .map(plain)
-        .collect();
-    let digest = Sha256::digest(serde_json::Value::from(all).to_string().as_bytes());
+fn digest(value: &serde_json::Value) -> String {
+    let digest = Sha256::digest(value.to_string().as_bytes());
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn risks_of(db: &SqliteDb, workflow: &Workflow, below: &Tree) -> DbResult<BTreeSet<RiskCategory>> {
-    let profiles = db.list_agent_profiles()?;
-    let mut risks = workflow_risks_with_profiles(workflow, &profiles);
-    risks.extend(nested_risks(below, &profiles));
-    Ok(risks)
-}
-
-/// The workflow of a run, as it was when the run began.
-fn print_of_run(db: &SqliteDb, run_id: &str) -> DbResult<Option<String>> {
-    let Some(workflow) = db.get_run_snapshot(run_id)? else {
+/// What a yes in this run stands for. `None` when the run is not there.
+pub(crate) fn asked(db: &SqliteDb, run_id: &str) -> DbResult<Option<Asked>> {
+    let (Some(run), Some(workflow)) = (db.get_run(run_id)?, db.get_run_snapshot(run_id)?) else {
         return Ok(None);
     };
-    Ok(Some(print_of(&workflow, &db.nested_definitions(run_id)?)))
+    // A run that another one started works with what that one began with.
+    let kept = db.nested_definitions(&db.first_run(run_id)?)?;
+    let below = crate::nested::reached(&workflow, &kept);
+    let all = || std::iter::once(&workflow).chain(below.values());
+    // What an event brings is different every time. What a person, a schedule
+    // or the workflow above chose is not: it can say where something goes.
+    let mut inputs: BTreeMap<&str, &str> = (run.inputs.iter())
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    match &run.execution.nested {
+        Some(origin) => inputs.retain(|name, _| !origin.outside.contains_key(*name)),
+        None if run.execution.event.is_some() => {
+            inputs.retain(|name, _| !crate::scheduler::brought_by_event(name));
+        }
+        None => {}
+    }
+    let does = serde_json::json!([all().map(plain).collect::<Vec<_>>(), inputs]);
+    Ok(Some(Asked {
+        does: digest(&does),
+        with: digest(&rights(db, all())?),
+    }))
+}
+
+/// Everything beside the workflows that decides what their steps may do and as
+/// whom.
+fn rights<'a>(
+    db: &SqliteDb,
+    workflows: impl Iterator<Item = &'a Workflow>,
+) -> DbResult<serde_json::Value> {
+    let profiles = db.list_effective_agent_profiles()?;
+    let servers = db.list_mcp_servers()?;
+    let (mut found, mut keys, mut apps) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
+    for node in workflows.flat_map(|workflow| &workflow.nodes) {
+        let config = &node.config;
+        if let Some(id) = config.agent_profile_id.as_deref() {
+            let profile = profiles.iter().find(|profile| profile.id == id);
+            if let Some(connection) = profile.and_then(|one| one.connection.as_ref()) {
+                keys.extend(connection.key.clone());
+                apps.extend(connection.apps.iter().cloned());
+            }
+            found.insert(format!("ai {id}"), serde_json::to_value(profile)?);
+        }
+        apps.extend(config.mcp_server_id.clone());
+        if let Some(auth) = config.http.as_ref().and_then(|http| http.auth.as_ref()) {
+            keys.insert(auth.key().trim().to_string());
+        }
+        if node.kind == NodeKind::Message {
+            let services = db.get_setting(crate::notify::SERVICES_SETTING)?;
+            found.insert("services".into(), services.into());
+        }
+    }
+    for id in apps {
+        let server = servers.iter().find(|server| server.id == id);
+        keys.extend(server.iter().flat_map(|one| one.keys.values().cloned()));
+        found.insert(format!("app {id}"), serde_json::to_value(server)?);
+    }
+    // A list that cannot be read is another one than before.
+    let mut known = crate::keys::list(db).unwrap_or_default();
+    known.retain(|key| keys.contains(&key.name));
+    found.insert("keys".into(), serde_json::to_value(known)?);
+    Ok(serde_json::to_value(found)?)
 }
 
 fn read(value: Option<&str>) -> Vec<Entry> {
@@ -137,20 +207,26 @@ fn change<R>(db: &SqliteDb, by: impl FnOnce(&mut Vec<Entry>) -> R) -> DbResult<R
     })
 }
 
-/// How often the person approved in a row, newest first, with the workflow of
-/// `print`.
-fn in_a_row(db: &SqliteDb, workflow_id: &str, node_id: &str, print: &str) -> DbResult<usize> {
-    let mut count = 0;
-    for decision in db.approval_decisions(workflow_id, node_id, LOOK_BACK)? {
-        if !decision.approved
-            || !decision.note.trim().is_empty()
-            || print_of_run(db, &decision.run_id)?.as_deref() != Some(print)
-        {
-            break;
-        }
-        count += 1;
-    }
-    Ok(count)
+/// How often the person approved in a row, newest first, when the yes stood for
+/// the same.
+fn in_a_row(db: &SqliteDb, workflow_id: &str, node_id: &str, asked: &Asked) -> DbResult<usize> {
+    let decisions = db.approval_decisions(workflow_id, node_id, LOOK_BACK)?;
+    let same = |one: &&Decision| {
+        one.approved && one.note.trim().is_empty() && one.asked.as_ref() == Some(asked)
+    };
+    Ok(decisions.iter().take_while(same).count())
+}
+
+/// The mark that a question and its answer have.
+pub(crate) fn asked_in(metadata: &str) -> Option<Asked> {
+    let about: serde_json::Value = serde_json::from_str(metadata).ok()?;
+    serde_json::from_value(about.get("asked")?.clone()).ok()
+}
+
+/// Whether an approval went on by itself. Nobody looked, so a run that goes on
+/// after a failure asks.
+pub(crate) fn by_itself(row: &crate::db::StoredNodeResult) -> bool {
+    row.structured_json.contains("\"standing\"")
 }
 
 /// What to offer with the approval that a run waits for. `None` when it waits
@@ -166,14 +242,15 @@ pub fn habit(db: &SqliteDb, run_id: &str) -> DbResult<Option<Habit>> {
     if run.execution.options.practice() {
         return Ok(None);
     }
-    let Some(print) = print_of_run(db, run_id)? else {
-        return Ok(None);
+    let in_a_row = match asked_in(&row.structured_json) {
+        Some(asked) => in_a_row(db, &run.workflow_id, &row.node_id, &asked)?,
+        None => 0,
     };
-    let in_a_row = in_a_row(db, &run.workflow_id, &row.node_id, &print)?;
     let ended = read(db.get_setting(SETTING)?.as_deref())
         .into_iter()
         .find(|one| one.workflow_id == run.workflow_id && one.node_id == row.node_id)
-        .and_then(|one| one.ended);
+        .and_then(|one| one.ended)
+        .filter(|ended| *ended != Ended::Stopped);
     Ok(Some(Habit {
         node_id: row.node_id,
         in_a_row,
@@ -189,28 +266,27 @@ pub fn let_pass(db: &SqliteDb, run_id: &str, node_id: &str) -> Result<Standing, 
     const NOT_YET: &str = "Approve it a few times in a row first.";
     let failed = |e: crate::db::DbError| e.to_string();
     let run = db.get_run(run_id).map_err(failed)?.ok_or(NOT_YET)?;
-    let workflow = db
-        .get_run_snapshot(run_id)
-        .map_err(failed)?
-        .ok_or(NOT_YET)?;
-    let below = db.nested_definitions(run_id).map_err(failed)?;
-    let print = print_of(&workflow, &below);
     let newest = db
         .approval_decisions(&run.workflow_id, node_id, 1)
         .map_err(failed)?;
     // Only what the person has just decided, in this run.
-    if newest.first().is_none_or(|one| one.run_id != run_id)
-        || in_a_row(db, &run.workflow_id, node_id, &print).map_err(failed)? < ASKED
-    {
+    let newest = newest.into_iter().next().filter(|one| one.run_id == run_id);
+    let newest = newest.ok_or(NOT_YET)?;
+    let asked = newest.asked.ok_or(NOT_YET)?;
+    if in_a_row(db, &run.workflow_id, node_id, &asked).map_err(failed)? < ASKED {
         return Err(NOT_YET.into());
+    }
+    let used = read(db.get_setting(SETTING).map_err(failed)?.as_deref());
+    if used.iter().any(|one| {
+        one.workflow_id == run.workflow_id && one.node_id == node_id && one.by == newest.id
+    }) {
+        return Err("This yes was used already. Approve it once more first.".into());
     }
     let entry = Entry {
         workflow_id: run.workflow_id.clone(),
         node_id: node_id.to_string(),
-        print,
-        risks: (risks_of(db, &workflow, &below).map_err(failed)?)
-            .into_iter()
-            .collect(),
+        asked,
+        by: newest.id,
         left: TIMES,
         since: Utc::now(),
         ended: None,
@@ -236,42 +312,66 @@ pub fn let_pass(db: &SqliteDb, run_id: &str, node_id: &str) -> Result<Standing, 
     Ok(standing)
 }
 
+/// Whether a run that went on by itself went wrong since then.
+fn went_wrong(db: &SqliteDb, entry: &Entry) -> DbResult<bool> {
+    let since = serde_json::to_value(entry.since).unwrap_or_default();
+    let since = since.as_str().unwrap_or("");
+    let runs = db.runs_that_passed(&entry.workflow_id, &entry.node_id, since)?;
+    Ok(runs.iter().any(|(id, status)| {
+        status == "failed"
+            || status == "cancelled"
+            || !crate::undo::undone_steps(db, id).is_ok_and(|steps| steps.is_empty())
+    }))
+}
+
+/// Before runs leave the history: what went wrong in them still counts.
+pub(crate) fn remember(db: &SqliteDb) -> DbResult<()> {
+    let mut wrong = Vec::new();
+    for entry in read(db.get_setting(SETTING)?.as_deref()) {
+        if entry.ended.is_none() && went_wrong(db, &entry)? {
+            wrong.push((entry.workflow_id, entry.node_id, entry.since));
+        }
+    }
+    if wrong.is_empty() {
+        return Ok(());
+    }
+    change(db, |list| {
+        for one in list.iter_mut().filter(|one| one.ended.is_none()) {
+            let id = (one.workflow_id.clone(), one.node_id.clone(), one.since);
+            if wrong.contains(&id) {
+                one.ended = Some(Ended::Wrong);
+            }
+        }
+    })
+}
+
 /// Whether a run may go on without asking, which uses one of the times. Any
-/// doubt means that the person is asked.
+/// doubt means that the person is asked. Also gives what a yes stands for now.
 pub(crate) fn pass(
     db: &SqliteDb,
-    workflow: &Workflow,
     run_id: &str,
     node_id: &str,
-) -> DbResult<Option<Standing>> {
-    let mine = |one: &Entry| one.workflow_id == workflow.id && one.node_id == node_id;
+) -> DbResult<(Option<Standing>, Option<Asked>)> {
+    let (Some(run), Some(now)) = (db.get_run(run_id)?, asked(db, run_id)?) else {
+        return Ok((None, None));
+    };
+    let mine = |one: &Entry| one.workflow_id == run.workflow_id && one.node_id == node_id;
     let Some(entry) = read(db.get_setting(SETTING)?.as_deref())
         .into_iter()
         .find(|one| mine(one) && one.ended.is_none())
     else {
-        return Ok(None);
+        return Ok((None, Some(now)));
     };
-    let below = db.nested_definitions(run_id)?;
-    let since = serde_json::to_value(entry.since).unwrap_or_default();
-    let last = db.last_that_passed(&workflow.id, node_id, since.as_str().unwrap_or(""))?;
-    let wrong = last.is_some_and(|(id, status)| {
-        status == "failed"
-            || status == "cancelled"
-            || !crate::undo::undone_steps(db, &id).is_ok_and(|steps| steps.is_empty())
-    });
-    let ended = if print_of(workflow, &below) != entry.print {
+    let ended = if now.does != entry.asked.does {
         Some(Ended::Changed)
-    } else if risks_of(db, workflow, &below)?
-        .iter()
-        .any(|risk| !entry.risks.contains(risk))
-    {
+    } else if now.with != entry.asked.with {
         Some(Ended::More)
-    } else if wrong {
+    } else if went_wrong(db, &entry)? {
         Some(Ended::Wrong)
     } else {
         None
     };
-    change(db, |list| {
+    let standing = change(db, |list| {
         // Another run can have used the last time since.
         let one = list
             .iter_mut()
@@ -290,13 +390,18 @@ pub(crate) fn pass(
             one.ended = Some(Ended::Used);
         }
         Some(standing)
-    })
+    })?;
+    Ok((standing, Some(now)))
 }
 
-/// Ask from now on, as before.
+/// Ask from now on, as before. The yes that it rested on is used up.
 pub fn ask_again(db: &SqliteDb, workflow_id: &str, node_id: &str) -> DbResult<()> {
     change(db, |list| {
-        list.retain(|one| one.workflow_id != workflow_id || one.node_id != node_id);
+        for one in list {
+            if one.workflow_id == workflow_id && one.node_id == node_id {
+                one.ended = Some(Ended::Stopped);
+            }
+        }
     })
 }
 

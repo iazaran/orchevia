@@ -1423,6 +1423,25 @@ pub(crate) fn watcher_setting_key(watcher: &Watcher, suffix: &str) -> String {
     )
 }
 
+/// Whether an input holds what a watcher found, so that it is another one with
+/// every event.
+pub(crate) fn brought_by_event(name: &str) -> bool {
+    const FOUND: &[&str] = &[
+        "prNumber",
+        "prNumbers",
+        "prHeadSha",
+        "prHeadShas",
+        "headSha",
+        "failedCount",
+        "feedbackCount",
+        "issueNumber",
+        "issueUrl",
+        "endedWorkflow",
+        "endedRunId",
+    ];
+    FOUND.contains(&name) || crate::outside::is_outside_input(name)
+}
+
 /// At enable time only known values (including a pinned PR) are checked.
 /// At dispatch require the full event matching the current workflow's scope.
 fn watcher_inputs(

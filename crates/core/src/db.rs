@@ -1553,21 +1553,26 @@ impl SqliteDb {
         if changed == 0 {
             return Ok(false);
         }
-        let paused: Option<(i64, String)> = tx.query_row(
-            "SELECT id, node_id FROM node_results WHERE run_id = ?1 AND status = 'paused' ORDER BY id DESC LIMIT 1",
+        let paused: Option<(i64, String, String)> = tx.query_row(
+            "SELECT id, node_id, structured_json FROM node_results WHERE run_id = ?1 AND status = 'paused' ORDER BY id DESC LIMIT 1",
             params![id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         ).optional()?;
-        let Some((approval_id, node_id)) = paused else {
+        let Some((approval_id, node_id, question)) = paused else {
             return Ok(false);
         };
         if expected_approval_id.is_some_and(|expected| expected != approval_id) {
             return Ok(false);
         }
+        // What the yes stands for goes on with it (`standing.rs`).
+        let about = match crate::standing::asked_in(&question) {
+            Some(asked) => serde_json::json!({ "asked": asked }).to_string(),
+            None => "{}".into(),
+        };
         tx.execute(
             "INSERT INTO node_results (run_id, node_id, status, exit_code, stdout, stderr, error, started_at, finished_at, attempt, duration_ms, structured_json)
-             VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?7, 1, 0, '{}')",
-            params![id, node_id, if approved { "approved" } else { "rejected" }, if approved { Some(0) } else { None }, note, if approved { None } else { Some("Rejected by user.") }, now],
+             VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?7, 1, 0, ?8)",
+            params![id, node_id, if approved { "approved" } else { "rejected" }, if approved { Some(0) } else { None }, note, if approved { None } else { Some("Rejected by user.") }, now, about],
         )?;
         if !approved {
             Self::close_feedback_in(
@@ -2577,6 +2582,7 @@ impl SqliteDb {
     /// Running/paused runs are refused — cancel first, so the engine never
     /// writes into a deleted run. A run another one started goes with that one.
     pub fn delete_run(&self, id: &str) -> DbResult<bool> {
+        crate::standing::remember(self)?;
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         if !Self::may_delete_run_in(&tx, id)? {
@@ -2594,6 +2600,7 @@ impl SqliteDb {
     /// Delete all finished runs and their results. Running/paused runs are
     /// kept; returns (removed, kept).
     pub fn clear_finished_runs(&self) -> DbResult<(usize, usize)> {
+        crate::standing::remember(self)?;
         let mut conn = self
             .conn
             .lock()
@@ -3782,7 +3789,7 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let mut stmt = conn.prepare(
-            "SELECT n.run_id, n.status, n.stdout FROM node_results n
+            "SELECT n.run_id, n.status, n.stdout, n.id, n.structured_json FROM node_results n
              JOIN runs r ON r.id = n.run_id
              WHERE r.workflow_id = ?1 AND n.node_id = ?2 AND n.status IN ('approved', 'rejected')
                AND json_extract(n.structured_json, '$.reusedFrom') IS NULL
@@ -3796,33 +3803,34 @@ impl SqliteDb {
                 run_id: row.get(0)?,
                 approved: row.get::<_, String>(1)? == "approved",
                 note: row.get(2)?,
+                id: row.get(3)?,
+                asked: crate::standing::asked_in(&row.get::<_, String>(4)?),
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// The last run that this approval let go on by itself since then, and how
-    /// it is.
-    pub(crate) fn last_that_passed(
+    /// The runs that this approval let go on by itself since then, and how
+    /// they are.
+    pub(crate) fn runs_that_passed(
         &self,
         workflow_id: &str,
         node_id: &str,
         since: &str,
-    ) -> DbResult<Option<(String, String)>> {
+    ) -> DbResult<Vec<(String, String)>> {
         let conn = self
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        Ok(conn
-            .query_row(
-                "SELECT r.id, r.status FROM node_results n JOIN runs r ON r.id = n.run_id
-                 WHERE r.workflow_id = ?1 AND n.node_id = ?2 AND n.status = 'approved'
-                   AND json_extract(n.structured_json, '$.standing.since') = ?3
-                 ORDER BY n.id DESC LIMIT 1",
-                params![workflow_id, node_id, since],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?)
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT r.id, r.status FROM node_results n JOIN runs r ON r.id = n.run_id
+             WHERE r.workflow_id = ?1 AND n.node_id = ?2 AND n.status = 'approved'
+               AND json_extract(n.structured_json, '$.standing.since') = ?3",
+        )?;
+        let rows = stmt.query_map(params![workflow_id, node_id, since], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     /// Tests: a run that started and ended earlier than now.

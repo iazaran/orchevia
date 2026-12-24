@@ -449,6 +449,11 @@ pub fn below(db: &SqliteDb, workflow: &Workflow) -> Tree {
     load(workflow, &|id| saved(db, workflow, id))
 }
 
+/// The workflows that this one can run, from those that a run kept.
+pub(crate) fn reached(workflow: &Workflow, kept: &Tree) -> Tree {
+    load(workflow, &|id| kept.get(id).cloned())
+}
+
 /// Why this workflow cannot be saved: it would run itself through others, or
 /// too many of them. Everything else can be finished later.
 pub fn save_problem(db: &SqliteDb, workflow: &Workflow) -> Option<String> {

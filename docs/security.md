@@ -256,9 +256,10 @@ can read the configuration, including any embedded secrets.
   a step that you marked **This step only reads** runs as it is.
 - **Standing approvals.** An approval can answer itself for 10 runs after three yeses in a row
   ([approvals that learn](./execution.md#approvals-that-learn)). The permission belongs to the exact
-  content of the workflow and of those that it runs, and to the risks of its steps at that time. It is
-  a setting of this computer: not part of a workflow, an export or a backup, so an imported workflow
-  always asks.
+  content of the workflow and of those that it runs, to the values that it was started with, and to
+  the rights of its AI steps, its apps and the keys that it uses. What a watcher found is the only
+  thing that may differ. One yes gives it once. It is a setting of this computer: not part of a
+  workflow, an export or a backup, so an imported workflow always asks.
 - **Files.** The step **Read or save a file** writes only where the person chose. A text of an AI, a
   page or a mail can only be a part of the name, without `/`, `..` or signs that a shell reads, and a
   link with such a name is not followed. Cells that others wrote cannot be formulas.

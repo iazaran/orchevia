@@ -1,6 +1,6 @@
 //! Approvals that learn, through the engine.
 
-use crate::db::{RunStatus, SqliteDb};
+use crate::db::{NewNodeResult, RunStatus, SqliteDb};
 use crate::engine::{CancellationRegistry, Engine};
 use crate::run_controls::RunOptions;
 use crate::standing::{ask_again, habit, let_pass, standing, Ended, SETTING, TIMES};
@@ -202,64 +202,361 @@ async fn a_run_that_went_wrong_asks_again_and_a_new_yes_counts() {
     }
 }
 
-#[tokio::test]
-async fn it_ends_when_the_person_says_so_or_a_step_may_do_more() {
+#[test]
+fn it_ends_when_the_person_says_so_or_a_step_may_do_more() {
     let mut b = Bench::new();
     b.save(|w| {
         w.nodes[2].kind = crate::NodeKind::Agent;
         w.nodes[2].config =
             serde_json::from_value(json!({"agentProfileId":"p","prompt":"Write it"})).unwrap();
     });
-    let profile = |level: &str| -> crate::agents::AgentProfile {
-        serde_json::from_value(json!({
-            "id": "p", "name": "P", "adapter": "claude", "extraArgs": [],
-            "workingDirMode": "node", "defaultTimeoutSecs": 60, "permissionLevel": level
-        }))
-        .unwrap()
-    };
-    b.db.upsert_agent_profile(&profile("cliSettings")).unwrap();
-    // The decisions, without an AI that would run.
-    let wait = |b: &mut Bench| {
-        b.runs += 1;
-        let id = format!("run-{}", b.runs);
-        b.db.create_run_with_workflow(&id, &b.workflow, &Default::default())
-            .unwrap();
-        b.db.record_node_result(crate::db::NewNodeResult::simple(
-            &id, "ask", "paused", None, None,
-        ))
+    b.db.upsert_agent_profile(&profile("p", "appDefault"))
         .unwrap();
-        b.db.finish_run(&id, RunStatus::Paused).unwrap();
+    let mut last = String::new();
+    for _ in 0..3 {
+        last = b.question(&[]);
+        b.yes(&last);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    assert_eq!(b.look(&[]).unwrap().left, TIMES - 1);
+    // The setting of the whole app counts too, also with the same profile.
+    b.db.set_setting(crate::agents::PERMISSION_DEFAULT_SETTING, "fullAccess")
+        .unwrap();
+    assert_eq!(b.look(&[]), None);
+    let run = b.question(&[]);
+    assert_eq!(b.ended(&run), Some(Ended::More));
+    // The earlier yeses were for an AI that could do less.
+    b.yes(&run);
+    assert!(let_pass(&b.db, &run, "ask").is_err());
+
+    for _ in 0..2 {
+        last = b.question(&[]);
+        b.yes(&last);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    assert!(b.look(&[]).is_some());
+    ask_again(&b.db, "w", "ask").unwrap();
+    assert_eq!(b.look(&[]), None);
+    // An old yes brings nothing back. Only a new one does.
+    assert!(let_pass(&b.db, &last, "ask").is_err());
+    let run = b.question(&[]);
+    assert_eq!(b.ended(&run), None, "the person knows");
+    b.yes(&run);
+    let_pass(&b.db, &run, "ask").unwrap();
+    assert!(b.look(&[]).is_some());
+}
+
+fn profile(id: &str, level: &str) -> crate::agents::AgentProfile {
+    serde_json::from_value(json!({
+        "id": id, "name": id, "adapter": "claude", "extraArgs": [],
+        "workingDirMode": "node", "defaultTimeoutSecs": 60, "permissionLevel": level
+    }))
+    .unwrap()
+}
+
+/// Questions and answers without a step that would run.
+impl Bench {
+    fn begin(&mut self, inputs: &[(&str, &str)], event: bool) -> String {
+        self.runs += 1;
+        let id = format!("run-{}", self.runs);
+        let inputs = (inputs.iter())
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        let execution = crate::run_controls::RunExecution {
+            event: event.then(|| id.clone()),
+            ..Default::default()
+        };
+        self.db
+            .create_run_with_execution(&id, &self.workflow, &inputs, &execution)
+            .unwrap();
         id
+    }
+
+    fn question_of(&mut self, id: String) -> String {
+        let asked = crate::standing::asked(&self.db, &id).unwrap();
+        self.db
+            .record_node_result(NewNodeResult {
+                structured_json: &json!({ "asked": asked }).to_string(),
+                ..NewNodeResult::simple(&id, "ask", "paused", None, None)
+            })
+            .unwrap();
+        self.db.finish_run(&id, RunStatus::Paused).unwrap();
+        id
+    }
+
+    fn question(&mut self, inputs: &[(&str, &str)]) -> String {
+        let id = self.begin(inputs, false);
+        self.question_of(id)
+    }
+
+    fn yes(&self, run: &str) {
+        assert!(self.db.decide_paused_run(run, true, "", None).unwrap());
+    }
+
+    /// Whether a new run would go on by itself.
+    fn look(&mut self, inputs: &[(&str, &str)]) -> Option<crate::standing::Standing> {
+        let id = self.begin(inputs, false);
+        crate::standing::pass(&self.db, &id, "ask").unwrap().0
+    }
+}
+
+#[test]
+fn every_step_counts_not_only_the_kinds_of_rights() {
+    let mut b = Bench::new();
+    b.save(|w| {
+        let config = |id: &str| {
+            serde_json::from_value(json!({"agentProfileId": id, "prompt": "Write it"})).unwrap()
+        };
+        w.nodes[2].kind = crate::NodeKind::Agent;
+        w.nodes[2].config = config("strong");
+        let mut second = w.nodes[2].clone();
+        second.id = "second".into();
+        second.config = config("weak");
+        w.nodes.push(second);
+    });
+    b.db.upsert_agent_profile(&profile("strong", "fullAccess"))
+        .unwrap();
+    b.db.upsert_agent_profile(&profile("weak", "cliSettings"))
+        .unwrap();
+    let mut last = String::new();
+    for _ in 0..3 {
+        last = b.question(&[]);
+        b.yes(&last);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    assert!(b.look(&[]).is_some());
+    // The workflow as a whole may do nothing new, but this step does.
+    b.db.upsert_agent_profile(&profile("weak", "fullAccess"))
+        .unwrap();
+    assert_eq!(b.look(&[]), None);
+}
+
+#[test]
+fn another_value_or_key_is_another_question() {
+    let mut b = Bench::new();
+    b.save(|w| {
+        w.nodes[2].kind = crate::NodeKind::Http;
+        w.nodes[2].config = serde_json::from_value(json!({"http": {
+            "url": "https://{{input.stage}}.example.com", "method": "post",
+            "auth": {"type": "bearer", "key": "Shop"}}}))
+        .unwrap();
+    });
+    let key = |at: &str| {
+        json!([{"name": "Shop", "hosts": ["example.com"], "ending": "", "updatedAt": at}])
+            .to_string()
+    };
+    let old = key("2026-12-01T10:00:00Z");
+    b.db.set_setting("keys.list", &old).unwrap();
+    let test = [("stage", "test")];
+    for _ in 0..2 {
+        let run = b.question(&test);
+        b.yes(&run);
+    }
+    let live = b.question(&[("stage", "live")]);
+    b.yes(&live);
+    assert!(let_pass(&b.db, &live, "ask").is_err(), "not the same place");
+    let mut last = String::new();
+    for _ in 0..3 {
+        last = b.question(&test);
+        b.yes(&last);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    assert!(b.look(&test).is_some());
+    assert_eq!(b.look(&[("stage", "live")]), None);
+    let run = b.question(&test);
+    assert_eq!(b.ended(&run), Some(Ended::Changed));
+    b.yes(&run);
+    let_pass(&b.db, &run, "ask").unwrap();
+    // The same name with another value behind it.
+    b.db.set_setting("keys.list", &key("2026-12-02T10:00:00Z"))
+        .unwrap();
+    assert_eq!(b.look(&test), None);
+}
+
+#[test]
+fn an_event_may_bring_something_else_every_time() {
+    let mut b = Bench::new();
+    let mut last = String::new();
+    for title in ["One", "Two", "Three"] {
+        let id = b.begin(&[("entryTitle", title), ("tone", "short")], true);
+        last = b.question_of(id);
+        b.yes(&last);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    let pass = |b: &mut Bench, inputs: &[(&str, &str)], event| {
+        let id = b.begin(inputs, event);
+        crate::standing::pass(&b.db, &id, "ask").unwrap().0
+    };
+    assert!(pass(&mut b, &[("entryTitle", "Four"), ("tone", "short")], true).is_some());
+    // What the person chose for the watcher is not from the event.
+    assert!(pass(&mut b, &[("entryTitle", "Five"), ("tone", "long")], true).is_none());
+}
+
+#[test]
+fn a_name_counts_when_a_step_writes_it() {
+    let mut b = Bench::new();
+    b.save(|w| w.nodes[1].config.message = Some("Send {{workflow.name}}?".into()));
+    let mut last = String::new();
+    for _ in 0..3 {
+        last = b.question(&[]);
+        b.yes(&last);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    b.save(|w| w.name = "Another".into());
+    assert_eq!(b.look(&[]), None);
+}
+
+#[tokio::test]
+async fn a_failed_run_counts_also_after_it_left_the_history() {
+    let mut b = Bench::new();
+    let run = b.agree(3).await;
+    let_pass(&b.db, &run, "ask").unwrap();
+    let wrong = b.start().await;
+    // A run that ended well later does not make up for it.
+    let good = b.start().await;
+    assert_eq!(b.status(&good), RunStatus::Succeeded);
+    b.db.finish_run(&wrong, RunStatus::Failed).unwrap();
+    b.db.delete_run(&wrong).unwrap();
+    let run = b.start().await;
+    assert_eq!(b.status(&run), RunStatus::Paused);
+    assert_eq!(b.ended(&run), Some(Ended::Wrong));
+}
+
+/// Start → approval → a step that works → one that fails → end.
+fn fails_after(b: &mut Bench, last: &str) {
+    b.save(|w| {
+        let mut broken = w.nodes[2].clone();
+        broken.id = "broken".into();
+        // A step whose work a run that goes on keeps.
+        w.nodes[2].config = serde_json::from_value(
+            json!({"data":{"source": "[1,2]", "read": "json", "changes":[{"op":"new"}]}}),
+        )
+        .unwrap();
+        broken.config = serde_json::from_value(
+            json!({"data":{"source": last, "read": "json", "changes":[{"op":"first","count":1}]}}),
+        )
+        .unwrap();
+        w.nodes.retain(|node| node.id != "broken");
+        w.nodes.push(broken);
+        w.edges = serde_json::from_value(json!([
+            {"id":"1","source":"s","target":"ask"},
+            {"id":"2","source":"ask","target":"after"},
+            {"id":"3","source":"after","target":"broken"},
+            {"id":"4","source":"broken","target":"e"}
+        ]))
+        .unwrap();
+    });
+}
+
+#[tokio::test]
+async fn going_on_after_a_failure_asks_when_nobody_looked() {
+    let mut b = Bench::new();
+    fails_after(&mut b, "{half");
+    let mut last = String::new();
+    for _ in 0..3 {
+        last = b.start().await;
+        b.decide(&last, true, None).await;
+        assert_eq!(b.status(&last), RunStatus::Failed);
+    }
+    let_pass(&b.db, &last, "ask").unwrap();
+    let by_itself = b.start().await;
+    assert_eq!(b.status(&by_itself), RunStatus::Failed);
+
+    let go_on = |b: &Bench, from: &str, id: &str, changed: bool| {
+        b.engine.go_on(from, id, changed, None, id).unwrap();
+        b.db.get_run_snapshot(id).unwrap().unwrap()
+    };
+    let workflow = go_on(&b, &by_itself, "again", false);
+    b.engine.execute(workflow, "again".into()).await;
+    assert_eq!(b.status("again"), RunStatus::Paused);
+    // The yes of a person still counts for the same steps.
+    let workflow = go_on(&b, &last, "kept", false);
+    b.engine.execute(workflow, "kept".into()).await;
+    assert_eq!(b.status("kept"), RunStatus::Failed);
+    // What comes after it is something else now, so it is asked, and the step
+    // that worked is not done again.
+    fails_after(&mut b, "[3]");
+    let workflow = go_on(&b, &last, "changed", true);
+    b.engine.execute(workflow.clone(), "changed".into()).await;
+    assert_eq!(b.status("changed"), RunStatus::Paused);
+    b.engine
+        .approve_run("changed", true, None, workflow)
+        .await
+        .unwrap();
+    assert_eq!(b.status("changed"), RunStatus::Succeeded);
+    let rows = b.db.list_node_results("changed").unwrap();
+    let after = rows.iter().find(|row| row.node_id == "after").unwrap();
+    assert!(after.structured_json.contains("reusedFrom"));
+}
+
+#[tokio::test]
+async fn a_workflow_below_the_one_that_asks_counts_too() {
+    let mut b = Bench::new();
+    let flow = |id: &str, steps: serde_json::Value| {
+        let steps = steps.as_array().unwrap().clone();
+        let mut ids = vec!["s".to_string()];
+        ids.extend(
+            steps
+                .iter()
+                .map(|one| one["id"].as_str().unwrap().to_string()),
+        );
+        ids.push("e".into());
+        let edges: Vec<_> = (ids.windows(2))
+            .map(|two| json!({"id": two[0], "source": two[0], "target": two[1]}))
+            .collect();
+        let nodes: Vec<_> = std::iter::once(json!({"id":"s","type":"start"}))
+            .chain(steps)
+            .chain([json!({"id":"e","type":"end"})])
+            .collect();
+        let all = json!({"schemaVersion":6,"id":id,"name":id,"nodes":nodes,"edges":edges});
+        Workflow::from_json(&all.to_string()).unwrap()
+    };
+    let low = |count: u32| {
+        flow(
+            "low",
+            json!([{"id":"work","type":"data","config":{"data":{"source":"[1,2]",
+                "changes":[{"op":"first","count":count}]}}}]),
+        )
+    };
+    b.db.upsert_workflow(&low(1)).unwrap();
+    let mid = json!([{"id":"ask","type":"approval","config":{"message":"Do it?"}},
+        {"id":"go","type":"workflow","config":{"workflowId":"low"}}]);
+    b.db.upsert_workflow(&flow("mid", mid)).unwrap();
+    b.workflow = flow(
+        "top",
+        json!([{"id":"call","type":"workflow","config":{"workflowId":"mid"}}]),
+    );
+    b.db.upsert_workflow(&b.workflow).unwrap();
+    let waiting = |b: &Bench| {
+        let runs = b.db.list_all_runs().unwrap();
+        let mut open = runs
+            .into_iter()
+            .filter(|run| run.workflow_id == "mid" && run.status == RunStatus::Paused);
+        open.next().map(|run| run.id)
     };
     let mut last = String::new();
     for _ in 0..3 {
-        last = wait(&mut b);
-        assert!(b.db.decide_paused_run(&last, true, "", None).unwrap());
+        b.start().await;
+        last = waiting(&b).expect("asks");
+        let workflow = b.db.get_run_snapshot(&last).unwrap().unwrap();
+        b.engine
+            .approve_run(&last, true, None, workflow)
+            .await
+            .unwrap();
     }
     let_pass(&b.db, &last, "ask").unwrap();
-    let pass = |b: &Bench| crate::standing::pass(&b.db, &b.workflow, "now", "ask").unwrap();
-    assert_eq!(pass(&b).unwrap().left, TIMES - 1);
-    b.db.upsert_agent_profile(&profile("fullAccess")).unwrap();
-    assert_eq!(pass(&b), None);
-    let run = wait(&mut b);
-    assert_eq!(b.ended(&run), Some(Ended::More));
-
-    assert!(b.db.decide_paused_run(&run, true, "", None).unwrap());
-    let_pass(&b.db, &run, "ask").unwrap();
-    assert!(pass(&b).is_some());
-    ask_again(&b.db, "w", "ask").unwrap();
-    assert_eq!(pass(&b), None);
-    let run = wait(&mut b);
-    assert_eq!(b.ended(&run), None);
+    b.start().await;
+    assert_eq!(waiting(&b), None);
+    b.db.upsert_workflow(&low(2)).unwrap();
+    b.start().await;
+    let run = waiting(&b).expect("asks again");
+    assert_eq!(b.ended(&run), Some(Ended::Changed));
 }
 
 #[test]
 fn what_cannot_be_read_asks() {
-    let b = Bench::new();
+    let mut b = Bench::new();
     b.db.set_setting(SETTING, "{broken").unwrap();
     assert!(standing(&b.db, "w").unwrap().is_empty());
-    assert_eq!(
-        crate::standing::pass(&b.db, &b.workflow, "now", "ask").unwrap(),
-        None
-    );
+    assert_eq!(b.look(&[]), None);
 }

@@ -2,7 +2,8 @@
  * Approvals that learn: after some approvals in a row, Orchevia offers to go
  * on by itself the next times (mirror of `orchevia-core` `standing.rs`).
  */
-import { sameContent, type StoredNodeResult, type Workflow } from './workflow';
+import { textHash } from './text-hash';
+import { comparisonJson, type StoredNodeResult, type Workflow } from './workflow';
 
 /** Approvals in a row, without a note, before it is offered (`ASKED`). */
 export const ASKED = 3;
@@ -13,6 +14,14 @@ export const STANDING_SETTING = 'approvals.standing';
 
 /** Why it asks again before the person said so. */
 export type StandingEnd = 'used' | 'changed' | 'more' | 'wrong';
+
+/** What a yes stands for, kept with the question (Rust `Asked`). */
+export interface Asked {
+  /** The workflow with those that it runs, and the values it started with. */
+  does: string;
+  /** The rights of its AI steps, its apps, and the keys that it uses. */
+  with: string;
+}
 
 /** An approval that goes on by itself for now. */
 export interface Standing {
@@ -36,10 +45,10 @@ export interface ApprovalHabit {
 export const ENDED_TEXT: Record<StandingEnd, string> = {
   used: `This went on by itself ${String(TIMES)} times. Have a look again.`,
   changed:
-    'The workflow changed since you let it go on by itself, so you are asked again.',
-  more: 'A step may do more than when you let it go on by itself, so you are asked again.',
+    'The workflow, or what it was started with, is not the same as when you let it go on by itself. So you are asked again.',
+  more: 'An AI, a key or an app that it uses changed since you let it go on by itself. So you are asked again.',
   wrong:
-    'The last run that went on by itself did not end well, or you put its files back. So you are asked again.',
+    'A run that went on by itself did not end well, or you put its files back. So you are asked again.',
 };
 
 /** The mark on an approval that went on by itself. */
@@ -57,12 +66,36 @@ export function standingOf(row: StoredNodeResult): Standing | null {
 export const timesText = (count: number): string =>
   count === 1 ? '1 more time' : `${String(count)} more times`;
 
-/** Whether two workflows do the same: names and places do not count. */
-export const doesTheSame = (a: readonly Workflow[], b: readonly Workflow[]): boolean =>
-  sameContent(a.map(plain), b.map(plain));
+/** The mark that a question and its answer have. */
+export function askedIn(row: StoredNodeResult | undefined): Asked | null {
+  try {
+    const about = JSON.parse(row?.structuredJson ?? '{}') as { asked?: Asked | null };
+    return about.asked ?? null;
+  } catch {
+    return null;
+  }
+}
 
-const plain = (workflow: Workflow): unknown => ({
-  ...workflow,
-  name: '',
-  nodes: workflow.nodes.map(({ label: _label, position: _position, ...node }) => node),
+export const sameQuestion = (a: Asked | null, b: Asked | null): boolean =>
+  a !== null && b !== null && a.does === b.does && a.with === b.with;
+
+/**
+ * What a yes stands for now. Labels and places do not count, and a name only
+ * when a step can write it.
+ */
+export const askedOf = (
+  workflows: readonly Workflow[],
+  inputs: Readonly<Record<string, string>>,
+  rights: unknown,
+): Asked => ({
+  does: textHash(comparisonJson([workflows.map(plain), inputs]) ?? ''),
+  with: textHash(comparisonJson(rights) ?? ''),
 });
+
+function plain({ name, ...workflow }: Workflow): unknown {
+  const nodes = workflow.nodes.map(
+    ({ label: _label, position: _position, ...node }) => node,
+  );
+  const rest = { ...workflow, nodes };
+  return JSON.stringify(rest).includes('workflow.name') ? { ...rest, name } : rest;
+}

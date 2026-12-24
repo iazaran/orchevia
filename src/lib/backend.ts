@@ -347,11 +347,14 @@ import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { demoRepeatedWork, type RepeatedWork, type RepeatSource } from './repeated-work';
 import {
   ASKED,
-  doesTheSame,
+  askedIn,
+  askedOf,
+  sameQuestion,
   STANDING_SETTING,
   standingOf,
   TIMES,
   type ApprovalHabit,
+  type Asked,
   type Standing,
   type StandingEnd,
 } from './standing';
@@ -1729,6 +1732,8 @@ interface MockRecovery {
   rows: StoredNodeResult[];
   /** Steps whose results do not stand: changed since, or their files undone. */
   changed: string[];
+  /** Approvals before a step that is not as it was. */
+  askedAgain: Set<string>;
   /** The steps that succeeded at least once, whatever became of their files. */
   worked: Set<string>;
   below: Workflow[] | undefined;
@@ -1737,9 +1742,11 @@ interface MockRecovery {
 /** An approval that goes on by itself, with what the person agreed to. */
 interface MockStanding extends Standing {
   workflowId: string;
-  content: Workflow[];
-  risks: RiskCategory[];
-  ended?: StandingEnd;
+  asked: Asked;
+  /** The yes that it rests on. One yes is enough for one time. */
+  by: string;
+  /** `stopped`: the person wants to be asked, and knows it. */
+  ended?: StandingEnd | 'stopped';
 }
 
 /** Use another version of the workflow, and of those below it (`Recovery::change_to`). */
@@ -1755,6 +1762,16 @@ function changeTo(
     ...changedBelow(now, thenBelow, nowBelow, isDifferent),
   ].filter((id) => passed.get(id) !== false || !sameWays(from.workflow, now, id));
   from.changed = [...from.changed, ...other];
+  // A yes was for what came after it then.
+  from.askedAgain = new Set(
+    now.nodes
+      .filter((node) => node.type === 'approval')
+      .map((node) => node.id)
+      .filter((id) => {
+        const after = downstreamClosure(now, new Set([id]));
+        return other.some((one) => after.has(one));
+      }),
+  );
   from.workflow = now;
 }
 
@@ -3434,6 +3451,8 @@ class MockBackend implements Backend {
         run.status = 'paused';
         // Like the core: the approval's message is the paused row's error.
         const paused = this.pushResult(runId, nodeId, 'paused', '');
+        if (!isPractice(run))
+          paused.structuredJson = JSON.stringify({ asked: this.askedNow(run) });
         const vars = mockVariables(workflow, runId, results, run.inputs ?? {});
         paused.error = approvalText(node.config.message ?? '', vars);
         this.persist();
@@ -4112,14 +4131,32 @@ class MockBackend implements Backend {
     const own = new Set<string>();
     for (let next: StoredRun | undefined = run; next !== undefined;) {
       const { id, execution }: StoredRun = next;
-      for (const { nodeId } of this.undoneFiles.get(id) ?? [])
-        if (nodeId !== undefined && !own.has(nodeId)) found.add(nodeId);
+      for (const nodeId of this.stepsWithUndoneFiles(id))
+        if (!own.has(nodeId)) found.add(nodeId);
       for (const [step, choice] of Object.entries(execution?.recoveryChoices ?? {}))
         if (choice !== 'reuse') own.add(step);
       next = this.runs.find((r) => r.id === execution?.recoveredFrom);
     }
     return [...found];
   }
+
+  /** Also those of the runs that a step started, which are that step's. */
+  private stepsWithUndoneFiles(runId: string): string[] {
+    const own = this.undoneFiles.get(runId) ?? [];
+    const below = this.runs
+      .map((run) => ({ run, origin: run.execution?.nested }))
+      .filter(({ origin }) => origin?.parentRunId === runId)
+      .filter(({ run }) => this.hasUndoneFiles(run.id));
+    return [
+      ...own.flatMap(({ nodeId }) => nodeId ?? []),
+      ...below.flatMap(({ origin }) => origin?.nodeId ?? []),
+    ];
+  }
+
+  private hasUndoneFiles = (runId: string): boolean =>
+    [runId, ...this.runsBelow(runId).map((run) => run.id)].some(
+      (id) => (this.undoneFiles.get(id) ?? []).length > 0,
+    );
 
   /** A failed run with all that a recovery takes from it. */
   private recoveryOf(runId: string): MockRecovery {
@@ -4136,6 +4173,7 @@ class MockBackend implements Backend {
       workflow,
       rows,
       changed: this.undoneSteps(source),
+      askedAgain: new Set(),
       worked,
       below: this.nestedDefinitions.get(runId),
     };
@@ -4218,7 +4256,7 @@ class MockBackend implements Backend {
   }
 
   private recoverNow(
-    { source, workflow, rows, changed: notAsBefore, below }: MockRecovery,
+    { source, workflow, rows, changed: notAsBefore, askedAgain, below }: MockRecovery,
     plan: RecoveryPlan,
     choices: Record<string, RecoveryChoice>,
     requestId: string,
@@ -4321,7 +4359,11 @@ class MockBackend implements Backend {
           (r) =>
             (r.status === 'succeeded' &&
               (choices[r.nodeId] === 'reuse' || kept(r, isCarried))) ||
-            (r.status === 'approved' && kept(r, (n) => n.type === 'approval')),
+            // Nobody looked when it went on by itself, so this run asks.
+            (r.status === 'approved' &&
+              kept(r, (n) => n.type === 'approval') &&
+              standingOf(r) === null &&
+              !askedAgain.has(r.nodeId)),
         ),
       ),
     );
@@ -5390,7 +5432,15 @@ class MockBackend implements Backend {
     if (expectedApprovalId !== undefined && paused.id !== expectedApprovalId) {
       throw new Error('Approval changed. Refresh the run before deciding.');
     }
-    this.pushResult(runId, paused.nodeId, approved ? 'approved' : 'rejected', note ?? '');
+    const asked = askedIn(paused);
+    const decision = this.pushResult(
+      runId,
+      paused.nodeId,
+      approved ? 'approved' : 'rejected',
+      note ?? '',
+    );
+    // What the yes stands for goes on with it.
+    if (asked !== null) decision.structuredJson = JSON.stringify({ asked });
     if (!approved) {
       run.status = 'failed';
       run.finishedAt = new Date().toISOString();
@@ -5421,19 +5471,47 @@ class MockBackend implements Backend {
     this.persist();
   }
 
-  /** A run's workflow with those below, as they were when it began. */
-  private contentOf(runId: string): Workflow[] {
-    const own = this.runWorkflows.get(runId);
-    const run = this.runs.find((r) => r.id === runId);
-    if (own === undefined || run === undefined) return [];
-    return [own, ...(this.nestedDefinitions.get(this.firstRun(run).id) ?? [])];
+  /** What a yes in this run stands for (`standing::asked`). */
+  private askedNow(run: StoredRun): Asked | null {
+    const own = this.runWorkflows.get(run.id);
+    if (own === undefined) return null;
+    // A run that another one started works with what that one began with.
+    const kept = this.nestedDefinitions.get(this.firstRun(run).id) ?? [];
+    const below = nestedBelow(own, (id) => kept.find((one) => one.id === id));
+    const all = [own, ...below.values()];
+    return askedOf(all, run.inputs ?? {}, this.rightsOf(all));
+  }
+
+  /** Everything beside the workflows that decides what their steps may do. */
+  private rightsOf(workflows: Workflow[]): unknown {
+    const profiles = this.effectiveProfiles();
+    const steps = workflows.flatMap((workflow) => workflow.nodes);
+    const agents = [...new Set(steps.flatMap((s) => s.config.agentProfileId ?? []))]
+      .sort()
+      .map((id) => [id, profiles.find((profile) => profile.id === id) ?? null] as const);
+    const connections = agents.flatMap(([, profile]) => profile?.connection ?? []);
+    const apps = [
+      ...new Set([
+        ...steps.flatMap((s) => s.config.mcpServerId ?? []),
+        ...connections.flatMap((connection) => connection.apps ?? []),
+      ]),
+    ]
+      .sort()
+      .map((id) => [id, this.mcpServers.get(id) ?? null] as const);
+    const names = new Set([
+      ...connections.flatMap((connection) => connection.key ?? []),
+      ...apps.flatMap(([, app]) => Object.values(app?.keys ?? {})),
+      ...steps.flatMap((s) => s.config.http?.auth?.key.trim() ?? []),
+    ]);
+    const keys = this.keys().filter((key) => names.has(key.name));
+    return { agents, apps, keys };
   }
 
   /** What the person decided about an approval, newest first. */
   private decisionsOf(
     workflowId: string,
     nodeId: string,
-  ): { runId: string; plainYes: boolean }[] {
+  ): { id: string; runId: string; plainYes: boolean; asked: Asked | null }[] {
     return this.runs
       .filter((run) => run.workflowId === workflowId && !isPractice(run))
       .flatMap((run) => this.results.get(run.id) ?? [])
@@ -5446,16 +5524,21 @@ class MockBackend implements Backend {
       )
       .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))
       .map((row) => ({
+        id: `${row.runId} ${String(row.id)}`,
         runId: row.runId,
         plainYes: row.status === 'approved' && row.stdout.trim() === '',
+        asked: askedIn(row),
       }));
   }
 
-  private approvedInARow(runId: string, workflowId: string, nodeId: string): number {
-    const now = this.contentOf(runId);
+  private approvedInARow(
+    asked: Asked | null,
+    workflowId: string,
+    nodeId: string,
+  ): number {
     const decisions = this.decisionsOf(workflowId, nodeId).slice(0, 20);
     const other = decisions.findIndex(
-      (one) => !one.plainYes || !doesTheSame(this.contentOf(one.runId), now),
+      (one) => !one.plainYes || !sameQuestion(one.asked, asked),
     );
     return other === -1 ? decisions.length : other;
   }
@@ -5464,7 +5547,7 @@ class MockBackend implements Backend {
     const run = this.runs.find((r) => r.id === runId);
     const row = this.results.get(runId)?.at(-1);
     if (run === undefined || row?.status !== 'paused' || isPractice(run)) return null;
-    const inARow = this.approvedInARow(runId, run.workflowId, row.nodeId);
+    const inARow = this.approvedInARow(askedIn(row), run.workflowId, row.nodeId);
     const ended = this.standing().find(
       (one) => one.workflowId === run.workflowId && one.nodeId === row.nodeId,
     )?.ended;
@@ -5473,34 +5556,58 @@ class MockBackend implements Backend {
       inARow,
       offered: inARow + 1 >= ASKED,
       times: TIMES,
-      ...(ended !== undefined && { ended }),
+      ...(ended !== undefined && ended !== 'stopped' && { ended }),
     };
   }
 
   async letApprovalPass(runId: string, nodeId: string): Promise<Standing> {
     const run = this.runs.find((r) => r.id === runId);
+    const newest = run && this.decisionsOf(run.workflowId, nodeId)[0];
+    const asked = newest?.asked ?? null;
     if (
       run === undefined ||
-      this.decisionsOf(run.workflowId, nodeId)[0]?.runId !== runId ||
-      this.approvedInARow(runId, run.workflowId, nodeId) < ASKED
+      newest?.runId !== runId ||
+      asked === null ||
+      this.approvedInARow(asked, run.workflowId, nodeId) < ASKED
     )
       throw new Error('Approve it a few times in a row first.');
     const { workflowId } = run;
-    const content = this.contentOf(runId);
+    const isThis = (one: MockStanding): boolean =>
+      one.workflowId === workflowId && one.nodeId === nodeId;
+    if (this.standing().some((one) => isThis(one) && one.by === newest.id))
+      throw new Error('This yes was used already. Approve it once more first.');
     const standing = { nodeId, left: TIMES, since: new Date().toISOString() };
     this.setStanding([
       ...this.standing().filter(
-        (one) =>
-          this.workflows.has(one.workflowId) &&
-          (one.workflowId !== workflowId || one.nodeId !== nodeId),
+        (one) => this.workflows.has(one.workflowId) && !isThis(one),
       ),
-      { ...standing, workflowId, content, risks: this.risksOf(content) },
+      { ...standing, workflowId, asked, by: newest.id },
     ]);
     return standing;
   }
 
-  private risksOf([own, ...below]: Workflow[]): RiskCategory[] {
-    return own === undefined ? [] : workflowRisks(own, this.effectiveProfiles(), below);
+  /** Whether a run that went on by itself went wrong since then. */
+  private wentWrong(one: MockStanding): boolean {
+    return this.runs
+      .filter((run) => run.workflowId === one.workflowId)
+      .filter((run) =>
+        this.results.get(run.id)?.some((row) => standingOf(row)?.since === one.since),
+      )
+      .some(
+        (run) =>
+          run.status === 'failed' ||
+          run.status === 'cancelled' ||
+          this.undoneSteps(run).length > 0,
+      );
+  }
+
+  /** Before runs leave the history: what went wrong in them still counts. */
+  private rememberWhatWentWrong(): void {
+    const list = this.standing();
+    const wrong = list.filter((one) => one.ended === undefined && this.wentWrong(one));
+    if (wrong.length === 0) return;
+    for (const one of wrong) one.ended = 'wrong';
+    this.setStanding(list);
   }
 
   /** Whether a run may go on without asking, which uses one of the times. */
@@ -5513,22 +5620,10 @@ class MockBackend implements Backend {
         entry.ended === undefined,
     );
     if (one === undefined) return null;
-    const content = this.contentOf(run.id);
-    const last = this.runs
-      .filter((r) => r.workflowId === run.workflowId)
-      .find((r) =>
-        this.results.get(r.id)?.some((row) => standingOf(row)?.since === one.since),
-      );
-    if (!doesTheSame(content, one.content)) one.ended = 'changed';
-    else if (this.risksOf(content).some((risk) => !one.risks.includes(risk)))
-      one.ended = 'more';
-    else if (
-      last !== undefined &&
-      (last.status === 'failed' ||
-        last.status === 'cancelled' ||
-        this.undoneSteps(last).length > 0)
-    )
-      one.ended = 'wrong';
+    const now = this.askedNow(run);
+    if (now?.does !== one.asked.does) one.ended = 'changed';
+    else if (now.with !== one.asked.with) one.ended = 'more';
+    else if (this.wentWrong(one)) one.ended = 'wrong';
     if (one.ended === undefined) {
       one.left -= 1;
       if (one.left === 0) one.ended = 'used';
@@ -5539,10 +5634,13 @@ class MockBackend implements Backend {
     return null;
   }
 
+  /** The yes that it rested on is used up. */
   async askAgain(workflowId: string, nodeId: string): Promise<void> {
     this.setStanding(
-      this.standing().filter(
-        (one) => one.workflowId !== workflowId || one.nodeId !== nodeId,
+      this.standing().map((one) =>
+        one.workflowId === workflowId && one.nodeId === nodeId
+          ? { ...one, ended: 'stopped' }
+          : one,
       ),
     );
   }
@@ -6210,6 +6308,7 @@ class MockBackend implements Backend {
 
   /** Remove runs with the runs that their steps started. */
   private removeRuns(runs: StoredRun[]): void {
+    this.rememberWhatWentWrong();
     const ids = new Set(
       runs.flatMap((run) => [run.id, ...this.runsBelow(run.id).map((r) => r.id)]),
     );

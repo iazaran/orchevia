@@ -323,13 +323,16 @@ yes with the tick renews it.
 
 It asks again earlier when
 
-- the workflow, or one that it runs, changed. New names and positions do not count.
-- a step may do more than before, for example after you gave an agent more rights.
-- the last run that went on by itself failed, was cancelled, or you undid its files.
+- the workflow, or one that it runs, changed. New labels and positions do not count.
+- it was started with other values. What a watcher found, such as a new mail, may differ every time.
+- an AI, a key or an app that it uses changed, for example after you gave an agent more rights.
+- a run that went on by itself failed, was cancelled, or you undid its files. Deleting that run does
+  not change this.
 - you press **Ask me again**, in the run or on the approval step.
 
 It never answers an approval that is asked again after a correction, and never in a rehearsal or dry
-run. A backup does not restore it. A paired browser needs **Full access** to turn it on.
+run. When a failed run goes on, an approval that went on by itself is asked, and so is one before a
+step that you changed. A backup does not restore it. A paired browser needs **Full access** to turn it on.
 
 ## What a workflow can touch
 

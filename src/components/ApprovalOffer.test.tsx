@@ -124,7 +124,9 @@ it('is not offered early, and says why it asks again', async () => {
   render(
     <ApprovalOffer runId={asked} noted={false} checked={false} onChange={vi.fn()} />,
   );
-  expect(await screen.findByText(/The workflow changed since/)).toBeVisible();
+  expect(
+    await screen.findByText(/The workflow, or what it was started with, is not the same/),
+  ).toBeVisible();
   expect(screen.queryByRole('checkbox')).toBeNull();
 });
 
@@ -143,4 +145,87 @@ it('uses up its times, then asks, and stops when the person says so', async () =
   await userEvent.click(screen.getByRole('button', { name: 'Ask me again' }));
   await waitFor(() => expect(screen.queryByText(/Goes on by itself/)).toBeNull());
   expect((await backend.getRun(await start()))?.status).toBe('paused');
+});
+
+/** The workflow with a step after the message that cannot work. */
+const failsAfter = (source: string): Workflow => {
+  const last = workflow.nodes.at(-1);
+  if (last === undefined) throw new Error('no end');
+  return {
+    ...workflow,
+    nodes: [
+      ...workflow.nodes,
+      {
+        id: 'broken',
+        type: 'data',
+        position: { x: 0, y: 0 },
+        config: {
+          data: { source, read: 'json', changes: [{ op: 'first', count: 1 }] },
+        },
+      },
+    ],
+    edges: [
+      ...workflow.edges.filter((edge) => edge.source !== 'tell'),
+      { id: '3', source: 'tell', target: 'broken' },
+      { id: '4', source: 'broken', target: last.id },
+    ],
+  };
+};
+
+it('is another question with other values, keys and rights', async () => {
+  const goesOn = async (inputs: Record<string, string>): Promise<boolean> => {
+    const { runId } = await backend.runWorkflow(workflow.id, inputs, {});
+    await waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).not.toBe('running'),
+    );
+    return (await backend.getRun(runId))?.status === 'succeeded';
+  };
+  await backend.saveWorkflow({ ...workflow, inputs: [{ name: 'stage' }] });
+  await backend.letApprovalPass(await agree(3), 'ask');
+  expect(await goesOn({})).toBe(true);
+  expect(await goesOn({ stage: 'live' })).toBe(false);
+});
+
+it('takes one yes for one time only', async () => {
+  const last = await agree(3);
+  await backend.letApprovalPass(last, 'ask');
+  await expect(backend.letApprovalPass(last, 'ask')).rejects.toThrow('used already');
+  await backend.askAgain(workflow.id, 'ask');
+  expect(await backend.standingApprovals(workflow.id)).toEqual([]);
+  await expect(backend.letApprovalPass(last, 'ask')).rejects.toThrow('used already');
+  await backend.letApprovalPass(await agree(1), 'ask');
+  expect(await backend.standingApprovals(workflow.id)).toHaveLength(1);
+});
+
+it('remembers a run that went wrong, also when it is deleted', async () => {
+  await backend.saveWorkflow(failsAfter('{half'));
+  let last = '';
+  for (let count = 0; count < 3; count++) {
+    last = await start();
+    const run = last;
+    await backend.approveRun(run, true);
+    await waitFor(async () => expect((await backend.getRun(run))?.status).toBe('failed'));
+  }
+  await backend.letApprovalPass(last, 'ask');
+  const byItself = await start();
+  expect((await backend.getRun(byItself))?.status).toBe('failed');
+  const goOn = async (from: string, changed: boolean, id: string): Promise<string> =>
+    (await backend.goOnWithRun(from, changed, id)).runId;
+  // Nobody looked at that one, so going on asks. The yes of a person counts.
+  const settled = async (runId: string): Promise<string | undefined> => {
+    await waitFor(async () =>
+      expect((await backend.getRun(runId))?.status).not.toBe('running'),
+    );
+    return (await backend.getRun(runId))?.status;
+  };
+  expect(await settled(await goOn(byItself, false, 'a'))).toBe('paused');
+  expect(await settled(await goOn(last, false, 'b'))).toBe('failed');
+  await backend.saveWorkflow(failsAfter('[3]'));
+  expect(await settled(await goOn(last, true, 'c'))).toBe('paused');
+
+  await backend.saveWorkflow(failsAfter('{half'));
+  await backend.deleteRun(byItself).catch(() => undefined);
+  const asked = await start();
+  expect((await backend.getRun(asked))?.status).toBe('paused');
+  expect(await backend.approvalHabit(asked)).toMatchObject({ ended: 'wrong' });
 });

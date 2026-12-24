@@ -593,6 +593,8 @@ struct Recovery {
     rows: Vec<StoredNodeResult>,
     /// The steps that succeeded at least once, whatever became of their files.
     worked: std::collections::HashSet<String>,
+    /// Approvals before a step that is not as it was.
+    asked_again: std::collections::HashSet<String>,
     /// The workflows that its steps run, when they are not the ones the failed
     /// run kept.
     below: Option<Tree>,
@@ -610,6 +612,17 @@ impl Recovery {
             passed.get(id) != Some(&false) || !run_controls::same_ways(&self.workflow, &now, id)
         });
         self.rows = with_failed(&self.rows, other.iter());
+        // A yes was for what came after it then.
+        self.asked_again = (now.nodes.iter())
+            .filter(|node| node.kind == NodeKind::Approval)
+            .filter(|node| {
+                let after = std::collections::HashSet::from([node.id.clone()]);
+                run_controls::downstream_closure(&now, &after)
+                    .iter()
+                    .any(|id| other.contains(id))
+            })
+            .map(|node| node.id.clone())
+            .collect();
         self.workflow = now;
     }
 }
@@ -901,6 +914,7 @@ impl Engine {
             })?,
             rows,
             worked,
+            asked_again: std::collections::HashSet::new(),
             below: None,
         })
     }
@@ -996,7 +1010,10 @@ impl Engine {
                 (r.status == "succeeded"
                     && (choices.get(&r.node_id) == Some(&RecoveryChoice::Reuse)
                         || kept(&run_controls::carried)))
-                    || (r.status == "approved" && kept(&|n| n.kind == NodeKind::Approval))
+                    || (r.status == "approved"
+                        && kept(&|n| n.kind == NodeKind::Approval)
+                        && !crate::standing::by_itself(r)
+                        && !failed.asked_again.contains(&r.node_id))
             })
             .cloned()
             .collect();
@@ -2596,10 +2613,12 @@ impl Engine {
                         continue 'schedule;
                     }
                     // Asked again after a correction: that is for the person.
-                    let standing = if dry || superseded.contains(approval) {
-                        None
+                    let (standing, asked) = if dry {
+                        (None, None)
+                    } else if superseded.contains(approval) {
+                        (None, crate::standing::asked(&self.db, run_id)?)
                     } else {
-                        crate::standing::pass(&self.db, workflow, run_id, approval)?
+                        crate::standing::pass(&self.db, run_id, approval)?
                     };
                     if let Some(standing) = standing {
                         let metadata = serde_json::json!({ "standing": standing }).to_string();
@@ -2624,7 +2643,14 @@ impl Engine {
                         )?;
                         continue 'schedule;
                     }
-                    self.record_simple(run_id, approval, "paused", None, Some(&message))?;
+                    let about = match asked {
+                        Some(asked) => serde_json::json!({ "asked": asked }).to_string(),
+                        None => "{}".into(),
+                    };
+                    self.db.record_node_result(NewNodeResult {
+                        structured_json: &about,
+                        ..NewNodeResult::simple(run_id, approval, "paused", None, Some(&message))
+                    })?;
                     return Ok(RunOutcome::Paused);
                 }
             }

@@ -1,6 +1,7 @@
 import type { EditObservation, Preference, ProjectMemoryContext } from './generation';
 import { commandArgv, type Workflow, type WorkflowNode } from './workflow';
 import { renderPromptStrict } from './agents';
+import { textHash } from './text-hash';
 
 function hasControlCharacters(value: string): boolean {
   return Array.from(value).some((c) => {
@@ -53,10 +54,7 @@ export function projectKey(scope: string, field: string): string {
     throw new Error('Invalid project scope.');
   if (!(PROJECT_FIELDS as readonly string[]).includes(field))
     throw new Error(`Unknown project field '${field}'.`);
-  let hash = 0xcbf29ce484222325n;
-  for (const byte of new TextEncoder().encode(scope))
-    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
-  return `project.${hash.toString(16).padStart(16, '0')}.${field}`;
+  return `project.${textHash(scope)}.${field}`;
 }
 export function validatePreference(preference: Preference): void {
   const p: unknown = preference;
