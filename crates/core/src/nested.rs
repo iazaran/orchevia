@@ -499,6 +499,9 @@ pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResu
                             }
                         }
                     }
+                    for (_, problem) in crate::second_opinion::missing(db, node)? {
+                        say(problem);
+                    }
                 }
                 NodeKind::Mcp | NodeKind::Ticket => {
                     let id = config.mcp_server_id.as_deref().unwrap_or("");

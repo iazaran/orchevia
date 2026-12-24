@@ -434,6 +434,52 @@ pub fn offline_profile(profile: AgentProfile) -> Result<AgentProfile, String> {
     Ok(reads)
 }
 
+/// The profile of an AI that only answers: it has no files, no web, no apps and
+/// no commands, whatever the words that it reads ask for. `None`: Orchevia
+/// cannot hold this program to that.
+pub fn answering_profile(profile: AgentProfile) -> Option<AgentProfile> {
+    let mut answers = offline_profile(profile).ok()?;
+    if let Some(connection) = &mut answers.connection {
+        connection.only_answers();
+        connection.rehearses = false;
+    }
+    match answers.adapter {
+        AdapterKind::Claude => {
+            // Everything after this switch is a list of names, so it is there
+            // once and empty.
+            answers.extra_args = [
+                "--tools",
+                "",
+                "--strict-mcp-config",
+                "--mcp-config",
+                r#"{"mcpServers":{}}"#,
+                "--safe-mode",
+                "--no-session-persistence",
+            ]
+            .map(String::from)
+            .to_vec();
+        }
+        AdapterKind::Codex => {
+            for feature in ANSWERS_WITHOUT {
+                let off = format!("features.{feature}=false");
+                answers.extra_args.extend(["-c".to_string(), off]);
+            }
+        }
+        _ => {}
+    }
+    Some(answers)
+}
+
+/// What Codex could do by itself besides writing an answer.
+const ANSWERS_WITHOUT: &[&str] = &[
+    "shell_tool",
+    "unified_exec",
+    "view_image",
+    "image_generation",
+    "browser_use",
+    "computer_use",
+];
+
 /// Mirrors `NEEDS_A_READER` in `rehearsal.ts`.
 pub const NEEDS_A_READER: &str = "What the failed step printed can hold words of others, so a repair needs an AI that Orchevia can hold to reading: Claude Code, Codex or an AI service.";
 

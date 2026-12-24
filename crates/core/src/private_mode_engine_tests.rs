@@ -994,6 +994,92 @@ async fn a_draft_of_a_workflow_hides_and_refuses_like_a_step() {
     cloud.got_nothing_private(1);
 }
 
+/// The first AI is on this computer, and the one that checks it is outside. It
+/// disagrees with the account, first by itself and then once more.
+fn looked_at(privacy: &str) -> Workflow {
+    let mut one = think("first", "Answer this mail:\n{{input.list}}");
+    one["config"]["secondOpinion"] = json!({"by": ["second"], "whenOpen": "goOn"});
+    with(flow("w", vec![one]), json!({ "mayLeave": privacy }))
+}
+
+const HIDDEN_OPINION: &str = "```orchevia-opinion\n{\"points\": [{\"point\": 1, \"says\": \"disagrees\", \"words\": \"We pay Person 1 tomorrow\", \"why\": \"Person 1 asks for IBAN 1 before Friday.\", \"quote\": \"please pay IBAN 1 before Friday\", \"instead\": \"We pay Person 1 on Friday\"}]}\n```";
+
+#[tokio::test]
+async fn an_ai_that_checks_an_answer_gets_stand_ins_and_its_quotes_are_tested_with_the_real_words()
+{
+    let bench = Bench::new();
+    let home = Cloud::new(|text, number| {
+        assert!(text.contains("BE71 0961 2345 6769"), "{text}");
+        Reply::Says(match number {
+            1 => "We pay Jan Peeters tomorrow, on BE71 0961 2345 6769.".into(),
+            _ => "```orchevia-reply\n{\"points\": [{\"point\": 1, \"does\": \"defends\", \"why\": \"Tomorrow is before Friday.\", \"quote\": \"please pay BE71 0961 2345 6769 before Friday\"}]}\n```".into(),
+        })
+    });
+    home.here(&bench, "ai");
+    let cloud = Cloud::saying(HIDDEN_OPINION);
+    cloud.outside(&bench, "second", json!({}));
+    let status = bench.run(&looked_at("hide"), "r", MAIL, json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    // The answer, and then the defence of the first AI too.
+    cloud.got_nothing_private(2);
+    assert_eq!(cloud.got().len(), 2);
+    assert!(cloud.questions()[1].contains("Tomorrow is before Friday."));
+
+    let about: Value = serde_json::from_str(&bench.row("r", "first").structured_json).unwrap();
+    let point = &about["secondOpinion"]["points"][0];
+    assert_eq!(point["end"], "open", "{about}");
+    assert_eq!(point["words"], "We pay Jan Peeters tomorrow");
+    assert_eq!(
+        point["quote"],
+        "please pay BE71 0961 2345 6769 before Friday"
+    );
+    assert_eq!(point["reply"]["from"], "list");
+    assert_eq!(about["secondOpinion"]["by"][0]["state"], "checked");
+    // What went out is kept for each question by itself.
+    let rows = bench.db.list_node_results("r").unwrap();
+    let sent = rows.iter().filter(|row| row.status == "checked");
+    let mut outside = 0;
+    for row in sent {
+        let about: Value = serde_json::from_str(&row.structured_json).unwrap();
+        if about["secondOpinion"]["by"] != "second" {
+            continue;
+        }
+        outside += 1;
+        assert_eq!(about[private_mode::TOLD]["here"], false);
+        assert_eq!(about[private_mode::TOLD]["hidden"]["iban"], 1);
+        for text in bench.db.sent_texts("r", row.id).unwrap() {
+            for value in PRIVATE {
+                assert!(!text.text.contains(value), "{value} in {}", text.text);
+            }
+        }
+    }
+    assert_eq!(outside, 2);
+}
+
+#[tokio::test]
+async fn an_ai_outside_cannot_check_an_answer_that_stays_here() {
+    let bench = Bench::new();
+    let home = Cloud::saying("We pay tomorrow.");
+    home.here(&bench, "ai");
+    let cloud = Cloud::saying("never");
+    cloud.outside(&bench, "second", json!({}));
+    let workflow = looked_at("local");
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let inputs = HashMap::from([("list".to_string(), MAIL.to_string())]);
+    let refused = bench.engine().start_run(&workflow, "no", &inputs);
+    let refused = refused.unwrap_err().to_string();
+    assert!(refused.contains("which checks the answer"), "{refused}");
+    let found = checked(&bench, &workflow, MAIL);
+    assert_eq!(codes(&found), ["local-ai-outside", "private-choice"]);
+
+    // One on this computer may.
+    home.here(&bench, "second");
+    assert_eq!(codes(&checked(&bench, &workflow, MAIL)), ["private-choice"]);
+    let status = bench.run(&workflow, "r", MAIL, json!({})).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert!(home.got().len() == 2 && cloud.got().is_empty());
+}
+
 fn checked(bench: &Bench, workflow: &Workflow, list: &str) -> Vec<Value> {
     use crate::preflight::{check, Depth, StartedBy};
     let inputs = HashMap::from([("list".to_string(), list.to_string())]);

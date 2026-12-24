@@ -8,6 +8,7 @@
 
 mod checks;
 pub(crate) mod folder;
+mod opinions;
 mod people;
 mod reviews;
 mod said;
@@ -372,6 +373,30 @@ pub struct PersonSaid {
     pub approved: bool,
 }
 
+/// What other AIs said about the answer of a step (`second_opinion.rs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opinion {
+    pub node_id: String,
+    pub step: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub at: String,
+    #[serde(flatten)]
+    pub said: crate::second_opinion::Opinions,
+    /// The run waits for the person to decide.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits: bool,
+    /// The step failed because of it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
+    /// The result comes from an earlier run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub earlier: bool,
+    /// On which device the person decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<Device>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DecisionKind {
@@ -486,6 +511,10 @@ pub enum OpenKind {
     /// An AI says that it tested, and no step did.
     Claim,
     Disagreement,
+    /// Another AI disagrees with an answer, and nobody settled it.
+    Opinion,
+    /// An AI that was to check an answer did not.
+    NotChecked,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -547,6 +576,8 @@ pub struct Evidence {
     pub checks: Vec<Check>,
     pub statements: Vec<Statement>,
     pub disagreements: Vec<Disagreement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub opinions: Vec<Opinion>,
     pub decisions: Vec<Decision>,
     pub outside: Vec<Sent>,
     pub open: Vec<Open>,
@@ -719,6 +750,7 @@ pub fn of_run(db: &SqliteDb, run_id: &str) -> Result<Evidence, String> {
         checks: Vec::new(),
         statements: Vec::new(),
         disagreements: Vec::new(),
+        opinions: Vec::new(),
         decisions: Vec::new(),
         outside: Vec::new(),
         open: Vec::new(),
@@ -756,6 +788,7 @@ fn add(all: &mut Evidence, one: &mut One<'_>) -> DbResult<()> {
     let checks = checks::of(one);
     let statements = reviews::statements(one, &checks);
     let disagreements = reviews::disagreements(one, &checks);
+    let opinions = opinions::of(one);
     let sent: Vec<actions::Action> = {
         let mut lines = one.db.list_outside_actions(&Which {
             run_id: Some(one.run.id.clone()),
@@ -772,6 +805,7 @@ fn add(all: &mut Evidence, one: &mut One<'_>) -> DbResult<()> {
         &disagreements,
         &sent,
     )?);
+    all.open.extend(opinions::open(&opinions));
     all.outside.extend(sent.into_iter().map(|action| Sent {
         id: action.id,
         step: one.step(&action.node_id),
@@ -789,6 +823,7 @@ fn add(all: &mut Evidence, one: &mut One<'_>) -> DbResult<()> {
     all.checks.extend(checks);
     all.statements.extend(statements);
     all.disagreements.extend(disagreements);
+    all.opinions.extend(opinions);
     Ok(())
 }
 
@@ -854,12 +889,14 @@ impl Evidence {
         cut(self.outside.len());
         cut(self.open.len());
         cut(self.decisions.len());
+        cut(self.opinions.len());
         self.about.truncate(MOST_LINES);
         self.checks.truncate(MOST_LINES);
         self.statements.truncate(MOST_LINES);
         self.outside.truncate(MOST_LINES);
         self.open.truncate(MOST_LINES);
         self.decisions.truncate(MOST_LINES);
+        self.opinions.truncate(MOST_LINES);
         self.left_out += left_out;
     }
 }

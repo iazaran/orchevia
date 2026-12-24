@@ -37,6 +37,7 @@ const MANNERS: &[&str] = &[
     "onlyReads",
     "publishes",
     "retry",
+    "secondOpinion",
     "sessionGroup",
     "sessionMaxTurns",
     "staysLocal",
@@ -63,6 +64,51 @@ fn question(
     vars: &HashMap<String, String>,
     rows: &[StoredNodeResult],
 ) -> String {
+    let mut parts = parts_of(db, task, vars, rows);
+    if let Some(setting) = crate::second_opinion::on(&task.node) {
+        // Other AIs can lead to another answer.
+        let by: Vec<_> = setting.by.iter().map(|id| identity(db, id).1).collect();
+        parts["opinions"] = serde_json::json!([by, setting.rounds(), setting.when_open()]);
+    }
+    name_of(&parts)
+}
+
+/// The same for the AI that writes the answer, whoever checks it.
+pub(super) fn first_question(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+    rows: &[StoredNodeResult],
+) -> String {
+    name_of(&parts_of(db, task, vars, rows))
+}
+
+/// An AI without what only says how it is called.
+fn identity(db: &SqliteDb, id: &str) -> (Option<AgentProfile>, serde_json::Value) {
+    let profile = db.get_effective_agent_profile(id).ok().flatten();
+    let mut ai = serde_json::to_value(&profile).unwrap_or_default();
+    if let Some(all) = ai.as_object_mut() {
+        for name in ["id", "name", "bestFor", "role", "defaultTimeoutSecs"] {
+            all.remove(name);
+        }
+    }
+    (profile, ai)
+}
+
+fn name_of(parts: &serde_json::Value) -> String {
+    let mut hash = Sha256::new();
+    hash.update(parts.to_string().as_bytes());
+    (hash.finalize()[..16].iter())
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn parts_of(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+    rows: &[StoredNodeResult],
+) -> serde_json::Value {
     let node = &task.node;
     let mut vars = vars.clone();
     // Every run has another one.
@@ -76,13 +122,7 @@ fn question(
     let mut parts = serde_json::json!({ "kind": node.kind, "config": config, "folder": folder });
     if node.kind == NodeKind::Agent {
         let id = node.config.agent_profile_id.as_deref().unwrap_or("");
-        let profile = db.get_effective_agent_profile(id).ok().flatten();
-        let mut ai = serde_json::to_value(&profile).unwrap_or_default();
-        if let Some(all) = ai.as_object_mut() {
-            for name in ["id", "name", "bestFor", "role", "defaultTimeoutSecs"] {
-                all.remove(name);
-            }
-        }
+        let (profile, ai) = identity(db, id);
         let prompt = node.config.prompt.as_deref().unwrap_or("");
         let prompt = crate::prompt::render_prompt_lenient(prompt, &vars);
         let whole = crate::prompt::compose_agent_context(
@@ -125,13 +165,7 @@ fn question(
                 .collect();
         parts["below"] = serde_json::json!([id, below]);
     }
-    let mut hash = Sha256::new();
-    hash.update(parts.to_string().as_bytes());
-    let name: String = hash.finalize()[..16]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    name
+    parts
 }
 
 /// How long an answer took when the AI was asked, in milliseconds.
@@ -141,8 +175,12 @@ const TOOK: &str = "tookMs";
 fn work_of(workflow: &Workflow, rows: &[StoredNodeResult]) -> Work {
     let mut work = Work::default();
     // An answer that broke a check cost as much as the one after it.
+    // So did the opinions of other AIs. The result after them cost nothing.
     let is_work = |row: &&StoredNodeResult| {
-        is_answer(row) || (row.status == "retrying" && !checking::broken_in(row).is_empty())
+        let part = about(row)[crate::second_opinion::KEY]["part"].is_string();
+        is_answer(row)
+            || (row.status == "retrying" && !checking::broken_in(row).is_empty())
+            || (row.status == "checked" && part)
     };
     for row in rows.iter().filter(is_work) {
         let ai = |node: &Node| node.id == row.node_id && node.kind == NodeKind::Agent;
@@ -151,6 +189,9 @@ fn work_of(workflow: &Workflow, rows: &[StoredNodeResult]) -> Work {
             continue;
         }
         work.answers += usize::from(is_answer(row));
+        if crate::second_opinion::is_result(&about) && about.get(TOOK).is_none() {
+            continue;
+        }
         work.duration_ms += about[TOOK].as_u64().unwrap_or(row.duration_ms);
         let cost = about["agentUsage"]["reported_cost_usd"].as_f64();
         match cost.filter(|cost| cost.is_finite() && *cost >= 0.0) {
@@ -585,10 +626,10 @@ pub(super) fn look(
     let workflow = db
         .get_run_workflow(&run.id)?
         .ok_or_else(|| EngineError::Validation("The workflow of this run is gone.".into()))?;
-    let rows: Vec<StoredNodeResult> = db
-        .list_node_results(&run.id)?
-        .into_iter()
+    let all = db.list_node_results(&run.id)?;
+    let rows: Vec<StoredNodeResult> = (all.iter())
         .filter(|row| row.status != "checked" && !crate::questions::is_question_row(&row.status))
+        .cloned()
         .collect();
     let corrections: HashSet<i64> = db
         .list_feedback(&run.id)?
@@ -658,10 +699,18 @@ pub(super) fn look(
                 ] {
                     all.remove(name);
                 }
-                // An answer of then keeps the time that it took then.
-                if node.kind == NodeKind::Agent && !all.contains_key(TOOK) {
-                    all.insert(TOOK.into(), serde_json::json!(row.duration_ms));
+            }
+            // An answer of then keeps the time that it took then.
+            if node.kind == NodeKind::Agent && structured.get(TOOK).is_none() {
+                let mut took = row.duration_ms;
+                if crate::second_opinion::is_result(&structured) {
+                    let (time, cost) = with_opinions(&all, row);
+                    took = time;
+                    if let Some(cost) = cost {
+                        structured["agentUsage"]["reported_cost_usd"] = serde_json::json!(cost);
+                    }
                 }
+                structured[TOOK] = serde_json::json!(took);
             }
             seen.answers.push(Answer {
                 node_id: node.id.clone(),
@@ -719,6 +768,27 @@ pub(super) fn look(
         seen.outcome.problem = "The run did not come to its end.".into();
     }
     Ok(seen)
+}
+
+/// What an answer took that other AIs checked, with everything that was asked for
+/// it. The cost is only known when all of them say it.
+fn with_opinions(all: &[StoredNodeResult], result: &StoredNodeResult) -> (u64, Option<f64>) {
+    let own = |row: &&StoredNodeResult| row.node_id == result.node_id && row.id < result.id;
+    let before = all.iter().filter(own).rfind(|row| is_answer(row));
+    let from = before.map_or(0, |row| row.id);
+    let asked: Vec<_> = (all.iter().filter(own))
+        .filter(|row| row.id > from && row.status == "checked")
+        .map(|row| (row.duration_ms, about(row)))
+        .filter(|(_, about)| crate::second_opinion::part_of(about).is_some())
+        .collect();
+    let cost = |about: &serde_json::Value| {
+        let cost = about["agentUsage"]["reported_cost_usd"].as_f64();
+        cost.filter(|cost| cost.is_finite() && *cost >= 0.0)
+    };
+    (
+        asked.iter().map(|(time, _)| time).sum(),
+        asked.iter().map(|(_, about)| cost(about)).sum(),
+    )
 }
 
 fn first_line(text: &str) -> String {

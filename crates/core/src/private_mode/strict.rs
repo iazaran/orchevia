@@ -228,6 +228,35 @@ pub(crate) fn conflict(
     }
 }
 
+/// Why an AI cannot check the answer of a step. It only answers, so what it
+/// may do otherwise does not count.
+pub(crate) fn checker_conflict(privacy: &Privacy, profile: &AgentProfile) -> Option<Conflict> {
+    let to = provider(profile);
+    if to.here {
+        return None;
+    }
+    if privacy.is_local() {
+        return Some(Conflict::new(
+            "local-ai-outside",
+            format!(
+                "The AI '{}', which checks the answer, sends its texts to {}, outside this computer.",
+                profile.name, to.name
+            ),
+            "Choose an AI on this computer to check it, such as Ollama or LM Studio.",
+        ));
+    }
+    (privacy.hides() && to.opens_files && !privacy.open_files).then(|| {
+        Conflict::new(
+            "private-opens-files",
+            format!(
+                "{}, which checks the answer, can open files by itself, and Orchevia cannot hide anything in them.",
+                to.name
+            ),
+            "Choose an AI service to check it, or allow it under “What may leave this computer”.",
+        )
+    })
+}
+
 /// The same once the values of the step are filled in: an address or a command
 /// can turn out to be another one.
 pub(crate) fn filled_conflict(privacy: &Privacy, node: &Node, filled: &Filled) -> Option<Conflict> {
@@ -260,7 +289,12 @@ pub(crate) fn conflict_here(db: &SqliteDb, privacy: &Privacy, node: &Node) -> Op
         .then_some(config.mcp_server_id.as_deref())
         .flatten()
         .and_then(|id| db.get_mcp_server(id).ok().flatten());
-    conflict(privacy, node, profile.as_ref(), server.as_ref())
+    let checkers = crate::second_opinion::on(node).map(|setting| &setting.by);
+    conflict(privacy, node, profile.as_ref(), server.as_ref()).or_else(|| {
+        (checkers.into_iter().flatten())
+            .filter_map(|id| db.get_effective_agent_profile(id).ok().flatten())
+            .find_map(|profile| checker_conflict(privacy, &profile))
+    })
 }
 
 /// Every step of a workflow that cannot work with the choice, with its name.

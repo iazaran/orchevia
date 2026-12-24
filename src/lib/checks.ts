@@ -83,7 +83,7 @@ const SPACE = /\p{White_Space}/u;
 const WORD = /[\p{Alphabetic}\p{N}]/u;
 
 /** One letter in the form that is compared. */
-function plain(letter: string): string {
+export function plainLetter(letter: string): string {
   if ('\u2018\u2019\u201b'.includes(letter)) return "'";
   if ('\u201c\u201d\u201e\u00ab\u00bb'.includes(letter)) return '"';
   return SPACE.test(letter) ? ' ' : letter;
@@ -95,7 +95,7 @@ function lettersOf(text: readonly string[]): { found: string[]; places: number[]
   const found: string[] = [];
   const places: number[] = [];
   text.forEach((one, at) => {
-    const letter = plain(one);
+    const letter = plainLetter(one);
     if (letter === ' ' && (found.at(-1) ?? ' ') === ' ') return;
     for (const small of Array.from(letter.toLowerCase())) {
       found.push(small);

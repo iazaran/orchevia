@@ -67,7 +67,8 @@ pub(crate) fn validate(w: &Workflow, values: &HashMap<String, String>) -> Result
                     && c.ask_questions != Some(true)
                     && c.retry.is_none()
                     && c.max_visits.unwrap_or(1) == 1
-                    && c.include_memory == Some(false) =>
+                    && c.include_memory == Some(false)
+                    && c.second_opinion.is_none() =>
             {
                 agents += 1;
             }

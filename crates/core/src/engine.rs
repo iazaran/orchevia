@@ -45,6 +45,7 @@ mod checking;
 mod exact;
 mod facts;
 mod invoicing;
+mod opinion;
 mod proof;
 mod recording;
 mod rehearse;
@@ -2508,6 +2509,9 @@ impl Engine {
             } else {
                 HashSet::new()
             };
+            // Neither does a step for which the person has just decided.
+            let mut asks_nobody = opinion::decided_steps(&tick_rows, &ready);
+            asks_nobody.extend(only_shown.iter().cloned());
             let guarded = run
                 .execution
                 .resolved_limits
@@ -2519,7 +2523,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         run_controls::effectful(n.kind)
                             && !nested.collecting.contains(id)
-                            && !only_shown.contains(id)
+                            && !asks_nobody.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2533,7 +2537,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         !run_controls::effectful(n.kind)
                             || nested.collecting.contains(id)
-                            || only_shown.contains(id)
+                            || asks_nobody.contains(id)
                             || matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2562,7 +2566,7 @@ impl Engine {
                     graph.nodes.get(id).is_some_and(|n| {
                         (n.kind == NodeKind::Agent
                             || (nested_ai.contains(id) && !nested.collecting.contains(id)))
-                            && !only_shown.contains(id)
+                            && !asks_nobody.contains(id)
                             && !matches!(
                                 choices.get(id),
                                 Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2887,7 +2891,7 @@ impl Engine {
                     }
                     if kind == Some(NodeKind::Agent)
                         && !dry
-                        && !only_shown.contains(id)
+                        && !asks_nobody.contains(id)
                         && !matches!(
                             choices.get(&id_owned),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -2976,7 +2980,7 @@ impl Engine {
                     // dry runs, skips and reuses never charge the budget.
                     if kind == Some(NodeKind::Agent)
                         && !dry
-                        && !only_shown.contains(id)
+                        && !asks_nobody.contains(id)
                         && !matches!(
                             choices.get(id),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -4162,7 +4166,7 @@ impl Engine {
             let key = format!("feedback:{target}");
             let used = rows
                 .iter()
-                .filter(|r| r.node_id == target && r.status == "checked")
+                .filter(|r| r.node_id == target && is_feedback_check(r))
                 .count();
             match run
                 .execution
@@ -4236,7 +4240,7 @@ impl Engine {
         let row = rows
             .iter()
             .rev()
-            .find(|r| r.id > before && r.node_id == target && r.status == "checked")
+            .find(|r| r.id > before && r.node_id == target && is_feedback_check(r))
             .cloned();
         let row_id = row.as_ref().map(|r| r.id);
         let decision = match outcome {
@@ -4760,6 +4764,9 @@ async fn execute_fixture_task(
         } else {
             None
         };
+        if success {
+            opinion::of_sample(db, task, &mut metadata);
+        }
         let result = db.record_node_result(NewNodeResult {
             run_id: &task.run_id,
             node_id: &task.node.id,
@@ -4945,7 +4952,11 @@ async fn run_check_attempt(
         agent_meta: Some(&profile),
         policy: None,
         extra_meta: None,
-        check: Some(marker.clone()),
+        check: Some(Mark {
+            key: Mark::FEEDBACK,
+            value: marker.clone(),
+        }),
+        draft: None,
         questions: None,
         judge: None,
         asks: Some((&to, &prompt)),
@@ -4970,6 +4981,13 @@ fn unfinished(db: &SqliteDb, task: &TaskInput) -> Option<TaskOutcome> {
         ..NewNodeResult::simple(&task.run_id, &task.node.id, "failed", None, Some(&why))
     });
     Some(TaskOutcome::Failed)
+}
+
+/// Not the row of a second opinion, which closes as `checked` too.
+fn is_feedback_check(row: &StoredNodeResult) -> bool {
+    row.status == "checked"
+        && serde_json::from_str::<serde_json::Value>(&row.structured_json)
+            .is_ok_and(|about| about.get(Mark::FEEDBACK).is_some())
 }
 
 struct ManagedAgent {
@@ -5104,6 +5122,10 @@ async fn execute_node_task(
             Some(&error),
         ));
         return TaskOutcome::Failed;
+    }
+    // What the first AI did is done, so nothing of it happens again.
+    if let Some(outcome) = opinion::go_on(&db, &task, &flag).await {
+        return outcome;
     }
     let mut task = task;
     if sending::kind_of(&task.node).is_some() && !task.execution.options.practice() {
@@ -5263,6 +5285,7 @@ async fn execute_node_task(
                 policy: None,
                 extra_meta: None,
                 check: None,
+                draft: None,
                 questions: None,
                 judge: None,
                 asks: None,
@@ -5280,7 +5303,12 @@ async fn execute_node_task(
             let outcome = execute_agent_task(&db, &task, &node_id, &flag).await;
             sending::program_ended(&db, &task, line, &outcome);
             proof::after_ai(&db, &task).await;
-            outcome
+            match outcome {
+                TaskOutcome::Succeeded => opinion::after_ai(&db, &task, &flag)
+                    .await
+                    .unwrap_or(TaskOutcome::Succeeded),
+                other => other,
+            }
         }
     }
 }
@@ -5582,8 +5610,9 @@ async fn execute_agent_task(
         Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
     };
     let correction = correction_context(db, &task.run_id, node_id, &context_rows);
+    let draft = opinion::draft_mark(db, task, &vars, &context_rows, correction.as_ref());
     let asking::Question {
-        text: rendered,
+        text: mut rendered,
         round: question_round,
     } = match asking::question(
         asking::Parts {
@@ -5702,6 +5731,16 @@ async fn execute_agent_task(
                 {
                     resume_id = Some(id.to_string());
                     turn = count as u32 + 1;
+                    if let Some(note) = opinion::since_then(row, &value) {
+                        let note = match &to.veil {
+                            Some(veil) => veil.finish(&note),
+                            None => Ok(note),
+                        };
+                        match note {
+                            Ok(note) => rendered.push_str(&note),
+                            Err(e) => return agent_failure(db, task, node_id, &e),
+                        }
+                    }
                 }
             }
         }
@@ -5799,6 +5838,7 @@ async fn execute_agent_task(
         }),
         extra_meta: correction.map(|correction| correction.meta),
         check: None,
+        draft,
         questions: question_round,
         judge: judge.as_ref(),
         asks: Some((&to, &rendered)),
@@ -5952,6 +5992,15 @@ pub(crate) fn missing_for_steps(
             Err(e) => {
                 return Err(EngineError::Db(e.to_string()));
             }
+        }
+        for (code, message) in crate::second_opinion::missing(db, node)? {
+            issues.push(crate::workflow::ValidationIssue {
+                code: code.into(),
+                message,
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            });
         }
     }
     // Integration availability: git/gh binaries and MCP servers.
@@ -8011,9 +8060,13 @@ struct RetryRequest<'a> {
     policy: Option<AgentPolicy<'a>>,
     /// Merged into every finished row's metadata (a correction's feedback).
     extra_meta: Option<serde_json::Value>,
-    /// A feedback check: its marker is stored on the row from the start, and
-    /// every row it writes closes as `checked`, never as a visit of the step.
-    check: Option<serde_json::Value>,
+    /// A feedback check or a second opinion: its mark is stored on the row from
+    /// the start, and every row it writes closes as `checked`, never as a visit
+    /// of the step.
+    check: Option<Mark>,
+    /// Other AIs check the answer before it counts: a good one closes as
+    /// `checked` with this mark, and everything else as it always does.
+    draft: Option<serde_json::Value>,
     /// An AI step that may ask the person questions: the round a reply with
     /// a questions block records. Such an attempt closes as `asking`.
     questions: Option<u32>,
@@ -8021,6 +8074,16 @@ struct RetryRequest<'a> {
     judge: Option<&'a checking::Judge>,
     /// An AI step: who gets its question, and the question itself.
     asks: Option<(&'a asking::Addressee, &'a str)>,
+}
+
+/// What a `checked` row is, by the name of its mark.
+struct Mark {
+    key: &'static str,
+    value: serde_json::Value,
+}
+
+impl Mark {
+    const FEEDBACK: &'static str = "feedbackCheck";
 }
 
 /// The un-injected composed task prompt, used to build one current policy
@@ -8081,7 +8144,7 @@ fn current_agent_prompt(
                         n.config
                             .max_visits
                             .unwrap_or(1)
-                            .saturating_mul(run_controls::tries(n))
+                            .saturating_mul(run_controls::questions(n))
                             .saturating_sub(used)
                     }
                 })
@@ -8197,6 +8260,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         policy,
         extra_meta,
         check,
+        draft,
         questions,
         judge,
         asks,
@@ -8215,7 +8279,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         .and_then(|dir| crate::paths::real(dir).ok())
         .and_then(|path| path.into_os_string().into_string().ok());
     let stamp = |metadata: &mut serde_json::Value| {
-        metadata["outputFolder"] = serde_json::json!(output_folder);
+        let own = |mark: &Mark| mark.key == crate::second_opinion::KEY;
+        if !check.as_ref().is_some_and(own) {
+            metadata["outputFolder"] = serde_json::json!(output_folder);
+        }
         if let (Some(extra), Some(target)) = (
             extra_meta.as_ref().and_then(|e| e.as_object()),
             metadata.as_object_mut(),
@@ -8224,8 +8291,8 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 target.insert(key.clone(), value.clone());
             }
         }
-        if let Some(marker) = &check {
-            metadata["feedbackCheck"] = marker.clone();
+        if let Some(mark) = &check {
+            metadata[mark.key] = mark.value.clone();
         }
     };
     let mut max_attempts = if agent.is_some_and(|a| a.resume_id.is_some()) {
@@ -8238,7 +8305,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
     };
     let delay_ms = retry.as_ref().map(|r| r.delay_ms.min(60_000)).unwrap_or(0);
     let backoff = retry.as_ref().map(|r| r.backoff).unwrap_or(false);
-    if let Some(dir) = working_dir {
+    if let Some(dir) = working_dir.filter(|_| check.is_none()) {
         let _ = db.touch_known_folder(dir);
     }
     // A run paused at its usage budget between retries resumes the count
@@ -8333,8 +8400,8 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         } else {
             db.start_node_result(run_id, node_id, attempt).ok()
         };
-        if let (Some(id), Some(marker)) = (live_id, &check) {
-            let _ = db.merge_result_metadata(id, "feedbackCheck", marker);
+        if let (Some(id), Some(mark)) = (live_id, &check) {
+            let _ = db.merge_result_metadata(id, mark.key, &mark.value);
         }
         let (policy_spec, prompt) = policy_spec.unzip();
         let said = match (live_id, asks) {
@@ -8548,13 +8615,20 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         Some(_) if more => "retrying",
                         Some(_) => "failed",
                     };
+                    let draft = draft.as_ref().filter(|_| status == "succeeded");
+                    if let Some(mark) = draft {
+                        metadata[crate::second_opinion::KEY] = mark.clone();
+                    }
                     persist_command_result(
                         db,
                         live_id,
                         NewNodeResult {
                             run_id,
                             node_id,
-                            status: closing(status),
+                            status: match draft {
+                                Some(_) => "checked",
+                                None => closing(status),
+                            },
                             exit_code: code,
                             stdout: &stdout,
                             stderr: &stderr,

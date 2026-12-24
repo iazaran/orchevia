@@ -733,6 +733,13 @@ answer still breaks a check, the step stops and nothing after it runs. The run p
 Open an AI step to change its checks, turn one off or remove it, or to add one without a correction. A step
 can have 20. They are saved in the workflow, so they are also in its history, its exports and its copies.
 
+## Let another AI check the answer (v1.2.0)
+
+Tick **Let another AI check the answer** in an AI step. One to three of your other AIs go through the
+answer, each by itself, and must quote the texts. Orchevia looks for every quote. The first AI corrects a
+mistake or defends its answer, and what stays open comes to you. See the
+[guide with examples](./second-opinion.md).
+
 ## Undo file changes
 
 After a run, its page says what it did to your files, for example "3 changed, 1 new". **Undo file
@@ -983,15 +990,16 @@ Every run that waits or is over has a part **What is certain**. Its first line s
 in a few words what was checked and what is open, such as "3 checks ran, 1 was
 skipped. 1 thing is open." The details open below it:
 
-| Part                           | What is in it                                                                                                                                                                                                                                                                                             |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **What is still open**         | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
-| **What was checked**           | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
-| **Where reviewers disagree**   | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
-| **What an AI says**            | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
-| **What people decided**        | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
-| **What the outside confirmed** | The lines of [Sent and changed](#sent-and-changed), with the id and the address that the service gave                                                                                                                                                                                                     |
-| **What this is about**         | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
+| Part                                   | What is in it                                                                                                                                                                                                                                                                                             |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **What is still open**                 | What nobody knows, such as a message without an answer; entries, questions and approvals that wait; checks that failed or did not run; facts without a source; problems that a person let through, with their note; steps that did not finish; feedback that is not solved                                |
+| **What was checked**                   | Each check that really ran, with how it ended: test commands and other checking commands with their exit code, decisions of condition steps, facts compared with sources, entries for a table, checks on GitHub. A check that did not run says why. A failure that a later try repaired stays in the list |
+| **What other AIs say about an answer** | Each [opinion of another AI](./second-opinion.md) with its quotes, whether Orchevia found them, what the first AI replied and what a person decided                                                                                                                                                       |
+| **Where reviewers disagree**           | What each side says, whose answer the run went on with, and what a person decided after it. [Review findings guide](./pr-review.md#when-reviewers-disagree)                                                                                                                                               |
+| **What an AI says**                    | The words of AI steps, always as statements                                                                                                                                                                                                                                                               |
+| **What people decided**                | Approvals with their words, changed words, answers, feedback with the steps that were done again, entries, approvals that went on by themselves, and on which device                                                                                                                                      |
+| **What the outside confirmed**         | The lines of [Sent and changed](#sent-and-changed), with the id and the address that the service gave                                                                                                                                                                                                     |
+| **What this is about**                 | Files that the run read, made, changed or deleted, with their size and checksum; commits; pull requests with the commit that was read; tables with the number of rows; messages, drafts and comments                                                                                                      |
 
 No AI is asked for this. It comes from what Orchevia recorded while the run worked:
 

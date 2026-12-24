@@ -3,6 +3,7 @@
 import { nestedBelow, nestedSteps } from './nested';
 import { isPractice, isRecord, resultMetadata } from './run-controls';
 import { stepLabel } from './run-report';
+import { opinionPart } from './second-opinion';
 import { missingIn } from './unfinished';
 import {
   ENOUGH_RUNS,
@@ -106,6 +107,8 @@ interface Visit {
   before: number;
   asked: boolean;
   askedAt: string | undefined;
+  /** What an answer and its check by other AIs cost so far; null: not known. */
+  checked: number | null | undefined;
 }
 
 const none = (): Tally => ({ yes: 0, of: 0 });
@@ -128,6 +131,7 @@ const noVisit = (count = 0): Visit => ({
   before: 0,
   asked: false,
   askedAt: undefined,
+  checked: undefined,
 });
 const apart = (from: string | undefined, to: string | undefined): number[] =>
   from === undefined || to === undefined
@@ -146,19 +150,24 @@ interface Row {
   row: StoredNodeResult;
   about: Record<string, unknown>;
   ms: number;
+  /** The part of this row when other AIs check the answer. */
+  part: string | undefined;
 }
 
 function realRows(rows: readonly StoredNodeResult[]): Row[] {
   return rows.flatMap((row) => {
     const about = resultMetadata(row);
     const reused = isRecord(about.reusedFrom) && about.reusedFrom.runId !== undefined;
+    const part = opinionPart(row)?.part;
+    // The end of a check asks no AI itself, but it ends a real question.
     const real =
       !reused &&
       about.rehearsed === undefined &&
-      ![about.simulated, about.notDispatched, about.stored].includes(true);
+      ![about.simulated, about.stored].includes(true) &&
+      (part !== undefined || about.notDispatched !== true);
     const measured = row.durationMs ?? 0;
     const ms = measured > 0 ? measured : (apart(row.startedAt, row.finishedAt)[0] ?? 0);
-    return real ? [{ row, about, ms }] : [];
+    return real ? [{ row, about, ms, part }] : [];
   });
 }
 
@@ -180,12 +189,31 @@ function ended(attempts: Attempts, visit: Visit, run: number, one: Row): void {
   if (status !== 'retrying') Object.assign(visit, noVisit(visit.count + 1));
 }
 
+function pay(attempts: Attempts, cost: number | null): void {
+  if (cost === null) attempts.unknownCosts += 1;
+  else attempts.costs.push(cost);
+}
+
+/** The answer, its check by other AIs and a correction are one attempt. */
 function attempt(attempts: Attempts, visit: Visit, run: number, one: Row): void {
-  if (['succeeded', 'failed', 'retrying', 'asking'].includes(one.row.status)) {
-    const cost = costOf(one);
-    if (cost === null) attempts.unknownCosts += 1;
-    else attempts.costs.push(cost);
-  }
+  const { status } = one.row;
+  const isEnd = status === 'succeeded' || status === 'failed';
+  if (one.part !== undefined) {
+    if (status === 'checked') {
+      const cost = costOf(one);
+      const { checked = 0 } = visit;
+      visit.checked = checked === null || cost === null ? null : checked + cost;
+      visit.before += one.ms;
+    } else if (isEnd) {
+      if (visit.checked === undefined) {
+        // All of it comes from an earlier run.
+        Object.assign(visit, noVisit(visit.count + 1));
+        return;
+      }
+      pay(attempts, visit.checked);
+    }
+  } else if (isEnd || status === 'retrying' || status === 'asking')
+    pay(attempts, costOf(one));
   ended(attempts, visit, run, one);
 }
 

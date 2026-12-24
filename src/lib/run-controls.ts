@@ -322,6 +322,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
             'correction',
             'feedbackCheck',
             'nested',
+            'secondOpinion',
           ].includes(key),
         )
       )

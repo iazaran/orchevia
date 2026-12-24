@@ -377,7 +377,7 @@ fn full(mark: &str) -> Workflow {
                 json!({"agentRole": "writer", "prompt": mark, "workingDir": mark, "requiredTools": [mark], "sessionGroup": mark, "checks": [
                     {"says": mark, "test": {"kind": "without", "words": [mark]}, "unless": [mark]},
                     {"says": mark, "test": {"kind": "told"}},
-                ]}),
+                ], "secondOpinion": {"by": [mark]}}),
             ),
             step(
                 "shop",

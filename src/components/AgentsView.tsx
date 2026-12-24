@@ -1,6 +1,7 @@
 import './AgentsView.css';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
+import { aisOf } from '../lib/second-opinion';
 import {
   ADAPTER_LABELS,
   ADAPTERS,
@@ -272,9 +273,7 @@ export function AgentsView(): React.JSX.Element {
       .filter((automation) =>
         (
           workflows.find((w) => w.id === automation.workflowId)?.definition.nodes ?? []
-        ).some(
-          (node) => node.type === 'agent' && node.config.agentProfileId === profileId,
-        ),
+        ).some((node) => aisOf(node).includes(profileId)),
       )
       .map((automation) => automation.name);
   };
@@ -495,13 +494,8 @@ export function AgentsView(): React.JSX.Element {
 
   const workflowUse = new Map<string, number>();
   for (const workflow of workflows) {
-    const used = new Set(
-      workflow.definition.nodes
-        .filter((node) => node.type === 'agent')
-        .map((node) => node.config.agentProfileId),
-    );
-    for (const id of used)
-      if (id !== undefined) workflowUse.set(id, (workflowUse.get(id) ?? 0) + 1);
+    const used = new Set(workflow.definition.nodes.flatMap(aisOf));
+    for (const id of used) workflowUse.set(id, (workflowUse.get(id) ?? 0) + 1);
   }
 
   const setupState = (profile: AgentProfile): SetupCheckState | undefined =>

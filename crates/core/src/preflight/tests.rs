@@ -660,6 +660,73 @@ fn it_says_that_a_run_at_night_waits_for_the_person() {
 }
 
 #[test]
+#[cfg(unix)]
+fn the_ais_that_check_an_answer_are_looked_at_too() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    // `can_only_read` knows this name of a folder in tests.
+    let programs = dir.path().join("stand-in");
+    std::fs::create_dir(&programs).unwrap();
+    let cli = program(&programs, "claude");
+    ai(&bench.db, json!({ "executable": cli }));
+    let by = |ids: &[&str], open: &str| {
+        flow(
+            "w",
+            vec![asks_ai(
+                json!({"secondOpinion": {"by": ids, "whenOpen": open}}),
+            )],
+        )
+    };
+    let about = |report: &Report| -> Vec<(&'static str, Severity)> {
+        let mut all = codes(report);
+        all.retain(|(code, _)| *code != "ai-sign-in-unknown");
+        all
+    };
+    // Gone, or a program that nobody can hold to only answering.
+    let report = quiet(&bench.db, &by(&["nobody"], "ask"));
+    assert_eq!(about(&report), [("ai-missing", Severity::Stops)]);
+    ai(
+        &bench.db,
+        json!({"id": "custom", "name": "Script", "adapter": "custom", "executable": cli}),
+    );
+    let report = quiet(&bench.db, &by(&["custom"], "ask"));
+    assert_eq!(about(&report), [("ai-not-suitable", Severity::Stops)]);
+    let found = report.findings.iter().find(|one| one.fix.is_some());
+    let found = found.unwrap();
+    assert!(found.problem.contains("Script"), "{found:?}");
+
+    // The same AI, model or provider is allowed, and said before the run.
+    ai(
+        &bench.db,
+        json!({"id": "other", "name": "Other", "executable": cli, "model": "opus"}),
+    );
+    let report = quiet(&bench.db, &by(&["ai", "other"], "ask"));
+    assert_eq!(
+        about(&report),
+        [
+            ("same-ai", Severity::Fine),
+            ("same-ai-provider", Severity::Fine)
+        ]
+    );
+    let words: Vec<&str> = (report.findings.iter())
+        .map(|one| one.problem.as_str())
+        .collect();
+    assert!(
+        words.contains(&"“Other” checks the answer and comes from the same provider as the one that writes it. They can make the same mistakes."),
+        "{words:?}"
+    );
+
+    // Whoever starts it by hand is there to decide.
+    let wf = by(&["other"], "ask");
+    let one = schedule(&wf, json!({}));
+    let at_night = |wf: &Workflow| check(&bench.db, wf, StartedBy::Schedule(&one), Depth::Quiet);
+    let waits = ("waits-for-opinions", Severity::Fine);
+    assert!(about(&at_night(&wf)).contains(&waits));
+    assert!(!about(&quiet(&bench.db, &wf)).contains(&waits));
+    assert!(!about(&at_night(&by(&["other"], "goOn"))).contains(&waits));
+}
+
+#[test]
 fn a_schedule_that_may_not_do_what_its_workflow_does_is_named() {
     let bench = Bench::new();
     let dir = tempfile::tempdir().unwrap();

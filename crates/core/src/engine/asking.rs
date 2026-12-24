@@ -6,6 +6,7 @@ use super::*;
 use crate::feedback::RunFeedback;
 use crate::private_mode::{Hidden, MayLeave, Privacy, Provider, Told, Veil};
 use crate::private_text::Kind;
+use crate::second_opinion::Text;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -570,4 +571,147 @@ pub(super) fn check_question(check: Check<'_>, to: &Addressee) -> Result<String,
         }
         None => Ok(text),
     }
+}
+
+/// What an AI step worked from, in the words that another AI gets.
+pub(super) struct Worked {
+    /// The task, with the number and the name of a text where its value was.
+    pub task: String,
+    pub texts: Vec<Text>,
+}
+
+/// Take the question of a step apart into its task and its texts. `told`: what
+/// the person said to it in this run.
+pub(super) fn worked_from(
+    workflow: &Workflow,
+    node: &Node,
+    vars: &HashMap<String, String>,
+    rows: &[StoredNodeResult],
+    memory: Option<&crate::run_memory::RunMemory>,
+    told: Vec<Text>,
+) -> Worked {
+    let config = &node.config;
+    let template = config.prompt.as_deref().unwrap_or("");
+    let step = |id: &str| {
+        let node = workflow.nodes.iter().find(|node| node.id == id);
+        node.map_or(id.to_string(), sending::step_name)
+    };
+    let human = |name: &str| match name.split_once('.') {
+        Some(("input", input)) => {
+            let known = workflow.inputs.iter().find(|one| one.name == input);
+            let label = known.and_then(|one| one.label.as_deref());
+            label.unwrap_or(input).to_string()
+        }
+        Some(("node", rest)) => match rest.split_once('.') {
+            None => step(rest),
+            Some((id, "output")) => step(id),
+            Some((id, part)) => {
+                format!("{}: {}", step(id), part.trim_start_matches("output."))
+            }
+        },
+        _ => name.to_string(),
+    };
+    let mut used = crate::prompt::referenced_variables(template);
+    used.sort_by_key(|name| template.find(name.as_str()));
+    let mut texts: Vec<Text> = Vec::new();
+    let mut values = vars.clone();
+    for name in used.iter().filter(|name| is_text(name)) {
+        let Some(value) = values.get_mut(name) else {
+            continue;
+        };
+        if value.trim().is_empty() {
+            *value = "(empty)".into();
+            continue;
+        }
+        let one = Text {
+            name: human(name),
+            text: std::mem::take(value),
+        };
+        let known = texts.iter().position(|other| *other == one);
+        let at = known.unwrap_or_else(|| {
+            texts.push(one);
+            texts.len() - 1
+        });
+        *value = format!("[Text {}: {}]", at + 1, texts[at].name);
+    }
+    for id in &config.context_refs {
+        let row = rows.iter().rev().find(|row| {
+            row.node_id == *id
+                && row.status != "checked"
+                && !crate::questions::is_question_row(&row.status)
+        });
+        let Some(row) = row else { continue };
+        let one = Text {
+            name: step(id),
+            text: match row.stderr.trim() {
+                "" => row.stdout.clone(),
+                errors => format!("{}\n{errors}", row.stdout),
+            },
+        };
+        if !one.text.trim().is_empty() && !texts.contains(&one) {
+            texts.push(one);
+        }
+    }
+    if let Some(memory) = memory.filter(|_| config.include_memory != Some(false)) {
+        texts.push(Text {
+            name: "What earlier runs did".into(),
+            text: memory.text.clone(),
+        });
+    }
+    texts.extend(told);
+    Worked {
+        task: render_prompt(template, &values).0,
+        texts,
+    }
+}
+
+/// The question to an AI that checks an answer, or to the one that wrote it.
+/// Tells whether it holds everything.
+pub(super) fn opinion_question(
+    mut parts: crate::second_opinion::Parts,
+    veil: Option<&Veil>,
+) -> Result<(String, bool), String> {
+    use crate::second_opinion::{prompt, Ask, Prompt};
+    let Some(veil) = veil else {
+        let Prompt { found, does, cut } = prompt(parts);
+        return Ok((format!("{found}{does}"), cut));
+    };
+    parts.task = crate::private_mode::veil::clean(&parts.task);
+    veil.learn(&parts.task);
+    for one in &parts.texts {
+        veil.learn(&one.text);
+    }
+    veil.learn(&parts.answer);
+    let cover = |text: &mut String| -> Result<(), String> {
+        *text = veil.cover(text)?;
+        Ok(())
+    };
+    cover(&mut parts.task)?;
+    for one in &mut parts.texts {
+        cover(&mut one.name)?;
+        cover(&mut one.text)?;
+    }
+    cover(&mut parts.answer)?;
+    cover(&mut parts.rules)?;
+    if let Ask::Again(points) | Ask::Reply(points) = &mut parts.ask {
+        for point in points {
+            let again = point.again.as_mut();
+            for said in [Some(&mut point.said), again].into_iter().flatten() {
+                cover(&mut said.words)?;
+                cover(&mut said.why)?;
+                cover(&mut said.quote)?;
+                cover(&mut said.instead)?;
+            }
+            if let Some(reply) = &mut point.reply {
+                cover(&mut reply.why)?;
+                cover(&mut reply.quote)?;
+            }
+        }
+    }
+    let Prompt { found, does, cut } = prompt(parts);
+    // Together two texts can say more than each alone.
+    let found = veil.cover_whole(&found)?;
+    let note = veil.note(&format!("{found}{does}"));
+    let whole = format!("{note}\n\n{found}{does}");
+    Ok((veil.written(whole.trim_start()), cut))
 }

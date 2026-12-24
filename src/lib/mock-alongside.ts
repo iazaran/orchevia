@@ -38,6 +38,7 @@ import { isOutlookId } from './outlook';
 import { nestedSteps } from './nested';
 import { MAY_LEAVE, type Privacy } from './private-mode';
 import { isSeenToRead, shownSteps } from './rehearsal';
+import { opinionOn } from './second-opinion';
 import { countAgentAttempts, reportedSpend } from './run-controls';
 import { stepLabel } from './run-report';
 import {
@@ -315,7 +316,10 @@ export class MockAlongside {
           heldSteps.add(node);
           held.push(name);
         } else if (why === undefined && node.type === 'agent') {
-          if (profile !== undefined) asks.push(asked(name, profile));
+          for (const id of [node.config.agentProfileId, ...(opinionOn(node)?.by ?? [])]) {
+            const one = profiles.find((known) => known.id === id);
+            if (one !== undefined) asks.push(asked(name, one));
+          }
         } else if (
           why === undefined &&
           ['file', 'http', 'command', 'git', 'github', 'ticket', 'mcp'].includes(

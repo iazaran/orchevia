@@ -9,7 +9,7 @@ import {
   type Check,
   type ChecksMark,
 } from './checks';
-import { outsideKind } from './exact-steps';
+import { actsByItself } from './exact-steps';
 import type { WorkflowNode } from './workflow';
 
 export interface MockJudge {
@@ -53,7 +53,7 @@ export function judgeOf(
   return {
     mark: (broken) => markOf(checks, broken),
     broken: (answer) => brokenChecks(checks, answer, given),
-    mayAskAgain: outsideKind(node) === null,
+    mayAskAgain: !actsByItself(node),
     again: (answer) => better(checks, answer),
   };
 }

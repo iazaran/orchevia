@@ -1,6 +1,6 @@
 import type { OutsideKind } from './actions';
 import { shownReason } from './rehearsal';
-import type { Workflow, WorkflowNode } from './workflow';
+import { isPublicationStep, type Workflow, type WorkflowNode } from './workflow';
 
 /** What such a step does outside, or null (`sending.rs` `kind_of`). */
 export function outsideKind(node: WorkflowNode): OutsideKind | null {
@@ -24,6 +24,11 @@ export function outsideKind(node: WorkflowNode): OutsideKind | null {
       return null;
   }
 }
+
+/** Whether an AI step sends or changes something by itself, so that nothing may
+ * ask its AI a second time. */
+export const actsByItself = (node: WorkflowNode): boolean =>
+  node.config.onlyReads !== true && isPublicationStep(node);
 
 /**
  * Whether this approval can show the words of a step after it. One behind which

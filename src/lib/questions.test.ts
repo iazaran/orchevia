@@ -125,6 +125,26 @@ describe('a visit', () => {
     expect(visitHistory([...rows, row(7, 's', 'succeeded')], 's')).toEqual([]);
   });
 
+  it('keeps a decision about opinions apart from the questions of the step', () => {
+    const decision = {
+      questions: { round: 1, items: [{ id: 'choice', question: 'Which one?' }] },
+      secondOpinion: { part: 'asks' },
+    };
+    const rows = [
+      row(1, 's', ASKING, round),
+      row(2, 's', ANSWERED, { answers: [{ id: 'q1', text: 'Because' }] }),
+      row(3, 's', FEEDBACK_CHECK, { secondOpinion: { part: 'answer' } }),
+      row(4, 's', ASKING, decision),
+    ];
+    expect([...openQuestions(rows)]).toEqual(['s']);
+    // The AI of the step never hears about it as its own question.
+    expect(visitHistory(rows, 's').map((h) => h.resultId)).toEqual([1]);
+    expect(pendingQuestions(rows)).toMatchObject([{ resultId: 4, earlier: [] }]);
+    const answered = row(5, 's', ANSWERED, { answers: [{ id: 'choice', text: 'x' }] });
+    expect(pendingQuestions([...rows, answered])).toEqual([]);
+    expect(visitHistory([...rows, answered], 's')).toHaveLength(1);
+  });
+
   it('allows the default rounds within the limits', () => {
     expect(allowedRounds(undefined)).toBe(3);
     expect(allowedRounds(0)).toBe(1);

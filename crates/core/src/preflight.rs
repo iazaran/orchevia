@@ -840,6 +840,8 @@ impl<'a> Look<'a> {
             self.setup(here, issue);
         }
         let lacking: HashSet<&str> = (missing.iter())
+            // An AI that only checks the answer says nothing about the first.
+            .filter(|issue| !issue.code.starts_with("second-opinion-"))
             .filter_map(|issue| issue.node_id.as_deref())
             .collect();
         let known = Known {
@@ -1511,7 +1513,65 @@ impl<'a> Look<'a> {
         }
     }
 
+    /// The other AIs that check the answer of a step.
+    fn second_opinion(&mut self, here: Here<'_>, node: &Node) {
+        use crate::second_opinion::{self as second, Same, WhenOpen};
+        let Some(setting) = second::on(node) else {
+            return;
+        };
+        if setting.when_open() == WhenOpen::Ask && self.by.itself() {
+            let finding = self.finding(here, "waits-for-opinions", Kind::Waits, Place::Step);
+            self.say(
+                finding,
+                Severity::Fine,
+                "When the AIs do not agree about the answer, the run waits until you decide, also at night.",
+                "Answer in the Inbox or on your phone, or choose another way in the step.",
+            );
+        }
+        let writer = self.profile(node).cloned();
+        let find = |id: &str| self.profiles.iter().find(|one| one.id == id).cloned();
+        let (by, found): (Vec<_>, Vec<_>) = second::checkers(setting, writer.as_ref(), find)
+            .into_iter()
+            .map(|one| {
+                let profile = find(&one.id);
+                (one, profile)
+            })
+            .unzip();
+        for one in &by {
+            let Some(same) = one.same else { continue };
+            let (code, about) = match same {
+                Same::Ai => ("same-ai", "is the same AI"),
+                Same::Model => ("same-ai-model", "uses the same model"),
+                Same::Provider => ("same-ai-provider", "comes from the same provider"),
+            };
+            let other = match &one.same_as {
+                Some(name) => format!("“{name}”, which checks it too"),
+                None => "the one that writes it".to_string(),
+            };
+            let finding = Finding {
+                profile_id: Some(one.id.clone()),
+                ..self.finding(here, code, Kind::Ai, Place::Step)
+            };
+            self.say(
+                finding,
+                Severity::Fine,
+                format!(
+                    "“{}” checks the answer and {about} as {other}. They can make the same mistakes.",
+                    one.name
+                ),
+                "Choose an AI of another provider to check the answer.",
+            );
+        }
+        for profile in found.into_iter().flatten() {
+            // What stops it was said with everything that the run needs.
+            if second::problem_of(self.db, &profile).is_none() {
+                self.reached(here, &profile);
+            }
+        }
+    }
+
     fn agent(&mut self, here: Here<'_>, node: &Node, ready: bool) {
+        self.second_opinion(here, node);
         if node.config.ask_questions == Some(true) && self.by.itself() {
             let finding = self.finding(here, "waits-for-answers", Kind::Waits, Place::Step);
             self.say(
@@ -1547,16 +1607,25 @@ impl<'a> Look<'a> {
                 "Change what this AI may do in Settings → AI agents, or choose another AI in the step.",
             );
         }
+        self.reached(here, &profile);
+    }
+
+    /// Whether the service or the program of an AI is there.
+    fn reached(&mut self, here: Here<'_>, profile: &AgentProfile) {
+        let of = |look: &Self, code, kind, place| Finding {
+            profile_id: Some(profile.id.clone()),
+            ..look.finding(here, code, kind, place)
+        };
         match &profile.connection {
             Some(connection) if profile.adapter == AdapterKind::Direct => {
-                self.service(here, &profile, connection);
+                self.service(here, profile, connection);
             }
             _ => {
                 let program = profile.effective_executable();
                 let finding = of(self, "program-missing", Kind::Program, Place::Agents);
                 self.program(finding, &program);
                 let finding = of(self, "ai-sign-in-unknown", Kind::Ai, Place::Agents);
-                let catalog = crate::tools::profile_catalog(&profile);
+                let catalog = crate::tools::profile_catalog(profile);
                 if catalog.is_some_and(|catalog| catalog.signed_in) {
                     self.fine(finding, format!("The AI “{}” is signed in.", profile.name));
                 } else {
@@ -2030,6 +2099,24 @@ fn about(code: &str, step: bool) -> (&'static str, Kind, Place, &'static str) {
             Kind::Program,
             Place::Agents,
             "Install it and choose Look again in Settings → AI agents.",
+        ),
+        "second-opinion-missing" => (
+            "ai-missing",
+            Kind::Ai,
+            Place::Step,
+            "Choose another AI to check the answer.",
+        ),
+        "second-opinion-not-suitable" => (
+            "ai-not-suitable",
+            Kind::Ai,
+            Place::Step,
+            "Choose another AI to check the answer.",
+        ),
+        "second-opinion-unavailable" => (
+            "ai-service-not-ready",
+            Kind::Ai,
+            Place::Agents,
+            "Look at this AI in Settings → AI agents, or choose another one to check the answer.",
         ),
         "mcp-server-disabled" => (
             "app-off",

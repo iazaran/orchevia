@@ -300,6 +300,10 @@ export class MockRoutines {
           this.host.roleOf(config.agentProfileId ?? '') ??
           'generalPurpose';
         leftOut.add('Which AI you use, and what you allow it to do');
+        if (config.secondOpinion !== undefined) {
+          delete config.secondOpinion;
+          leftOut.add('The other AIs that check an answer');
+        }
       }
       delete config.agentProfileId;
       const server = servers.find(({ id }) => id === config.mcpServerId);
@@ -513,7 +517,12 @@ export class MockRoutines {
       delete workflow.defaults.memory;
       notes.push('It starts without a memory.');
     }
-    for (const { config } of workflow.nodes) {
+    for (const { config, ...node } of workflow.nodes) {
+      if (config.secondOpinion !== undefined)
+        notes.push(
+          `The author lets another AI check the answer of the step “${stepLabel(node.id, node.label)}”. Choose one of yours in the step for that.`,
+        );
+      delete config.secondOpinion;
       delete config.agentProfileId;
       delete config.onlyReads;
       delete config.staysLocal;

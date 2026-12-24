@@ -2574,8 +2574,12 @@ impl SqliteDb {
                 .ok()
             })
             .ok_or_else(|| DbError::Io("These questions could not be read.".into()))?;
-        let answers =
-            crate::questions::validate_answers(&round.items, answers).map_err(DbError::Io)?;
+        let about: serde_json::Value = serde_json::from_str(&structured).unwrap_or_default();
+        let answers = match crate::second_opinion::part_of(&about) {
+            Some(_) => crate::second_opinion::valid_answers(&round.items, answers),
+            None => crate::questions::validate_answers(&round.items, answers),
+        }
+        .map_err(DbError::Io)?;
         let now = Utc::now().to_rfc3339();
         tx.execute(
             "INSERT INTO node_results (run_id, node_id, status, stdout, stderr, started_at, finished_at, attempt, duration_ms, structured_json) \
@@ -3034,11 +3038,12 @@ impl SqliteDb {
         reason: &str,
         now: &str,
     ) -> rusqlite::Result<usize> {
-        // A feedback check is never a visit of its step, so it closes as a
-        // check instead of a failed step.
+        // A feedback check and a second opinion are never a visit of their
+        // step, so they close as a check instead of a failed step.
         conn.execute(
             "UPDATE node_results SET status = CASE WHEN json_valid(structured_json) THEN \
              (CASE WHEN json_extract(structured_json, '$.feedbackCheck') IS NOT NULL \
+             OR json_extract(structured_json, '$.secondOpinion') IS NOT NULL \
              THEN 'checked' ELSE 'failed' END) ELSE 'failed' END, \
              error = ?1, finished_at = ?2 WHERE run_id = ?3 AND status = 'running'",
             params![reason, now, run_id],

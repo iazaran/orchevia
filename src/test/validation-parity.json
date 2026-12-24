@@ -92,7 +92,8 @@
     "step-settings-misplaced",
     "step-unfinished",
     "step-unfinished-invalid",
-    "step-checks-invalid"
+    "step-checks-invalid",
+    "step-second-opinion-invalid"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -4548,6 +4549,85 @@
         { "code": "step-checks-invalid", "severity": "error", "nodeId": "empty" },
         { "code": "step-checks-invalid", "severity": "error", "nodeId": "wordless" },
         { "code": "step-checks-invalid", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "other AIs that check an answer: one to three, each once, and only for an AI step",
+      "workflow": {
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q"] }
+            }
+          },
+          {
+            "id": "both",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q", "r"], "rounds": 2, "whenOpen": "goOn" }
+            }
+          },
+          {
+            "id": "nobody",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": [] }
+            }
+          },
+          {
+            "id": "many",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q", "r", "s", "t"] }
+            }
+          },
+          {
+            "id": "twice",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "secondOpinion": { "by": ["q", "q"], "rounds": 3 }
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": { "message": "Done", "secondOpinion": { "by": ["q"] } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "both" },
+          { "id": "e3", "source": "both", "target": "nobody" },
+          { "id": "e4", "source": "nobody", "target": "many" },
+          { "id": "e5", "source": "many", "target": "twice" },
+          { "id": "e6", "source": "twice", "target": "tell" },
+          { "id": "e7", "source": "tell", "target": "end" }
+        ]
+      },
+      "issues": [
+        {
+          "code": "step-second-opinion-invalid",
+          "severity": "error",
+          "nodeId": "nobody"
+        },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "many" },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "twice" },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "twice" },
+        { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "tell" }
       ]
     }
   ]

@@ -34,6 +34,7 @@ import { webRequestProblems, webRequestReferences, type WebRequest } from './web
 import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
 import { checksProblems, type Check } from './checks';
+import { opinionProblems, type SecondOpinion } from './second-opinion';
 import { canBeUnfinished, unfinishedProblem } from './unfinished';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -428,6 +429,11 @@ export interface NodeConfig {
    * and its answer is tested against them. Mirrors `checks`.
    */
   checks?: Check[];
+  /**
+   * AI steps only (v1.2.0): other AIs check the answer. Mirrors
+   * `second_opinion`.
+   */
+  secondOpinion?: SecondOpinion;
 }
 
 export interface WorkflowNode {
@@ -1263,6 +1269,7 @@ export const VALIDATION_CODES = [
   'step-unfinished',
   'step-unfinished-invalid',
   'step-checks-invalid',
+  'step-second-opinion-invalid',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -2108,6 +2115,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
     const config = node.config;
     const at = node.id;
     for (const problem of checksProblems(node)) error('step-checks-invalid', problem, at);
+    for (const problem of opinionProblems(node))
+      error('step-second-opinion-invalid', problem, at);
     if (config.unfinished !== undefined && canBeUnfinished(node.type)) {
       // A run never gets to its other settings.
       const problem = unfinishedProblem(node);
@@ -3309,6 +3318,7 @@ export function validateMotif(
       node.type !== 'agent' ||
       c.sessionGroup !== undefined ||
       c.askQuestions ||
+      c.secondOpinion !== undefined ||
       c.retry !== undefined ||
       (c.maxVisits ?? 1) !== 1 ||
       c.includeMemory !== false

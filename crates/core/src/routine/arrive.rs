@@ -40,6 +40,11 @@ pub(crate) fn tamed(mut workflow: Workflow) -> (Workflow, Vec<String>) {
             node.config.publishes = None;
         }
         let config = &mut node.config;
+        if config.second_opinion.take().is_some() {
+            notes.push(format!(
+                "The author lets another AI check the answer of the step “{name}”. Choose one of yours in the step for that."
+            ));
+        }
         // The person chooses the connection, also when a name is the same here.
         if let Some(action) = &mut config.app_action {
             action.account.clear();

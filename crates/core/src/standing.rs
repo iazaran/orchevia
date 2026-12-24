@@ -284,8 +284,9 @@ pub(crate) fn rights<'a>(
     let (mut found, mut keys, mut apps) = (BTreeMap::new(), BTreeSet::new(), BTreeSet::new());
     for node in workflows.flat_map(|workflow| &workflow.nodes) {
         let config = &node.config;
-        if let Some(id) = config.agent_profile_id.as_deref() {
-            let profile = profiles.iter().find(|profile| profile.id == id);
+        let checkers = config.second_opinion.iter().flat_map(|one| &one.by);
+        for id in (config.agent_profile_id.iter()).chain(checkers) {
+            let profile = profiles.iter().find(|profile| profile.id == *id);
             if let Some(connection) = profile.and_then(|one| one.connection.as_ref()) {
                 keys.extend(connection.key.clone());
                 apps.extend(connection.apps.iter().cloned());

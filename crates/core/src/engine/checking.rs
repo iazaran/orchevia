@@ -54,6 +54,22 @@ impl Judge {
     }
 }
 
+impl Judge {
+    /// The mark of words that the person goes on with. They count, also when
+    /// they break a check.
+    pub fn accept(&self, words: &str, metadata: &mut Value) {
+        let broken = self.broken(words);
+        self.mark(&broken, metadata);
+        if let (false, Some(mark)) = (broken.is_empty(), metadata[MARK].as_object_mut()) {
+            mark.remove("broken");
+            mark.insert(
+                "letPass".into(),
+                json!({ "rules": broken, "edited": true, "browser": Value::Null }),
+            );
+        }
+    }
+}
+
 /// The checks that the answer of this row broke.
 pub(crate) fn broken_in(row: &StoredNodeResult) -> Vec<Broken> {
     let about: Value = serde_json::from_str(&row.structured_json).unwrap_or_default();

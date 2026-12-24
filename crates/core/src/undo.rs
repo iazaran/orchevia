@@ -1625,6 +1625,18 @@ pub(crate) fn left_by(db: &SqliteDb, run_id: &str) -> Found<(Vec<Left>, bool)> {
     Ok((files, record.partial))
 }
 
+/// Whether a step of this run changed files in the folder that it worked in.
+pub(crate) fn changed_by(db: &SqliteDb, run_id: &str, step: &str) -> bool {
+    let record = Store::of(db)
+        .filter(|store| store.0.is_dir())
+        .zip(first_run(db, run_id))
+        .and_then(|(store, first)| store.settled(&first.run.id).ok().flatten());
+    record.is_some_and(|record| {
+        let mut steps = record.changes.values().flat_map(|change| &change.steps);
+        steps.any(|(run, by)| run == run_id && by == step)
+    })
+}
+
 /// Nobody put a link on the way to it meanwhile.
 fn way_is_clear(folder: &str, path: &Path) -> bool {
     let folder = Path::new(folder);

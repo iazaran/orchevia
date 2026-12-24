@@ -21,6 +21,7 @@ import {
   type SpendPause,
   type UsagePause,
 } from '../lib/run-controls';
+import { opinionPart, opinionsIn, shortRound } from '../lib/second-opinion';
 import { changedSince, rehearsed } from '../lib/rehearsal';
 import { RehearsalSummary, RehearsedStep } from './Rehearsal';
 import './Rehearsal.css';
@@ -104,8 +105,10 @@ import {
   ASKING,
   isQuestionRow,
   pendingQuestions,
+  asksAboutOpinions,
   roundOf,
 } from '../lib/questions';
+import { OpinionDecision, OpinionsView } from './SecondOpinion';
 import { AskedQuestions, QuestionsPanel } from './StepQuestions';
 import { ApprovalDecision } from './ApprovalDecision';
 import { RunCorrections } from './CorrectionOffer';
@@ -907,10 +910,10 @@ export function RunsView(): React.JSX.Element {
     '';
   const profiles = useAppStore((s) => s.profiles);
 
-  const profileForNode = (nodeId: string): string | null => {
+  const profileForNode = (nodeId: string, checker?: string): string | null => {
     const node = nodesById.get(nodeId);
     if (node?.type !== 'agent') return null;
-    const profileId = node.config.agentProfileId ?? '';
+    const profileId = checker ?? node.config.agentProfileId ?? '';
     const profile = profiles.find((p) => p.id === profileId);
     if (profile !== undefined) return `${profile.name} (${profile.adapter})`;
     if (profileId !== '') return 'an AI that is not there any more';
@@ -1756,6 +1759,27 @@ export function RunsView(): React.JSX.Element {
                 <div id="run-questions" tabIndex={-1}>
                   {(mayRun() ? waitingQuestions : []).map((pending) => {
                     const step = nodesById.get(pending.nodeId);
+                    const asks = results.find((row) => row.id === pending.resultId);
+                    const onAnswered = (): void => {
+                      setMessage(
+                        answersSentText(
+                          activeRun,
+                          stepLabel(pending.nodeId, step?.label),
+                        ),
+                      );
+                      void refreshRunData();
+                    };
+                    if (asks !== undefined && asksAboutOpinions(asks))
+                      return (
+                        <OpinionDecision
+                          key={pending.resultId}
+                          runId={activeRun.id}
+                          pending={pending}
+                          row={asks}
+                          stepName={stepLabel(pending.nodeId, step?.label)}
+                          onAnswered={onAnswered}
+                        />
+                      );
                     return (
                       <QuestionsPanel
                         key={pending.resultId}
@@ -1767,15 +1791,7 @@ export function RunsView(): React.JSX.Element {
                             ? null
                             : allowedRounds(step.config.maxQuestionRounds)
                         }
-                        onAnswered={() => {
-                          setMessage(
-                            answersSentText(
-                              activeRun,
-                              stepLabel(pending.nodeId, step?.label),
-                            ),
-                          );
-                          void refreshRunData();
-                        }}
+                        onAnswered={onAnswered}
                       />
                     );
                   })}
@@ -2221,7 +2237,7 @@ export function RunsView(): React.JSX.Element {
                     const context = agentContextDetails(r.structuredJson);
                     const denied = permissionDeniedFrom(r.structuredJson);
                     const textUsageHints = extractUsageHints(r.stdout, r.stderr);
-                    const profile = profileForNode(r.nodeId);
+                    const profile = profileForNode(r.nodeId, opinionPart(r)?.by);
                     const nested = node?.type === 'workflow' ? nestedProgress(r) : null;
                     // The last step (usually the report) opens expanded; the rest
                     // collapse long logs behind a toggle.
@@ -2274,12 +2290,19 @@ export function RunsView(): React.JSX.Element {
                         : stepStatusText(r.status);
                     // A question round and its answers read as a list, not a log.
                     const askedRound = r.status === ASKING ? roundOf(r) : null;
+                    const opinions = opinionsIn(r);
                     const answeredRound =
                       r.status === ANSWERED
                         ? (() => {
                             const source = resultMetadata(r).questionsResultId;
                             const asked = results.find((row) => row.id === source);
-                            return asked === undefined ? null : roundOf(asked);
+                            const round = asked === undefined ? null : roundOf(asked);
+                            // What the AIs said stands on the row before.
+                            return round !== null &&
+                              asked !== undefined &&
+                              asksAboutOpinions(asked)
+                              ? shortRound(round)
+                              : round;
                           })()
                         : null;
                     const laterAnswers =
@@ -2295,6 +2318,18 @@ export function RunsView(): React.JSX.Element {
                               ? null
                               : (answersOf(answered) ?? []);
                           })();
+                    // While it waits, the same stands above with the choices, and
+                    // after the decision in the result.
+                    const opinionsElsewhere =
+                      askedRound !== null &&
+                      (laterAnswers === null ||
+                        results.some(
+                          (row) =>
+                            row.nodeId === r.nodeId &&
+                            row.id > r.id &&
+                            row.status !== ASKING &&
+                            opinionsIn(row) !== null,
+                        ));
                     const meta = [
                       profile !== null ? `via ${profile}` : null,
                       r.exitCode !== undefined && r.exitCode !== 0
@@ -2331,8 +2366,15 @@ export function RunsView(): React.JSX.Element {
                       r.stdout.length <= 400 && r.stdout.split('\n').length <= 4;
                     const practised = rehearsed(r);
                     const draft = draftOf(r.structuredJson);
+                    // Orchevia reads these. A person reads them at the result.
+                    const forOrchevia =
+                      r.status === 'checked' &&
+                      ['opinion', 'reply'].includes(opinionPart(r)?.part ?? '');
                     const outputInView =
-                      askedRound !== null || r.status === ANSWERED || practised !== null
+                      askedRound !== null ||
+                      r.status === ANSWERED ||
+                      practised !== null ||
+                      forOrchevia
                         ? false
                         : node?.type === 'agent'
                           ? !running || digest === null
@@ -2488,7 +2530,10 @@ export function RunsView(): React.JSX.Element {
                               onOpen={openRelated}
                             />
                           )}
-                          {askedRound !== null && (
+                          {opinions !== null && !opinionsElsewhere && (
+                            <OpinionsView opinions={opinions} />
+                          )}
+                          {askedRound !== null && opinions === null && (
                             <AskedQuestions round={askedRound} answers={laterAnswers} />
                           )}
                           {answeredRound !== null && (

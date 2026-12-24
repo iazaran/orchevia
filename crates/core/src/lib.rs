@@ -89,6 +89,7 @@ pub mod run_report;
 pub mod run_requests;
 pub mod schedule;
 pub mod scheduler;
+pub mod second_opinion;
 pub mod services;
 pub mod setup_check;
 pub mod shared_reports;
@@ -154,6 +155,8 @@ mod rehearsal_tests;
 mod restart_tests;
 #[cfg(test)]
 mod run_control_tests;
+#[cfg(all(test, unix))]
+mod second_opinion_engine_tests;
 #[cfg(test)]
 mod sending_tests;
 #[cfg(test)]

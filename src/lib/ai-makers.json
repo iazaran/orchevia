@@ -1,0 +1,43 @@
+{
+  "models": [
+    ["claude", "Anthropic"],
+    ["opus", "Anthropic"],
+    ["sonnet", "Anthropic"],
+    ["haiku", "Anthropic"],
+    ["fable", "Anthropic"],
+    ["gpt", "OpenAI"],
+    ["codex", "OpenAI"],
+    ["gemini", "Google"],
+    ["gemma", "Google"],
+    ["llama", "Meta"],
+    ["muse", "Meta"],
+    ["mistral", "Mistral"],
+    ["mixtral", "Mistral"],
+    ["codestral", "Mistral"],
+    ["devstral", "Mistral"],
+    ["magistral", "Mistral"],
+    ["ministral", "Mistral"],
+    ["qwen", "Alibaba"],
+    ["deepseek", "DeepSeek"],
+    ["grok", "xAI"],
+    ["kimi", "Moonshot AI"],
+    ["glm", "Z.ai"],
+    ["command", "Cohere"],
+    ["sonar", "Perplexity"],
+    ["phi", "Microsoft"]
+  ],
+  "services": {
+    "anthropic": "Anthropic",
+    "openai": "OpenAI",
+    "google": "Google",
+    "mistral": "Mistral",
+    "deepseek": "DeepSeek",
+    "xai": "xAI",
+    "perplexity": "Perplexity",
+    "cohere": "Cohere",
+    "moonshot": "Moonshot AI",
+    "zai": "Z.ai",
+    "qwen": "Alibaba",
+    "meta": "Meta"
+  }
+}

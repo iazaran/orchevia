@@ -79,6 +79,7 @@ import {
   isEffectful,
   isPractice,
   isPrivate,
+  isRecord,
   resultMetadata,
   replayGraph,
   reportedSpend,
@@ -96,6 +97,24 @@ import {
   type RunWorktree,
   type WorktreeRemoval,
 } from './run-controls';
+import {
+  canCheckAnswers,
+  NEEDS_A_CHECKER,
+  opinionOn,
+  opinionPart,
+  validDecision,
+  type MissingChecker,
+} from './second-opinion';
+import {
+  checkAnswer,
+  decidedFor,
+  draftIn,
+  draftMark,
+  pretend,
+  sampleMark,
+  takeOver,
+  type PretendAis,
+} from './mock-opinions';
 import { reportedSeverity } from './severity';
 import { shellQuote } from './n8n-shell';
 import { missingIn, stoppedText } from './unfinished';
@@ -430,7 +449,7 @@ import {
 } from './mock-invoices';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { MAX_SHORTCUTS_BYTES, parseShortcuts, SHORTCUTS_SETTING } from './home-shortcuts';
-import { MockTrials } from './mock-trials';
+import { MockTrials, named, untested } from './mock-trials';
 import { MockRoutines } from './mock-routines';
 import type {
   MadeRoutine,
@@ -2950,9 +2969,8 @@ class MockBackend implements Backend {
           );
           for (const row of this.results.get(run.id) ?? []) {
             if (row.status !== 'running') continue;
-            // A feedback check is never a visit of its step.
-            row.status =
-              resultMetadata(row).feedbackCheck === undefined ? 'failed' : 'checked';
+            // A feedback check and a second opinion are never a visit of their step.
+            row.status = isCheckOf(row) ? 'checked' : 'failed';
             row.finishedAt = run.finishedAt;
             row.error = 'Application restarted before this attempt completed.';
             row.durationMs = Math.max(
@@ -3336,7 +3354,10 @@ class MockBackend implements Backend {
               this.outlook.accounts(),
               this.websites.list(),
               this.apps.list(),
-            ) ?? this.missingForAgent(node);
+            ) ??
+            this.missingForAgent(node) ??
+            this.missingCheckers(node)[0]?.message ??
+            null;
           if (problem !== null) throw new Error(problem);
         }
         const refused = this.privacyProblem(each, this.privacy.of(workflow), shown);
@@ -4338,6 +4359,7 @@ class MockBackend implements Backend {
         isEffectful(node.type) &&
         why === null &&
         !collecting &&
+        !decidedFor(results, nodeId) &&
         choice !== 'reuse' &&
         choice !== 'skip'
       ) {
@@ -4351,6 +4373,7 @@ class MockBackend implements Backend {
         usageMax !== undefined &&
         execution?.options.dryRun !== true &&
         why === null &&
+        !decidedFor(results, nodeId) &&
         (node.type === 'agent' ||
           (node.type === 'workflow' && !collecting && this.nestedUsesAi(run, node))) &&
         choice !== 'reuse' &&
@@ -4484,7 +4507,11 @@ class MockBackend implements Backend {
               : {}),
             ...(judge === null ? {} : { checks: judge.mark(broken) }),
             ...(status === 'succeeded'
-              ? { ...sampleKept(node, row.stdout), ...sampleChecked(node, row.stdout) }
+              ? {
+                  ...sampleMark(node, [...this.profiles.values()]),
+                  ...sampleKept(node, row.stdout),
+                  ...sampleChecked(node, row.stdout),
+                }
               : {}),
             ...(status === 'succeeded' && node.config.appAction !== undefined
               ? appAbout(
@@ -4775,6 +4802,11 @@ class MockBackend implements Backend {
           this.persist();
           return;
         }
+        // What the first AI did is done, so nothing of it happens again.
+        if (this.goesOnChecking(workflow, run, node, superseded)) {
+          if (!(await this.checkedByOthers(workflow, run, node))) return;
+          continue;
+        }
         const live = this.startResult(runId, nodeId, 'Agent is running (browser mock).');
         await new Promise((resolve) => {
           this.timers.set(runId, setTimeout(resolve, 350));
@@ -4917,6 +4949,9 @@ class MockBackend implements Backend {
               ),
             });
           const correction = this.correctionMeta(runId, nodeId);
+          const corrects = (this.feedback.get(runId) ?? []).filter(
+            (item) => item.status === 'correcting' && item.targetNodeId === nodeId,
+          );
           if (correction.correction !== undefined)
             live.structuredJson = JSON.stringify({
               ...resultMetadata(live),
@@ -4945,7 +4980,9 @@ class MockBackend implements Backend {
             continue;
           }
           this.recordMockFiles(runId, workflow, node, live, profile.name);
-          const echo = `mock-agent$ ${profile.adapter} "${prompt}"\n`;
+          // Other AIs only look at what this one wrote.
+          const alone = opinionOn(node) === null;
+          const echo = alone ? `mock-agent$ ${profile.adapter} "${prompt}"\n` : '';
           const said = `${
             correction.correction !== undefined
               ? 'Applied the feedback'
@@ -4958,6 +4995,19 @@ class MockBackend implements Backend {
           const judge = judgeOf(node, vars);
           if (judge === null) this.completeResult(live, 'succeeded', echo + said);
           else if (!(await this.judged(live, judge, echo, said))) return;
+          if (!alone && run !== undefined) {
+            const last = (this.results.get(runId) ?? []).at(-1);
+            if (last?.nodeId !== nodeId || last.status !== 'succeeded') continue;
+            const before = rows.filter((row) => row.id !== live.id);
+            const feedback = corrects.map(({ text }) => text.trim()).join('\n\n');
+            const key = this.trials.firstQuestion(workflow, run, node, before);
+            last.status = 'checked';
+            last.structuredJson = JSON.stringify({
+              ...resultMetadata(last),
+              secondOpinion: draftMark(before, nodeId, key, feedback),
+            });
+            if (!(await this.checkedByOthers(workflow, run, node))) return;
+          }
         } catch (error) {
           this.completeResult(live, 'failed', '');
           live.error = errorMessage(error);
@@ -5011,6 +5061,93 @@ class MockBackend implements Backend {
             this.usedBelow(runId).attempts;
       }
     }
+  }
+
+  /** What the pretend AIs say about an answer. */
+  opinions: PretendAis = pretend;
+
+  /** Whether an answer of this visit waits for the opinions about it, in this run
+   * or in the one that it goes on with. */
+  private goesOnChecking(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    corrected: boolean,
+  ): boolean {
+    if (opinionOn(node) === null) return false;
+    const rows = this.results.get(run.id) ?? [];
+    if (draftIn(rows, node.id) !== undefined) return true;
+    if (corrected) return false;
+    const old = draftIn(this.rowsBefore(run), node.id);
+    const mark = old === undefined ? undefined : resultMetadata(old).secondOpinion;
+    const key = this.trials.firstQuestion(workflow, run, node, rows);
+    if (old === undefined || !isRecord(mark) || mark.key !== key) return false;
+    takeOver(old, (status, stdout) => this.pushResult(run.id, node.id, status, stdout));
+    return true;
+  }
+
+  /** The rows of the run that this one goes on with. */
+  private rowsBefore(run: StoredRun): StoredNodeResult[] {
+    return this.results.get(run.execution?.recoveredFrom ?? '') ?? [];
+  }
+
+  /** Mirrors `opinion::check`. False when the run was stopped meanwhile. */
+  private async checkedByOthers(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+  ): Promise<boolean> {
+    const rows = (): StoredNodeResult[] => this.results.get(run.id) ?? [];
+    const vars = mockVariables(workflow, run, rows(), run.inputs ?? {});
+    const most = run.execution?.resolvedLimits?.maxAgentAttempts;
+    const push = (status: string, stdout: string): StoredNodeResult =>
+      this.pushResult(run.id, node.id, status, stdout);
+    const ended = await checkAnswer({
+      workflow,
+      node,
+      vars,
+      memory: run.execution?.memory,
+      judge: judgeOf(node, vars),
+      rows,
+      before: this.rowsBefore(run),
+      files: (this.runFiles.get(run.id) ?? []).some((file) => file.nodeId === node.id),
+      profiles: [...this.profiles.values()],
+      ais: this.opinions,
+      nameOf: named,
+      push,
+      ask: (ai, text) => {
+        const used =
+          countAgentAttempts(workflow, rows()) + this.usedBelow(run.id).attempts;
+        if (most !== undefined && used >= most) return null;
+        const row = this.startResult(run.id, node.id, '');
+        const told = this.privacy.ask(
+          this.firstRun(run).id,
+          run.id,
+          row.id,
+          text,
+          Object.values(vars),
+          ai,
+          this.privacyOfRun(run),
+        );
+        row.structuredJson = JSON.stringify({ privacy: told });
+        return row;
+      },
+      wait: async () => {
+        this.persist();
+        await new Promise((resolve) => {
+          this.timers.set(run.id, setTimeout(resolve, 350));
+        });
+        return this.runs.find(({ id }) => id === run.id)?.status === 'running';
+      },
+      untested:
+        run.execution?.trial === undefined
+          ? null
+          : (why) => {
+              const { status, answer, about } = untested(node, why);
+              push(status, answer).structuredJson = JSON.stringify(about);
+            },
+    });
+    return ended !== 'stopped';
   }
 
   /** Test an answer against the checks of the person. One that breaks them is
@@ -5783,7 +5920,10 @@ class MockBackend implements Backend {
       throw new Error('These questions were already answered.');
     const round = roundOf(asked);
     if (round === null) throw new Error('These questions could not be read.');
-    const tidy = validateAnswers(round.items, answers);
+    const tidy =
+      opinionPart(asked) === null
+        ? validateAnswers(round.items, answers)
+        : validDecision(round.items, answers);
     const row = this.pushResult(runId, asked.nodeId, ANSWERED, '');
     row.structuredJson = JSON.stringify({ answers: tidy, questionsResultId: resultId });
     const resume = run.status === 'paused' && run.execution?.questionsPause !== undefined;
@@ -5806,6 +5946,11 @@ class MockBackend implements Backend {
       (r) => r.execution?.nested?.parentRunId === run.id && r.status === 'paused',
     );
     if (run.execution && asking) run.execution.questionsPause = { since: now };
+    const workflow = this.runWorkflows.get(run.id);
+    if (run.execution && workflow)
+      run.execution.consumedAgentAttempts =
+        countAgentAttempts(workflow, this.results.get(run.id) ?? []) +
+        this.usedBelow(run.id).attempts;
     if (run.execution && child)
       run.execution.childPause = { runId: child.id, since: now };
     run.status = 'paused';
@@ -6021,7 +6166,7 @@ class MockBackend implements Backend {
           let checkRow: StoredNodeResult;
           if (execution.options.dryRun === true) {
             const used = rows.filter(
-              (r) => r.nodeId === target && r.status === 'checked',
+              (r) => r.nodeId === target && resultMetadata(r).feedbackCheck !== undefined,
             ).length;
             const fixture = execution.options.fixtures?.[`feedback:${target}`]?.[used];
             text = fixture?.stdout ?? '';
@@ -6423,7 +6568,10 @@ class MockBackend implements Backend {
           summary.totals.unknownModelAttempts += 1;
         if (row.status === 'failed') summary.totals.failedAttempts += 1;
         if (row.status === 'retrying') summary.totals.retriedAttempts += 1;
-        const profileId = agentProfiles.get(row.nodeId) ?? null;
+        // An AI that only checked the answer of a step is another one.
+        const checked = isRecord(meta.secondOpinion) ? meta.secondOpinion.by : undefined;
+        const profileId =
+          typeof checked === 'string' ? checked : (agentProfiles.get(row.nodeId) ?? null);
         const profile: (typeof summary.byProfile)[number] = profiles.get(profileId) ?? {
           profileId,
           runs: 0,
@@ -6601,11 +6749,20 @@ class MockBackend implements Backend {
     const runId = run.id;
     const timer = this.timers.get(runId);
     if (timer !== undefined) clearTimeout(timer);
+    const checked = new Set<string>();
     for (const row of this.results.get(runId) ?? []) {
       if (row.status === 'running') {
-        row.status = 'cancelled';
+        row.status = isCheckOf(row) ? 'checked' : 'cancelled';
         row.finishedAt = new Date().toISOString();
+        if (isCheckOf(row)) row.error = 'Cancelled by user.';
+        if (opinionPart(row) !== null) checked.add(row.nodeId);
       }
+    }
+    // The step whose answer was being checked was stopped, and not only that.
+    for (const nodeId of checked) {
+      const row = this.pushResult(runId, nodeId, 'cancelled', '');
+      row.error = 'Cancelled by user.';
+      row.structuredJson = JSON.stringify({ notDispatched: true });
     }
     run.status = 'cancelled';
     run.finishedAt = new Date().toISOString();
@@ -7405,7 +7562,7 @@ class MockBackend implements Backend {
       if (
         meta.reusedFrom !== undefined ||
         meta.feedbackCheck !== undefined ||
-        meta.notDispatched === true
+        (meta.notDispatched === true && opinionPart(row)?.part !== 'result')
       )
         continue;
       const folder =
@@ -8656,6 +8813,7 @@ class MockBackend implements Backend {
           this.websites.list(),
           this.apps.list(),
         ) ?? this.missingForAgent(node),
+      checkers: (node) => this.missingCheckers(node),
       held: budget?.holdAutomations === true && spentUsd >= budget.monthlyUsd,
       hasMailbox: (workflowId) =>
         [...this.watchers.values()].some(
@@ -8955,6 +9113,34 @@ class MockBackend implements Backend {
         ? 'This agent uses an app that was removed or turned off. Choose its apps again in Settings under AI agents.'
         : null);
     return problem === null ? null : `The AI '${profile.name}': ${problem}`;
+  }
+
+  /** Mirrors Rust `second_opinion::missing`, as far as a browser can see it. */
+  private missingCheckers(
+    node: WorkflowNode,
+  ): { code: MissingChecker; message: string; id: string }[] {
+    return (opinionOn(node)?.by ?? []).flatMap((id) => {
+      const profile = this.profiles.get(id);
+      if (profile === undefined)
+        return {
+          id,
+          code: 'ai-missing' as const,
+          message: `The AI that checks the answer ('${id}') is not there any more. Choose another one.`,
+        };
+      if (!canCheckAnswers(profile))
+        return {
+          id,
+          code: 'ai-not-suitable' as const,
+          message: `The AI '${profile.name}': ${NEEDS_A_CHECKER}`,
+        };
+      const message = this.missingForAgent({
+        ...node,
+        config: { agentProfileId: id },
+      });
+      return message === null
+        ? []
+        : { id, code: 'ai-service-not-ready' as const, message };
+    });
   }
 
   /** Mirrors the key part of Rust `Connection::missing`. */
@@ -10770,6 +10956,12 @@ export function __setMockBackendForTests(): MockBackend {
   const mock = new MockBackend();
   cached = mock;
   return mock;
+}
+
+/** A feedback check or a second opinion, which is never a visit of its step. */
+function isCheckOf(row: StoredNodeResult): boolean {
+  const about = resultMetadata(row);
+  return about.feedbackCheck !== undefined || about.secondOpinion !== undefined;
 }
 
 function mockDirectory(dir: string): string {

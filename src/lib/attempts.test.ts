@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createDefaultProfile } from './agents';
-import { costOf, countAttempts, stepAttempts } from './attempts';
+import { attemptsOf, costOf, countAttempts, stepAttempts } from './attempts';
 import { createEmptyWorkflow, type NodeConfig, type Workflow } from './workflow';
 
 it('counts visits, retries and question rounds of a step', () => {
@@ -9,6 +9,39 @@ it('counts visits, retries and question rounds of a step', () => {
   expect(stepAttempts({ askQuestions: true, maxQuestionRounds: 2 })).toBe(3);
   expect(stepAttempts({ askQuestions: false, maxQuestionRounds: 2 })).toBe(1);
   expect(stepAttempts({ maxVisits: 5000 })).toBe(100);
+});
+
+it('counts the AIs that check an answer, each with its own model', () => {
+  const step = (config: NodeConfig): Workflow['nodes'][number] => ({
+    id: 'a',
+    type: 'agent',
+    position: { x: 0, y: 0 },
+    config: { agentProfileId: 'c', ...config },
+  });
+  const secondOpinion = { by: ['x', 'y'] };
+  // The first AI answers and replies once. The others look twice.
+  expect(attemptsOf(step({ secondOpinion }))).toEqual([
+    { id: 'c', most: 2 },
+    { id: 'x', most: 2 },
+    { id: 'y', most: 2 },
+  ]);
+  const twice = { ...secondOpinion, rounds: 2 };
+  expect(
+    attemptsOf(step({ secondOpinion: twice, maxVisits: 3 })).map(({ most }) => most),
+  ).toEqual([9, 9, 9]);
+  // Nobody asks the AI of a step again that publishes by itself.
+  expect(
+    attemptsOf(step({ secondOpinion: twice, publishes: true })).map(({ most }) => most),
+  ).toEqual([1, 1, 1]);
+  const workflow = { ...createEmptyWorkflow('Two'), nodes: [step({ secondOpinion })] };
+  const claude = { ...createDefaultProfile('claude'), id: 'c', model: 'opus' };
+  const codex = { ...createDefaultProfile('codex'), id: 'x', model: 'gpt-6' };
+  const { groups } = countAttempts(workflow, [claude, codex], () => undefined);
+  expect(groups.map(({ attempts, model }) => [attempts, model?.name])).toEqual([
+    [2, 'opus'],
+    [2, 'gpt-6'],
+    [2, undefined],
+  ]);
 });
 
 it('groups AI steps by model and leaves unknown models apart', () => {

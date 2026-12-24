@@ -123,6 +123,11 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   and value filled in, and the ones that you marked as only reading. Claude Code and Codex get no
   apps, plug-ins or hooks.
 
+- **Let another AI check the answer** ([guide](./docs/second-opinion.md)). One to three of your other
+  AIs go through the answer of an AI step, each by itself. They must quote the texts, and Orchevia
+  looks for every quote. The first AI corrects a mistake or defends its answer, and what stays open
+  comes to you, also in the Inbox on your phone.
+
 - **Try a change on past work first** ([guide](./docs/execution.md#test-a-change-on-past-work)). Keep
   runs that went well as examples. After each change Orchevia goes through the workflow with them and
   shows what comes out differently: each text, each field and each message, then and now. The answers
@@ -318,6 +323,7 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 ### Fixed
 
 - After **Arrange** from left to right, lines still left a step at its bottom.
+- A tick box beside a long text is no longer squeezed on a phone.
 - On a Mac, a step may ask to control another app, such as Finder or Mail. macOS refused without
   asking you.
 - The `.deb` package no longer installs on systems that are too old for Orchevia, such as Debian 12

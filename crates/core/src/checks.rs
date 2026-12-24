@@ -133,7 +133,7 @@ pub fn is_tested(check: &Check) -> bool {
 
 /// One letter in the form that is compared. Curly quotes are straight ones,
 /// and every space is the same.
-fn plain(letter: char) -> char {
+pub(crate) fn plain(letter: char) -> char {
     match letter {
         '\u{2018}' | '\u{2019}' | '\u{201b}' => '\'',
         '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{00ab}' | '\u{00bb}' => '"',

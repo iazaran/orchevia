@@ -3,7 +3,9 @@ import shared from '../test/private-mode.json';
 import type { AgentProfile } from './agents';
 import type { McpServerConfig } from './integrations';
 import {
+  checkerConflict,
   conflictOf,
+  conflictsIn,
   hiddenLine,
   keepChoice,
   ownPrivacy,
@@ -37,6 +39,42 @@ describe('what a step may not do', () => {
       expect(conflictOf({ mayLeave }, node, ai, server)).toEqual(
         (one as Record<string, unknown>)[mayLeave] ?? null,
       );
+  });
+
+  it.each(shared.checkers)('refuses the same AIs that check an answer: $name', (one) => {
+    for (const mayLeave of ['everything', 'hide', 'local'] as const)
+      expect(checkerConflict({ mayLeave }, profile(one.profile))).toEqual(
+        (one as Record<string, unknown>)[mayLeave] ?? null,
+      );
+  });
+
+  it('names the step whose answer goes outside to be checked', () => {
+    const here = profile({
+      id: 'here',
+      name: 'Here',
+      adapter: 'direct',
+      model: 'tiny',
+      connection: { service: 'ollama' },
+    });
+    const claude = profile({ id: 'c', name: 'Claude', adapter: 'claude' });
+    const workflow = createEmptyWorkflow('Mail');
+    workflow.nodes = [
+      {
+        id: 'a',
+        type: 'agent',
+        position: { x: 0, y: 0 },
+        config: { agentProfileId: 'here', prompt: 'x', secondOpinion: { by: ['c'] } },
+      },
+    ];
+    const known = { profiles: [here, claude] };
+    expect(conflictsIn({ mayLeave: 'everything' }, workflow, known)).toEqual([]);
+    for (const mayLeave of ['hide', 'local'] as const)
+      expect(
+        conflictsIn({ mayLeave }, workflow, known).map(({ conflict }) => conflict.code),
+      ).toEqual([mayLeave === 'hide' ? 'private-opens-files' : 'local-ai-outside']);
+    expect(conflictsIn({ mayLeave: 'hide', openFiles: true }, workflow, known)).toEqual(
+      [],
+    );
   });
 
   it('lets a program that opens files work when the person allowed it', () => {

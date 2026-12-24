@@ -29,6 +29,7 @@ import {
   type Privacy,
 } from './private-mode';
 import { isFullPath } from './paths';
+import { namesOf, opinionOn } from './second-opinion';
 import {
   issueLine,
   classifyEdgeLabel,
@@ -166,8 +167,11 @@ function needsPerson(
 ): boolean {
   if (seen.has(workflow.id)) return false;
   seen.add(workflow.id);
-  return workflow.nodes.some(({ type, config }) => {
+  return workflow.nodes.some((node) => {
+    const { type, config } = node;
+    const setting = opinionOn(node);
     if (type === 'approval' || config.askQuestions) return true;
+    if (setting !== null && (setting.whenOpen ?? 'ask') === 'ask') return true;
     const below = type === 'workflow' ? find(config.workflowId ?? '') : undefined;
     return below !== undefined && needsPerson(below, find, seen);
   });
@@ -307,6 +311,17 @@ export function reviewDraft(
     }
     if (node.type === 'approval' || c.askQuestions)
       risks.add(step + ' needs a person to respond.');
+    const opinion = opinionOn(node);
+    if (opinion !== null) {
+      const names = opinion.by.map(
+        (id) => profiles.find((one) => one.id === id)?.name ?? id,
+      );
+      risks.add(
+        (opinion.whenOpen ?? 'ask') === 'ask'
+          ? `${step} lets ${namesOf(names)} check its answer, and asks you when they do not agree.`
+          : `${step} lets ${namesOf(names)} check its answer.`,
+      );
+    }
     const commands = new Set(hint?.requiresCommands ?? []);
     if (node.type === 'command') {
       const [exe] = commandArgv(c);

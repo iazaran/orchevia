@@ -1965,6 +1965,10 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
   cursor: pointer;
 }
+/* A long text beside it must not squeeze the box. */
+.check-row > input {
+  flex: none;
+}
 .check-row:has(.field-hint) {
   align-items: flex-start;
 }

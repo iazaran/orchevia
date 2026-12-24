@@ -151,6 +151,50 @@ it('leaves empty groups out and puts what is open first', () => {
   expect(proofGroups({ ...evidence, ...none, outside: [], about: [] })).toEqual([]);
 });
 
+it('lists what other AIs say, with their quotes and what became of it', () => {
+  const said = {
+    by: 'codex',
+    says: 'disagrees' as const,
+    words: '120 euros',
+    why: 'The list says 140.',
+    quote: 'Double room: 140 euros',
+    from: 'Price list',
+    inAnswer: true,
+    end: 'open' as const,
+  };
+  const one = {
+    nodeId: 'write',
+    step: 'Answer the guest',
+    writer: 'Claude',
+    by: [
+      { id: 'codex', name: 'Codex', state: 'checked' as const },
+      { id: 'local', name: 'Local', state: 'wrongForm' as const },
+    ],
+    points: [said],
+  };
+  const [open] = lines('opinions', { ...evidence, opinions: [one] });
+  expect(open?.state?.words).toBe('Open');
+  expect(open?.title).toBe('Codex disagrees with this answer.');
+  expect(words(open)).toContain('Local did not check the answer');
+  expect(words(open)).toContain(
+    'Orchevia found this quote in “Price list”. Double room: 140 euros',
+  );
+  const decided = {
+    ...one,
+    decided: { chosen: 'keep' as const },
+    device: { name: 'Phone' } as never,
+  };
+  const [closed] = lines('opinions', { ...evidence, opinions: [decided] });
+  expect(closed?.state?.words).toBe('Decided');
+  // Somebody else reads the copy.
+  const copy = evidenceMarkdown({ ...evidence, opinions: [decided] });
+  expect(copy).toContain('A person kept the answer as it was.');
+  expect(copy).toContain('These are opinions of AIs.');
+  expect(copy).not.toMatch(/You kept/);
+  // An older app does not send any.
+  expect(lines('opinions')).toEqual([]);
+});
+
 it('writes everything as a text that cannot turn into something else', () => {
   const text = evidenceMarkdown({
     ...evidence,

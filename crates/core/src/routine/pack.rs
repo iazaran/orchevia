@@ -102,6 +102,9 @@ fn plain_workflow(db: &SqliteDb, workflow: &Workflow) -> (Workflow, Vec<String>)
             let own = config.agent_role.take().filter(|role| !role.is_empty());
             config.agent_role = Some(own.or(role).unwrap_or_else(|| "generalPurpose".to_string()));
             leave("Which AI you use, and what you allow it to do");
+            if config.second_opinion.take().is_some() {
+                leave("The other AIs that check an answer");
+            }
         } else {
             config.agent_profile_id = None;
             config.agent_role = None;

@@ -1,9 +1,10 @@
 import { renderPromptStrict, type AdapterKind, type AgentProfile } from './agents';
 import { checksOn, isTested } from './checks';
-import { outsideKind } from './exact-steps';
+import { actsByItself } from './exact-steps';
 import { listItems, type WorkflowLookup } from './nested';
 import { allowedRounds } from './questions';
 import { estimateRangeUsd } from './run-controls';
+import { opinionAttempts, opinionOn } from './second-opinion';
 import type { UsageSummary } from './usage';
 import type { NodeConfig, Workflow, WorkflowNode } from './workflow';
 
@@ -13,7 +14,7 @@ export const MIN_COST_SAMPLES = 3;
 const visitsOf = (config: NodeConfig): number =>
   Math.min(Math.max(config.maxVisits ?? 1, 1), 100);
 
-/** The most AI attempts one step can make: each visit may retry, and each
+/** The most attempts of the AI of one step: each visit may retry, and each
  * round of questions is one more attempt. */
 export function stepAttempts(config: NodeConfig, writesAgain = false): number {
   const visits = visitsOf(config);
@@ -26,7 +27,22 @@ export function stepAttempts(config: NodeConfig, writesAgain = false): number {
 /** An answer that breaks a check of the person is written once more, unless the
  * step sends or changes something by itself. */
 const writesAgain = (node: WorkflowNode): boolean =>
-  checksOn(node).some(isTested) && outsideKind(node) === null;
+  checksOn(node).some(isTested) && !actsByItself(node);
+
+/** The most attempts of one step for each AI: its own, and those that check its
+ * answer. */
+export function attemptsOf(node: WorkflowNode): { id: string | null; most: number }[] {
+  const { config } = node;
+  const visits = visitsOf(config);
+  const opinions = opinionAttempts(node, actsByItself(node));
+  return [
+    {
+      id: config.agentProfileId ?? null,
+      most: stepAttempts(config, writesAgain(node)) + visits * opinions.writer,
+    },
+    ...(opinionOn(node)?.by ?? []).map((id) => ({ id, most: visits * opinions.each })),
+  ];
+}
 
 /** AI steps of one workflow that share a model, so earlier costs of one say
  * something of all. */
@@ -81,18 +97,23 @@ export function countAttempts(
     for (const node of current.nodes) {
       const { type, config } = node;
       if (type === 'agent') {
-        const profile = profiles.find((p) => p.id === config.agentProfileId);
-        const name = profile?.model?.trim() ?? '';
-        const known =
-          profile !== undefined && profile.adapter !== 'custom' && name !== '';
-        const key = JSON.stringify([current.id, known ? [profile.adapter, name] : null]);
-        const group = groups.get(key) ?? {
-          workflowId: current.id,
-          attempts: 0,
-          ...(known ? { model: { adapter: profile.adapter, name } } : {}),
-        };
-        group.attempts += times * stepAttempts(config, writesAgain(node));
-        groups.set(key, group);
+        for (const { id, most } of attemptsOf(node)) {
+          const profile = profiles.find((p) => p.id === id);
+          const name = profile?.model?.trim() ?? '';
+          const known =
+            profile !== undefined && profile.adapter !== 'custom' && name !== '';
+          const key = JSON.stringify([
+            current.id,
+            known ? [profile.adapter, name] : null,
+          ]);
+          const group = groups.get(key) ?? {
+            workflowId: current.id,
+            attempts: 0,
+            ...(known ? { model: { adapter: profile.adapter, name } } : {}),
+          };
+          group.attempts += times * most;
+          groups.set(key, group);
+        }
       }
       if (type !== 'workflow') continue;
       const id = (config.workflowId ?? '').trim();

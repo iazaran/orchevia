@@ -2630,9 +2630,117 @@
           "workflowId": "new"
         }
       }
+    },
+    {
+      "name": "an answer that another AI checks",
+      "request": { "assumed": [], "changes": [], "workflowId": "checked" },
+      "result": {
+        "before": {
+          "costAtLeast": true,
+          "costUsd": {
+            "high": 0.06709562531928977,
+            "low": 0.047147576109323124,
+            "mid": 0.05665583839082147
+          },
+          "decisions": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "fails": { "high": 0.26, "low": 0.02, "mid": 0.11 },
+          "failsAt": [
+            {
+              "label": "Write the answer",
+              "share": {
+                "high": 0.25999999999999995,
+                "low": 0.02,
+                "mid": 0.11000000000000001
+              },
+              "stepId": "write",
+              "workflowId": "checked"
+            }
+          ],
+          "goesOut": [],
+          "grows": "no",
+          "missing": [
+            {
+              "label": "Write the answer",
+              "stepId": "write",
+              "what": "cost",
+              "workflowId": "checked"
+            }
+          ],
+          "monthUsd": {
+            "high": 1.257185695524288,
+            "low": 0.8536702953650323,
+            "mid": 1.0263126685779276
+          },
+          "perWeek": {
+            "high": 4.591666666666667,
+            "low": 3.9083333333333337,
+            "mid": 4.25
+          },
+          "rejected": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "slowMs": { "high": 57935.849, "low": 34077.4842, "mid": 45235.92600000001 },
+          "typicalMs": { "high": 39158.5715, "low": 27105.5485, "mid": 33269.9715 },
+          "usesAi": true,
+          "waitMs": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+          "waiting": [
+            {
+              "come": { "high": 1.0, "low": 1.0, "mid": 1.0 },
+              "kind": "start",
+              "label": "Checked answers",
+              "ms": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "pieces": { "high": 0.0, "low": 0.0, "mid": 0.0 },
+              "stepId": "",
+              "workflowId": "checked"
+            }
+          ],
+          "workMs": {
+            "high": 42144.074267700096,
+            "low": 27074.43880417734,
+            "mid": 35181.48135486296
+          }
+        },
+        "notes": [],
+        "view": {
+          "days": 15,
+          "enough": true,
+          "failed": 1,
+          "finished": 8,
+          "inTurn": "folder",
+          "name": "Checked answers",
+          "open": 0,
+          "pieces": 9,
+          "runs": 9,
+          "since": "2026-12-09T09:00:00Z",
+          "steps": [
+            {
+              "asked": { "of": 9, "yes": 1 },
+              "cost": {
+                "count": 7,
+                "slow": 0.07100000000000001,
+                "typical": 0.053000000000000005
+              },
+              "fails": { "of": 8, "yes": 1 },
+              "kind": "agent",
+              "label": "Write the answer",
+              "maxAttempts": 1,
+              "missing": ["cost"],
+              "older": 0,
+              "profileId": "big",
+              "runIds": ["k08", "k07", "k06", "k05", "k04"],
+              "runs": 9,
+              "stepId": "write",
+              "took": { "count": 7, "slow": 40800.00000000001, "typical": 32000.0 },
+              "unknownCosts": 1,
+              "wait": { "count": 1, "slow": 600000.0, "typical": 600000.0 },
+              "workflowId": "checked"
+            }
+          ],
+          "stopped": 0,
+          "workflowId": "checked"
+        }
+      }
     }
   ],
-  "inTurn": { "main": "folder", "new": "folder" },
+  "inTurn": { "main": "folder", "new": "folder", "checked": "folder" },
   "now": "2026-12-24T12:00:00Z",
   "runs": [
     {
@@ -5184,9 +5292,361 @@
       "startedAt": "2026-12-23T11:56:50Z",
       "status": "succeeded",
       "workflow": "child"
+    },
+    {
+      "id": "k01",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          20000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.04 },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          20000,
+          29000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "succeeded",
+          29000,
+          29000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-11T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k02",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          21000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.041 },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          21000,
+          30000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "succeeded",
+          30000,
+          30000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-12T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k03",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          22000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.042 },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          22000,
+          31000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          31000,
+          43000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.03 },
+            "secondOpinion": { "part": "reply" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          43000,
+          51000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "succeeded",
+          51000,
+          51000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-13T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k04",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          23000,
+          {
+            "agentUsage": {
+              "adapter": "claude",
+              "reported_cost_usd": 0.043000000000000003
+            },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          23000,
+          32000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "succeeded",
+          32000,
+          32000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-14T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k05",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          24000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.044 },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          24000,
+          33000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "asking",
+          33000,
+          33000,
+          { "notDispatched": true, "secondOpinion": { "part": "asks" } }
+        ],
+        ["write", "answered", 633000, 633000, {}],
+        [
+          "write",
+          "succeeded",
+          633000,
+          633000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-15T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k06",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          25000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.045 },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          25000,
+          34000,
+          {
+            "agentUsage": { "adapter": "claude" },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "succeeded",
+          34000,
+          34000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-16T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k07",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          26000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.046 },
+            "reusedFrom": { "resultId": 1, "runId": "k06" },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          26000,
+          35000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "reusedFrom": { "resultId": 1, "runId": "k06" },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "succeeded",
+          35000,
+          35000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-17T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
+    },
+    {
+      "id": "k08",
+      "rows": [
+        [
+          "write",
+          "checked",
+          0,
+          27000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.047 },
+            "secondOpinion": { "part": "answer" }
+          }
+        ],
+        [
+          "write",
+          "checked",
+          27000,
+          36000,
+          {
+            "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.01 },
+            "secondOpinion": { "name": "Quick AI", "part": "opinion" }
+          }
+        ],
+        [
+          "write",
+          "failed",
+          36000,
+          36000,
+          { "notDispatched": true, "secondOpinion": { "part": "result" } }
+        ]
+      ],
+      "startedAt": "2026-12-18T09:00:00Z",
+      "status": "failed",
+      "workflow": "checked"
+    },
+    {
+      "id": "k00",
+      "rows": [
+        [
+          "write",
+          "succeeded",
+          0,
+          21000,
+          { "agentUsage": { "adapter": "claude", "reported_cost_usd": 0.045 } }
+        ]
+      ],
+      "startedAt": "2026-12-09T09:00:00Z",
+      "status": "succeeded",
+      "workflow": "checked"
     }
   ],
   "workflows": {
+    "checked": {
+      "edges": [
+        { "id": "start-write", "source": "start", "target": "write" },
+        { "id": "write-end", "source": "write", "target": "end" }
+      ],
+      "id": "checked",
+      "name": "Checked answers",
+      "nodes": [
+        { "config": {}, "id": "start", "position": { "x": 0, "y": 0 }, "type": "start" },
+        {
+          "config": {
+            "agentProfileId": "big",
+            "prompt": "Write",
+            "secondOpinion": { "by": ["small"] }
+          },
+          "id": "write",
+          "label": "Write the answer",
+          "position": { "x": 0, "y": 0 },
+          "type": "agent"
+        },
+        { "config": {}, "id": "end", "position": { "x": 0, "y": 0 }, "type": "end" }
+      ],
+      "schemaVersion": 6
+    },
     "child": {
       "edges": [
         { "id": "start-look", "source": "start", "target": "look" },

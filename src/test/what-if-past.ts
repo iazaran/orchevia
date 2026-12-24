@@ -67,7 +67,7 @@ export function rememberPast(): void {
     'orchevia.mock-backend.v1',
     JSON.stringify({
       ...storedPast(later),
-      workflows: ['main', 'child', 'new'].map((id) => ({
+      workflows: ['main', 'child', 'new', 'checked'].map((id) => ({
         id,
         name: pastWorkflows[id]?.name,
         definition: pastWorkflows[id],

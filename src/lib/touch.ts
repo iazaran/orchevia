@@ -31,6 +31,7 @@ import {
   type Privacy,
 } from './private-mode';
 import { isSeenToRead } from './rehearsal';
+import { opinionOn } from './second-opinion';
 import { missingIn } from './unfinished';
 import {
   classifyEdgeLabel,
@@ -101,6 +102,18 @@ const placeOf = (path: string, folder: string): string =>
 
 type Add = (group: TouchGroup, what: string, where?: string) => void;
 
+const whoIs = (profile: AgentProfile): string => {
+  const { connection } = profile;
+  const host = connection?.address?.trim() ? connectionHost(connection) : null;
+  return `${profileProviderName(profile)}${host === null ? '' : ` (${host})`}`;
+};
+
+function thinks(profile: AgentProfile, add: Add): void {
+  if (providerOf(profile).here)
+    add('thinks', 'Asks an AI on this computer', whoIs(profile));
+  else add('thinks', 'Gives texts to an AI', whoIs(profile));
+}
+
 function agentTouches(
   node: WorkflowNode,
   own: string,
@@ -130,10 +143,8 @@ function agentTouches(
           ? folderName(profile.workingDir.trim())
           : 'the folder that Orchevia started in';
     const { connection } = profile;
-    const host = connection?.address?.trim() ? connectionHost(connection) : null;
-    const who = `${profileProviderName(profile)}${host === null ? '' : ` (${host})`}`;
-    if (providerOf(profile).here) add('thinks', 'Asks an AI on this computer', who);
-    else add('thinks', 'Gives texts to an AI', who);
+    const who = whoIs(profile);
+    thinks(profile, add);
     if (hasFullAccess(profile))
       add('changes', 'Can do anything on this computer', `through ${who}`);
     else if (connection?.files === 'read') add('reads', 'Reads files in', folder);
@@ -148,6 +159,12 @@ function agentTouches(
       if (app !== '' && !rule.startsWith(BROWSER_TOOL_RULE))
         add('sends', 'Can use your apps', app.replaceAll('_', ' '));
     }
+  }
+  // Those that check its answer only get the texts.
+  for (const by of opinionOn(node)?.by ?? []) {
+    const profile = names.profiles.find((one) => one.id === by);
+    if (profile === undefined) add('thinks', 'Asks an AI', 'the one you choose');
+    else thinks(profile, add);
   }
 }
 

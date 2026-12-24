@@ -86,6 +86,11 @@ impl Setup {
                         used.insert(id.clone());
                     }
                 }
+                if let Some(setting) = &mut n.config.second_opinion {
+                    // Without any, the step says that one has to be chosen.
+                    setting.by.retain(|id| !custom.contains(id));
+                    used.extend(setting.by.iter().cloned());
+                }
             }
         }
         self.profiles.retain(|p| used.contains(&p.id));
@@ -145,6 +150,10 @@ impl Setup {
                     .agent_profile_id
                     .as_ref()
                     .and_then(|id| profiles.get(id).cloned());
+                if let Some(setting) = &mut n.config.second_opinion {
+                    let by = setting.by.iter();
+                    setting.by = by.filter_map(|id| profiles.get(id).cloned()).collect();
+                }
             }
         }
         for n in self.workflows.iter_mut().flat_map(|w| &mut w.nodes) {

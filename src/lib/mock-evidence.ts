@@ -9,6 +9,7 @@ import { renderCondition } from './conditions';
 import { exactIn } from './exact';
 import type {
   Check,
+  CheckedAnswer,
   Decision,
   Disagreement,
   Evidence,
@@ -32,6 +33,13 @@ import {
 } from './questions';
 import { recordsKept } from './record-words';
 import { LEFT_OUT, resultMetadata } from './run-controls';
+import {
+  checkerName,
+  openPoints,
+  opinionPart,
+  opinionsIn,
+  saidNow,
+} from './second-opinion';
 import type { FoundKind, PrivateText } from './share-copy';
 import { reportedSeverity } from './severity';
 import { standingOf } from './standing';
@@ -315,6 +323,8 @@ function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Dec
       const asked = resultMetadata(row).questionsResultId;
       const round = rows.find((one) => one.id === asked);
       const questions = round === undefined ? null : roundOf(round);
+      // The points of other AIs stand beside their answer.
+      const short = round !== undefined && opinionPart(round) !== null;
       const answers = answersOf(row) ?? [];
       all.push({
         kind: 'answered',
@@ -323,7 +333,7 @@ function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Dec
         answers: (questions?.items ?? []).map(({ id, question }) => {
           const answer = answers.find((one) => one.id === id);
           return {
-            question,
+            question: short ? (question.split('\n')[0] ?? question) : question,
             answer: [...(answer?.choices ?? []), answer?.text ?? '']
               .filter((part) => part.trim() !== '')
               .join(', '),
@@ -351,6 +361,61 @@ function decisionsOf({ rows, feedback, outside }: SimulatedRun, name: Name): Dec
         result: one.state === 'confirmed' ? 'sent' : 'notSent',
       });
   return all.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Mirrors `evidence/opinions.rs`. */
+function opinionsOf({ run, workflow, rows }: SimulatedRun, name: Name): CheckedAnswer[] {
+  if (run.execution?.options.dryRun === true) return [];
+  return workflow.nodes.flatMap((node): CheckedAnswer[] => {
+    const own = rows.filter((row) => row.nodeId === node.id && row.status !== 'checked');
+    const last = own.at(-1);
+    const waits =
+      last?.status === ASKING && opinionPart(last)?.part === 'asks' && !isOver(run);
+    const row = waits ? last : own.filter((one) => !TALK.has(one.status)).at(-1);
+    const said = row === undefined ? null : opinionsIn(row);
+    if (row === undefined || said === null) return [];
+    return [
+      {
+        ...said,
+        nodeId: node.id,
+        step: name(node.id),
+        at: row.finishedAt ?? row.startedAt,
+        ...(waits && { waits }),
+        ...(row.status === 'failed' && { failed: true }),
+        ...(resultMetadata(row).reusedFrom !== undefined && { earlier: true }),
+      },
+    ];
+  });
+}
+
+function openOpinions(opinions: readonly CheckedAnswer[]): OpenThing[] {
+  return opinions
+    .filter((one) => one.waits !== true)
+    .flatMap((one): OpenThing[] => {
+      const open = one.decided === undefined ? openPoints(one) : [];
+      const missing = one.by.filter(({ state }) => state !== 'checked');
+      return [
+        ...open.map((point): OpenThing => {
+          const said = saidNow(point);
+          return {
+            kind: 'opinion',
+            step: one.step,
+            words: line(said.words),
+            note: `${checkerName(one, point.by)}: ${line(said.why ?? '')}`,
+          };
+        }),
+        ...(missing.length === 0
+          ? []
+          : [
+              {
+                kind: 'notChecked' as const,
+                step: one.step,
+                words: missing.map((by) => by.name).join(', '),
+                count: missing.length,
+              },
+            ]),
+      ];
+    });
 }
 
 function openOf(
@@ -447,7 +512,11 @@ export function simulatedEvidence(from: SimulatedRun): Evidence {
   const checks = checksOf(from, name);
   const statements = statementsOf(from, checks, name);
   const disagreements = disagreementOf(statements);
-  const open = openOf(from, checks, statements, disagreements, name);
+  const opinions = opinionsOf(from, name);
+  const open = [
+    ...openOf(from, checks, statements, disagreements, name),
+    ...openOpinions(opinions),
+  ];
   const about = files.map(({ path, relPath, size, modifiedAt }): Subject => ({
     kind: 'file',
     how: 'new',
@@ -484,6 +553,7 @@ export function simulatedEvidence(from: SimulatedRun): Evidence {
     checks,
     statements,
     disagreements,
+    ...(opinions.length > 0 && { opinions }),
     decisions: decisionsOf(from, name),
     outside: outside.map((one) => ({
       id: one.id,

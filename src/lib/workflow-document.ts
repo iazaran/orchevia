@@ -4,6 +4,7 @@ import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agen
 import { keepChoice, MAY_LEAVE } from './private-mode';
 import { PRIVATE_KINDS } from './private-text';
 import { keepMarks } from './rehearsal';
+import { isSecondOpinion } from './second-opinion';
 import {
   CURRENT_SCHEMA_VERSION,
   newId,
@@ -84,7 +85,16 @@ const configKeys = [
   'draft',
   'unfinished',
   'checks',
+  'secondOpinion',
 ];
+/** The step with other names for the AIs that check its answer. */
+function withCheckers(config: NodeConfig, named: (by: string) => string): NodeConfig {
+  const { secondOpinion } = config;
+  return secondOpinion === undefined
+    ? config
+    : { ...config, secondOpinion: { ...secondOpinion, by: secondOpinion.by.map(named) } };
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -174,6 +184,9 @@ function configShape(value: unknown, raw = false): void {
   uintField(config, 'maxQuestionRounds', false, 4294967295);
   if (config.checks !== undefined && !areChecks(config.checks))
     throw new Error('Invalid checks: expected rules with a test.');
+  if (config.secondOpinion === null) Reflect.deleteProperty(config, 'secondOpinion');
+  if (config.secondOpinion !== undefined && !isSecondOpinion(config.secondOpinion))
+    throw new Error('Invalid secondOpinion: expected the AIs that check the answer.');
   for (const key of [
     'retry',
     'condition',
@@ -505,7 +518,11 @@ export function encodeDocument(
       ...(node.label === undefined ? {} : { label: node.label }),
       ...(role === undefined ? {} : { role }),
       ...(profile === undefined ? {} : { profileName: profile.name }),
-      config: remapConfigReferences(config, aliases),
+      // Names work on another computer too.
+      config: remapConfigReferences(
+        withCheckers(config, (id) => profiles.find((p) => p.id === id)?.name ?? id),
+        aliases,
+      ),
     };
   });
   const doc: DeveloperWorkflow = {
@@ -631,7 +648,11 @@ function readDocument(
     stringField(shape, 'role');
     stringField(shape, 'profileName');
     configShape(n.config);
-    const config = remapConfigReferences(n.config, ids);
+    // An AI that this computer does not have stays, and the step says so.
+    const config = withCheckers(
+      remapConfigReferences(n.config, ids),
+      (name) => findProfileByName(name, profiles) ?? name,
+    );
     if (n.type !== 'agent' && (n.role !== undefined || n.profileName !== undefined))
       throw new Error('Profile/role selection is only valid on Agent nodes.');
     // A named helper wins. One this computer does not have falls back to the

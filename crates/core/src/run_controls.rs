@@ -346,6 +346,12 @@ pub(crate) fn tries(node: &Node) -> u32 {
     retries.max(1) + u32::from(again)
 }
 
+/// The same with the AIs that check its answer.
+pub(crate) fn questions(node: &Node) -> u32 {
+    let acts = crate::engine::kind_of(node).is_some();
+    tries(node) + crate::second_opinion::attempts(node, acts)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RecoveryChoice {
@@ -497,6 +503,7 @@ impl RunOptions {
                         "correction",
                         "feedbackCheck",
                         "nested",
+                        "secondOpinion",
                     ]
                     .iter()
                     .any(|k| o.contains_key(*k))

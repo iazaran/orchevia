@@ -51,7 +51,10 @@ fn execution_of(db: &SqliteDb, w: &Workflow) -> Result<String> {
             .map_err(|_| "Cannot read profiles.")?;
         profiles.retain(|p| {
             agents.iter().any(|n| {
-                n.config.agent_profile_id.as_ref() == Some(&p.id)
+                let checkers = n.config.second_opinion.iter().flat_map(|one| &one.by);
+                (n.config.agent_profile_id.iter())
+                    .chain(checkers)
+                    .any(|id| *id == p.id)
                     || (n.config.agent_role.is_some() && n.config.agent_role == p.role)
             })
         });

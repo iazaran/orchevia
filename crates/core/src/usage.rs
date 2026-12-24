@@ -695,7 +695,13 @@ pub fn usage_summary(db: &SqliteDb, filter: &UsageFilter) -> Result<UsageSummary
             if row.status == "retrying" {
                 summary.totals.retried_attempts += 1;
             }
-            let profile_id = agent_profiles.get(&row.node_id).cloned().flatten();
+            // An AI that only checked the answer of a step is another one.
+            let checked = meta.pointer("/secondOpinion/by");
+            let checked = checked.and_then(serde_json::Value::as_str);
+            let profile_id = match checked {
+                Some(id) => Some(id.to_string()),
+                None => agent_profiles.get(&row.node_id).cloned().flatten(),
+            };
             let profile = profiles
                 .entry(profile_id.clone())
                 .or_insert_with(|| UsageProfileRow {

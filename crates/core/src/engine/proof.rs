@@ -57,10 +57,15 @@ pub(super) async fn after_ai(db: &Arc<SqliteDb>, task: &TaskInput) {
     if practises(task) {
         return;
     }
-    let Some(row) = last(db, task).filter(|row| row.status == "succeeded") else {
+    let Some(row) = last(db, task) else {
         return;
     };
     let about: serde_json::Value = serde_json::from_str(&row.structured_json).unwrap_or_default();
+    // Other AIs look at the answer next, and its result takes this over.
+    let draft = crate::second_opinion::part_of(&about) == Some(crate::second_opinion::ANSWER);
+    if row.status != "succeeded" && !draft {
+        return;
+    }
     let Some(folder) = about["outputFolder"].as_str() else {
         return;
     };

@@ -4,16 +4,18 @@ import { mergeActiveRuns } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
 import { heldBy } from '../lib/nested';
 import { formatRelative, formatTime } from '../lib/time';
-import type { StoredNodeResult, StoredRun } from '../lib/workflow';
+import { asksAboutOpinions, pendingQuestions } from '../lib/questions';
+import { stepLabel } from '../lib/run-report';
+import type { StoredNodeResult, StoredRun, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { ApprovalDecision } from './ApprovalDecision';
 import { Notice } from './Notice';
+import { OpinionDecision } from './SecondOpinion';
 import { RunSent, SentLine, useSentActions } from './SentActions';
 
 /** What a run waits for besides an approval, which its own page asks. */
 function otherQuestion(run: StoredRun): string | null {
   const { execution } = run;
-  if (execution?.questionsPause !== undefined) return 'An AI has a question for you.';
   if (execution?.spendPause !== undefined) return 'It reached its limit of AI attempts.';
   if (execution?.usagePause !== undefined) return 'It reached your usage limit.';
   if (execution?.feedback?.pause !== undefined)
@@ -146,6 +148,89 @@ function WaitingRun({
   );
 }
 
+/** A run whose AI steps ask something. A disagreement about an answer is decided
+ * here, and other questions on the page of the run. */
+function AskingRun({
+  run,
+  name,
+  onOpen,
+}: {
+  run: StoredRun;
+  name: string;
+  onOpen: () => void;
+}): React.JSX.Element {
+  const [rows, setRows] = useState<StoredNodeResult[]>([]);
+  const [steps, setSteps] = useState<readonly WorkflowNode[]>([]);
+  const refreshRuns = useAppStore((s) => s.refreshRuns);
+  const refreshActiveRuns = useAppStore((s) => s.refreshActiveRuns);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const backend = getBackend();
+    Promise.all([backend.getRunResults(run.id), backend.getRunWorkflow(run.id)])
+      .then(([found, workflow]) => {
+        if (!alive) return;
+        setRows(found);
+        setSteps(workflow?.nodes ?? []);
+      })
+      // Then the page of the run shows it.
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [run.id, run.finishedAt, again]);
+  const asked = pendingQuestions(rows).flatMap((pending) => {
+    const row = rows.find(({ id }) => id === pending.resultId);
+    return row !== undefined && asksAboutOpinions(row) ? [{ pending, row }] : [];
+  });
+  if (asked.length === 0)
+    return (
+      <div className="waiting-run waiting-other">
+        <span>
+          <strong dir="auto">{name}</strong> An AI has a question for you.
+        </span>
+        <button type="button" className="btn" onClick={onOpen}>
+          Open run
+        </button>
+      </div>
+    );
+  return (
+    <details className="waiting-run" open>
+      <summary>
+        <span className="status-pill status-paused">Needs you</span>
+        <strong dir="auto">{name}</strong>
+        <time
+          className="field-hint"
+          dateTime={run.finishedAt ?? run.startedAt}
+          title={formatTime(run.finishedAt ?? run.startedAt)}
+        >
+          {formatRelative(run.finishedAt ?? run.startedAt)}
+        </time>
+      </summary>
+      {asked.map(({ pending, row }) => (
+        <OpinionDecision
+          key={pending.resultId}
+          runId={run.id}
+          pending={pending}
+          row={row}
+          stepName={stepLabel(
+            row.nodeId,
+            steps.find(({ id }) => id === row.nodeId)?.label,
+          )}
+          onAnswered={() => {
+            void Promise.all([refreshRuns(), refreshActiveRuns()])
+              .catch(() => undefined)
+              .then(() => setAgain((count) => count + 1));
+          }}
+        />
+      ))}
+      <button type="button" className="btn btn-ghost" onClick={onOpen}>
+        Open the whole run
+      </button>
+    </details>
+  );
+}
+
 /** Things whose answer got lost, over all runs: only the person can tell. */
 export function UnsureActions({
   onOpenRun,
@@ -207,7 +292,9 @@ export function WaitingRuns({
   // A text that is not true any more is not among those that only need a yes.
   const ready = waiting.filter((run) => run.notReady === undefined);
   const stopped = waiting.filter((run) => run.notReady !== undefined);
-  const firstQuestion = ready.find((run) => otherQuestion(run) === null)?.id;
+  const firstQuestion = ready.find(
+    (run) => run.execution?.questionsPause === undefined && otherQuestion(run) === null,
+  )?.id;
   return (
     <section className="waiting-list" aria-label="Waiting for your answer">
       {ready.length > 0 && (
@@ -232,6 +319,15 @@ export function WaitingRuns({
                 ? 'One text is not ready to go out'
                 : `${String(stopped.length)} texts are not ready to go out`}
             </h2>
+          );
+        if (run.execution?.questionsPause !== undefined)
+          return (
+            <AskingRun
+              key={run.id}
+              run={run}
+              name={nameOf(run)}
+              onOpen={() => onOpenRun(run.id)}
+            />
           );
         const other = otherQuestion(run);
         return other === null ? (

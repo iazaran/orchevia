@@ -7,6 +7,10 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
+/// What stands for the reason when a program ends without its last event.
+pub(crate) const NOT_COMPLETED: &str =
+    "CLI did not return a completed structured result; partial output is preserved.";
+
 const MAX_TEXT: usize = 200_000;
 const MAX_EVENT_BYTES: usize = 4_000_000;
 const MAX_DIGEST_FILES: usize = 100;
@@ -654,10 +658,7 @@ impl AgentOutput {
             self.incomplete = true;
         }
         if !self.complete && self.error.is_none() {
-            self.error = Some(
-                "CLI did not return a completed structured result; partial output is preserved."
-                    .into(),
-            );
+            self.error = Some(NOT_COMPLETED.into());
         }
     }
 

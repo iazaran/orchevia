@@ -846,5 +846,46 @@
         "fix": "If you know that it does not, turn on “This step stays on this computer” in the step."
       }
     }
+  ],
+  "checkers": [
+    {
+      "name": "AI service",
+      "profile": {
+        "id": "p",
+        "name": "Service with a key",
+        "adapter": "direct",
+        "model": "claude-sonnet-5",
+        "connection": { "service": "anthropic" }
+      },
+      "local": {
+        "code": "local-ai-outside",
+        "problem": "The AI 'Service with a key', which checks the answer, sends its texts to Anthropic, outside this computer.",
+        "fix": "Choose an AI on this computer to check it, such as Ollama or LM Studio."
+      }
+    },
+    {
+      "name": "AI here, also one that could read the web",
+      "profile": {
+        "id": "p",
+        "name": "Reader",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": { "service": "ollama", "web": true }
+      }
+    },
+    {
+      "name": "AI program",
+      "profile": { "id": "p", "name": "Claude Code", "adapter": "claude" },
+      "hide": {
+        "code": "private-opens-files",
+        "problem": "Claude Code, which checks the answer, can open files by itself, and Orchevia cannot hide anything in them.",
+        "fix": "Choose an AI service to check it, or allow it under “What may leave this computer”."
+      },
+      "local": {
+        "code": "local-ai-outside",
+        "problem": "The AI 'Claude Code', which checks the answer, sends its texts to Claude Code, outside this computer.",
+        "fix": "Choose an AI on this computer to check it, such as Ollama or LM Studio."
+      }
+    }
   ]
 }

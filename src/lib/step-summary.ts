@@ -9,7 +9,9 @@ import { standingOf } from './standing';
 import { dataChangeText, waitText, webStepText } from './plain-steps';
 import { missingIn } from './unfinished';
 import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
+import { opinionLine, partLabel } from './opinion-words';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
+import { opinionPart, opinionsIn } from './second-opinion';
 
 export interface DigestFile {
   path: string;
@@ -515,7 +517,13 @@ function executionLabels(
   metadata: Record<string, unknown>,
 ): string[] {
   const labels: string[] = [];
-  if (row.status === 'checked') labels.push('Feedback check');
+  const part = opinionPart(row);
+  if (row.status === 'checked')
+    labels.push(
+      part === null
+        ? 'Feedback check'
+        : partLabel(part.part, part.name ?? '', part.round).label,
+    );
   const correction = metadata.correction;
   if (isRecord(correction)) {
     const ids = Array.isArray(correction.feedbackIds)
@@ -654,14 +662,27 @@ export function summarizeStep(
       facts.push({ kind: 'outcome', text: `Took the ${branch} branch`, tone: 'neutral' });
   }
   // A question round (v0.5.3): what the step asked, then what came back.
+  const opinions = opinionsIn(row);
+  // The result shows them in full below.
+  if (opinions !== null && row.status === 'asking') {
+    const { text, tone } = opinionLine(opinions);
+    facts.push({ kind: 'outcome', text, tone });
+  }
+  const part = opinionPart(row);
   const asked = row.status === 'asking' ? roundOf(row) : null;
-  if (asked !== null)
+  if (asked !== null && opinions === null)
     facts.push({
       kind: 'outcome',
       text: `Asked you ${plural(asked.items.length, 'question')} before starting (round ${String(asked.round)})`,
       tone: 'warn',
     });
-  if (row.status === 'answered') {
+  const about = (options.results ?? []).find(
+    ({ id }) => id === metadata.questionsResultId,
+  );
+  const decided = about !== undefined && opinionPart(about) !== null;
+  if (row.status === 'answered' && decided)
+    facts.push({ kind: 'outcome', text: 'You decided what counts', tone: 'ok' });
+  else if (row.status === 'answered') {
     const answers = answersOf(row) ?? [];
     const given = answers.filter((a) => !isSkippedAnswer(a)).length;
     facts.push({
@@ -740,12 +761,16 @@ export function summarizeStep(
       : [];
   return {
     purpose:
-      row.status === 'checked'
-        ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
-        : row.status === 'answered'
-          ? 'Your answers, sent back to the step'
-          : (askedText(row, options.results ?? []) ??
-            stepPurpose(node, options.inputs ?? {})),
+      part !== null && row.status === 'checked'
+        ? partLabel(part.part, part.name ?? '', part.round).purpose
+        : row.status === 'checked'
+          ? `Checks feedback ${checkedIds.map((id) => `#${String(id)}`).join(', ')} against this step's work, without changing it`
+          : row.status === 'answered'
+            ? decided
+              ? 'Your decision about the opinions'
+              : 'Your answers, sent back to the step'
+            : (askedText(row, options.results ?? []) ??
+              stepPurpose(node, options.inputs ?? {})),
     doing: running
       ? (digest?.doing ??
         (node?.type === 'agent'

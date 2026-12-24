@@ -46,8 +46,8 @@ impl Attempts {
         }
     }
 
-    fn pay(&mut self, row: &Row) {
-        match row.cost {
+    fn pay(&mut self, cost: Option<f64>) {
+        match cost {
             Some(cost) => self.costs.push(cost),
             None => self.unknown_costs += 1,
         }
@@ -116,12 +116,14 @@ struct Row {
     by_itself: bool,
     items: Option<f64>,
     talk: bool,
+    /// The part of this row when other AIs check the answer.
+    part: Option<String>,
 }
 
 /// What a row says about itself, without its texts.
 const ABOUT: &str = "json_extract(n.structured_json, '$.branch', '$.reusedFrom.runId',
     '$.simulated', '$.notDispatched', '$.agentUsage.reported_cost_usd',
-    '$.stored', '$.sent')";
+    '$.stored', '$.sent', '$.secondOpinion.part')";
 const TYPES: &str = "json_type(n.structured_json, '$.standing') IS NOT NULL,
     json_type(n.structured_json, '$.rehearsed') IS NOT NULL,
     json_type(n.structured_json, '$.feedbackCheck') IS NOT NULL,
@@ -204,11 +206,12 @@ fn rows_of(db: &SqliteDb, ids: &[String]) -> DbResult<Vec<Vec<Row>>> {
             let about: String = row.get(5)?;
             let about: Value = serde_json::from_str(&about).unwrap_or_default();
             let practice = about[2] == true || about[2] == 1 || row.get::<_, bool>(7)?;
-            // A reused, simulated or stored answer says nothing about now.
+            let part = about[7].as_str().map(str::to_string);
+            // A reused, simulated or stored answer says nothing about now. The
+            // end of a check asks no AI itself, but it ends a real question.
             let real = about[1].is_null()
                 && !practice
-                && about[3] != true
-                && about[3] != 1
+                && (part.is_some() || (about[3] != true && about[3] != 1))
                 && about[5] != true
                 && about[5] != 1;
             let (started_at, finished_at) = (time(row.get(2)?), time(row.get(3)?));
@@ -229,6 +232,7 @@ fn rows_of(db: &SqliteDb, ids: &[String]) -> DbResult<Vec<Vec<Row>>> {
                 },
                 by_itself: row.get::<_, bool>(6)? || about[6] == true || about[6] == 1,
                 talk: row.get(8)?,
+                part,
                 items: row.get(9)?,
             };
             Ok(real.then_some(one))
@@ -256,6 +260,8 @@ struct Visit {
     before: f64,
     asked: bool,
     asked_at: Option<DateTime<Utc>>,
+    /// What an answer and its check by other AIs cost so far.
+    checked: Option<Option<f64>>,
 }
 
 fn same_settings(then: &Node, now: &Node) -> bool {
@@ -392,13 +398,33 @@ impl History {
     }
 }
 
-/// An attempt of an AI step, with what it cost.
+/// An attempt of an AI step, with what it cost. The answer, its check by other
+/// AIs and a correction are one attempt.
 fn attempt(attempts: &mut Attempts, visit: &mut Visit, run: usize, row: &Row) {
-    if matches!(
-        row.status.as_str(),
-        "succeeded" | "failed" | "retrying" | crate::questions::ASKING
-    ) {
-        attempts.pay(row);
+    match (row.status.as_str(), &row.part) {
+        ("checked", Some(_)) => {
+            visit.checked = Some(match visit.checked {
+                None => row.cost,
+                Some(before) => before.zip(row.cost).map(|(before, cost)| before + cost),
+            });
+            visit.before += row.duration_ms;
+        }
+        ("succeeded" | "failed", Some(_)) => match visit.checked.take() {
+            Some(cost) => attempts.pay(cost),
+            // All of it comes from an earlier run.
+            None => {
+                *visit = Visit {
+                    count: visit.count + 1,
+                    ..Visit::default()
+                };
+                return;
+            }
+        },
+        (_, Some(_)) => {}
+        ("succeeded" | "failed" | "retrying" | crate::questions::ASKING, None) => {
+            attempts.pay(row.cost);
+        }
+        _ => {}
     }
     ended(attempts, visit, run, row);
 }

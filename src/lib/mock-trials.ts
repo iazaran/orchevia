@@ -49,6 +49,7 @@ import {
 } from './from-n8n';
 import type { RoutineHow } from './routine';
 import { finalStepIds, reportResult, stepLabel } from './run-report';
+import { opinionOn, opinionPart, opinionRounds } from './second-opinion';
 import { missingIn, stoppedText } from './unfinished';
 import { isRecord, reportedSpend } from './run-controls';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
@@ -116,6 +117,7 @@ const MANNERS = new Set([
   'onlyReads',
   'publishes',
   'retry',
+  'secondOpinion',
   'sessionGroup',
   'sessionMaxTurns',
   'staysLocal',
@@ -133,14 +135,18 @@ const about = (row: StoredNodeResult): Record<string, unknown> => {
 /** What the AI steps of a run took, with the answers of then as they were then. */
 function workOf(workflow: Workflow, rows: StoredNodeResult[]): Work {
   const work: Work = { answers: 0, costUsd: 0, unknownCosts: 0, durationMs: 0 };
-  // An answer that broke a check cost as much as the one after it.
+  // An answer that broke a check cost as much as the one after it. So did the
+  // opinions of other AIs. The result after them cost nothing.
   const isWork = (row: StoredNodeResult): boolean =>
-    isAnswer(row) || (row.status === 'retrying' && brokenIn(row).length > 0);
+    isAnswer(row) ||
+    (row.status === 'retrying' && brokenIn(row).length > 0) ||
+    (row.status === 'checked' && opinionPart(row) !== null);
   for (const row of rows.filter(isWork)) {
     const said = about(row);
     const node = workflow.nodes.find(({ id }) => id === row.nodeId);
     if (node?.type !== 'agent' || typeof said.rehearsed === 'object') continue;
     if (isAnswer(row)) work.answers++;
+    if (opinionPart(row)?.part === 'result' && said.tookMs === undefined) continue;
     work.durationMs +=
       typeof said.tookMs === 'number' ? said.tookMs : (row.durationMs ?? 0);
     const cost = (said.agentUsage as { reported_cost_usd?: unknown } | undefined)
@@ -179,7 +185,7 @@ const filled = (value: unknown, vars: Vars): unknown =>
         : value;
 
 /** A short name for a text. */
-function named(text: string): string {
+export function named(text: string): string {
   let [a, b] = [0xdeadbeef, 0x41c6ce57];
   for (let at = 0; at < text.length; at++) {
     const code = text.charCodeAt(at);
@@ -188,6 +194,15 @@ function named(text: string): string {
   }
   return `${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}-${String(text.length)}`;
 }
+
+/** An AI without what only says how it is called. */
+const identity = (profile: AgentProfile | undefined): unknown =>
+  profile && [
+    profile.adapter,
+    profile.model ?? '',
+    profile.effort ?? '',
+    profile.permissionLevel ?? '',
+  ];
 
 /** A step that changes data and also reads files or mails for it. An optional
  * folder that the run leaves empty is nothing to read. */
@@ -231,7 +246,7 @@ const wentOnWith = (node: WorkflowNode, text: string): Answered => ({
   },
 });
 
-const untested = (node: WorkflowNode, why: string): Answered => ({
+export const untested = (node: WorkflowNode, why: string): Answered => ({
   status: 'succeeded',
   answer: noAnswer(stepLabel(node.id, node.label)),
   about: {
@@ -273,6 +288,23 @@ export class MockTrials {
     node: WorkflowNode,
     rows: StoredNodeResult[],
   ): string {
+    const first = this.firstQuestion(workflow, run, node, rows);
+    const setting = opinionOn(node);
+    if (setting === null) return first;
+    // Other AIs can lead to another answer.
+    const by = setting.by.map((id) => identity(this.host.profile(id)));
+    return named(
+      JSON.stringify([first, by, opinionRounds(setting), setting.whenOpen ?? 'ask']),
+    );
+  }
+
+  /** The same for the AI that writes the answer, whoever checks it. */
+  firstQuestion(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    rows: StoredNodeResult[],
+  ): string {
     const vars = { ...this.host.vars(workflow, run, rows), 'run.id': 'run' };
     const config = Object.fromEntries(
       Object.entries(node.config).filter(([name]) => !MANNERS.has(name)),
@@ -281,12 +313,7 @@ export class MockTrials {
       node.type === 'agent'
         ? this.host.profile(node.config.agentProfileId ?? '')
         : undefined;
-    const ai = profile && [
-      profile.adapter,
-      profile.model ?? '',
-      profile.effort ?? '',
-      profile.permissionLevel ?? '',
-    ];
+    const ai = profile && identity(profile);
     // An answer can be tested against the other checks as it is.
     const told = checksOn(node).filter((check) => !isTested(check));
     return named(
@@ -550,7 +577,7 @@ export class MockTrials {
             ...(row.exitCode === undefined ? {} : { exitCode: row.exitCode }),
             structured:
               node.type === 'agent'
-                ? { tookMs: row.durationMs ?? 0, ...structured }
+                ? { tookMs: this.tookThen(run, row), ...structured }
                 : structured,
           },
         });
@@ -581,6 +608,19 @@ export class MockTrials {
     } else if (run.status !== 'succeeded')
       outcome.problem = 'The run did not come to its end.';
     return { answers, outcome };
+  }
+
+  /** The time of an answer, with everything that other AIs said about it. */
+  private tookThen(run: StoredRun, result: StoredNodeResult): number {
+    if (opinionPart(result)?.part !== 'result') return result.durationMs ?? 0;
+    const own = this.host
+      .rows(run.id)
+      .filter((row) => row.nodeId === result.nodeId && row.id < result.id);
+    const before = own.filter(isAnswer).at(-1)?.id ?? 0;
+    return own
+      .filter((row) => row.id > before && row.status === 'checked')
+      .filter((row) => opinionPart(row) !== null)
+      .reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
   }
 
   private act(

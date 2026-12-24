@@ -918,7 +918,7 @@ fn shared() -> (Value, Vec<Value>) {
     let known = |id: &Value| -> Workflow {
         serde_json::from_value(shared["workflows"][id.as_str().unwrap()].clone()).unwrap()
     };
-    for id in ["child", "main", "new"] {
+    for id in ["child", "main", "new", "checked"] {
         db.upsert_workflow(&known(&json!(id))).unwrap();
     }
     for run in shared["runs"].as_array().unwrap() {

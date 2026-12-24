@@ -312,6 +312,43 @@ describe('summarizeStep', () => {
     ]);
   });
 
+  it('names the parts of a second opinion', () => {
+    const part = (secondOpinion: object, more = {}): ReturnType<typeof summarizeStep> =>
+      summarizeStep(
+        row({
+          status: 'checked',
+          structuredJson: JSON.stringify({ secondOpinion }),
+          ...more,
+        }),
+        agent,
+      );
+    expect(part({ part: 'answer' }).labels).toEqual(['First answer']);
+    const opinion = part({ part: 'opinion', by: 'codex', name: 'Codex', round: 0 });
+    expect(opinion.labels).toEqual(['Second opinion']);
+    expect(opinion.purpose).toBe('Codex checks the answer, without hearing the others');
+    expect(part({ part: 'opinion', by: 'codex', name: 'Codex', round: 1 }).purpose).toBe(
+      'Codex looks at its open points again',
+    );
+    expect(part({ part: 'reply', round: 1 }).purpose).toBe(
+      'The first AI corrects its answer or defends it',
+    );
+    const asked = row({
+      status: 'asking',
+      structuredJson: JSON.stringify({ secondOpinion: { part: 'asks' } }),
+    });
+    const decided = summarizeStep(
+      row({
+        id: 2,
+        status: 'answered',
+        structuredJson: JSON.stringify({ questionsResultId: 1, answers: [] }),
+      }),
+      agent,
+      { results: [asked] },
+    );
+    expect(decided.purpose).toBe('Your decision about the opinions');
+    expect(decided.facts[0]?.text).toBe('You decided what counts');
+  });
+
   it('keeps paths outside the repository whole', () => {
     expect(displayPath('/work/repo/src/a.ts', '/work/repo/')).toBe('src/a.ts');
     expect(displayPath('/etc/hosts', '/work/repo')).toBe('/etc/hosts');

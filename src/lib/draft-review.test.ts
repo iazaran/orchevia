@@ -413,3 +413,17 @@ it('tells what may leave this computer, and which steps do not fit it', () => {
     /draft: The AI/,
   );
 });
+
+it('names the AIs that check an answer, and says when it asks the person', () => {
+  const risks = (whenOpen?: 'goOn'): string => {
+    const preview = fixture();
+    const draft = preview.workflow.nodes.find(({ id }) => id === 'draft');
+    if (draft === undefined) throw new Error('no draft');
+    draft.config.secondOpinion = { by: [claude.id], ...(whenOpen && { whenOpen }) };
+    return review(preview).risks.join('\n');
+  };
+  expect(risks()).toContain(
+    `lets ${claude.name} check its answer, and asks you when they do not agree.`,
+  );
+  expect(risks('goOn')).toContain(`lets ${claude.name} check its answer.`);
+});

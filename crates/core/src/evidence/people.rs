@@ -66,6 +66,8 @@ fn answers(one: &One<'_>, row: &StoredNodeResult) -> Option<Decision> {
     let answers = questions::answers_of(row)?;
     let asked = one.about(row)["questionsResultId"].as_i64()?;
     let round = one.rows.iter().find(|other| other.id == asked)?;
+    // The points of other AIs stand beside their answer (`opinions.rs`).
+    let short = questions::is_second_opinion(round);
     let said: HashMap<&str, String> = (answers.iter())
         .map(|answer| {
             let mut words = answer.choices.clone();
@@ -78,7 +80,10 @@ fn answers(one: &One<'_>, row: &StoredNodeResult) -> Option<Decision> {
         answers: (questions::round_of(round)?.items.into_iter())
             .map(|item| Answered {
                 answer: said.get(item.id.as_str()).cloned().unwrap_or_default(),
-                question: item.question,
+                question: match item.question.split_once('\n') {
+                    Some((first, _)) if short => first.to_string(),
+                    _ => item.question,
+                },
             })
             .collect(),
         device: one.devices.get(What::Result, row.id),

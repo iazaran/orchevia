@@ -492,6 +492,10 @@ pub struct NodeConfig {
     /// told these rules, and its answer is tested against them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<crate::checks::Check>,
+    /// Other AIs check the answer of this AI step (v1.2.0,
+    /// `second_opinion.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_opinion: Option<crate::second_opinion::SecondOpinion>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -1081,6 +1085,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "step-unfinished",
     "step-unfinished-invalid",
     "step-checks-invalid",
+    "step-second-opinion-invalid",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -1788,6 +1793,14 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             push_error(
                 &mut issues,
                 "step-checks-invalid",
+                problem,
+                Some(node.id.clone()),
+            );
+        }
+        for problem in crate::second_opinion::problems(node) {
+            push_error(
+                &mut issues,
+                "step-second-opinion-invalid",
                 problem,
                 Some(node.id.clone()),
             );

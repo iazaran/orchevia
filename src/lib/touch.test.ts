@@ -234,6 +234,28 @@ describe('what a workflow can touch', () => {
     ]);
   });
 
+  it('names the AIs that check an answer, which only get the texts', () => {
+    const service = aiService('ollama');
+    if (service === undefined) throw new Error('no Ollama');
+    const profiles = [
+      profile('claude', { permissionLevel: 'cliSettings' }),
+      profile('codex', { adapter: 'codex', permissionLevel: 'fullAccess' }),
+      profile('local', { adapter: 'direct', connection: newConnection(service) }),
+    ];
+    const step: NodeConfig = { agentProfileId: 'claude', prompt: 'Go' };
+    const alone = touchLabel(chain('w', ['a', 'agent', step]), names({ profiles }));
+    const by = ['codex', 'local', 'gone'];
+    const checked = chain('w', ['a', 'agent', { ...step, secondOpinion: { by } }]);
+    const label = touchLabel(checked, names({ profiles }));
+    const what = label.touches.map((one) => `${one.what} ${one.where.join(', ')}`);
+    expect(what).toContain('Gives texts to an AI Claude Code, Codex');
+    expect(what).toContain('Asks an AI on this computer Ollama');
+    expect(what).toContain('Asks an AI the one you choose');
+    // Codex may do everything elsewhere, but not here.
+    expect(what.join()).not.toContain('Can do anything');
+    expect(label.touches.length).toBe(alone.touches.length + 2);
+  });
+
   it('names the files and the mailbox that a check of facts reads', () => {
     const workflow = chain('guests', [
       'check',

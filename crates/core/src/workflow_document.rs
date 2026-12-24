@@ -98,6 +98,7 @@ const CONFIG_KEYS: &[&str] = &[
     "maxQuestionRounds",
     "unfinished",
     "checks",
+    "secondOpinion",
 ];
 /// Whether a step can have this setting, also those that a document writes in
 /// another place.
@@ -347,7 +348,14 @@ pub fn export_document(
     }
     let mut nodes = Vec::new();
     for node in &workflow.nodes {
-        let mut config = serde_json::to_value(&node.config).map_err(|e| e.to_string())?;
+        let mut named = node.config.clone();
+        for id in named.second_opinion.iter_mut().flat_map(|one| &mut one.by) {
+            // Names work on another computer too.
+            if let Some(profile) = profiles.iter().find(|profile| profile.id == *id) {
+                id.clone_from(&profile.name);
+            }
+        }
+        let mut config = serde_json::to_value(&named).map_err(|e| e.to_string())?;
         if let Some(object) = config.as_object_mut() {
             object.remove("agentProfileId");
             object.remove("agentRole");
@@ -486,6 +494,12 @@ fn read_document(
             serde_json::from_value(config).map_err(|e| format!("Invalid node config: {e}"))?;
         if n.kind != NodeKind::Agent && (n.role.is_some() || n.profile_name.is_some()) {
             return Err("Profile/role selection is only valid on Agent nodes.".into());
+        }
+        for name in config.second_opinion.iter_mut().flat_map(|one| &mut one.by) {
+            // One that this computer does not have stays, and the step says so.
+            if let Some(id) = find_profile_by_name(name, profiles)? {
+                *name = id;
+            }
         }
         // A named helper wins. One this computer does not have falls back to
         // the step's role, or the role its name says (`Claude Code — Analyst`),

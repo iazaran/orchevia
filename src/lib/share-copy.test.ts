@@ -87,4 +87,7 @@ it('knows accounts and browsers that no rule would find', () => {
     { kind: 'account', value: '#shop' },
     { kind: 'host', value: 'Phone of Noor (a1b2c3)' },
   ]);
+  const opinions = [{ nodeId: 'a', step: 'A', device: { browser: 'Tablet of Mia' } }];
+  const checked = { ...example, opinions } as unknown as Evidence;
+  expect(knownIn(checked)).toContainEqual({ kind: 'host', value: 'Tablet of Mia' });
 });

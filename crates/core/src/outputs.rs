@@ -873,7 +873,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             serde_json::from_str(&row.structured_json).unwrap_or(serde_json::Value::Null);
         if metadata.get("reusedFrom").is_some()
             || metadata.get("feedbackCheck").is_some()
-            || metadata["notDispatched"] == true
+            || (metadata["notDispatched"] == true && !crate::second_opinion::is_result(&metadata))
             || metadata["simulated"] == true
         {
             continue;

@@ -251,7 +251,8 @@ export function knownIn(evidence: Evidence): PrivateText[] {
     add('account', one.account);
     if (one.kind === 'message' || one.kind === 'draft') add('account', one.target);
   }
-  for (const one of evidence.decisions) add('host', one.device?.browser);
+  for (const one of [...evidence.decisions, ...(evidence.opinions ?? [])])
+    add('host', one.device?.browser);
   // The rules leave a mail address and a link their own word.
   return known.filter(
     ({ value }, index) =>

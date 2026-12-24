@@ -531,6 +531,25 @@ No schema bump: older workflows never ask.
 
 No schema bump: a workflow without checks works as before.
 
+## A second opinion (v1.2.0)
+
+- `secondOpinion` (AI steps, optional): other AIs check the answer before the next step gets it.
+  - `by` (required list): the ids of one to three AIs, each once.
+  - `rounds` (optional integer 1 or 2, default 1): how often a disagreement goes back to the first AI.
+  - `whenOpen` (optional): `ask` (default) waits for the person, `goOn` notes the disagreement, `fail`
+    lets the step fail.
+- Validation refuses a wrong setting with `step-second-opinion-invalid`. A run does not start when one of
+  these AIs is gone or cannot be held to only reading.
+- In a run, the first answer, each opinion and each reply are `checked` rows with
+  `structured.secondOpinion.part` (`answer`, `opinion`, `reply`). They count as AI attempts and never feed
+  `{{node.<id>.output}}`. The question to the person is an `asking` row (`asks`), and the row that counts
+  has the part `result` with all opinions and what Orchevia found.
+- Files of the portable format name these AIs by their names instead of their ids. When a computer has no AI
+  with such a name, the step says so.
+
+No schema bump: a workflow without it works as before. See
+[Let another AI check the answer](./second-opinion.md).
+
 ## Agent prompt variables
 
 Templates support `{{dotted.path}}` placeholders (no expressions, no eval):

@@ -113,6 +113,9 @@ pub struct ProposalNodeConfig {
     pub ask_questions: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_question_rounds: Option<u32>,
+    /// Other AIs that check the answer, by their exact names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_opinion: Option<crate::second_opinion::SecondOpinion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -489,6 +492,37 @@ pub fn compile_proposal_with_profiles(
     )
 }
 
+/// The other AIs that a draft wants to check an answer. One that is not here is
+/// named for the person and left out, so that the rest can be used.
+fn second_opinion(
+    wanted: &crate::second_opinion::SecondOpinion,
+    kind: NodeKind,
+    label: &str,
+    profiles: &[crate::agents::AgentProfile],
+    repairs: &mut Vec<String>,
+) -> Option<crate::second_opinion::SecondOpinion> {
+    use crate::second_opinion::{MOST_CHECKERS, MOST_ROUNDS};
+    if kind != NodeKind::Agent {
+        return None;
+    }
+    let mut by: Vec<String> = Vec::new();
+    for name in &wanted.by {
+        match crate::agents::resolve_profile_name(name, profiles) {
+            Ok(id) if by.contains(&id) => {}
+            Ok(id) => by.push(id),
+            Err(problem) => repairs.push(format!(
+                "'{label}': no other AI was set to check the answer. {problem}"
+            )),
+        }
+    }
+    by.truncate(MOST_CHECKERS);
+    (!by.is_empty()).then(|| crate::second_opinion::SecondOpinion {
+        by,
+        rounds: wanted.rounds.map(|rounds| rounds.clamp(1, MOST_ROUNDS)),
+        when_open: wanted.when_open,
+    })
+}
+
 /// `saved` names steps that already exist in the user's workflow: they may
 /// still be unfinished (v0.1.22 saves those), so generation-only "required"
 /// checks do not reject them; workflow validation reports them instead.
@@ -605,6 +639,9 @@ fn compile_proposal_inner(
             }
             config.agent_profile_id = Some(crate::agents::resolve_profile_name(name, profiles)?);
             config.agent_role = None;
+        }
+        if let Some(wanted) = &pn.config.second_opinion {
+            config.second_opinion = second_opinion(wanted, kind, &label, profiles, &mut repairs);
         }
         if pn.config.dependencies.publishes {
             config.publishes = Some(true);
@@ -1596,6 +1633,9 @@ pub fn compile_assistance_proposal(
                 if node.kind == old.kind {
                     // A correction of the person outlives a new draft.
                     node.config.checks = old.config.checks.clone();
+                    if patch.config.second_opinion.is_none() {
+                        node.config.second_opinion = old.config.second_opinion.clone();
+                    }
                     node.config.unfinished = old.config.unfinished.clone();
                     if crate::unfinished::problem(node).is_some() {
                         node.config.unfinished = None;
@@ -1833,6 +1873,16 @@ pub fn build_assistance_context(
                 if let Some(role) = config.remove("agentRole") {
                     config.insert("role".into(), role);
                 }
+                let by = config
+                    .get_mut("secondOpinion")
+                    .and_then(|setting| setting.get_mut("by"))
+                    .and_then(serde_json::Value::as_array_mut);
+                for id in by.into_iter().flatten() {
+                    let found = profiles.iter().find(|p| id.as_str() == Some(p.id.as_str()));
+                    if let Some(profile) = found {
+                        *id = serde_json::json!(profile.name);
+                    }
+                }
             }
         }
     }
@@ -1997,6 +2047,7 @@ Rules (violations are rejected, be precise):
 - For everyday work use the person's words. Ask for missing source material, tone or audience with askQuestions. For example, turn notes into a draft email with a writer, preserving names, dates and decisions. Do not assume a code project or send a draft unless asked. Briefly explain significant profile choices in the plan.
 - Agent cost controls are optional. Use a session group only when the assigned profile is Claude Code or Codex. Other profiles use contextRefs to pass relevant prior outputs. config.sessionGroup (a short name or template, max 256 characters) reuses context only within this run, exact profile and directory; sessionMaxTurns is 1-20, default 4. Share a group between an implementer and later fixes, with a short follow-up prompt. Keep independent reviewers fresh or in separate groups. In multi-item loops include an item key in the group so unrelated items do not share context. Never duplicate a full earlier prompt/output when the session already knows it.
 - Questions for the person: when a step needs choices only the person can make (audience, scope, tone, preferences) or the goal uses a skill or plugin that interviews the user first, set config.askQuestions true on that Agent step (optional maxQuestionRounds 1-10, default 3). The run pauses until the person answers in Runs, then the step continues with the answers. Leave it off for steps that need nothing from the person, and never add an input or Human Approval only to collect such answers.
+- Second opinion: only when the person asks that another AI checks or verifies an answer, set config.secondOpinion on the Agent step that writes it: {{"by":["<exact profile name>"]}} with one to three names of other profiles, best of another provider than the one of the step. Orchevia asks them, tests their quotes, lets the first AI correct or defend its answer and asks the person when they do not agree. Do not add review steps, conditions or loops for the same purpose, and never add this by yourself.
 - For cross-agent handoffs use config.contextRefs ["<completed-node-key>"] (max 16) and contextMaxChars (256-64000, default 12000 combined excerpt characters). These append marked head/tail excerpts and retain full run logs. Include only relevant predecessors; do not also inline the same outputs in the prompt. This is truncation, not semantic summarization; choose a sufficient budget when exact detail matters. Longer sessions may cost more; no guaranteed savings. Preserve existing cost settings when assisting unless the user requests a change. Custom CLI profiles cannot use session groups.
 - Prompts are task instructions, never CLI invocations: no bare `-p`/`--model`/binary names/permission flags inside prompts. Those belong to Agent Profiles, not to the text the agent reads.
 - Labels are short canvas titles: imperative, at most ~60 characters, no file paths, no $VARIABLES, no ticket keys. Details go in the prompt/config, not the label.
@@ -2904,6 +2955,48 @@ Good luck!"#;
         assert!(many.repairs.iter().any(|r| r.contains("question rounds")));
         assert_eq!(settings(&compile(r#""maxQuestionRounds":2"#)).1, None);
         assert!(many.blocking_errors().is_empty());
+    }
+
+    #[test]
+    fn a_draft_can_name_the_ais_that_check_an_answer() {
+        let profiles: Vec<crate::agents::AgentProfile> =
+            serde_json::from_value(serde_json::json!([
+                {"id": "p-second", "name": "Second", "adapter": "codex"},
+                {"id": "p-third", "name": "Third", "adapter": "claude"}
+            ]))
+            .unwrap();
+        let compile = |setting: &str| {
+            let draft = PROPOSAL.replace(
+                "\"role\":\"planning\"",
+                &format!(r#""role":"planning","secondOpinion":{setting}"#),
+            );
+            let proposal = parse_proposal(&draft).unwrap();
+            compile_proposal_with_profiles(&proposal, &role_map(), "w", None, &profiles).unwrap()
+        };
+        let by = |preview: &CompiledPreview| {
+            let setting = preview.workflow.nodes[1].config.second_opinion.clone();
+            setting.map(|one| (one.by, one.rounds))
+        };
+        let both = compile(r#"{"by":["Second","Third","Second"],"rounds":9}"#);
+        assert_eq!(
+            by(&both),
+            Some((vec!["p-second".into(), "p-third".into()], Some(2)))
+        );
+        assert!(both.blocking_errors().is_empty());
+        // A name that nobody here has is told, and the rest can be used.
+        let one = compile(r#"{"by":["Nobody","Third"]}"#);
+        assert_eq!(by(&one), Some((vec!["p-third".into()], None)));
+        assert!(one.repairs.iter().any(|note| note.contains("Nobody")));
+        let none = compile(r#"{"by":["Nobody"]}"#);
+        assert_eq!(by(&none), None);
+        // Nobody adds it unasked.
+        assert_eq!(
+            by(
+                &compile_proposal(&parse_proposal(PROPOSAL).unwrap(), &role_map(), "w", None)
+                    .unwrap()
+            ),
+            None
+        );
     }
 
     #[test]

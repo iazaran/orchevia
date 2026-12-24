@@ -31,6 +31,7 @@ import {
   resolveAutomationInputs,
   scheduleTrustError,
 } from './scheduler';
+import { checkersOf, opinionOn, type MissingChecker, type Same } from './second-opinion';
 import { missingIn } from './unfinished';
 import {
   classifyEdgeLabel,
@@ -48,6 +49,10 @@ export interface PreflightHost {
   server: (id: string) => McpServerConfig | undefined;
   /** What this computer lacks for a step, with what to do after it. */
   missing: (node: WorkflowNode) => string | null;
+  /** The AIs that should check its answer and cannot. */
+  checkers: (
+    node: WorkflowNode,
+  ) => { id: string; code: MissingChecker; message: string }[];
   /** The monthly budget is used up and holds what starts by itself. */
   held: boolean;
   /** Whether a new mail starts this workflow. */
@@ -73,6 +78,13 @@ function inTwo(message: string, otherwise: string): { problem: string; fix: stri
     ? { problem: `${text}.`, fix: otherwise }
     : { problem: `${text.slice(0, at)}.`, fix: `${text.slice(at + 2)}.` };
 }
+
+/** What two AIs have in common, as a code and in words. */
+const SAME: Record<Same, [string, string]> = {
+  ai: ['same-ai', 'is the same AI'],
+  model: ['same-ai-model', 'uses the same model'],
+  provider: ['same-ai-provider', 'comes from the same provider'],
+};
 
 const goesOn = (workflow: Workflow, node: WorkflowNode): boolean =>
   workflow.edges.some(
@@ -259,7 +271,59 @@ export function mockPreflight(
     if (leads !== undefined && !contacts.includes(leads)) contacts.push(leads);
   }
 
+  /** The other AIs that check the answer of a step. */
+  function secondOpinion(node: WorkflowNode, here: Partial<Finding>): void {
+    const setting = opinionOn(node);
+    if (setting === null) return;
+    if ((setting.whenOpen ?? 'ask') === 'ask' && by.kind !== 'person')
+      add({
+        code: 'waits-for-opinions',
+        kind: 'waits',
+        severity: 'fine',
+        problem:
+          'When the AIs do not agree about the answer, the run waits until you decide, also at night.',
+        fix: 'Answer in the Inbox or on your phone, or choose another way in the step.',
+        place: 'step',
+        ...here,
+      });
+    const writer = host.profiles.find((one) => one.id === node.config.agentProfileId);
+    for (const one of checkersOf(setting, writer, host.profiles)) {
+      if (one.same !== undefined)
+        add({
+          code: SAME[one.same][0],
+          kind: 'ai',
+          severity: 'fine',
+          problem: `“${one.name}” checks the answer and ${SAME[one.same][1]} as ${one.sameAs === undefined ? 'the one that writes it' : `“${one.sameAs}”, which checks it too`}. They can make the same mistakes.`,
+          fix: 'Choose an AI of another provider to check the answer.',
+          place: 'step',
+          profileId: one.id,
+          ...here,
+        });
+    }
+    const missing = host.checkers(node);
+    for (const { code, message } of missing) {
+      const ready = code !== 'ai-service-not-ready';
+      const fix = ready
+        ? 'Choose another AI to check the answer.'
+        : 'Look at this AI in Settings → AI agents, or choose another one to check the answer.';
+      add({
+        code,
+        kind: 'ai',
+        severity: 'stops',
+        ...inTwo(message, fix),
+        place: ready ? 'step' : 'agents',
+        ...here,
+      });
+    }
+    for (const id of setting.by) {
+      const profile = host.profiles.find((one) => one.id === id);
+      if (profile !== undefined && !missing.some((one) => one.id === id))
+        signIn(profile, here);
+    }
+  }
+
   function agent(node: WorkflowNode, here: Partial<Finding>): void {
+    secondOpinion(node, here);
     if (node.config.askQuestions === true && by.kind !== 'person')
       add({
         code: 'waits-for-answers',
@@ -299,6 +363,10 @@ export function mockPreflight(
         });
       return;
     }
+    signIn(profile, here);
+  }
+
+  function signIn(profile: AgentProfile, here: Partial<Finding>): void {
     if (profile.connection !== undefined) return;
     add({
       code: 'ai-sign-in-unknown',

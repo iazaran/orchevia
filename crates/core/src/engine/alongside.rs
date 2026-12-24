@@ -420,7 +420,13 @@ impl Engine {
                     (Some(_), _) => {}
                     (None, NodeKind::Agent) => {
                         let id = node.config.agent_profile_id.as_deref().unwrap_or("");
-                        asks.extend(profile(id).map(|profile| asked(name, &profile)));
+                        let by = crate::second_opinion::on(node);
+                        let ids = std::iter::once(id)
+                            .chain(by.iter().flat_map(|one| one.by.iter().map(String::as_str)));
+                        asks.extend(
+                            ids.filter_map(profile)
+                                .map(|profile| asked(name.clone(), &profile)),
+                        );
                     }
                     (
                         None,

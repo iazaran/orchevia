@@ -2,6 +2,8 @@
  * What is certain about a run (mirror of `orchevia-core` `evidence.rs`), and
  * the sentences for it. The page and the copy to share use the same ones.
  */
+import { opinionLine, opinionNotes, pointState, quoteState } from './opinion-words';
+import { checkerName, saidNow, type OpinionPoint, type Opinions } from './second-opinion';
 import {
   kindWords,
   STATE_PILL,
@@ -123,6 +125,21 @@ export interface Disagreement {
   settled?: boolean;
 }
 
+/** What other AIs said about the answer of a step (`second-opinion.ts`). */
+export interface CheckedAnswer extends Opinions {
+  nodeId: string;
+  step: string;
+  at?: string;
+  /** The run waits for the person to decide. */
+  waits?: boolean;
+  /** The step failed because of it. */
+  failed?: boolean;
+  /** The result comes from an earlier run. */
+  earlier?: boolean;
+  /** On which device the person decided. */
+  device?: DecidedOn;
+}
+
 /** Where a person decided. Without a name it was on the computer itself. */
 export interface DecidedOn {
   browser?: string;
@@ -182,7 +199,9 @@ export interface OpenThing {
     | 'feedback'
     | 'changed'
     | 'claim'
-    | 'disagreement';
+    | 'disagreement'
+    | 'opinion'
+    | 'notChecked';
   step?: string;
   words?: string;
   note?: string;
@@ -208,6 +227,8 @@ export interface Evidence {
   checks: Check[];
   statements: Statement[];
   disagreements: Disagreement[];
+  /** Not there when no other AI was to check an answer. */
+  opinions?: CheckedAnswer[];
   decisions: Decision[];
   outside: SentOutside[];
   open: OpenThing[];
@@ -317,7 +338,14 @@ export interface ProofLine {
 }
 
 export type ProofGroupId =
-  'open' | 'checks' | 'disagreements' | 'statements' | 'decisions' | 'outside' | 'about';
+  | 'open'
+  | 'checks'
+  | 'opinions'
+  | 'disagreements'
+  | 'statements'
+  | 'decisions'
+  | 'outside'
+  | 'about';
 
 export interface ProofGroup {
   id: ProofGroupId;
@@ -647,6 +675,59 @@ function disagreementLine(one: Disagreement, index: number): ProofLine {
   };
 }
 
+/** What one AI says about one place of the answer, with the tested quote. */
+function pointNotes(one: CheckedAnswer, point: OpinionPoint): ProofNote[] {
+  const said = saidNow(point);
+  const name = checkerName(one, point.by);
+  const state = quoteState(said);
+  const open = point.end === 'open' && one.decided === undefined;
+  return [
+    {
+      words: `${name}: ${pointState(point).words}. The words of the answer:`,
+      quote: said.words,
+      ...(open && { tone: 'warn' as const }),
+    },
+    ...(said.why === undefined || said.why === ''
+      ? []
+      : [{ words: 'It says why:', quote: said.why }]),
+    {
+      words: state.words,
+      ...(said.quote !== undefined && said.quote !== '' && { quote: said.quote }),
+    },
+    ...(point.reply?.why === undefined
+      ? []
+      : [{ words: 'The first AI answers:', quote: point.reply.why }]),
+  ];
+}
+
+function answerLine(one: CheckedAnswer, index: number): ProofLine {
+  const { text, tone } = opinionLine(one, true);
+  return {
+    key: `opinions ${String(index)}`,
+    ours: true,
+    state:
+      tone === 'ok'
+        ? { words: 'Nothing found', pill: CALM }
+        : one.decided !== undefined
+          ? { words: 'Decided', pill: CALM }
+          : { words: 'Open', pill: LOOK },
+    title: text,
+    about: present([
+      one.step,
+      one.writer !== '' && `written by ${one.writer}`,
+      one.device !== undefined && deviceWords(one.device),
+    ]),
+    ...(one.at !== undefined && { at: one.at }),
+    notes: [
+      ...opinionNotes(one).map((words) => ({ words })),
+      ...(one.earlier === true
+        ? [{ words: 'The result comes from an earlier run.' }]
+        : []),
+      ...one.points.flatMap((point) => pointNotes(one, point)),
+    ],
+  };
+}
+
 const DECISION: Record<Decision['kind'], { words: string; pill: string }> = {
   approved: { words: 'Approved', pill: OK },
   rejected: { words: 'Rejected', pill: BAD },
@@ -825,6 +906,8 @@ const OPEN: Record<OpenThing['kind'], string> = {
   changed: 'Changed since it was checked',
   claim: 'An AI says it tested, and no step did',
   disagreement: 'Reviewers do not agree',
+  opinion: 'Another AI disagrees with this',
+  notChecked: 'This AI did not check the answer',
 };
 
 function openLine(one: OpenThing, index: number): ProofLine {
@@ -860,6 +943,12 @@ export function proofGroups(evidence: Evidence): ProofGroup[] {
       id: 'checks',
       title: 'What was checked',
       lines: evidence.checks.map(checkLine),
+    },
+    {
+      id: 'opinions',
+      title: 'What other AIs say about an answer',
+      hint: 'These are opinions of AIs. Orchevia only tested whether their quotes are in the texts.',
+      lines: (evidence.opinions ?? []).map(answerLine),
     },
     {
       id: 'disagreements',

@@ -47,6 +47,7 @@ import { WhatTheAiGets } from './AiTexts';
 import { WorkflowPrivacy } from './PrivacyChoice';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
+import { SecondOpinionEditor } from './SecondOpinionEditor';
 import { ChecksEditor } from './ChecksEditor';
 import { ConditionEditor } from './ConditionEditor';
 import { DirPicker } from './DirPicker';
@@ -1828,6 +1829,18 @@ export function NodeInspector(): React.JSX.Element | null {
             onChange={(checks) => {
               const { checks: _old, ...config } = node.config;
               patch(checks.length === 0 ? config : { ...config, checks }, node.label);
+            }}
+          />
+          <SecondOpinionEditor
+            key={`opinion-${node.id}`}
+            node={node}
+            privacy={privacy}
+            onChange={(setting) => {
+              const { secondOpinion: _old, ...config } = node.config;
+              patch(
+                setting === undefined ? config : { ...config, secondOpinion: setting },
+                node.label,
+              );
             }}
           />
           <div className="field">

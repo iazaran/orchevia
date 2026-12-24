@@ -23,6 +23,7 @@ import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { kindOne, PRIVATE_KINDS, type PrivateKind } from './private-text';
 import { commandOnlyReads } from './rehearsal';
+import { opinionOn } from './second-opinion';
 import { missingIn } from './unfinished';
 import { programName, type Workflow, type WorkflowNode } from './workflow';
 
@@ -372,6 +373,29 @@ export function conflictOf(
   }
 }
 
+/** Why an AI cannot check the answer of a step. It only answers, so what it may do
+ * otherwise does not count. */
+export function checkerConflict(
+  privacy: Privacy,
+  profile: AgentProfile,
+): Conflict | null {
+  const to = providerOf(profile);
+  if (to.here || privacy.mayLeave === 'everything') return null;
+  if (privacy.mayLeave === 'local')
+    return {
+      code: 'local-ai-outside',
+      problem: `The AI '${profile.name}', which checks the answer, sends its texts to ${to.name}, outside this computer.`,
+      fix: 'Choose an AI on this computer to check it, such as Ollama or LM Studio.',
+    };
+  return !to.opensFiles || privacy.openFiles === true
+    ? null
+    : {
+        code: 'private-opens-files',
+        problem: `${to.name}, which checks the answer, can open files by itself, and Orchevia cannot hide anything in them.`,
+        fix: 'Choose an AI service to check it, or allow it under “What may leave this computer”.',
+      };
+}
+
 /** Every finished step of a workflow that cannot work with the choice. */
 export const conflictsIn = (
   privacy: Privacy,
@@ -384,12 +408,18 @@ export const conflictsIn = (
   workflow.nodes
     .filter((node) => missingIn(node) === undefined)
     .flatMap((node) => {
-      const conflict = conflictOf(
-        privacy,
-        node,
-        known.profiles.find(({ id }) => id === node.config.agentProfileId),
-        known.servers?.find(({ id }) => id === node.config.mcpServerId),
-      );
+      const conflict =
+        conflictOf(
+          privacy,
+          node,
+          known.profiles.find(({ id }) => id === node.config.agentProfileId),
+          known.servers?.find(({ id }) => id === node.config.mcpServerId),
+        ) ??
+        (opinionOn(node)?.by ?? [])
+          .flatMap((by) => known.profiles.filter(({ id }) => id === by))
+          .map((profile) => checkerConflict(privacy, profile))
+          .find((found) => found !== null) ??
+        null;
       return conflict === null ? [] : [{ node, conflict }];
     });
 

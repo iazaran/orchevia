@@ -1,4 +1,4 @@
-use super::strict::{conflict, filled_conflict};
+use super::strict::{checker_conflict, conflict, filled_conflict};
 use super::*;
 use crate::mcp::McpServerConfig;
 use crate::plain_steps_tests::{flow, step};
@@ -53,6 +53,27 @@ fn the_page_and_the_engine_refuse_the_same_steps() {
             );
         }
     }
+}
+
+#[test]
+fn the_page_and_the_engine_refuse_the_same_ais_that_check() {
+    for case in shared()["checkers"].as_array().unwrap() {
+        let ai = profile(case["profile"].clone());
+        for may_leave in ["everything", "hide", "local"] {
+            let chosen = privacy(json!({ "mayLeave": may_leave }));
+            let found = checker_conflict(&chosen, &ai)
+                .map(|one| json!({ "code": one.code, "problem": one.problem, "fix": one.fix }));
+            assert_eq!(
+                json!(found),
+                case.get(may_leave).cloned().unwrap_or_default(),
+                "{may_leave}: {}",
+                case["name"]
+            );
+        }
+    }
+    let ai = profile(json!({"id": "c", "name": "Claude", "adapter": "claude"}));
+    let allowed = privacy(json!({"mayLeave": "hide", "openFiles": true}));
+    assert_eq!(checker_conflict(&allowed, &ai), None);
 }
 
 #[test]
