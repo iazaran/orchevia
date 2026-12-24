@@ -99,3 +99,16 @@ version. Nothing starts before a person saves it and presses **Check server**.
 - The mark `onlyReads` belongs to one exact step. It goes when the step does something else, and
   never comes with a file or a draft.
 - **Only what was rehearsed runs for real.** After a change the button rehearses again.
+
+## Undo file changes
+
+`undo.rs` looks at the folder of every AI and command step before and after it.
+
+- **Copies, not Git.** Most people have no repository, and a stash or commit of ours would surprise
+  those who do. Copies are stored once per content, so ten runs in a folder cost little more than one.
+- **Around each step, not around the run.** A run can wait two days for an approval, and what the
+  person writes meanwhile is not the run's work.
+- **Doubt is shown, not decided.** When something else changed a file too, it is listed without a
+  tick. After a crash nothing is taken for the run's own work.
+- **Undo can be undone.** What is there is copied and written down before anything is put back.
+- **A step never fails because of it.** Without room, rights or time, there is less to undo.

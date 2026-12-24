@@ -54,6 +54,11 @@ All notable changes are recorded here, following
   it would have done, with the exact text, and **Run it for real** does it. Commands are checked
   with every option and value filled in, and Claude Code and Codex get no apps, plug-ins or hooks.
 
+- **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
+  page lists every file that an AI or a command changed, made or deleted. Put all of them back, or
+  only some, and bring the changes back if you change your mind. It works in every folder, without
+  Git.
+
 ### Changed
 
 - n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these

@@ -63,6 +63,7 @@
     "mark_notification_read",
     "mark_all_notifications_read",
     "list_changed_files",
+    "run_changes",
     "browse_folder",
     "git_branches",
     "git_current_branch"

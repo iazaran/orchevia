@@ -5,6 +5,7 @@ import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nest
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
+import { UndoFiles } from './UndoFiles';
 import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
@@ -1237,6 +1238,8 @@ export function RunsView(): React.JSX.Element {
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
   const rehearsal = activeRun?.execution?.options.rehearsal === true;
+  // Files that were put back are no results any more.
+  const [filesMoved, setFilesMoved] = useState(0);
   const [startingForReal, setStartingForReal] = useState(false);
   /**
    * The same workflow with the same answers and limits, now for real, or
@@ -2185,10 +2188,17 @@ export function RunsView(): React.JSX.Element {
                 <RunFilesPanel
                   key={activeRun.id}
                   run={activeRun}
-                  refreshKey={results
+                  refreshKey={`${String(filesMoved)}:${results
                     .filter((r) => r.finishedAt !== undefined)
-                    .length.toString()}
+                    .length.toString()}`}
                 />
+                {finished && !isNestedRun(activeRun) && (
+                  <UndoFiles
+                    key={`undo-${activeRun.id}`}
+                    run={activeRun}
+                    onDone={() => setFilesMoved((n) => n + 1)}
+                  />
+                )}
                 {runWorkflow ? (
                   <RunTimeline
                     key={'timeline-' + activeRun.id}

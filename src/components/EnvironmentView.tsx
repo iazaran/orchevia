@@ -26,6 +26,7 @@ import { readLocal, writeLocal } from '../lib/storage';
 import { AgentAbilitiesPanel } from './AgentAbilities';
 import { AgentPermissionsSettings } from './AgentPermissions';
 import { confirmDialog } from './ConfirmDialog';
+import { UndoSetting } from './UndoFiles';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
 import { Modal } from './Modal';
@@ -507,6 +508,7 @@ export function ToolsView(): React.JSX.Element {
           </section>
         )}
         <WorkspaceSection />
+        <UndoSetting />
       </div>
     </>
   );

@@ -107,7 +107,7 @@ impl Program {
 
 /// Whether a command only reads. Anything else counts as a change unless the
 /// person marked the step.
-fn only_reads(executable: &str, args: &[String]) -> bool {
+pub(crate) fn only_reads(executable: &str, args: &[String]) -> bool {
     // A path can lead to any program with that name.
     if executable.contains(['/', '\\']) {
         return false;

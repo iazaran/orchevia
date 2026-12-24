@@ -396,6 +396,29 @@ meantime, the button is **Rehearse it again**.
   when a draft changes it, and when a workflow comes from a file. The form names the steps that have
   it. Do not set it on a step that changes something.
 
+## Undo file changes
+
+After a run, its page says what it did to your files, for example "3 changed, 1 new". **Undo file
+changes…** lists them. Tick what you want back and press **Put files back**. Changed your mind?
+**Bring the changes back** restores what the run did, also days later.
+
+Before an AI step or a command starts, Orchevia copies the files of its folder. Files that did not
+change since the last time are not copied again, so usually only the first run in a folder needs a
+moment. No Git is needed.
+
+- **Files that something else changed too** are in the list, but not ticked: you edited them after
+  the run, or another run worked in the folder at the same time.
+- **New files are removed** when you put them back, with the folders the run made for them.
+- **Not copied:** files over 20 MB, more than 500 MB or 20,000 files in one folder, your whole home
+  folder, and folders that tools make again (`.git`, `node_modules`, build output and caches).
+- **Not listed:** what Git steps, apps and online services did. Commits stay. After a change of the
+  branch the page says so, because Git is the better way back then.
+- A run in its [own Git worktree](#parallelism) never touched your folder, so there is nothing to undo.
+
+The copies stay on this computer, in Orchevia's own folder, readable only by you. They go after 14
+days, when you delete the run, or when they take more than 1 GB. They are not in backups. Turn them
+off in **Settings → Tools & folders → Undo file changes**, which also deletes them.
+
 ## Dry-run workflow tests
 
 A dry run contacts nothing at all: you write the result of every step. It tests the route

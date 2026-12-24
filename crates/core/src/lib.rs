@@ -63,6 +63,7 @@ pub mod terminal;
 pub mod ticket;
 pub mod tools;
 pub mod trust;
+pub mod undo;
 pub mod updates;
 pub mod usage;
 pub mod watch;

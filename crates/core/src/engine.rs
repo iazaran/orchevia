@@ -1669,6 +1669,10 @@ impl Engine {
         if ended {
             rehearse::tidy(&self.db, &run_id);
         }
+        if ended && !practice && !nested {
+            let db = Arc::clone(&self.db);
+            tokio::task::spawn_blocking(move || crate::undo::tidy(&db));
+        }
         if ended && nested {
             self.resume_waiting_parents();
         }
@@ -6931,7 +6935,40 @@ struct UsageGate {
     max_attempts: u32,
 }
 
+/// Run the step's program. The files of its folder are looked at before and
+/// after, so that the person can put them back later (`undo.rs`).
 async fn run_with_retries(request: RetryRequest<'_>) -> TaskOutcome {
+    let look = request
+        .working_dir
+        .filter(|_| {
+            request.check.is_none()
+                && !(request.agent_meta.is_none()
+                    && request.agent.is_none()
+                    && crate::rehearsal::only_reads(request.executable, request.args))
+        })
+        .map(|folder| {
+            (
+                Arc::clone(request.db),
+                request.run_id.to_string(),
+                folder.to_string(),
+            )
+        });
+    let session = match look {
+        Some((db, run, folder)) => {
+            tokio::task::spawn_blocking(move || crate::undo::begin(&db, &run, &folder))
+                .await
+                .unwrap_or(None)
+        }
+        None => None,
+    };
+    let outcome = run_attempts(request).await;
+    if let Some(session) = session {
+        let _ = tokio::task::spawn_blocking(move || drop(session)).await;
+    }
+    outcome
+}
+
+async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
     let RetryRequest {
         db,
         run_id,

@@ -2174,3 +2174,38 @@ it('removes a deleted workflow’s schedules and leaves the others', async () =>
   expect(await backend.deleteWorkflow('wf-1')).toBe(true);
   expect((await backend.listSchedules()).map((s) => s.id)).toEqual(['other']);
 });
+
+it('takes files of a run back and brings them again', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Writer');
+  const position = { x: 0, y: 0 };
+  await backend.saveAgentProfile({ ...createDefaultProfile('claude'), id: 'p' });
+  workflow.nodes = [
+    { id: 'start', type: 'start', position, config: {} },
+    {
+      id: 'write',
+      type: 'agent',
+      position,
+      config: { agentProfileId: 'p', prompt: 'Write it to outputs/{{run.id}}/a.md' },
+    },
+    { id: 'end', type: 'end', position, config: {} },
+  ];
+  workflow.edges = [
+    { id: 'a', source: 'start', target: 'write' },
+    { id: 'b', source: 'write', target: 'end' },
+  ];
+  await backend.saveWorkflow(workflow);
+  const { runId } = await backend.runWorkflow(workflow.id, {});
+  await expect
+    .poll(async () => (await backend.getRun(runId))?.status, { timeout: 4000 })
+    .toBe('succeeded');
+  const [made] = (await backend.runChanges(runId)).files;
+  expect(made).toMatchObject({ kind: 'new', state: 'ready' });
+  const path = made?.path ?? '';
+  const back = await backend.putFilesBack(runId, [path], false);
+  expect(back.files).toMatchObject([{ path, state: 'undone' }]);
+  expect((await backend.listRunFiles(runId)).files).toEqual([]);
+  await backend.putFilesBack(runId, [path], true);
+  expect((await backend.listRunFiles(runId)).files).toMatchObject([{ path }]);
+});

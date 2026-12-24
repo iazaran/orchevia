@@ -241,6 +241,7 @@ fn open_app() {
             let worktree_db = Arc::clone(&db);
             tauri::async_runtime::spawn_blocking(move || {
                 orchevia_core::worktree::release_unfinished(&worktree_db);
+                let _ = orchevia_core::undo::tidy(&worktree_db);
             });
             keys::start();
             let state = AppState::new(Arc::clone(&db));
@@ -445,6 +446,9 @@ fn open_app() {
             commands::workspace_root,
             commands::list_run_files,
             commands::list_changed_files,
+            commands::run_changes,
+            commands::put_files_back,
+            commands::undo_space,
             commands::read_run_file,
             commands::open_run_file,
             commands::save_run_file,

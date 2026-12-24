@@ -238,6 +238,11 @@ pub(super) async fn dispatch(
         "workspace_root" => encode(commands::workspace_root(state)?),
         "list_run_files" => encode(commands::list_run_files(state, arg!("runId")).await?),
         "list_changed_files" => encode(commands::list_changed_files(state, arg!("runId")).await?),
+        "run_changes" => encode(commands::run_changes(state, arg!("runId")).await?),
+        "put_files_back" => encode(
+            commands::put_files_back(state, arg!("runId"), arg!("paths"), arg!("again")).await?,
+        ),
+        "undo_space" => encode(commands::undo_space(state).await?),
         "read_run_file" if args["download"] == true => {
             let run: String = arg!("runId");
             let path: String = arg!("path");

@@ -339,6 +339,12 @@ import type { ActionForm, FoundActions, ServiceInfo } from './services';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
 import { setupProblem, waitText } from './plain-steps';
 import {
+  NO_CHANGES,
+  UNDO_SETTING,
+  type FileChange,
+  type RunChanges,
+} from './file-changes';
+import {
   addressActs,
   commandOnlyReads,
   dependsOnUnknown,
@@ -563,6 +569,12 @@ export interface Backend {
   listRunFiles(runId: string): Promise<RunFiles>;
   /** Other files that changed in the run's folders while it worked. */
   listChangedFiles(runId: string): Promise<RunFiles>;
+  /** What a run, with the ones it started, did to the files of its folders. */
+  runChanges(runId: string): Promise<RunChanges>;
+  /** Put files back as before the run, or (`again`) take that back. */
+  putFilesBack(runId: string, paths: string[], again: boolean): Promise<RunChanges>;
+  /** Bytes that the copies for undoing take. */
+  undoSpace(): Promise<number>;
   /** One of the run's files for preview: text, or base64 media. */
   readRunFile(runId: string, path: string): Promise<RunFilePreview>;
   /** Open one of the run's documents or media files, or (`reveal`) its folder. */
@@ -1139,6 +1151,15 @@ class TauriBackend implements Backend {
   listChangedFiles(runId: string): Promise<RunFiles> {
     return this.invoke('list_changed_files', { runId });
   }
+  runChanges(runId: string): Promise<RunChanges> {
+    return this.invoke('run_changes', { runId });
+  }
+  putFilesBack(runId: string, paths: string[], again: boolean): Promise<RunChanges> {
+    return this.invoke('put_files_back', { runId, paths, again });
+  }
+  undoSpace(): Promise<number> {
+    return this.invoke('undo_space');
+  }
   readRunFile(runId: string, path: string): Promise<RunFilePreview> {
     return this.invoke('read_run_file', { runId, path });
   }
@@ -1689,6 +1710,8 @@ class MockBackend implements Backend {
   private feedback = new Map<string, RunFeedback[]>();
   /** Files mock steps "wrote", with preview content where there is one. */
   private runFiles = new Map<string, MockRunFile[]>();
+  /** Files that the person took back, by the run that made them. */
+  private undoneFiles = new Map<string, MockRunFile[]>();
   /** The workflows below a run as they were when it started, by its id. */
   private nestedDefinitions = new Map<string, Workflow[]>();
   private feedbackCounter = 1;
@@ -1822,6 +1845,7 @@ class MockBackend implements Backend {
         recoverySeeds?: [string, StoredNodeResult[]][];
         feedback?: [string, RunFeedback[]][];
         runFiles?: [string, MockRunFile[]][];
+        undoneFiles?: [string, MockRunFile[]][];
         nestedDefinitions?: [string, Workflow[]][];
         feedbackCounter?: number;
         recoveryRequests?: [
@@ -1854,6 +1878,7 @@ class MockBackend implements Backend {
       this.recoverySeeds = new Map(data.recoverySeeds ?? []);
       this.feedback = new Map(data.feedback ?? []);
       this.runFiles = new Map(data.runFiles ?? []);
+      this.undoneFiles = new Map(data.undoneFiles ?? []);
       this.nestedDefinitions = new Map(data.nestedDefinitions ?? []);
       this.feedbackCounter = data.feedbackCounter ?? 1;
       this.recoveryRequests = new Map(data.recoveryRequests ?? []);
@@ -1918,6 +1943,7 @@ class MockBackend implements Backend {
           recoverySeeds: [...this.recoverySeeds.entries()],
           feedback: [...this.feedback.entries()],
           runFiles: [...this.runFiles.entries()],
+          undoneFiles: [...this.undoneFiles.entries()],
           ...(this.nestedDefinitions.size === 0
             ? {}
             : { nestedDefinitions: [...this.nestedDefinitions.entries()] }),
@@ -5291,6 +5317,70 @@ class MockBackend implements Backend {
     return this.mockOutputs(runId, true);
   }
 
+  /** A run with those it started, unless nothing is kept for it (`undo.rs`). */
+  private undoableRuns(runId: string): StoredRun[] {
+    const run = this.runs.find((r) => r.id === runId);
+    if (run === undefined) throw new Error('This run is not there any more.');
+    const first = this.firstRun(run);
+    if (this.settings.get(UNDO_SETTING) === '0' || isPractice(first)) return [];
+    return [first, ...this.runsBelow(first.id)].filter(
+      (r) => !hasWorktree(r.execution?.worktree),
+    );
+  }
+
+  async runChanges(runId: string): Promise<RunChanges> {
+    const runs = this.undoableRuns(runId);
+    const files = (
+      from: Map<string, MockRunFile[]>,
+      state: FileChange['state'],
+    ): FileChange[] =>
+      runs
+        .flatMap((run) => from.get(run.id) ?? [])
+        .map(({ path, folder, relPath }): FileChange => ({
+          path,
+          folder,
+          relPath,
+          // The preview only simulates files that a step makes.
+          kind: 'new',
+          state,
+        }));
+    const all = [...files(this.runFiles, 'ready'), ...files(this.undoneFiles, 'undone')];
+    return {
+      ...NO_CHANGES,
+      files: all.sort((a, b) => a.path.localeCompare(b.path)),
+    };
+  }
+
+  async putFilesBack(
+    runId: string,
+    paths: string[],
+    again: boolean,
+  ): Promise<RunChanges> {
+    const runs = this.undoableRuns(runId);
+    if (runs.some((run) => run.status === 'running' || run.status === 'paused'))
+      throw new Error('Wait until the run has ended.');
+    const [from, to] = again
+      ? [this.undoneFiles, this.runFiles]
+      : [this.runFiles, this.undoneFiles];
+    for (const run of runs) {
+      const files = from.get(run.id) ?? [];
+      const moved = files.filter((file) => paths.includes(file.path));
+      if (moved.length === 0) continue;
+      from.set(
+        run.id,
+        files.filter((file) => !moved.includes(file)),
+      );
+      to.set(run.id, [...(to.get(run.id) ?? []), ...moved]);
+    }
+    this.persist();
+    return this.runChanges(runId);
+  }
+
+  async undoSpace(): Promise<number> {
+    // The preview keeps the files themselves, not copies.
+    return 0;
+  }
+
   private mockRunFile(runId: string, path: string): MockRunFile {
     const listed = [false, true].some((others) =>
       this.mockOutputs(runId, others).files.some((f) => f.path === path),
@@ -5545,6 +5635,7 @@ class MockBackend implements Backend {
   private removeRunHistory(runId: string): void {
     this.feedback.delete(runId);
     this.runFiles.delete(runId);
+    this.undoneFiles.delete(runId);
     this.results.delete(runId);
     this.runWorkflows.delete(runId);
     this.nestedDefinitions.delete(runId);
@@ -6185,6 +6276,7 @@ class MockBackend implements Backend {
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,
+        UNDO_SETTING,
         WHATS_NEW_SETTING,
       ].includes(key)
     )
@@ -6195,6 +6287,8 @@ class MockBackend implements Backend {
     this.validateSettingKey(key);
     if (key === 'updates.check' && value !== '0' && value !== '1')
       throw new Error("Update checks are on ('1') or off ('0').");
+    if (key === UNDO_SETTING && value !== '0' && value !== '1')
+      throw new Error("Copies for undoing are on ('1') or off ('0').");
     if (key === KEEP_AWAKE_SETTING && parseKeepAwake(value) !== value)
       throw new Error("Keep awake is 'never', 'runs' or 'always'.");
     if (key === 'updates.dismissedVersion' && parseVersion(value) === null)

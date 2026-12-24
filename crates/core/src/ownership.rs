@@ -118,7 +118,7 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 }
 
 /// Wait until `path` can be locked. `None` after `wait`.
-fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
+pub(crate) fn lock_within(path: &Path, wait: Duration) -> std::io::Result<Option<File>> {
     let file = open_private(path)?;
     let deadline = Instant::now() + wait;
     while !try_lock(&file, true)? {

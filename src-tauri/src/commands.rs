@@ -19,6 +19,7 @@ use orchevia_core::{
     prompt::referenced_variables,
     run_requests::chosen_version,
     tools::{default_tools, discover_tools, ToolStatus},
+    undo,
     workflow::{validate_workflow, Workflow, CURRENT_SCHEMA_VERSION},
     workflow_history::{Change, VersionReason, WorkflowVersion, WorkflowVersionContent},
 };
@@ -1529,6 +1530,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::budget::SETTING,
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
+    orchevia_core::undo::SETTING,
     // The release whose What's new card on Home was closed.
     "whatsNew.seen",
 ];
@@ -1639,6 +1641,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == "updates.check" && value != "0" && value != "1" {
         return Err("Update checks are on ('1') or off ('0').".to_string());
+    }
+    if key == orchevia_core::undo::SETTING && value != "0" && value != "1" {
+        return Err("Copies for undoing are on ('1') or off ('0').".to_string());
     }
     if key == orchevia_core::awake::KEEP_AWAKE_SETTING {
         orchevia_core::awake::KeepAwake::parse(value)?;
@@ -1766,6 +1771,41 @@ pub async fn list_changed_files(
     .map_err(|e| e.to_string())?
 }
 
+/// What a run changed in the files of the folders its steps worked in.
+#[tauri::command]
+pub async fn run_changes(
+    state: State<'_, AppState>,
+    run_id: String,
+) -> Result<undo::RunChanges, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || undo::changes(&db, &run_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Put files back as they were before a run, or take that back (`again`).
+#[tauri::command]
+pub async fn put_files_back(
+    state: State<'_, AppState>,
+    run_id: String,
+    paths: Vec<String>,
+    again: bool,
+) -> Result<undo::RunChanges, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || undo::put_back(&db, &run_id, &paths, again))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// How much room the copies take that undoing file changes needs.
+#[tauri::command]
+pub async fn undo_space(state: State<'_, AppState>) -> Result<u64, String> {
+    let db = Arc::clone(&state.db);
+    tauri::async_runtime::spawn_blocking(move || undo::tidy(&db))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// One of the run's files for preview: text, or base64 media.
 #[tauri::command]
 pub async fn read_run_file(
@@ -1889,7 +1929,9 @@ pub fn delete_run(state: State<AppState>, run_id: String) -> Result<bool, String
     {
         orchevia_core::worktree::release_deleted(&state.db, Leaving::Run(&run_id));
     }
-    state.db.delete_run(&run_id).map_err(|e| e.to_string())
+    let deleted = state.db.delete_run(&run_id).map_err(|e| e.to_string())?;
+    let _ = undo::tidy(&state.db);
+    Ok(deleted)
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1904,6 +1946,7 @@ pub struct ClearedRuns {
 pub fn clear_finished_runs(state: State<AppState>) -> Result<ClearedRuns, String> {
     orchevia_core::worktree::release_deleted(&state.db, Leaving::Finished);
     let (removed, kept) = state.db.clear_finished_runs().map_err(|e| e.to_string())?;
+    let _ = undo::tidy(&state.db);
     Ok(ClearedRuns { removed, kept })
 }
 

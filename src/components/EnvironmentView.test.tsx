@@ -385,7 +385,13 @@ it('lists Git, the media tools and the workspace folder on Tools & folders', () 
   render(<ToolsView />);
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Tools & folders', 'Git and GitHub', 'Media and documents', 'Workspace']);
+  ).toEqual([
+    'Tools & folders',
+    'Git and GitHub',
+    'Media and documents',
+    'Workspace',
+    'Undo file changes',
+  ]);
 });
 
 it('groups what agents may do under AI agents', () => {

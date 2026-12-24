@@ -254,6 +254,10 @@ can read the configuration, including any embedded secrets.
   of commands with their options, by reading tools only for Claude Code, and by the read-only
   sandbox of Codex. Everything else is shown, not done. It is a way to look first, not a sandbox:
   a step that you marked **This step only reads** runs as it is.
+- **Undo.** Copies of files that a run may change stay on this computer for 14 days, readable only by
+  the person ([undo file changes](./execution.md#undo-file-changes)). They can hold private files of
+  the folder, such as `.env`. They are not in backups and never sent. A restore never follows a link
+  out of the folder.
 - **Risk categories.** Every workflow is summarized as read-only, local write,
   repository mutation, remote write, and/or external tool use (computed from
   node kinds and ops — inspect it in Automations before enabling anything).
