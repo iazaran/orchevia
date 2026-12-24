@@ -13,6 +13,7 @@ use serde::de::{DeserializeSeed, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Read};
 use std::ops::Range;
@@ -35,6 +36,13 @@ const RECENT_DAYS: i64 = 120;
 const SAME_TRY_MINUTES: i64 = 30;
 /// Room for years of chats. A small archive that grows without end stops here.
 const MAX_EXPORT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// One chat is read as a whole.
+const MAX_CHAT_BYTES: usize = 48 * 1024 * 1024;
+const MAX_CHARS: usize = 4000;
+/// Groups that one question is compared with. The first ones share its rarest
+/// words.
+const MAX_COMPARED: usize = 2000;
+const MAX_LAST_CHARS: usize = 200;
 /// An instruction with a longer text below or above it.
 const MAX_INSTRUCTION_BYTES: usize = 300;
 const MIN_MATERIAL_BYTES: usize = 200;
@@ -48,6 +56,9 @@ pub struct Changing {
     pub kind: String,
     /// What it was the last time.
     pub last: String,
+    /// `last` is only a part of it, or a secret in it is left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
 }
 
 /// Something the person asked several times.
@@ -60,6 +71,9 @@ pub struct Repeat {
     pub text: String,
     /// The same with `{{input.…}}` for what changes.
     pub prompt: String,
+    /// The question was longer: only its beginning is here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
     pub changing: Vec<Changing>,
     /// When it was asked, oldest first.
     pub at: Vec<DateTime<Utc>>,
@@ -105,8 +119,11 @@ pub fn find_in(home: &Path) -> RepeatedWork {
 pub fn find_in_export(path: &Path) -> Result<RepeatedWork, String> {
     const UNREADABLE: &str = "This file cannot be read.";
     const NONE: &str = "There are no chats in this file. Choose the ZIP file that ChatGPT or Claude sent you, or the conversations.json in it.";
+    const NOT_WHOLE: &str =
+        "This file cannot be read to its end. A chat in it is too large, or the file is damaged.";
+    let why = |e: serde_json::Error| if e.is_io() { NOT_WHOLE } else { NONE };
     let file = std::fs::File::open(path).map_err(|_| UNREADABLE)?;
-    let mut asked = Vec::new();
+    let mut asked = Export::default();
     let zipped = path
         .extension()
         .is_some_and(|end| end.eq_ignore_ascii_case("zip"));
@@ -129,25 +146,22 @@ pub fn find_in_export(path: &Path) -> Result<RepeatedWork, String> {
                 return Err("This export is too large.".into());
             }
             let size = entry.size();
-            read_chats(entry.take(size), &mut asked).map_err(|_| NONE)?;
+            read_chats(entry.take(size), &mut asked).map_err(why)?;
         }
     } else {
-        read_chats(file.take(MAX_EXPORT_BYTES), &mut asked).map_err(|_| NONE)?;
+        read_chats(file.take(MAX_EXPORT_BYTES), &mut asked).map_err(why)?;
     }
-    if asked.is_empty() {
+    if asked.newest.is_empty() {
         return Err(NONE.into());
     }
-    let count = |name: &str| asked.iter().filter(|(from, _)| *from == name).count();
     let sources = [("chatgpt", "ChatGPT"), ("claude-chats", "Claude")]
         .into_iter()
-        .filter(|(_, name)| count(name) > 0)
-        .map(|(id, name)| source(id, name, true, count(name)))
+        .filter_map(|(id, name)| Some(source(id, name, true, *asked.count.get(name)?)))
         .collect();
-    asked.sort_by_key(|(_, prompt)| std::cmp::Reverse(prompt.at));
-    asked.truncate(MAX_ASKED);
+    asked.keep_newest();
     Ok(RepeatedWork {
         sources,
-        repeats: repeats(asked),
+        repeats: repeats(asked.newest),
     })
 }
 
@@ -162,9 +176,52 @@ fn source(id: &str, name: &str, found: bool, items: usize) -> SignalSource {
 
 type Asked = Vec<(&'static str, Prompt)>;
 
+/// The questions of an export: how many there are, and the newest of them.
+#[derive(Default)]
+struct Export {
+    newest: Asked,
+    count: HashMap<&'static str, usize>,
+}
+
+impl Export {
+    fn add(&mut self, app: &'static str, prompts: Vec<Prompt>) {
+        if prompts.is_empty() {
+            return;
+        }
+        *self.count.entry(app).or_default() += prompts.len();
+        self.newest
+            .extend(prompts.into_iter().map(|prompt| (app, prompt)));
+        if self.newest.len() > 2 * MAX_ASKED {
+            self.keep_newest();
+        }
+    }
+
+    fn keep_newest(&mut self) {
+        self.newest
+            .sort_by_key(|(_, prompt)| std::cmp::Reverse(prompt.at));
+        self.newest.truncate(MAX_ASKED);
+    }
+}
+
+/// Stops when more is read than `left`.
+struct Limited<'a, R> {
+    from: R,
+    left: &'a Cell<usize>,
+}
+
+impl<R: Read> Read for Limited<'_, R> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.from.read(into)?;
+        let left = self.left.get().checked_sub(read);
+        self.left
+            .set(left.ok_or_else(|| std::io::Error::other("A chat is too large."))?);
+        Ok(read)
+    }
+}
+
 /// Read a list of chats one by one: an export can be larger than the memory.
-fn read_chats(from: impl Read, asked: &mut Asked) -> Result<(), serde_json::Error> {
-    struct Chats<'a>(&'a mut Asked);
+fn read_chats(from: impl Read, asked: &mut Export) -> Result<(), serde_json::Error> {
+    struct Chats<'a>(&'a mut Export, &'a Cell<usize>);
     impl<'de> DeserializeSeed<'de> for Chats<'_> {
         type Value = ();
         fn deserialize<D: serde::Deserializer<'de>>(self, from: D) -> Result<(), D::Error> {
@@ -179,21 +236,25 @@ fn read_chats(from: impl Read, asked: &mut Asked) -> Result<(), serde_json::Erro
         fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<(), A::Error> {
             while let Some(chat) = list.next_element::<Value>()? {
                 read_chat(&chat, self.0);
+                self.1.set(MAX_CHAT_BYTES);
             }
             Ok(())
         }
     }
-    let mut from = serde_json::Deserializer::from_reader(BufReader::new(from));
-    Chats(asked).deserialize(&mut from)
+    let left = Cell::new(MAX_CHAT_BYTES);
+    let from = BufReader::new(Limited { from, left: &left });
+    Chats(asked, &left).deserialize(&mut serde_json::Deserializer::from_reader(from))
 }
 
 /// The questions of one chat of an export.
-fn read_chat(chat: &Value, asked: &mut Asked) {
+fn read_chat(chat: &Value, asked: &mut Export) {
     let mut found: Vec<Prompt> = Vec::new();
     let mut add = |text: Option<String>, at: Option<DateTime<Utc>>| {
         if let Some(text) = text.filter(|text| typed(text)) {
+            let text = text.trim();
             found.push(Prompt {
-                text: text.trim().chars().take(4000).collect(),
+                text: text.chars().take(MAX_CHARS).collect(),
+                cut: text.chars().nth(MAX_CHARS).is_some(),
                 at,
                 ..Prompt::default()
             });
@@ -236,7 +297,7 @@ fn read_chat(chat: &Value, asked: &mut Asked) {
     if let Some(first) = found.first_mut() {
         first.opens = true;
     }
-    asked.extend(found.into_iter().map(|prompt| (app, prompt)));
+    asked.add(app, found);
 }
 
 /// Words that say nothing about the work itself.
@@ -487,9 +548,10 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
         prompt: Prompt,
         at: DateTime<Utc>,
         marks: Vec<Mark>,
-        words: Vec<String>,
+        /// The places of its words in the list of all words, in that order.
+        words: Vec<usize>,
     }
-    let mut all: Vec<One> = asked
+    let mut all: Vec<(One, Vec<String>)> = asked
         .into_iter()
         .filter_map(|(app, prompt)| {
             let at = prompt.at?;
@@ -497,31 +559,47 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
             let words = words(&prompt.text, &marks);
             // "Translate this:" and a letter needs one word, others two.
             let material = parts(&prompt.text).1.is_some();
-            (words.len() >= if material { 1 } else { 2 }).then_some(One {
+            let enough = words.len() >= if material { 1 } else { 2 };
+            let one = One {
                 app,
                 prompt,
                 at,
                 marks,
-                words,
-            })
+                words: Vec::new(),
+            };
+            enough.then_some((one, words))
         })
         .collect();
-    all.sort_by_key(|one| one.at);
-    let Some(newest) = all.last().map(|one| one.at) else {
+    all.sort_by_key(|(one, _)| one.at);
+    let Some(newest) = all.last().map(|(one, _)| one.at) else {
         return Vec::new();
     };
     // Rare words first: two questions that share enough words also share one
     // of the first few, so only those are looked up.
     let mut known: HashMap<String, usize> = HashMap::new();
-    for word in all.iter().flat_map(|one| &one.words) {
+    for word in all.iter().flat_map(|(_, words)| words) {
         *known.entry(word.clone()).or_default() += 1;
     }
-    for one in &mut all {
-        one.words
-            .sort_by(|a, b| known.get(a).cmp(&known.get(b)).then_with(|| a.cmp(b)));
-    }
+    let mut rare: Vec<(usize, String)> = known.into_iter().map(|(w, n)| (n, w)).collect();
+    rare.sort_unstable();
+    let place: HashMap<&str, usize> = rare
+        .iter()
+        .enumerate()
+        .map(|(place, (_, word))| (word.as_str(), place))
+        .collect();
+    let all: Vec<One> = all
+        .into_iter()
+        .map(|(mut one, words)| {
+            one.words = words
+                .iter()
+                .filter_map(|word| place.get(word.as_str()).copied())
+                .collect();
+            one.words.sort_unstable();
+            one
+        })
+        .collect();
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut by_word: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut by_word: HashMap<usize, Vec<usize>> = HashMap::new();
     for (index, one) in all.iter().enumerate() {
         let size = one.words.len();
         // At least this many words have to be the same ones.
@@ -529,21 +607,26 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
         let looked_up = &one.words[..(size + 1).saturating_sub(shared.max(1))];
         let mut tried = HashSet::new();
         let mut best: Option<(f64, usize)> = None;
-        for group in looked_up.iter().filter_map(|w| by_word.get(w.as_str())) {
-            for group in group.iter().filter(|group| tried.insert(**group)) {
-                let first = &all[groups[*group][0]].words;
-                let same = first.iter().filter(|w| one.words.contains(w)).count();
-                let alike = same as f64 / (first.len() + size - same) as f64;
-                if alike >= SAME && best.is_none_or(|(most, _)| alike > most) {
-                    best = Some((alike, *group));
-                }
+        let near = looked_up.iter().filter_map(|word| by_word.get(word));
+        for group in near.flatten() {
+            if tried.len() >= MAX_COMPARED {
+                break;
+            }
+            if !tried.insert(*group) {
+                continue;
+            }
+            let first = &all[groups[*group][0]].words;
+            let same = in_both(first, &one.words);
+            let alike = same as f64 / (first.len() + size - same) as f64;
+            if alike >= SAME && best.is_none_or(|(most, _)| alike > most) {
+                best = Some((alike, *group));
             }
         }
         if let Some((_, group)) = best {
             groups[group].push(index);
         } else {
             for word in looked_up {
-                by_word.entry(word).or_default().push(groups.len());
+                by_word.entry(*word).or_default().push(groups.len());
             }
             groups.push(vec![index]);
         }
@@ -575,7 +658,23 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
                 .iter()
                 .map(|one| (one.prompt.text.as_str(), one.marks.as_slice()))
                 .collect();
-            let (prompt, changing) = template(&last.prompt.text, &last.marks, &others);
+            let (prompt, mut changing) = template(&last.prompt.text, &last.marks, &others);
+            // The end is gone: of the longer text at the end, or of the question.
+            let mut cut = last.prompt.cut;
+            let end = last
+                .marks
+                .last()
+                .filter(|m| m.range.end == last.prompt.text.len());
+            if let (true, Some(mark)) = (cut, end) {
+                let value = &last.prompt.text[mark.range.clone()];
+                let part = changing
+                    .iter_mut()
+                    .find(|part| part.kind == mark.kind && value.starts_with(part.last.as_str()));
+                if let Some(part) = part {
+                    part.cut = true;
+                    cut = false;
+                }
+            }
             let mut apps: Vec<String> = Vec::new();
             for one in &ones {
                 if !apps.iter().any(|app| app == one.app) {
@@ -585,10 +684,11 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
             let folder = last.prompt.folder.clone().filter(|folder| {
                 let there = |one: &&&One| one.prompt.folder.as_ref() == Some(folder);
                 let most = ones.iter().filter(there).count() * 5 >= ones.len() * 4;
-                most && Path::new(folder).is_dir()
+                // A look at another computer would sign the person in there.
+                most && !crate::paths::is_elsewhere(folder) && crate::paths::is_folder(folder)
             });
-            let mut words = first.words.clone();
-            words.sort();
+            let mut words: Vec<&str> = first.words.iter().map(|w| rare[*w].1.as_str()).collect();
+            words.sort_unstable();
             let id = Sha256::digest(words.join(" ").as_bytes());
             let id = id.iter().take(8).map(|b| format!("{b:02x}")).collect();
             let instruction = parts(&last.prompt.text).0;
@@ -597,6 +697,7 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
                 id,
                 text: crate::run_memory::scrub_secrets(said),
                 prompt,
+                cut,
                 changing,
                 days: u32::try_from(days.len()).unwrap_or(u32::MAX),
                 at: at.split_off(at.len().saturating_sub(MAX_TIMES)),
@@ -610,6 +711,28 @@ fn repeats(asked: Asked) -> Vec<Repeat> {
     });
     found.truncate(MAX_REPEATS);
     found
+}
+
+/// How many numbers two sorted lists share.
+fn in_both(a: &[usize], b: &[usize]) -> usize {
+    let (mut a, mut b) = (a.iter().peekable(), b.iter().peekable());
+    let mut both = 0;
+    while let (Some(x), Some(y)) = (a.peek(), b.peek()) {
+        match x.cmp(y) {
+            std::cmp::Ordering::Less => {
+                a.next();
+            }
+            std::cmp::Ordering::Greater => {
+                b.next();
+            }
+            std::cmp::Ordering::Equal => {
+                both += 1;
+                a.next();
+                b.next();
+            }
+        }
+    }
+    both
 }
 
 /// The question with an input for each part that was another one before.
@@ -644,6 +767,7 @@ fn template(text: &str, marks: &[Mark], others: &[(&str, &[Mark])]) -> (String, 
                 name: name.clone(),
                 kind: mark.kind.into(),
                 last: value.to_string(),
+                cut: false,
             });
             name
         });
@@ -663,10 +787,12 @@ fn template(text: &str, marks: &[Mark], others: &[(&str, &[Mark])]) -> (String, 
     out.push_str(&plain(&text[from..]));
     for one in &mut changing {
         let inner = one.last.trim_matches(['"', '“', '”', '«', '»']);
-        one.last = crate::run_memory::scrub_secrets(inner)
+        let last: String = crate::run_memory::scrub_secrets(inner)
             .chars()
-            .take(200)
+            .take(MAX_LAST_CHARS)
             .collect();
+        one.cut = last != inner;
+        one.last = last;
     }
     (out, changing)
 }

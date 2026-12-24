@@ -506,14 +506,27 @@ pub fn same_ways(before: &Workflow, now: &Workflow, id: &str) -> bool {
 /// What a step says that the person left out of a recovery.
 pub const LEFT_OUT: &str = "Explicitly skipped during recovery.";
 
+/// Whether the way of a loop's last round did not lead to a step that did its
+/// work in a round before. That work still stands.
+fn only_later_round(before: Option<&StoredNodeResult>, row: &StoredNodeResult) -> bool {
+    row.status == "skipped"
+        && row.error.as_deref() != Some(LEFT_OUT)
+        && before.is_some_and(|before| before.status == "succeeded")
+}
+
 /// Steps that a run did not do: the way to them was not taken, or (`true`) the
 /// person left them out. No result after them has anything of theirs.
 pub fn passed_by(rows: &[StoredNodeResult]) -> HashMap<String, bool> {
     let mut last: HashMap<String, Option<bool>> = HashMap::new();
+    let mut before: HashMap<String, StoredNodeResult> = HashMap::new();
     for row in current_results(rows) {
+        if only_later_round(before.get(&row.node_id), &row) {
+            continue;
+        }
         let left_out = row.error.as_deref() == Some(LEFT_OUT);
         let state = (row.status == "skipped").then_some(left_out);
-        last.insert(row.node_id, state);
+        last.insert(row.node_id.clone(), state);
+        before.insert(row.node_id.clone(), row);
     }
     last.into_iter()
         .filter_map(|(id, state)| Some((id, state?)))
@@ -540,16 +553,17 @@ pub fn recovery_plan(
     rows: &[StoredNodeResult],
 ) -> RecoveryPlan {
     let current = current_results(rows);
-    let latest: HashMap<_, _> = current
-        .iter()
-        .filter(|r| {
-            matches!(
-                r.status.as_str(),
-                "succeeded" | "failed" | "cancelled" | "approved" | "rejected" | "skipped"
-            )
-        })
-        .map(|r| (r.node_id.as_str(), r))
-        .collect();
+    let mut latest: HashMap<&str, &StoredNodeResult> = HashMap::new();
+    for row in current.iter().filter(|r| {
+        matches!(
+            r.status.as_str(),
+            "succeeded" | "failed" | "cancelled" | "approved" | "rejected" | "skipped"
+        )
+    }) {
+        if !only_later_round(latest.get(row.node_id.as_str()).copied(), row) {
+            latest.insert(&row.node_id, row);
+        }
+    }
     let affected = invalidated_nodes(workflow, &current);
     let nodes = workflow
         .nodes

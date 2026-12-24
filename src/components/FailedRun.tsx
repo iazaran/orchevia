@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { failureHelp, failureReason, type Ending } from '../lib/failure-help';
-import { doneAgain, goOn as startAgain, namesOf } from '../lib/go-on';
+import { doneAgain, goOn as startAgain, namesOf, showStarted } from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
 import { canOnlyRead } from '../lib/rehearsal';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
@@ -14,10 +14,11 @@ import './FailedRun.css';
 
 /**
  * The saved workflow with one step changed, and its new version. Edits still
- * waiting go first.
+ * waiting go first. Only the version that the person sees is changed.
  */
 async function changeStep(
   workflowId: string,
+  seen: string | undefined,
   nodeId: string,
   config: Partial<NodeConfig>,
 ): Promise<string> {
@@ -29,6 +30,8 @@ async function changeStep(
   const node = saved?.definition.nodes.find((n) => n.id === nodeId);
   if (saved === null || node === undefined)
     throw new Error('This step is not in the workflow any more.');
+  if (saved.updatedAt !== seen)
+    throw new Error('The workflow changed in the meantime. Look at it, then try again.');
   const { updatedAt } = await backend.saveWorkflow(
     {
       ...saved.definition,
@@ -53,6 +56,7 @@ export function FailedRun({
   ending,
   step,
   waiting = false,
+  filesMoved = 0,
   onStarted,
   onChoose,
 }: {
@@ -65,6 +69,8 @@ export function FailedRun({
   /** The number of the step that failed in the list of steps. */
   step: number | undefined;
   waiting?: boolean;
+  /** Goes up when the person put files of the run back, or undid that. */
+  filesMoved?: number;
   onStarted: (runId: string) => Promise<void>;
   onChoose: () => void;
 }): React.JSX.Element {
@@ -78,26 +84,31 @@ export function FailedRun({
   const help = failureHelp(ending, node, profile, system);
   const reason = ending.reason ?? (row === undefined ? '' : failureReason(row));
   const below = isNestedRun(run);
-  const [ways, setWays] = useState<{ saved: string | undefined; on: WaysOn } | null>(
+  const version = saved?.updatedAt;
+  const [tries, setTries] = useState(0);
+  // A workflow that it runs, or a file, can change what is done again.
+  const versions = useAppStore((s) => s.workflows.map((w) => w.updatedAt).join());
+  const now = JSON.stringify([version, versions, filesMoved, tries]);
+  const [ways, setWays] = useState<{ at: string; on?: WaysOn; problem?: string } | null>(
     null,
   );
-  const version = saved?.updatedAt;
   useEffect(() => {
     if (below) return;
     let alive = true;
     getBackend()
       .waysOn(run.id)
       .then((on) => {
-        if (alive) setWays({ saved: version, on });
+        if (alive) setWays({ at: now, on });
       })
-      .catch(() => {
-        // The buttons work without it, and say what is wrong.
+      .catch((err: unknown) => {
+        if (alive) setWays({ at: now, problem: errorMessage(err) });
       });
     return () => {
       alive = false;
     };
-  }, [run.id, below, version]);
-  const known = ways !== null && ways.saved === version ? ways.on : undefined;
+  }, [run.id, below, now]);
+  const looked = ways !== null && ways.at === now;
+  const known = looked ? ways.on : undefined;
   // Changed since: then the way on is with the change, as that is why it was made.
   const looksChanged = useMemo(
     () =>
@@ -137,14 +148,19 @@ export function FailedRun({
     void (async () => {
       const saw =
         config !== undefined && row !== undefined
-          ? await changeStep(run.workflowId, row.nodeId, config)
+          ? await changeStep(run.workflowId, version, row.nodeId, config)
           : version;
+      // Nothing is done again that the card did not name.
+      const on = await getBackend().waysOn(run.id);
+      const told = new Set(withChanges ? [...againChanged, ...again] : again);
+      if (
+        !(withChanges ? (on.changed ?? on.again) : on.again).every((n) => told.has(n))
+      ) {
+        setTries((n) => n + 1);
+        throw new Error('Other steps are done again now. Read which, then go on.');
+      }
       const started = await startAgain(run.id, withChanges ? (saw ?? null) : null);
-      await onStarted(started).catch((err: unknown) => {
-        throw new Error(
-          `The run goes on, but this page could not show it. It is in the list of runs. ${errorMessage(err)}`,
-        );
-      });
+      await showStarted(onStarted(started));
     })()
       .catch((err: unknown) => {
         setError(errorMessage(err));
@@ -167,6 +183,8 @@ export function FailedRun({
     store.setView('workflows');
   };
   const off = busy || waiting;
+  // Until it is known what is done again.
+  const wait = off || known === undefined;
 
   return (
     <section className="tool-card failed-run" aria-label="What went wrong">
@@ -202,7 +220,7 @@ export function FailedRun({
             {changed && (
               <button
                 className="btn btn-primary"
-                disabled={off}
+                disabled={wait}
                 onClick={() => goOn(true)}
               >
                 {busy ? 'Starting…' : 'Go on with the changed workflow'}
@@ -211,7 +229,7 @@ export function FailedRun({
             {fix !== undefined && (
               <button
                 className="btn btn-primary"
-                disabled={off}
+                disabled={wait}
                 onClick={() => goOn(true, fix.config)}
               >
                 {busy ? 'Starting…' : `${fix.label} and go on`}
@@ -228,7 +246,7 @@ export function FailedRun({
             )}
             <button
               className={`btn${changed || fix !== undefined || repair ? '' : ' btn-primary'}`}
-              disabled={off}
+              disabled={wait}
               onClick={() => goOn(false)}
             >
               {changed
@@ -252,6 +270,14 @@ export function FailedRun({
               Choose for each step…
             </button>
           </div>
+          {looked && ways.problem !== undefined && (
+            <p className="failed-run-error" role="alert">
+              {ways.problem}{' '}
+              <button className="btn" onClick={() => setTries((n) => n + 1)}>
+                Try again
+              </button>
+            </p>
+          )}
           {changed && againChanged.length > 0 && (
             <p className="failed-run-again">
               With the changed workflow, {doneAgain(againChanged)}
@@ -265,9 +291,10 @@ export function FailedRun({
             </p>
           )}
           <p className="field-hint">
-            {(changed ? againChanged : again).length === 0
-              ? 'Finished steps keep their results and are not done again.'
-              : 'All other finished steps keep their results.'}
+            {known !== undefined &&
+              ((changed ? againChanged : again).length === 0
+                ? 'Finished steps keep their results and are not done again.'
+                : 'All other finished steps keep their results.')}
             {row !== undefined &&
               row.status !== 'rejected' &&
               ' The step that failed starts over: what it already sent or changed stays.'}

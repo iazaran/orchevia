@@ -257,6 +257,8 @@ pub(crate) const READERS: [(&str, &str, HistoryReader); 3] = [
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Prompt {
     pub text: String,
+    /// It was longer: only the beginning is kept.
+    pub cut: bool,
     pub at: Option<DateTime<Utc>>,
     /// It began a conversation, so it can be understood without one.
     pub opens: bool,
@@ -280,8 +282,10 @@ impl Harvest {
         if self.full() || !typed(text) {
             return;
         }
+        let text = text.trim();
         self.prompts.push(Prompt {
-            text: text.trim().chars().take(MAX_PROMPT_CHARS).collect(),
+            text: text.chars().take(MAX_PROMPT_CHARS).collect(),
+            cut: text.chars().nth(MAX_PROMPT_CHARS).is_some(),
             at,
             opens: false,
             folder: folder.map(str::to_string),

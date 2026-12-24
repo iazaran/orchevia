@@ -221,7 +221,7 @@ export function RepeatedWorkDialog({
         <TaskForm
           task={{
             prompt: chosen.prompt,
-            text: chosen.text,
+            cut: chosen.cut,
             changing: chosen.changing,
             rhythm: rhythmOf(chosen.at, now),
             folder: chosen.folder,

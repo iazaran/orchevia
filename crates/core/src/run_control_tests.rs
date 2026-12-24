@@ -1368,3 +1368,60 @@ async fn going_on_leaves_out_what_the_person_left_out() {
     let a = rows.iter().find(|row| row.node_id == "a").unwrap();
     assert_eq!(a.error.as_deref(), Some(crate::run_controls::LEFT_OUT));
 }
+
+/// The last round of a loop went another way. What a step sent in the round
+/// before was still sent.
+#[cfg(unix)]
+#[tokio::test]
+async fn going_on_after_a_loop_sends_nothing_twice() {
+    let (db, engine, _) = setup();
+    let folder = tempfile::tempdir().unwrap();
+    let dir = folder.path().to_string_lossy().into_owned();
+    let flow = |send: &str| -> Workflow {
+        let step = |id: &str, script: &str| {
+            json!({"id": id, "type": "command", "position": {"x": 0, "y": 0}, "config":
+                {"executable": "sh", "args": ["-c", script], "workingDir": dir, "maxVisits": 3}})
+        };
+        let edge = |id: &str, source: &str, target: &str, label: Option<&str>| {
+            let mut edge = json!({"id": id, "source": source, "target": target});
+            if let Some(label) = label {
+                edge["label"] = json!(label);
+            }
+            edge
+        };
+        let plain =
+            |id: &str| json!({"id": id, "type": id, "position": {"x": 0, "y": 0}, "config": {}});
+        serde_json::from_value(json!({
+            "schemaVersion": crate::workflow::CURRENT_SCHEMA_VERSION, "id": "loop", "name": "Loop",
+            "nodes": [plain("start"),
+                step("look", "if test -f seen; then echo done; else touch seen; echo more; fi"),
+                json!({"id": "gate", "type": "condition", "position": {"x": 0, "y": 0}, "config":
+                    {"maxVisits": 3, "condition": {"logic": "and",
+                        "clauses": [{"left": "node.look.output", "op": "contains", "right": "more"}]}}}),
+                step("send", send), step("last", "echo last >> log; test -f fixed"), plain("end")],
+            "edges": [edge("1", "start", "look", None), edge("2", "look", "gate", None),
+                edge("3", "gate", "send", Some("true")), edge("4", "send", "look", None),
+                edge("5", "gate", "last", Some("false")), edge("6", "last", "end", None)],
+        }))
+        .unwrap()
+    };
+    let run = flow("echo sent >> log");
+    db.upsert_workflow(&run).unwrap();
+    engine.start_run(&run, "first", &HashMap::new()).unwrap();
+    engine.execute(run.clone(), "first".into()).await;
+    let log = || std::fs::read_to_string(folder.path().join("log")).unwrap();
+    assert_eq!(log(), "sent\nlast\n");
+    assert!(engine.ways_on("first").unwrap().again.is_empty());
+
+    // Another version of the step does it again, and says so.
+    db.upsert_workflow(&flow("echo other >> log")).unwrap();
+    let changed = engine.ways_on("first").unwrap().changed.unwrap();
+    assert!(changed.contains(&"send".to_string()), "{changed:?}");
+
+    std::fs::write(folder.path().join("fixed"), "").unwrap();
+    engine.go_on("first", "second", false, None, "1").unwrap();
+    engine.execute(run, "second".into()).await;
+    let status = db.get_run("second").unwrap().unwrap().status;
+    assert_eq!(status, crate::db::RunStatus::Succeeded);
+    assert_eq!(log(), "sent\nlast\nlast\n");
+}

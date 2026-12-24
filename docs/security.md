@@ -263,10 +263,13 @@ can read the configuration, including any embedded secrets.
   the person ([undo file changes](./execution.md#undo-file-changes)). They can hold private files of
   the folder, such as `.env`. They are not in backups and never sent. A restore never follows a link
   out of the folder and never writes over a file: the file goes aside, is compared once more, and only
-  then its other version takes the free place. A copy that is damaged is not used.
+  then its other version takes the free place. A few kinds of disks, such as some USB sticks, cannot
+  promise that place. There, a program that makes a file with the same name in that very moment can
+  lose it. A copy or a note that is damaged is not used.
 - **Repairs.** The AI that suggests a repair reads what the failed step printed, which can hold
   words of others. It gets no web search, apps or commands, and an AI that cannot be held to that is
-  refused. Files that it reads still go to its provider, as in every step.
+  refused. Files that it reads still go to its provider, as in every step. When you ask an AI to change
+  a workflow in another way, it only learns which steps of the last run failed, not what they printed.
 - **Work you repeat.** [Looking for it](./getting-started.md#find-the-work-you-repeat) reads the
   histories of Claude Code, Codex and Gemini CLI, or an export that you pick, on this computer. No AI
   reads them, nothing is kept or sent, and the web version cannot ask for it.

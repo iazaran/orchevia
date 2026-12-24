@@ -33,6 +33,8 @@ export function UndoFiles({
   const [choosing, setChoosing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     if (!mayRun()) return;
@@ -42,13 +44,14 @@ export function UndoFiles({
       .then((next) => {
         if (alive) setChanges(next);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         // The run page works without it.
+        if (alive) setMissing(errorMessage(err));
       });
     return () => {
       alive = false;
     };
-  }, [run.id, run.status]);
+  }, [run.id, run.status, tries]);
 
   /** Files may have changed since this page was opened, so look again. */
   const choose = (): void => {
@@ -87,6 +90,24 @@ export function UndoFiles({
       });
   };
 
+  if (changes === null && missing !== null)
+    return (
+      <section className="undo-files" aria-label="Changes to your files">
+        <p role="status">
+          <span>The changes to your files cannot be shown now: {missing}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setMissing(null);
+              setTries((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      </section>
+    );
   if (
     changes === null ||
     (changes.files.length === 0 &&

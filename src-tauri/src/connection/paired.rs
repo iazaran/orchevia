@@ -412,6 +412,27 @@ fn failed_run(
     let run = db.get_run(id).map_err(|_| CONFLICT)?;
     run.ok_or_else(|| CONFLICT.into())
 }
+/// A value that the run was given and that the saved workflow does not ask for
+/// any more. Nobody can tell what a step does with it.
+fn no_longer_asked(
+    run: &orchevia_core::db::StoredRun,
+    then: Option<&orchevia_core::workflow::Workflow>,
+    now: &orchevia_core::workflow::Workflow,
+) -> Result<()> {
+    let asks = |workflow: &orchevia_core::workflow::Workflow, name: &str| {
+        workflow.inputs.iter().any(|input| input.name == name)
+    };
+    let gone = run
+        .inputs
+        .keys()
+        .find(|name| then.is_none_or(|then| asks(then, name)) && !asks(now, name));
+    match gone {
+        Some(name) => Err(format!(
+            "The workflow does not ask for '{name}' any more, and this run was started with it. Go on from the computer instead."
+        )),
+        None => Ok(()),
+    }
+}
 /// Values that a browser without Full control may not give a step.
 fn check_inputs(
     app: &tauri::AppHandle,
@@ -786,6 +807,8 @@ async fn perform(
             return Err(CONFLICT.into());
         }
         if access.level != Some(Level::Full) {
+            let then = state.db.get_run_workflow(&run.id).map_err(|_| CONFLICT)?;
+            no_longer_asked(&run, then.as_ref(), &stored.definition)?;
             check_inputs(app, &state.db, &stored.definition, &run.inputs)?;
         }
     }
@@ -1383,6 +1406,31 @@ mod tests {
             token: Arc::new(String::new()),
             secret: Arc::new(B64.encode([9u8; 32])),
         }
+    }
+    #[test]
+    fn a_value_that_nobody_asks_for_any_more_stays_on_the_computer() {
+        use orchevia_core::workflow::Workflow;
+        let db = orchevia_core::db::SqliteDb::open_in_memory().unwrap();
+        let workflow = |inputs: Value| -> Workflow {
+            serde_json::from_value(json!({
+                "schemaVersion": 6, "id": "w", "name": "W", "inputs": inputs, "edges": [],
+                "nodes": [{"id": "s", "type": "start", "position": {"x": 0, "y": 0}, "config": {}}]
+            }))
+            .unwrap()
+        };
+        let then = workflow(json!([{"name": "folder"}, {"name": "topic"}]));
+        db.upsert_workflow(&then).unwrap();
+        let inputs = [("folder", "/home"), ("topic", "x"), ("prNumber", "7")];
+        let inputs = inputs.map(|(name, value)| (name.to_string(), value.to_string()));
+        db.create_run("r", "w", &HashMap::from(inputs)).unwrap();
+        let run = db.get_run("r").unwrap().unwrap();
+        // What an event gave was never asked for.
+        assert!(no_longer_asked(&run, Some(&then), &then).is_ok());
+        let now = workflow(json!([{"name": "topic"}]));
+        let error = no_longer_asked(&run, Some(&then), &now).unwrap_err();
+        assert!(error.contains("'folder'"), "{error}");
+        // Nobody knows what the run was asked.
+        assert!(no_longer_asked(&run, None, &now).is_err());
     }
     #[test]
     fn an_answered_browser_leaves_the_inbox() {

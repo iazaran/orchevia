@@ -203,7 +203,7 @@ No item starts again by itself.
 values. The item that failed
 continues where it stopped, in the same folder: it uses the results of the steps that
 succeeded and starts at the one that failed. If its worktree is gone, it starts from its
-first step. The items after it then run. In a loop this counts for the round that failed;
+first step, but only when that sends nothing a second time; otherwise the item fails and says so. The items after it then run. In a loop this counts for the round that failed;
 rounds before it run again. All items start again when the step itself had succeeded, or
 when a step before it runs again too, because its work may be different now. A run below is
 recovered and deleted only with the run that started
@@ -552,8 +552,10 @@ shows the original text.
 - **Go on from this step** tries again. When you changed the workflow yourself since the run, choose
   **Go on with the changed workflow** or **without the changes**.
 
-Finished steps keep their results and are not done again. There are two exceptions, and the card
-names these steps before you press a button:
+Finished steps keep their results and are not done again, also those of an earlier round of a loop.
+There are two exceptions, and the card names these steps before you press a button, with those inside
+of the workflows that it runs. When something else changed in the meantime, nothing starts and the
+card shows the new list:
 
 - With a changed workflow, the steps that you changed and all steps after them that use their results.
   New names and positions do not count as a change, and neither does a step on a way that the run did

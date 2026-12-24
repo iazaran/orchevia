@@ -11,8 +11,10 @@ import type { DraftResource, ResourceState } from './draft-review';
 import {
   checkNested,
   isNestedRun,
+  MAX_NESTED_DEPTH,
   listItems,
   nestedBelow,
+  changedBelow,
   nestedProgress,
   nestedSaveProblem,
   nestedSteps,
@@ -1723,7 +1725,7 @@ interface MockRecovery {
   rows: StoredNodeResult[];
   /** Steps whose results do not stand: changed since, or their files undone. */
   changed: string[];
-  /** The steps that succeeded last, whatever became of their files. */
+  /** The steps that succeeded at least once, whatever became of their files. */
   worked: Set<string>;
   below: Workflow[] | undefined;
 }
@@ -1736,12 +1738,18 @@ interface MockStanding extends Standing {
   ended?: StandingEnd;
 }
 
-/** Use another version of the workflow (`Recovery::change_to`). */
-function changeTo(from: MockRecovery, now: Workflow): void {
+/** Use another version of the workflow, and of those below it (`Recovery::change_to`). */
+function changeTo(
+  from: MockRecovery,
+  now: Workflow,
+  thenBelow: readonly Workflow[],
+  nowBelow: readonly Workflow[],
+): void {
   const passed = passedBy(from.rows);
-  const other = changedSteps(from.workflow, now).filter(
-    (id) => passed.get(id) !== false || !sameWays(from.workflow, now, id),
-  );
+  const other = [
+    ...changedSteps(from.workflow, now),
+    ...changedBelow(now, thenBelow, nowBelow, isDifferent),
+  ].filter((id) => passed.get(id) !== false || !sameWays(from.workflow, now, id));
   from.changed = [...from.changed, ...other];
   from.workflow = now;
 }
@@ -2830,7 +2838,8 @@ class MockBackend implements Backend {
       return failed(
         'This item succeeded before, but its run was deleted, so its result is gone. Start a new run to do it again.',
       );
-    if (earlier?.status === 'succeeded') {
+    // Without its files, a finished item is not finished any more.
+    if (earlier?.status === 'succeeded' && this.undoneSteps(earlier).length === 0) {
       const kept: NestedItemResult = {
         runId: earlier.id,
         status: 'succeeded',
@@ -2878,9 +2887,20 @@ class MockBackend implements Backend {
     };
     try {
       // A failed item goes on where it stopped, in its folder. When that folder
-      // is gone, the item starts from its first step.
-      if (earlier?.status === 'failed' && this.canContinue(earlier, run.id))
-        return { runId: this.continueNested(earlier, target, nested), status: 'running' };
+      // is gone, the item starts from its first step, but never when that would
+      // send something once more.
+      if (earlier?.status === 'failed' && this.results.get(earlier.id)?.length) {
+        const problem = this.folderProblem(earlier, target, run.id);
+        if (problem === null)
+          return {
+            runId: this.continueNested(earlier, target, nested),
+            status: 'running',
+          };
+        if (this.sentSomething(earlier.id))
+          return failed(
+            `${problem} Starting this item again would send something twice.`,
+          );
+      }
       const runId = this.startRun(
         { definition: target },
         inputs,
@@ -2897,14 +2917,30 @@ class MockBackend implements Backend {
     }
   }
 
-  private canContinue(source: StoredRun, parentRunId: string): boolean {
-    if (!this.results.get(source.id)?.length) return false;
+  /** Why a failed item cannot go on in its folder, or null. */
+  private folderProblem(
+    source: StoredRun,
+    target: Workflow,
+    parentRunId: string,
+  ): string | null {
     try {
-      this.recoveredWorktree(source, source.id, parentRunId);
-      return true;
-    } catch {
-      return false;
+      this.recoveredWorktree(source, target, source.id, parentRunId);
+      return null;
+    } catch (error) {
+      return errorMessage(error);
     }
+  }
+
+  /** Whether a step of this run already sent something, or may have (`sent_something`). */
+  private sentSomething(runId: string): boolean {
+    const rows = this.results.get(runId) ?? [];
+    return (this.runWorkflows.get(runId)?.nodes ?? []).some(
+      (node) =>
+        rows.some((row) => row.nodeId === node.id && row.status === 'succeeded') &&
+        (node.type === 'workflow' ||
+          isPublicationStep(node) ||
+          ['sends', 'app'].includes(shownReason(node, undefined) ?? '')),
+    );
   }
 
   /** Whether a strict condition above reads this run's result (`decides`). */
@@ -3006,8 +3042,14 @@ class MockBackend implements Backend {
       (r) => r.nodeId === node.id,
     );
     if (before.length !== visit + 1) return null;
-    // The step had succeeded, so the person chose to do all of it again.
-    if (before.at(-1)?.status === 'succeeded') return null;
+    // The step had succeeded, so the person chose to do all of it again. Only
+    // when they put back files of some items, the others are kept.
+    const failed = this.runs.find((r) => r.id === source);
+    if (
+      before.at(-1)?.status === 'succeeded' &&
+      (failed === undefined || !this.undoneSteps(failed).includes(node.id))
+    )
+      return null;
     const earlier = nestedProgress(before.at(-1));
     const result = earlier?.results[index];
     if (
@@ -3951,8 +3993,9 @@ class MockBackend implements Backend {
           resolvedLimits: resolveLimits(saved.limits, options),
         },
       };
-      changeTo(from, saved);
-      from.below = this.workflowsBelow(saved);
+      const below = this.workflowsBelow(saved);
+      changeTo(from, saved, from.below ?? [], below);
+      from.below = below;
     }
     const { plan, choices } = this.keepWhatStands(from);
     return { runId: this.recoverNow(from, plan, choices, requestId) };
@@ -3961,44 +4004,88 @@ class MockBackend implements Backend {
   async waysOn(runId: string): Promise<WaysOn> {
     await this.previewRecovery(runId);
     const from = this.recoveryOf(runId);
-    const again = this.doneAgain(from);
+    const then = from.below ?? [];
+    const again = this.doneAgain(from, then, then, 0);
     const saved = this.workflows.get(from.source.workflowId)?.definition;
     if (saved === undefined) return { again };
-    const then = from.below ?? [];
     const now = this.workflowsBelow(saved);
     const same =
       !isDifferent(from.workflow, saved) &&
       then.length === now.length &&
       now.every((one) => then.some((w) => w.id === one.id && !isDifferent(w, one)));
     if (same) return { again };
-    changeTo(from, saved);
-    return { again, changed: this.doneAgain(from) };
+    changeTo(from, saved, then, now);
+    return { again, changed: this.doneAgain(from, then, now, 0) };
   }
 
-  /** The names of the finished steps that a recovery does again (`done_again`). */
-  private doneAgain(from: MockRecovery): string[] {
+  /**
+   * The names of the steps that worked and that a recovery does again, also in
+   * the runs of its steps that go on (`done_again`).
+   */
+  private doneAgain(
+    from: MockRecovery,
+    then: readonly Workflow[],
+    now: readonly Workflow[],
+    depth: number,
+  ): string[] {
     const { plan, choices } = this.keepWhatStands(from);
-    return plan.nodes
-      .filter((n) => from.worked.has(n.nodeId) && choices[n.nodeId] === 'replay')
-      .map((n) => n.label);
+    const passed = passedBy(from.rows);
+    const replays = Object.keys(choices).filter(
+      (id) => choices[id] === 'replay' && !passed.has(id),
+    );
+    const names: string[] = [];
+    for (const node of plan.nodes) {
+      if (choices[node.nodeId] !== 'replay') continue;
+      if (from.worked.has(node.nodeId)) {
+        names.push(node.label);
+        continue;
+      }
+      if (node.kind !== 'workflow' || depth > MAX_NESTED_DEPTH) continue;
+      // The runs of its items: those that worked are kept, and those that
+      // failed go on.
+      const current = currentResults(this.results.get(from.source.id) ?? []);
+      const progress = nestedProgress(
+        current.filter((row) => row.nodeId === node.nodeId).at(-1),
+      );
+      const others = new Set(replays.filter((id) => id !== node.nodeId));
+      const afresh = downstreamClosure(from.workflow, others).has(node.nodeId);
+      for (const item of progress?.results ?? []) {
+        if (item.runId === undefined) continue;
+        if (this.runs.find((r) => r.id === item.runId)?.status !== 'failed') {
+          if (afresh && item.status === 'succeeded') names.push(node.label);
+          continue;
+        }
+        const below = this.recoveryOf(item.runId);
+        if (afresh) {
+          const worked = below.workflow.nodes.filter(
+            (step) => isEffectful(step.type) && below.worked.has(step.id),
+          );
+          names.push(...worked.map((step) => `${node.label}: ${step.label ?? step.id}`));
+          continue;
+        }
+        const target = now.find((w) => w.id === progress?.workflowId);
+        if (target !== undefined && !sameContent(below.workflow, target))
+          changeTo(below, target, then, now);
+        const more = this.doneAgain(below, then, now, depth + 1);
+        names.push(...more.map((name) => `${node.label}: ${name}`));
+      }
+    }
+    return [...new Set(names)];
   }
 
   /** The files of the finished steps have to be there (`check_change`). */
   private checkSamePlace(workflow: Workflow, source: StoredRun): void {
-    const now =
-      workflow.defaults?.worktree === true
-        ? (workflow.defaults.repoDir ?? '')
-        : undefined;
+    const now = previewWorktree(workflow, source.id, '', this.mockRoot());
     const then = source.execution?.worktree;
-    if (now === undefined || isPractice(source)) return;
-    if (then?.path === undefined || then.repo !== now)
+    if (now?.path === undefined || isPractice(source)) return;
+    if (then?.path === undefined || then.repo !== now.repo)
       throw new Error(
         'The workflow now works in a separate copy of the project, and this run began somewhere else. Start a new run instead.',
       );
   }
 
   private checkRequestId(requestId: string): void {
-    if (!requestId.trim() || requestId.length > 200)
+    if (!requestId.trim() || new TextEncoder().encode(requestId).length > 200)
       throw new Error('Recovery request id is required (up to 200 characters).');
   }
 
@@ -4030,7 +4117,6 @@ class MockBackend implements Backend {
     const worked = new Set<string>();
     for (const row of currentResults(rows))
       if (row.status === 'succeeded') worked.add(row.nodeId);
-      else if (!['running', 'paused'].includes(row.status)) worked.delete(row.nodeId);
     return {
       source,
       workflow,
@@ -4073,7 +4159,12 @@ class MockBackend implements Backend {
     nested: { origin: NestedOrigin; limits: ResolvedLimits },
   ): string {
     const from = this.recoveryOf(source.id);
-    if (!sameContent(from.workflow, workflow)) changeTo(from, workflow);
+    const below = (run: StoredRun | undefined): Workflow[] =>
+      (run && this.nestedDefinitions.get(this.firstRun(run).id)) ?? [];
+    const then = below(source);
+    const now = below(this.runs.find((r) => r.id === nested.origin.parentRunId));
+    if (!sameContent(from.workflow, workflow) || !sameContent(then, now))
+      changeTo(from, workflow, then, now);
     const { plan, choices } = this.keepWhatStands(from);
     return this.recoverNow(from, plan, choices, `step-${String(this.counter)}`, nested);
   }
@@ -4081,26 +4172,31 @@ class MockBackend implements Backend {
   /** The worktree a recovery works in, or why it cannot (`for_recovery`). */
   private recoveredWorktree(
     source: StoredRun,
+    target: Workflow,
     newId: string,
     parentRunId?: string,
   ): RunWorktree | undefined {
     const worktree = source.execution?.worktree;
-    if (worktree?.shared === true) {
+    if (worktree === undefined) {
+      // The changed workflow asks for one and cannot have it: say why.
+      const now = previewWorktree(target, newId, '', this.mockRoot());
+      return now?.path === undefined ? now : undefined;
+    }
+    if (worktree.shared === true) {
       const above = this.worktreesAbove(parentRunId);
       if (!above.some((other) => hasWorktree(other) && other.path === worktree.path))
         throw new Error('The run that starts this one works in another folder now.');
       return structuredClone(worktree);
     }
     // Never made: there is nothing in it to go on with.
-    const workflow = this.runWorkflows.get(source.id);
-    if (worktree?.path !== undefined && worktree.created !== true && workflow)
-      return previewWorktree(workflow, newId, '', this.mockRoot());
+    if (worktree.path !== undefined && worktree.created !== true)
+      return previewWorktree(target, newId, '', this.mockRoot());
     // The same worktree, with the files of the steps it reuses.
-    if (worktree?.removed !== undefined)
+    if (worktree.removed !== undefined)
       throw new Error(
         'The worktree of this run was removed, so the run cannot continue in it. Start a new run instead.',
       );
-    if (worktree?.path !== undefined && this.worktreeInUse(worktree.path))
+    if (worktree.path !== undefined && this.worktreeInUse(worktree.path))
       throw new Error(
         'Another run still works in the worktree of this run. Let it finish, or cancel it first.',
       );
@@ -4115,6 +4211,7 @@ class MockBackend implements Backend {
     nested?: { origin: NestedOrigin; limits: ResolvedLimits },
   ): string {
     const runId = plan.sourceRunId;
+    if (rows.length === 0) throw new Error('Run has no recorded history.');
     for (const node of plan.nodes)
       if (!node.choices.includes(choices[node.nodeId] ?? ('invalid' as RecoveryChoice)))
         throw new Error(`Invalid recovery decision for '${node.label}'.`);
@@ -4148,7 +4245,12 @@ class MockBackend implements Backend {
         : (source.execution?.workspace ?? this.mockWorkspaceOf(workflow) ?? undefined);
     if ((workspace !== undefined || isMotif(workflow)) && !isPractice(source))
       this.ensureMockWorkspaceFree(source.workflowId, workflow.name);
-    const worktree = this.recoveredWorktree(source, childId, nested?.origin.parentRunId);
+    const worktree = this.recoveredWorktree(
+      source,
+      workflow,
+      childId,
+      nested?.origin.parentRunId,
+    );
     const execution = {
       options: structuredClone(source.execution?.options ?? {}),
       recoveredFrom: runId,

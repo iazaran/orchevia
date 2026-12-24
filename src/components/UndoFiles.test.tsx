@@ -132,3 +132,13 @@ it('asks before it deletes the copies', async () => {
   await vi.waitFor(async () => expect(await backend.getSetting(UNDO_SETTING)).toBe('0'));
   expect(box).not.toBeChecked();
 });
+
+it('says that the list cannot be read, and reads it again', async () => {
+  const changes = vi.spyOn(backend, 'runChanges');
+  changes.mockRejectedValueOnce(new Error('The disk is not there.'));
+  changes.mockResolvedValue({ ...NO_CHANGES, files: [file('a.txt', 'new', 'ready')] });
+  render(<UndoFiles run={run} onDone={vi.fn()} />);
+  expect(await screen.findByRole('status')).toHaveTextContent('The disk is not there.');
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText(/1 new/)).toBeVisible();
+});

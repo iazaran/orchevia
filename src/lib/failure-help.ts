@@ -86,6 +86,11 @@ export function failureReason(row: StoredNodeResult): string {
     : error;
 }
 
+/** Whether only the run knows what this address does: `/{{input.what}}`. */
+const namedByTheRun = (url: string): boolean =>
+  (url.split('?')[0] ?? '').includes('{{') ||
+  /[?&](?:action|do|op|cmd|command|method|mode|task)=[^&]*\{\{/i.test(url);
+
 /**
  * The first cause that fits, without asking an AI.
  */
@@ -274,7 +279,10 @@ export function failureHelp(
   ) {
     // A request that sends something could be done twice.
     const reads =
-      type === 'http' && node !== undefined && shownReason(node, undefined) === null;
+      type === 'http' &&
+      node !== undefined &&
+      shownReason(node, undefined) === null &&
+      !namedByTheRun(node.config.http?.url ?? '');
     return {
       title: 'The connection did not work.',
       advice:

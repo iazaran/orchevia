@@ -2523,3 +2523,64 @@ async fn going_on_uses_the_repaired_workflow_below() {
     assert_eq!(go_on("repaired", true).await, RunStatus::Succeeded);
     assert_eq!(bench.log(), ["a", "b", "fixed b"]);
 }
+
+/// The card names what is done again, also inside of the workflows below.
+#[tokio::test]
+async fn what_a_changed_workflow_below_does_again_is_told() {
+    let bench = Bench::new();
+    let first = |text: &str| {
+        vec![
+            note("before", text),
+            script("check", "test $1 = a", "{{input.topic}}"),
+        ]
+    };
+    bench.saved("done", vec![note("only", "done")]);
+    bench.saved("child", first("one {{input.topic}}"));
+    let top = bench.saved(
+        "parent",
+        vec![
+            runs("early", "done", json!({})),
+            runs("call", "child", each("a\nb")),
+        ],
+    );
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    let engine = bench.engine();
+    let ways = || engine.ways_on("top").expect("ways");
+    assert!(ways().again.is_empty());
+    // A step of the item that failed is another one now.
+    bench.saved("child", first("two {{input.topic}}"));
+    assert_eq!(ways().changed, Some(vec!["call: before".to_string()]));
+    // A workflow whose step had worked is another one now: all of it.
+    bench.saved("done", vec![note("only", "other")]);
+    let told = ways().changed.expect("changed");
+    assert_eq!(told, ["early", "call", "call: before"]);
+    engine
+        .go_on("top", "again", true, None, "again")
+        .expect("goes on");
+    let used = bench
+        .db
+        .get_run_workflow("again")
+        .expect("read")
+        .expect("one");
+    engine.execute(used, "again".into()).await;
+    let log = ["done", "one a", "one b", "other", "two a", "two b"];
+    assert_eq!(bench.log(), log);
+}
+
+/// Without its folder an item starts again, but it never sends twice.
+#[tokio::test]
+async fn an_item_that_sent_something_does_not_start_again() {
+    let repo = Repo::new();
+    let mut send = place("work", "true");
+    send["config"]["publishes"] = json!(true);
+    repo.saved("child", true, vec![send, place("check", UNTIL_GO)]);
+    let top = repo.saved("parent", false, vec![runs("call", "child", each("b"))]);
+    assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
+    let child = repo.bench.children("top").remove(0).id;
+    let removal = worktree::remove_for_run(&repo.bench.db, &child, false).expect("answer");
+    assert!(removal.removed);
+    assert_eq!(repo.recover("top", "again").await.status, RunStatus::Failed);
+    assert!(repo.bench.children("again").is_empty());
+    let error = repo.bench.row("again", "call").error.expect("why");
+    assert!(error.contains("send something twice"), "{error}");
+}

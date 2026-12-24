@@ -7,6 +7,7 @@ import {
   rhythmText,
   scheduleOf,
   taskWorkflow,
+  withoutParts,
   type Changing,
   type Rhythm,
 } from '../lib/repeated-work';
@@ -17,8 +18,8 @@ import { Notice } from './Notice';
 /** A task that an AI did before, and that a workflow should take over. */
 export interface Task {
   prompt: string;
-  /** The words that name it. */
-  text: string;
+  /** Only its beginning is known. */
+  cut?: boolean | undefined;
   changing: Changing[];
   rhythm: Rhythm | null;
   folder?: string | undefined;
@@ -47,7 +48,7 @@ export function TaskForm({
   const setPendingAutomation = useAppStore((s) => s.setPendingAutomation);
   const [name, setName] = useState(() =>
     uniqueName(
-      nameOf(task.text),
+      nameOf(withoutParts(task.prompt)),
       workflows.map((w) => w.name),
     ),
   );
@@ -141,6 +142,12 @@ export function TaskForm({
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
           />
+          {task.cut === true && (
+            <p className="field-hint">
+              This question was very long, so only its beginning is here. Add the rest
+              yourself.
+            </p>
+          )}
           {changing.length > 0 && (
             <div className="task-changes">
               <p className="field-hint">
@@ -151,16 +158,25 @@ export function TaskForm({
                 {changing.map((part) => (
                   <li key={part.name}>
                     <strong>{inputOf(part).label}</strong> <code>{mark(part.name)}</code>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() =>
-                        setPrompt((text) => text.split(mark(part.name)).join(part.last))
-                      }
-                    >
-                      Always use “
-                      {part.last.length > 30 ? `${part.last.slice(0, 30)}…` : part.last}”
-                    </button>
+                    {part.last !== '' && (
+                      <span className="field-hint">
+                        Last time: “
+                        {part.last.length > 60 ? part.last.slice(0, 60) : part.last}
+                        {part.cut === true || part.last.length > 60 ? '…' : ''}”
+                      </span>
+                    )}
+                    {part.last !== '' && part.cut !== true && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        aria-label={`Always use the same ${inputOf(part).label?.toLowerCase() ?? 'text'}`}
+                        onClick={() =>
+                          setPrompt((text) => text.split(mark(part.name)).join(part.last))
+                        }
+                      >
+                        Always use this one
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>

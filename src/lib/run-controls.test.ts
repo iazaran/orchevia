@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
   reportedSpend,
+  LEFT_OUT,
+  passedBy,
   recoveryPlan,
   timelineEntries,
   validateRunOptions,
   replayGraph,
   type RecoveryPlan,
 } from './run-controls';
-import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
+import {
+  createEmptyWorkflow,
+  type StoredNodeResult,
+  type StoredRun,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
 
 const workflow: Workflow = {
   schemaVersion: 6,
@@ -301,4 +309,32 @@ describe('recovery after a correction', () => {
     expect(node('b')?.choices).toEqual(['replay', 'skip']);
     expect(node('b')?.previousStatus).toBeNull();
   });
+});
+
+it('keeps what a loop did in a round before its last one', () => {
+  const wf = createEmptyWorkflow('Loop');
+  const [start, end] = wf.nodes;
+  if (!start || !end) throw new Error('fixture');
+  const send = { ...start, id: 'send', type: 'command' as const, label: 'Send' };
+  wf.nodes = [start, send, end];
+  const row = (id: number, status: string, error?: string): StoredNodeResult =>
+    ({
+      id,
+      runId: 'r',
+      nodeId: 'send',
+      status,
+      stdout: '',
+      stderr: '',
+      attempt: 1,
+      ...(error !== undefined && { error }),
+    }) as StoredNodeResult;
+  const run = { id: 'r', workflowId: wf.id, status: 'failed' } as StoredRun;
+  const rows = [row(1, 'succeeded'), row(2, 'skipped')];
+  expect(passedBy(rows).size).toBe(0);
+  expect(recoveryPlan(run, wf, rows).nodes[0]?.choices).toContain('reuse');
+  // The person left it out, or it never worked.
+  expect(passedBy([row(1, 'succeeded'), row(2, 'skipped', LEFT_OUT)]).get('send')).toBe(
+    true,
+  );
+  expect(passedBy([row(1, 'failed'), row(2, 'skipped')]).get('send')).toBe(false);
 });

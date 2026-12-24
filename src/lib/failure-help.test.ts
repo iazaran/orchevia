@@ -98,8 +98,13 @@ describe('why a step failed', () => {
       { http: { url: 'https://news.test', method: 'post' as const } },
       { ...get, publishes: true },
       { http: { url: 'https://news.test/sendMessage?text=Hi' } },
+      // Only the run knows what these do.
+      { http: { url: 'https://news.test/{{input.what}}' } },
+      { http: { url: 'https://news.test/list?action={{input.what}}' } },
     ])
       expect(help('http', lost, config).fix).toBeUndefined();
+    const search = { http: { url: 'https://news.test/list?q={{input.words}}' } };
+    expect(help('http', lost, search).fix).toBeDefined();
     expect(help('command', { stderr: 'connection refused' }).fix).toBeUndefined();
   });
 

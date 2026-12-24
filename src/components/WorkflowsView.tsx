@@ -3,7 +3,7 @@ import {
   GenerationProgress,
   GenerationTimings,
 } from './GenerationProgress';
-import { doneAgain, goOn } from '../lib/go-on';
+import { doneAgain, goOn, showStarted } from '../lib/go-on';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
@@ -1289,8 +1289,7 @@ export function WorkflowsView(): React.JSX.Element {
     }
     const started = await goOn(runId, version);
     setView('runs');
-    await refreshRuns();
-    await selectRun(started);
+    await showStarted(refreshRuns().then(() => selectRun(started)));
   };
   const goOnUnchanged = (): void => {
     if (repairedRun === null || acceptingPreview) return;

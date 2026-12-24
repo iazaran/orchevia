@@ -662,7 +662,7 @@ fn a_file_that_could_not_be_removed_goes_later() {
     b.back("r", &["text.txt"], false);
     let store = Store::of(&b.db).unwrap();
     let mut record = store.record("r").unwrap().unwrap();
-    for (name, text) in [("ours", "by the run"), ("not ours any more", "other")] {
+    for (name, text) in [("ours", "by the run"), ("not-ours-any-more", "other")] {
         let path = beside(Path::new(&b.path("text.txt")), name, "old");
         std::fs::write(&path, "by the run").unwrap();
         let mut budget = Budget::new(MAX_WORK, u64::MAX);
@@ -675,7 +675,7 @@ fn a_file_that_could_not_be_removed_goes_later() {
     store.write(&store.run_path("r"), &record).unwrap();
     assert_eq!(b.list("r"), [is("text.txt", Changed, Undone)]);
     let left = b.names();
-    assert_eq!(left, [".orchevia-not ours any more.old", "text.txt"]);
+    assert_eq!(left, [".orchevia-not-ours-any-more.old", "text.txt"]);
     assert!(store.record("r").unwrap().unwrap().aside.is_empty());
 }
 
@@ -705,6 +705,113 @@ fn what_cannot_be_read_for_a_while_deletes_no_copies() {
     std::fs::write(&place, whole).unwrap();
     b.back("r", &["text.txt"], false);
     assert_eq!(b.read("text.txt").as_deref(), Some("old"));
+}
+
+#[test]
+fn a_damaged_record_moves_nothing_outside_its_folder() {
+    let b = Bench::new();
+    let (path, trying) = cut_off(&b, "r");
+    let store = Store::of(&b.db).unwrap();
+    let whole = store.record("r").unwrap().unwrap();
+    let path = text(&path).unwrap();
+    let far = text(&b.dir.path().join("far.txt")).unwrap();
+    std::fs::write(&far, "mine").unwrap();
+    let up = b.path("sub/../../far.txt");
+    let damage: [&dyn Fn(&mut Record); 5] = [
+        &|record| record.changes.get_mut(&path).unwrap().name_was = Some(far.clone()),
+        &|record| record.changes.get_mut(&path).unwrap().name_was = Some(up.clone()),
+        &|record| {
+            let trying = Some(Trying {
+                id: "../../far".into(),
+                ..trying.clone()
+            });
+            record.changes.get_mut(&path).unwrap().trying = trying;
+        },
+        &|record| {
+            let entry = trying.was.clone().unwrap();
+            record.aside.insert(PathBuf::from(&far), entry);
+        },
+        &|record| {
+            let entry = trying.was.clone().unwrap();
+            record.aside.insert(PathBuf::from(&path), entry);
+        },
+    ];
+    for change in damage {
+        let mut record: Record =
+            serde_json::from_value(serde_json::to_value(&whole).unwrap()).unwrap();
+        change(&mut record);
+        store.write(&store.run_path("r"), &record).unwrap();
+        assert!(changes(&b.db, "r").is_err());
+        assert!(tidy(&b.db).is_err());
+        assert_eq!(std::fs::read_to_string(&far).unwrap(), "mine");
+        assert_eq!(b.read("text.txt").as_deref(), Some("mine"));
+    }
+    store.write(&store.run_path("r"), &whole).unwrap();
+    assert_eq!(b.list("r").len(), 1);
+}
+
+#[test]
+fn a_damaged_step_at_work_keeps_every_copy() {
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("text.txt", "old");
+    let mut session = begin(&b.db, "r", "step", &b.path("")).unwrap();
+    b.write("text.txt", "by the run");
+    // Orchevia ends here.
+    let store = session.store.clone();
+    let (json, look) = (
+        store.open_path(&session.id, "json"),
+        store.open_path(&session.id, "look"),
+    );
+    session.held = None;
+    std::mem::forget(session);
+    for path in [json, look] {
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, "{").unwrap();
+        assert!(tidy(&b.db).is_err());
+        assert!(path.is_file());
+        std::fs::write(&path, whole).unwrap();
+    }
+    assert_eq!(b.list("r"), [is("text.txt", Changed, Later)]);
+    b.back("r", &["text.txt"], false);
+    assert_eq!(b.read("text.txt").as_deref(), Some("old"));
+}
+
+#[test]
+fn an_undo_that_was_cut_off_is_settled_before_the_run_goes_on() {
+    let b = Bench::new();
+    let (path, trying) = cut_off(&b, "r");
+    // The old version was at its place, and only the note about it is missing.
+    let store = Store::of(&b.db).unwrap();
+    let record = store.record("r").unwrap().unwrap();
+    let before = record.changes[&text(&path).unwrap()].before.clone();
+    std::fs::rename(&path, beside(&path, &trying.id, "old")).unwrap();
+    make(&store, &before.unwrap(), &path).unwrap();
+    let steps = undone_steps(&b.db, "r").unwrap();
+    assert_eq!(steps.into_iter().collect::<Vec<_>>(), ["step"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_told() {
+    use std::os::unix::fs::PermissionsExt;
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("sub/text.txt", "old");
+    b.step("r", || b.write("sub/text.txt", "by the run"));
+    let may = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(b.path("sub"), mode).unwrap();
+    };
+    may(0o000);
+    let blind = std::fs::read_dir(b.path("sub")).is_err();
+    let found = changes(&b.db, "r").unwrap();
+    may(0o700);
+    if blind {
+        assert!(found.files.is_empty());
+        assert_eq!(found.problems.len(), 1);
+        assert_eq!(found.problems[0].rel_path, "sub/text.txt");
+    }
 }
 
 #[test]

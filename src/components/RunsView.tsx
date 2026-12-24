@@ -1976,6 +1976,7 @@ export function RunsView(): React.JSX.Element {
                       ending={ending}
                       step={ending.row && stepNumber.get(ending.row.id)}
                       waiting={offline || holdActions}
+                      filesMoved={filesMoved}
                       onStarted={async (runId) => {
                         await refreshRuns();
                         await selectRun(runId);

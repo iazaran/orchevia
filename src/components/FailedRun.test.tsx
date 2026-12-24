@@ -193,3 +193,35 @@ it('keeps the reason on screen when the run cannot go on', async () => {
   await userEvent.click(button('Choose for each step…'));
   expect(onChoose).toHaveBeenCalledOnce();
 });
+
+it('waits until it is known what is done again', async () => {
+  const ways = vi.spyOn(backend, 'waysOn');
+  ways.mockRejectedValueOnce(new Error('The list could not be read.'));
+  const goOn = vi.spyOn(backend, 'goOnWithRun').mockResolvedValue({ runId: 'next' });
+  show();
+  expect(button('Go on from this step')).toBeDisabled();
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'The list could not be read.',
+  );
+  expect(button('Go on from this step')).toBeDisabled();
+  await userEvent.click(button('Try again'));
+  await waitFor(() => expect(button('Go on from this step')).toBeEnabled());
+
+  // Someone put files back in the meantime: the person reads that first.
+  ways.mockResolvedValue({ again: ['Write the list'] });
+  await userEvent.click(button('Go on from this step'));
+  expect(await screen.findByText(/“Write the list” is done again/)).toBeVisible();
+  expect(goOn).not.toHaveBeenCalled();
+  await userEvent.click(button('Go on from this step'));
+  await waitFor(() => expect(onStarted).toHaveBeenCalledWith('next'));
+});
+
+it('changes only the version of the workflow that is on screen', async () => {
+  show({ stderr: 'Command timed out after 600s and was killed.' });
+  const fix = await screen.findByRole('button', { name: /^Give it/ });
+  await waitFor(() => expect(fix).toBeEnabled());
+  await backend.saveWorkflow({ ...stored.definition, name: 'Other' });
+  await userEvent.click(fix);
+  expect(await screen.findByRole('alert')).toHaveTextContent(/changed in the meantime/);
+  expect(onStarted).not.toHaveBeenCalled();
+});

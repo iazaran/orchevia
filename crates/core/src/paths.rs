@@ -72,6 +72,22 @@ pub(crate) fn move_to_free(from: &Path, to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::AlreadyExists.into())
 }
 
+/// Whether the file at `to` has this very name, when `here` is the same name
+/// in other letters.
+pub(crate) fn is_spelled(here: &Path, to: &Path) -> bool {
+    let low = |path: &Path| path.to_string_lossy().to_lowercase();
+    if here == to || low(here) != low(to) {
+        return true;
+    }
+    let names = to.parent().map(std::fs::read_dir);
+    names.is_some_and(|names| {
+        names.is_ok_and(|names| {
+            let mut names = names.flatten();
+            names.any(|name| Some(name.file_name().as_os_str()) == to.file_name())
+        })
+    })
+}
+
 /// Give folders on the way to a file the letters they have in `to`, where the
 /// disk takes `Docs` and `docs` for one folder. Both files are in `folder`.
 pub(crate) fn spell_folders(folder: &Path, here: &Path, to: &Path) -> io::Result<()> {

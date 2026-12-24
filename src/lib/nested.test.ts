@@ -589,6 +589,37 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect(report).toContain('### 2. 3\n\n#3 Mock issue 3');
   });
 
+  it('tells what a changed workflow below does again, and does only that', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    const other = { ...command('say'), config: { executable: 'other' } };
+    await backend.saveWorkflow(
+      line('done', [{ ...command('only'), config: { executable: 'echo' } }]),
+    );
+    await backend.saveWorkflow(
+      line('leaf', [{ ...other, config: { executable: 'echo' } }, issue], inputs),
+    );
+    const early = { ...calls('done', { workflowInputs: {} }), id: 'early' };
+    const list = { forEach: '3\nnone', workflowInputs: { issueNumber: '{{item}}' } };
+    await backend.saveWorkflow(line('top', [early, calls('leaf', list)]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    // A step of the item that failed is another one now.
+    await backend.saveWorkflow(line('leaf', [other, issue], inputs));
+    expect((await backend.waysOn(runId)).changed).toEqual(['each: say']);
+    // A workflow whose step had worked is another one now: all of it.
+    await backend.saveWorkflow(line('done', [{ ...other, id: 'only' }]));
+    expect((await backend.waysOn(runId)).changed).toEqual(['early', 'each', 'each: say']);
+  });
+
   it('a limit on AI attempts covers the runs below', async () => {
     const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
     const ask = {

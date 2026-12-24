@@ -186,7 +186,8 @@ three times, on two days or more: "Asked 6 times, every Monday around 9:00".
 
 1. Press **Automate it** on a line.
 2. Check the text. What was another one each time, such as a link or a pasted mail, becomes a question
-   that Orchevia asks at every start. **Always use…** keeps the last one instead.
+   that Orchevia asks at every start. **Always use this one** keeps the last one instead. What it was
+   the last time is not saved in the workflow.
 3. Choose the AI and press **Create workflow**. With a regular time and nothing to ask, the schedule is
    filled in for you to check. **Plan more steps with AI** makes a larger workflow of the same task.
 

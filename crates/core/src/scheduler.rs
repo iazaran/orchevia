@@ -704,7 +704,7 @@ impl Scheduler {
                 }
             } else {
                 self.remember_shas(&watcher, &HashMap::new());
-                self.remember_comments(&watcher, &[]);
+                self.remember_comments(&watcher, Vec::new());
             }
             if watcher.kind == WatcherKind::Feedback {
                 let since = self
@@ -828,6 +828,8 @@ impl Scheduler {
         validate_watcher_workflow(&self.db, watcher)?;
         if watcher.kind.records_first() {
             self.recover_dispatch(watcher)?;
+        } else {
+            self.recover_seen(watcher)?;
         }
         match watcher.kind {
             WatcherKind::FolderChanged => {
@@ -899,12 +901,9 @@ impl Scheduler {
                         let mut inputs = HashMap::new();
                         inputs.insert("prNumber".into(), pr.number.to_string());
                         inputs.insert("prHeadSha".into(), pr.head_sha.clone());
-                        let run = self.start_watcher(starter, watcher, inputs, None)?;
-                        *budget -= 1;
                         let revision = HashMap::from([(pr.number, pr.head_sha.clone())]);
-                        // Persist each accepted dispatch immediately; a later failure
-                        // must not cause the already-started PR to run again.
-                        self.remember_shas(watcher, &revision);
+                        let run = self.start_seen(starter, watcher, inputs, &revision, &[])?;
+                        *budget -= 1;
                         shas.extend(revision);
                         runs.push(format!("#{}/{} → {run}", pr.number, pr.head_sha));
                     }
@@ -932,10 +931,9 @@ impl Scheduler {
                         )
                         .map_err(|e| e.to_string())?,
                     );
-                    let run = self.start_watcher(starter, watcher, inputs, None)?;
-                    *budget -= 1;
                     shas.extend(fresh.iter().map(|pr| (pr.number, pr.head_sha.clone())));
-                    self.remember_shas(watcher, &shas);
+                    let run = self.start_seen(starter, watcher, inputs, &shas, &[])?;
+                    *budget -= 1;
                     runs.push(format!("repository scan → {run}"));
                 }
                 if shas.is_empty() {
@@ -992,11 +990,9 @@ impl Scheduler {
                                 .into(),
                         ));
                     }
-                    let run_id = self.start_watcher(starter, watcher, inputs, None)?;
+                    let shas = HashMap::from([(number, pr.head_sha.clone())]);
+                    let run_id = self.start_seen(starter, watcher, inputs, &shas, &[])?;
                     *budget -= 1;
-                    let mut shas = HashMap::new();
-                    shas.insert(number, pr.head_sha.clone());
-                    self.remember_shas(watcher, &shas);
                     return Ok((
                         WatcherAction::Trigger {
                             pr_numbers: vec![number],
@@ -1032,12 +1028,9 @@ impl Scheduler {
                         "deferred: watcher disabled, removed or scope changed during check".into(),
                     ));
                 }
-                let run_id = self.start_watcher(starter, watcher, inputs, None)?;
+                let shas = HashMap::from([(number, pr.head_sha.clone())]);
+                let run_id = self.start_seen(starter, watcher, inputs, &shas, &fresh)?;
                 *budget -= 1;
-                let mut shas = HashMap::new();
-                shas.insert(number, pr.head_sha.clone());
-                self.remember_shas(watcher, &shas);
-                self.remember_comments(watcher, &fresh);
                 Ok((
                     WatcherAction::Trigger {
                         pr_numbers: vec![number],
@@ -1083,7 +1076,7 @@ impl Scheduler {
         starter: &Arc<dyn RunStarter>,
         watcher: &Watcher,
         event: HashMap<String, String>,
-        id: Option<&str>,
+        id: &str,
     ) -> Result<String, String> {
         let workflow = self
             .db
@@ -1093,9 +1086,60 @@ impl Scheduler {
             .definition;
         validate_watcher_definition(&self.db, &workflow, watcher)?;
         let inputs = watcher_inputs(&workflow, watcher, Some(&event))?;
-        match id {
-            Some(id) => starter.start_event_run(&watcher.workflow_id, &inputs, id),
-            None => starter.start_workflow_run(&watcher.workflow_id, &inputs),
+        starter.start_event_run(&watcher.workflow_id, &inputs, id)
+    }
+
+    /// Start the run of new revisions and comments, and remember them once it
+    /// began. A note goes first: when the app ends in between,
+    /// [`Self::recover_seen`] still knows what the run was about, so that no
+    /// second one starts for it.
+    fn start_seen(
+        &self,
+        starter: &Arc<dyn RunStarter>,
+        watcher: &Watcher,
+        inputs: HashMap<String, String>,
+        shas: &HashMap<u64, String>,
+        comments: &[&PrComment],
+    ) -> Result<String, String> {
+        let key = watcher_setting_key(watcher, "seen");
+        let seen = Seen {
+            id: uuid::Uuid::new_v4().to_string(),
+            shas: shas.clone(),
+            comments: comments
+                .iter()
+                .map(|comment| comment_key(comment))
+                .collect(),
+        };
+        let raw = serde_json::to_string(&seen).map_err(|e| e.to_string())?;
+        self.db.set_setting(&key, &raw).map_err(|e| e.to_string())?;
+        let started = self.start_watcher(starter, watcher, inputs, &seen.id);
+        if started.is_ok() {
+            self.remember_seen(watcher, seen);
+        }
+        // Left behind, it does no harm: the next check looks whether it began.
+        let _ = self.db.delete_settings(&key);
+        started
+    }
+
+    /// The app ended while it started a run for a pull request.
+    fn recover_seen(&self, watcher: &Watcher) -> Result<(), String> {
+        let key = watcher_setting_key(watcher, "seen");
+        let Some(raw) = self.db.get_setting(&key).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        if let Ok(seen) = serde_json::from_str::<Seen>(&raw) {
+            let began = self.db.has_event_run(&seen.id);
+            if began.map_err(|e| e.to_string())? {
+                self.remember_seen(watcher, seen);
+            }
+        }
+        self.db.delete_settings(&key).map_err(|e| e.to_string())
+    }
+
+    fn remember_seen(&self, watcher: &Watcher, seen: Seen) {
+        self.remember_shas(watcher, &seen.shas);
+        if !seen.comments.is_empty() {
+            self.remember_comments(watcher, seen.comments);
         }
     }
 
@@ -1221,16 +1265,9 @@ impl Scheduler {
             .unwrap_or_default()
     }
 
-    fn remember_comments(&self, watcher: &Watcher, fresh: &[&PrComment]) {
+    fn remember_comments(&self, watcher: &Watcher, fresh: Vec<String>) {
         let mut handled = self.handled_comments(watcher);
-        for comment in fresh {
-            handled.insert(format!(
-                "{}|{}|{}",
-                comment.author,
-                comment.created_at,
-                comment.body.chars().take(80).collect::<String>()
-            ));
-        }
+        handled.extend(fresh);
         // Bound the set.
         let mut vec: Vec<String> = handled.into_iter().collect();
         vec.sort();
@@ -1241,6 +1278,15 @@ impl Scheduler {
                 .set_setting(&watcher_setting_key(watcher, "handled"), &raw);
         }
     }
+}
+
+/// What a run on its way is about ([`Scheduler::start_seen`]).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Seen {
+    /// The run carries it (`RunExecution::event`).
+    id: String,
+    shas: HashMap<u64, String>,
+    comments: Vec<String>,
 }
 
 /// Validate declared execution directories against the repository being polled.
@@ -2115,7 +2161,41 @@ fi
         let quiet = scheduler
             .tick_once(&starter, now + chrono::Duration::minutes(10))
             .await;
+        // The app ended after a run began, before it noted what it was about.
+        let watcher = db.list_watchers().expect("watchers").remove(0);
+        let key = |name| watcher_setting_key(&watcher, name);
+        let handled = db.get_setting(&key("handled")).expect("read").expect("one");
+        assert_eq!(db.get_setting(&key("seen")).expect("read"), None);
+        let forget = |id: &str| {
+            let comments: Vec<String> = serde_json::from_str(&handled).expect("list");
+            let seen = serde_json::json!({"id": id, "shas": {"7": "stable"}, "comments": comments});
+            db.set_setting(&key("seen"), &seen.to_string())
+                .expect("note");
+            db.set_setting(&key("handled"), "[]").expect("forgotten");
+            let since = "2026-03-04T09:00:00+00:00";
+            db.set_setting(&key("feedbackSince"), since).expect("since");
+        };
+        db.create_run("began", "wf", &HashMap::new()).expect("run");
+        db.finish_run("began", crate::db::RunStatus::Succeeded)
+            .expect("done");
+        db.note_event("began", "event-1");
+        forget("event-1");
+        let began = scheduler
+            .tick_once(&starter, now + chrono::Duration::minutes(15))
+            .await;
+        assert_eq!(concrete.started.lock().expect("started").len(), 1);
+        assert_eq!(db.get_setting(&key("seen")).expect("read"), None);
+        // The same, but it had not begun.
+        forget("event-2");
+        let not_begun = scheduler
+            .tick_once(&starter, now + chrono::Duration::minutes(20))
+            .await;
         std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert!(began.is_empty(), "{began:?}");
+        assert!(
+            not_begun.iter().any(|n| n.contains("triggered")),
+            "{not_begun:?}"
+        );
         assert!(first.iter().any(|note| note.contains("error")), "{first:?}");
         assert!(
             retry.iter().any(|note| note.contains("triggered")),
@@ -2126,7 +2206,7 @@ fi
             "handled feedback must stay quiet: {quiet:?}"
         );
         let started = concrete.started.lock().expect("started");
-        assert_eq!(started.len(), 1);
+        assert_eq!(started.len(), 2);
         assert_eq!(
             started[0].get("feedbackCount").map(String::as_str),
             Some("1")

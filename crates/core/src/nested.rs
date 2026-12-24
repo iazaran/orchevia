@@ -393,6 +393,57 @@ fn saved(db: &SqliteDb, first: &Workflow, id: &str) -> Option<Workflow> {
     })
 }
 
+/// The steps whose workflow, or one that it runs, is not the one it was.
+pub(crate) fn changed_below(workflow: &Workflow, then: &Tree, now: &Tree) -> Vec<String> {
+    let mut other: HashSet<&str> = now
+        .iter()
+        .filter(|(id, now)| {
+            then.get(*id)
+                .is_none_or(|then| crate::engine::is_different(then, now))
+        })
+        .map(|(id, _)| id.as_str())
+        .collect();
+    loop {
+        let runs_one = |w: &Workflow| steps(w).any(|(_, id)| other.contains(id));
+        let more: Vec<&str> = now
+            .iter()
+            .filter(|(id, w)| !other.contains(id.as_str()) && runs_one(w))
+            .map(|(id, _)| id.as_str())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        other.extend(more);
+    }
+    steps(workflow)
+        .filter(|(_, id)| other.contains(id))
+        .map(|(node, _)| node.id.clone())
+        .collect()
+}
+
+/// Whether a step of this run already sent something, or may have.
+fn sent_something(db: &SqliteDb, run_id: &str) -> Result<bool, EngineError> {
+    use crate::rehearsal::Reason;
+    let Some(workflow) = db.get_run_snapshot(run_id)? else {
+        return Ok(true);
+    };
+    let rows = db.list_node_results(run_id)?;
+    let worked: HashSet<&str> = rows
+        .iter()
+        .filter(|row| row.status == "succeeded")
+        .map(|row| row.node_id.as_str())
+        .collect();
+    Ok(workflow.nodes.iter().any(|node| {
+        worked.contains(node.id.as_str())
+            && (node.kind == NodeKind::Workflow
+                || crate::workflow::publishes(node)
+                || matches!(
+                    crate::rehearsal::shown(node, None),
+                    Some(Reason::Sends | Reason::App)
+                ))
+    }))
+}
+
 /// Every saved workflow below this one.
 pub fn below(db: &SqliteDb, workflow: &Workflow) -> Tree {
     load(workflow, &|id| saved(db, workflow, id))
@@ -1589,14 +1640,23 @@ async fn start_item(
                 return Ok(Started::Kept(kept));
             }
             // It goes on where it stopped, in its folder. When that folder is
-            // gone, or no step began, the item starts from its first step.
+            // gone, or no step began, the item starts from its first step, but
+            // never when that would send something once more.
             RunStatus::Failed if !db.list_node_results(&earlier.id)?.is_empty() => {
                 let above = engine.worktrees_above(Some(&origin))?;
                 let folder =
                     crate::worktree::check_change(db, &target, &earlier, &above).and_then(|()| {
                         crate::worktree::for_recovery(db, &target, &earlier, &run_id, &above)
                     });
-                stopped = folder.is_ok().then_some(earlier.id);
+                match folder {
+                    Ok(_) => stopped = Some(earlier.id),
+                    Err(why) if sent_something(db, &earlier.id)? => {
+                        return Ok(Started::Failed(format!(
+                            "{why} Starting this item again would send something twice."
+                        )));
+                    }
+                    Err(_) => {}
+                }
             }
             _ => {}
         }
@@ -1745,10 +1805,15 @@ fn earlier_run(
     if before.len() != visit + 1 {
         return Ok(None);
     }
-    // The step had succeeded, so the person chose to do all of it again.
-    let Some(row) = before.pop().filter(|row| row.status != "succeeded") else {
+    let Some(row) = before.pop() else {
         return Ok(None);
     };
+    // The step had succeeded, so the person chose to do all of it again. Only
+    // when they put back files of some items, the others are kept.
+    let undone = || crate::undo::undone_steps(db, source).map_err(EngineError::Validation);
+    if row.status == "succeeded" && !undone()?.contains(&step.node.id) {
+        return Ok(None);
+    }
     let Some(earlier) = progress_of(&row) else {
         return Ok(None);
     };

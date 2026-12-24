@@ -207,11 +207,13 @@ impl Scheduler {
         let raw = serde_json::to_string(&dispatch).map_err(|e| e.to_string())?;
         self.db.set_setting(&key, &raw).map_err(|e| e.to_string())?;
         self.save_watch_state(watcher, claimed)?;
-        let started = self.start_watcher(starter, watcher, event, Some(&dispatch.id));
+        let started = self.start_watcher(starter, watcher, event, &dispatch.id);
         if started.is_err() {
             self.save_watch_state(watcher, before)?;
         }
-        self.db.delete_settings(&key).map_err(|e| e.to_string())?;
+        // Left behind, the note does no harm: the next check looks whether the
+        // run began. An error here would say that it did not.
+        let _ = self.db.delete_settings(&key);
         *budget = budget.saturating_sub(usize::from(started.is_ok()));
         started
     }

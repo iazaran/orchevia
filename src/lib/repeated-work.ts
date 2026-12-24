@@ -28,6 +28,8 @@ export interface Changing {
   name: string;
   kind: string;
   last: string;
+  /** `last` is only a part of it. */
+  cut?: boolean;
 }
 
 /** Something the person asked several times (Rust `Repeat`). */
@@ -36,6 +38,8 @@ export interface Repeat {
   text: string;
   /** The same with `{{input.…}}` for what changes. */
   prompt: string;
+  /** The question was longer: only its beginning is here. */
+  cut?: boolean;
   changing: Changing[];
   /** When it was asked, oldest first. */
   at: string[];
@@ -194,9 +198,7 @@ export function regularStarts(
   const found: RegularStart[] = [];
   for (const workflow of workflows) {
     if (automations.some((one) => one.workflowId === workflow.id)) continue;
-    const own = runs.filter(
-      (run) => run.workflowId === workflow.id && !isPractice(run) && !isNestedRun(run),
-    );
+    const own = runs.filter((run) => run.workflowId === workflow.id && byHand(run));
     const newest = Math.max(...own.map((run) => Date.parse(run.startedAt)));
     // A habit that ended is none.
     if (own.length < 4 || now - newest > 10 * DAY_MS) continue;
@@ -219,6 +221,14 @@ export function regularStarts(
   return found;
 }
 
+/** Not by an automation that is gone, by another run, or once more after a failure. */
+const byHand = (run: StoredRun): boolean =>
+  !isPractice(run) &&
+  !isNestedRun(run) &&
+  !run.id.startsWith('run-sched') &&
+  run.inputs?.['automationKind'] === undefined &&
+  run.execution?.recoveredFrom === undefined;
+
 const sorted = (inputs: Record<string, string> | undefined): [string, string][] =>
   Object.entries(inputs ?? {}).sort(([a], [b]) => a.localeCompare(b));
 
@@ -240,11 +250,20 @@ export function inputOf(part: Changing): WorkflowInput {
     label: number === undefined ? label : `${label} ${number}`,
     required: true,
     ...(part.kind === 'text' && { multiline: true }),
-    ...(part.last !== '' && {
-      description: `Last time: ${part.last.length > 80 ? `${part.last.slice(0, 80)}…` : part.last}`,
-    }),
   };
 }
+
+/**
+ * The words of a question without what was in it the last time: a name is seen
+ * in lists, exports and shared workflows, and a link or a letter does not belong
+ * there.
+ */
+export const withoutParts = (prompt: string): string =>
+  prompt
+    .replace(/["“«]?\{\{input\.[^}]*\}\}["”»]?/g, ' ')
+    .replace(/\\\{\{/g, '{{')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ (?=[,.;:!?])/g, '');
 
 /** The first words of a task, as a name. */
 export function nameOf(text: string): string {

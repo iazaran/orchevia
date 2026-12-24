@@ -528,15 +528,29 @@ export function sameWays(before: Workflow, now: Workflow, id: string): boolean {
 export const LEFT_OUT = 'Explicitly skipped during recovery.';
 
 /**
+ * Whether the way of a loop's last round did not lead to a step that did its
+ * work in a round before. That work still stands (`only_later_round`).
+ */
+const onlyLaterRound = (
+  before: StoredNodeResult | undefined,
+  row: StoredNodeResult,
+): boolean =>
+  row.status === 'skipped' && row.error !== LEFT_OUT && before?.status === 'succeeded';
+
+/**
  * Steps that a run did not do: the way to them was not taken, or (`true`) the
  * person left them out. No result after them has anything of theirs. Mirrors
  * `passed_by`.
  */
 export function passedBy(rows: StoredNodeResult[]): Map<string, boolean> {
   const passed = new Map<string, boolean>();
-  for (const row of currentResults(rows))
+  const before = new Map<string, StoredNodeResult>();
+  for (const row of currentResults(rows)) {
+    if (onlyLaterRound(before.get(row.nodeId), row)) continue;
     if (row.status === 'skipped') passed.set(row.nodeId, row.error === LEFT_OUT);
     else passed.delete(row.nodeId);
+    before.set(row.nodeId, row);
+  }
   return passed;
 }
 
@@ -563,7 +577,8 @@ export function recoveryPlan(
     if (
       ['succeeded', 'failed', 'cancelled', 'approved', 'rejected', 'skipped'].includes(
         row.status,
-      )
+      ) &&
+      !onlyLaterRound(latest.get(row.nodeId), row)
     )
       latest.set(row.nodeId, row);
   const affected = recoveryInvalidated(workflow, current, changed);

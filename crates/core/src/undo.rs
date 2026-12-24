@@ -261,6 +261,35 @@ struct Around<'a> {
 }
 
 impl Record {
+    /// Whether it names only files in its own folders. A damaged one is not
+    /// used: files are moved and removed by these names.
+    fn is_sound(&self) -> bool {
+        let plain = |path: &Path| {
+            let mut parts = path.components();
+            path.is_absolute() && !parts.any(|part| part == std::path::Component::ParentDir)
+        };
+        let inside = |path: &Path| {
+            plain(path)
+                && self
+                    .folders
+                    .iter()
+                    .any(|folder| path != Path::new(folder) && path.starts_with(folder))
+        };
+        let ours = |path: &Path| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let id = name.and_then(|name| name.strip_prefix(".orchevia-")?.strip_suffix(".old"));
+            id.is_some_and(is_id)
+        };
+        self.folders.iter().all(|folder| plain(Path::new(folder)))
+            && self.dirs.iter().all(|dir| inside(Path::new(dir)))
+            && self.aside.keys().all(|path| inside(path) && ours(path))
+            && self.changes.iter().all(|(path, change)| {
+                inside(Path::new(path))
+                    && inside(Path::new(change.old_name(path)))
+                    && change.trying.as_ref().is_none_or(|t| is_id(&t.id))
+            })
+    }
+
     fn was_undone(&self) -> bool {
         self.changes
             .values()
@@ -304,6 +333,11 @@ fn text(path: &Path) -> Option<String> {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Nothing that leads to another folder.
+fn is_id(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 fn name_of(value: &str) -> String {
@@ -460,8 +494,35 @@ impl Store {
     }
 
     fn record(&self, run: &str) -> Found<Option<Record>> {
-        Self::read(&self.run_path(run))
+        Self::read_record(&self.run_path(run))
             .map_err(|error| format!("What was noted about this run cannot be read: {error}"))
+    }
+
+    fn read_record(path: &Path) -> std::io::Result<Option<Record>> {
+        let record = Self::read::<Record>(path)?;
+        if record.as_ref().is_some_and(|record| !record.is_sound()) {
+            return Err(Error::new(ErrorKind::InvalidData, "It is damaged."));
+        }
+        Ok(record)
+    }
+
+    /// The record of a run after everything that a crash or another program
+    /// interrupted was finished or taken back.
+    fn settled(&self, run: &str) -> Found<Option<Record>> {
+        let record = self.record(run)?;
+        let unfinished = record.as_ref().is_some_and(|record| {
+            !record.aside.is_empty() || record.changes.values().any(|c| c.trying.is_some())
+        });
+        if !unfinished && self.open_steps()?.iter().all(|(id, _)| self.is_alive(id)) {
+            return Ok(record);
+        }
+        let _lock = self.lock(true)?;
+        settle(self, None)?;
+        let mut record = self.record(run)?;
+        if let Some(record) = record.as_mut() {
+            mend(self, record)?;
+        }
+        Ok(record)
     }
 
     /// Copy a file. Returns what it was, and whether it stayed so meanwhile.
@@ -1120,7 +1181,11 @@ pub(crate) fn undone_steps(db: &SqliteDb, run_id: &str) -> Found<BTreeSet<String
             break;
         };
         if let Some(first) = first_run(db, &id) {
-            let record = store.record(&first.run.id)?.unwrap_or_default();
+            let record = store.settled(&first.run.id)?.unwrap_or_default();
+            // Nobody can say yet whether this file is back.
+            if record.changes.values().any(|c| c.trying.is_some()) {
+                return Err("Orchevia is still putting back files of this run. Something else uses one of them. Try again soon.".into());
+            }
             let undone = record.changes.values().filter(|c| c.undone.is_some());
             found.extend(
                 undone
@@ -1160,7 +1225,7 @@ fn settle(store: &Store, folder: Option<&str>) -> Found<()> {
             }
             // It ended before the step began.
             Ok(None) => Ok(()),
-            Err(error) if error.kind() == ErrorKind::InvalidData => Ok(()),
+            // Also a damaged one still names copies: `tidy` decides.
             Err(error) => Err(error.to_string()),
         };
         if noted.is_ok() {
@@ -1300,18 +1365,34 @@ fn state_of(store: &Store, change: &Change, now: Option<&Entry>) -> Option<FileS
 
 fn shown(store: &Store, record: &Record) -> RunChanges {
     let mut budget = Budget::new(MAX_TIME, u64::MAX);
+    let mut problems = Vec::new();
     let files = record
         .changes
         .iter()
         .filter_map(|(path, change)| {
             let (folder, rel_path) = place_of(record, path)?;
+            if change.trying.is_some() {
+                problems.push(FileProblem {
+                    rel_path,
+                    problem: "Orchevia could not finish with it, as something else uses it. Open this page again to try once more.".into(),
+                });
+                return None;
+            }
             let known: Vec<Option<&Entry>> = change
                 .kept()
                 .map(Some)
                 .chain([change.after.as_ref()])
                 .collect();
-            // What cannot be read now cannot be put back now.
-            let now = now_at(change.here(path), &known, &mut budget).ok()?;
+            let now = match now_at(change.here(path), &known, &mut budget) {
+                Ok(now) => now,
+                Err(error) => {
+                    problems.push(FileProblem {
+                        rel_path,
+                        problem: format!("It cannot be read now: {error}"),
+                    });
+                    return None;
+                }
+            };
             Some(FileChange {
                 state: state_of(store, change, now.as_ref())?,
                 seen: seen(now.as_ref()),
@@ -1331,7 +1412,7 @@ fn shown(store: &Store, record: &Record) -> RunChanges {
         partial: record.partial,
         branch_moved: record.moved,
         kept_until: Some(record.at + chrono::Duration::days(KEEP_DAYS)),
-        problems: Vec::new(),
+        problems,
         saved: Vec::new(),
     }
 }
@@ -1344,24 +1425,8 @@ pub fn changes(db: &SqliteDb, run_id: &str) -> Found<RunChanges> {
     let run = first_run(db, run_id)
         .ok_or("This run is not there any more.")?
         .run;
-    let mut record = store.record(&run.id)?;
-    let unfinished = record.as_ref().is_some_and(|record| {
-        !record.aside.is_empty() || record.changes.values().any(|c| c.trying.is_some())
-    });
-    if unfinished
-        || store
-            .open_steps()?
-            .iter()
-            .any(|(id, _)| !store.is_alive(id))
-    {
-        let _lock = store.lock(true)?;
-        settle(&store, None)?;
-        record = store.record(&run.id)?;
-        if let Some(record) = record.as_mut() {
-            mend(&store, record)?;
-        }
-    }
-    Ok(record
+    Ok(store
+        .settled(&run.id)?
         .map(|record| shown(&store, &record))
         .unwrap_or_default())
 }
@@ -1369,7 +1434,8 @@ pub fn changes(db: &SqliteDb, run_id: &str) -> Found<RunChanges> {
 /// Nobody put a link on the way to it meanwhile.
 fn way_is_clear(folder: &str, path: &Path) -> bool {
     let folder = Path::new(folder);
-    crate::paths::real(folder).is_ok_and(|real| real == folder)
+    path.starts_with(folder)
+        && crate::paths::real(folder).is_ok_and(|real| real == folder)
         && path
             .ancestors()
             .skip(1)
@@ -1617,9 +1683,15 @@ fn mend(store: &Store, record: &mut Record) -> Found<()> {
         let Ok(now) = now_at(&to.to_string_lossy(), &[target.as_ref()], &mut budget) else {
             continue;
         };
+        // On a disk where `Docs` and `docs` are one, the same file is under
+        // both names: only the letters tell whether it is back.
+        let spelled = target.is_none() || {
+            let _ = crate::paths::spell_folders(Path::new(folder), &here, &to);
+            crate::paths::is_spelled(&here, &to)
+        };
         let _ = remove(&new);
         any = true;
-        if same(now.as_ref(), target.as_ref()) && !(target.is_none() && waits) {
+        if spelled && same(now.as_ref(), target.as_ref()) && !(target.is_none() && waits) {
             change.done(trying.again, trying.was.clone(), now);
             aside.extend(trying.was.filter(|_| waits).map(|was| (old, was)));
             continue;
@@ -1821,10 +1893,15 @@ pub fn put_back(
     }
     remove_empty(&emptied);
     store.write(&place, &record)?;
+    let mut changes = shown(&store, &record);
+    let more = std::mem::take(&mut changes.problems).into_iter();
+    let new = |one: &FileProblem| problems.iter().all(|p| p.rel_path != one.rel_path);
+    let more: Vec<FileProblem> = more.filter(new).collect();
+    problems.extend(more);
     Ok(RunChanges {
         problems,
         saved,
-        ..shown(&store, &record)
+        ..changes
     })
 }
 
@@ -1855,13 +1932,6 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
         // The step that works now is the last one.
         return Ok(0);
     }
-    // What a step at work started from.
-    let mut at_work: HashSet<String> = HashSet::new();
-    for (id, _) in &steps {
-        let look = Store::read::<Look>(&store.open_path(id, "look")).map_err(|e| e.to_string())?;
-        let files = look.into_iter().flat_map(|look| look.files.into_values());
-        at_work.extend(files.filter_map(|entry| entry.hash));
-    }
     let old = Utc::now() - chrono::Duration::days(KEEP_DAYS);
     let gone = |run: &str| matches!(db.get_run(run), Ok(None));
     let files = |part: &str| store.list(part).map_err(|e| e.to_string());
@@ -1872,9 +1942,31 @@ pub fn tidy(db: &SqliteDb) -> Found<u64> {
         error.kind() == ErrorKind::InvalidData
             && (!on || written.is_ok_and(|at| DateTime::<Utc>::from(at) < old))
     };
+    // What a step at work started from.
+    let mut at_work: HashSet<String> = HashSet::new();
+    for path in files("open")? {
+        let end = path.extension().and_then(|end| end.to_str());
+        let read = match end {
+            Some("json") => Store::read::<Open>(&path).map(|_| None),
+            Some("look") => Store::read::<Look>(&path),
+            _ => continue,
+        };
+        match read {
+            Ok(look) => {
+                let files = look.into_iter().flat_map(|look| look.files.into_values());
+                at_work.extend(files.filter_map(|entry| entry.hash));
+            }
+            Err(error) if !damaged(&path, &error) => return Err(error.to_string()),
+            Err(_) => {
+                if let Some(id) = path.file_stem().and_then(|id| id.to_str()) {
+                    store.close(id);
+                }
+            }
+        }
+    }
     let mut records: Vec<(PathBuf, Record)> = Vec::new();
     for path in files("runs")? {
-        match Store::read::<Record>(&path) {
+        match Store::read_record(&path) {
             Ok(Some(record)) if on && record.at > old && !gone(&record.run) => {
                 records.push((path, record));
             }

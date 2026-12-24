@@ -163,6 +163,36 @@ export function nestedBelow(
   return tree;
 }
 
+/**
+ * The steps whose workflow, or one that it runs, is not the one it was
+ * (`changed_below`).
+ */
+export function changedBelow(
+  workflow: Workflow,
+  then: readonly Workflow[],
+  now: readonly Workflow[],
+  isDifferent: (before: Workflow, now: Workflow) => boolean,
+): string[] {
+  const other = new Set(
+    now
+      .filter((w) => {
+        const before = then.find((one) => one.id === w.id);
+        return before === undefined || isDifferent(before, w);
+      })
+      .map((w) => w.id),
+  );
+  const runsOne = (w: Workflow): boolean =>
+    nestedSteps(w).some(({ id }) => other.has(id));
+  for (;;) {
+    const more = now.filter((w) => !other.has(w.id) && runsOne(w));
+    if (more.length === 0) break;
+    more.forEach((w) => other.add(w.id));
+  }
+  return nestedSteps(workflow)
+    .filter(({ id }) => other.has(id))
+    .map(({ node }) => node.id);
+}
+
 /** Workflows, other than itself, with a step that runs `id`. */
 export function workflowsUsing(
   id: string,

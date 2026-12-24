@@ -167,9 +167,11 @@ Editing, deleting or switching the source while the proposal is pending
 requires a fresh proposal.
 
 The draft includes the complete saved definition, internal generation rules,
-accepted/enabled global and same-project memory, and bounded errors/stderr from
-the latest run of that workflow in the same canonical repository. Successful
-retry attempts replace earlier failures; stdout and run inputs are excluded.
+accepted/enabled global and same-project memory, and the names of the steps that
+failed in the latest run of that workflow in the same canonical repository. What
+those steps printed is left out, because it can hold words of others; a
+[suggested repair](execution.md#when-a-run-fails) reads it, with an AI that can
+only read. Successful retry attempts replace earlier failures.
 The CLI runs in the selected repository without changing its profile defaults.
 Ambiguous repository scope uses global memory only and excludes unrelated run
 context. Explicit developer instructions take priority.

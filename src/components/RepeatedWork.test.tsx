@@ -143,3 +143,31 @@ it('hides what is not wanted, reads an export and says what went wrong', async (
   render(<RepeatedWorkDialog onClose={vi.fn()} />);
   expect(await screen.findByText('No questions found')).toBeVisible();
 });
+
+it('offers the last answer for always only when all of it is known', async () => {
+  const [letter] =
+    (await backend.findRepeatedWork('programs'))?.repeats.filter(
+      (one) => one.changing.length > 0,
+    ) ?? [];
+  if (letter === undefined) throw new Error('fixture');
+  const cut = letter.changing.map((part) => ({ ...part, cut: true }));
+  vi.spyOn(backend, 'findRepeatedWork').mockResolvedValue({
+    sources: [{ id: 'claude', name: 'Claude Code', found: true, items: 9 }],
+    repeats: [
+      letter,
+      { ...letter, id: 'cut', text: 'Long one', cut: true, changing: cut },
+    ],
+  });
+  render(<RepeatedWorkDialog onClose={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: /^Automate it: Long one/ }));
+  expect(screen.getByText(/only its beginning is here/)).toBeVisible();
+  expect(screen.getByText(/Last time:/)).toHaveTextContent('…”');
+  expect(screen.queryByRole('button', { name: /^Always use/ })).toBeNull();
+  await user.click(button('Back'));
+  await user.click(button(/^Automate it: Write a friendly reply/));
+  await user.click(button('Always use the same text'));
+  expect(screen.getByLabelText('What the AI should do')).toHaveDisplayValue(
+    /the shower was cold/,
+  );
+});

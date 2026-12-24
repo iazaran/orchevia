@@ -8,6 +8,7 @@ fn at(day: u32, hour: u32) -> DateTime<Utc> {
 fn ask(text: &str, day: u32) -> (&'static str, Prompt) {
     let prompt = Prompt {
         text: text.into(),
+        cut: false,
         at: Some(at(day, 9)),
         opens: true,
         folder: None,
@@ -227,6 +228,61 @@ fn the_history_of_the_programs_is_read() {
     assert_eq!(one.folder, None);
 }
 
+#[test]
+fn what_is_only_a_part_says_so() {
+    let long = |n: usize| "a very long letter about the hotel ".repeat(100 + n);
+    let ask_cut = |text: String, day| {
+        let (app, mut prompt) = ask(&text, day);
+        prompt.text = text.chars().take(MAX_CHARS).collect();
+        prompt.cut = prompt.text.len() < text.len();
+        (app, prompt)
+    };
+    let letter = |n: usize| format!("Translate this to French:\n{}", long(n));
+    let found = repeats((1..4).map(|n| ask_cut(letter(n), n as u32)).collect());
+    let one = &found[0];
+    assert!(one.changing[0].cut && !one.cut, "{one:#?}");
+    assert_eq!(one.changing[0].last.chars().count(), MAX_LAST_CHARS);
+    // The question itself goes on.
+    let question = format!("{} Compare hotels in Lyon now", long(20).replace('\n', " "));
+    let found = repeats((1..4).map(|n| ask_cut(question.clone(), n)).collect());
+    assert!(found[0].cut);
+    // Short ones are whole.
+    let links = |n: u32| {
+        ask(
+            &format!("Sum up the article https://a.example/{n} in German"),
+            n,
+        )
+    };
+    let found = repeats((1..4).map(links).collect());
+    assert!(!found[0].cut && !found[0].changing[0].cut);
+}
+
+#[test]
+fn one_huge_chat_does_not_fill_the_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("conversations.json");
+    let mut text = String::from("[[");
+    text.push_str(&"0,".repeat(MAX_CHAT_BYTES / 2 + 10_000));
+    text.push_str("0]]");
+    std::fs::write(&path, text).unwrap();
+    let error = find_in_export(&path).unwrap_err();
+    assert!(error.contains("too large"), "{error}");
+}
+
+#[test]
+fn only_the_newest_questions_of_an_export_are_kept() {
+    let mut export = Export::default();
+    for n in 0..5 {
+        let day = |i: u32| ask("Write a post about our rooms", 1 + (n + i) % 20).1;
+        export.add("Claude", (0..10_000).map(day).collect());
+    }
+    assert!(export.newest.len() <= 2 * MAX_ASKED);
+    export.keep_newest();
+    assert_eq!(export.newest.len(), MAX_ASKED);
+    assert_eq!(export.count["Claude"], 50_000);
+    assert_eq!(export.newest[0].1.at, Some(at(20, 9)));
+}
+
 fn exported() -> (String, String) {
     let chat = |n: u32, text: &str| {
         serde_json::json!({"title": "t", "mapping": {
@@ -298,6 +354,16 @@ fn many_questions_are_compared_fast() {
         })
         .collect();
     repeats(asked);
+    // Many that share a few words, but never enough.
+    let alike: Asked = (0..10_000u32)
+        .map(|n| {
+            let words: Vec<String> = (0..12)
+                .map(|i| format!("w{}", (n * 7 + i * i * 31) % 97))
+                .collect();
+            ask(&words.join(" "), 1 + n % 20)
+        })
+        .collect();
+    repeats(alike);
     assert!(started.elapsed() < std::time::Duration::from_secs(20));
 }
 

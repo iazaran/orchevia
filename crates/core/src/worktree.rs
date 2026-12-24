@@ -670,7 +670,9 @@ pub(crate) fn for_recovery(
     above: &[RunWorktree],
 ) -> Result<Option<RunWorktree>, String> {
     let Some(worktree) = source.execution.worktree.as_ref() else {
-        return Ok(None);
+        // The changed workflow asks for one and cannot have it: say why.
+        let now = plan_below(db, workflow, new_id, &source.inputs, above)?;
+        return Ok(now.filter(|now| now.path.is_empty()));
     };
     if worktree.shared {
         return match plan_below(db, workflow, new_id, &source.inputs, above)? {

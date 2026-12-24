@@ -9,6 +9,7 @@ import {
   scheduleKindOf,
   scheduleOf,
   taskWorkflow,
+  withoutParts,
   type Repeat,
 } from './repeated-work';
 import { validateWorkflowLocal, type StoredRun, type StoredWorkflow } from './workflow';
@@ -121,6 +122,11 @@ describe('workflows that a person starts like a clock', () => {
     expect(find(runs(), [{ workflowId: workflow.id }])).toBe(0);
     expect(find(runs(), [], NOW + 14 * 86_400_000)).toBe(0);
     expect(find(runs().slice(1))).toBe(0);
+    // Not by hand: an automation that is gone, and one more try.
+    expect(find(runs((index) => ({ id: `run-sched-${String(index)}` })))).toBe(0);
+    expect(
+      find(runs(() => ({ execution: { options: {}, recoveredFrom: 'run-0' } }))),
+    ).toBe(0);
   });
 });
 
@@ -130,6 +136,11 @@ describe('a task as a workflow', () => {
       'Write the weekly report',
     );
     expect(nameOf('  ')).toBe('My task');
+    expect(
+      nameOf(
+        withoutParts('Turn “{{input.text}}” of {{input.link}}, please, into a post'),
+      ),
+    ).toBe('Turn of, please, into a post');
     expect(nameOf('word '.repeat(40)).length).toBeLessThanOrEqual(50);
     expect(nameOf('x'.repeat(90))).toHaveLength(48);
   });
@@ -137,7 +148,8 @@ describe('a task as a workflow', () => {
   it('asks for what changes and can run', () => {
     const input = inputOf({ name: 'text2', kind: 'text', last: 'a'.repeat(100) });
     expect(input).toMatchObject({ name: 'text2', label: 'Text 2', multiline: true });
-    expect(input.description).toBe(`Last time: ${'a'.repeat(80)}…`);
+    // What it was the last time is not kept in the workflow.
+    expect(JSON.stringify(input)).not.toContain('aaa');
     const workflow = taskWorkflow({
       name: 'Reply to a review',
       prompt: 'Reply to this: {{input.text2}}',
