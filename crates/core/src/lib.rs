@@ -6,6 +6,7 @@
 
 pub mod abilities;
 pub mod actions;
+pub mod advisor;
 mod agent_output;
 pub mod agent_speed;
 pub mod agents;
