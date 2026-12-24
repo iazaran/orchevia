@@ -56,7 +56,7 @@ export function PermissionDenials({
       title: 'Allow everything, always?',
       message: `Claude Code and Codex can then run any command, change any file and use any app without asking, in all your workflows.${
         switching.length > 0 ? ` '${profile.name}' follows this choice too.` : ''
-      } You change it in Settings → AI agents → Agent permissions.`,
+      } You change it in Settings → AI agents, below “What your AIs may do”.`,
       confirmLabel: 'Allow everything',
       danger: true,
     }).then(async (ok) => {

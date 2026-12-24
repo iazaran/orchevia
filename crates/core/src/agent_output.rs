@@ -1438,7 +1438,7 @@ mod tests {
         both.push(b"{\"type\":\"result\",\"is_error\":true,\"errors\":[\"boom\"],\"permission_denials\":[{\"tool_name\":\"Write\"}]}\n");
         both.finish();
         let error = both.error.unwrap();
-        assert!(error.starts_with("Claude refused 1 tool call "), "{error}");
+        assert!(error.starts_with("Claude refused 1 tool call,"), "{error}");
         assert!(error.ends_with("[\"boom\"]"), "{error}");
 
         // An empty list changes nothing.

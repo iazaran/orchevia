@@ -164,8 +164,8 @@ by this feature.
 Once the reported estimate reaches the threshold, no further effectful work is dispatched.
 Already running siblings finish and may increase the reported estimate further. The engine then
 pauses if more tools are ready; pure graph completion may finish the run. Choose
-**Review spend pause**, then enter a threshold above the reported total or choose
-**Continue without the spend guard**. Decisions are atomic, identify the exact
+**Decide about the limit**, then enter a threshold above the reported total or choose
+**Go on without this limit**. Decisions are atomic, identify the exact
 pause, persist across restart, and reject stale/duplicate continuation. Ordinary
 workflow approvals cannot authorize a spend pause. Cancel keeps partial output.
 
@@ -177,7 +177,7 @@ override for one run. Empty clears a limit back to ordinary execution. Every run
 snapshots its effective limits at start (manual, scheduled and watcher runs
 alike), so later workflow edits never change an existing run.
 
-- **Agent attempts per run (enforced).** Total dispatched Agent attempts,
+- **AI attempts, at most (enforced).** Total dispatched AI attempts,
   counting retries and loop visits. Capacity is reserved before parallel
   siblings dispatch, so they cannot each spend the same remaining allowance.
   Consumption persists across approvals, restarts and continuations; recovery
@@ -185,7 +185,7 @@ alike), so later workflow edits never change an existing run.
   Exhaustion preserves partial output and pauses the run durably: extend the
   budget explicitly or cancel. A stale or duplicate continuation is rejected,
   and ordinary approval cannot clear a usage pause.
-- **Tool calls / subagents (advisory).** Allowances per run or per Agent node
+- **Tool uses and helpers of the AI (advice to the AI).** Allowances per run or per Agent node
   travel as guidance inside each Agent prompt (one injected policy block per
   invocation, never recursively copied) and are observed where the CLI reports
   them. The CLI owns its tool loop, so these never hard-stop work. Per-node
@@ -199,7 +199,7 @@ alike), so later workflow edits never change an existing run.
   workflow** step starts count here too, and a limit on the first workflow covers them
   all. If the limit is reached below, that run pauses and the runs above wait. Extending
   it there does not raise the limit above.
-- **Spend target (API-equivalent).** The existing reported-spend guard, saved
+- **API value in USD, at most.** The existing reported-spend guard, saved
   per workflow and overridable per run as before.
 
 An incomplete or budget-limited review is neither approval nor evidence of
@@ -217,13 +217,13 @@ Explicit local process timeouts retain configured retries and failure recovery.
 
 ### Control coverage
 
-| Control                | Claude                          | Codex                | Custom/text |
-| ---------------------- | ------------------------------- | -------------------- | ----------- |
-| Agent attempts per run | enforced                        | enforced             | enforced    |
-| Agentic turns          | advisory                        | advisory             | unsupported |
-| Individual tool calls  | advisory (+observed)            | observed             | unsupported |
-| Nested subagents       | advisory (+observed Task/Agent) | advisory             | unsupported |
-| Spend estimate pause   | enforced (can overshoot)        | unsupported (no USD) | unsupported |
+| Control               | Claude                          | Codex                | Custom/text |
+| --------------------- | ------------------------------- | -------------------- | ----------- |
+| AI attempts per run   | enforced                        | enforced             | enforced    |
+| Agentic turns         | advisory                        | advisory             | unsupported |
+| Individual tool calls | advisory (+observed)            | observed             | unsupported |
+| Nested subagents      | advisory (+observed Task/Agent) | advisory             | unsupported |
+| Spend estimate pause  | enforced (can overshoot)        | unsupported (no USD) | unsupported |
 
 Orchevia passes no `--max-turns`/`--max-budget-usd` flags itself. Claude's
 `--max-turns` counts agentic turns, not individual tools, and its

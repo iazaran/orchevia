@@ -611,7 +611,7 @@ impl AgentProfile {
         }
         if let Some(speed) = self.speed {
             if !self.adapter.supports_profile_controls() {
-                errors.push("Speed applies only to Claude Code and Codex profiles.".into());
+                errors.push("Only Claude Code and Codex have a speed to choose.".into());
             } else if self.speed_conflict() {
                 errors.push("An option sets the speed too. Remove it there, or choose As set in the program.".into());
             } else if speed == AgentSpeed::Fast {
@@ -668,7 +668,7 @@ impl AgentProfile {
             }
         }
         if self.adapter != AdapterKind::Claude && !self.allowed_tools.is_empty() {
-            errors.push("Allowed tools apply only to Claude Code profiles.".to_string());
+            errors.push("“Only what I name” works only with Claude Code.".to_string());
         }
         errors.extend(crate::permissions::validate_tool_rule_list(
             &self.allowed_tools,
@@ -678,7 +678,7 @@ impl AgentProfile {
         match (self.adapter, self.permission_level) {
             (_, PermissionLevel::AppDefault | PermissionLevel::CliSettings) => {}
             (adapter, _) if !adapter.supports_profile_controls() => errors.push(
-                "Permission levels apply only to Claude Code and Codex profiles.".to_string(),
+                "Only Claude Code and Codex let Orchevia choose what they may do.".to_string(),
             ),
             (AdapterKind::Codex, PermissionLevel::AllowedTools) => errors.push(
                 "Codex has no tool allow-list. Use Codex settings or Full access.".to_string(),
@@ -691,7 +691,7 @@ impl AgentProfile {
             _ => {}
         }
         if self.browser == Some(true) && self.adapter != AdapterKind::Claude {
-            errors.push("Browser use applies only to Claude Code profiles.".to_string());
+            errors.push("Only Claude Code can use your browser.".to_string());
         }
         if self.browser.is_some() {
             if let Some(arg) = self.browser_argument() {
@@ -2046,9 +2046,7 @@ mod tests {
         codex.allowed_tools = vec!["Edit".into()];
         let errors = codex.validate();
         assert!(errors.iter().any(|e| e.contains("no tool allow-list")));
-        assert!(errors
-            .iter()
-            .any(|e| e.contains("only to Claude Code profiles")));
+        assert!(errors.iter().any(|e| e.contains("only with Claude Code")));
         codex.allowed_tools.clear();
         codex.permission_level = PermissionLevel::FullAccess;
         assert!(codex.validate().is_empty());
@@ -2062,7 +2060,7 @@ mod tests {
         assert!(custom
             .validate()
             .iter()
-            .any(|e| e.contains("only to Claude Code and Codex")));
+            .any(|e| e.contains("Only Claude Code and Codex")));
     }
 
     #[test]
@@ -2662,7 +2660,7 @@ mod tests {
         };
         assert!(codex
             .validate()
-            .contains(&"Browser use applies only to Claude Code profiles.".to_string()));
+            .contains(&"Only Claude Code can use your browser.".to_string()));
         let conflict = AgentProfile {
             browser: Some(true),
             extra_args: vec!["--no-chrome".into()],

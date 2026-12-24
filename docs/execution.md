@@ -627,8 +627,8 @@ available. Pure graph completion after the final tool can finish without a pause
 
 The [workflow usage budget](workflow-costs.md#workflow-usage-limits-v0114) works
 the same way for dispatched Agent attempts: exhaustion records a `guardPaused`
-usage row (never a success marker) and pauses durably. Review the usage pause to
-extend the budget explicitly or continue without the guard; ordinary approval
+usage row (never a success marker) and pauses durably. Choose **Decide about the usage limit** to allow
+more or to go on without this limit; ordinary approval
 cannot clear it, and stale or duplicate continuations are rejected. Budget-limited
 reviews contribute no findings, approvals or publications for unfinished work.
 
@@ -749,7 +749,7 @@ work it approved changed.
 default 2). Feedback past the limit, a check that cannot decide, a correction that
 failed while the run carried on, a correction that cannot run before the next
 publishing step, or feedback no AI step can handle **pause the run before the
-checkpoint**. Its **Review feedback pause** dialog lists what needs attention and
+checkpoint**. Its **Decide about the corrections** dialog lists what needs attention and
 **Continue as it is** goes on, publishing included; Cancel stops the run. An
 approval cannot clear a feedback pause. A correction is an ordinary execution of its
 step: if it fails with no failure route, the run fails like any failed step, its

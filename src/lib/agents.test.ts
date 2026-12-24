@@ -100,7 +100,7 @@ describe('agent profiles', () => {
     ).toEqual([]);
     expect(
       validateProfile({ ...createDefaultProfile('gemini'), speed: 'normal' }).join(),
-    ).toContain('Speed');
+    ).toContain('have a speed to choose');
     expect(
       validateProfile({ ...createDefaultProfile('claude'), speed: 'fast' }).join(),
     ).toContain('model');
@@ -822,7 +822,7 @@ describe('profile permissions', () => {
         allowedTools: ['Edit'],
       }),
     ).toEqual([
-      'Allowed tools apply only to Claude Code profiles.',
+      '“Only what I name” works only with Claude Code.',
       'Codex has no tool allow-list. Use Codex settings or Full access.',
     ]);
     expect(
@@ -831,7 +831,7 @@ describe('profile permissions', () => {
         executable: '/usr/local/bin/aichat',
         permissionLevel: 'fullAccess',
       }),
-    ).toEqual(['Permission levels apply only to Claude Code and Codex profiles.']);
+    ).toEqual(['Only Claude Code and Codex let Orchevia choose what they may do.']);
   });
 
   it('recognises full access set through extra arguments', () => {

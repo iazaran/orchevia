@@ -2492,7 +2492,7 @@ class MockBackend implements Backend {
             (profile.executable && profile.executable.split('/').at(-1) !== 'claude'))
         )
           throw new Error(
-            'Motif summaries require a Claude Code profile using the claude executable. Choose Motif local report to run without an agent.',
+            'A summary by Motif needs an AI of Claude Code that starts the program claude. Choose the local report of Motif to do without an AI.',
           );
       }
     }

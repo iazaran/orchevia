@@ -43,19 +43,20 @@ no agent of its own.
 
 ## How Orchevia finds local AI CLIs
 
-- **Settings → AI agents** shows configured and detected CLIs. Select a provider
-  to see its profiles. Search by CLI, profile name, executable, model or role.
-  Use **Installed**, **Configured** or **Missing** to narrow the list.
-  Open **Profile details** for speed, permissions and other settings.
-- **Find a CLI to install** opens a separate, searchable catalog. **Back to my agents**
-  restores the previous search and selection. Open **Repair installation** if
+- **Settings → AI agents** shows the AI programs that were found and the AIs you added. In
+  the app an agent profile is simply called an AI. Select a program or service to
+  see its AIs. Search by name, program, model or kind of work. Use **Installed**,
+  **Added** or **Not found** to narrow the list. Open **Details** for speed,
+  permissions and other settings.
+- **Find an AI to install** opens a separate, searchable catalog. **Back to my AIs**
+  restores the previous search and selection. Open **How to install it** if
   a saved profile uses a missing CLI, or edit the profile to fix its path. Sign in
-  through the CLI, then choose **Refresh detection**. Orchevia uses the login
+  through the CLI, then choose **Look again**. Orchevia uses the login
   shell's `PATH`. A missing CLI leaves its profiles visible with their settings
   and any workflow references. Those workflows fail validation with
   `agent-cli-unavailable` until the executable is available.
 - **Installed** means the executable was found. **Check setup** verifies each
-  profile and explains anything that needs attention under **Setup details**.
+  one and explains below it what needs attention.
   Use **Edit** to change the model, role or permissions, or **Plan & usage**
   to open its billing settings.
 - Leave **Executable** blank for automatic detection. Orchevia compares
@@ -63,7 +64,7 @@ no agent of its own.
   installations. It checks the CLI entry point when versions compete and
   keeps search order on ties. To pin a version, enter its full path. Choose
   **Check models with this executable** only for a program you trust.
-- **Refresh detection** after installing a CLI or changing accounts. Codex
+- Choose **Look again** after installing a CLI or changing accounts. Codex
   and Claude Code report model IDs, aliases and reasoning options during
   initialization. Orchevia sends no prompt for this check. The list may
   be cached and access may change. Use **Check setup** for a real test.
@@ -71,18 +72,18 @@ no agent of its own.
   When no usable list is available, examples and custom names remain editable
   and the CLI picks the default. Check Gemini CLI with `/model` and Muse
   Code with `/models` if you want to pin a specific model.
-- **CLI default** sends no effort flag. A model default is a reference point,
+- **As usual** sends no effort flag. A model default is a reference point,
   since CLI settings can override it. Use the descriptions for that provider
   and model to choose an explicit level. The editor shows its CLI argument.
   For example, **Extra High (xhigh)** sends `--effort xhigh` to Claude Code
   or `-c model_reasoning_effort="xhigh"` to Codex. Each model defines its
   own levels and what they mean. Codex may offer `persistent` while Claude
   Code may omit `xhigh` on an older model.
-  Review a flagged level or select **CLI default** before saving. A refresh
+  Review a flagged level or select **As usual** before saving. A refresh
   leaves existing commands unchanged. The CLI can still reject a saved choice.
   See [Claude Code effort](https://code.claude.com/docs/en/model-config#adjust-effort-level)
   and [Codex model catalogs](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server).
-- **+ New profile** offers the detected CLIs and **Custom CLI** for another
+- **+ Add an AI** offers the detected CLIs and **Custom CLI** for another
   executable. Switching a profile to another CLI clears the program, arguments,
   skills, effort and any model the new CLI does not list.
 - When several profiles take the same role, templates and generated workflows use
@@ -104,9 +105,9 @@ no agent of its own.
 | OpenCode               | `opencode`      | [Install](https://opencode.ai/docs/) and use `/connect` to configure a model provider.                                                             |
 | Custom CLI             | Your executable | Set its full path and list any arguments before the prompt.                                                                                        |
 
-Open **Settings → AI agents → Find a CLI to install** for installation instructions.
-After **Refresh detection**, select the CLI and choose **Create profile** or
-**Add profile** if it already has one. Install commands checked in November 2026:
+Open **Settings → AI agents → Find an AI to install** for installation instructions.
+After **Look again**, select the CLI and choose **Use this AI**, or **Add another**
+if it already has one. Install commands checked in November 2026:
 `curl -fsSL https://claude.ai/install.sh | bash`, `npm install -g @openai/codex`,
 `curl -fsSL https://dev.meta.ai/install.sh | bash`,
 `curl -fsSL https://antigravity.google/cli/install.sh | bash`,
@@ -120,7 +121,7 @@ once and trust it.
 
 ### More CLIs through the Custom CLI adapter
 
-Find the CLI in **Settings → AI agents** and choose **Create profile** to prefill a custom profile.
+Find the CLI in **Settings → AI agents** and choose **Use this AI** to start with its settings.
 Orchevia passes the extra arguments, then the prompt as the last argument; review
 the profile, save it and use **Check setup**.
 
@@ -184,20 +185,20 @@ skill selection remain available for Claude Code and Codex.
 
 A profile is a persisted, inspectable recipe for invoking one CLI:
 
-| Field                  | Meaning                                                                                                                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Name                   | Human label, e.g. “Claude — Writer”                                                                                                   |
-| Provider/CLI           | A built-in adapter or a custom CLI with an explicit executable                                                                        |
-| Executable             | Blank = auto-detect the adapter default on `PATH`; or pin an explicit path                                                            |
-| Model                  | Free-form, adapter-specific (e.g. `opus`); validated lightly since names evolve                                                       |
-| Speed                  | Normal, Fast where verified, or the CLI’s own settings for Claude Code and Codex                                                      |
-| Additional arguments   | Passed verbatim as argv (no shell); credential-like flags are rejected                                                                |
-| Working directory mode | Per-node directory (blank uses the workflow's repository directory), fixed profile directory, or inherit (explicit opt-in)            |
-| Default timeout        | 1–43200 s per run (12-hour cap; default 3600 s)                                                                                       |
-| Skills                 | Optional Claude/Codex skill names; leave empty for automatic CLI selection                                                            |
-| Permissions            | App default (the default), the CLI's settings, Allowed tools (Claude Code), or Full access; see [Tool permissions](#tool-permissions) |
-| Best for               | Optional description of the work this profile does well, shared with the drafting CLI                                                 |
-| Role                   | Optional default mapping for template steps of one kind of work; see [Roles](#roles)                                                  |
+| Field                  | Meaning                                                                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Name                   | Human label, e.g. “Claude — Writer”                                                                                                              |
+| Provider/CLI           | A built-in adapter or a custom CLI with an explicit executable                                                                                   |
+| Executable             | Blank = auto-detect the adapter default on `PATH`; or pin an explicit path                                                                       |
+| Model                  | Free-form, adapter-specific (e.g. `opus`); validated lightly since names evolve                                                                  |
+| Speed                  | Normal, Fast where verified, or the CLI’s own settings for Claude Code and Codex                                                                 |
+| Additional arguments   | Passed verbatim as argv (no shell); credential-like flags are rejected                                                                           |
+| Working directory mode | Per-node directory (blank uses the workflow's repository directory), fixed profile directory, or inherit (explicit opt-in)                       |
+| Default timeout        | 1–43200 s per run (12-hour cap; default 3600 s)                                                                                                  |
+| Skills                 | Optional Claude/Codex skill names; leave empty for automatic CLI selection                                                                       |
+| Permissions            | As for all AIs (the default), as set in the program, only what you name (Claude Code), or full access; see [Tool permissions](#tool-permissions) |
+| Best for               | Optional description of the work this profile does well, shared with the drafting CLI                                                            |
+| Role                   | Optional default mapping for template steps of one kind of work; see [Roles](#roles)                                                             |
 
 Manage profiles under **Settings → AI agents**. **Check setup** sends a short
 prompt using your plan. If you delete a profile, remap its workflows to another one.
@@ -243,14 +244,14 @@ before saving. Existing workflows retain their saved bindings.
 
 1. Install and authenticate the CLIs yourself (e.g. `claude` from Claude Code,
    `codex` from Codex CLI) and verify they work in a terminal. Orchevia reads your
-   login shell's `PATH` at startup and on **Refresh detection** in AI agents, so CLIs installed through nvm, fnm, Homebrew or `~/.local/bin` are found
+   login shell's `PATH` at startup and on **Look again** in AI agents, so CLIs installed through nvm, fnm, Homebrew or `~/.local/bin` are found
    even when the app is launched from the desktop menu. When Orchevia is started from
    a terminal it keeps that terminal's `PATH` (including `nvm use` changes). Set the
    profile's executable to a full path to bypass lookup.
-2. In **Settings → AI agents**, pick a CLI and choose **+ New profile**.
+2. In **Settings → AI agents**, pick a CLI and choose **Use this AI** or **Add another**.
    You can set a model, speed, working directory mode and timeout.
 3. Add an **AI step** in a workflow, pick the profile, write the prompt, and
-   run explicitly with ▶ Run. Use **Preview agent command** to see the exact argv.
+   run explicitly with ▶ Run. Use **Show the exact command** to see the exact argv.
 
 Command shapes (built by the adapter, never by the engine or UI):
 
@@ -330,48 +331,48 @@ as command-line flags for that run. It never writes `~/.claude/settings.json`, C
 config, or any project settings file, because those also govern your interactive
 sessions.
 
-### Agent permissions (app-wide)
+### What your AIs may do (app-wide)
 
-**Settings → AI agents → Agent permissions** holds one choice for every profile at the
-**App default** level, which is what new profiles and every profile saved without
-an explicit level use:
+**Settings → AI agents → What your AIs may do** holds one choice for every AI that is set
+to **As for all my AIs**, which is what new ones and every one saved without an
+explicit level use:
 
-- **Let agents work without asking (full access)** lets Claude Code and Codex
+- **Allow everything, always** (full access) lets Claude Code and Codex
   run commands, change files and call tools without prompting.
-- **Follow each CLI’s own settings** leaves permissions to the CLI. A tool
+- **Only what is allowed in the program** leaves permissions to the CLI. A tool
   those settings disallow is refused and the step fails.
 
 Until you choose, the app default means the CLI's own settings, so upgrading
 widens nothing. The setup wizard asks on its **Safety** step. Starting a run,
 using a template or importing one asks once more while nothing is chosen, and that
-question can also switch profiles that kept their own allow-list (for example from
-earlier "Add to allowed tools" grants) back to the app default. **AI agents** lists
+question can also switch profiles that kept their own allow-list (for example from earlier **Allow these** choices) back to the app default. **AI agents** lists
 the profiles that set their own level and can make them follow the app default.
 The choice is stored as the `agents.permissionDefault` setting (`cliSettings` or
 `fullAccess`).
 
 ### Profile levels
 
-Agents can give one profile its own level, which then wins over the app default:
+**What it may do** in the form of an AI gives it its own level, which then wins over
+the app-wide choice:
 
-| Level                            | Claude Code                                     | Codex                                        |
-| -------------------------------- | ----------------------------------------------- | -------------------------------------------- |
-| App default (default)            | the app-wide choice below                       | the app-wide choice below                    |
-| Use Claude Code / Codex settings | no flag                                         | no flag                                      |
-| Allowed tools                    | `--allowedTools <rules>` on top of the settings | not offered: Codex has no tool allow-list    |
-| Full access                      | `--permission-mode bypassPermissions`           | `--dangerously-bypass-approvals-and-sandbox` |
+| Level                         | Claude Code                                     | Codex                                        |
+| ----------------------------- | ----------------------------------------------- | -------------------------------------------- |
+| As for all my AIs (default)   | the app-wide choice above                       | the app-wide choice above                    |
+| As set in Claude Code / Codex | no flag                                         | no flag                                      |
+| Only what I name              | `--allowedTools <rules>` on top of the settings | not offered: Codex has no tool allow-list    |
+| Full access                   | `--permission-mode bypassPermissions`           | `--dangerously-bypass-approvals-and-sandbox` |
 
-- **App default** resolves, before each run, to Full access or the CLI's settings.
+- **As for all my AIs** resolves, before each run, to Full access or the CLI's settings.
   A Custom CLI, or a profile whose extra arguments set permissions themselves (for
   example `--permission-mode acceptEdits`), keeps its own behaviour: no flag is
   added. Runs, schedule trust checks, command previews and workflow generation all
   use the resolved level.
-- **Use the CLI's settings** keeps the CLI's own settings even when the app-wide
+- **As set in the program** keeps the CLI's own settings even when the app-wide
   choice is full access. Headless `claude -p` still refuses any tool the settings
   do not allow; it does not apply `defaultMode: bypassPermissions` from a project's
   `.claude/settings.local.json`. Codex `exec` without a sandbox setting is
   read-only.
-- **Allowed tools** lists Claude Code allow rules: a tool name (`Edit`, `Write`), an
+- **Only what I name** lists Claude Code allow rules: a tool name (`Edit`, `Write`), an
   MCP server (`mcp__<server>`) or one of its tools, or a tool with a specifier
   (`Bash(git status *)`, `WebFetch(domain:example.com)`). What the Claude Code
   settings already allow still applies. Rules are validated: at most 64, no
@@ -383,7 +384,7 @@ Agents can give one profile its own level, which then wins over the app default:
   `--dangerously-skip-permissions`) lists **Run AI CLI with full access** among its
   automation risks, and its schedules need the per-schedule trusted opt-in.
 
-While a profile uses the Allowed tools or Full access level, extra arguments that
+While a profile uses **Only what I name** or full access, extra arguments that
 set permissions themselves (`--permission-mode`, `--allowedTools`,
 `--dangerously-skip-permissions`; Codex `--sandbox`, `--full-auto`) are rejected.
 
@@ -411,8 +412,7 @@ decides them once:
   connector, MCP server or web tool works in a step only when your Claude Code
   settings allow it, or when you allow it here: each connector has a switch, and
   **Allow all** covers the rest. Allowed rules reach profiles that follow the app
-  default as `--allowedTools` on top of your settings (a profile at **Use Claude
-  Code settings** gets none; a profile at **Allowed tools** keeps its own list, and
+  default as `--allowedTools` on top of your settings (one at **As set in Claude Code** gets none; one at **Only what I name** keeps its own list, and
   **Allow these** copies them into a profile's new list, where they stay
   when you later turn them off here). Anything allowed
   that the list does not show (not found yet, renamed or removed in Claude Code)
@@ -456,15 +456,14 @@ result's `permission_denials`, so Orchevia reads them:
   commands, so they never become rules.
 - The refusals stay in the node's structured result. Runs marks the step **tools
   refused**, lists each refused call with its suggested rule, and offers two
-  fixes after you confirm: **Let agents work without asking** (the app-wide full
+  fixes after you confirm: **Allow everything, always** (the app-wide full
   access choice, which also switches this profile back to the app default) or
   adding the missing rules to the step's profile. A model that is refused one tool
   often tries another next time, so allow-lists can take several rounds; full
   access ends them at once. Then choose **Go on from this step** in the run. The confirmation also lists any saved
-  allowed tools that switching the profile to Allowed tools applies again. A
+  allowed tools that switching the profile to **Only what I name** applies again. A
   profile whose extra arguments set permissions itself (for example
-  `--allowedTools`) is not changed automatically: move those rules into Allowed
-  tools in Agents first.
+  `--allowedTools`) is not changed automatically: move those rules into **Only what I name** first.
 
 Text-output invocations (a profile whose extra arguments set `--output-format` or
 `--input-format`, and workflow generation) have no result event, so refused

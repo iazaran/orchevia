@@ -141,7 +141,7 @@ feedback after the push started and check that it reads _Arrived after publishin
 Quit Orchevia during a feedback check, reopen it, and check that the run failed, the
 feedback reads _Not processed_, and **Go on from this step** carries it over.
 
-**MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check server** on a working server
+**MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check this app** on a working server
 lists its tools; on a server whose command is wrong it fails at _Program found_ or
 _Starts and completes the MCP handshake_ with the server's error output. Check that
 no MCP process is left afterwards (`ps -ef | grep <server>`).
@@ -159,7 +159,7 @@ a fresh invocation with the review handoff. The automated canary covers Claude
 Code and Codex, and the new adapters have offline argument-contract tests.
 
 **Connection recipes (v0.3.0).** Follow the [provider setup](./integrations.md#connection-recipes)
-and choose **Check server** for each installed recipe. Confirm Slack shows the
+and choose **Check this app** for each installed recipe. Confirm Slack shows the
 bot credential's presence without displaying its value. Use an authorized read
 operation to verify the contents and permissions of each service you connect.
 
@@ -179,8 +179,8 @@ example through `npx`) and cancel it; then let a node time out; then quit the ap
 during a run. Each time, `ps ax | grep -E 'claude|codex|npx|node'` shows nothing
 left from that run.
 
-**MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + New MCP server**, set up
-Fetch web pages (no account), save it and choose **Check server**: it starts and
+**MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + Add an app**, set up
+Fetch web pages (no account), save it and choose **Check this app**: it starts and
 lists `fetch`. In **Templates → Summarize a Web Page**, confirm that no app
 is preselected. Check Fetch, choose it for **Fetch the page** and choose a
 planning profile. Create the workflow and run it with a public changelog URL.
@@ -219,7 +219,7 @@ Check that titles enter together with the page and that reduced motion
 disables both effects.
 
 **AI profiles and generation (v0.8.0).** Try two Codex installations with
-different models. Refresh detection, check the chosen version, then pin the
+different models. Choose **Look again**, check the chosen version, then pin the
 older path. Recheck after changing accounts. Compare Claude and Codex effort
 lists and command previews. Verify that choosing CLI default omits the flag.
 Reopen a saved profile with an unavailable level and confirm it stays visible.
@@ -236,7 +236,7 @@ and content. On a scrolled **AI agents** page, edit a profile. The dimmed
 backdrop should cover the sidebar and header too. Scroll to both ends, then
 keep scrolling over the fields and backdrop. Only the fields should move.
 Tab to the final field and back to **Close**. Clear the name and save. Check
-that the error, **Save profile** and **Cancel** stay in view. Press Escape
+that the error, **Save AI** and **Cancel** stay in view. Press Escape
 and check that focus and scroll position return to the original profile.
 
 Open **Generate**, expand **More options**, show the inputs and scroll.

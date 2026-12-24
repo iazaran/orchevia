@@ -243,7 +243,7 @@ reviews overlapped and how long the workflow waited for approval.
 <tr>
 <td width="50%" valign="top">
 
-**Know what it used.** Agent attempts, tokens and tool calls per workflow, profile and
+**Know what it used.** AI attempts, tokens and tool calls per workflow, profile and
 model. CLI-reported dollar estimates stay separate from what you actually pay.
 
 <img src="./docs/images/usage.webp" alt="Usage and costs for the last 30 days with estimated plan costs and CLI-reported API values by provider." />
@@ -349,7 +349,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   one-click Custom CLI setups for thirty more, including GitHub Copilot CLI, Cursor
   CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI, Ollama, Auggie, Cline, Junie, Rovo Dev,
   Qoder, Kilo, Letta Code, Pi, Hermes, Devin, OpenClaw, CodeBuddy Code, Command Code,
-  Deep Agents Code, gptme and MiMo Code. + New profile
+  Deep Agents Code, gptme and MiMo Code. + Add an AI
   offers the CLIs found on this computer. Claude Code
   and Codex also support managed sessions and structured run activity.
   [Supported CLI capabilities](./docs/agents.md#supported-clis)
@@ -379,7 +379,7 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   Trello, Calendly, Granola, Fireflies, Excel, Attio, Pipedrive, Klaviyo, Google
   Analytics, Square, Xero, Kiwi.com flights, Airbnb search, Open-Meteo, Strava,
   YouTube transcripts, DuckDuckGo, Apify, Microsoft Learn, OpenAI Docs, HubSpot, Asana,
-  Box, n8n, Datadog, BigQuery and Kubernetes. Use **Check server**
+  Box, n8n, Datadog, BigQuery and Kubernetes. Use **Check this app**
   to test one before a workflow depends on it. Steps that push, open pull requests,
   comment, deploy or upload to an app store are marked as publishing.
 - **Import and export.** Move workflows and templates as portable JSON or use

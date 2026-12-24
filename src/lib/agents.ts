@@ -1353,7 +1353,7 @@ export function fastSpeedIssue(profile: AgentProfile): string | null {
 export function speedIssue(profile: AgentProfile): string | null {
   if (profile.speed === undefined) return null;
   if (!supportsProfileControls(profile.adapter))
-    return 'Speed applies only to Claude Code and Codex profiles.';
+    return 'Only Claude Code and Codex have a speed to choose.';
   if (speedConflict(profile))
     return 'An option sets the speed too. Remove it there, or choose As set in the program.';
   return profile.speed === 'fast' ? fastSpeedIssue(profile) : null;
@@ -1446,10 +1446,10 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   }
   const allowedTools = profile.allowedTools ?? [];
   if (profile.adapter !== 'claude' && allowedTools.length > 0)
-    errors.push('Allowed tools apply only to Claude Code profiles.');
+    errors.push('“Only what I name” works only with Claude Code.');
   errors.push(...validateToolRules(allowedTools, 'Allowed tools'));
   if (profile.browser === true && profile.adapter !== 'claude')
-    errors.push('Browser use applies only to Claude Code profiles.');
+    errors.push('Only Claude Code can use your browser.');
   if (profile.browser !== undefined) {
     const conflict = browserArgument(profile);
     if (conflict !== null)
@@ -1460,7 +1460,7 @@ export function validateProfile(profile: AgentProfile, catalog?: ModelCatalog): 
   const level = profile.permissionLevel ?? 'appDefault';
   if (level !== 'cliSettings' && level !== 'appDefault') {
     if (!supportsProfileControls(profile.adapter))
-      errors.push('Permission levels apply only to Claude Code and Codex profiles.');
+      errors.push('Only Claude Code and Codex let Orchevia choose what they may do.');
     else if (profile.adapter === 'codex' && level === 'allowedTools')
       errors.push('Codex has no tool allow-list. Use Codex settings or Full access.');
     else if (level === 'allowedTools' && allowedTools.length === 0)

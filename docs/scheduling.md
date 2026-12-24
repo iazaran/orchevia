@@ -7,8 +7,8 @@ running when the window closes.
 ## Inputs for schedules and watchers
 
 After choosing a workflow, enter values for that automation. Only explicit
-overrides are saved. **Reset to default** follows the workflow again, even if
-the default changes later. Selecting a different workflow clears the draft
+overrides are saved. **Use the usual answer** follows the workflow again, even if
+that answer changes later. Selecting a different workflow clears the draft
 overrides. Trigger fields such as a watched PR number come from the event.
 
 You can save an incomplete automation while it is disabled. Enabling, **Run

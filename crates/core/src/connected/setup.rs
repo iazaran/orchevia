@@ -49,7 +49,7 @@ impl Setup {
             .find(|p| !p.validate_for_save().is_empty())
         {
             return Err(format!(
-                "Check AI profile ‘{}’ before transferring this setup.",
+                "Look at the AI ‘{}’ before you transfer this setup.",
                 profile.name
             ));
         }
@@ -129,7 +129,7 @@ impl Setup {
             p.id = new_id;
             if !p.validate_for_save().is_empty() {
                 return Err(format!(
-                    "Check AI profile ‘{}’ before restoring this setup.",
+                    "Look at the AI ‘{}’ before you restore this setup.",
                     p.name
                 ));
             }

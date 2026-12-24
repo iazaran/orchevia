@@ -91,7 +91,7 @@ pub(crate) fn restricted(profile: AgentProfile) -> Result<AgentProfile, String> 
             .and_then(|v| v.to_str())
             != Some("claude")
     {
-        return Err("Motif summaries require a Claude Code profile using the claude executable. Choose Motif local report to run without an agent.".into());
+        return Err("A summary by Motif needs an AI of Claude Code that starts the program claude. Choose the local report of Motif to do without an AI.".into());
     }
     let mut safe = crate::run_memory::summarizer_profile(profile);
     // Claude sends its working directory with the prompt even in safe

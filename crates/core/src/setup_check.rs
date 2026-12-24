@@ -133,10 +133,10 @@ fn check_program(
     let exe = profile.effective_executable();
     let Some(path) = crate::tools::find_executable(&exe) else {
         let hint = match profile.adapter {
-            AdapterKind::Claude => "Install Claude Code and check `claude --version` works in a terminal, or set its full path in this profile.",
-            AdapterKind::Codex => "Install Codex and check `codex --version` works in a terminal, or set its full path in this profile.",
-            AdapterKind::Custom => "Set the full path of the CLI in this profile.",
-            _ => "Follow the CLI installation guide in Settings → AI agents, or set its full path in this profile.",
+            AdapterKind::Claude => "Install Claude Code and check `claude --version` works in a terminal, or enter its full path in the form of this AI.",
+            AdapterKind::Codex => "Install Codex and check `codex --version` works in a terminal, or enter its full path in the form of this AI.",
+            AdapterKind::Custom => "Enter the full path of the program in the form of this AI.",
+            _ => "Follow the installation guide in Settings → AI agents, or enter its full path in the form of this AI.",
         };
         items.push(with_hint(
             item(
@@ -215,7 +215,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
         Err(e) => {
             items.push(with_hint(
                 item("answered", ANSWERED, CheckStatus::Failed, clip(&e)),
-                "Fix the profile in Settings → AI agents, then check again.",
+                "Change this AI in Settings → AI agents, then check again.",
             ));
             skipped_after(&mut items, &later[1..], "Needs an answer first.");
             return items;
@@ -278,7 +278,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             ),
             match profile.connection.is_some() {
                 true => NEEDS_TOOLS,
-                false => "Check the profile's extra arguments and permissions, then check again.",
+                false => "Look at the extra arguments of this AI and at what it may do, then check again.",
             },
         )
     });
@@ -439,9 +439,7 @@ fn answer_failure(
         with_hint(
             item("answered", ANSWERED, CheckStatus::Failed, clip(&message)),
             match direct {
-                true => {
-                    "Check the service, the key and the model of this profile, then check again."
-                }
+                true => "Look at the service, the key and the model of this AI, then check again.",
                 false => "Run the CLI in a terminal with a short prompt to see the full error.",
             },
         )
@@ -481,12 +479,12 @@ fn edit_refused(profile: &AgentProfile, outcome: &Outcome) -> SetupCheckItem {
                 CheckStatus::Warning,
                 format!("Steps that edit files will be refused with these allowed tools. {what}"),
             ),
-            "Give this profile `Edit` and `Write` in Settings → AI agents (Allowed tools), or choose “Let agents work without asking” in Settings → AI agents → Agent permissions.",
+            "Let this AI use `Edit` and `Write` in Settings → AI agents (What it may do → Only what I name), or choose “Allow everything, always” below “What your AIs may do”.",
         ),
         PermissionLevel::AppDefault | PermissionLevel::CliSettings => {
             let settings = profile.adapter.display_name();
             let hint = if profile.adapter.supports_profile_controls() {
-                "Choose “Let agents work without asking” in Settings → AI agents → Agent permissions, or give this profile its own level in Settings → AI agents."
+                "Choose “Allow everything, always” in Settings → AI agents below “What your AIs may do”, or choose what this AI may do in its own form."
             } else {
                 "Review the CLI's permissions for headless use, then check again."
             };
@@ -729,7 +727,11 @@ printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","per
         assert_eq!(report.status, CheckStatus::Warning);
         let edit = report.items.iter().find(|i| i.id == "editFile").unwrap();
         assert!(edit.detail.contains("Claude Code settings"));
-        assert!(edit.hint.as_deref().unwrap().contains("Agent permissions"));
+        assert!(edit
+            .hint
+            .as_deref()
+            .unwrap()
+            .contains("What your AIs may do"));
     }
 
     #[test]

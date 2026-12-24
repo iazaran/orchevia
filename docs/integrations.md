@@ -152,7 +152,7 @@ story's tasks its acceptance criteria. The result records `jira-mcp` or
 Shortcut's own server is hosted (`https://mcp.shortcut.com/mcp`) and signs in with
 OAuth, so the **Shortcut** setup runs it through `mcp-remote`: the first connection
 opens Shortcut sign-in in the browser, and the token is kept by `mcp-remote` (in
-`~/.mcp-auth`), not by Orchevia. Run **Check server** once to sign in before a run
+`~/.mcp-auth`), not by Orchevia. Run **Check this app** once to sign in before a run
 needs the server. App tool steps on the same server can comment on a story
 (`stories-create-comment`) or move it (`stories-update`).
 
@@ -179,7 +179,7 @@ schema asks for when it reads as one: `5` for a number, `true` for true/false,
 `["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
 schema allows as text, and values that do not read as the asked type, stay text.
 
-**Settings → Apps (MCP) → Check server** checks one server when you click it: the
+**Settings → Apps (MCP) → Check this app** checks one app when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
 the tools your saved workflows use on it are there (MCP steps' tools and the
 `jira_get_issue` or `stories-get-by-id` lookup Ticket steps call, of which one is
@@ -192,7 +192,7 @@ data or credentials.
 ## Choose an app in a draft
 
 In setup, choose **Apps → + Connect an app**. You can also use
-**Settings → Apps (MCP) → + New MCP server**. Review the program and its
+**Settings → Apps (MCP) → + Add an app**. Review the program and its
 access before connecting. Follow the preset’s sign-in instructions and
 check the tools the server offers.
 
@@ -222,11 +222,10 @@ setup on the canvas before running.
 
 ## Connection recipes
 
-Open **Settings → Apps (MCP) → + New MCP server** and pick a setup, or start from a blank
-server. A setup fills in the command and arguments, lists how to sign in, writes
+Open **Settings → Apps (MCP) → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
-Save the server, choose **Check server**, then select the server and one of its
+Save the server, choose **Check this app**, then select the server and one of its
 tools in an **App tool** step. Jira and Shortcut also work in a **Ticket** step.
 
 ![Saved MCP servers including Microsoft Learn and OpenAI Docs](./images/settings-apps.webp)
@@ -238,7 +237,7 @@ came from. A server saved from an earlier version of a setup, such as the v0.3.0
 offers **Review the update**: the form opens with the current name and arguments,
 and nothing changes until you save. Servers saved from the earlier Gmail and Google
 Docs setups run a different server (`gws-mcp-server`) with fewer services, so they
-are not offered Google Workspace as an update. **List tools** and **Check server** can be
+are not offered Google Workspace as an update. **List tools** and **Check this app** can be
 hidden again with the same button.
 
 ### More apps from the public registry
@@ -253,11 +252,11 @@ you decide:
   is somebody else.
 - **Where it runs.** An **online** app gets what your steps send to it. One that **runs on this
   computer** is a program with your own permissions. It is saved in the one version you saw.
-  After you save it, a step, **Check server** or a new workflow draft can start it.
+  After you save it, a step, **Check this app** or a new workflow draft can start it.
 - **Which keys it needs.** Choose saved keys for them. Values never go into the arguments.
 
 Apps that need unusual rights on the computer, have no fixed version, want a secret in their
-arguments, or have an address in your own network are left out. Add such an app by hand from a blank server.
+arguments, or have an address in your own network are left out. Add such an app by hand with **Another app**.
 
 These servers are Orchevia's own, for App tool and Ticket steps. Agent steps also
 reach the connectors and MCP servers set up in Claude Code or Codex; see
@@ -422,7 +421,7 @@ setup; servers you already saved keep working. Notion's local server
 Notion setup uses Notion's hosted server since 0.5.2; a server saved from the old
 setup offers **Review the update**. MarkItDown turns a document of almost any kind
 into Markdown for an App tool step: pass the file as a `file:///…` URI. If you use the `gws` CLI, `npx -y gws-mcp-server --read-only --services
-docs,drive,gmail` still works as a blank server.
+docs,drive,gmail` still works with **Another app**.
 
 Use the provider's own setup for agent-managed MCP, such as the [Slack MCP
 server for coding agents](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/)
@@ -451,7 +450,7 @@ Build, test and ship from workflows with the pieces above:
 
 There is no official MCP server for App Store Connect or Google Play yet;
 community servers exist (for example `@mgcrea/mcp-appstore-connect` and
-`@w3wide/play-console-mcp`) and can be added as blank servers at your own risk.
+`@w3wide/play-console-mcp`) and can be added with **Another app** at your own risk.
 
 ### MCP templates
 
@@ -468,8 +467,8 @@ data. They need no repository; the Use dialog names the setup each expects.
 
 **Workflows → More → Import / Export** exports the open workflow as n8n workflow JSON or
 Orchevia Simple JSON, and imports either as a new workflow (laid out
-automatically). Templates → **Import JSON…** accepts n8n JSON too, and **Export
-JSON** offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V or
+automatically). Templates → **Import…** accepts n8n JSON too, and
+**Share** on a card offers both formats. Paste exported n8n JSON onto an n8n canvas (Ctrl+V or
 ⌘V), or save it as a `.json` file and use _Import from File_.
 
 ![The n8n export preview lists conversion notes before copying the JSON](./images/n8n-export.webp)
