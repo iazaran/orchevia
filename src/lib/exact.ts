@@ -44,6 +44,8 @@ export interface PlannedAction {
   onlyIf?: string;
   /** An earlier try did it already, so it is not done again. */
   done?: boolean;
+  /** An earlier try did it with other words, so a yes means a second one. */
+  second?: boolean;
   /** What is known about the facts in these words. */
   checks?: TextCheck[];
 }
@@ -77,12 +79,18 @@ export interface ExactApproval {
   decidedAt?: string;
 }
 
+/** A changed value. Two values can have one name, so its place counts too. */
+export interface ExactFieldEdit extends ExactField {
+  /** Its place in the list, from 0. */
+  at?: number;
+}
+
 /** The words that a person changed in one action. */
 export interface ExactEdit {
   nodeId: string;
   title?: string;
   content?: string;
-  fields?: ExactField[];
+  fields?: ExactFieldEdit[];
 }
 
 export interface Reviewed {
@@ -107,9 +115,12 @@ export function exactIn(row: StoredNodeResult | undefined): ExactApproval | null
   }
 }
 
-/** What a person typed into the actions, by step. */
+/** What a person typed into the actions, by step; a value by its place. */
 export type ExactDraft = Partial<
-  Record<string, { title?: string; content?: string; fields?: Record<string, string> }>
+  Record<
+    string,
+    { title?: string; content?: string; fields?: Partial<Record<number, string>> }
+  >
 >;
 
 /** An action with what the person typed. */
@@ -121,9 +132,9 @@ export function withDraft(action: PlannedAction, draft: ExactDraft): PlannedActi
     ...(typed.title !== undefined && { title: typed.title }),
     content: typed.content ?? action.content,
     ...(action.fields !== undefined && {
-      fields: action.fields.map((field) => ({
+      fields: action.fields.map((field, at) => ({
         ...field,
-        value: typed.fields?.[field.name] ?? field.value,
+        value: typed.fields?.[at] ?? field.value,
       })),
     }),
   };
@@ -139,8 +150,8 @@ export const wordsOf = ({ content, fields = [] }: PlannedAction): string =>
 export function editsOf(exact: ExactApproval, draft: ExactDraft): ExactEdit[] {
   return exact.actions.flatMap((action) => {
     const now = withDraft(action, draft);
-    const fields = (now.fields ?? []).filter(
-      (field, index) => field.value !== action.fields?.[index]?.value,
+    const fields = (now.fields ?? []).flatMap(({ name, value }, at) =>
+      value === action.fields?.[at]?.value ? [] : [{ name, value, at }],
     );
     const edit: ExactEdit = {
       nodeId: action.nodeId,
@@ -151,6 +162,29 @@ export function editsOf(exact: ExactApproval, draft: ExactDraft): ExactEdit[] {
     return Object.keys(edit).length > 1 ? [edit] : [];
   });
 }
+
+/** Which value a change is for, or why nobody can tell (`exact.rs` `place_of`). */
+export function placeOf(action: PlannedAction, edit: ExactFieldEdit): number {
+  const { name } = edit;
+  const same = (action.fields ?? []).flatMap((field, at) =>
+    field.name === name ? [at] : [],
+  );
+  const at = edit.at ?? same[0];
+  if (at === undefined || same.length === 0)
+    throw new Error(`“${action.step}” has no value ${name}.`);
+  if (!same.includes(at))
+    throw new Error(
+      'What will be sent changed since you opened this. Look at it again, then decide.',
+    );
+  if (edit.at === undefined && same.length > 1)
+    throw new Error(
+      `“${action.step}” has more than one value “${name}”, and this version of the page does not say which one you changed. Update Orchevia here, or decide on the computer.`,
+    );
+  return at;
+}
+
+/** Services refuse or cut a longer title of a message. */
+export const MAX_MESSAGE_TITLE = 150;
 
 /** Why the words cannot go out like this, or null (`exact.rs` `change`). */
 export function draftProblem(action: PlannedAction, draft: ExactDraft): string | null {
@@ -169,8 +203,12 @@ export function draftProblem(action: PlannedAction, draft: ExactDraft): string |
       }
     }
   }
-  if (now.title !== action.title && (now.title ?? '').trim() === '')
-    return `The title for “${action.step}” is empty.`;
+  if (now.title !== undefined && now.title !== action.title) {
+    if (now.title.trim() === '') return `The title for “${action.step}” is empty.`;
+    const longest = action.kind === 'message' ? MAX_MESSAGE_TITLE : most;
+    if (Array.from(now.title).length > longest)
+      return `The title for “${action.step}” is too long. It can have ${String(longest)} characters.`;
+  }
   for (const [at, { name, value }] of (now.fields ?? []).entries()) {
     if (value === action.fields?.[at]?.value) continue;
     const problem = changedAppValueProblem(action.place, name, value);

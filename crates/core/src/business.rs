@@ -16,7 +16,7 @@ mod sage;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use calls::{Done, Door, Got, Record, Seen, Trouble, MAX_FILE};
+pub use calls::{quick_xor_hash, Done, Door, Got, Record, Seen, Trouble, MAX_FILE};
 pub use catalog::{app, catalog, Again, App, Deed, Kind, SignInKind};
 #[cfg(test)]
 pub(crate) use connections::connect;

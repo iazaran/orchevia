@@ -56,6 +56,14 @@ elif args[:2] == ["pr", "comment"]:
         if read("withhold") == "down": open(path("down"), "w").close()
         sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
     print(url)
+elif args[:2] == ["pr", "create"]:
+    if os.path.exists(path("withhold")):
+        sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
+    print("https://github.com/acme/shop/pull/8")
+elif args[:2] == ["pr", "list"]:
+    print(read("pulls", "[]"))
+elif args[:2] == ["repo", "view"]:
+    print(json.dumps({"nameWithOwner": "acme/shop", "owner": {"login": "acme"}, "name": "shop"}))
 elif args[:2] == ["workflow", "run"]:
     jobs = json.loads(read("jobs", "[]"))
     jobs.append({"databaseId": 900 + len(jobs), "createdAt":
@@ -230,6 +238,165 @@ impl Bench {
         engine.go_on(from, to, false, None, to).unwrap();
         let workflow = self.db.get_run_workflow(to).unwrap().unwrap();
         engine.execute(workflow, to.into()).await;
+    }
+}
+
+/// A pull request as GitHub lists it, made now.
+fn pull(number: u64, head: &str, more: serde_json::Value) -> serde_json::Value {
+    let mut one = serde_json::json!({
+        "number": number, "url": format!("https://github.com/acme/shop/pull/{number}"),
+        "createdAt": chrono::Utc::now().to_rfc3339(),
+        "headRefName": head, "baseRefName": "main", "headRepositoryOwner": {"login": "acme"},
+        "author": {"login": "reviewer"}, "title": "Fix the cart", "body": "It adds up now.",
+        "state": "OPEN", "headRefOid": A, "isDraft": false,
+    });
+    for (key, value) in more.as_object().unwrap() {
+        one[key] = value.clone();
+    }
+    one
+}
+
+#[tokio::test]
+async fn the_pull_request_of_somebody_else_is_not_ours() {
+    let json = |value| serde_json::to_string::<serde_json::Value>(&value).unwrap();
+    let other = |more: serde_json::Value| pull(9, "fix", more);
+    let ours = pull(8, "fix", serde_json::json!({}));
+    let cases = [
+        // Nothing of ours is there, so the first try did nothing.
+        ("nothing", serde_json::json!([]), State::Failed),
+        ("ours", serde_json::json!([ours]), State::Confirmed),
+        (
+            "ours and another base",
+            serde_json::json!([other(serde_json::json!({"baseRefName": "develop"})), ours]),
+            State::Confirmed,
+        ),
+        (
+            "the branch of a fork",
+            serde_json::json!([other(serde_json::json!({
+                "headRepositoryOwner": {"login": "bob"}, "author": {"login": "bob"},
+                "baseRefName": "develop", "title": "Something else",
+            }))]),
+            State::Failed,
+        ),
+        (
+            "the same branch with other words",
+            serde_json::json!([other(serde_json::json!({"title": "Fix"}))]),
+            State::Uncertain,
+        ),
+        (
+            "somebody else was faster",
+            serde_json::json!([other(serde_json::json!({"author": {"login": "bob"}}))]),
+            State::Uncertain,
+        ),
+    ];
+    for (name, listed, expected) in cases {
+        let mut bench = Bench::new();
+        let post = bench.workflow.nodes.iter_mut().find(|n| n.id == "post");
+        post.unwrap().config = serde_json::from_value(serde_json::json!({
+            "githubOp": {"op": "createPr", "title": "Fix the cart", "body": "It adds up now.",
+                         "base": "main", "head": "fix"},
+        }))
+        .unwrap();
+        bench.db.upsert_workflow(&bench.workflow).unwrap();
+        bench.say("pulls", &json(listed));
+        bench.say("withhold", "once");
+        bench.start("one").await;
+        bench.approve("one").await;
+        let line = bench.db.list_outside_actions(&Which::default()).unwrap();
+        assert_eq!(line[0].state, expected, "{name} {}", line[0].problem);
+        if expected == State::Confirmed {
+            assert_eq!(line[0].external_id, "8", "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_job_for_another_branch_is_another_job() {
+    let mut bench = Bench::new();
+    let set = |bench: &mut Bench, branch: &str| {
+        let post = bench.workflow.nodes.iter_mut().find(|n| n.id == "post");
+        post.unwrap().config = serde_json::from_value(serde_json::json!({
+            "githubOp": {"op": "runWorkflow", "workflow": "release.yml", "ref": branch},
+            "timeoutSecs": 30,
+        }))
+        .unwrap();
+        bench.db.upsert_workflow(&bench.workflow).unwrap();
+    };
+    set(&mut bench, "staging");
+    bench.start("one").await;
+    let (_, exact) = bench.asked("one");
+    assert!(exact.actions[0].target.contains("staging"), "{exact:?}");
+    bench.approve("one").await;
+    assert_eq!(bench.status("one"), RunStatus::Succeeded);
+    {
+        let conn = bench.db.connection().unwrap();
+        conn.execute_batch(
+            "UPDATE runs SET status = 'failed' WHERE id = 'one';
+             UPDATE node_results SET status = 'failed', error = 'Interrupted'
+             WHERE run_id = 'one' AND node_id = 'post';",
+        )
+        .unwrap();
+    }
+    set(&mut bench, "production");
+    let engine = bench.engine();
+    engine.go_on("one", "two", true, None, "two").unwrap();
+    let workflow = bench.db.get_run_workflow("two").unwrap().unwrap();
+    engine.execute(workflow, "two".into()).await;
+    // The person sees both, and their yes is for the second one.
+    let (_, exact) = bench.asked("two");
+    let action = &exact.actions[0];
+    assert!(!action.done);
+    assert!(action.target.contains("production"), "{}", action.target);
+    assert!(
+        action.limits.iter().any(|one| one.contains("staging")),
+        "{:?}",
+        action.limits
+    );
+    bench.approve("two").await;
+    assert_eq!(
+        bench.status("two"),
+        RunStatus::Succeeded,
+        "{}",
+        bench.problem("two", "post")
+    );
+    let calls = std::fs::read_to_string(bench.file("calls")).unwrap();
+    let started = calls
+        .lines()
+        .filter(|line| line.contains(r#""workflow", "run""#));
+    assert_eq!(started.count(), 2);
+}
+
+/// Only a commit that this run made itself is no news.
+#[tokio::test]
+async fn a_commit_of_somebody_else_is_news_also_when_it_is_here() {
+    for (who, is_news) in [("me@example.com", false), ("bob@example.com", true)] {
+        let mut bench = Bench::new();
+        let repo = bench.file("shop");
+        let git = |args: &[&str]| crate::git::git(repo.to_str().unwrap(), args, 10).unwrap();
+        git(&["config", "user.email", "me@example.com"]);
+        git(&["config", "user.name", "Me"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        bench.say(
+            "head",
+            crate::git::head_sha(repo.to_str().unwrap()).unwrap().trim(),
+        );
+        let commit = format!(
+            "git -c user.email={who} commit -q --allow-empty -m next && git rev-parse HEAD > ../head && echo Fine."
+        );
+        let review = bench.workflow.nodes.iter_mut().find(|n| n.id == "review");
+        review.unwrap().config = serde_json::from_value(serde_json::json!({
+            "executable": "sh", "args": ["-c", commit], "workingDir": repo,
+        }))
+        .unwrap();
+        bench.db.upsert_workflow(&bench.workflow).unwrap();
+        bench.start("one").await;
+        let (_, exact) = bench.asked("one");
+        assert_eq!(
+            exact.blocked.is_some(),
+            is_news,
+            "{who} {:?}",
+            exact.blocked
+        );
     }
 }
 

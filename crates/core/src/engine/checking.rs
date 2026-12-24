@@ -13,7 +13,8 @@ pub(super) struct Judge {
     checks: Vec<Check>,
     given: Given,
     /// Whether the AI may write its answer once more. Not when it sends or
-    /// changes something by itself: that would happen twice.
+    /// changes something by itself, or could do so again meanwhile: that would
+    /// happen twice.
     again: bool,
 }
 
@@ -24,8 +25,16 @@ impl Judge {
         (!checks.is_empty()).then(|| Self {
             checks,
             given: Given::of(node, vars),
-            again: sending::kind_of(node).is_none(),
+            again: false,
         })
+    }
+
+    /// The AI writes a wrong answer once more, when it can be held to that.
+    pub fn with_writer(self, node: &Node, writer: Option<&AgentProfile>) -> Self {
+        Self {
+            again: writer.is_some() && sending::kind_of(node).is_none(),
+            ..self
+        }
     }
 
     pub fn may_ask_again(&self) -> bool {
@@ -86,15 +95,32 @@ pub(crate) fn broken_in(row: &StoredNodeResult) -> Vec<Broken> {
 }
 
 /// The AI was asked to write its answer again, and the run waited before it
-/// did: what it is told then.
-pub(super) fn left_open(db: &SqliteDb, run_id: &str, node_id: &str) -> Option<String> {
+/// did: the answer that broke a check.
+pub(super) fn left_open(db: &SqliteDb, run_id: &str, node_id: &str) -> Option<StoredNodeResult> {
     let rows = db.list_node_results(run_id).ok()?;
-    let last = rows.iter().rev().find(|row| row.node_id == node_id)?;
-    if last.status != "retrying" {
-        return None;
-    }
-    let broken = broken_in(last);
-    (!broken.is_empty()).then(|| checks::again(&broken, &last.stdout))
+    let last = rows.into_iter().rev().find(|row| row.node_id == node_id)?;
+    (last.status == "retrying" && !broken_in(&last).is_empty()).then_some(last)
+}
+
+/// What the AI is told then.
+pub(super) fn again(row: &StoredNodeResult) -> String {
+    checks::again(&broken_in(row), &row.stdout)
+}
+
+/// Nobody can write that answer again, so the person decides about it.
+pub(super) fn give_up(db: &SqliteDb, row: &StoredNodeResult) {
+    let _ = db.record_node_result(NewNodeResult {
+        run_id: &row.run_id,
+        node_id: &row.node_id,
+        status: "failed",
+        exit_code: row.exit_code,
+        stdout: &row.stdout,
+        stderr: &row.stderr,
+        error: Some(&checks::stopped(&broken_in(row))),
+        attempt: row.attempt,
+        duration_ms: 0,
+        structured_json: &row.structured_json,
+    });
 }
 
 /// A sample answer of a dry run is tested like a real one.

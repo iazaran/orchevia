@@ -1199,6 +1199,7 @@ impl AgentOutput {
             (AdapterKind::Claude, "sum") if self.direct => self.claude_usage(&value),
             (AdapterKind::Claude, "result") => {
                 self.complete = true;
+                self.touched |= self.direct && value[crate::no_answer::AT_WORK] == true;
                 let why = &value[crate::no_answer::MARK];
                 self.no_answer = Why::deserialize(why).ok().filter(|_| self.direct);
                 if let Some(text) = value.get("result").and_then(Value::as_str) {

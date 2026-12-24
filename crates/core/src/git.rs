@@ -112,6 +112,43 @@ pub(crate) fn commit_of(dir: &str, name: &str) -> Result<String, String> {
     git(dir, &args, 10).map(|s| s.trim().to_string())
 }
 
+/// Whether everything between two commits was committed in the name of this
+/// checkout, each at a time when a step was at work.
+pub(crate) fn made_here(
+    dir: &str,
+    from: &str,
+    to: &str,
+    at_work: &[(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)],
+) -> bool {
+    let is_id = |id: &str| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !is_id(from) || !is_id(to) {
+        return false;
+    }
+    let address = |text: &str| {
+        let (_, rest) = text.split_once('<')?;
+        Some(rest.split_once('>')?.0.to_string())
+    };
+    let me = git(dir, &["var", "GIT_COMMITTER_IDENT"], 10);
+    let Some(me) = me.ok().and_then(|me| address(&me)) else {
+        return false;
+    };
+    let range = format!("{from}..{to}");
+    let Ok(all) = git(dir, &["log", "--format=%ct <%ce>", &range, "--"], 10) else {
+        return false;
+    };
+    // Git keeps no parts of a second.
+    let around = |at: i64| {
+        let mut times = at_work.iter();
+        times.any(|(from, to)| from.timestamp() - 1 <= at && at <= to.timestamp() + 1)
+    };
+    let mut lines = all.lines().peekable();
+    lines.peek().is_some()
+        && lines.all(|line| {
+            let at = line.split_once(' ').and_then(|(at, _)| at.parse().ok());
+            at.is_some_and(around) && address(line).as_ref() == Some(&me)
+        })
+}
+
 /// Whether a remote-tracking branch holds `sha`, that is, whether the commit
 /// was pushed (as far as this checkout knows).
 pub fn on_remote_branch(dir: &str, sha: &str) -> Result<bool, String> {

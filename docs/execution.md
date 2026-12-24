@@ -88,7 +88,9 @@ Delays are cancellation-aware. Timeouts count as failures and are retried under
 the same policy. A Claude node whose tool calls were refused
 ([refused tool calls](agents.md#refused-tool-calls)) fails without automatic
 retries, because the same profile would be refused again. Its failure route still
-runs.
+runs. A step that publishes something by itself (`publishes`) is tried again only
+when it certainly did nothing, for example because the program did not start or the
+AI reached its limit before any work.
 
 When the AI of a step does not answer, for example because its plan reached its limit, the step can
 go on with [another AI that you chose](agents.md#when-an-ai-does-not-answer). That one gets the
@@ -386,6 +388,12 @@ When an answer gets lost, because the line, the program or the power was gone, t
 - What an earlier try confirmed is not repeated, also after a restart, a second tap or a press on
   another device.
 
+This holds for a run and for everything that went on from it. When you go on twice from the same
+failed run, both know what the other one did, and the same thing is still done once. When the other
+one is at it at that moment, this one stops and says so. When an earlier try sent **other words**, for
+example because an AI wrote the text again, the step stops once and shows you what went out. Your yes
+then means a second one.
+
 A step that [keeps records in a table](./steps-without-ai.md#keep-records-in-a-table) has a line for
 each row. When a save broke off, the step looks into the table and adds only the rows that are not
 there. Entries that wait for a decision do not stop the run: it goes on, and they wait in
@@ -396,8 +404,12 @@ another run. If an earlier run sent it, the step takes the answer from then. If 
 step stops until you say whether it is there.
 
 A program or an AI that publishes by itself is written down as well, but nobody except the program
-can say what it did. After putting back a backup, runs from before it are treated as unsure, because
-the backup does not know what was sent since.
+can say what it did. So it is not tried again by itself once it was at work, also when the step has
+more tries. You look and say **It is there** or **It is not there**. An agent of another system that
+can do more than answer is treated the same way.
+
+After putting back a backup, runs from before it are treated as unsure, because the backup does not
+know what was sent since. Orchevia looks where it can and asks you where it cannot.
 
 ### Approvals that learn
 
@@ -730,8 +742,9 @@ would break the check. An example without an answer of this step cannot be tried
 result, and later changes are tested with them.
 
 **When an answer breaks a check**, the AI writes it once more and reads why. This is one more AI attempt.
-A step that sends or publishes something by itself is not asked twice, because that would happen twice. When the
-answer still breaks a check, the step stops and nothing after it runs. The run page then offers:
+For that it may only read, so what the step did already is not done again. A step that sends or publishes
+something by itself is not asked again, and neither is an AI that Orchevia cannot hold to reading, such as your
+own program or an agent of another system that can act. When the answer still breaks a check, the step stops and nothing after it runs. The run page then offers:
 
 - **Go on with my words**: change the answer, and the next steps get your words. No AI is asked. Your words
   count, also when they break a check, and **What is certain** then names that check.

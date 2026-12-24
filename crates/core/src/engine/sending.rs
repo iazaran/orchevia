@@ -115,6 +115,11 @@ pub(super) struct Sending {
     /// The answer that the exact text comes from.
     approval_id: Option<i64>,
     revision: String,
+    /// The approval said that this is done already, so nobody said yes to
+    /// doing it now.
+    done: bool,
+    /// The person knows that this is the second time.
+    second: bool,
 }
 
 impl Sending {
@@ -127,6 +132,8 @@ impl Sending {
             step: step_name(&task.node),
             approval_id: approved.map(|one| one.row),
             revision: approved.map_or_else(String::new, |one| one.action.revision.clone()),
+            done: approved.is_some_and(|one| one.action.done),
+            second: approved.is_some_and(|one| one.action.second),
         }
     }
 
@@ -152,9 +159,22 @@ impl Sending {
             } else {
                 intent.revision
             },
+            second: self.second,
             ..intent
         };
-        actions::begin(&self.db, self.doing(kind), &intent, look)
+        let doing = self.doing(kind);
+        if self.done {
+            let done = self.db.all_done(doing, std::slice::from_ref(&intent));
+            if !done.map_err(|error| error.to_string())? {
+                return Err("The approval said that an earlier try already did this, and that is not so any more. Nothing was sent. Go on with the run to look at it again.".into());
+            }
+        }
+        actions::begin(&self.db, doing, &intent, look)
+    }
+
+    /// Whether the approval showed this as done, so that nobody else may get it.
+    pub fn is_done(&self) -> bool {
+        self.done
     }
 
     /// The same thing at the same place, sent by another run or step.
@@ -185,6 +205,7 @@ impl Sending {
     pub fn begin_row(&self, intent: Intent) -> Result<Start, String> {
         let intent = Intent {
             approval_id: self.approval_id,
+            second: self.second,
             ..intent
         };
         actions::begin(&self.db, self.doing(Kind::File), &intent, |_| {
@@ -204,16 +225,48 @@ impl Sending {
         }
     }
 
-    /// What the step said when it did this before.
-    pub fn said_then(&self, action: &Action) -> String {
-        let rows = self.db.list_node_results(&action.run_id);
-        rows.unwrap_or_default()
-            .into_iter()
-            .rev()
-            .find(|row| row.node_id == action.node_id && !row.stdout.trim().is_empty())
-            .map(|row| row.stdout)
-            .unwrap_or_default()
+    /// What the step said when it did this very thing. `None`: that is not known
+    /// here. In a loop the same step says something else each time.
+    pub fn said_then(&self, action: &Action) -> Option<String> {
+        let rows = self.db.list_node_results(&action.run_id).ok()?;
+        let own = |row: &StoredNodeResult| {
+            let about: serde_json::Value =
+                serde_json::from_str(&row.structured_json).unwrap_or_default();
+            let names = |name: &str| about[name].as_i64() == Some(action.id);
+            row.node_id == action.node_id && (names(SENT) || names(DONE_BEFORE))
+        };
+        let row = rows.into_iter().rev().find(own)?;
+        (row.status == "succeeded" || !row.stdout.trim().is_empty()).then_some(row.stdout)
     }
+}
+
+/// The line in the record that a row of a step is about, and the one that an
+/// earlier try already closed.
+pub(super) const SENT: &str = "sent";
+pub(super) const DONE_BEFORE: &str = "doneBefore";
+
+/// Why a step cannot go on without the answer of an earlier try: a later one
+/// uses it.
+pub(super) fn needs_answer(db: &SqliteDb, task: &TaskInput) -> Option<String> {
+    let workflow = db.get_run_workflow(&task.run_id).ok().flatten()?;
+    let unknown = HashSet::from([task.node.id.clone()]);
+    let uses = |node: &&Node| {
+        // An AI that is asked about it would only guess.
+        let kind = match node.kind {
+            NodeKind::Agent => NodeKind::Command,
+            kind => kind,
+        };
+        let node = Node {
+            kind,
+            ..(*node).clone()
+        };
+        crate::rehearsal::depends(&node, &unknown)
+    };
+    let later = workflow.nodes.iter().find(uses)?;
+    Some(format!(
+        "An earlier try already did this, so it was not done again, and its result is not known here. “{}” needs that result. Start the workflow again for the rest, or go on with this run and skip this step.",
+        step_name(later)
+    ))
 }
 
 /// The name and the address that an answer gives to what it made.
@@ -302,7 +355,10 @@ pub(super) fn describe(op: &GitHubOp, project: &str) -> Option<Planned> {
         } => Planned {
             kind: Kind::Job,
             does: format!("Start {workflow} on GitHub"),
-            target: format!("{workflow} of {project}"),
+            target: match git_ref.trim() {
+                "" => format!("{workflow} of {project}"),
+                git_ref => format!("{workflow} of {project} on {git_ref}"),
+            },
             place: format!("{project}:{workflow}:{git_ref}"),
             editable: !inputs.is_empty(),
             fields: inputs.iter().map(field).collect(),
@@ -359,13 +415,16 @@ struct Trace<'a> {
     runner: &'a GhRunner,
     root: &'a str,
     op: &'a GitHubOp,
+    /// Where it goes, in the words of the record.
+    target: &'a str,
+    db: &'a SqliteDb,
 }
 
 impl Trace<'_> {
     /// Its id and address, when it is there. An error: nobody can tell.
     fn find(
         &self,
-        text: &str,
+        (title, text): (&str, &str),
         since: &chrono::DateTime<chrono::Utc>,
     ) -> Result<Option<(String, String)>, String> {
         let (runner, root) = (self.runner, self.root);
@@ -376,19 +435,40 @@ impl Trace<'_> {
             GitHubOp::CommentIssue { number, .. } => {
                 crate::github::find_own_comment(runner, root, true, *number, text, since)
             }
-            GitHubOp::CreatePr { head, .. } => {
-                crate::github::find_new_pr(runner, root, head, since)
+            GitHubOp::CreatePr { head, base, .. } => {
+                let wanted = crate::github::NewPr {
+                    head,
+                    base,
+                    title,
+                    body: text,
+                };
+                crate::github::find_new_pr(runner, root, &wanted, since)
             }
             GitHubOp::RunWorkflow {
                 workflow, git_ref, ..
-            } => crate::github::find_dispatched_run(runner, root, workflow, git_ref, since)
-                .map(|id| id.map(|id| (id.to_string(), String::new()))),
+            } => {
+                let me = crate::github::auth_status(runner).user;
+                let me = me.ok_or("GitHub does not say who you are there.")?;
+                let job = (workflow.as_str(), git_ref.as_str());
+                let mut runs = crate::github::dispatched_runs(runner, root, job, Some(&me), since)?;
+                let known = self.db.known_jobs().map_err(|error| error.to_string())?;
+                runs.retain(|id| !known.contains(&id.to_string()));
+                match runs.as_slice() {
+                    [] => Ok(None),
+                    [id] => Ok(Some((id.to_string(), String::new()))),
+                    _ => Err("This job was started more than once since then.".into()),
+                }
+            }
             _ => Err("Nothing to look for.".into()),
         }
     }
 
     fn look(&self, action: &Action) -> Look {
-        match self.find(&action.content, &action.created_at) {
+        // It went somewhere else, where this step does not look.
+        if action.target != self.target || !action.whole() {
+            return Look::Unknown;
+        }
+        match self.find((&action.title, &action.content), &action.created_at) {
             Ok(Some((id, url))) => Look::There { id, url },
             Ok(None) => Look::NotThere,
             Err(_) => Look::Unknown,
@@ -415,11 +495,17 @@ pub(super) fn on_github<T>(
 ) -> Result<OnGitHub<T>, String> {
     let plan = describe(op, &crate::github::project_name(root))
         .ok_or("This GitHub step does not change anything.")?;
-    let trace = Trace { runner, root, op };
-    let content = plan.words();
+    let (content, title) = (plan.words(), plan.title.unwrap_or_default());
+    let trace = Trace {
+        runner,
+        root,
+        op,
+        target: &plan.target,
+        db: &sending.db,
+    };
     let intent = Intent {
-        target: plan.target,
-        title: plan.title.unwrap_or_default(),
+        target: plan.target.clone(),
+        title: title.clone(),
         content: content.clone(),
         ..Intent::default()
     };
@@ -444,7 +530,7 @@ pub(super) fn on_github<T>(
     let mut seen = Err(String::new());
     for wait in LOOKS {
         std::thread::sleep(wait);
-        seen = trace.find(&content, &since);
+        seen = trace.find((&title, &content), &since);
         if let Ok(Some((made, url))) = seen {
             sending.end(
                 id,
@@ -557,15 +643,64 @@ fn shortened(text: &str) -> String {
     text.chars().take(1_000).collect()
 }
 
-/// Write down a program or an AI that publishes. `None`: it does not.
+/// A program or an AI that is about to start.
+pub(super) enum Program {
+    /// It publishes nothing.
+    Free,
+    Publishes {
+        line: i64,
+        /// Once more changes nothing more.
+        repeatable: bool,
+    },
+    /// The person saw what an earlier try did.
+    Done(Box<Action>),
+}
+
+impl Program {
+    /// Whether it may not start again by itself after it was at work.
+    pub fn is_once(&self) -> bool {
+        matches!(
+            self,
+            Self::Publishes {
+                repeatable: false,
+                ..
+            }
+        )
+    }
+}
+
+/// Git itself sees that a commit is there already. By force it would also throw
+/// away what somebody else pushed meanwhile.
+fn is_push(task: &TaskInput, args: &[String]) -> bool {
+    let config = &task.node.config;
+    let program = config.executable.as_deref().unwrap_or("");
+    let mut rest = args.iter().map(String::as_str);
+    let mut command = None;
+    while let Some(arg) = rest.next() {
+        if matches!(arg, "-C" | "-c") {
+            rest.next();
+        } else if !arg.starts_with('-') {
+            command = Some(arg);
+            break;
+        }
+    }
+    let by_force = |arg: &str| matches!(arg, "--force" | "-f" | "--mirror") || arg.starts_with('+');
+    task.node.kind == NodeKind::Command
+        && config.script_file.is_none()
+        && crate::workflow::program_name(program) == "git"
+        && command == Some("push")
+        && !rest.any(by_force)
+}
+
+/// Write down a program or an AI that publishes.
 pub(super) fn program(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
     does: &str,
     args: &[String],
-) -> Result<Option<i64>, String> {
+) -> Result<Program, String> {
     if task.execution.options.practice() || kind_of(&task.node).is_none() {
-        return Ok(None);
+        return Ok(Program::Free);
     }
     let folder = command_working_dir(task).unwrap_or("");
     let intent = Intent {
@@ -578,38 +713,51 @@ pub(super) fn program(
         revision: crate::git::head_sha(folder).unwrap_or_default(),
         ..Intent::default()
     };
-    // Git itself sees that a commit is there already.
-    let config = &task.node.config;
-    let program = config.executable.as_deref().unwrap_or("");
-    let push = task.node.kind == NodeKind::Command
-        && config.script_file.is_none()
-        && crate::workflow::program_name(program) == "git"
-        && args.iter().any(|arg| arg == "push");
-    let look = |_: &Action| {
-        if push {
+    let repeatable = is_push(task, args);
+    let look = |one: &Action| {
+        if repeatable && one.says(Kind::Program, &intent) {
             Look::Harmless
         } else {
             Look::Unknown
         }
     };
-    match Sending::of(db, task).begin(Kind::Program, intent, look)? {
-        Start::Go(id) => Ok(Some(id)),
+    match Sending::of(db, task).begin(Kind::Program, intent.clone(), look)? {
+        Start::Go(line) => Ok(Program::Publishes { line, repeatable }),
         Start::Ask(problem) => Err(problem),
-        // Never said for a program.
-        Start::Done(action) => Err(already(&action)),
+        Start::Done(action) => Ok(Program::Done(action)),
     }
+}
+
+/// The step of a program that is not started again. What it printed can have
+/// broken off, so no later step may build on that.
+pub(super) fn program_was_done(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+    action: &Action,
+) -> TaskOutcome {
+    let live = steps::Live::start(db, task);
+    if let Some(problem) = needs_answer(db, task) {
+        return live.fail(&problem);
+    }
+    let said = Sending::of(db, task).said_then(action);
+    live.repeat(action, said.as_deref(), serde_json::json!({}))
 }
 
 /// Close the line of a program with what it says itself.
 pub(super) fn program_ended(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
-    line: Option<i64>,
+    program: &Program,
     outcome: &TaskOutcome,
 ) {
-    let Some(id) = line else {
+    let Program::Publishes { line, repeatable } = program else {
         return;
     };
+    let rows = db.list_node_results(&task.run_id).unwrap_or_default();
+    let last = rows.iter().rev().find(|row| row.node_id == task.node.id);
+    if let Some(row) = last {
+        let _ = db.merge_result_metadata(row.id, SENT, &serde_json::json!(line));
+    }
     let failed = |problem: &str| End::Failed {
         proof: Proof::Program,
         problem: problem.into(),
@@ -623,22 +771,21 @@ pub(super) fn program_ended(
         TaskOutcome::Succeeded => confirmed(),
         TaskOutcome::Asking => failed("The AI asked you something first."),
         TaskOutcome::UsageExhausted => failed("The run reached one of its limits."),
+        _ if last.is_none_or(second_choice::did_nothing) => {
+            failed(&last.and_then(|row| row.error.clone()).unwrap_or_default())
+        }
         TaskOutcome::Failed => {
-            let rows = db.list_node_results(&task.run_id).unwrap_or_default();
-            let last = rows.iter().rev().find(|row| row.node_id == task.node.id);
             let problem = last.and_then(|row| row.error.clone()).unwrap_or_default();
-            let started =
-                last.is_some_and(|row| row.started_at != row.finished_at.unwrap_or(row.started_at));
             // A check only stopped the run. The program did its work before.
             let done = last.is_some_and(|row| !checking::broken_in(row).is_empty());
             match last.and_then(|row| row.exit_code) {
                 Some(_) if done => confirmed(),
-                Some(_) => failed(&problem),
-                None if !started => failed(&problem),
-                None => End::lost(problem),
+                Some(_) if *repeatable => failed(&problem),
+                // It can say no at its end and have done a part before that.
+                _ => End::lost(problem),
             }
         }
         _ => End::lost("It was stopped before it was done."),
     };
-    Sending::of(db, task).end(id, &end);
+    Sending::of(db, task).end(*line, &end);
 }

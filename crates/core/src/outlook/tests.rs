@@ -1273,9 +1273,10 @@ async fn a_draft_lands_in_the_thread_with_its_text_as_it_is() {
 async fn a_lost_answer_is_unknown_and_the_draft_is_found_once() {
     let (there, db, account) = connected();
     let id = there.mail("F-inbox=", "Question", 50);
-    let thread = mail_to_answer(&db, &account, &id).await.unwrap().thread;
+    let answered = mail_to_answer(&db, &account, &id).await.unwrap();
+    let thread = answered.thread.clone();
     let find = async |text: &str, since| {
-        find_reply_draft(&db, &account, &thread, text, since)
+        find_reply_draft(&db, &account, &answered, false, text, since)
             .await
             .unwrap()
     };
@@ -1323,6 +1324,66 @@ async fn a_lost_answer_is_unknown_and_the_draft_is_found_once() {
     assert!(matches!(lost, Err(Problem::Unknown(_))));
     assert!(matches!(find(TEXT, Utc::now()).await, Found::CannotSay(_)));
     assert_eq!(find(TEXT, long_ago).await, Found::Nowhere);
+}
+
+#[tokio::test]
+async fn an_answer_of_somebody_else_is_not_the_draft() {
+    let (there, db, account) = connected();
+    let id = there.mail("F-inbox=", "Question", 50);
+    let answered = mail_to_answer(&db, &account, &id).await.unwrap();
+    let thread = answered.thread.clone();
+    let long_ago = Utc::now() - chrono::Duration::hours(1);
+    let find = async || {
+        find_reply_draft(&db, &account, &answered, false, "Thank you", long_ago)
+            .await
+            .unwrap()
+    };
+    // Ben writes the same words into the same conversation.
+    let answer = there.mail("F-inbox=", "RE: Question", 10);
+    there.change_mail(&answer, |mail| {
+        mail["conversationId"] = thread.clone().into();
+        mail["body"]["content"] = "Thank you".into();
+    });
+    assert_eq!(find().await, Found::Nowhere);
+    // A draft with these words for somebody else is not certain either.
+    let draft = create_reply_draft(&db, &account, &id, "Thank you", false, &GO);
+    let draft = draft.await.unwrap();
+    there.change_mail(&draft.id, |mail| {
+        mail["toRecipients"] = json!([{"emailAddress": {"address": "eve@example.org"}}]);
+    });
+    assert!(matches!(find().await, Found::CannotSay(_)));
+    there.change_mail(&draft.id, |mail| {
+        mail["toRecipients"] = json!([{"emailAddress": {"address": "Ben@example.org"}}]);
+    });
+    assert!(matches!(find().await, Found::Here(_)));
+    // The person sent it meanwhile.
+    there.change_mail(&draft.id, |mail| mail["isDraft"] = false.into());
+    assert!(matches!(find().await, Found::Here(_)));
+}
+
+#[tokio::test]
+async fn a_search_that_ends_early_never_says_that_nothing_is_there() {
+    let (there, db, account) = connected();
+    let id = there.mail("F-inbox=", "Question", 50);
+    let answered = mail_to_answer(&db, &account, &id).await.unwrap();
+    let long_ago = Utc::now() - chrono::Duration::hours(1);
+    let find = async || {
+        let found = find_reply_draft(&db, &account, &answered, false, TEXT, long_ago).await;
+        found.unwrap()
+    };
+    assert_eq!(find().await, Found::Nowhere);
+    let port = SERVICES.lock().unwrap().as_ref().unwrap()[&there.client];
+    let more = format!("http://127.0.0.1:{port}/v1.0/me/messages?$top=50&$skip=50");
+    for (status, second) in [(404, json!({})), (410, json!({})), (200, json!({}))] {
+        let first = json!({"value": [], "@odata.nextLink": more});
+        there.trick("GET /v1.0/me/messages", Trick::Answer(200, "", first));
+        there.trick("GET /v1.0/me/messages", Trick::Answer(status, "", second));
+        let found = find().await;
+        assert!(matches!(found, Found::CannotSay(_)), "{status} {found:?}");
+    }
+    // Not even a first page.
+    there.trick("GET /v1.0/me/messages", Trick::Answer(404, "", json!({})));
+    assert!(matches!(find().await, Found::CannotSay(_)));
 }
 
 #[tokio::test]

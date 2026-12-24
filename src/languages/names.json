@@ -915,13 +915,13 @@
  "{0}: {1} has no {2} with exactly the name “{3}”. It has {4}.": [
   1
  ],
+ "{0}: {1} has too many entries to be certain which one “{2}” is. Write the number of the right one instead.": [
+  1
+ ],
  "{0}: “{1}” is number {2} in {3}.": [
   3
  ],
  "{0}: “{1}” is there {2} times in {3}: {4}. Write the number of the right one instead.": [
   3
- ],
- "“{0}” has no value {1}.": [
-  1
  ]
 }

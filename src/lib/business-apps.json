@@ -2978,7 +2978,10 @@
             "request": { "path": "/me/drive/root:/{folder|folder}{name|path}" },
             "id": "id",
             "link": "webUrl",
-            "where": { "size": "{file.size}" },
+            "where": {
+              "size": "{file.size}",
+              "file/hashes/quickXorHash": "{file.hash}"
+            },
             "created": "lastModifiedDateTime",
             "sure": true
           },
@@ -3157,7 +3160,10 @@
             },
             "id": "id",
             "link": "webUrl",
-            "where": { "size": "{file.size}" },
+            "where": {
+              "size": "{file.size}",
+              "file/hashes/quickXorHash": "{file.hash}"
+            },
             "created": "lastModifiedDateTime",
             "sure": true
           },

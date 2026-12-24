@@ -706,3 +706,51 @@ async fn an_approval_holds_for_this_file_only() {
     let got = served.join().unwrap();
     assert!(got[0].contains("2026-0999"));
 }
+
+/// One step sends two e-invoices, one after the other. Each keeps its answer.
+#[tokio::test]
+async fn an_invoice_that_was_sent_before_has_its_own_receipt() {
+    let desk = Desk::new();
+    let a = desk.put("a.xml", samples::UBL);
+    let other = samples::changed(
+        samples::UBL,
+        &[("<cbc:ID>2026-0417</cbc:ID>", "<cbc:ID>2026-0418</cbc:ID>")],
+    );
+    let b = desk.put("b.xml", &other);
+    let (base, served) = service(vec![
+        ("200 OK", r#"{"id":"A123"}"#),
+        ("200 OK", r#"{"id":"B456"}"#),
+    ]);
+    let once = |run: &'static str, file: &Path| {
+        let steps = vec![send(&desk, &base, file, "peppol-loop")];
+        async { desk.run(run, steps, "", json!({})).await }
+    };
+    let change = |sql: &str| {
+        let conn = desk.bench.db.connection().unwrap();
+        conn.execute_batch(sql).unwrap();
+    };
+    assert_eq!(once("r1", &a).await, RunStatus::Succeeded);
+    assert_eq!(once("r2", &b).await, RunStatus::Succeeded);
+    // As when both went through one step of one run.
+    change(
+        "UPDATE outside_actions SET run_id = 'r1', visit = 2 WHERE run_id = 'r2';
+         UPDATE node_results SET run_id = 'r1' WHERE run_id = 'r2';",
+    );
+    assert_eq!(once("r3", &a).await, RunStatus::Succeeded);
+    let row = desk.bench.row("r3", "send");
+    assert!(row.stdout.contains("A123"), "{}", row.stdout);
+    // An answer that nobody can match is not taken from another invoice.
+    change(
+        "UPDATE node_results SET structured_json = json_remove(structured_json, '$.sent', '$.doneBefore');",
+    );
+    assert_eq!(once("r4", &a).await, RunStatus::Succeeded);
+    let row = desk.bench.row("r4", "send");
+    assert!(!row.stdout.contains("B456"), "{}", row.stdout);
+    assert!(
+        row.stderr
+            .contains("Its answer from then is not known here"),
+        "{}",
+        row.stderr
+    );
+    served.join().unwrap();
+}

@@ -26,6 +26,8 @@ pub const VALID_HOURS: i64 = 24;
 const MAX_TEXT: usize = 100_000;
 /// The longest reason for letting something through.
 const MAX_NOTE: usize = 2_000;
+const LOOK_AGAIN: &str =
+    "What will be sent changed since you opened this. Look at it again, then decide.";
 /// A larger file is only recognised by its size and time.
 const MAX_READ: u64 = 32 * 1024 * 1024;
 
@@ -94,6 +96,9 @@ pub struct Planned {
     /// An earlier try did it already, so it is not done again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+    /// An earlier try did it with other words, so a yes means a second one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second: bool,
     /// The facts in these words, compared with the sources (`fact_check.rs`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<TextCheck>,
@@ -124,6 +129,7 @@ impl Planned {
             limits: Vec::new(),
             only_if: None,
             done: false,
+            second: false,
             checks: Vec::new(),
         }
     }
@@ -281,6 +287,17 @@ pub struct Exact {
     pub decided_at: Option<DateTime<Utc>>,
 }
 
+/// A value that a person changed. Two can have the same name, so the place in
+/// the list says which one it is. An older page does not send that.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldEdit {
+    pub name: String,
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<usize>,
+}
+
 /// The words that a person changed in one action.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -291,7 +308,7 @@ pub struct Edit {
     #[serde(default)]
     pub content: Option<String>,
     #[serde(default)]
-    pub fields: Option<Vec<Field>>,
+    pub fields: Option<Vec<FieldEdit>>,
 }
 
 /// What a person decided while looking at one exact version.
@@ -401,10 +418,7 @@ pub(crate) fn decide(
         return Err("This approval shows the exact text that is sent, and this version of the page cannot show it. Update Orchevia here, or decide on the computer.".into());
     };
     if reviewed.seen != exact.seen {
-        return Err(
-            "What will be sent changed since you opened this. Look at it again, then decide."
-                .into(),
-        );
+        return Err(LOOK_AGAIN.into());
     }
     if let Some(blocked) = &exact.blocked {
         return Err(blocked.clone());
@@ -488,6 +502,25 @@ pub(crate) fn check_again(action: &mut Planned, kept: Kept) -> Result<(), String
     Ok(())
 }
 
+/// Which value of an action a change is about. Mirrored by `placeOf` in
+/// `src/lib/exact.ts`.
+fn place_of(action: &Planned, edit: &FieldEdit) -> Result<usize, String> {
+    let step = &action.step;
+    let fields = action.fields.iter().enumerate();
+    let same = fields.filter(|(_, field)| field.name == edit.name);
+    let same: Vec<usize> = same.map(|(at, _)| at).collect();
+    match (edit.at, same.as_slice()) {
+        (_, []) => Err(format!("“{step}” has no value {}.", edit.name)),
+        (Some(at), _) if same.contains(&at) => Ok(at),
+        (Some(_), _) => Err(LOOK_AGAIN.into()),
+        (None, [at]) => Ok(*at),
+        (None, _) => Err(format!("“{step}” has more than one value “{}”, and this version of the page does not say which one you changed. Update Orchevia here, or decide on the computer.", edit.name)),
+    }
+}
+
+/// A title of a message. Services refuse or cut longer ones.
+pub(crate) const MAX_MESSAGE_TITLE: usize = 150;
+
 /// Put in the words of the person. Whether that changed anything.
 pub(crate) fn change(action: &mut Planned, edit: &Edit) -> Result<bool, String> {
     let before = action.clone();
@@ -531,15 +564,19 @@ pub(crate) fn change(action: &mut Planned, edit: &Edit) -> Result<bool, String> 
             if let Some(problem) = too_long(title) {
                 return Err(problem);
             }
+            let message = before.kind == crate::actions::Kind::Message;
+            if message && title.chars().count() > MAX_MESSAGE_TITLE {
+                return Err(format!(
+                    "The title for “{}” is too long. It can have {MAX_MESSAGE_TITLE} characters.",
+                    before.step
+                ));
+            }
             action.title = Some(title.split_whitespace().collect::<Vec<_>>().join(" "));
         }
     }
     for field in edit.fields.iter().flatten() {
-        let old = action
-            .fields
-            .iter_mut()
-            .find(|old| old.name == field.name)
-            .ok_or_else(|| format!("“{}” has no value {}.", before.step, field.name))?;
+        let at = place_of(action, field)?;
+        let old = &mut action.fields[at];
         if let Some(problem) = too_long(&field.value) {
             return Err(problem);
         }

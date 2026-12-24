@@ -16,16 +16,50 @@ fn store() -> SqliteDb {
     db
 }
 
-/// A run that goes on from another one.
+/// A run that goes on from another one, as `create_recovery_run` writes it.
 fn go_on(db: &SqliteDb, from: &str, id: &str) {
     db.finish_run(from, crate::db::RunStatus::Failed).unwrap();
     db.create_run(id, "wf", &HashMap::new()).unwrap();
+    let conn = db.connection().unwrap();
+    conn.execute(
+        "UPDATE runs SET execution_json = json_set(execution_json, '$.recoveredFrom', ?1)
+         WHERE id = ?2",
+        [from, id],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO recovery_requests (request_id, source_run_id, run_id, choices)
+         VALUES (?2, ?1, ?2, '{}')",
+        [from, id],
+    )
+    .unwrap();
+}
+
+/// A new row of a step, with its id.
+fn row_of(db: &SqliteDb, run_id: &str, node_id: &str, status: &str) -> i64 {
+    let row = crate::db::NewNodeResult::simple(run_id, node_id, status, None, None);
+    db.record_node_result(row).unwrap();
+    db.list_node_results(run_id).unwrap().last().unwrap().id
+}
+
+/// The step of this run ended well.
+fn went_through(db: &SqliteDb, run_id: &str, node_id: &str) {
+    row_of(db, run_id, node_id, "succeeded");
+}
+
+/// A run that a step of another one started for one item of its list.
+fn started_by(db: &SqliteDb, parent: &str, result: i64, item: &str, id: &str) {
+    db.create_run(id, "wf", &HashMap::new()).unwrap();
+    let origin = serde_json::json!({
+        "parentRunId": parent, "nodeId": "each", "resultId": result,
+        "index": 0, "total": 1, "item": item,
+    });
     db.connection()
         .unwrap()
         .execute(
-            "UPDATE runs SET execution_json = json_set(execution_json, '$.recoveredFrom', ?1)
-             WHERE id = ?2",
-            [from, id],
+            "UPDATE runs SET parent_run_id = ?2, parent_result_id = ?3, item_index = 0,
+               execution_json = json_set(execution_json, '$.nested', json(?4)) WHERE id = ?1",
+            params![id, parent, result, origin.to_string()],
         )
         .unwrap();
 }
@@ -92,16 +126,10 @@ fn what_is_confirmed_is_never_done_again() {
     // Another run that somebody starts is a new one.
     db.create_run("other", "wf", &HashMap::new()).unwrap();
     started(begin(&db, doing("other"), &comment("Fine."), NEVER).unwrap());
-    // So are other words in the same line, and another time in a loop.
+    // So are other words after the step went through, because somebody chose
+    // to do it again, and another time in a loop.
+    went_through(&db, "one", "post");
     started(begin(&db, doing("three"), &comment("Not fine."), NEVER).unwrap());
-    db.record_node_result(crate::db::NewNodeResult::simple(
-        "one",
-        "post",
-        "succeeded",
-        Some(0),
-        None,
-    ))
-    .unwrap();
     started(begin(&db, doing("one"), &comment("Fine."), NEVER).unwrap());
 }
 
@@ -306,4 +334,335 @@ fn a_run_from_a_backup_asks_before_it_sends() {
     db.set_setting(RESTORED, "2020-01-01T00:00:00Z").unwrap();
     db.create_run("two", "wf", &HashMap::new()).unwrap();
     started(begin(&db, doing("two"), &comment("Fine."), NEVER).unwrap());
+}
+
+fn asked(start: Start) -> String {
+    match start {
+        Start::Ask(text) => text,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn found(start: Start) -> i64 {
+    match start {
+        Start::Done(action) => action.id,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn two_recoveries_of_one_run_do_it_once() {
+    let db = store();
+    go_on(&db, "one", "two");
+    go_on(&db, "one", "three");
+    let id = started(begin(&db, doing("two"), &comment("Fine."), NEVER).unwrap());
+    // The other one is at it right now, so nobody looks and nobody sends.
+    let text = asked(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap());
+    assert!(text.contains("Another run"), "{text}");
+    assert_eq!(
+        db.outside_action(id).unwrap().unwrap().state,
+        State::Pending
+    );
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    assert_eq!(
+        found(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap()),
+        id
+    );
+    assert!(db.all_done(doing("three"), &[comment("Fine.")]).unwrap());
+}
+
+#[test]
+fn a_lost_answer_of_the_other_recovery_counts_too() {
+    let db = store();
+    go_on(&db, "one", "two");
+    go_on(&db, "one", "three");
+    let id = started(begin(&db, doing("two"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::lost("no answer")).unwrap();
+    asked(begin(&db, doing("three"), &comment("Fine."), |_| Look::Unknown).unwrap());
+    db.settle_outside_action(id, true).unwrap();
+    assert_eq!(
+        found(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap()),
+        id
+    );
+}
+
+#[test]
+fn other_words_of_the_other_recovery_stop_this_one_once() {
+    let db = store();
+    go_on(&db, "one", "two");
+    go_on(&db, "one", "three");
+    let id = started(begin(&db, doing("two"), &comment("First."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "https://github.com/x#7"))
+        .unwrap();
+    went_through(&db, "two", "post");
+    let text = asked(begin(&db, doing("three"), &comment("Second."), NEVER).unwrap());
+    assert!(text.contains("https://github.com/x#7"), "{text}");
+    go_on(&db, "three", "four");
+    started(begin(&db, doing("four"), &comment("Second."), NEVER).unwrap());
+}
+
+#[test]
+fn two_programs_at_the_same_moment_do_it_once() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("one.db");
+    let first = SqliteDb::open(&path).unwrap();
+    let workflow = store().get_workflow("wf").unwrap().unwrap().definition;
+    first.upsert_workflow(&workflow).unwrap();
+    let second = SqliteDb::open(&path).unwrap();
+    for time in 0..20 {
+        let name = |what: &str| format!("{what}-{time}");
+        first
+            .create_run(&name("one"), "wf", &HashMap::new())
+            .unwrap();
+        go_on(&first, &name("one"), &name("two"));
+        go_on(&first, &name("one"), &name("three"));
+        let both = std::sync::Barrier::new(2);
+        let go = |db: &SqliteDb, run: String| -> bool {
+            both.wait();
+            let start = begin(db, doing(&run), &comment("Fine."), NEVER).unwrap();
+            matches!(start, Start::Go(_))
+        };
+        let went = std::thread::scope(|scope| {
+            let one = scope.spawn(|| go(&first, name("two")));
+            let two = scope.spawn(|| go(&second, name("three")));
+            usize::from(one.join().unwrap()) + usize::from(two.join().unwrap())
+        });
+        assert_eq!(went, 1);
+    }
+}
+
+#[test]
+fn the_items_of_two_recoveries_are_done_once() {
+    let db = store();
+    go_on(&db, "one", "two");
+    go_on(&db, "one", "three");
+    let row = |run: &str| row_of(&db, run, "each", "running");
+    started_by(&db, "two", row("two"), "Janssens", "two-a");
+    started_by(&db, "three", row("three"), "Janssens", "three-a");
+    started_by(&db, "three", row("three"), "Peeters", "three-b");
+    let id = started(begin(&db, doing("two-a"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    assert_eq!(
+        found(begin(&db, doing("three-a"), &comment("Fine."), NEVER).unwrap()),
+        id
+    );
+    // Another item is another thing, also with the same words.
+    started(begin(&db, doing("three-b"), &comment("Fine."), NEVER).unwrap());
+    // And so is the same item another time in a loop.
+    went_through(&db, "three", "each");
+    started_by(&db, "three", row("three"), "Janssens", "three-c");
+    started(begin(&db, doing("three-c"), &comment("Fine."), NEVER).unwrap());
+    // They have one name for the services that ask for one.
+    let mark = |run| db.mark_for(doing(run), &[]).unwrap();
+    assert_eq!(mark("two-a"), mark("three-a"));
+    assert_ne!(mark("two-a"), mark("three-b"));
+    assert_ne!(mark("two-a"), mark("three-c"));
+}
+
+#[test]
+fn a_deleted_run_leaves_what_it_did_to_the_others() {
+    let db = store();
+    go_on(&db, "one", "two");
+    let id = started(begin(&db, doing("two"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    db.finish_run("two", crate::db::RunStatus::Failed).unwrap();
+    assert!(db.delete_run("two").unwrap());
+    go_on(&db, "one", "three");
+    assert_eq!(
+        found(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap()),
+        id
+    );
+    // The same when the run goes that the others go on from.
+    db.finish_run("three", crate::db::RunStatus::Failed)
+        .unwrap();
+    assert!(db.delete_run("one").unwrap());
+    go_on(&db, "three", "four");
+    assert_eq!(
+        found(begin(&db, doing("four"), &comment("Fine."), NEVER).unwrap()),
+        id
+    );
+    // With the last one it goes too.
+    db.finish_run("four", crate::db::RunStatus::Failed).unwrap();
+    db.delete_run("three").unwrap();
+    db.delete_run("four").unwrap();
+    assert!(db
+        .list_outside_actions(&Which::default())
+        .unwrap()
+        .is_empty());
+}
+
+fn publishing(run_id: &str) -> Doing<'_> {
+    Doing {
+        node_id: "publish",
+        kind: Kind::Program,
+        ..doing(run_id)
+    }
+}
+
+fn command(line: &str) -> Intent {
+    Intent {
+        target: "/work/shop".into(),
+        content: line.into(),
+        ..Intent::default()
+    }
+}
+
+#[test]
+fn a_program_that_did_its_work_as_the_person_says_stays_done() {
+    let db = store();
+    let id = started(begin(&db, publishing("one"), &command("./invoice"), NEVER).unwrap());
+    db.close_action(id, &End::lost("It took too long."))
+        .unwrap();
+    db.settle_outside_action(id, true).unwrap();
+    go_on(&db, "one", "two");
+    let start = begin(&db, publishing("two"), &command("./invoice"), NEVER).unwrap();
+    assert_eq!(found(start), id);
+    // Started in another way it would do the work once more, so it asks.
+    let other = command("./invoice --again");
+    let text = asked(begin(&db, publishing("two"), &other, NEVER).unwrap());
+    assert!(text.contains("/work/shop"), "{text}");
+    go_on(&db, "two", "three");
+    started(begin(&db, publishing("three"), &other, NEVER).unwrap());
+}
+
+#[test]
+fn a_program_runs_again_when_somebody_chose_that() {
+    let db = store();
+    let done = End::Confirmed {
+        proof: Proof::Program,
+        id: String::new(),
+        url: String::new(),
+    };
+    let id = started(begin(&db, publishing("one"), &command("./publish"), NEVER).unwrap());
+    db.close_action(id, &done).unwrap();
+    // It did its work, but only a check stopped the step after that.
+    go_on(&db, "one", "two");
+    asked(begin(&db, publishing("two"), &command("./publish"), NEVER).unwrap());
+    go_on(&db, "two", "three");
+    let id = started(begin(&db, publishing("three"), &command("./publish"), NEVER).unwrap());
+    db.close_action(id, &done).unwrap();
+    went_through(&db, "three", "publish");
+    // The step ended well, so a recovery does it again only by choice.
+    go_on(&db, "three", "four");
+    started(begin(&db, publishing("four"), &command("./publish"), NEVER).unwrap());
+}
+
+#[test]
+fn other_words_after_a_lost_answer_need_a_second_yes() {
+    let db = store();
+    let id = started(begin(&db, doing("one"), &comment("At 10:00."), NEVER).unwrap());
+    db.close_action(id, &End::lost("no answer")).unwrap();
+    db.settle_outside_action(id, true).unwrap();
+    go_on(&db, "one", "two");
+    // The clock is part of the text, so the words are others.
+    let text = asked(begin(&db, doing("two"), &comment("At 10:05."), NEVER).unwrap());
+    assert!(text.contains("Pull request 42 of acme/shop"), "{text}");
+    // Whoever approved them after reading that is not asked twice.
+    let knows = Intent {
+        second: true,
+        ..comment("At 10:05.")
+    };
+    started(begin(&db, doing("two"), &knows, NEVER).unwrap());
+}
+
+#[test]
+fn a_backup_from_before_the_second_try_asks() {
+    let db = store();
+    // The first try failed, then the backup was made.
+    let id = started(begin(&db, doing("one"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::refused("no")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    db.set_setting(RESTORED, &Utc::now().to_rfc3339()).unwrap();
+    go_on(&db, "one", "two");
+    let unknown = |_: &Action| Look::Unknown;
+    let text = asked(begin(&db, doing("two"), &comment("Fine."), unknown).unwrap());
+    assert!(text.contains("Sent and changed"), "{text}");
+    let open = db
+        .list_outside_actions(&Which {
+            uncertain: true,
+            ..Which::default()
+        })
+        .unwrap();
+    assert_eq!(open.len(), 1);
+    db.settle_outside_action(open[0].id, false).unwrap();
+    // Asked once, not for every try after it.
+    go_on(&db, "two", "three");
+    let id = started(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::refused("no")).unwrap();
+    started(begin(&db, doing("three"), &comment("Fine."), NEVER).unwrap());
+}
+
+#[test]
+fn a_backup_that_knows_that_it_was_sent_does_not_ask() {
+    let db = store();
+    let id = started(begin(&db, doing("one"), &comment("Fine."), NEVER).unwrap());
+    db.close_action(id, &End::answered("7", "")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    db.set_setting(RESTORED, &Utc::now().to_rfc3339()).unwrap();
+    go_on(&db, "one", "two");
+    let start = begin(&db, doing("two"), &comment("Fine."), NEVER).unwrap();
+    assert_eq!(found(start), id);
+}
+
+#[test]
+fn a_nested_run_of_a_restored_run_asks_too() {
+    let db = store();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    db.set_setting(RESTORED, &Utc::now().to_rfc3339()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    // The run waited in the backup. The run of its item is new.
+    let row = row_of(&db, "one", "each", "running");
+    started_by(&db, "one", row, "Janssens", "one-a");
+    asked(begin(&db, doing("one-a"), &comment("Fine."), |_| Look::Unknown).unwrap());
+}
+
+#[test]
+fn a_row_that_the_person_saw_is_not_added_again_after_a_backup() {
+    let db = store();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    db.set_setting(RESTORED, &Utc::now().to_rfc3339()).unwrap();
+    let adding = Doing {
+        node_id: "add",
+        kind: Kind::File,
+        ..doing("one")
+    };
+    // The file is this long now, and the row can be in it already.
+    let row = Intent {
+        target: "/work/sales.csv".into(),
+        content: "Janssens;12".into(),
+        revision: "120".into(),
+        ..Intent::default()
+    };
+    asked(begin(&db, adding, &row, NEVER).unwrap());
+    let open = db.list_outside_actions(&Which::default()).unwrap();
+    // Nobody knows how long the file was before the row.
+    assert_ne!(open[0].revision, "120");
+    db.settle_outside_action(open[0].id, true).unwrap();
+    let start = begin(&db, adding, &row, NEVER).unwrap();
+    assert_eq!(found(start), open[0].id);
+}
+
+#[test]
+fn a_file_that_the_person_saw_is_not_written_again() {
+    let db = store();
+    let adding = |run| Doing {
+        node_id: "add",
+        kind: Kind::File,
+        ..doing(run)
+    };
+    let row = Intent {
+        target: "/work/sales.csv".into(),
+        content: "Janssens;12".into(),
+        revision: "120".into(),
+        ..Intent::default()
+    };
+    let id = started(begin(&db, adding("one"), &row, NEVER).unwrap());
+    db.close_action(id, &End::lost("It broke off.")).unwrap();
+    db.settle_outside_action(id, true).unwrap();
+    go_on(&db, "one", "two");
+    // Somebody sorted the rows since, so it is not where it was added.
+    for look in [Look::NotThere, Look::Unknown] {
+        let start = begin(&db, adding("two"), &row, |_| look.clone()).unwrap();
+        assert_eq!(found(start), id);
+    }
 }

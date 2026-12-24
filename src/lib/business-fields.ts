@@ -47,9 +47,10 @@ const textOf = (value: unknown): string =>
       ? value
       : JSON.stringify(value);
 
+const two = (part: number): string => String(part).padStart(2, '0');
+
 /** The day of today on the clock of this computer, as `2026-12-24`. */
 export function localDay(now = new Date()): string {
-  const two = (part: number): string => String(part).padStart(2, '0');
   return `${String(now.getFullYear())}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
@@ -88,14 +89,40 @@ function choice(field: AppField, text: string): string {
   return found.value;
 }
 
-/** A day with a time on the clock of this computer. */
+const clockOf = (at: Date): string =>
+  `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
+
+/** Every moment at which the clock of this computer shows this time, in order. */
+function momentsOf(day: string, clock: string): Date[] {
+  const shown = Date.parse(`${day}T${clock}Z`);
+  const offsets = [-1, 1].map((days) =>
+    new Date(shown + days * 86_400_000).getTimezoneOffset(),
+  );
+  return Array.from(new Set(offsets))
+    .map((minutes) => new Date(shown + minutes * 60_000))
+    .filter((at) => localDay(at) === day && clockOf(at) === clock)
+    .sort((a, b) => a.getTime() - b.getTime());
+}
+
+/** The time with what tells it apart, such as `2026-11-01T01:30:00-05:00`. */
+function exactly(at: Date): string {
+  const ahead = -at.getTimezoneOffset();
+  const away = Math.abs(ahead);
+  const zone = `${ahead < 0 ? '-' : '+'}${two(Math.floor(away / 60))}:${two(away % 60)}`;
+  return `${localDay(at)}T${clockOf(at)}${zone}`;
+}
+
+/**
+ * A day with a time on the clock of this computer. When the clock is set back,
+ * it shows an hour twice: only then the text says which of the two it is.
+ */
 function time(label: string, text: string): string {
-  const two = (part: number): string => String(part).padStart(2, '0');
-  const clock = (at: Date): string =>
-    `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
-  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(text)) {
-    const at = new Date(text);
-    if (!Number.isNaN(at.getTime())) return `${localDay(at)}T${clock(at)}`;
+  if (/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/i.test(text)) {
+    const at = new Date(text.replace(' ', 'T'));
+    if (!Number.isNaN(at.getTime()))
+      return momentsOf(localDay(at), clockOf(at)).length > 1
+        ? exactly(at)
+        : `${localDay(at)}T${clockOf(at)}`;
   }
   const spaced = text.replace('T', ' ').trim();
   const cut = spaced.lastIndexOf(' ');
@@ -112,8 +139,13 @@ function time(label: string, text: string): string {
   if (found.value === null) throw new Error(`${label}: the day is missing.`);
   const day = found.value;
   const wanted = `${two(Number(h))}:${two(Number(m))}:${two(Number(s))}`;
-  if (clock(new Date(`${day}T${wanted}`)) !== wanted)
+  const [first, second] = momentsOf(day, wanted);
+  if (first === undefined)
     throw new Error(`${label}: the clock skips this time on that day.`);
+  if (second !== undefined)
+    throw new Error(
+      `${label}: the clock shows this time twice on that day, because it is set back. Write ${exactly(first).replace('T', ' ')} for the first one or ${exactly(second).replace('T', ' ')} for the second one.`,
+    );
   return `${day}T${wanted}`;
 }
 
@@ -203,7 +235,10 @@ function seen(field: AppField, value: unknown): string {
   const text = textOf(value);
   if (field.type === 'choice')
     return (field.choices ?? []).find((one) => one.value === text)?.label ?? text;
-  return field.type === 'time' ? text.replace('T', ' ').replace(/:00$/, '') : text;
+  // `2026-11-01 01:30:00-05:00` stays whole.
+  return field.type === 'time'
+    ? text.replace('T', ' ').replace(/^(.{16}):00$/, '$1')
+    : text;
 }
 
 function json(label: string, text: string): unknown {

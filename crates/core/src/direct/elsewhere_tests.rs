@@ -105,6 +105,7 @@ fn read(stream: &mut std::net::TcpStream) -> Option<Asked> {
 
 fn line(service: &str, address: &str, key: Option<&str>) -> Line {
     Line {
+        acts: true,
         client: super::super::client(address).unwrap(),
         address: address.into(),
         key: key.map(str::to_string),
@@ -266,6 +267,58 @@ async fn a_task_is_never_sent_twice_when_its_answer_is_lost() {
     let trouble = give(&agent, "Book it").await.unwrap_err();
     assert!(matches!(trouble, Trouble::Unsure(_)), "{trouble:?}");
     assert_eq!(agent.methods(), ["SendMessage"]);
+}
+
+/// `503` often comes from something in front of the agent, after it began.
+fn overloaded() -> Agent {
+    Agent::start(|base, one, _| match one.method() {
+        "" => ("200 OK", new_card(base)),
+        _ => ("503 Service Unavailable\r\nRetry-After: 0", String::new()),
+    })
+}
+
+#[tokio::test]
+async fn an_agent_that_can_act_gets_a_task_once_when_nobody_knows() {
+    let agent = overloaded();
+    let trouble = give(&agent, "Book it").await.unwrap_err();
+    assert!(
+        matches!(&trouble, Trouble::Unsure(text) if text.contains("look there before you run this step again")),
+        "{trouble:?}"
+    );
+    assert_eq!(agent.methods(), ["SendMessage"]);
+
+    // The same in a run, also when the step may try again.
+    let silent = Agent::start(|base, one, _| match one.method() {
+        "" => ("200 OK", new_card(base)),
+        _ => ("", String::new()),
+    });
+    for agent in [overloaded(), silent] {
+        let bench = Bench::new();
+        save(&bench, &agent.connection("a2a"));
+        let config = json!({
+            "agentProfileId": "ai", "prompt": "Book it",
+            "retry": {"maxAttempts": 3, "delayMs": 0},
+        });
+        let wf = flow("book", vec![node("ai", "agent", config)]);
+        let status = bench.run(&wf, "r1", "", json!({})).await;
+        assert_eq!(status, RunStatus::Failed);
+        assert_eq!(agent.methods(), ["SendMessage"]);
+        let lines = bench.db.list_outside_actions(&Default::default()).unwrap();
+        assert_eq!(lines[0].state, crate::actions::State::Uncertain);
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_only_answers_is_asked_again() {
+    let agent = overloaded();
+    let bench = Bench::new();
+    let connection = Connection {
+        answers_only: true,
+        ..agent.connection("a2a")
+    };
+    save(&bench, &connection);
+    bench.run(&books(), "r1", "Rome", json!({})).await;
+    assert_eq!(agent.methods().len(), 3);
 }
 
 #[tokio::test]

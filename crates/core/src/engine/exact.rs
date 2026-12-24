@@ -8,6 +8,7 @@ use crate::exact::{
 };
 use crate::github::GhRunner;
 use crate::workflow::{GitHubOp, Workflow};
+use chrono::{DateTime, Utc};
 
 /// How long one look at GitHub may take.
 const LOOK_SECS: u64 = 30;
@@ -148,7 +149,7 @@ impl<'a> Asking<'a> {
                     };
                     // The words of the person are still about the checked text.
                     let checks = facts.on(node, &planned);
-                    self.carry(&mut planned);
+                    self.carry(&task, &mut planned);
                     let intents = intents(self.db, &task, &planned);
                     planned.done = self.db.all_done(doing, &intents).unwrap_or(false);
                     planned.only_if = only_if;
@@ -186,10 +187,25 @@ impl<'a> Asking<'a> {
     }
 
     /// When an earlier try sent the words of this step with the changes of the
-    /// person, those are the words.
-    fn carry(&self, planned: &mut Planned) {
+    /// person, those are the words. When it sent others, the person decides
+    /// here whether they want a second one.
+    fn carry(&self, task: &TaskInput, planned: &mut Planned) {
         let sent = self.db.sent_before(self.run_id, &planned.node_id);
+        let intents = |planned: &Planned| {
+            let mut all = intents(self.db, task, planned);
+            if planned.kind == Kind::File && !crate::file_step::keeps_records(&task.node) {
+                all.push(in_words(planned));
+            }
+            all
+        };
         for line in sent.unwrap_or_default() {
+            // Somebody who gets it no more, or a table that looks for itself.
+            if !intents(planned)
+                .iter()
+                .any(|intent| intent.part == line.part)
+            {
+                continue;
+            }
             let row = line.approval_id.and_then(|id| {
                 let rows = self.db.list_node_results(&line.run_id).ok()?;
                 rows.into_iter().find(|row| row.id == id)
@@ -200,50 +216,94 @@ impl<'a> Asking<'a> {
                     let mut all = then.actions.into_iter();
                     all.find(|action| action.node_id == planned.node_id)
                 });
-            match then {
-                Some(then) if then.made() == planned.made() => {
-                    planned.was.clone_from(&then.was);
-                    planned.edited = then.edited;
-                    planned.before = then.before;
-                    planned.title = then.title;
-                    planned.content = then.content;
-                    planned.fields = then.fields;
-                    return;
-                }
-                _ if line.state == crate::actions::State::Confirmed
-                    && !matches!(line.kind, Kind::File | Kind::Program)
-                    && (line.content != planned.words()) =>
-                {
-                    planned.limits.push(format!(
-                        "An earlier try already sent other words, so this would be a second one: {}",
-                        if line.url.is_empty() { &line.target } else { &line.url }
-                    ));
-                    return;
-                }
-                _ => {}
+            let same = then.filter(|then| then.made() == planned.made());
+            let is_same = same.is_some();
+            if let Some(then) = same {
+                planned.was.clone_from(&then.was);
+                planned.edited = then.edited;
+                planned.before = then.before;
+                planned.title = then.title;
+                planned.content = then.content;
+                planned.fields = then.fields;
+            }
+            // The same words can go to another place now.
+            let is_second = line.state == crate::actions::State::Confirmed
+                && !(intents(planned).iter()).any(|intent| line.settles(planned.kind, intent));
+            if is_second {
+                let there = if line.url.is_empty() {
+                    &line.target
+                } else {
+                    &line.url
+                };
+                planned.second = true;
+                planned.limits.push(match line.kind {
+                    Kind::Program => format!("An earlier try already did this work, so this would be the second time: {there}"),
+                    _ => format!("An earlier try already sent other words or sent them elsewhere, so this would be a second one: {there}"),
+                });
+            }
+            if is_same || is_second {
+                return;
             }
         }
     }
 
-    /// Whether the run itself may have changed such a thing after a row.
-    fn own_work_after(&self, row: i64) -> bool {
-        self.rows
-            .iter()
-            .filter(|one| one.id > row && matches!(one.status.as_str(), "succeeded" | "failed"))
-            .filter_map(|one| {
-                self.workflow
-                    .nodes
-                    .iter()
-                    .find(|node| node.id == one.node_id)
-            })
-            .any(|node| {
-                let own = matches!(
-                    node.kind,
-                    NodeKind::Command | NodeKind::Agent | NodeKind::Git | NodeKind::File
-                );
-                node.kind == NodeKind::Workflow
-                    || (own && crate::no_answer::may_change(self.db, node))
-            })
+    /// When the steps of this run were at work after a row that can change a
+    /// file or a commit.
+    fn at_work_after(&self, row: i64) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+        let ended = |one: &&StoredNodeResult| {
+            one.id > row && matches!(one.status.as_str(), "succeeded" | "failed" | "checked")
+        };
+        let changes = |one: &&StoredNodeResult| {
+            let mut nodes = self.workflow.nodes.iter();
+            nodes
+                .find(|node| node.id == one.node_id)
+                .is_some_and(|node| {
+                    let own = matches!(
+                        node.kind,
+                        NodeKind::Command | NodeKind::Agent | NodeKind::Git | NodeKind::File
+                    );
+                    node.kind == NodeKind::Workflow
+                        || (own && crate::no_answer::may_change(self.db, node))
+                })
+        };
+        (self.rows.iter().filter(ended).filter(changes))
+            .map(|one| (one.started_at, one.finished_at.unwrap_or(one.started_at)))
+            .collect()
+    }
+
+    /// Whether the run itself made a thing what it is now. That a step of it
+    /// changed something is not enough: it must be this one, and nobody may
+    /// have been there after it.
+    fn made_it(
+        &self,
+        node_id: &str,
+        row: i64,
+        (from, now): (&str, &str),
+        file: Option<&str>,
+    ) -> bool {
+        let at_work = self.at_work_after(row);
+        if at_work.is_empty() {
+            return false;
+        }
+        if let Some(path) = file {
+            let path = std::path::Path::new(path);
+            return self.is_in_own_copy(path)
+                || crate::undo::is_as_left(self.db, self.run_id, path);
+        }
+        let node = self.workflow.nodes.iter().find(|n| n.id == node_id);
+        let root = node.and_then(|node| resolve_repo_root(&(self.task)(node)).ok());
+        root.is_some_and(|root| {
+            crate::git::head_sha(&root).is_ok_and(|head| head == now)
+                && crate::git::made_here(&root, from, now, &at_work)
+        })
+    }
+
+    /// Nobody else works in the run's own copy of the project.
+    fn is_in_own_copy(&self, path: &std::path::Path) -> bool {
+        let run = self.db.get_run(self.run_id).ok().flatten();
+        let copy = run.and_then(|run| run.execution.worktree);
+        let copies = copy.iter().filter(|copy| copy.created);
+        crate::worktree::copy_with(copies, path).is_some()
     }
 
     /// Everything that was read, with what it is now.
@@ -259,10 +319,8 @@ impl<'a> Asking<'a> {
                 .clone();
             // What the run did itself is no news.
             if let Some(now) = now.as_ref().filter(|now| **now != source.version) {
-                let own = self.own_work_after(one.row)
-                    && (source.kind == SourceKind::File
-                        || self.local_head(&one.node_id).as_ref() == Some(now));
-                if own {
+                let file = (source.kind == SourceKind::File).then_some(source.place.as_str());
+                if self.made_it(&one.node_id, one.row, (&source.version, now), file) {
                     source.version.clone_from(now);
                 }
             }
@@ -281,12 +339,6 @@ impl<'a> Asking<'a> {
             });
         }
         found
-    }
-
-    fn local_head(&self, node_id: &str) -> Option<String> {
-        let node = self.workflow.nodes.iter().find(|n| n.id == node_id)?;
-        let root = resolve_repo_root(&(self.task)(node)).ok()?;
-        crate::git::head_sha(&root).ok()
     }
 
     fn block_old_sources(&self, exact: &mut Exact) {
@@ -542,20 +594,7 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
             let work = config.file.clone().unwrap_or_default();
             let found = steps::file_change(db, task, &vars)?;
             let path = found.path;
-            let own = db
-                .list_outside_actions(&crate::actions::Which {
-                    run_id: Some(task.run_id.clone()),
-                    limit: Some(500),
-                    ..Default::default()
-                })
-                .unwrap_or_default();
             let shown = crate::paths::with_slashes(&path);
-            // This run can have written it itself, in another step after the yes.
-            let ours = own.iter().any(|line| {
-                line.kind == Kind::File
-                    && line.target == shown
-                    && line.state == crate::actions::State::Confirmed
-            });
             Planned {
                 does: found.does,
                 target: shown.clone(),
@@ -565,7 +604,7 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
                 editable: !crate::file_step::makes_invoice(&task.node),
                 limits: found.notes,
                 // Rows are only added, so other rows may come meanwhile.
-                revision: if work.replace && !ours {
+                revision: if work.replace {
                     crate::exact::fingerprint(&path)
                 } else {
                     String::new()
@@ -663,25 +702,25 @@ fn on_github(task: &TaskInput, vars: &HashMap<String, String>) -> Result<Planned
     Ok(planned)
 }
 
-/// The same action as the record knows it: one for each receiver.
-pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec<Intent> {
-    let one = Intent {
+fn in_words(planned: &Planned) -> Intent {
+    Intent {
         target: planned.target.clone(),
         account: planned.account.clone(),
         title: planned.title.clone().unwrap_or_default(),
         content: planned.words(),
         ..Intent::default()
-    };
+    }
+}
+
+/// The same action as the record knows it: one for each receiver.
+pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec<Intent> {
+    let one = in_words(planned);
     match planned.kind {
         Kind::Message => {
             let to = task.node.config.send_to.as_deref().unwrap_or("").trim();
             steps::receivers(db, to)
                 .into_iter()
-                .map(|receiver| Intent {
-                    part: receiver.id,
-                    target: receiver.name,
-                    ..one.clone()
-                })
+                .map(|receiver| receiver.gets(one.clone()))
                 .collect()
         }
         Kind::Draft => vec![Intent {
@@ -691,13 +730,15 @@ pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec
         Kind::Web if task.node.config.app_action.is_some() => {
             vec![business_step::intent(planned)]
         }
-        // Another run finds the same e-invoice by it.
         Kind::Web => vec![Intent {
+            // With the method: another one does something else there.
+            place: planned.place.clone(),
+            // Another run finds the same e-invoice by it.
             revision: planned.revision.clone(),
             ..one
         }],
-        // A file gets its content only when it is written.
-        Kind::File | Kind::Program => Vec::new(),
+        // A file can be gone again, so only a look at it says what is done.
+        Kind::File => Vec::new(),
         _ => vec![one],
     }
 }
@@ -779,12 +820,13 @@ pub(super) fn still(
     };
     let sources = asking.look(seen_in(&approved.sources, approved.row));
     let mut then = (*approved).clone();
-    // The run itself can have pushed after the yes. That is no news.
-    if then.action.revision != now.revision
-        && asking.own_work_after(approved.row)
-        && asking.local_head(&task.node.id).as_ref() == Some(&now.revision)
-    {
-        then.action.revision.clone_from(&now.revision);
+    // The run itself can have pushed or saved it after the yes. That is no news.
+    if then.action.revision != now.revision && then.action.place == now.place {
+        let file = (now.kind == Kind::File).then_some(now.place.as_str());
+        let change = (then.action.revision.as_str(), now.revision.as_str());
+        if asking.made_it(&task.node.id, approved.row, change, file) {
+            then.action.revision.clone_from(&now.revision);
+        }
     }
     let facts = facts::no_longer(db, workflow, &approved.action, &|node| task.for_node(node));
     if let Ok(Some(why)) = facts {

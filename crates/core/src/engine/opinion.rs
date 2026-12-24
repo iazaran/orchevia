@@ -926,6 +926,7 @@ impl Line {
             questions: None,
             judge: None,
             asks: Some((&to, &text)),
+            once: false,
         })
         .await;
         match outcome {

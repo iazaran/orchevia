@@ -1,7 +1,7 @@
 //! What messages, web services and files get, and that nothing gets it twice.
 
 use crate::actions::{Kind, Proof, State, Which};
-use crate::db::RunStatus;
+use crate::db::{RunStatus, SqliteDb};
 use crate::exact::{exact_in, Edit, Exact, Reviewed};
 use crate::notify::{Delivered, Receipt, Received, PRETEND};
 use crate::plain_steps_tests::{flow, serve, step, Bench};
@@ -508,4 +508,280 @@ async fn an_app_that_may_have_done_it_is_not_asked_again() {
     std::fs::remove_file(app.path().join("error")).unwrap();
     assert_eq!(go_on(&bench, "c1", "c2").await, RunStatus::Succeeded);
     assert_eq!(calls(), 4);
+}
+
+/// The steps of a run failed although what they did is there.
+fn cut_off(bench: &Bench, run: &str, nodes: &[&str]) {
+    let conn = bench.db.connection().unwrap();
+    for node in nodes {
+        let changed = conn.execute(
+            "UPDATE node_results SET status = 'failed', error = 'Interrupted'
+             WHERE run_id = ?1 AND node_id = ?2",
+            [run, node],
+        );
+        assert!(changed.unwrap() > 0, "{node}");
+    }
+}
+
+/// Wait for a file that a step writes.
+#[cfg(unix)]
+async fn comes(path: &std::path::Path) {
+    for _ in 0..2_000 {
+        if path.exists() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("no step wrote {}", path.display());
+}
+
+/// The approval names a message that went out already, so nothing else may.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_that_went_out_does_not_go_to_a_service_that_came_later() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let services = Services::new(&bench, "later", &[Received::Yes, Received::Yes]);
+    let list = |ids: &[&str]| {
+        let all: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({"id": id, "name": id, "enabled": true, "addressId": "a"}))
+            .collect();
+        let all = json!(all).to_string();
+        bench.db.set_setting("alerts.channels", &all).unwrap();
+    };
+    list(&["later-0"]);
+    // From the second time on it waits until the test says so.
+    let wait = "[ -e first ] || { touch first; exit 0; }; touch waits; while [ ! -e go ]; do sleep 0.02; done";
+    let once = "[ -e done ] || { touch done; exit 1; }";
+    let command = |id: &str, text: &str| {
+        step(
+            id,
+            "command",
+            json!({"executable": "sh", "args": ["-c", text], "workingDir": dir.path()}),
+        )
+    };
+    let wf = flow(
+        "tell",
+        vec![
+            gate(),
+            command("wait", wait),
+            step("tell", "message", json!({"message": "Hello", "sendTo": ""})),
+            command("then", once),
+        ],
+    );
+    bench.run(&wf, "r1", "", json!({})).await;
+    approve(&bench, &wf, "r1", Vec::new()).await;
+    assert_eq!((services.got(0), services.got(1)), (1, 0));
+    cut_off(&bench, "r1", &["wait", "tell"]);
+
+    // The person says yes to what is done already, for the one who got it.
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Paused);
+    let (_, exact) = asked(&bench, "r2");
+    assert!(exact.actions[0].done, "{exact:?}");
+    let added = async {
+        comes(&dir.path().join("waits")).await;
+        list(&["later-0", "later-1"]);
+        std::fs::write(dir.path().join("go"), "").unwrap();
+    };
+    tokio::join!(approve(&bench, &wf, "r2", Vec::new()), added);
+    let status = bench.db.get_run("r2").unwrap().unwrap().status;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert_eq!((services.got(0), services.got(1)), (1, 0));
+    let row = bench.row("r2", "tell");
+    assert!(row.stderr.contains("later-1"), "{}", row.stderr);
+    assert!(!row.structured_json.contains("later-1"));
+}
+
+/// A program that writes a line for each time that it runs.
+#[cfg(unix)]
+fn publishes(dir: &std::path::Path, then: &str, more: Value) -> Value {
+    let text = format!("echo made; echo x >> made; {then}");
+    let mut config = json!({
+        "executable": "sh", "args": ["-c", text], "workingDir": dir, "publishes": true,
+    });
+    for (key, value) in more.as_object().unwrap() {
+        config[key] = value.clone();
+    }
+    step("make", "command", config)
+}
+
+#[cfg(unix)]
+fn made(dir: &std::path::Path) -> usize {
+    let text = std::fs::read_to_string(dir.join("made")).unwrap_or_default();
+    text.lines().count()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_the_person_saw_done_does_not_run_again() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let make = publishes(dir.path(), "sleep 30", json!({"timeoutSecs": 1}));
+    let wf = flow("make", vec![make.clone()]);
+    assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+    let line = lines(&bench).pop().unwrap();
+    assert_eq!((line.kind, line.state), (Kind::Program, State::Uncertain));
+    // Nobody can tell, so it waits for the person.
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Failed);
+    assert_eq!(made(dir.path()), 1);
+    bench.db.settle_outside_action(line.id, true).unwrap();
+    assert_eq!(go_on(&bench, "r2", "r3").await, RunStatus::Succeeded);
+    assert_eq!(made(dir.path()), 1);
+    let row = bench.row("r3", "make");
+    assert!(row.stderr.contains("not done again"), "{}", row.stderr);
+
+    // A step after it needs its result, and nobody has the whole of it.
+    let dir = tempfile::tempdir().unwrap();
+    let make = publishes(dir.path(), "sleep 30", json!({"timeoutSecs": 1}));
+    let tell = json!({"message": "Made {{node.make.output}}", "sendTo": "inbox"});
+    let wf = flow("uses", vec![make, step("tell", "message", tell)]);
+    assert_eq!(bench.run(&wf, "u1", "", json!({})).await, RunStatus::Failed);
+    let line = lines(&bench).remove(0);
+    bench.db.settle_outside_action(line.id, true).unwrap();
+    assert_eq!(go_on(&bench, "u1", "u2").await, RunStatus::Failed);
+    assert_eq!(made(dir.path()), 1);
+    let problem = bench.row("u2", "make").error.unwrap();
+    assert!(problem.contains("its result is not known"), "{problem}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_program_that_publishes_is_never_tried_again_by_itself() {
+    let bench = Bench::new();
+    let dir = tempfile::tempdir().unwrap();
+    let retry = json!({"retry": {"maxAttempts": 3, "delayMs": 0}});
+    let wf = flow("make", vec![publishes(dir.path(), "exit 1", retry)]);
+    assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+    assert_eq!(made(dir.path()), 1);
+    // It said no at its end, and nobody knows what it did before that.
+    assert_eq!(lines(&bench)[0].state, State::Uncertain);
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Failed);
+    assert_eq!(made(dir.path()), 1);
+
+    // One that never started did nothing.
+    let missing = json!({
+        "executable": "/nowhere/program", "args": [], "workingDir": dir.path(),
+        "publishes": true, "retry": {"maxAttempts": 2, "delayMs": 0},
+    });
+    let wf = flow("missing", vec![step("make", "command", missing)]);
+    assert_eq!(bench.run(&wf, "m1", "", json!({})).await, RunStatus::Failed);
+    assert_eq!(lines(&bench)[0].state, State::Failed);
+}
+
+/// Another program can change a file while a run works on another one.
+#[cfg(unix)]
+#[tokio::test]
+async fn only_what_the_run_changed_itself_is_no_news() {
+    for (who, is_news) in [("somebody", true), ("run", false)] {
+        // Notes about files need a database on the disk.
+        let home = tempfile::tempdir().unwrap();
+        let db = SqliteDb::open(&home.path().join("orchevia.db")).unwrap();
+        let mut bench = Bench::new();
+        let root = bench
+            .db
+            .get_setting(crate::workspace::WORKSPACE_ROOT_SETTING);
+        db.set_setting(
+            crate::workspace::WORKSPACE_ROOT_SETTING,
+            &root.unwrap().unwrap(),
+        )
+        .unwrap();
+        bench.db = Arc::new(db);
+        let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let prices = dir.path().join("prices.csv");
+        std::fs::write(&prices, "Room 100").unwrap();
+        let file = |action: &str, path: &str, text: &str| json!({"workingDir": dir.path(), "file": {"action": action, "path": path, "text": text}});
+        let own = if is_news {
+            "true"
+        } else {
+            "echo 'Room 120' > prices.csv"
+        };
+        let wait = "touch waits; while [ ! -e go ]; do sleep 0.02; done";
+        let command = |id: &str, folder: &std::path::Path, text: &str| {
+            step(
+                id,
+                "command",
+                json!({"executable": "sh", "args": ["-c", text], "workingDir": folder}),
+            )
+        };
+        let wf = flow(
+            "offer",
+            vec![
+                step("read", "file", file("read", "prices.csv", "")),
+                step(
+                    "sum",
+                    "file",
+                    file("save", "summary.txt", "{{node.read.output}}"),
+                ),
+                command("own", dir.path(), own),
+                command("wait", other.path(), wait),
+                gate(),
+                step(
+                    "tell",
+                    "file",
+                    file("save", "offer.txt", "{{node.read.output}}"),
+                ),
+            ],
+        );
+        let changed = async {
+            comes(&other.path().join("waits")).await;
+            if is_news {
+                std::fs::write(&prices, "Room 120").unwrap();
+            }
+            std::fs::write(other.path().join("go"), "").unwrap();
+        };
+        let (status, ()) = tokio::join!(bench.run(&wf, "r1", "", json!({})), changed);
+        assert_eq!(status, RunStatus::Paused, "{who}");
+        let (_, exact) = asked(&bench, "r1");
+        assert_eq!(
+            exact.blocked.is_some(),
+            is_news,
+            "{who} {:?}",
+            exact.blocked
+        );
+    }
+}
+
+/// Another way of the same request is another thing.
+#[tokio::test]
+async fn another_method_is_another_action() {
+    let bench = Bench::new();
+    let (base, served) = serve(&[("201 Created", "{}"), ("200 OK", "{}")]);
+    let send = |method: &str| {
+        let body = json!({"type": "text", "text": "x"});
+        let http = json!({"method": method, "url": format!("{base}/a"), "body": body});
+        flow("send", vec![step("send", "http", json!({"http": http}))])
+    };
+    assert_eq!(
+        bench.run(&send("post"), "r1", "", json!({})).await,
+        RunStatus::Succeeded
+    );
+    let intent = |method: &str| {
+        let wf = send(method);
+        let text = json!(wf).to_string();
+        bench.db.upsert_workflow(&wf).unwrap();
+        text
+    };
+    cut_off(&bench, "r1", &["send"]);
+    bench
+        .db
+        .connection()
+        .unwrap()
+        .execute("UPDATE runs SET status = 'failed' WHERE id = 'r1'", [])
+        .unwrap();
+    intent("patch");
+    let engine = bench.engine();
+    engine.go_on("r1", "r2", true, None, "r2").unwrap();
+    let workflow = bench.db.get_run_workflow("r2").unwrap().unwrap();
+    engine.execute(workflow, "r2".into()).await;
+    // It says that the first one was done, and does not take it for this one.
+    let row = bench.row("r2", "send");
+    let problem = row.error.unwrap_or_default();
+    assert!(
+        problem.contains("already did this with other words"),
+        "{problem}"
+    );
+    assert_eq!(go_on(&bench, "r2", "r3").await, RunStatus::Succeeded);
+    let got = served.join().unwrap();
+    assert!(got[0].starts_with("POST") && got[1].starts_with("PATCH"));
 }

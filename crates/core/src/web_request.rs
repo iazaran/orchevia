@@ -1023,10 +1023,20 @@ async fn fetch(
     if let Some(body) = &ready.body {
         call = call.body(body.clone());
     }
+    // The first service already has a request that was sent on, and what comes
+    // after that says nothing about it. Reading changes nothing anywhere.
+    let handed_on = || moved.load(Ordering::SeqCst) && method != Method::Get;
     let mut response = call.send().await.map_err(|error| {
         let stopped = [&guard.stopped, &guard.acted, &guard.left];
         if stopped.iter().any(|one| one.load(Ordering::SeqCst)) {
-            return Failed::from(guard.problem(&host));
+            return Failed {
+                arrived: if handed_on() {
+                    Arrived::Maybe
+                } else {
+                    Arrived::No
+                },
+                ..Failed::from(guard.problem(&host))
+            };
         }
         Failed {
             // After a redirect the first service already has the request.
@@ -1044,7 +1054,7 @@ async fn fetch(
     // The service has it, and its answer says what became of it.
     let arrived = if status.is_success() {
         Arrived::Yes
-    } else if status.is_client_error() && status.as_u16() != 408 {
+    } else if status.is_client_error() && status.as_u16() != 408 && !handed_on() {
         Arrived::No
     } else {
         Arrived::Maybe

@@ -273,6 +273,57 @@ async fn a_signed_request_follows_the_same_site_and_is_sent_once() {
 }
 
 #[tokio::test]
+async fn after_a_redirect_nobody_says_that_the_first_service_did_nothing() {
+    let on = |to: &str| answer("303 See Other", &format!("Location: {to}\r\n"), "");
+    let ends = [
+        answer("404 Not Found", "", "no such page"),
+        answer("429 Too Many Requests", "", ""),
+    ];
+    for end in ends {
+        for (method, arrived) in [(Method::Post, Arrived::Maybe), (Method::Get, Arrived::No)] {
+            let (base, served) = serve(vec![on("/done"), end.clone()]);
+            let request = WebRequest {
+                method,
+                url: format!("{base}/orders"),
+                ..Default::default()
+            };
+            let failed = go(&request, 1).await.unwrap_err();
+            assert_eq!(failed.arrived, arrived, "{method:?} {}", failed.message);
+            served.join().unwrap();
+        }
+    }
+    // A redirect that is not followed says as little.
+    let (base, served) = serve(vec![on("http://10.255.255.1/done")]);
+    let request = WebRequest {
+        method: Method::Post,
+        url: format!("{base}/orders"),
+        ..Default::default()
+    };
+    let vars = HashMap::new();
+    let flag = Arc::new(AtomicBool::new(false));
+    let reach = Reach {
+        typed: true,
+        only_here: true,
+        ..Reach::default()
+    };
+    let limit = Duration::from_secs(10);
+    let wait = |_| Duration::ZERO;
+    let failed = send(&request, &vars, limit, 1, wait, &flag, reach, None);
+    let failed = failed.await.unwrap_err();
+    assert_eq!(failed.arrived, Arrived::Maybe, "{}", failed.message);
+    served.join().unwrap();
+    // Without a redirect the answer is about the request itself.
+    let (base, served) = serve(vec![answer("404 Not Found", "", "")]);
+    let request = WebRequest {
+        method: Method::Post,
+        url: base,
+        ..Default::default()
+    };
+    assert_eq!(go(&request, 1).await.unwrap_err().arrived, Arrived::No);
+    served.join().unwrap();
+}
+
+#[tokio::test]
 async fn tries_again_only_when_that_can_help_and_is_safe() {
     // Too many requests: this one was not looked at.
     let wait = answer("429 Too Many Requests", "Retry-After: 0\r\n", "later");

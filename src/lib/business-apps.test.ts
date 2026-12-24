@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import cases from '../test/business-apps.json';
 import {
@@ -145,6 +145,46 @@ describe('ready actions of business apps', () => {
     };
     const bill = { ...action, app: 'billit', action: 'find-contact', account: 'shop' };
     expect(appSetupProblem(bill, [billit])).toContain('Choose the company');
+  });
+});
+
+describe('a time on the clock of New York', () => {
+  const before = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = 'America/New_York';
+  });
+  afterAll(() => {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  });
+  const start = (text: string): string | undefined =>
+    readAppFields(known('calendar', 'add-event').deed, {
+      title: 'Call',
+      start: text,
+      end: '2026-11-01 05:00',
+    }).shown.find((one) => one.field === 'start')?.text;
+
+  // The same cases as in `business/tests/mod.rs`.
+  it.each([
+    ['2026-11-01T01:30:00-04:00', '2026-11-01 01:30:00-04:00'],
+    ['2026-11-01T01:30:00-05:00', '2026-11-01 01:30:00-05:00'],
+    ['2026-11-01T06:30:00Z', '2026-11-01 01:30:00-05:00'],
+    ['2026-11-01 00:30', '2026-11-01 00:30'],
+    ['2026-11-01 02:30', '2026-11-01 02:30'],
+    ['2026-12-28T14:00:00+01:00', '2026-12-28 08:00'],
+  ])('reads %s', (text, shown) => {
+    expect(new Date('2026-12-28T12:00:00Z').getHours()).toBe(7);
+    expect(start(text)).toBe(shown);
+    expect(start(shown)).toBe(shown);
+  });
+
+  it('asks which one it is when the clock shows it twice', () => {
+    expect(() => start('2026-11-01 01:30')).toThrow(
+      'Start: the clock shows this time twice on that day, because it is set back. Write 2026-11-01 01:30:00-04:00 for the first one or 2026-11-01 01:30:00-05:00 for the second one.',
+    );
+    expect(() => start('2026-03-08 02:30')).toThrow(
+      'the clock skips this time on that day',
+    );
   });
 });
 

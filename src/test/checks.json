@@ -216,7 +216,7 @@
     }
   ],
   "section": "\n\n## Rules from earlier corrections\n\nThe person corrected earlier results of this step. Keep all of these rules in your answer:\n- Never say cheap.\n- Do not offer a discount. (This does not count when the texts you work from say “loyalty card” or “VIP”.)\n",
-  "again": "\n\n## Your last answer broke a rule\n\nWrite the complete answer again. Change what breaks the rules below and keep everything else as it is. Do not write about the rules.\n- Rule: No discounts.\n  Problem: It says “20% off”.\n\nYour last answer:\n\nDear Lina\n",
+  "again": "\n\n## Your last answer broke a rule\n\nThe work of this step is done. Do not do any of it again, and do not change anything. Only write the complete answer again. Change what breaks the rules below and keep everything else as it is. Do not write about the rules.\n- Rule: No discounts.\n  Problem: It says “20% off”.\n\nYour last answer:\n\nDear Lina\n",
   "stopped": [
     "Your check “No discounts.” stopped it. It says “20% off”.",
     "Your check “No discounts.” stopped it. It says “20% off”. Another check is broken too.",

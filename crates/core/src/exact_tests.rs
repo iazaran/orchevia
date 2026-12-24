@@ -123,9 +123,10 @@ fn changed_words_must_still_fit() {
     let set = |name: &str| {
         vec![Edit {
             node_id: "post".into(),
-            fields: Some(vec![Field {
+            fields: Some(vec![FieldEdit {
                 name: name.into(),
                 value: "Hi".into(),
+                at: None,
             }]),
             ..Edit::default()
         }]
@@ -216,4 +217,38 @@ fn a_file_is_known_by_what_is_in_it() {
     std::fs::write(&path, "a,c").unwrap();
     assert_ne!(file_source(&path).unwrap().version, first.version);
     assert_eq!(fingerprint(dir.path()), "");
+}
+
+#[test]
+fn two_values_with_one_name_are_told_apart_by_their_place() {
+    let field = |name: &str, value: &str| Field {
+        name: name.into(),
+        value: value.into(),
+    };
+    let form = Planned {
+        content: String::new(),
+        fields: vec![
+            field("tag", "red"),
+            field("tag", "blue"),
+            field("note", "x"),
+        ],
+        ..comment()
+    };
+    let tried = |edit: serde_json::Value| {
+        let exact = asked(form.clone());
+        let edit = serde_json::json!({"nodeId": "post", "fields": [edit]});
+        let edits = vec![serde_json::from_value(edit).unwrap()];
+        decide(exact.clone(), Some(&yes(&exact, edits)), time(9))
+    };
+    let kept = tried(serde_json::json!({"name": "tag", "value": "green", "at": 1})).unwrap();
+    assert_eq!(kept.actions[0].words(), "tag: red\ntag: green\nnote: x");
+    // An older page names only the value.
+    let refused = tried(serde_json::json!({"name": "tag", "value": "green"})).unwrap_err();
+    assert!(refused.contains("more than one value “tag”"), "{refused}");
+    let kept = tried(serde_json::json!({"name": "note", "value": "y"})).unwrap();
+    assert_eq!(kept.actions[0].fields[2].value, "y");
+    for (name, at) in [("tag", 2), ("note", 7)] {
+        let refused = tried(serde_json::json!({"name": name, "value": "y", "at": at}));
+        assert!(refused.unwrap_err().contains("changed since"), "{name}");
+    }
 }

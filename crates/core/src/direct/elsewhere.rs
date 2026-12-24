@@ -135,6 +135,11 @@ impl Trouble {
         }
     }
 
+    /// Whether the agent may have done something before that.
+    pub(super) fn was_at_work(&self) -> bool {
+        matches!(self, Self::Unsure(_) | Self::Failed(_))
+    }
+
     pub(super) fn why(&self) -> Option<Why> {
         match self {
             Self::NoAnswer(why, _) => Some(*why),
@@ -281,7 +286,10 @@ async fn send(
             .and_then(|text| text.to_str().ok()?.trim().parse().ok())
             .map_or(Duration::from_secs(1 << tries), Duration::from_secs);
         let text = body(response, 100_000, alive).await.unwrap_or_default();
-        if matches!(status, 429 | 503) && tries < MAX_TRIES && pause <= Duration::from_secs(60) {
+        // `429` says that nothing was done. `503` can also come from something
+        // in front of an agent that is at work already.
+        let again = status == 429 || (status == 503 && !line.acts);
+        if again && tries < MAX_TRIES && pause <= Duration::from_secs(60) {
             tries += 1;
             tokio::time::sleep(pause).await;
             alive();
@@ -319,6 +327,9 @@ fn turned_away(line: &Line, status: u16, text: &str) -> Trouble {
         ),
         404 | 405 => Trouble::Untouched(quote(format!(
             "There is no agent at this address of {name}. Check it in Settings under AI agents."
+        ))),
+        503 if line.acts => Trouble::Unsure(quote(format!(
+            "{name} did not take the task or could not finish it (503). It may have done a part of the work: look there before you run this step again."
         ))),
         429 | 503 => Trouble::NoAnswer(
             Why::Busy,

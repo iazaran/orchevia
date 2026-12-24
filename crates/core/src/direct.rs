@@ -478,6 +478,7 @@ pub(crate) async fn work(
         uncounted: false,
         key: None,
         veil,
+        at_work: false,
     };
     let done = step.run(&job, &prompt, folder, &stop).await;
     step.end(done)
@@ -515,6 +516,8 @@ struct Step {
     key: Option<String>,
     /// Hides private values from the service.
     veil: Option<Veil>,
+    /// An agent of another system can have done something there.
+    at_work: bool,
 }
 
 impl Step {
@@ -594,6 +597,11 @@ impl Step {
         let listener = Arc::clone(&self.listener);
         let alive = move || listener(Said::Alive);
         let reply = elsewhere::ask(line, &job.connection, &job.model, prompt, &alive).await;
+        self.at_work = line.acts
+            && reply
+                .as_ref()
+                .err()
+                .is_none_or(elsewhere::Trouble::was_at_work);
         let reply = match reply {
             Ok(reply) => reply,
             Err(trouble) => return End::of(trouble.why(), trouble.words()),
@@ -825,6 +833,9 @@ impl Step {
     fn end(&self, end: End) -> i32 {
         let mut event = json!({"type": "result", "subtype": "success", "is_error": false});
         self.sum(&mut event);
+        if self.at_work {
+            event[crate::no_answer::AT_WORK] = true.into();
+        }
         let why = match &end {
             End::NoAnswer(why, _) => Some(*why),
             _ => None,
@@ -961,6 +972,7 @@ async fn open(
         key,
         hosts,
         service,
+        acts: connection.may_act(),
     })
 }
 

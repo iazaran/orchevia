@@ -131,6 +131,16 @@ fn local_time(text: &str) -> Option<chrono::DateTime<chrono::Local>> {
     naive.and_local_timezone(chrono::Local).earliest()
 }
 
+/// A time that can say which of two it is, when the clock shows it twice.
+fn exact_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    if let Ok(exact) = chrono::DateTime::parse_from_rfc3339(text) {
+        return Some(exact.to_utc());
+    }
+    let naive = chrono::NaiveDateTime::parse_from_str(text, UTC).ok()?;
+    let here = naive.and_local_timezone(chrono::Local).single()?;
+    Some(here.to_utc())
+}
+
 /// The first and the last moment of a day on the clock of this computer.
 fn moment(day: &str, last: bool) -> Option<chrono::DateTime<chrono::Local>> {
     local_time(&format!(
@@ -182,9 +192,8 @@ fn through(filter: &str, value: &Value) -> Result<Value, String> {
         "dayEnd" => day(true)?.to_utc().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         "unix" => day(false)?.timestamp().to_string(),
         "stamp" => day(false)?.format("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string(),
-        "utc" => local_time(&text)
+        "utc" => exact_time(&text)
             .ok_or_else(|| format!("“{text}” is not a time on this computer."))?
-            .to_utc()
             .format(UTC)
             .to_string(),
         other => return Err(format!("The list of apps uses an unknown word: {other}.")),

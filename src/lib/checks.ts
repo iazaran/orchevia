@@ -254,7 +254,7 @@ export function checksSection(checks: readonly Check[]): string {
 /** What the AI is told when its answer broke a check. */
 export function askedAgain(broken: readonly BrokenCheck[], answer: string): string {
   const rules = broken.map(({ says, why }) => `- Rule: ${says}\n  Problem: ${why}\n`);
-  return `\n\n## Your last answer broke a rule\n\nWrite the complete answer again. Change what breaks the rules below and keep everything else as it is. Do not write about the rules.\n${rules.join('')}\nYour last answer:\n\n${answer.trim()}\n`;
+  return `\n\n## Your last answer broke a rule\n\nThe work of this step is done. Do not do any of it again, and do not change anything. Only write the complete answer again. Change what breaks the rules below and keep everything else as it is. Do not write about the rules.\n${rules.join('')}\nYour last answer:\n\n${answer.trim()}\n`;
 }
 
 /** Why a step stopped. */

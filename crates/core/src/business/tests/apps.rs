@@ -997,8 +997,31 @@ pub(crate) fn pipedrive() -> Stand {
 pub(crate) struct Office {
     pub rows: Vec<Value>,
     pub files: HashMap<String, Vec<u8>>,
+    /// When the files were changed. Empty: right now.
+    pub changed: String,
+    /// It does not say what is in a file.
+    pub no_hashes: bool,
     pub events: Vec<Value>,
     pub tasks: Vec<Value>,
+}
+
+/// The hash that Microsoft gives for a file, bit by bit as its documentation
+/// describes it: each byte starts 11 bits further on a ring of 160 bits, and
+/// the length is put over the last 64.
+pub(crate) fn quick_xor_hash(bytes: &[u8]) -> String {
+    let mut ring = [false; 160];
+    for (at, byte) in bytes.iter().enumerate() {
+        for bit in 0..8 {
+            ring[(at * 11 + bit) % 160] ^= byte >> bit & 1 == 1;
+        }
+    }
+    for bit in 0..64 {
+        ring[96 + bit] ^= (bytes.len() as u64) >> bit & 1 == 1;
+    }
+    let hash: Vec<u8> = (ring.chunks(8))
+        .map(|bits| (0..8).fold(0, |byte, bit| byte | (u8::from(bits[bit]) << bit)))
+        .collect();
+    crate::web_request::base64(&hash)
 }
 
 /// The sign-in and the parts of Microsoft Graph that the list of apps uses.
@@ -1110,12 +1133,22 @@ pub(crate) fn office(office: &Arc<Mutex<Office>>) -> Stand {
                 );
             }
             return match office.files.get(name) {
-                Some(bytes) => says(
-                    200,
-                    json!({"id": name, "name": name.rsplit('/').next(), "size": bytes.len(),
-                    "lastModifiedDateTime": now(), "webUrl": "https://example.com",
-                    "@microsoft.graph.downloadUrl": format!("{own}/download/{name}")}),
-                ),
+                Some(bytes) => {
+                    let changed = match office.changed.as_str() {
+                        "" => now(),
+                        changed => changed.to_string(),
+                    };
+                    let mut file = json!({"mimeType": "application/pdf"});
+                    if !office.no_hashes {
+                        file["hashes"] = json!({"quickXorHash": quick_xor_hash(bytes)});
+                    }
+                    says(
+                        200,
+                        json!({"id": name, "name": name.rsplit('/').next(), "size": bytes.len(), "file": file,
+                        "lastModifiedDateTime": changed, "webUrl": "https://example.com",
+                        "@microsoft.graph.downloadUrl": format!("{own}/download/{name}")}),
+                    )
+                }
                 None => missing(),
             };
         }
@@ -1139,7 +1172,10 @@ pub(crate) fn office(office: &Arc<Mutex<Office>>) -> Stand {
                 ],
                 1,
             ),
-            ("GET", "/me/todo/lists/LIST=2/tasks") => linked(office.tasks.clone(), 2),
+            ("GET", "/me/todo/lists/LIST=2/tasks") => {
+                let size = if office.tasks.len() > 50 { 100 } else { 2 };
+                linked(office.tasks.clone(), size)
+            }
             ("POST", "/me/todo/lists/LIST=2/tasks") => {
                 let mut one = asked.json();
                 one["id"] = format!("task-{}", office.tasks.len()).into();

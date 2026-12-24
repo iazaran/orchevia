@@ -2923,6 +2923,7 @@ impl SqliteDb {
             return Ok(false);
         }
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Run(id), Utc::now())?;
+        crate::actions::hand_over(&tx, "id = ?1", params![id])?;
         Self::keep_events_in(&tx, "id = ?1", params![id])?;
         tx.execute("DELETE FROM node_results WHERE run_id = ?1", params![id])?;
         forget_lost_items(&tx, "id = ?1", params![id])?;
@@ -2942,6 +2943,7 @@ impl SqliteDb {
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         let tx = conn.transaction()?;
         crate::budget::remember_deleted(&tx, &crate::budget::Leaving::Finished, Utc::now())?;
+        crate::actions::hand_over(&tx, &finished_runs(), [])?;
         forget_lost_items(&tx, &finished_runs(), [])?;
         Self::keep_events_in(&tx, &finished_runs(), [])?;
         let removed = tx.execute(&format!("DELETE FROM runs WHERE {}", finished_runs()), [])?;
@@ -3325,10 +3327,13 @@ impl SqliteDb {
     }
 
     pub fn list_node_results(&self, run_id: &str) -> DbResult<Vec<StoredNodeResult>> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        Self::node_results_in(&*self.connection()?, run_id)
+    }
+
+    pub(crate) fn node_results_in(
+        conn: &Connection,
+        run_id: &str,
+    ) -> DbResult<Vec<StoredNodeResult>> {
         let mut stmt = conn.prepare(
             "SELECT id, run_id, node_id, status, exit_code, stdout, stderr, error, started_at, finished_at, attempt, duration_ms, structured_json
              FROM node_results WHERE run_id = ?1 ORDER BY id ASC",

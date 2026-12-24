@@ -144,6 +144,8 @@ pub struct Line {
     /// Where the key may go.
     pub hosts: Vec<String>,
     pub service: &'static Service,
+    /// It can do things there that nobody sees here.
+    pub acts: bool,
 }
 
 impl Line {

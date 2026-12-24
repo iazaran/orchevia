@@ -1,8 +1,15 @@
 import type { OutlookAccount } from './outlook';
 import { referencedVariables } from './agents';
-import { draftProblem, wordsOf, type ExactApproval, type Reviewed } from './exact';
+import {
+  draftProblem,
+  placeOf,
+  withDraft,
+  wordsOf,
+  type ExactApproval,
+  type Reviewed,
+} from './exact';
 import type { OutsideKind } from './actions';
-import type { ExactEdit, ExactSource, PlannedAction } from './exact';
+import type { ExactEdit, ExactField, ExactSource, PlannedAction } from './exact';
 import { outsideKind } from './exact-steps';
 import { makesInvoice } from './file-step';
 import type { MockBusiness } from './mock-business';
@@ -17,7 +24,7 @@ import {
   type NotReady,
   type TextCheck,
 } from './fact-check';
-import { mockShownStep } from './mock-rehearsal';
+import { mockShownStep, shownValues } from './mock-rehearsal';
 import { templatesOf, variablesIn } from './outside';
 import { dependsOnUnknown, shownReason } from './rehearsal';
 import { stepLabel } from './run-report';
@@ -186,8 +193,9 @@ export function mockExact(
           mailboxes,
           file: file(node),
         }).about.rehearsed;
+        const values = shownValues(node, vars);
         exact.actions.push(
-          checked(node, planned(node, step, kind, what, text, onlyIf), known),
+          checked(node, planned(node, step, kind, what, text, values, onlyIf), known),
         );
       } catch (error) {
         say('It could not be prepared.');
@@ -258,6 +266,7 @@ function planned(
   kind: OutsideKind,
   what: string,
   text: string,
+  values: ExactField[] | undefined,
   onlyIf: string | undefined,
 ): PlannedAction {
   const message = /^Send “([\s\S]*)” to ([\s\S]*)$/.exec(what);
@@ -286,17 +295,8 @@ function planned(
       content: text,
       most: 50_000,
     };
-  if (kind === 'app' || (kind === 'web' && node.config.http?.body?.type === 'form'))
-    return {
-      ...about,
-      does: what,
-      target: what,
-      content: '',
-      fields: text.split('\n').flatMap((line) => {
-        const at = line.indexOf(': ');
-        return at < 1 ? [] : [{ name: line.slice(0, at), value: line.slice(at + 2) }];
-      }),
-    };
+  if (values !== undefined)
+    return { ...about, does: what, target: what, content: '', fields: values };
   const target = {
     comment: /(pull request|issue) \S+$/.exec(what)?.[0],
     file: what.replace(
@@ -331,20 +331,16 @@ export function mockChange(
     ...(edit.title !== undefined && { title: edit.title }),
     ...(edit.content !== undefined && { content: edit.content }),
     ...(edit.fields !== undefined && {
-      fields: Object.fromEntries(edit.fields.map(({ name, value }) => [name, value])),
-    }),
-  };
-  const problem = draftProblem(action, { [action.nodeId]: typed });
-  if (problem !== null) throw new Error(problem);
-  const now: PlannedAction = {
-    ...action,
-    ...(edit.title !== undefined && { title: edit.title }),
-    ...(edit.content !== undefined && { content: edit.content }),
-    ...(action.fields !== undefined && {
-      fields: action.fields.map(
-        (field) => edit.fields?.find((one) => one.name === field.name) ?? field,
+      fields: Object.fromEntries(
+        edit.fields.map((field) => [placeOf(action, field), field.value]),
       ),
     }),
+  };
+  const draft = { [action.nodeId]: typed };
+  const problem = draftProblem(action, draft);
+  if (problem !== null) throw new Error(problem);
+  const now: PlannedAction = {
+    ...withDraft(action, draft),
     edited: true,
     before: action.before ?? wordsOf(action),
   };

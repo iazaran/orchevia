@@ -42,7 +42,8 @@ into another system. So you say what the agent does there:
 
 - **It can change things** (the start). Each task stands under **Sent and changed**. When an answer
   gets lost, the run stops and says so: look in the other system before you run the step again. It is
-  never repeated without your yes. A rehearsal only shows the task.
+  never repeated without your yes, also when the step may try several times. A rehearsal only shows
+  the task.
 - **It only answers.** Orchevia believes you, and treats it like any AI that only writes.
 
 Such an agent never writes drafts of workflows, repairs or summaries, and does not check the answers

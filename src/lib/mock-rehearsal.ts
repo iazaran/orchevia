@@ -7,6 +7,7 @@ import type { RecordCounts } from './records';
 import { renderPromptLenient, renderPromptStrict } from './agents';
 import { mockReply } from './mock-outlook';
 import type { OutlookAccount } from './outlook';
+import { MAX_MESSAGE_TITLE, type ExactField } from './exact';
 import { messageTarget, waitText } from './plain-steps';
 import { noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
 import { stepLabel } from './run-report';
@@ -34,6 +35,22 @@ const strict = (text: string | undefined, vars: Vars): string => {
   return result.rendered;
 };
 
+/** Values with their names, filled in. */
+const filled = (
+  values: readonly { name: string; value?: string | undefined }[],
+  vars: Vars,
+): ExactField[] =>
+  values.map(({ name, value }) => ({ name: name.trim(), value: strict(value, vars) }));
+
+/** The same for an app or a job, in a fixed order. */
+const inOrder = (values: Record<string, string> | undefined, vars: Vars): ExactField[] =>
+  Object.keys(values ?? {})
+    .sort()
+    .map((name) => ({ name, value: strict(values?.[name], vars) }));
+
+const asText = (values: readonly ExactField[]): string =>
+  values.map(({ name, value }) => `${name}: ${value}`).join('\n');
+
 const shorten = (text: string, most: number): string => {
   const letters = Array.from(text);
   return letters.length <= most ? text : `${letters.slice(0, most - 1).join('')}…`;
@@ -48,7 +65,7 @@ export function mockMessage(
   const title = strict(config.subject, vars).trim().replace(/\s+/g, ' ') || workflowName;
   const body = shorten(strict(config.message, vars).trim(), 3500);
   if (body === '') throw new Error('The message is empty, so there is nothing to send.');
-  return { title: shorten(title, 150), body };
+  return { title: shorten(title, MAX_MESSAGE_TITLE), body };
 }
 
 interface Would {
@@ -102,9 +119,7 @@ function github(op: GitHubOp, vars: Vars, branch: string): Would {
     case 'runWorkflow':
       return say(
         `Start ${strict(op.workflow, vars)} on GitHub`,
-        Object.entries(op.inputs ?? {})
-          .map(([name, value]) => `${name}: ${strict(value, vars)}`)
-          .join('\n'),
+        asText(inOrder(op.inputs, vars)),
       );
     default:
       return say('Read from GitHub');
@@ -168,9 +183,7 @@ function would(
             ? webRequestJson(body.text, known)
             : body.type === 'text'
               ? strict(body.text, known)
-              : body.fields
-                  .map((field) => `${field.name.trim()}: ${strict(field.value, known)}`)
-                  .join('\n');
+              : asText(filled(body.fields, known));
       const method = (request.method ?? 'get').toUpperCase();
       const what = `${method} ${webRequestAddress(request, known)}`;
       return letter === null
@@ -226,10 +239,7 @@ function would(
     case 'mcp':
       return {
         what: `Use “${config.mcpTool ?? ''}” of ${places.app ?? config.mcpServerId ?? 'an app'}`,
-        text: Object.entries(config.mcpArgs ?? {})
-          .map(([name, value]) => `${name}: ${strict(value, vars)}`)
-          .sort()
-          .join('\n'),
+        text: asText(inOrder(config.mcpArgs, vars)),
       };
     case 'git':
       return git(config.gitOp ?? { op: 'status' }, vars, branch);
@@ -253,6 +263,25 @@ interface Shown {
     recordsKept?: ReturnType<typeof keptAbout>;
     app?: ReturnType<typeof appAbout>['app'];
   };
+}
+
+/**
+ * What a form, an app or a job gets, value by value, for a step that sends no plain
+ * text (`plan` in `engine/exact.rs`). Never read from the text of a rehearsal:
+ * a value can have several lines.
+ */
+export function shownValues(
+  node: WorkflowNode,
+  vars: Record<string, string>,
+): ExactField[] | undefined {
+  const { config } = node;
+  if (node.type === 'mcp') return inOrder(config.mcpArgs, vars);
+  if (node.type === 'github' && config.githubOp?.op === 'runWorkflow')
+    return inOrder(config.githubOp.inputs, vars);
+  const body = node.type === 'http' ? config.http?.body : undefined;
+  if (body?.type !== 'form') return undefined;
+  const invoice = (config.http?.invoice ?? '').trim() !== '';
+  return filled(body.fields, { ...vars, ...(invoice && mockLetter().vars) });
 }
 
 /** What the preview records for a step that a rehearsal only shows. */

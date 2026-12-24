@@ -340,7 +340,8 @@ step. Keep all of these rules in your answer:\n",
 /// What the AI is told when its answer broke a check.
 pub(crate) fn again(broken: &[Broken], answer: &str) -> String {
     let mut out = String::from(
-        "\n\n## Your last answer broke a rule\n\nWrite the complete answer again. Change what \
+        "\n\n## Your last answer broke a rule\n\nThe work of this step is done. Do not do any of it \
+again, and do not change anything. Only write the complete answer again. Change what \
 breaks the rules below and keep everything else as it is. Do not write about the rules.\n",
     );
     for one in broken {

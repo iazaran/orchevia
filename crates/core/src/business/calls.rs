@@ -745,7 +745,7 @@ impl<'a> Door<'a> {
     // -- Lists -------------------------------------------------------------------------
 
     /// Everything of a list, page after page, up to `most` that `keep` lets
-    /// through.
+    /// through, and whether there is more.
     async fn list(
         &self,
         request: &Request,
@@ -753,6 +753,21 @@ impl<'a> Door<'a> {
         scope: &Scope,
         most: usize,
         deed: &Deed,
+    ) -> Result<(Vec<Value>, bool), Trouble> {
+        let mut whole = true;
+        self.pages_of(request, place, scope, most, deed, &mut whole)
+            .await
+    }
+
+    /// The same. `whole` is `false` after an answer without its list.
+    async fn pages_of(
+        &self,
+        request: &Request,
+        place: &str,
+        scope: &Scope,
+        most: usize,
+        deed: &Deed,
+        whole: &mut bool,
     ) -> Result<(Vec<Value>, bool), Trouble> {
         let single = Pages {
             by: PagesBy::Cursor,
@@ -797,7 +812,10 @@ impl<'a> Door<'a> {
             let reply = self.ask(request, scope, &extra, Some(deed)).await?;
             let rows: Vec<Value> = match at(&reply.value, place) {
                 Value::Array(rows) => rows.clone(),
-                Value::Null => Vec::new(),
+                Value::Null => {
+                    *whole = false;
+                    Vec::new()
+                }
                 _ => {
                     return Err(Trouble::here(format!(
                         "The answer of {} is not a list, as its documentation says.",
@@ -821,7 +839,10 @@ impl<'a> Door<'a> {
             let full = size > 0 && count >= size;
             let ends = said(&pages.last) == Some(Value::Bool(true))
                 || said(&pages.more) == Some(Value::Bool(false));
-            if ends || count == 0 {
+            // A page that filters its entries can be empty before the last one.
+            let goes_on = matches!(pages.by, PagesBy::Link)
+                && said(&pages.next).is_some_and(|next| !is_empty(&next));
+            if ends || (count == 0 && !goes_on) {
                 return Ok((found, false));
             }
             match pages.by {
@@ -953,7 +974,7 @@ impl<'a> Door<'a> {
         deed: &Deed,
         given: &mut Given,
     ) -> Result<Vec<(String, String)>, Trouble> {
-        let mut known: HashMap<(String, String), Vec<Record>> = HashMap::new();
+        let mut known = HashMap::new();
         let mut found = Vec::new();
         for field in &deed.fields {
             if field.finds.is_some() {
@@ -991,7 +1012,8 @@ impl<'a> Door<'a> {
         &self,
         field: &super::catalog::Field,
         text: &str,
-        known: &mut HashMap<(String, String), Vec<Record>>,
+        // What a search found, and whether there is more.
+        known: &mut HashMap<(String, String), (Vec<Record>, bool)>,
     ) -> Result<Value, Trouble> {
         let Some(finds) = &field.finds else {
             return Ok(text.into());
@@ -1011,19 +1033,17 @@ impl<'a> Door<'a> {
             }
             let scope = self.scope(&scope);
             let list = deed.list.as_deref().unwrap_or("");
-            let (rows, _) = self
+            let (rows, more) = self
                 .list(&deed.request, list, &scope, HIGHEST_MOST, deed)
                 .await
                 .map_err(|trouble| Trouble {
                     arrived: Arrived::No,
                     ..trouble
                 })?;
-            known.insert(
-                place.clone(),
-                rows.iter().map(|row| record(deed, row)).collect(),
-            );
+            let rows = rows.iter().map(|row| record(deed, row)).collect();
+            known.insert(place.clone(), (rows, more));
         }
-        let all = known.get(&place).map_or(&[][..], Vec::as_slice);
+        let (all, more) = (known.get(&place)).map_or((&[][..], false), |(all, more)| (all, *more));
         let key = alike(text);
         let number = Decimal::plain(text.trim_end_matches('%').trim());
         let value = |record: &Record, name: &str| {
@@ -1043,6 +1063,13 @@ impl<'a> Door<'a> {
             fits = all.iter().filter(also).collect();
         }
         let label = small(&field.label);
+        if more && fits.len() < 2 {
+            // Another one with this name can be among those that nobody read.
+            return Err(Trouble::here(format!(
+                "{}: {} has too many entries to be certain which one “{text}” is. Write the number of the right one instead.",
+                field.label, self.app.name
+            )));
+        }
         match fits.as_slice() {
             [one] => Ok((one.iter().find(|(name, _)| name == "id"))
                 .map_or(Value::Null, |(_, id)| id.clone())),
@@ -1282,8 +1309,14 @@ impl<'a> Door<'a> {
             needs: deed.needs.clone(),
             docs: String::new(),
         };
+        let mut whole = true;
         let rows = match list {
-            Some(place) => self.list(request, place, &scope, 200, &looks).await?.0,
+            Some(place) => {
+                let pages = self.pages_of(request, place, &scope, HIGHEST_MOST, &looks, &mut whole);
+                let (rows, more) = pages.await?;
+                whole &= !more;
+                rows
+            }
             None => {
                 let extra = Extra {
                     reads: true,
@@ -1313,19 +1346,36 @@ impl<'a> Door<'a> {
         if !own_mark && !same {
             return Ok(Seen::Unsure(String::new()));
         }
-        if !own_mark && !created.is_empty() {
+        let long_before = |row: &Value| {
+            let made = moment(&text_of(at(row, created)));
+            made.map(|made| made < since - chrono::Duration::minutes(2))
+        };
+        // The request asks for the place of the thing. What is there without
+        // being this one can have replaced it, unless it is older.
+        if let (None, Some(row)) = (list, rows.first()) {
+            let known = (wanted.iter()).all(|(place, _)| !is_empty(at(row, place)));
+            if known && found.is_empty() && *sure && long_before(row) == Some(true) {
+                return Ok(Seen::NotThere);
+            }
+            if !known || found.is_empty() {
+                return Ok(Seen::Unsure(String::new()));
+            }
+        }
+        if !own_mark && list.is_some() && !created.is_empty() {
             // Something with the same reference can be older than this try.
             let mut unclear = false;
-            found.retain(|row| match moment(&text_of(at(row, created))) {
-                Some(made) => made >= since - chrono::Duration::minutes(2),
-                None => {
-                    unclear = true;
-                    true
-                }
+            found.retain(|row| {
+                let older = long_before(row);
+                unclear |= older.is_none();
+                older != Some(true)
             });
             if unclear {
                 return Ok(Seen::Unsure(String::new()));
             }
+        }
+        // Without its own mark, another one can be among those that nobody read.
+        if !whole && (found.is_empty() || !own_mark) {
+            return Ok(Seen::Unsure(String::new()));
         }
         match found.as_slice() {
             [] if *sure => Ok(Seen::NotThere),
@@ -1344,6 +1394,23 @@ impl<'a> Door<'a> {
             ))),
         }
     }
+}
+
+/// The hash that Microsoft gives for a file: each byte starts 11 bits further
+/// on a ring of 160 bits, and the length is put over the last 64.
+pub fn quick_xor_hash(bytes: &[u8]) -> String {
+    let mut ring = [0u8; 20];
+    let mut bit = 0;
+    for byte in bytes {
+        let wide = u16::from(*byte) << (bit % 8);
+        ring[bit / 8] ^= (wide & 0xff) as u8;
+        ring[(bit / 8 + 1) % 20] ^= (wide >> 8) as u8;
+        bit = (bit + 11) % 160;
+    }
+    for (at, byte) in (bytes.len() as u64).to_le_bytes().into_iter().enumerate() {
+        ring[12 + at] ^= byte;
+    }
+    crate::web_request::base64(&ring)
 }
 
 fn hidden(value: &str) -> Result<HeaderValue, String> {

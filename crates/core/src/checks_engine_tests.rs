@@ -242,6 +242,26 @@ async fn a_step_that_acts_outside_is_not_asked_twice() {
     assert_eq!(serde_json::to_value(line[0].state).unwrap(), "confirmed");
 }
 
+/// An AI that can change files may have done its work already.
+#[tokio::test]
+async fn an_ai_that_can_change_something_does_not_do_its_work_again() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench, &["Done!", "Done."]);
+    let mut profile = bench.db.get_agent_profile("writer").unwrap().unwrap();
+    // Not the program that the tests know as one that only reads.
+    let folder = ai.dir.path().join("works");
+    std::fs::rename(ai.dir.path().join("stand-in"), &folder).unwrap();
+    profile.executable = Some(folder.join("claude").to_string_lossy().into_owned());
+    bench.db.upsert_agent_profile(&profile).unwrap();
+    let checks =
+        json!([{"says": "No exclamation marks.", "test": {"kind": "without", "words": ["!"]}}]);
+    let workflow = replies(&bench, checks, json!({}));
+    let status = go(&bench, &workflow, "r1", "a", "b").await;
+    assert_eq!((status, ai.asked().len()), (RunStatus::Failed, 1));
+    let row = answers(&bench, "r1").pop().unwrap();
+    assert!(!row.error.unwrap().contains("once more"));
+}
+
 #[tokio::test]
 async fn the_person_goes_on_with_other_words_or_with_the_same() {
     let bench = Bench::new();

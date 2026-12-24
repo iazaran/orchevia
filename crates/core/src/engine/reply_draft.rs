@@ -171,6 +171,7 @@ async fn looked_up(
     db: &SqliteDb,
     task: &TaskInput,
     goal: &Goal,
+    all: bool,
 ) -> Result<HashMap<i64, Look>, String> {
     let lines = db
         .sent_before(&task.run_id, &task.node.id)
@@ -181,9 +182,9 @@ async fn looked_up(
         if !open || line.kind != Kind::Draft || line.part != goal.mail || !line.whole() {
             continue;
         }
-        let thread = &goal.answered.thread;
-        let seen =
-            outlook::find_reply_draft(db, &goal.account, thread, &line.content, line.created_at);
+        let (account, words) = (&goal.account, &line.content);
+        let since = line.created_at;
+        let seen = outlook::find_reply_draft(db, account, &goal.answered, all, words, since);
         let look = match seen.await {
             Ok(Found::Here(draft)) => Look::There {
                 id: draft.id,
@@ -225,7 +226,7 @@ pub(super) async fn write(
         Some(Ok(goal)) => goal,
         Some(Err(problem)) => return live.fail(problem.text()),
     };
-    let looked = match looked_up(db, task, &goal).await {
+    let looked = match looked_up(db, task, &goal, draft.all).await {
         Ok(looked) => looked,
         Err(problem) => return live.fail(&problem),
     };
@@ -252,7 +253,7 @@ pub(super) async fn write(
             };
             return live.repeat(
                 &action,
-                &text,
+                Some(&text),
                 serde_json::json!({ "message": { "draft": done } }),
             );
         }
@@ -268,7 +269,7 @@ pub(super) async fn write(
         }
         Err(Problem::Unknown(why)) => {
             let thread = &goal.answered.thread;
-            match look_for(db, &goal.account, thread, &text, began, flag).await {
+            match look_for(db, &goal, draft.all, &text, began, flag).await {
                 Some(done) => {
                     let found = End::Confirmed {
                         proof: Proof::Found,
@@ -319,8 +320,8 @@ pub(super) async fn write(
 /// Look for the draft a few times. It never writes one.
 async fn look_for(
     db: &SqliteDb,
-    account: &str,
-    thread: &str,
+    goal: &Goal,
+    all: bool,
     text: &str,
     began: chrono::DateTime<chrono::Utc>,
     flag: &Arc<AtomicBool>,
@@ -329,9 +330,9 @@ async fn look_for(
         if !sleep_interruptible(*pause, flag).await {
             return None;
         }
-        if let Ok(Found::Here(draft)) =
-            outlook::find_reply_draft(db, account, thread, text, began).await
-        {
+        let (account, answered) = (&goal.account, &goal.answered);
+        let seen = outlook::find_reply_draft(db, account, answered, all, text, began);
+        if let Ok(Found::Here(draft)) = seen.await {
             return Some(draft);
         }
     }

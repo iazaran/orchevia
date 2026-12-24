@@ -144,7 +144,15 @@ fn the_list_of_apps_can_be_read_and_every_name_in_it_exists() {
             let mut known: Vec<String> = deed.fields.iter().map(|one| one.name.clone()).collect();
             known.extend(settings.clone());
             known.extend(
-                ["mark", "today", "now", "file.size", "connection.company"].map(String::from),
+                [
+                    "mark",
+                    "today",
+                    "now",
+                    "file.size",
+                    "file.hash",
+                    "connection.company",
+                ]
+                .map(String::from),
             );
             for lines in &deed.fields {
                 known.extend(lines.columns.iter().map(|one| format!("line.{}", one.name)));
@@ -1200,6 +1208,8 @@ async fn files_go_to_onedrive_and_sharepoint_and_come_back() {
         );
         let mut given = bench.given("save-file", save.clone());
         given.scope.set("file.size", 3.into());
+        let hash = quick_xor_hash(b"new");
+        given.scope.set("file.hash", hash.into());
         let door = bench.door();
         let deed = bench.deed("save-file");
         bench.stand.trick("PUT", Trick::DoAndHangUp);
@@ -1228,6 +1238,169 @@ async fn files_go_to_onedrive_and_sharepoint_and_come_back() {
         let problem = missing(&closed.db, closed.app, &closed.name(), true).unwrap();
         assert!(problem.contains("Sign in to allow it"), "{problem}");
         assert!(missing(&bench.db, bench.app, &address, true).is_none());
+    }
+}
+
+#[test]
+fn a_hash_of_microsoft_is_known() {
+    // Known values of its own algorithm.
+    assert_eq!(apps::quick_xor_hash(b""), "AAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    assert_eq!(apps::quick_xor_hash(b"J"), "SgAAAAAAAAAAAAAAAQAAAAAAAAA=");
+    assert_eq!(
+        apps::quick_xor_hash(&[0xb5, 0xb4]),
+        "taAFAAAAAAAAAAAAAgAAAAAAAAA="
+    );
+    let long: Vec<u8> = (0..1000u32).map(|n| (n * n % 251) as u8).collect();
+    for length in [0, 1, 2, 19, 20, 21, 160, 999, 1000] {
+        let bytes = &long[..length];
+        assert_eq!(
+            quick_xor_hash(bytes),
+            apps::quick_xor_hash(bytes),
+            "{length}"
+        );
+    }
+}
+
+/// A file with the same name and length is not yet the one that was sent.
+#[tokio::test]
+async fn a_file_is_only_there_with_its_own_content() {
+    for (app_id, site) in [
+        ("onedrive", None),
+        (
+            "sharepoint",
+            Some("https://contoso.sharepoint.com/sites/finance"),
+        ),
+    ] {
+        let office = Arc::new(Mutex::new(apps::Office::default()));
+        let scopes = &app(app_id).unwrap().sign_in.scopes;
+        let scopes: Vec<&str> = scopes.iter().map(String::as_str).collect();
+        let (bench, _) = microsoft(app_id, &office, &scopes);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("new.pdf");
+        std::fs::write(&path, b"%PDF new").unwrap();
+        let mut fields =
+            json!({"file": path, "folder": "Invoices", "name": "a.pdf", "there": "replace"});
+        if let Some(site) = site {
+            fields["site"] = site.into();
+        }
+        let mut given = bench.given("save-file", fields);
+        given.scope.set("file.size", 8.into());
+        given
+            .scope
+            .set("file.hash", apps::quick_xor_hash(b"%PDF new").into());
+        let (door, deed) = (bench.door(), bench.deed("save-file"));
+        let long_ago = "2026-12-01T08:00:00Z";
+        for (content, changed, no_hashes, expected) in [
+            // Somebody saved it a moment ago, perhaps over the new one.
+            (b"%PDF old", "", false, "unsure"),
+            // It is from before, so the new one never came.
+            (b"%PDF old", long_ago, false, "not there"),
+            (b"%PDF new", "", false, "there"),
+            (b"%PDF new", long_ago, false, "there"),
+            (b"%PDF new", "", true, "unsure"),
+        ] {
+            {
+                let mut office = office.lock().unwrap();
+                office
+                    .files
+                    .insert("Invoices/a.pdf".into(), content.to_vec());
+                office.changed = changed.into();
+                office.no_hashes = no_hashes;
+            }
+            let seen = door.find_again(deed, &given, chrono::Utc::now(), true);
+            let seen = match seen.await.unwrap() {
+                Seen::There { .. } => "there",
+                Seen::NotThere => "not there",
+                Seen::Unsure(_) => "unsure",
+            };
+            assert_eq!(
+                seen,
+                expected,
+                "{app_id} {changed} {no_hashes} {}",
+                String::from_utf8_lossy(content)
+            );
+        }
+    }
+}
+
+/// A search that did not see everything never says that nothing is there.
+#[tokio::test]
+async fn a_search_that_is_not_complete_says_so() {
+    let office = Arc::new(Mutex::new(apps::Office::default()));
+    let (bench, _) = microsoft("todo", &office, &["Tasks.ReadWrite"]);
+    let task = json!({"list": "Shop", "title": "Buy flour"});
+    let fill = |count: usize| {
+        let mut office = office.lock().unwrap();
+        office.tasks = (0..count)
+            .map(|n| {
+                json!({"id": format!("old-{n}"), "title": format!("Old {n}"),
+                "createdDateTime": "2026-12-01T08:00:00Z"})
+            })
+            .collect();
+    };
+    fill(200);
+    bench.run("add-task", task.clone()).await.unwrap();
+    assert_eq!(
+        there(bench.look("add-task", task.clone()).await),
+        "task-200"
+    );
+    fill(1200);
+    bench.run("add-task", task.clone()).await.unwrap();
+    let seen = bench.look("add-task", task.clone()).await;
+    assert!(matches!(seen, Seen::Unsure(_)), "{seen:?}");
+    fill(3);
+    assert_eq!(bench.look("add-task", task.clone()).await, Seen::NotThere);
+    // An answer without its list says nothing.
+    let tasks = "GET /v1.0/me/todo/lists/LIST=2/tasks";
+    bench
+        .stand
+        .trick(tasks, Trick::Answer(says(200, json!({}))));
+    let seen = bench.look("add-task", task.clone()).await;
+    assert!(matches!(seen, Seen::Unsure(_)), "{seen:?}");
+    // A page can be empty although more pages come.
+    let more = format!(
+        "{}/v1.0/me/todo/lists/LIST=2/tasks?skiptoken=0",
+        bench.stand.url()
+    );
+    fill(0);
+    bench.run("add-task", task.clone()).await.unwrap();
+    let empty = says(200, json!({"value": [], "@odata.nextLink": more}));
+    bench.stand.trick(tasks, Trick::Answer(empty));
+    assert_eq!(there(bench.look("add-task", task).await), "task-0");
+}
+
+#[tokio::test]
+async fn a_name_is_only_taken_when_every_entry_was_seen() {
+    let partners = |others: usize| {
+        let mut all: Vec<Value> = (0..others)
+            .map(|n| json!({"id": n + 10, "name": format!("Bakery Janssens {n}")}))
+            .collect();
+        all.push(json!({"id": 7, "name": "Bakery Janssens"}));
+        all.push(json!({"id": 8, "name": "Bakery Janssens"}));
+        apps::rows(all)
+    };
+    for (others, problem) in [
+        (3, "is there 2 times"),
+        // The second one is behind the end of what is read.
+        (999, "Write the number of the right one"),
+        (1500, "Write the number of the right one"),
+    ] {
+        let stand = apps::odoo(&apps::rows(vec![]), &partners(others));
+        let one = Some(("1", "My Company"));
+        let bench = Bench::with("odoo", stand, "", &OLD[..1], one, "good-key");
+        let lines = "[{\"description\": \"Bread\", \"price\": \"3\"}]";
+        let invoice = json!({"customer": "Bakery Janssens", "lines": lines});
+        let said = bench.no("create-invoice-draft", invoice).await;
+        assert!(said.contains(problem), "{others}: {said}");
+        assert!(!said.contains("999 times"), "{said}");
+        // Its number is always clear.
+        let mut given = bench.given(
+            "create-invoice-draft",
+            json!({"customer": "8", "lines": lines}),
+        );
+        let deed = bench.deed("create-invoice-draft");
+        bench.door().resolve(deed, &mut given).await.unwrap();
+        assert_eq!(given.scope.get("customer"), &json!(8));
     }
 }
 
@@ -1326,6 +1499,130 @@ async fn a_connection_is_checked_before_it_is_kept_and_its_key_stays_out_of_the_
     remove(&bench.db, "holded", &bench.name()).await.unwrap();
     assert!(crate::keys::list(&bench.db).unwrap().is_empty());
     assert!(list(&bench.db).unwrap().is_empty());
+}
+
+/// What the person does while an app takes its time to answer counts more than
+/// the answer.
+#[tokio::test]
+async fn a_look_never_brings_a_connection_back() {
+    const PLACE: &str = "apps.connections";
+    let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+    // What is in the list when the answer goes out.
+    let meanwhile: Arc<Mutex<Option<String>>> = Arc::default();
+    let company = Arc::new(Mutex::new(55));
+    let stand = {
+        let (db, meanwhile, company) = (
+            Arc::clone(&db),
+            Arc::clone(&meanwhile),
+            Arc::clone(&company),
+        );
+        Stand::start(move |_| {
+            if let Some(list) = meanwhile.lock().unwrap().take() {
+                db.set_setting(PLACE, &list).unwrap();
+            }
+            let id = *company.lock().unwrap();
+            says(
+                200,
+                json!({"company": {"id": id, "name": format!("Number {id}")}}),
+            )
+        })
+    };
+    let name = format!("Test {}", stand.port);
+    let sarl = Some(("55", "Number 55"));
+    connect(&db, "pennylane", &name, &stand.url(), &[], sarl, "good-key");
+    let before = db.get_setting(PLACE).unwrap().unwrap();
+    let kept =
+        || -> Value { serde_json::from_str(&db.get_setting(PLACE).unwrap().unwrap()).unwrap() };
+
+    // Removed meanwhile.
+    *meanwhile.lock().unwrap() = Some("[]".into());
+    let problem = check(&db, "pennylane", &name).await.unwrap_err();
+    assert!(problem.contains("removed or changed"), "{problem}");
+    assert_eq!(kept(), json!([]));
+    db.set_setting(PLACE, &before).unwrap();
+    *meanwhile.lock().unwrap() = Some("[]".into());
+    let chosen = choose_company(&db, "pennylane", &name, "55").await;
+    assert!(chosen.unwrap_err().contains("removed or changed"));
+    assert_eq!(kept(), json!([]));
+
+    // Another key or company meanwhile.
+    for (field, value) in [
+        ("key", json!("another-key")),
+        ("company", json!({"id": "56", "name": "Another"})),
+    ] {
+        let mut now: Value = serde_json::from_str(&before).unwrap();
+        now[0][field] = value;
+        db.set_setting(PLACE, &before).unwrap();
+        *meanwhile.lock().unwrap() = Some(now.to_string());
+        assert!(check(&db, "pennylane", &name).await.is_err(), "{field}");
+        assert_eq!(kept(), now, "{field}");
+    }
+
+    // Nothing happened meanwhile.
+    db.set_setting(PLACE, &before).unwrap();
+    let saved = check(&db, "pennylane", &name).await.unwrap();
+    assert!(saved.connection.checked_at.is_some());
+    assert_eq!(saved.connection.company.unwrap().id, "55");
+    // The same look twice at once is no change.
+    let (one, two) = tokio::join!(
+        check(&db, "pennylane", &name),
+        check(&db, "pennylane", &name)
+    );
+    assert!(one.is_ok() && two.is_ok());
+}
+
+/// Run this test once more in a program of its own with the clock of New York.
+#[cfg(unix)]
+#[test]
+fn a_time_that_the_clock_shows_twice_is_never_guessed() {
+    const ZONE: &str = "ORCHEVIA_TEST_ZONE";
+    if std::env::var_os(ZONE).is_none() {
+        let again = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "business::tests::a_time_that_the_clock_shows_twice_is_never_guessed",
+            ])
+            .env("TZ", "America/New_York")
+            .env(ZONE, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&again.stdout).into_owned();
+        assert!(again.status.success(), "{said}");
+        assert!(said.contains("1 passed"), "{said}");
+        return;
+    }
+    let deed = app("calendar").unwrap().action("add-event").unwrap();
+    let read = |start: &str| {
+        let texts = [
+            ("title", "Call"),
+            ("start", start),
+            ("end", "2026-11-01 05:00"),
+        ];
+        let texts = texts.map(|(name, text)| (name.to_string(), text.to_string()));
+        fields::read(deed, &texts.into_iter().collect())
+    };
+    let utc = |given: &Given| fill::fill(&json!("{start|utc}"), &given.scope).unwrap();
+    for (start, expected) in [
+        ("2026-11-01T01:30:00-04:00", "2026-11-01T05:30:00"),
+        ("2026-11-01T01:30:00-05:00", "2026-11-01T06:30:00"),
+        ("2026-11-01T06:30:00Z", "2026-11-01T06:30:00"),
+        ("2026-11-01 00:30", "2026-11-01T04:30:00"),
+        ("2026-11-01 02:30", "2026-11-01T07:30:00"),
+        ("2026-12-28T14:00:00+01:00", "2026-12-28T13:00:00"),
+    ] {
+        let given = read(start).unwrap();
+        assert_eq!(utc(&given), Some(json!(expected)), "{start}");
+        // What the approval shows is read as the same moment.
+        let again = fields::read(deed, &fields::back(&given.shown, given.most)).unwrap();
+        assert_eq!(utc(&again), Some(json!(expected)), "{start}");
+    }
+    let problem = read("2026-11-01 01:30").unwrap_err();
+    assert!(problem.contains("twice"), "{problem}");
+    for offered in ["2026-11-01 01:30:00-04:00", "2026-11-01 01:30:00-05:00"] {
+        assert!(problem.contains(offered), "{problem}");
+        assert!(read(offered).is_ok());
+    }
+    assert!(read("2026-03-08 02:30").unwrap_err().contains("skips"));
 }
 
 #[tokio::test]

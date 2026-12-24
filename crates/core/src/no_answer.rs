@@ -23,6 +23,8 @@ pub(crate) const MARK: &str = "noAnswer";
 pub(crate) const STANDS_IN: &str = "standsIn";
 /// A try that failed before the AI used a tool.
 pub(crate) const UNTOUCHED: &str = "untouched";
+/// An agent of another system got the task. Nobody sees here what it did.
+pub(crate) const AT_WORK: &str = "atWork";
 
 /// Why there was no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

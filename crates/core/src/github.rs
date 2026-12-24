@@ -593,6 +593,7 @@ pub fn create_pr(
     }
     let argv = preview_create_pr(request);
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let began = chrono::Utc::now();
     let out = runner.run(cwd, &refs)?;
     // gh prints the new PR's URL: read that PR back by number.
     if let Some(number) = pr_number_from_url(&out) {
@@ -618,14 +619,15 @@ pub fn create_pr(
             }),
         );
     }
-    // Otherwise find it by its head branch. A fork head (`owner:branch`) is
-    // listed by its branch alone; branch names cannot contain ':'.
-    let head = request.head.trim();
-    let branch = head.rsplit_once(':').map_or(head, |(_, branch)| branch);
-    let prs = list_prs(runner, cwd, "open")?;
-    prs.into_iter()
-        .find(|pr| pr.head_branch == branch)
-        .ok_or_else(|| "PR created but could not be read back.".to_string())
+    let wanted = NewPr {
+        head: &request.head,
+        base: &request.base,
+        title: &request.title,
+        body: &request.body,
+    };
+    let (number, _) = find_new_pr(runner, cwd, &wanted, &began)?
+        .ok_or("PR created but could not be read back.")?;
+    pr_details(runner, cwd, number.parse().unwrap_or_default())
 }
 
 /// The number in a `…/pull/<n>` URL printed by `gh pr create`.
@@ -744,31 +746,84 @@ pub(crate) fn comment_id(url: &str) -> Option<String> {
     known.then(|| id.to_string())
 }
 
-/// A pull request from this branch since a moment: its number and its address.
+/// The pull request that a step was about to open.
+pub(crate) struct NewPr<'a> {
+    /// The branch, with its owner in front when it is in a fork.
+    pub head: &'a str,
+    pub base: &'a str,
+    pub title: &'a str,
+    pub body: &'a str,
+}
+
+/// How many pull requests of one branch are looked at.
+const MOST_PRS: usize = 100;
+
+/// The person's own pull request with exactly this content since a moment: its
+/// number and its address. An error: there is one that may be it, or not.
 pub(crate) fn find_new_pr(
     runner: &GhRunner,
     cwd: &str,
-    head: &str,
+    wanted: &NewPr<'_>,
     since: &chrono::DateTime<chrono::Utc>,
 ) -> Result<Option<(String, String)>, String> {
-    let branch = head
-        .rsplit_once(':')
-        .map_or(head, |(_, branch)| branch)
-        .trim();
-    let fields = "number,url,createdAt";
+    // Branch names cannot contain ':'.
+    let (owner, branch) = match wanted.head.trim().rsplit_once(':') {
+        Some((owner, branch)) => (owner.to_string(), branch),
+        None => (repo_identity(runner, cwd)?.owner, wanted.head.trim()),
+    };
+    let fields =
+        "number,url,createdAt,headRefName,baseRefName,headRepositoryOwner,author,title,body";
+    let most = MOST_PRS.to_string();
     let out = runner.run(
         cwd,
         &[
-            "pr", "list", "--head", branch, "--state", "all", "--json", fields,
+            "pr", "list", "--head", branch, "--state", "all", "--limit", &most, "--json", fields,
         ],
     )?;
     let all: Vec<serde_json::Value> = serde_json::from_str(out.trim())
         .map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
-    let found = all.iter().find(|one| made_since(one, since));
-    Ok(found.map(|one| {
-        let url = one["url"].as_str().unwrap_or("").to_string();
-        (one["number"].to_string(), url)
-    }))
+    let same_name = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+    let new: Vec<&serde_json::Value> = (all.iter())
+        .filter(|one| made_since(one, since))
+        .filter(|one| {
+            one["baseRefName"]
+                .as_str()
+                .is_none_or(|base| base == wanted.base.trim())
+        })
+        // The owner of a fork that is gone is not known.
+        .filter(|one| {
+            let from = one["headRepositoryOwner"]["login"].as_str();
+            from.is_none_or(|from| same_name(from, &owner))
+        })
+        .collect();
+    let cannot_tell = || {
+        "There is a pull request from this branch, and nobody can tell whether it is the one of this step.".to_string()
+    };
+    let one = match new.as_slice() {
+        // The newest come first, so an old one says that no new one is missing.
+        [] if all.len() < MOST_PRS || all.iter().any(|one| !made_since(one, since)) => {
+            return Ok(None)
+        }
+        [one] => one,
+        _ => return Err(cannot_tell()),
+    };
+    let plain = |text: &str| text.replace("\r\n", "\n").trim().to_string();
+    let says = |name: &str, text: &str| {
+        one[name]
+            .as_str()
+            .is_some_and(|there| plain(there) == plain(text))
+    };
+    let me = auth_status(runner).user.ok_or_else(cannot_tell)?;
+    let ours = says("baseRefName", wanted.base)
+        && says("title", wanted.title)
+        && says("body", wanted.body)
+        && one["headRepositoryOwner"]["login"].is_string()
+        && (one["author"]["login"].as_str()).is_some_and(|author| same_name(author, &me));
+    if !ours {
+        return Err(cannot_tell());
+    }
+    let url = one["url"].as_str().unwrap_or("").to_string();
+    Ok(Some((one["number"].to_string(), url)))
 }
 
 /// `owner/name` of the project in a folder, as its remote says. Nothing is
@@ -1314,15 +1369,15 @@ pub fn dispatch_workflow(
 /// this machine and GitHub).
 const DISPATCH_SKEW_SECS: i64 = 60;
 
-/// The newest `workflow_dispatch` run of `workflow` created at or after
-/// `since` (RFC 3339), on `git_ref` when given.
-pub fn find_dispatched_run(
+/// The `workflow_dispatch` runs of `workflow` that this person started at or
+/// after `since`, on `git_ref` when given. `me` is their name on GitHub.
+pub fn dispatched_runs(
     runner: &GhRunner,
     cwd: &str,
-    workflow: &str,
-    git_ref: &str,
+    (workflow, git_ref): (&str, &str),
+    me: Option<&str>,
     since: &chrono::DateTime<chrono::Utc>,
-) -> Result<Option<u64>, String> {
+) -> Result<Vec<u64>, String> {
     let mut args: Vec<String> = [
         "run",
         "list",
@@ -1341,6 +1396,9 @@ pub fn find_dispatched_run(
     if !git_ref.trim().is_empty() {
         args.push(format!("--branch={}", branch_name(git_ref)));
     }
+    if let Some(me) = me {
+        args.push(format!("--user={me}"));
+    }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = runner.run(cwd, &refs)?;
     let runs: Vec<serde_json::Value> =
@@ -1355,7 +1413,7 @@ pub fn find_dispatched_run(
                 .is_some_and(|at| at.with_timezone(&chrono::Utc) >= earliest)
         })
         .filter_map(|run| run.get("databaseId").and_then(|v| v.as_u64()))
-        .max())
+        .collect())
 }
 
 /// An Actions run's state.

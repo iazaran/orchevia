@@ -103,6 +103,8 @@ pub(crate) struct Answered {
     pub subject: String,
     /// Who wrote it.
     pub from: String,
+    /// The addresses that an answer goes to.
+    pub back_to: Vec<String>,
     /// The mailbox that it is in.
     pub address: String,
 }
@@ -135,13 +137,18 @@ pub(crate) async fn mail_to_answer(
     mail: &str,
 ) -> Result<Answered, Problem> {
     let mailbox = Mailbox::open(db, account)?;
-    one(&mailbox, mail, "id,conversationId,subject,from")
+    one(&mailbox, mail, "id,conversationId,subject,from,replyTo")
         .await?
         .and_then(|mail| {
             let sender = &mail["from"]["emailAddress"];
             let text = |value: &Value| value.as_str().unwrap_or("").trim().to_string();
             let (name, address) = (text(&sender["name"]), text(&sender["address"]));
+            let mut back_to = people(&mail, "replyTo");
+            if back_to.is_empty() {
+                back_to.push(address.clone());
+            }
             Some(Answered {
+                back_to,
                 thread: id_in(&mail, "conversationId")?,
                 subject: text(&mail["subject"]),
                 from: if name.is_empty() || name == address {
@@ -216,15 +223,28 @@ pub(crate) async fn create_reply_draft(
 
 pub(crate) const NO_MAIL: &str = "This is not a mail of Outlook. Use the value “Mail in Outlook” of an automation that waits for new mails.";
 
-/// Look for a reply that may have been written: in this thread, with exactly
-/// this text, not made before `not_before`. This only reads.
+const NOT_COMPLETE: &str =
+    "Microsoft did not show this whole conversation. Open it in Outlook and look for the draft there.";
+
+/// Whether a draft or mail goes to those that the answer is for.
+fn is_for(written: &Draft, answered: &Answered, all: bool) -> bool {
+    let has = |list: &[String], one: &String| list.iter().any(|it| it.eq_ignore_ascii_case(one));
+    answered.back_to.iter().all(|one| has(&written.to, one))
+        && (all || written.to.iter().all(|one| has(&answered.back_to, one)))
+}
+
+/// Look for a reply that may have been written: in the thread of this mail, by
+/// this mailbox, for the same people, with exactly this text and not made
+/// before `not_before`. This only reads.
 pub(crate) async fn find_reply_draft(
     db: &SqliteDb,
     account: &str,
-    thread: &str,
+    answered: &Answered,
+    all: bool,
     text: &str,
     not_before: DateTime<Utc>,
 ) -> Result<Found, Problem> {
+    let thread = &answered.thread;
     if !is_id(thread) {
         return Err(here("This is not a thread of Outlook."));
     }
@@ -239,6 +259,8 @@ pub(crate) async fn find_reply_draft(
     let mut behind = chrono::Duration::zero();
     // Something newer that the person's mailbox wrote here, with other words.
     let mut similar = false;
+    // The same words for other people, or from an address nobody knows here.
+    let mut other = false;
     while let Some(path) = next.take() {
         pages += 1;
         if pages > MAX_PAGES {
@@ -246,35 +268,46 @@ pub(crate) async fn find_reply_draft(
                 "This thread is too long to look through. Open it in Outlook and look for the draft there.".into(),
             ));
         }
+        // What is on a page that is missing, nobody knows.
         let Some((page, date)) = mailbox.get_with_date(&path, AS_TEXT).await? else {
-            break;
+            return Ok(Found::CannotSay(NOT_COMPLETE.into()));
+        };
+        let Some(mails) = page["value"].as_array() else {
+            return Ok(Found::CannotSay(NOT_COMPLETE.into()));
         };
         if let Some(date) = date {
             behind = date - Utc::now();
         }
         // Times of Microsoft have whole seconds.
         let since = not_before + behind - chrono::Duration::seconds(3);
-        let newer = page["value"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|mail| {
-                let made = mail["createdDateTime"].as_str();
-                made.and_then(|at| at.parse::<DateTime<Utc>>().ok())
-                    .is_some_and(|at| at >= since)
-            });
+        let newer = mails.iter().filter(|mail| {
+            let made = mail["createdDateTime"].as_str();
+            made.and_then(|at| at.parse::<DateTime<Utc>>().ok())
+                .is_some_and(|at| at >= since)
+        });
         for mail in newer {
-            if same_words(&words(mail), text) {
-                if let Some(found) = draft(account, mail) {
-                    return Ok(Found::Here(found));
-                }
-            }
-            similar |= mail["isDraft"] == true
+            let own = mail["isDraft"] == true
                 || mail["from"]["emailAddress"]["address"]
                     .as_str()
                     .is_some_and(|from| from.eq_ignore_ascii_case(&mailbox.account.address));
+            let written = draft(account, mail).filter(|_| same_words(&words(mail), text));
+            match written {
+                Some(written) if is_for(&written, answered, all) => {
+                    if own {
+                        return Ok(Found::Here(written));
+                    }
+                    other = true;
+                }
+                Some(_) if own => other = true,
+                _ => similar |= own,
+            }
         }
         next = page["@odata.nextLink"].as_str().map(str::to_string);
+    }
+    if other {
+        return Ok(Found::CannotSay(
+            "This conversation has a newer draft or answer with the same words, but it is not certain that it is this one. Open it in Outlook and see who gets it.".into(),
+        ));
     }
     // The person can have changed or sent it, or Outlook added something to it.
     if similar {
@@ -335,15 +368,18 @@ pub async fn draft_of_run(db: &SqliteDb, run_id: &str, result_id: i64) -> Result
     Ok(open_draft(db, &draft.account, &draft.id, &text).await?)
 }
 
+/// The addresses in one list of a mail.
+fn people(mail: &Value, list: &str) -> Vec<String> {
+    let list = mail[list].as_array().into_iter().flatten();
+    list.filter_map(|one| one["emailAddress"]["address"].as_str())
+        .map(|address| crate::watch::plain_line(address, 200))
+        .filter(|address| !address.is_empty())
+        .collect()
+}
+
 fn draft(account: &str, value: &Value) -> Option<Draft> {
-    let people = |name: &str| {
-        let list = value[name].as_array().into_iter().flatten();
-        list.filter_map(|one| one["emailAddress"]["address"].as_str())
-            .map(|address| crate::watch::plain_line(address, 200))
-            .collect::<Vec<_>>()
-    };
-    let mut to = people("toRecipients");
-    to.extend(people("ccRecipients"));
+    let mut to = people(value, "toRecipients");
+    to.extend(people(value, "ccRecipients"));
     to.truncate(100);
     let link = value["webLink"].as_str().unwrap_or("");
     let link = if link.starts_with("https://") {

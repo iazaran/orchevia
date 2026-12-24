@@ -409,11 +409,34 @@ fn kept(db: &SqliteDb, app: &App, name: &str) -> Result<Connection, String> {
         .ok_or_else(|| format!("The connection “{}” is not on this computer.", name.trim()))
 }
 
+/// Keep what a look found out. An app can take its time to answer: what the
+/// person removed or changed meanwhile stays as they left it.
+fn keep_look(
+    db: &SqliteDb,
+    was: &Connection,
+    found: impl FnOnce(&mut Connection),
+) -> Result<(), String> {
+    let kept = change(db, |all| {
+        let is_same = |one: &&mut Connection| {
+            (&one.app, &one.name, &one.settings, &one.key, &one.company)
+                == (&was.app, &was.name, &was.settings, &was.key, &was.company)
+        };
+        all.iter_mut().find(is_same).map(found).is_some()
+    })?;
+    if kept {
+        return Ok(());
+    }
+    Err(format!(
+        "The connection “{}” was removed or changed while Orchevia looked at it. Check it again.",
+        was.name
+    ))
+}
+
 /// Look whether a connection still works, and which company it opens now.
 pub async fn check(db: &SqliteDb, app_id: &str, name: &str) -> Result<Saved, String> {
     let app = app(app_id).ok_or("Orchevia does not know this app.")?;
-    let mut connection = kept(db, app, name)?;
-    let looked = match Door::of(db, app, &connection) {
+    let was = kept(db, app, name)?;
+    let looked = match Door::of(db, app, &was) {
         Ok(door) => door.check().await,
         Err(problem) => Err(Trouble::here(problem)),
     };
@@ -421,15 +444,21 @@ pub async fn check(db: &SqliteDb, app_id: &str, name: &str) -> Result<Saved, Str
     match looked {
         Ok(companies) => {
             // The person asked for this look, so what it opens now counts.
+            let mut connection = was.clone();
             choose(&mut connection, &companies);
             connection.checked_at = Some(Utc::now());
             connection.problem = String::new();
-            put(db, connection.clone())?;
+            keep_look(db, &was, |one| *one = connection.clone())?;
             Ok(saved(connection, companies))
         }
         Err(trouble) => {
             if matches!(trouble.status, 401) {
-                note(db, app, name, &trouble.message);
+                keep_look(db, &was, |one| {
+                    // Not about a key that was saved meanwhile.
+                    if one.checked_at == was.checked_at {
+                        one.problem.clone_from(&trouble.message);
+                    }
+                })?;
             }
             Err(trouble.message)
         }
@@ -444,15 +473,16 @@ pub async fn choose_company(
     company: &str,
 ) -> Result<ConnectionInfo, String> {
     let app = app(app_id).ok_or("Orchevia does not know this app.")?;
-    let mut connection = kept(db, app, name)?;
-    let door = Door::of(db, app, &connection)?;
+    let was = kept(db, app, name)?;
+    let door = Door::of(db, app, &was)?;
     let companies = door.check().await.map_err(|trouble| trouble.message)?;
     let chosen = companies.into_iter().find(|one| one.id == company);
+    let mut connection = was.clone();
     connection.company = Some(chosen.ok_or("The key does not open this company any more.")?);
     connection.checked_at = Some(Utc::now());
     connection.problem = String::new();
     forget_companies();
-    put(db, connection.clone())?;
+    keep_look(db, &was, |one| *one = connection.clone())?;
     Ok(connection.into())
 }
 
@@ -469,20 +499,6 @@ pub async fn remove(db: &SqliteDb, app_id: &str, name: &str) -> Result<(), Strin
     change(db, |all| {
         all.retain(|one| !(one.app == connection.app && one.name == connection.name));
     })
-}
-
-/// Note what the person has to do, or that all is well again.
-pub(super) fn note(db: &SqliteDb, app: &App, name: &str, problem: &str) {
-    let known = all(db).unwrap_or_default();
-    let differs =
-        |one: &Connection| one.app == app.id && same(&one.name, name) && one.problem != problem;
-    if known.iter().any(differs) {
-        let _ = change(db, |all| {
-            for one in all.iter_mut().filter(|one| differs(one)) {
-                one.problem = problem.to_string();
-            }
-        });
-    }
 }
 
 // -- Opening the door -------------------------------------------------------------

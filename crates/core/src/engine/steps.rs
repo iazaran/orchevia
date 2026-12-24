@@ -9,7 +9,8 @@ use std::time::SystemTime;
 
 /// A step's text in a message. Chat services refuse longer ones.
 pub(super) const MAX_MESSAGE_CHARS: usize = 3_500;
-const MAX_TITLE_CHARS: usize = 150;
+use crate::exact::MAX_MESSAGE_TITLE as MAX_TITLE_CHARS;
+const NOTHING_SENT: &str = "Nothing was sent, because the step stopped before that.";
 /// How often a run looks again when others take its new items.
 const MAX_CLAIMS: usize = 5;
 
@@ -98,17 +99,25 @@ impl<'a> Live<'a> {
         TaskOutcome::Succeeded
     }
 
-    /// An earlier try did it, so the step only says so.
+    /// An earlier try did it, so the step only says so. Without its answer from
+    /// then, a later step that needs it would go on with nothing.
     pub(super) fn repeat(
         self,
         action: &Action,
-        said: &str,
+        said: Option<&str>,
         mut about: serde_json::Value,
     ) -> TaskOutcome {
-        about["doneBefore"] = action.id.into();
+        let mut note = sending::already(action);
+        if said.is_none() {
+            if let Some(problem) = sending::needs_answer(self.db, self.task) {
+                return self.fail(&problem);
+            }
+            note.push_str("\nIts answer from then is not known here.");
+        }
+        about[sending::DONE_BEFORE] = action.id.into();
         self.finish(NewNodeResult {
-            stdout: said,
-            stderr: &sending::already(action),
+            stdout: said.unwrap_or_default(),
+            stderr: &note,
             structured_json: &about.to_string(),
             ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
         });
@@ -159,15 +168,15 @@ fn web_line(
         }
     }
     // The same change once more leaves everything as it is.
-    let look = |_: &Action| {
-        if request.method.repeatable() {
+    let look = |one: &Action| {
+        if request.method.repeatable() && one.says(Kind::Web, &intent) {
             Look::Harmless
         } else {
             Look::Unknown
         }
     };
     if letter.is_none() {
-        return sending.begin(Kind::Web, intent, look).map(Some);
+        return sending.begin(Kind::Web, intent.clone(), look).map(Some);
     }
     let start = sending.begin(Kind::Web, intent.clone(), look)?;
     // Two runs that look at the same moment both find nothing. The one that
@@ -227,7 +236,8 @@ pub(super) async fn web_request(
     };
     let line = match line {
         Some(Start::Done(action)) => {
-            return live.repeat(&action, &sending.said_then(&action), serde_json::json!({}));
+            let said = sending.said_then(&action);
+            return live.repeat(&action, said.as_deref(), serde_json::json!({}));
         }
         Some(Start::Ask(problem)) => return live.fail(&problem),
         Some(Start::Go(id)) => Some(id),
@@ -270,7 +280,7 @@ pub(super) async fn web_request(
         Err(failed) if failed.cancelled => return live.cancel(),
         Err(failed) => (failed.answer.map(|answer| *answer), Some(failed.message)),
     };
-    let about = answer.as_ref().map_or(serde_json::json!({}), |answer| {
+    let mut about = answer.as_ref().map_or(serde_json::json!({}), |answer| {
         serde_json::json!({ "http": {
             "method": request.method.name(),
             "status": answer.status,
@@ -278,6 +288,9 @@ pub(super) async fn web_request(
             "tries": answer.tries,
         }})
     });
+    if let Some(id) = line {
+        about[sending::SENT] = id.into();
+    }
     let text = answer.as_ref().map(|a| a.text.clone()).unwrap_or_default();
     let cut = answer.as_ref().is_some_and(|a| a.cut) || text.chars().count() > MAX_STREAM_CHARS;
     let note = answer.as_ref().and_then(|a| a.note);
@@ -725,6 +738,7 @@ fn file_line(
     };
     let found = std::cell::RefCell::new(None);
     let look = |one: &Action| {
+        *found.borrow_mut() = None;
         // A line keeps only the beginning of a very long text.
         let text = if one.says(Kind::File, &intent) {
             write.text
@@ -946,6 +960,18 @@ pub(super) struct Receiver {
     pub name: String,
 }
 
+impl Receiver {
+    /// The words for this one. A service can get another name or address.
+    pub fn gets(self, words: Intent) -> Intent {
+        Intent {
+            place: crate::actions::digest(&[&self.id, &self.address]),
+            part: self.id,
+            target: self.name,
+            ..words
+        }
+    }
+}
+
 /// Who gets a message to `to` now, without the Inbox of this computer.
 pub(super) fn receivers(db: &SqliteDb, to: &str) -> Vec<Receiver> {
     let found = crate::standing::addresses(db, to).unwrap_or_default();
@@ -1026,24 +1052,44 @@ pub(super) async fn message(
     // did not get it.
     let sending = sending::Sending::of(db, task);
     let mut places = Vec::new();
+    let mut late = Vec::new();
     let mut missed = Vec::new();
     let mut lines: Vec<(String, i64)> = Vec::new();
     let mut now: Vec<(String, String)> = Vec::new();
     let mut asks = None;
-    for one in receivers(db, &to) {
+    let all = receivers(db, &to);
+    if let Some(approved) = task.approved.as_ref().filter(|_| !sending.is_done()) {
+        match crate::standing::place_of(db, &to) {
+            Ok(place) if place == approved.action.place => {}
+            Ok(_) => return live.fail(
+                "Who gets this message changed after your yes. Nothing was sent. Go on with the run to look at it again.",
+            ),
+            Err(error) => return live.fail(&error.to_string()),
+        }
+    }
+    for one in all {
         let allowed = |list: &Vec<(String, String)>| {
             (list.iter()).any(|(id, address)| *id == one.id && *address == one.address)
         };
         if !only.as_ref().is_none_or(allowed) {
             continue;
         }
-        let intent = Intent {
-            part: one.id.clone(),
-            target: one.name.clone(),
+        let intent = one.clone().gets(Intent {
             title: title.clone(),
             content: body.clone(),
             ..Intent::default()
-        };
+        });
+        // The person saw that the message went out already, and nobody asked
+        // them about somebody who was added since.
+        if sending.is_done() {
+            let doing = sending.doing(Kind::Message);
+            match db.all_done(doing, std::slice::from_ref(&intent)) {
+                Ok(true) => places.push(one.name),
+                Ok(false) => late.push(one.name),
+                Err(error) => return live.fail(&error.to_string()),
+            }
+            continue;
+        }
         // Nobody can look whether a message arrived.
         match sending.begin(Kind::Message, intent, |_| Look::Unknown) {
             Ok(Start::Go(id)) => {
@@ -1052,11 +1098,38 @@ pub(super) async fn message(
             }
             Ok(Start::Done(_)) => places.push(one.name),
             Ok(Start::Ask(problem)) => asks = Some(problem),
-            Err(problem) => return live.fail(&problem),
+            Err(problem) => {
+                for (_, id) in &lines {
+                    sending.end(*id, &End::refused(NOTHING_SENT));
+                }
+                return live.fail(&problem);
+            }
         }
     }
     let had = places.len();
-    if to.is_empty() || to == "inbox" {
+    if sending.is_done() {
+        places.sort();
+        let mut note =
+            String::from("An earlier try already sent this message, so it was not sent again.");
+        if !late.is_empty() {
+            note.push_str(&format!(
+                "\nNot sent to somebody who was not there then: {}. Start the workflow again to send it to them too.",
+                late.join(", ")
+            ));
+        }
+        let about = serde_json::json!({ "message": { "sentTo": places } });
+        live.finish(NewNodeResult {
+            stdout: &body,
+            stderr: &note,
+            structured_json: &about.to_string(),
+            ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+        });
+        return TaskOutcome::Succeeded;
+    }
+    // Whoever has it got it after the Inbox of this computer.
+    if had > 0 && to.is_empty() {
+        places.push("Inbox".to_string());
+    } else if to.is_empty() || to == "inbox" {
         let shown = {
             let (db, title, body) = (Arc::clone(db), title.clone(), body.clone());
             let run_id = task.run_id.clone();
@@ -1076,7 +1149,8 @@ pub(super) async fn message(
     if to != "inbox" && (!now.is_empty() || nobody) {
         let sent = crate::notify::deliver(crate::notify::Message {
             to: (!to.is_empty()).then(|| to.clone()),
-            only: if nobody { only } else { Some(now) },
+            // Nobody has a line in the record then, so nobody may get it.
+            only: Some(now),
             title,
             body: body.clone(),
             run_id: task.run_id.clone(),
@@ -1136,7 +1210,7 @@ fn close_messages(
             Some(Received::Yes) => End::answered("", ""),
             Some(Received::No(problem)) => End::refused(problem),
             Some(Received::Maybe(problem)) => End::lost(problem),
-            None => End::refused("It was switched off or removed at that moment."),
+            None => End::lost("The app did not say whether it was sent."),
         };
         sending.end(*id, &end);
     }

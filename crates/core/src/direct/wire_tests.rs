@@ -21,6 +21,7 @@ fn read(protocol: Protocol, events: &[Value]) -> Reader {
 
 fn line(service: &str) -> Line {
     Line {
+        acts: false,
         client: reqwest::Client::new(),
         address: "https://ai.example.com/v1".into(),
         key: Some("sk-secret-123456".into()),

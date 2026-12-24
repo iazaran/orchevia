@@ -208,6 +208,12 @@ fn open_turn(visit: &[StoredNodeResult]) -> Option<StandsIn> {
     })
 }
 
+/// Whether a try surely did nothing before it ended.
+pub(super) fn did_nothing(row: &StoredNodeResult) -> bool {
+    let about = about(row);
+    about["notDispatched"] == true || about[UNTOUCHED] == true || about.get(MARK).is_some()
+}
+
 /// Why the AI did not answer at the end of this visit, and the row that says
 /// so. `None` when it did anything before that.
 fn no_answer_in(visit: &[StoredNodeResult]) -> Option<(Why, &StoredNodeResult)> {
@@ -217,12 +223,9 @@ fn no_answer_in(visit: &[StoredNodeResult]) -> Option<(Why, &StoredNodeResult)> 
         return None;
     }
     let idle = |row: &StoredNodeResult| {
-        let about = about(row);
         row.status == crate::questions::ANSWERED
-            || about["notDispatched"] == true
-            || about[UNTOUCHED] == true
-            || about.get(MARK).is_some()
-            || about.get(Mark::FEEDBACK).is_some()
+            || did_nothing(row)
+            || about(row).get(Mark::FEEDBACK).is_some()
     };
     let why = serde_json::from_value(mark["why"].clone()).ok()?;
     before.iter().all(idle).then_some((why, last))

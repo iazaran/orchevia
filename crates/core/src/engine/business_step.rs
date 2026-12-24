@@ -175,6 +175,8 @@ async fn get_ready<'a>(
     let upload = upload(db, task, deed, (action, &given), vars)?;
     if let Some(upload) = &upload {
         given.scope.set("file.size", upload.bytes.len().into());
+        let hash = business::quick_xor_hash(&upload.bytes);
+        given.scope.set("file.hash", hash.into());
         given.scope.set("file.name", upload.name.clone().into());
         if deed.field("name").is_some() && given.scope.get("name").is_null() {
             given.scope.set("name", upload.name.clone().into());
@@ -226,6 +228,7 @@ fn content(planned: &Planned) -> String {
 pub(super) fn intent(planned: &Planned) -> Intent {
     Intent {
         target: planned.target.clone(),
+        place: planned.place.clone(),
         account: planned.account.clone(),
         content: content(planned),
         ..Intent::default()
@@ -681,8 +684,9 @@ async fn change(
     let began = chrono::Utc::now();
     let bytes = ready.upload.as_ref().map(|upload| upload.bytes.as_slice());
     let mut looks = LOOKS.iter();
+    let mut unsure = false;
     let trouble = loop {
-        let trouble = match ready.door.run(ready.deed, &ready.given, bytes).await {
+        let mut trouble = match ready.door.run(ready.deed, &ready.given, bytes).await {
             Ok(done) => {
                 let text = |name: &str| {
                     let record = done.records.first().into_iter().flatten();
@@ -696,6 +700,11 @@ async fn change(
             }
             Err(trouble) => trouble,
         };
+        // A clear no to this request says nothing about the one before it.
+        unsure |= trouble.arrived == Arrived::Maybe;
+        if unsure && trouble.arrived == Arrived::No {
+            trouble.arrived = Arrived::Maybe;
+        }
         // Once more with the same key, or the same change once more.
         let harmless = matches!(ready.deed.again, Some(Again::Key { .. } | Again::Same {}));
         if trouble.arrived != Arrived::Maybe || trouble.cancelled || !harmless {

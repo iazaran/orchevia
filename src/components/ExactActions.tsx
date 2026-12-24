@@ -67,12 +67,8 @@ function OneAction({
     onDraft?.({ ...draft, [action.nodeId]: { ...draft[action.nodeId], ...next } });
   const fields = now.fields ?? [];
   const parts = outgoingParts(now);
-  const marked = (
-    text: string,
-    where: OutgoingPart['in'],
-    name?: string,
-  ): React.ReactNode => {
-    const part = parts.find((one) => one.in === where && one.name === name);
+  const marked = (text: string, where: OutgoingPart['in'], at = 0): React.ReactNode => {
+    const part = parts.filter((one) => one.in === where)[at];
     return part === undefined || facts.checks === undefined ? (
       text
     ) : (
@@ -140,7 +136,7 @@ function OneAction({
         ))}
       {fields.map((field, index) =>
         editing ? (
-          <div className="field" key={field.name}>
+          <div className="field" key={index}>
             <label className="field-label" htmlFor={`${id}-field-${String(index)}`}>
               {field.name}
             </label>
@@ -155,17 +151,17 @@ function OneAction({
                 type({
                   fields: {
                     ...draft[action.nodeId]?.fields,
-                    [field.name]: event.target.value,
+                    [index]: event.target.value,
                   },
                 })
               }
             />
           </div>
         ) : (
-          <div className="exact-field" key={field.name}>
+          <div className="exact-field" key={index}>
             <span className="exact-field-name">{field.name}</span>
             <pre className="exact-text" dir="auto">
-              {marked(field.value, 'field', field.name)}
+              {marked(field.value, 'field', index)}
             </pre>
           </div>
         ),

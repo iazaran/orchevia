@@ -5015,6 +5015,7 @@ async fn run_check_attempt(
         questions: None,
         judge: None,
         asks: Some((&to, &prompt)),
+        once: false,
     })
     .await
 }
@@ -5305,8 +5306,11 @@ async fn execute_node_task(
             // (docker compose, test runners) run where the repo is, not in the
             // app's own directory. Explicit node dirs always win.
             let working_dir = command_working_dir(&task);
-            let line = match sending::program(&db, &task, &command, &args) {
-                Ok(line) => line,
+            let program = match sending::program(&db, &task, &command, &args) {
+                Ok(sending::Program::Done(action)) => {
+                    return sending::program_was_done(&db, &task, &action);
+                }
+                Ok(program) => program,
                 Err(problem) => {
                     let _ = db.record_node_result(NewNodeResult::simple(
                         &task.run_id,
@@ -5345,19 +5349,23 @@ async fn execute_node_task(
                 questions: None,
                 judge: None,
                 asks: None,
+                once: program.is_once(),
             });
             let outcome = proof::around_command(&db, &task, &command, work).await;
-            sending::program_ended(&db, &task, line, &outcome);
+            sending::program_ended(&db, &task, &program, &outcome);
             outcome
         }
         NodeKind::Agent => {
             let prompt = task.node.config.prompt.clone().unwrap_or_default();
-            let line = match sending::program(&db, &task, &prompt, &[]) {
-                Ok(line) => line,
+            let program = match sending::program(&db, &task, &prompt, &[]) {
+                Ok(sending::Program::Done(action)) => {
+                    return sending::program_was_done(&db, &task, &action);
+                }
+                Ok(program) => program,
                 Err(problem) => return agent_failure(&db, &task, &node_id, &problem),
             };
             let outcome = second_choice::execute(&db, &task, &node_id, &flag).await;
-            sending::program_ended(&db, &task, line, &outcome);
+            sending::program_ended(&db, &task, &program, &outcome);
             proof::after_ai(&db, &task).await;
             match outcome {
                 TaskOutcome::Succeeded => opinion::after_ai(&db, &task, &flag)
@@ -5669,8 +5677,25 @@ async fn execute_agent_turn(
             return agent_failure(db, task, node_id, &e.to_string());
         }
     };
+    // An AI that writes its answer again must not do its work again, so then it
+    // can only read. Not every program can be held to that.
+    let mut writer = match task.motif {
+        true => Some(profile.clone()),
+        false => crate::rehearsal::reading_profile(profile.clone()),
+    };
+    if let Some(writer) = writer
+        .as_mut()
+        .filter(|_| task.node.config.session_group.is_some())
+    {
+        // The next step of the group goes on from there.
+        let forgets = ["--no-session-persistence", "--ephemeral"];
+        writer
+            .extra_args
+            .retain(|arg| !forgets.contains(&arg.as_str()));
+    }
     // With the real values, as its answers are tested when they stand in them.
-    let judge = checking::Judge::of(&task.node, vars.clone());
+    let judge = checking::Judge::of(&task.node, vars.clone())
+        .map(|judge| judge.with_writer(&task.node, writer.as_ref()));
     let context_rows = match db.list_node_results(&task.run_id) {
         Ok(rows) => rows,
         Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
@@ -5915,6 +5940,7 @@ async fn execute_agent_turn(
         agent_meta: Some(&profile),
         policy: Some(AgentPolicy {
             profile: &profile,
+            writer: writer.as_ref(),
             prompt: &rendered,
             node: &task.node,
             limits: &task.execution.resolved_limits,
@@ -5934,6 +5960,7 @@ async fn execute_agent_turn(
         questions: question_round,
         judge: judge.as_ref(),
         asks: Some((&to, &rendered)),
+        once: sending::kind_of(&task.node).is_some(),
     })
     .await;
     drop(group_guard);
@@ -7296,8 +7323,13 @@ fn run_actions_workflow(
         Some(id) => id,
         None => {
             let mut lookup_errors = 0u32;
+            let me = crate::github::auth_status(runner).user;
+            let known = sending.db.known_jobs().unwrap_or_default();
             loop {
-                match crate::github::find_dispatched_run(runner, root, workflow, git_ref, &since) {
+                let job = (workflow, git_ref);
+                let runs = crate::github::dispatched_runs(runner, root, job, me.as_deref(), &since);
+                let new = |id: &u64| !known.contains(&id.to_string());
+                match runs.map(|runs| runs.into_iter().filter(new).max()) {
                     Ok(Some(id)) => break id,
                     Ok(None) => lookup_errors = 0,
                     Err(e) => {
@@ -8039,14 +8071,9 @@ async fn execute_mcp_task(
         Ok(None) => None,
         Ok(Some(crate::actions::Start::Go(id))) => Some(id),
         Ok(Some(crate::actions::Start::Done(action))) => {
-            let about = serde_json::json!({ "doneBefore": action.id }).to_string();
-            let _ = db.record_node_result(NewNodeResult {
-                stdout: &sending.said_then(&action),
-                stderr: &sending::already(&action),
-                structured_json: &about,
-                ..NewNodeResult::simple(&task.run_id, node_id, "succeeded", Some(0), None)
-            });
-            return TaskOutcome::Succeeded;
+            let said = sending.said_then(&action);
+            let live = steps::Live::start(db, task);
+            return live.repeat(&action, said.as_deref(), serde_json::json!({}));
         }
         Ok(Some(crate::actions::Start::Ask(problem))) | Err(problem) => {
             let _ = db.record_node_result(NewNodeResult::simple(
@@ -8118,13 +8145,16 @@ async fn execute_mcp_task(
         Ok(Ok(result)) => {
             // Tool-level errors fail the node (visible, with provenance).
             let provenance = format!("mcp:{}:{}", result.server_id, result.tool);
-            let structured = serde_json::json!({
+            let mut structured = serde_json::json!({
                 "server": result.server_id,
                 "tool": result.tool,
                 "isError": result.is_error,
                 "provenance": provenance,
-            })
-            .to_string();
+            });
+            if let Some(id) = line {
+                structured[sending::SENT] = id.into();
+            }
+            let structured = structured.to_string();
             if result.is_error {
                 let _ = db.record_node_result(NewNodeResult {
                     run_id: &task.run_id,
@@ -8228,6 +8258,9 @@ struct RetryRequest<'a> {
     judge: Option<&'a checking::Judge>,
     /// An AI step: who gets its question, and the question itself.
     asks: Option<(&'a asking::Addressee, &'a str)>,
+    /// It does something outside that nobody sees, so after it was at work it
+    /// is not started again by itself.
+    once: bool,
 }
 
 /// What a `checked` row is, by the name of its mark.
@@ -8244,6 +8277,8 @@ impl Mark {
 /// for every actual invocation, including retries and resumed turns.
 struct AgentPolicy<'a> {
     profile: &'a AgentProfile,
+    /// The same AI while it only writes its answer again.
+    writer: Option<&'a AgentProfile>,
     prompt: &'a str,
     node: &'a Node,
     limits: &'a crate::run_controls::ResolvedLimits,
@@ -8427,6 +8462,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         questions,
         judge,
         asks,
+        once,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -8475,7 +8511,15 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
     // where it stopped instead of starting over.
     let used = attempts_used_this_visit(db, run_id, node_id);
     // An answer that broke a check of the person is written once more.
-    let mut again = judge.and_then(|_| checking::left_open(db, run_id, node_id));
+    let mut again = None;
+    if let (Some(judge), Some(row)) = (judge, checking::left_open(db, run_id, node_id)) {
+        if !judge.may_ask_again() {
+            // Its AI is another one now.
+            checking::give_up(db, &row);
+            return TaskOutcome::Failed;
+        }
+        again = Some(checking::again(&row));
+    }
     if again.is_some() {
         max_attempts = max_attempts.max(used + 1);
     }
@@ -8495,6 +8539,12 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
             });
             return TaskOutcome::Cancelled;
         }
+        let writer = (policy.as_ref().filter(|_| again.is_some())).and_then(|one| one.writer);
+        let decode = match writer.map(structured_output) {
+            Some(StructuredOutput::Supported) => writer.map(|writer| writer.adapter),
+            Some(_) => None,
+            None => decode,
+        };
         let policy_spec = match policy
             .as_ref()
             .map(|policy| {
@@ -8508,7 +8558,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 }
                 let mut spec = match agent {
                     Some(a) => build_session_command(
-                        &a.profile,
+                        writer.unwrap_or(&a.profile),
                         &prompt,
                         a.node_dir.as_deref(),
                         if attempt == 1 {
@@ -8517,7 +8567,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                             None
                         },
                     ),
-                    None => build_agent_command(policy.profile, &prompt, working_dir),
+                    None => {
+                        let profile = writer.unwrap_or(policy.profile);
+                        build_agent_command(profile, &prompt, working_dir)
+                    }
                 }?;
                 crate::chosen_files::allow(&mut spec, policy.chosen);
                 Ok::<_, String>((spec, prompt))
@@ -8850,8 +8903,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 // refused again. Failure routes and recovery still apply.
                 // With another AI ready, neither is what no other try can fix.
                 let hopeless = second && no_answer.is_some_and(|why| !why.passes());
-                let last = attempt == max_attempts || denied.is_some() || hopeless;
-                if untouched && !last {
+                let did_nothing = !started || untouched || no_answer.is_some();
+                let at_work = once && !did_nothing;
+                let last = attempt == max_attempts || denied.is_some() || hopeless || at_work;
+                if untouched && (!last || once) {
                     metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
                 }
                 let error = if let Some(message) = denied {
@@ -8859,6 +8914,8 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 } else if last {
                     if agent.is_some_and(|a| a.resume_id.is_some()) {
                         format!("Resumed agent exited with status {}. Automatic retries are disabled for resumed turns; the next node in this group starts fresh.", code.unwrap_or(-1))
+                    } else if at_work && attempt < max_attempts {
+                        format!("Command exited with status {}. It was not tried again, because it may have published something already.", code.unwrap_or(-1))
                     } else {
                         format!("Command exited with status {}.", code.unwrap_or(-1))
                     }

@@ -2,6 +2,7 @@ import { stepLabel } from './run-report';
 import type { OutsideAction, OutsideKind, WhichActions } from './actions';
 import {
   exactIn,
+  wordsOf,
   type ExactApproval,
   type ExactEdit,
   type PlannedAction,
@@ -10236,7 +10237,7 @@ class MockBackend implements Backend {
     }).about.rehearsed;
     this.wentOut(run, node, kind, {
       target: words?.target ?? what,
-      content: words?.content ?? text,
+      content: words === null ? text : wordsOf(words),
     });
   }
 

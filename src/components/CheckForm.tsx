@@ -132,7 +132,7 @@ function CheckFields({
         <span className="field-hint">
           {test.kind === 'told'
             ? 'Orchevia cannot test this by itself. The AI only reads it.'
-            : 'When an answer breaks it, the AI writes the answer once more. If that does not help, the run stops and you decide.'}
+            : 'When an answer breaks it, the AI writes the answer once more, if it can do that without repeating its other work. If that does not help, the run stops and you decide.'}
         </span>
       </div>
       {words !== undefined && (

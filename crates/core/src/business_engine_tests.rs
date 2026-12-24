@@ -7,7 +7,7 @@ use crate::business::connect;
 use crate::business::tests::apps::{self, Office};
 use crate::business::tests::stand_in::{says, Stand, Trick};
 use crate::db::RunStatus;
-use crate::exact::{Edit, Field};
+use crate::exact::{Edit, FieldEdit};
 use crate::plain_steps_tests::{flow, step, Bench};
 use crate::sending_tests::{approve, asked, gate, go_on, lines};
 use crate::workflow::{NodeConfig, Workflow};
@@ -230,9 +230,10 @@ async fn an_exact_approval_shows_the_company_and_every_field() {
     let edit = |name: &str, value: &str| {
         vec![Edit {
             node_id: "make".into(),
-            fields: Some(vec![Field {
+            fields: Some(vec![FieldEdit {
                 name: name.into(),
                 value: value.into(),
+                at: None,
             }]),
             ..Edit::default()
         }]
@@ -412,6 +413,52 @@ async fn an_app_that_knows_the_key_gets_the_same_request_again() {
         RunStatus::Succeeded
     );
     assert_eq!(orders.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_clear_no_says_nothing_about_the_try_before_it() {
+    let bench = Bench::new();
+    let customers = apps::rows(vec![]);
+    let stand = apps::stripe(&customers);
+    let connect = |stand: &Stand| {
+        connect(
+            &bench.db,
+            "stripe",
+            "Books",
+            &stand.url(),
+            &[],
+            None,
+            "good-key",
+        );
+    };
+    connect(&stand);
+    let mut add = act(
+        "make",
+        "stripe",
+        "add-customer",
+        json!({"name": "Emma", "email": "emma@example.com"}),
+    );
+    add["config"]["retry"] = json!({"maxAttempts": 3, "delayMs": 0});
+    let wf = flow("add", vec![add]);
+    // The first request arrived. Stripe still works on it, so it turns the
+    // same key away for as long as this step tries.
+    let busy = json!({"error": {"type": "idempotency_error", "message": "There is currently another in-progress request using this key."}});
+    stand.trick("POST", Trick::DoAndHangUp);
+    for _ in 0..12 {
+        stand.trick("POST", Trick::Answer(says(409, busy.clone())));
+    }
+    let status = bench.run(&wf, "one", "", json!({})).await;
+    assert_eq!(status, RunStatus::Failed);
+    assert_eq!(lines(&bench)[0].state, State::Uncertain);
+    stand.forget_tricks();
+    assert_eq!(go_on(&bench, "one", "two").await, RunStatus::Succeeded);
+    assert_eq!(customers.lock().unwrap().len(), 1);
+    let key = |one: &crate::business::tests::stand_in::Asked| one.h("idempotency-key").to_string();
+    let keys: std::collections::HashSet<_> = (stand.asked().iter())
+        .filter(|one| one.method == "POST")
+        .map(key)
+        .collect();
+    assert_eq!(keys.len(), 1, "one thing has one key");
 }
 
 #[tokio::test]

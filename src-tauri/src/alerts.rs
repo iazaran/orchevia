@@ -27,6 +27,7 @@ const MAX_CHANNELS: usize = 10;
 const MAX_BROWSERS: usize = 16;
 /// Waiting alerts. More than this at once is a flood, not news.
 const QUEUE: usize = 50;
+const LEFT_OUT: &str = "It was changed or switched off at that moment.";
 /// Pauses before another try when a service cannot be reached.
 #[cfg(not(test))]
 const RETRIES: [Duration; 2] = [Duration::from_secs(5), Duration::from_secs(30)];
@@ -468,6 +469,7 @@ impl Alerts {
     async fn message(self: Arc<Self>, message: Message) -> Result<Delivered> {
         let mut channels = self.list()?;
         let mut missed = Vec::new();
+        let mut left_out = Vec::new();
         if let Some(id) = &message.to {
             channels.retain(|channel| &channel.id == id);
             match channels.first() {
@@ -496,6 +498,10 @@ impl Alerts {
             channels.retain(known);
             for (id, _) in only {
                 if message.to.is_none() && !channels.iter().any(|channel| &channel.id == id) {
+                    left_out.push(Receipt {
+                        to: id.clone(),
+                        result: Received::No(LEFT_OUT.into()),
+                    });
                     let name = (listed.iter().find(|channel| &channel.id == id))
                         .map_or("A service that is removed now", |channel| &channel.name);
                     missed.push(format!(
@@ -533,6 +539,7 @@ impl Alerts {
         }
         let mut done = Delivered {
             missed,
+            receipts: left_out,
             ..Delivered::default()
         };
         while let Some(sent) = sends.join_next().await {
@@ -567,7 +574,7 @@ impl Alerts {
             match self.send(channel, event).await {
                 Ok(true) => return Received::Yes,
                 Ok(false) => {
-                    return Received::No("It was changed or switched off at that moment.".into());
+                    return Received::No(LEFT_OUT.into());
                 }
                 // A missed alert is worse than a second one. A message can go
                 // to customers, so it is not sent again when it may be there.
@@ -835,9 +842,10 @@ fn no_answer(error: &reqwest::Error, who: &str) -> Failure {
     }
 }
 
-/// An error that a service can also answer after it took the message.
+/// What a service can also answer after it took the message. Some send whoever
+/// asks on to another address then.
 fn is_unsure(code: u16) -> bool {
-    code == 408 || code >= 500
+    code == 408 || code >= 500 || (300..400).contains(&code)
 }
 
 fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
@@ -857,11 +865,19 @@ fn payload(kind: ChannelKind, event: &Outgoing) -> Value {
             };
             json!({"text": format!("*{}*\n{}", plain(title), plain(body))})
         }
-        // A workflow name must not call people in a channel.
-        ChannelKind::Discord => json!({
-            "content": format!("**{title}**\n{body}").chars().take(2000).collect::<String>(),
-            "allowed_mentions": {"parse": []},
-        }),
+        // A workflow name must not call people in a channel. Discord takes
+        // 2,000 characters as a message and 4,096 in a box below it. A step
+        // sends less than that, so nothing is ever cut.
+        ChannelKind::Discord => {
+            let content = format!("**{title}**\n{body}");
+            let mut message = json!({"allowed_mentions": {"parse": []}});
+            if content.encode_utf16().count() <= 2000 {
+                message["content"] = content.into();
+            } else {
+                message["embeds"] = json!([{"title": title, "description": body}]);
+            }
+            message
+        }
         ChannelKind::Teams => json!({
             "type": "message",
             "attachments": [{
@@ -948,6 +964,9 @@ async fn post(kind: ChannelKind, url: &str, event: &Outgoing) -> std::result::Re
         text: match code {
             400..=404 | 410 => {
                 format!("The service refused the message ({code}). Check its address.")
+            }
+            300..=399 => {
+                format!("The service answered with another address ({code}) and did not say whether it took the message.")
             }
             429 => "The service asks for fewer messages.".into(),
             _ => format!("The service answered with an error ({code})."),
@@ -1285,6 +1304,10 @@ mod tests {
         );
         let discord = payload(ChannelKind::Discord, &event("approval"));
         assert_eq!(discord["allowed_mentions"]["parse"], json!([]));
+        assert_eq!(
+            discord["content"],
+            "**Approval needed**\nWorkflow '<Ship> & @everyone' waits for approval."
+        );
         let teams = payload(ChannelKind::Teams, &event("approval"));
         let card = &teams["attachments"][0]["content"];
         assert_eq!(card["body"][0]["text"], "Approval needed");
@@ -1343,6 +1366,37 @@ mod tests {
         assert!(works.await.unwrap()[0].contains("Orchevia is connected"));
     }
 
+    /// The longest message that a step can send, to every service.
+    #[test]
+    fn nothing_of_a_long_message_is_left_out() {
+        let end = "This offer ends on Friday.";
+        for length in [100, 2_000, 2_500, 3_500] {
+            let filler = "a".repeat(length - end.len());
+            let long = Outgoing {
+                title: "Offer".into(),
+                body: format!("{filler}{end}"),
+                ..event("message")
+            };
+            for kind in [
+                ChannelKind::Slack,
+                ChannelKind::Discord,
+                ChannelKind::Teams,
+                ChannelKind::Ntfy,
+                ChannelKind::Webhook,
+            ] {
+                let sent = payload(kind, &long);
+                assert!(sent.to_string().contains(&long.body), "{kind:?} {length}");
+                assert!(sent.to_string().contains("Offer"), "{kind:?} {length}");
+                // Discord takes 2,000 characters as a message and 4,096 in a box.
+                let content = sent["content"].as_str().unwrap_or_default();
+                assert!(content.chars().count() <= 2_000, "{length}");
+                if kind == ChannelKind::Discord {
+                    assert_eq!(sent["allowed_mentions"]["parse"], json!([]));
+                }
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_message_is_not_sent_twice_and_says_who_missed_it() {
         let (_, alerts) = alerts();
@@ -1375,8 +1429,13 @@ mod tests {
                     "Team did not get it: it was changed or switched off at that moment.".into()
                 })
                 .collect();
+            let left_out = expected.len();
             let sent = Arc::clone(&alerts).message(to_all).await.unwrap();
             assert_eq!((sent.to, sent.missed), (vec![], expected));
+            // It surely did not go there, and the record can say so.
+            let told = |one: &Receipt| matches!(one.result, Received::No(_)) && one.to == team.id;
+            assert!(sent.receipts.iter().all(told));
+            assert_eq!(sent.receipts.len(), left_out);
             let to_one = Message {
                 only,
                 ..message(Some(&team.id))
@@ -1406,6 +1465,19 @@ mod tests {
         );
         assert!(matches!(told.receipts[0].result, Received::Maybe(_)));
         assert_eq!(broken.await.unwrap().len(), 1);
+
+        // Some take a message and answer with another address.
+        for status in [302, 307] {
+            let (address, moved) = service(vec![status]).await;
+            alerts.save(team.clone(), Some(url(&address))).unwrap();
+            let only = message(Some(&team.id));
+            let told = Arc::clone(&alerts).message(only).await.unwrap();
+            assert!(
+                matches!(told.receipts[0].result, Received::Maybe(_)),
+                "{status} {told:?}"
+            );
+            assert_eq!(moved.await.unwrap().len(), 1);
+        }
 
         // It was switched off while the message was on its way.
         let mut off = team.clone();

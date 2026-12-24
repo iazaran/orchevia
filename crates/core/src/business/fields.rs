@@ -200,8 +200,10 @@ fn seen(field: &Field, value: &Value) -> String {
             choice.map_or(text, |choice| choice.label.clone())
         }
         (Kind::Time, _) => {
-            let text = text_of(value).replace('T', " ");
-            text.strip_suffix(":00").map(String::from).unwrap_or(text)
+            let text = text_of(value).replacen('T', " ", 1);
+            // `2026-11-01 01:30:00-05:00` stays whole.
+            let short = text.strip_suffix(":00").filter(|short| short.len() == 16);
+            short.map(String::from).unwrap_or(text)
         }
         _ => text_of(value),
     }
@@ -340,12 +342,20 @@ fn choice(field: &Field, text: &str) -> Result<String, String> {
     })
 }
 
-/// A day with a time on the clock of this computer.
+/// A day with a time on the clock of this computer. When the clock is set back,
+/// it shows an hour twice: only then the text says which of the two it is.
 fn time(label: &str, text: &str) -> Result<String, String> {
+    use chrono::LocalResult;
     const KEPT: &str = "%Y-%m-%dT%H:%M:%S";
-    if let Ok(exact) = chrono::DateTime::parse_from_rfc3339(text) {
+    const EXACT: &str = "%Y-%m-%dT%H:%M:%S%:z";
+    if let Ok(exact) = chrono::DateTime::parse_from_rfc3339(&text.replacen(' ', "T", 1)) {
         let here = exact.with_timezone(&chrono::Local);
-        return Ok(here.format(KEPT).to_string());
+        let twice = here.naive_local().and_local_timezone(chrono::Local);
+        let kept = match twice {
+            LocalResult::Ambiguous(..) => EXACT,
+            _ => KEPT,
+        };
+        return Ok(here.format(kept).to_string());
     }
     let spaced = text.replacen('T', " ", 1);
     let (day, hour) = spaced
@@ -360,10 +370,20 @@ fn time(label: &str, text: &str) -> Result<String, String> {
         .map_err(|problem| format!("{label}: {}", problem.why))?
         .ok_or_else(|| format!("{label}: the day is missing."))?;
     let time = day.and_time(hour);
-    if time.and_local_timezone(chrono::Local).earliest().is_none() {
-        return Err(format!("{label}: the clock skips this time on that day."));
+    match time.and_local_timezone(chrono::Local) {
+        LocalResult::Single(_) => Ok(time.format(KEPT).to_string()),
+        LocalResult::None => Err(format!("{label}: the clock skips this time on that day.")),
+        LocalResult::Ambiguous(first, second) => {
+            let shown = |one: chrono::DateTime<chrono::Local>| {
+                one.format(EXACT).to_string().replacen('T', " ", 1)
+            };
+            Err(format!(
+                "{label}: the clock shows this time twice on that day, because it is set back. Write {} for the first one or {} for the second one.",
+                shown(first),
+                shown(second)
+            ))
+        }
     }
-    Ok(time.format(KEPT).to_string())
 }
 
 fn json(label: &str, text: &str) -> Result<Value, String> {

@@ -105,13 +105,16 @@ the app itself. When there are more than you asked for, the result says so.
 - **An answer gets lost.** Before a change, Orchevia writes a line under **Sent and changed**. When the app
   did its work but the answer never came, it does not simply try again. Depending on the app, it
   sends the same request with a mark that the app knows, looks for the new thing by a mark or by its
-  exact content, or stops and asks you to look.
+  exact content, or stops and asks you to look. It also asks when it could not read everything there.
 - **The app is busy.** Orchevia waits as long as the app asks, up to two minutes, and tries a few
   times. For apps that name a limit, it leaves time between requests.
 - **The key has ended or lacks a right.** The step says which connection it is and where to change
   it.
 - **A customer is not clear.** With two customers of the same name, nothing is written. The step lists
-  them with their numbers, and you use the number of the right one.
+  them with their numbers, and you use the number of the right one. With more than 1,000 entries, a
+  name is not enough either, because another one can have it.
+- **A time that comes twice.** When the clock is set back, it shows one hour two times. The step then
+  asks for the time with its offset, such as `2026-11-01 01:30:00-05:00`.
 - **An unclear date or amount**, such as `03/04/2026` or `1.234`, is never guessed. The step says
   what it can mean.
 
