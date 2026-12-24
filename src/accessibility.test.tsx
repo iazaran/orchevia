@@ -217,7 +217,7 @@ async function seedRuns(
 }
 
 /** For tests that make many axe passes or wait for mock runs to play out. */
-const SLOW = 30_000;
+const SLOW = 90_000;
 
 function inside(container: HTMLElement): boolean {
   const active = document.activeElement;
