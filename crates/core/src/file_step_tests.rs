@@ -400,6 +400,10 @@ fn a_step_up_never_waits_for_a_folder_that_is_made_later() {
         assert_eq!(settled(&near, &work(FileAction::Read)), Ok(near.clone()));
         let refused = settled(&near, &work(FileAction::Save)).unwrap_err();
         assert!(refused.contains("is a link to another folder"), "{refused}");
+        // Nothing is above the folder of all folders.
+        std::os::unix::fs::symlink("/", root.join("top")).unwrap();
+        assert_eq!(straight(&root.join("top/../b.md")), Err(root.join("top")));
+        assert_eq!(straight(Path::new("/../b.md")), Ok("/b.md".into()));
         // A link on the way that changes nothing is fine.
         std::os::unix::fs::symlink(root.join("far"), root.join("also")).unwrap();
         assert_eq!(
@@ -609,6 +613,40 @@ fn the_interface_shows_the_same_names_and_rows() {
         serde_json::from_str(include_str!("../../../src/test/file-step.json")).unwrap();
     for pair in shared["names"].as_array().unwrap() {
         assert_eq!(as_name(pair[0].as_str().unwrap()), pair[1], "{pair}");
+    }
+    for pair in shared["paths"].as_array().unwrap() {
+        let path = pair[0].as_str().unwrap();
+        let work = json!({"action": "save", "path": path, "text": "x"});
+        let found = problems(&serde_json::from_value(work).unwrap());
+        let says = pair[1].as_str().map(|wrong| match wrong {
+            "name" => "Write the name",
+            _ => "saves texts",
+        });
+        assert_eq!(found.len(), usize::from(says.is_some()), "{path}");
+        assert!(
+            found.iter().all(|one| one.contains(says.unwrap_or(""))),
+            "{path}: {found:?}"
+        );
+    }
+    let ai = vec![step(
+        "ai",
+        "agent",
+        json!({"agentProfileId": "p", "prompt": "Hi"}),
+    )];
+    let vars = HashMap::from([("node.ai.output".to_string(), "x".to_string())]);
+    let here = if cfg!(windows) { "C:/work" } else { "/work" };
+    for pair in shared["climbs"].as_array().unwrap() {
+        // These name a place without a drive.
+        if cfg!(windows) && pair[0].as_str().unwrap().starts_with("file:") {
+            continue;
+        }
+        let work = json!({"action": "save", "path": pair[0], "text": "x"});
+        let wf = one(work, Path::new(here), ai.clone());
+        let origins = Origins::of_run(&wf, &HashMap::new(), None);
+        let node = wf.nodes.iter().find(|n| n.id == "file").unwrap();
+        let climbs = place(node, &origins, &vars, Some(here))
+            .is_err_and(|problem| problem.contains("cannot stand after"));
+        assert_eq!(json!(climbs), pair[1], "{pair}");
     }
     for case in shared["rows"].as_array().unwrap() {
         let of = |name: &str| case[name].as_str().unwrap_or_default();

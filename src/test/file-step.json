@@ -11,6 +11,26 @@
     ["Übung über Käse", "Übung über Käse"],
     ["\n\nReport --final $5", "Report –final ＄5"]
   ],
+  "paths": [
+    ["notes/a.md", null],
+    ["file:///work/a%20b/c.md", null],
+    ["/work/report.pdf/", "name"],
+    ["notes/..", "name"],
+    ["notes\\ ", "name"],
+    ["'/work/'", "name"],
+    ["file:///work/report.pdf%2F", "name"],
+    ["file:///work/%2E%2E", "name"],
+    ["report.PDF", "text"],
+    ["\"/work/report.pdf\"", "text"],
+    ["file:///work/report%2Epdf", "text"]
+  ],
+  "climbs": [
+    ["in/../{{node.ai.output}}.md", false],
+    ["file:///work/%2E%2E/{{node.ai.output}}.md", false],
+    ["in/{{node.ai.output}}/../b.md", true],
+    ["in/{{ node.ai.output }}/../b.md", true],
+    ["file:///work/{{node.ai.output}}/%2E%2E/report.md", true]
+  ],
   "rows": [
     {
       "about": "a new table gets the names of its columns",

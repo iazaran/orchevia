@@ -8,6 +8,8 @@ import { isOwn, isPlace, type Origins } from './outside';
 import { referencedVariables, renderPromptStrict } from './agents';
 import { joinPath } from './paths';
 import { INVISIBLE } from './watch';
+import { trimLikeRust } from './trim';
+import { normalizePathInput } from './workflow';
 
 export type FileAction = 'read' | 'list' | 'save' | 'add';
 
@@ -86,6 +88,12 @@ const noName = (path: string): string | null =>
     ? 'Write the name of the file after its folder.'
     : null;
 
+/** What is wrong with the name of a file that is written (`wrong_name`). */
+const wrongName = (typed: string): string | null => {
+  const plain = normalizePathInput(typed);
+  return noName(typed) ?? wrongEnding(typed) ?? noName(plain) ?? wrongEnding(plain);
+};
+
 /** The settings that miss something or cannot work. */
 export function fileProblems(work: FileWork): string[] {
   const path = work.path.trim();
@@ -95,7 +103,7 @@ export function fileProblems(work: FileWork): string[] {
       work.action === 'list' ? 'Choose the folder to list.' : 'Choose the file.',
     );
   if (writesFile(work)) {
-    const problem = noName(path) ?? wrongEnding(path);
+    const problem = wrongName(path);
     if (problem !== null) found.push(problem);
     if ((work.text ?? '').trim() === '') found.push('Write what goes into the file.');
   }
@@ -170,9 +178,16 @@ export function filePath(
   vars: Readonly<Record<string, string>>,
 ): string {
   const filled = { ...vars };
-  for (const name of referencedVariables(work.path)) {
+  const names = referencedVariables(work.path).filter((name) =>
+    onlyAName(work, origins, name),
+  );
+  // The person's own part is read first: with a text of others in it, `file://`
+  // would mean something else.
+  const template =
+    names.length > 0 ? normalizePathInput(work.path) : trimLikeRust(work.path);
+  for (const name of names) {
     const value = vars[name];
-    if (value === undefined || !onlyAName(work, origins, name)) continue;
+    if (value === undefined) continue;
     const part = asName(value);
     if (part === '')
       throw new Error(
@@ -180,35 +195,48 @@ export function filePath(
       );
     filled[name] = part;
   }
-  const result = renderPromptStrict(work.path.trim(), filled);
+  const first = /^\{\{\s*([^{}]*?)\s*\}\}/.exec(template)?.[1];
+  const start = first === undefined ? undefined : filled[first];
+  if (
+    first !== undefined &&
+    start !== undefined &&
+    names.length > 0 &&
+    !names.includes(first)
+  )
+    filled[first] = normalizePathInput(start);
+  const result = renderPromptStrict(template, filled);
   if ('error' in result) throw new Error(result.error);
-  const path = result.rendered.trim();
+  const typed = result.rendered.trim();
+  const path = names.length > 0 ? typed : normalizePathInput(typed);
   if (/[\n\r\0]/.test(path))
     throw new Error('The path has more than one line. It must be the path of one file.');
-  const problem = writesFile(work) ? (noName(path) ?? wrongEnding(path)) : null;
+  const problem = writesFile(work) ? (wrongName(typed) ?? wrongName(path)) : null;
   if (problem !== null) throw new Error(problem);
   if (path === '') throw new Error('Choose the file.');
-  if (climbs(work, origins, filled))
+  if (climbs(template, names, filled))
     throw new Error(
       "'..' cannot stand after a name that comes from elsewhere. Write the folder in front of it.",
     );
   return path;
 }
 
-/** Whether the path goes up again after a name of others (`within`). */
+/** Whether the path goes up again after a name of others (`folder_before`). */
 function climbs(
-  work: FileWork,
-  origins: Origins,
-  filled: Readonly<Record<string, string>>,
+  template: string,
+  names: readonly string[],
+  filled: Record<string, string>,
 ): boolean {
-  const template = work.path.trim();
-  const free = Array.from(template.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)).find(
-    ([, name]) => onlyAName(work, origins, name ?? ''),
-  );
-  if (free === undefined) return false;
-  const from = template.slice(0, free.index).search(/[^/\\]*$/);
-  const rest = renderPromptStrict(template.slice(from), filled);
-  return 'rendered' in rest && rest.rendered.split(/[/\\]/).includes('..');
+  for (let from = 0; ;) {
+    const start = template.indexOf('{{', from);
+    const end = template.indexOf('}}', start);
+    if (start < 0 || end < 0) return false;
+    if (names.includes(template.slice(start + 2, end).trim())) {
+      const own = template.slice(0, start).search(/[^/\\]*$/);
+      const rest = renderPromptStrict(template.slice(own), filled);
+      return 'rendered' in rest && rest.rendered.split(/[/\\]/).includes('..');
+    }
+    from = end + 2;
+  }
 }
 
 /** Whether a value in the text is not all the person's own (`needs_care`). */

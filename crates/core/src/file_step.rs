@@ -101,6 +101,14 @@ fn no_name(path: &str) -> Option<String> {
         .then(|| "Write the name of the file after its folder.".to_string())
 }
 
+/// What is wrong with the name of a file that is written: as it is typed, and
+/// as it is read without quotes, `file://` and `%2F`.
+fn wrong_name(path: &str) -> Option<String> {
+    [path, &crate::workflow::normalize_path_input(path)]
+        .into_iter()
+        .find_map(|path| no_name(path).or_else(|| wrong_ending(path)))
+}
+
 /// The settings that miss something or cannot work. Mirrors `fileProblems`.
 pub fn problems(work: &FileWork) -> Vec<String> {
     let mut found = Vec::new();
@@ -112,7 +120,7 @@ pub fn problems(work: &FileWork) -> Vec<String> {
         });
     }
     if work.writes() {
-        found.extend(no_name(path).or_else(|| wrong_ending(path)));
+        found.extend(wrong_name(path));
         if work.text.as_deref().unwrap_or("").trim().is_empty() {
             found.push("Write what goes into the file.".into());
         }
@@ -290,7 +298,9 @@ fn straight(path: &Path) -> Result<PathBuf, PathBuf> {
                 let real = crate::paths::real(&plain).ok().filter(|_| cfg!(unix));
                 let link = plain.clone();
                 plain.pop();
-                if let Some(above) = real.as_deref().and_then(Path::parent) {
+                if let Some(real) = real {
+                    // Nothing is above `/`, so `..` stays there.
+                    let above = real.parent().unwrap_or(&real);
                     if crate::paths::real(&plain).is_ok_and(|named| named != above) {
                         astray = Some(link);
                         break;
@@ -358,20 +368,23 @@ pub(crate) fn place(
         }
     }
     let path = crate::prompt::render_prompt_strict(&template, &vars)?;
-    let path = path.trim();
-    if path.contains(['\n', '\r', '\0']) {
+    let typed = path.trim();
+    let path = if names.is_empty() {
+        crate::workspace::clean_path_input(typed)
+    } else {
+        crate::paths::with_slashes(Path::new(typed))
+    };
+    if [typed, &path]
+        .iter()
+        .any(|path| path.contains(['\n', '\r', '\0']))
+    {
         return Err("The path has more than one line. It must be the path of one file.".into());
     }
     if work.writes() {
-        if let Some(problem) = no_name(path).or_else(|| wrong_ending(path)) {
+        if let Some(problem) = wrong_name(typed).or_else(|| wrong_name(&path)) {
             return Err(problem);
         }
     }
-    let path = if names.is_empty() {
-        crate::workspace::clean_path_input(path)
-    } else {
-        crate::paths::with_slashes(Path::new(path))
-    };
     if path.is_empty() {
         return Err("Choose the file.".into());
     }

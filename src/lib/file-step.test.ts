@@ -93,11 +93,21 @@ describe('where a file goes', () => {
     expect(place('save', 'in/../{{node.ai.output}}.md')).toBe('in/../ssh-keys.md');
   });
 
-  it('wants a name for the file that it writes', () => {
-    for (const path of ['/work/report.pdf/', 'notes/..', '.', 'notes\\ '])
-      expect(fileProblems({ action: 'save', path, text: 'x' }), path).toEqual([
-        'Write the name of the file after its folder.',
-      ]);
+  it('wants a name for the file that it writes, however its path is written', () => {
+    const says: Record<string, string> = { name: 'Write the name', text: 'saves texts' };
+    for (const [path = '', wrong] of shared.paths) {
+      const problem = fileProblems({ action: 'save', path: path ?? '', text: 'x' })[0];
+      if (wrong === null || wrong === undefined)
+        expect(problem, path ?? '').toBeUndefined();
+      else {
+        expect(problem, path ?? '').toContain(says[wrong]);
+        expect(() => place('save', path ?? '')).toThrow(says[wrong]);
+      }
+    }
+    for (const [path, climbs] of shared.climbs as [string, boolean][])
+      if (climbs) expect(() => place('save', path), path).toThrow('cannot stand after');
+      else expect(place('save', path)).toMatch(/\.\.\/ssh-keys\.md$/);
+    expect(fileProblems({ action: 'save', path: '.', text: 'x' })).toHaveLength(1);
     expect(fileProblems({ action: 'list', path: '/work/' })).toEqual([]);
     expect(fileProblems({ action: 'save', path: '.env', text: 'x' })).toEqual([]);
   });
