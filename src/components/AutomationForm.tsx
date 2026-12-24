@@ -29,11 +29,11 @@ export function AutomationInputs({
   const trigger = automationTriggerInputs(workflow, form);
   return (
     <section className="automation-inputs" aria-label="Workflow inputs">
-      <h4>Workflow inputs</h4>
+      <h4>What the workflow asks for</h4>
       {workflow.inputs.some((input) => !Object.hasOwn(trigger, input.name)) && (
         <p className="field-hint">
-          Unchanged fields follow the workflow defaults. Overrides are saved locally as
-          plain text. Keep secrets out of these fields.
+          Used at every start. Saved as plain text on this computer, so do not type
+          passwords here.
         </p>
       )}
       <WorkflowInputFields

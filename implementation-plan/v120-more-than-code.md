@@ -90,6 +90,22 @@ version. Nothing starts before a person saves it and presses **Check server**.
 - The form asks what happens first. It never shows a name such as `mailText`, except under **What
   a run gets**.
 
+## Everyday helpers and the form of a schedule
+
+- `TemplateStart` (`templates.rs`, twin `src/lib/template-start.ts`, cases for both in
+  `src/test/template-start.json`) only suggests a start. It has no address, mailbox or folder, so a
+  template from somebody else cannot decide where to look. Nothing is saved without its form.
+- `templates/everyday.rs`: what needs no AI is done without one. Each template runs in the end-to-end
+  test against a local page and a stand-in AI, with the inputs that its event really brings.
+- Drafts, never replies: a mail of a stranger must not make Orchevia write to anybody.
+- The form of a schedule is on by default now, like that of a watcher, because it lists what the
+  workflow can touch and asks one question before it saves. The yes belongs to one workflow.
+
+## Adding a step
+
+`step-choices.ts` names steps by their outcome and `add-step.ts` connects them: a new step only uses
+the result of a step that surely ran before it.
+
 ## Rehearsal
 
 `rehearsal.rs` decides for each step whether a rehearsal does it or only shows it;

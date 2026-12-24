@@ -6,7 +6,15 @@ import type { WorkflowTemplate } from './generation';
 import type { ToolStatus } from './workflow';
 
 export type TemplateDomain =
-  'software' | 'business' | 'content' | 'research' | 'media' | 'data' | 'start' | 'other';
+  | 'everyday'
+  | 'software'
+  | 'business'
+  | 'content'
+  | 'research'
+  | 'media'
+  | 'data'
+  | 'start'
+  | 'other';
 
 export interface DomainInfo {
   id: TemplateDomain;
@@ -17,6 +25,12 @@ export interface DomainInfo {
 }
 
 export const TEMPLATE_DOMAINS: readonly DomainInfo[] = [
+  {
+    id: 'everyday',
+    label: 'Everyday helpers',
+    blurb: 'News, mail, invoices, pages and documents. They start by themselves.',
+    categories: ['everyday'],
+  },
   {
     id: 'software',
     label: 'Software',

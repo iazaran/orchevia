@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultProfile, type AgentProfile } from './agents';
 import { createEmptyWorkflow, type NodeConfig, type WorkflowNode } from './workflow';
 import {
+  ruleText,
   allowedToolsBlocker,
   dormantAllowedTools,
   missingToolGrants,
@@ -249,6 +250,20 @@ describe('tool permissions', () => {
     ).toEqual(['Follows', 'Codex']);
     expect(workflowAgentProfiles(createEmptyWorkflow('None'), all)).toEqual([]);
   });
+});
+
+it('says in a few words what a rule allows', () => {
+  const texts = {
+    Read: 'read files',
+    'Bash(python3 *)': 'run python3',
+    'Bash(git status:*)': 'run git status',
+    Bash: 'run any program',
+    mcp__claude_ai_Google_Drive: 'use the app Google Drive',
+    mcp__jira__get_issue: 'use get issue of the app jira',
+    'mcp__jira__*': 'use the app jira',
+    'Read(./notes/**)': 'use Read(./notes/**)',
+  };
+  for (const [rule, text] of Object.entries(texts)) expect(ruleText(rule)).toBe(text);
 });
 
 describe('grants with the abilities allowed in Environment', () => {

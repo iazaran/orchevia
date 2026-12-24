@@ -128,6 +128,24 @@ files too large to preview. **Open** uses the default app for supported
 documents and media. **Show in folder** reveals the original. Orchevia
 checks the output again for each action.
 
+### A start in a template (v1.2.0)
+
+A template file can say how its workflow starts by itself. The person still decides, and
+fills in the rest (the mailbox, the address, the folder).
+
+```json
+{ "by": "time", "at": { "kind": "daily", "hour": 8, "minute": 0 } }
+```
+
+```json
+{ "by": "event", "kind": "newMail", "words": "invoice, receipt", "folder": true }
+```
+
+`at` is a schedule that repeats. `kind` is one of the watcher kinds. `words` fits mails,
+entries and pages, `pattern` files, and `folder` asks for the folder to watch or the folder for
+the files of a mail. Anything else is refused, and so is text that looks like a credential.
+Versions before 1.2 ignore the field.
+
 ### Strict PASS or FAIL conditions (v1.1.0)
 
 A clause with `"op": "equals"` and `"strict": true` accepts only `PASS` or `FAIL`

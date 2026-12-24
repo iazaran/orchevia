@@ -79,6 +79,7 @@ export const EXAMPLE_GOALS = [
 ] as const;
 
 const DOMAIN_ICON: Record<TemplateDomain, IconName> = {
+  everyday: 'clock',
   software: 'code',
   business: 'briefcase',
   content: 'file',

@@ -7,6 +7,7 @@ import {
   inheritedAbilities,
   missingToolGrants,
   profilesLimitingFullAccess,
+  ruleText,
   withAllowedTools,
 } from '../lib/permissions';
 import type { Workflow } from '../lib/workflow';
@@ -65,7 +66,7 @@ export function ToolGrantNotice({
         : '';
     void confirmDialog({
       title: 'Let agents work without asking?',
-      message: `Claude Code and Codex profiles that follow the app default get full access: they can run any command, change any file and call any MCP tool without asking.${switching} Change it anytime in Settings → AI agents → Agent permissions.`,
+      message: `Claude Code and Codex can then run any program, change any file and use any connected app without asking, in every workflow.${switching} You can change this in Settings → AI agents.`,
       confirmLabel: 'Allow full access',
       danger: true,
     }).then(async (ok) => {
@@ -95,9 +96,9 @@ export function ToolGrantNotice({
       }`;
     });
     void confirmDialog({
-      title: 'Add declared tools to Agent Profiles?',
-      message: `${changes.join('; ')}. A profile that uses the Claude Code settings switches to Allowed tools, and what those settings allow still applies.`,
-      confirmLabel: 'Add tools',
+      title: 'Allow this for your AI agents?',
+      message: `${changes.join('; ')}. It counts for every workflow that uses them. What your Claude Code settings allow still applies.`,
+      confirmLabel: 'Allow',
     }).then(async (ok) => {
       if (!ok) return;
       setBusy(true);
@@ -130,25 +131,24 @@ export function ToolGrantNotice({
         ? {}
         : { onDismiss, dismissLabel: 'Dismiss tool permissions notice' })}
     >
-      <strong>This workflow declares tools its Agent Profiles do not grant.</strong>
-      <ul className="tool-grant-list" aria-label="Tools not granted">
+      <strong>Some steps need more than their AI agent is allowed to do.</strong>
+      <ul className="tool-grant-list" aria-label="Not allowed yet">
         {grants.map((grant) => (
           <li key={grant.profile.id}>
             <strong>{grant.profile.name}</strong>{' '}
             <span className="field-hint">({grant.nodes.join(', ')})</span>:{' '}
             {grant.rules.map((rule, index) => (
-              <span key={rule}>
+              <span key={rule} title={rule}>
                 {index > 0 && ', '}
-                <code>{rule}</code>
+                {ruleText(rule)}
               </span>
             ))}
           </li>
         ))}
       </ul>
       <p className="field-hint" style={{ margin: '0 0 8px' }}>
-        Headless Claude refuses tools its permissions do not allow, and the step then
-        fails. A profile that uses the Claude Code settings may already allow them there.
-        Full access allows every tool at once.
+        What is not allowed is refused, and the step fails. Your Claude Code settings may
+        allow it already.
       </p>
       {error !== null && (
         <p className="field-hint" role="alert">
@@ -163,14 +163,14 @@ export function ToolGrantNotice({
           </p>
         ))}
       <div className="permission-denials-actions">
-        <button className="btn btn-primary" disabled={busy} onClick={giveFullAccess}>
-          Let agents work without asking
-        </button>
         {addable.length > 0 && (
-          <button className="btn" disabled={busy} onClick={add}>
-            {busy ? 'Adding…' : 'Add to allowed tools'}
+          <button className="btn btn-primary" disabled={busy} onClick={add}>
+            {busy ? 'Allowing…' : 'Allow these'}
           </button>
         )}
+        <button className="btn" disabled={busy} onClick={giveFullAccess}>
+          Let agents work without asking
+        </button>
       </div>
     </Notice>
   );

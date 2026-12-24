@@ -6,6 +6,7 @@
 import type { SignalSource } from './personal';
 import { isPractice } from './run-controls';
 import { isNestedRun } from './nested';
+import { clockText, daysText } from './schedule-text';
 import { weeklyKind } from './schedule-times';
 import {
   newScheduleId,
@@ -67,15 +68,6 @@ export interface Rhythm {
 const DAY_MS = 86_400_000;
 /** Older habits are not looked at. */
 const HABIT_DAYS = 60;
-const DAY_NAMES: Record<WeekdayDto, string> = {
-  mon: 'Monday',
-  tue: 'Tuesday',
-  wed: 'Wednesday',
-  thu: 'Thursday',
-  fri: 'Friday',
-  sat: 'Saturday',
-  sun: 'Sunday',
-};
 
 const localDay = (time: number): number => {
   const date = new Date(time);
@@ -129,23 +121,9 @@ export function rhythmOf(times: readonly string[], now: number): Rhythm | null {
   return all.length >= between.length * 0.6 ? { days: [...WEEKDAYS], ...time } : null;
 }
 
-const clockText = ({ hour, minute }: Rhythm): string =>
-  new Date(2026, 0, 1, hour, minute).toLocaleTimeString([], {
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-
 /** "every weekday around 9:00 AM". */
-export function rhythmText(rhythm: Rhythm): string {
-  const [day] = rhythm.days;
-  const days =
-    rhythm.days.length === 7
-      ? 'every day'
-      : rhythm.days.length === 5
-        ? 'every weekday'
-        : `every ${DAY_NAMES[day ?? 'mon']}`;
-  return `${days} around ${clockText(rhythm)}`;
-}
+export const rhythmText = (rhythm: Rhythm): string =>
+  `${daysText(rhythm.days)} around ${clockText(rhythm)}`;
 
 export const scheduleKindOf = (rhythm: Rhythm): ScheduleKind =>
   rhythm.days.length === 7

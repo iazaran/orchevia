@@ -150,6 +150,28 @@ impl WeekdayDto {
     }
 }
 
+impl ScheduleKind {
+    pub fn problem(&self) -> Option<String> {
+        let fits = |hour: u32, minute: u32| hour <= 23 && minute <= 59;
+        match self {
+            Self::Interval { every_secs } if !(60..=86400 * 30).contains(every_secs) => {
+                Some("Interval must be 60 s – 30 days.".into())
+            }
+            Self::Daily { hour, minute } if !fits(*hour, *minute) => {
+                Some("Daily time must be a valid HH:MM.".into())
+            }
+            Self::Weekly { hour, minute, .. } if !fits(*hour, *minute) => {
+                Some("Weekly time must be a valid HH:MM.".into())
+            }
+            Self::Cron { expr } => {
+                let problem = parse_cron(expr).err()?;
+                Some(format!("Invalid cron: {problem}"))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl Schedule {
     pub fn validate(&self) -> Vec<String> {
         let mut errors = Vec::new();
@@ -168,29 +190,7 @@ impl Schedule {
                     .to_string(),
             );
         }
-        match &self.kind {
-            ScheduleKind::OneTime { .. } => {}
-            ScheduleKind::Interval { every_secs } => {
-                if !(60..=86400 * 30).contains(every_secs) {
-                    errors.push("Interval must be 60 s – 30 days.".to_string());
-                }
-            }
-            ScheduleKind::Daily { hour, minute } => {
-                if *hour > 23 || *minute > 59 {
-                    errors.push("Daily time must be a valid HH:MM.".to_string());
-                }
-            }
-            ScheduleKind::Weekly { hour, minute, .. } => {
-                if *hour > 23 || *minute > 59 {
-                    errors.push("Weekly time must be a valid HH:MM.".to_string());
-                }
-            }
-            ScheduleKind::Cron { expr } => {
-                if let Err(e) = parse_cron(expr) {
-                    errors.push(format!("Invalid cron: {e}"));
-                }
-            }
-        }
+        errors.extend(self.kind.problem());
         errors
     }
 

@@ -1037,4 +1037,4 @@ fn seen(all: usize, fits: usize, words: Option<&str>, one: &str, many: &str) -> 
 
 #[cfg(test)]
 #[path = "watch_web_tests.rs"]
-mod tests;
+pub(crate) mod tests;

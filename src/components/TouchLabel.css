@@ -67,10 +67,3 @@
   margin: 0 0 8px;
   font-size: 13px;
 }
-.approval-offer .check-row {
-  align-items: flex-start;
-}
-.approval-offer .check-row .field-hint {
-  display: block;
-  margin-top: 2px;
-}

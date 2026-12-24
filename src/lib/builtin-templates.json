@@ -5922,5 +5922,1577 @@
         }
       ]
     }
+  },
+  {
+    "id": "morning-news",
+    "version": 1,
+    "name": "Morning News Brief",
+    "description": "Every weekday morning you get the news that matters to you from one site, blog or channel, in two minutes of reading. It tells you each thing once, and says nothing when there is nothing new.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-morning-news",
+      "name": "Morning News Brief",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "entries",
+          "type": "http",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "http": {
+              "method": "get",
+              "url": "{{input.site}}",
+              "keep": "entries"
+            }
+          },
+          "label": "Get the newest entries"
+        },
+        {
+          "id": "fresh",
+          "type": "data",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "data": {
+              "source": "{{node.entries.output}}",
+              "changes": [
+                {
+                  "op": "new",
+                  "field": ""
+                },
+                {
+                  "op": "first",
+                  "count": 20
+                },
+                {
+                  "op": "fields",
+                  "fields": [
+                    {
+                      "from": "title"
+                    },
+                    {
+                      "from": "link"
+                    },
+                    {
+                      "from": "summary"
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "label": "Only what is new"
+        },
+        {
+          "id": "any",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.fresh.output",
+                  "op": "notEquals",
+                  "right": "[]"
+                }
+              ]
+            }
+          },
+          "label": "Anything new?"
+        },
+        {
+          "id": "brief",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "writer",
+            "prompt": "Write a news brief for a person who has two minutes. What matters to them: {{input.focus}}. Choose at most five entries from the list below, the most important one first. For each one write what happened and why it matters in one or two sentences, then its link. Use only what the list says and write in its language. End with one line that says how many other entries there were.\n\n{{node.fresh.output}}",
+            "extendOnOutput": false
+          },
+          "label": "Write the brief"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{node.brief.output}}",
+            "extendOnOutput": false,
+            "subject": "Your news brief"
+          },
+          "label": "Send it to me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 720.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "entries"
+        },
+        {
+          "id": "e1",
+          "source": "entries",
+          "target": "fresh"
+        },
+        {
+          "id": "e2",
+          "source": "fresh",
+          "target": "any"
+        },
+        {
+          "id": "e3",
+          "source": "any",
+          "target": "brief",
+          "label": "true"
+        },
+        {
+          "id": "e4",
+          "source": "any",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "e5",
+          "source": "brief",
+          "target": "tell"
+        },
+        {
+          "id": "e6",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "site",
+          "label": "News site, blog or channel",
+          "required": true,
+          "description": "Its normal address, for example https://www.example.com. Orchevia finds the newest entries by itself."
+        },
+        {
+          "name": "focus",
+          "label": "What matters to you",
+          "default": "everything important",
+          "required": false,
+          "description": "For example: travel in Europe, tools for small shops, football."
+        }
+      ]
+    },
+    "start": {
+      "by": "time",
+      "at": {
+        "kind": "cron",
+        "expr": "0 8 * * 1,2,3,4,5"
+      }
+    }
+  },
+  {
+    "id": "mail-replies",
+    "version": 1,
+    "name": "A Draft Reply for Every Mail",
+    "description": "Each new mail that needs an answer gets a draft in your words, ready to copy. Urgent ones ring your phone first, and newsletters stay quiet. Nothing is ever sent for you.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-mail-replies",
+      "name": "A Draft Reply for Every Mail",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "sort",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "fastReview",
+            "prompt": "Read this mail and answer with one word only: URGENT when a person waits for help today, REPLY when it needs an answer later, or NOTHING when it needs no answer, such as a newsletter, a receipt or an automatic mail.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}",
+            "extendOnOutput": false
+          },
+          "label": "How urgent is it?"
+        },
+        {
+          "id": "needs",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.sort.output",
+                  "op": "notContains",
+                  "right": "NOTHING"
+                }
+              ]
+            }
+          },
+          "label": "Does it need an answer?"
+        },
+        {
+          "id": "urgent",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.sort.output",
+                  "op": "contains",
+                  "right": "URGENT"
+                }
+              ]
+            }
+          },
+          "label": "Is it urgent?"
+        },
+        {
+          "id": "ring",
+          "type": "message",
+          "position": {
+            "x": 360.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{input.mailFrom}} waits for an answer. A draft is on its way.",
+            "extendOnOutput": false,
+            "subject": "Urgent: {{input.mailSubject}}"
+          },
+          "label": "Tell me at once"
+        },
+        {
+          "id": "draft",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "writer",
+            "prompt": "Write a reply to the mail below, in the language of the mail: friendly, clear and as short as possible. Answer every question in it. Use only these facts about us, and never invent a price, a date or a promise: {{input.about}}\nWhere a fact is missing, write [please check: ...] in its place. Answer with the reply alone.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}",
+            "extendOnOutput": false
+          },
+          "label": "Write a draft"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 720.0
+          },
+          "config": {
+            "args": [],
+            "message": "To: {{input.mailFrom}}\n\n{{node.draft.output}}",
+            "extendOnOutput": false,
+            "subject": "Draft for: {{input.mailSubject}}"
+          },
+          "label": "Send me the draft"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 840.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "sort"
+        },
+        {
+          "id": "e1",
+          "source": "sort",
+          "target": "needs"
+        },
+        {
+          "id": "e2",
+          "source": "needs",
+          "target": "urgent",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "needs",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "e4",
+          "source": "urgent",
+          "target": "ring",
+          "label": "true"
+        },
+        {
+          "id": "e5",
+          "source": "urgent",
+          "target": "draft",
+          "label": "false"
+        },
+        {
+          "id": "e6",
+          "source": "ring",
+          "target": "draft"
+        },
+        {
+          "id": "e7",
+          "source": "draft",
+          "target": "tell"
+        },
+        {
+          "id": "e8",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "mailFrom",
+          "label": "From",
+          "required": true
+        },
+        {
+          "name": "mailSubject",
+          "label": "Subject",
+          "required": true
+        },
+        {
+          "name": "mailText",
+          "label": "Mail",
+          "required": true,
+          "multiline": true
+        },
+        {
+          "name": "about",
+          "label": "What your answers should know",
+          "default": "",
+          "required": false,
+          "description": "Who you are, opening hours, prices, how you sign. For example: We are a small hotel in Porto. Check-in is from 3 pm. I sign with Ana.",
+          "multiline": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "newMail"
+    }
+  },
+  {
+    "id": "mail-invoices",
+    "version": 1,
+    "name": "Invoices from Mail into a Table",
+    "description": "Each invoice or receipt that arrives by mail becomes a row in one table: date, sender, number, amount and due day. The attached files are kept in the same folder.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-mail-invoices",
+      "name": "Invoices from Mail into a Table",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "facts",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "analyst",
+            "prompt": "Find the invoices and receipts in the mail below and in its attached files, and take out their facts. Read Markdown, text, HTML, CSV and subtitle files directly, a PDF with your file reading tool, and a Word (.docx), OpenDocument (.odt, .ods) or EPUB file with python3 using its zipfile and xml modules; never install packages. Look at a picture with your file reading tool. Answer only with JSON: a list with one object for each invoice and the fields \"date\" (as 2026-01-31), \"from\", \"number\", \"amount\" (a number with a point, such as 49.90), \"currency\", \"due\" and \"file\" (the name of its file). Leave a field empty when nothing says it, and never guess. Answer [] when there is no invoice.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}\n\nAttached files: {{input.mailFiles}}",
+            "requiredTools": ["Read", "Bash(python3 *)"],
+            "extendOnOutput": false
+          },
+          "label": "Read the invoice"
+        },
+        {
+          "id": "found",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.facts.output",
+                  "op": "contains",
+                  "right": "\"amount\""
+                }
+              ]
+            }
+          },
+          "label": "Is there an invoice?"
+        },
+        {
+          "id": "add",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "add",
+              "path": "Invoices.csv",
+              "text": "{{node.facts.output}}"
+            }
+          },
+          "label": "Add it to the table"
+        },
+        {
+          "id": "line",
+          "type": "data",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "data": {
+              "source": "{{node.facts.output}}",
+              "changes": [
+                {
+                  "op": "text",
+                  "template": "{{item.from}}: {{item.amount}} {{item.currency}}, due {{item.due}}"
+                }
+              ]
+            }
+          },
+          "label": "Put it in one line"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{node.line.output}}",
+            "extendOnOutput": false,
+            "subject": "New invoice in your table"
+          },
+          "label": "Tell me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 720.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "facts"
+        },
+        {
+          "id": "e1",
+          "source": "facts",
+          "target": "found"
+        },
+        {
+          "id": "e2",
+          "source": "found",
+          "target": "add",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "found",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "e4",
+          "source": "add",
+          "target": "line"
+        },
+        {
+          "id": "e5",
+          "source": "line",
+          "target": "tell"
+        },
+        {
+          "id": "e6",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "mailFrom",
+          "label": "From",
+          "required": true
+        },
+        {
+          "name": "mailSubject",
+          "label": "Subject",
+          "required": true
+        },
+        {
+          "name": "mailText",
+          "label": "Mail",
+          "required": true,
+          "multiline": true
+        },
+        {
+          "name": "mailFiles",
+          "label": "Attached files",
+          "default": "[]",
+          "required": false
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "newMail",
+      "words": "invoice, receipt, bill, rechnung, facture, factura, fattura, factuur",
+      "folder": true
+    }
+  },
+  {
+    "id": "page-watch",
+    "version": 1,
+    "name": "Tell Me When a Page Shows It",
+    "description": "Watch a page for one thing: a lower price, a free room, a new job, an open date. You hear about it only when the page shows what you wait for, not at every small change.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-page-watch",
+      "name": "Tell Me When a Page Shows It",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "judge",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "fastReview",
+            "prompt": "A web page changed. A person waits for this: {{input.wish}}\nDoes the new text below show it? If it does, say in one or two sentences what is new, with its prices, dates and names. If it does not, or if you are not sure, answer with the word NOTHING only.\n\nPage: {{input.pageUrl}}\nNew text:\n{{input.pageChanges}}",
+            "extendOnOutput": false
+          },
+          "label": "Is it what I wait for?"
+        },
+        {
+          "id": "matters",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.judge.output",
+                  "op": "notContains",
+                  "right": "NOTHING"
+                }
+              ]
+            }
+          },
+          "label": "Does it matter?"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{node.judge.output}}\n\n{{input.pageUrl}}",
+            "extendOnOutput": false,
+            "subject": "It is there: {{input.wish}}"
+          },
+          "label": "Tell me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "judge"
+        },
+        {
+          "id": "e1",
+          "source": "judge",
+          "target": "matters"
+        },
+        {
+          "id": "e2",
+          "source": "matters",
+          "target": "tell",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "matters",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "e4",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "wish",
+          "label": "What do you wait for?",
+          "required": true,
+          "description": "For example: a price below 300 euros, a free room in May, a job in Ghent."
+        },
+        {
+          "name": "pageUrl",
+          "label": "Page",
+          "required": true
+        },
+        {
+          "name": "pageChanges",
+          "label": "New text",
+          "required": true,
+          "multiline": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "pageChanged"
+    }
+  },
+  {
+    "id": "entry-notes",
+    "version": 1,
+    "name": "Notes from Every New Article or Episode",
+    "description": "Follow a blog, a podcast or a channel without reading all of it. Each new entry becomes a page of notes in your folder and a message for you.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-entry-notes",
+      "name": "Notes from Every New Article or Episode",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "page",
+          "type": "http",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "http": {
+              "method": "get",
+              "url": "{{input.entryUrl}}"
+            }
+          },
+          "label": "Read it"
+        },
+        {
+          "id": "notes",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "writer",
+            "prompt": "Write notes about the article, episode or video below for a person who has no time for all of it: what it is about in two sentences, the key points as a short list with the names and numbers, and what one could do with it. Use only what is written below, and say so when it is only a short description. Write in its language. Answer with the notes alone.\n\nTitle: {{input.entryTitle}}\nAddress: {{input.entryUrl}}\nShort text: {{input.entryText}}\n\nThe page:\n{{node.page.output}}",
+            "extendOnOutput": false
+          },
+          "label": "Write the notes"
+        },
+        {
+          "id": "save",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "save",
+              "path": "Notes/{{input.entryTitle}}.md",
+              "text": "# {{input.entryTitle}}\n\n{{input.entryUrl}}\n\n{{node.notes.output}}"
+            }
+          },
+          "label": "Save the notes"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{node.notes.output}}\n\n{{input.entryUrl}}",
+            "extendOnOutput": false,
+            "subject": "{{input.entryTitle}}"
+          },
+          "label": "Send them to me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "page"
+        },
+        {
+          "id": "e1",
+          "source": "page",
+          "target": "notes"
+        },
+        {
+          "id": "e2",
+          "source": "page",
+          "target": "notes",
+          "label": "failure"
+        },
+        {
+          "id": "e3",
+          "source": "notes",
+          "target": "save"
+        },
+        {
+          "id": "e4",
+          "source": "save",
+          "target": "tell"
+        },
+        {
+          "id": "e5",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "entryTitle",
+          "label": "Title",
+          "required": true
+        },
+        {
+          "name": "entryUrl",
+          "label": "Address",
+          "required": true
+        },
+        {
+          "name": "entryText",
+          "label": "Short text",
+          "default": "",
+          "required": false,
+          "multiline": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "newEntry"
+    }
+  },
+  {
+    "id": "article-posts",
+    "version": 1,
+    "name": "Posts for Every Channel When I Publish",
+    "description": "You publish an article, an episode or a video. Posts for LinkedIn, X, Instagram and your newsletter are then waiting for your yes, and are saved as a file.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-article-posts",
+      "name": "Posts for Every Channel When I Publish",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "page",
+          "type": "http",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "http": {
+              "method": "get",
+              "url": "{{input.entryUrl}}"
+            }
+          },
+          "label": "Read what I published"
+        },
+        {
+          "id": "posts",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "writer",
+            "prompt": "I published the article, episode or video below. Write posts that make people want to open it. They should sound {{input.voice}}. Write one post for LinkedIn (at most 120 words), one for X (at most 250 characters), one caption for Instagram with up to five hashtags, and two sentences for a newsletter. Give each one its channel as a heading, and put the address in it. Use only facts from the text and write in its language. Answer with the posts alone.\n\nTitle: {{input.entryTitle}}\nAddress: {{input.entryUrl}}\nShort text: {{input.entryText}}\n\nThe page:\n{{node.page.output}}",
+            "extendOnOutput": false
+          },
+          "label": "Write the posts"
+        },
+        {
+          "id": "ask",
+          "type": "approval",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "message": "The posts for “{{input.entryTitle}}” are ready. Keep them?\n\n{{node.posts.output}}",
+            "extendOnOutput": false
+          },
+          "label": "Are the posts right?"
+        },
+        {
+          "id": "save",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "save",
+              "path": "Posts/{{input.entryTitle}}.md",
+              "text": "{{node.posts.output}}"
+            }
+          },
+          "label": "Save the posts"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "page"
+        },
+        {
+          "id": "e1",
+          "source": "page",
+          "target": "posts"
+        },
+        {
+          "id": "e2",
+          "source": "page",
+          "target": "posts",
+          "label": "failure"
+        },
+        {
+          "id": "e3",
+          "source": "posts",
+          "target": "ask"
+        },
+        {
+          "id": "e4",
+          "source": "ask",
+          "target": "save"
+        },
+        {
+          "id": "e5",
+          "source": "save",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "entryTitle",
+          "label": "Title",
+          "required": true
+        },
+        {
+          "name": "entryUrl",
+          "label": "Address",
+          "required": true
+        },
+        {
+          "name": "entryText",
+          "label": "Short text",
+          "default": "",
+          "required": false,
+          "multiline": true
+        },
+        {
+          "name": "voice",
+          "label": "How should the posts sound?",
+          "default": "friendly and clear",
+          "required": false,
+          "description": "For example: playful with one emoji, calm and professional."
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "newEntry"
+    }
+  },
+  {
+    "id": "guest-welcome",
+    "version": 1,
+    "name": "A Welcome Letter for Every Booking",
+    "description": "For hotels, guest houses and rentals. Each booking that arrives by mail gets a personal welcome letter in the guest's language. You read it first, then it is saved.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-guest-welcome",
+      "name": "A Welcome Letter for Every Booking",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "letter",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "writer",
+            "prompt": "The mail below should be about a booking. Write a welcome letter to the guest, in the guest's language: warm, personal and at most 200 words. Use the name, the days and the number of guests from the mail, and only these facts about the place:\n{{input.place}}\n\nNever invent a time, a price or a promise. Answer with the letter alone. If the mail is not about a new booking, answer with the word NOTHING only.\n\nFrom: {{input.mailFrom}}\nSubject: {{input.mailSubject}}\n\n{{input.mailText}}",
+            "extendOnOutput": false
+          },
+          "label": "Write the letter"
+        },
+        {
+          "id": "booking",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.letter.output",
+                  "op": "notContains",
+                  "right": "NOTHING"
+                }
+              ]
+            }
+          },
+          "label": "Is it a booking?"
+        },
+        {
+          "id": "ask",
+          "type": "approval",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "message": "A welcome letter for “{{input.mailSubject}}” is ready. Keep it?\n\n{{node.letter.output}}",
+            "extendOnOutput": false
+          },
+          "label": "Is the letter right?"
+        },
+        {
+          "id": "save",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "save",
+              "path": "Letters/{{input.mailSubject}}.md",
+              "text": "{{node.letter.output}}"
+            }
+          },
+          "label": "Save the letter"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "letter"
+        },
+        {
+          "id": "e1",
+          "source": "letter",
+          "target": "booking"
+        },
+        {
+          "id": "e2",
+          "source": "booking",
+          "target": "ask",
+          "label": "true"
+        },
+        {
+          "id": "e3",
+          "source": "booking",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "e4",
+          "source": "ask",
+          "target": "save"
+        },
+        {
+          "id": "e5",
+          "source": "save",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "mailFrom",
+          "label": "From",
+          "required": true
+        },
+        {
+          "name": "mailSubject",
+          "label": "Subject",
+          "required": true
+        },
+        {
+          "name": "mailText",
+          "label": "Mail",
+          "required": true,
+          "multiline": true
+        },
+        {
+          "name": "place",
+          "label": "About your place",
+          "required": true,
+          "description": "The address, how to get in, check-in and check-out times, breakfast, parking and your best tips. Every letter uses these facts.",
+          "multiline": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "newMail",
+      "words": "booking, reservation, buchung, réservation, reserva, prenotazione"
+    }
+  },
+  {
+    "id": "folder-table",
+    "version": 1,
+    "name": "A Table from New Documents",
+    "description": "Drop documents or photos of them into a folder: contracts, delivery notes, forms, receipts. Each one becomes a row in one table with the facts you name.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-folder-table",
+      "name": "A Table from New Documents",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "read",
+          "type": "agent",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "agentRole": "analyst",
+            "prompt": "Read the file {{input.filePath}} and take out these facts: {{input.columns}}. Read Markdown, text, HTML, CSV and subtitle files directly, a PDF with your file reading tool, and a Word (.docx), OpenDocument (.odt, .ods) or EPUB file with python3 using its zipfile and xml modules; never install packages. Look at a picture with your file reading tool. Answer only with JSON: a list with one object for each thing the document is about, with exactly these facts as its fields and the field \"file\" with the name of the file. Leave a field empty when the document does not say it, and never guess. Never change the file.",
+            "requiredTools": ["Read", "Bash(python3 *)"],
+            "extendOnOutput": false
+          },
+          "label": "Read the document"
+        },
+        {
+          "id": "add",
+          "type": "file",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "file": {
+              "action": "add",
+              "path": "Table.csv",
+              "text": "{{node.read.output}}"
+            }
+          },
+          "label": "Add it to the table"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "read"
+        },
+        {
+          "id": "e1",
+          "source": "read",
+          "target": "add"
+        },
+        {
+          "id": "e2",
+          "source": "add",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "columns",
+          "label": "What should the table hold?",
+          "default": "date, name, subject, amount",
+          "required": false,
+          "description": "Name the facts with commas between them. They become the columns."
+        },
+        {
+          "name": "filePath",
+          "label": "Document",
+          "required": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "folderChanged",
+      "pattern": "*.pdf, *.docx, *.odt, *.txt, *.jpg, *.jpeg, *.png",
+      "folder": true
+    }
+  },
+  {
+    "id": "website-check",
+    "version": 1,
+    "name": "Is My Website Up?",
+    "description": "Opens your website every 15 minutes and tells you when it does not answer, at most once a day. It needs no AI.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-website-check",
+      "name": "Is My Website Up?",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "look",
+          "type": "http",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "http": {
+              "method": "get",
+              "url": "{{input.site}}"
+            }
+          },
+          "label": "Open the website"
+        },
+        {
+          "id": "today",
+          "type": "data",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "data": {
+              "source": "{{input.site}} {{run.date}}",
+              "changes": [
+                {
+                  "op": "new",
+                  "field": ""
+                }
+              ]
+            }
+          },
+          "label": "Only once a day"
+        },
+        {
+          "id": "first",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 360.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "node.today.output",
+                  "op": "notEquals",
+                  "right": ""
+                }
+              ]
+            }
+          },
+          "label": "Is it the first time today?"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 480.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{input.site}} could not be opened. Orchevia looks again by itself, and you hear about it once a day at most.",
+            "extendOnOutput": false,
+            "subject": "Your website does not answer"
+          },
+          "label": "Tell me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 600.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "look"
+        },
+        {
+          "id": "e1",
+          "source": "look",
+          "target": "end"
+        },
+        {
+          "id": "e2",
+          "source": "look",
+          "target": "today",
+          "label": "failure"
+        },
+        {
+          "id": "e3",
+          "source": "today",
+          "target": "first"
+        },
+        {
+          "id": "e4",
+          "source": "first",
+          "target": "tell",
+          "label": "true"
+        },
+        {
+          "id": "e5",
+          "source": "first",
+          "target": "end",
+          "label": "false"
+        },
+        {
+          "id": "e6",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "site",
+          "label": "Your website",
+          "required": true,
+          "description": "For example https://www.example.com"
+        }
+      ]
+    },
+    "start": {
+      "by": "time",
+      "at": {
+        "kind": "interval",
+        "everySecs": 900
+      }
+    }
   }
 ]

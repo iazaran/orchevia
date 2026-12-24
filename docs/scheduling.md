@@ -14,8 +14,9 @@ overrides. Trigger fields such as a watched PR number come from the event.
 You can save an incomplete automation while it is disabled. Enabling, **Run
 now** and dispatch check the current required fields and choices. If a choice or
 file path has become invalid, edit the automation before retrying. Removed
-fields are ignored. Open **Risks** under a schedule to inspect its permissions. The form shows
-[what the workflow can touch](./execution.md#what-a-workflow-can-touch), by name.
+fields are ignored. The form shows
+[what the workflow can touch](./execution.md#what-a-workflow-can-touch), by name, and so does
+**What it can touch** on each card.
 Inputs are saved locally with the automation and run. Keep secrets out of them.
 
 ## Motif change reports
@@ -33,9 +34,8 @@ Inputs are saved locally with the automation and run. Keep secrets out of them.
    Busy repositories can have more changes than fit. A missing workflow, Git
    history or GitHub access fails the check and leaves the last snapshot intact.
 4. In **Automations**, add a schedule for the saved workflow. Set the sources
-   for that schedule. Try **Run now**, then choose an interval of 3600 seconds
-   for hourly reports or your own cadence. Choose skip or one catch-up, review
-   risks, then enable. The card shows the next slot and last dispatch.
+   for that schedule. Choose **Again and again** with every hour, or days and a time of your
+   own. Read what it can touch, allow it and save. Try **Run now**. The card shows the next slot and last dispatch.
    See **Runs** for the actual report and **Inbox** for configured notifications.
    Pause with the switch. The computer must be awake with Orchevia running,
    including when using background mode.
@@ -73,23 +73,24 @@ Time zones:
   they do not mean the same everywhere.
 - `utc`, or a fixed offset such as `+02:00`, which never shifts.
 
-**Preview next runs** and the cards show times in your own zone.
+The form lists the next three starts. They and the cards show times in your own zone.
 
 Interval schedules use `everySecs` in JSON, matching the desktop and browser
 interfaces. Existing saved `every_secs` values are still accepted and are
 written back with the current field name.
 
-- New schedules start **disabled** until reviewed.
-- Enabling anything above read-only needs the **Trusted** opt-in; the risk
-  summary lists what the workflow may do (see Security).
+- A new schedule is on, every day at 8:00, and catches up once when the computer was off.
+- When the workflow does more than read, the form asks for a tick at **It may do this without
+  asking me each time**, below the list of what it can touch (see Security). Another
+  workflow needs a new tick.
 - Pause and resume a schedule or watcher with the switch on its card. Pausing
   clears the next run; resuming, or changing the cadence or time zone, computes a
   fresh one. Renaming keeps a pending slot.
 - A slot that comes due while Orchevia runs always runs, even when the check that
   notices it is late. The missed-run policy covers only slots that passed while
-  Orchevia was closed or the computer slept: `Skip` moves to the next slot and
-  records `skipped: …` on the card (no storm after offline periods); `RunOnce`
-  fires a single catch-up. Launch evaluates persisted due slots before advancing
+  Orchevia was closed or the computer slept: **Wait for the next time** (`skip`) moves on
+  and records `skipped: …` on the card; **Start once when it is on again** (`runOnce`)
+  fires a single catch-up, never more. Launch evaluates persisted due slots before advancing
   them, so `RunOnce` catch-up is retained.
 - Automatic dispatch shares a two-active-run budget across schedules and watchers;
   pending, running and approval-paused runs count toward the budget. A workflow

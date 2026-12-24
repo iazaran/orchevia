@@ -63,6 +63,11 @@ All notable changes are recorded here, following
   reads it.
 - Do you start a workflow yourself every Monday at nine? Home offers to do that for you.
 
+- **Nine everyday helpers** ([guide](./docs/getting-started.md#everyday-helpers)): a morning news
+  brief, a draft reply for every mail, invoices from mail into a table, a page or a website that is
+  watched, posts from new articles, a welcome for guests, a table of the documents in a folder. They
+  start by themselves: choose one, fill in one or two fields, done.
+
 **Trust it before you let it work alone**
 
 - **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
@@ -92,6 +97,11 @@ All notable changes are recorded here, following
 
 - n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these
   steps. They were `curl` commands, approvals or missing.
+- **A schedule in plain words.** Choose days, a time or “every 15 minutes”, read the next three
+  starts, and allow once what the workflow may do. New schedules start switched on at 8:00 and catch
+  up once when the computer was off. Cards say “Every weekday at 8:00 AM”.
+- What an AI agent may do is asked in plain words, and the smaller permission comes first.
+- Automations shows what starts by itself first, and the settings below.
 
 ## [1.1.1] - 2026-12-23
 

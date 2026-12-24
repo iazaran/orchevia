@@ -401,22 +401,22 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
     </>,
   );
   const notice = screen.getByText(
-    'This workflow declares tools its Agent Profiles do not grant.',
+    'Some steps need more than their AI agent is allowed to do.',
   ).parentElement as HTMLElement;
   expect(notice).toHaveTextContent('Implementer');
-  expect(notice).toHaveTextContent('Bash(gh pr *)');
-  fireEvent.click(screen.getByRole('button', { name: 'Add to allowed tools' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Add tools' }));
+  expect(notice).toHaveTextContent('use the app jira, run gh pr');
+  fireEvent.click(screen.getByRole('button', { name: 'Allow these' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
   await waitFor(() =>
     expect(
-      screen.queryByText('This workflow declares tools its Agent Profiles do not grant.'),
+      screen.queryByText('Some steps need more than their AI agent is allowed to do.'),
     ).not.toBeInTheDocument(),
   );
   const [saved] = await backend.listAgentProfiles();
   expect(saved?.allowedTools).toEqual(['mcp__jira', 'Bash(gh pr *)']);
   // Dry runs never call the CLI, so they show no permission notice.
   fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
-  expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
@@ -453,7 +453,7 @@ it('asks once whether agents work without asking, then never again', async () =>
   const { unmount } = render(dialog());
   expect(screen.getByText('Let AI agents work without asking?')).toBeInTheDocument();
   // One question covers every declared tool: no separate grant list yet.
-  expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   expect(
     screen.getByLabelText(/also switch Implementer \(Allowed tools\) to the app default/),
   ).toBeChecked();
@@ -473,7 +473,7 @@ it('asks once whether agents work without asking, then never again', async () =>
   unmount();
   render(dialog());
   expect(screen.queryByText(/without asking/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/need more than/)).not.toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
@@ -498,11 +498,9 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
       onClose={() => undefined}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Keep each CLI’s settings' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Keep their own settings' }));
   expect(
-    await screen.findByText(
-      'This workflow declares tools its Agent Profiles do not grant.',
-    ),
+    await screen.findByText('Some steps need more than their AI agent is allowed to do.'),
   ).toBeInTheDocument();
   expect(await backend.getSetting('agents.permissionDefault')).toBe('cliSettings');
   expect((await backend.listAgentProfiles())[0]?.permissionLevel).toBeUndefined();

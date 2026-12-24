@@ -34,6 +34,7 @@ import {
   validateWorkflowLocal,
 } from '../lib/workflow';
 import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
+import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { DirPicker } from './DirPicker';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
@@ -101,6 +102,7 @@ export function TemplatesView(): React.JSX.Element {
   const refreshWorkflows = useAppStore((s) => s.refreshWorkflows);
   const selectWorkflow = useAppStore((s) => s.selectWorkflow);
   const setView = useAppStore((s) => s.setView);
+  const setPendingAutomation = useAppStore((s) => s.setPendingAutomation);
 
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [useTarget, setUseTarget] = useState<{
@@ -108,6 +110,8 @@ export function TemplatesView(): React.JSX.Element {
     builtin: boolean;
     repoDir: string;
   } | null>(null);
+  // Whether the workflow should also start by itself.
+  const [byItself, setByItself] = useState(true);
   const session = useRef(0);
   const [creating, setCreating] = useState(false);
   const [creationError, setCreationError] = useState<string | null>(null);
@@ -155,6 +159,12 @@ export function TemplatesView(): React.JSX.Element {
     !needsRepository &&
     !(useTarget.builtin && useTarget.template.id === STARTER_TEMPLATE) &&
     useTarget.template.workflow.nodes.some((n) => n.type === 'agent');
+  const start = byItself ? useTarget?.template.start : undefined;
+  // The folder to watch, or the one for the files that arrive.
+  const startFolder = start?.by === 'event' && start.folder === true;
+  const folderMissing =
+    (needsRepository || startFolder) && useTarget?.repoDir.trim() === '';
+  const asked = askedWith(start, useTarget?.template.workflow.inputs ?? []);
   const expectedSetups = useTarget === null ? [] : expectedMcpSetups(useTarget.template);
   // Who does each kind of step: the defaults, changeable before creating.
   const roleSteps = useTarget === null ? [] : templateRoleSteps(useTarget.template);
@@ -264,6 +274,7 @@ export function TemplatesView(): React.JSX.Element {
     setCheckMessage(null);
     setCreationError(null);
     setProfileError(null);
+    setByItself(true);
     setUseTarget({
       template,
       builtin,
@@ -393,7 +404,9 @@ export function TemplatesView(): React.JSX.Element {
               </>
             ),
           });
-        if (details.length) {
+        // The form that comes next would hide it, and the choice was just made.
+        const next = setupItems.length === 0 ? start : undefined;
+        if (details.length && next === undefined) {
           const fresh = preview.freshSessionSteps?.join(', ');
           useAppStore.getState().pushUiNotice({
             content: `Template '${template.name}' uses Agent Profiles: ${details.join('; ')}.${fresh ? ` These steps use fresh sessions with the selected CLI: ${fresh}.` : ''}`,
@@ -403,7 +416,11 @@ export function TemplatesView(): React.JSX.Element {
           await refreshWorkflows();
           if (useAppStore.getState().view === 'templates') {
             selectWorkflow(stored.id);
-            setView('workflows');
+            if (next === undefined) setView('workflows');
+            else {
+              setPendingAutomation(startIntent(next, stored.definition, repoDir.trim()));
+              setView('automations');
+            }
           }
         } catch (err) {
           setMessage(
@@ -527,10 +544,15 @@ export function TemplatesView(): React.JSX.Element {
         </div>
       </div>
       <p className="template-desc">{template.description}</p>
-      {(template.workflow.inputs?.length ?? 0) > 0 && (
+      {template.start !== undefined && (
+        <p className="template-starts">
+          <Icon name="clock" size={14} /> {startText(template.start)}
+        </p>
+      )}
+      {askedWith(template.start, template.workflow.inputs ?? []).length > 0 && (
         <p className="template-inputs">
           <span>Asks for</span>{' '}
-          {template.workflow.inputs?.map((i) => (
+          {askedWith(template.start, template.workflow.inputs ?? []).map((i) => (
             <code key={i.name} title={i.label ?? i.name}>
               {i.label || i.name}
             </code>
@@ -626,7 +648,7 @@ export function TemplatesView(): React.JSX.Element {
             id="template-search"
             className="input template-search"
             type="search"
-            placeholder="Search templates (review, bug, video, research…)"
+            placeholder="Search templates (mail, invoice, video, code review…)"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -674,10 +696,10 @@ export function TemplatesView(): React.JSX.Element {
           <div className="template-quick" role="group" aria-label="Quick start">
             {(
               [
-                ['review-pr', 'code', 'Compare two code reviews'],
-                ['investigate-bug', 'search', 'Reproduce, test and fix'],
-                [STARTER_TEMPLATE, 'play', 'Local approval demo · No AI needed'],
-                ['quick-follow-up', 'sparkle', 'Paste notes · One AI helper'],
+                ['mail-replies', 'inbox', 'Drafts wait for you, nothing is sent'],
+                ['morning-news', 'megaphone', 'Two minutes of reading each weekday'],
+                ['website-check', 'pulse', 'Tells you when it is down · No AI needed'],
+                [STARTER_TEMPLATE, 'play', 'See how it works · No AI needed'],
               ] as const
             ).map(([id, icon, hint]) => {
               const template = builtinTemplates.find((t) => t.id === id);
@@ -701,16 +723,14 @@ export function TemplatesView(): React.JSX.Element {
           </div>
         )}
         {(() => {
+          const order = (t: WorkflowTemplate): number =>
+            TEMPLATE_DOMAINS.findIndex((d) => d.id === templateDomain(t.category));
           const shown = (t: WorkflowTemplate): boolean =>
             (domain === 'all' || templateDomain(t.category) === domain) &&
             matchesTemplateSearch(t, query);
           const builtins = builtinTemplates
             .filter(shown)
-            .sort(
-              (a, b) =>
-                Number(templateDomain(b.category) === 'software') -
-                Number(templateDomain(a.category) === 'software'),
-            );
+            .sort((a, b) => order(a) - order(b));
           const mine = userTemplates.filter(shown);
           const grouped = domain === 'all' && query.trim() === '';
           return (
@@ -811,6 +831,38 @@ export function TemplatesView(): React.JSX.Element {
           <div className="modal-body">
             <fieldset disabled={creating}>
               <p className="field-hint">{useTarget.template.description}</p>
+              {useTarget.template.start !== undefined && (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={byItself}
+                    onChange={(e) => setByItself(e.target.checked)}
+                  />
+                  <span>
+                    Start by itself: {startText(useTarget.template.start)}
+                    <span className="field-hint">
+                      {byItself
+                        ? startNext(useTarget.template.start)
+                        : 'You start it yourself. You can change this later in Automations.'}
+                    </span>
+                  </span>
+                </label>
+              )}
+              {startFolder && (
+                <DirPicker
+                  id="tpl-repo"
+                  label={
+                    start.kind === 'folderChanged'
+                      ? 'Folder to watch'
+                      : 'Folder for the files'
+                  }
+                  value={useTarget.repoDir}
+                  example="folder"
+                  onChange={(repoDir) => {
+                    setUseTarget({ ...useTarget, repoDir });
+                  }}
+                />
+              )}
               {needsRepository && (
                 <>
                   <DirPicker
@@ -925,11 +977,13 @@ export function TemplatesView(): React.JSX.Element {
                   )}
                 </div>
               )}
-              {(useTarget.template.workflow.inputs?.length ?? 0) > 0 && (
+              {asked.length > 0 && (
                 <div className="field">
-                  <span className="field-label">Each run asks for</span>
+                  <span className="field-label">
+                    {start === undefined ? 'Each run asks for' : 'Next you also fill in'}
+                  </span>
                   <ul className="preview-checklist">
-                    {useTarget.template.workflow.inputs?.map((input) => (
+                    {asked.map((input) => (
                       <li key={input.name}>
                         {input.label ?? input.name}
                         {inputPathKind(input) !== null
@@ -1042,7 +1096,7 @@ export function TemplatesView(): React.JSX.Element {
                   </p>
                 </div>
               )}
-              {optionalRepository && (
+              {optionalRepository && !startFolder && (
                 <details
                   className="preview-details field"
                   // This one explains the folder: show where to choose it.
@@ -1108,20 +1162,26 @@ export function TemplatesView(): React.JSX.Element {
               disabled={
                 creating ||
                 recheckingSelection ||
-                (needsRepository && useTarget.repoDir.trim() === '') ||
+                folderMissing ||
                 unassignedRoles.length > 0 ||
                 (useRoleMap === undefined && roleSteps.length > 0)
               }
               title={
-                needsRepository && useTarget.repoDir.trim() === ''
-                  ? 'Choose the repository this workflow works in'
+                folderMissing
+                  ? 'Choose the folder this workflow works in'
                   : unassignedRoles.length > 0
                     ? `Choose a profile for: ${unassignedRoles.map(({ role }) => roleLabel(role)).join(', ')}`
-                    : 'Create the workflow and open it on the canvas'
+                    : start === undefined
+                      ? 'Create the workflow and open it on the canvas'
+                      : 'Create the workflow and set when it starts'
               }
               onClick={instantiate}
             >
-              {creating ? 'Creating…' : 'Create workflow'}
+              {creating
+                ? 'Creating…'
+                : start === undefined
+                  ? 'Create workflow'
+                  : 'Create and set the start'}
             </button>
             <button className="btn btn-ghost" disabled={creating} onClick={closeUse}>
               Cancel

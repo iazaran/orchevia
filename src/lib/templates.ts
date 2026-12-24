@@ -4,6 +4,7 @@ import type { AgentProfile } from './agents';
 import { newId, SETUP_ISSUE_CODES, validateWorkflowLocal } from './workflow';
 import { decodeDocument, remapConfigReferences } from './workflow-document';
 import { templateDomain } from './template-domains';
+import { readStart, startProblem } from './template-start';
 
 /** The core constructors are authoritative; a Rust test pins this browser data. */
 export function builtinTemplates(): WorkflowTemplate[] {
@@ -15,11 +16,13 @@ export function validateTemplate(template: WorkflowTemplate): void {
     throw new Error('Template id and name must not be empty.');
   if (template.version > 1)
     throw new Error('Template schema is newer than supported v1.');
-  const flat = JSON.stringify(template.workflow).toLowerCase();
+  const flat = JSON.stringify([template.workflow, template.start]).toLowerCase();
   for (const marker of ['api-key', 'apikey', 'bearer', 'password']) {
     if (flat.includes(marker))
       throw new Error(`Template contains credential-like text ('${marker}'); refused.`);
   }
+  const problem = template.start === undefined ? null : startProblem(template.start);
+  if (problem !== null) throw new Error(problem);
 }
 /** Import a template envelope or a plain workflow without saving a workflow first. */
 export function importTemplateDocument(
@@ -65,6 +68,7 @@ export function importTemplateDocument(
     version > 4294967295
   )
     throw new Error('Invalid template version: expected an unsigned integer.');
+  const start = envelope ? readStart(value.start) : undefined;
   const template: WorkflowTemplate = {
     id: metadata('id', newId('user')),
     version,
@@ -72,6 +76,7 @@ export function importTemplateDocument(
     description: metadata('description', ''),
     category: metadata('category', 'general'),
     workflow,
+    ...(start !== undefined && { start }),
   };
   validateTemplate(template);
   return template;

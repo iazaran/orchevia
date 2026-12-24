@@ -1955,6 +1955,13 @@ details[open] > .gen-summary::after {
   color: var(--text-1);
   cursor: pointer;
 }
+.check-row:has(.field-hint) {
+  align-items: flex-start;
+}
+.check-row .field-hint {
+  display: block;
+  margin: 2px 0 0;
+}
 .topic-bars {
   display: grid;
   gap: 4px;
@@ -5660,6 +5667,15 @@ details[open] > .gen-summary::after {
   line-height: 1.55;
   color: var(--text-1);
 }
+.template-starts {
+  margin: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
 .template-inputs {
   margin: 0;
   display: flex;
@@ -8939,8 +8955,7 @@ details[open] > .gen-summary::after {
   align-items: start;
 }
 .tool-grid > .tool-card,
-.tool-grid > .mcp-pair,
-.tool-grid > .automation-pair {
+.tool-grid > .mcp-pair {
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -8968,12 +8983,10 @@ details[open] > .gen-summary::after {
 }
 @media (prefers-reduced-motion: no-preference) {
   .attached-details,
-  .automation-risks,
   .activity-now,
   .timeline-rows details[open] > .activity-row {
     animation: reveal-detail 150ms var(--ease) both;
   }
-  .tool-grid > .automation-pair > .tool-card,
   .tool-grid > .mcp-pair > .tool-card,
   .tool-grid > .tool-card,
   .home-col > .home-card {
@@ -8982,7 +8995,6 @@ details[open] > .gen-summary::after {
       border-color 150ms ease;
   }
   @media (hover: hover) {
-    .tool-grid > .automation-pair > .tool-card:hover,
     .tool-grid > .mcp-pair > .tool-card:hover,
     .tool-grid > .tool-card:hover,
     .home-col > .home-card:hover {

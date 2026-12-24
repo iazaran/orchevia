@@ -547,18 +547,21 @@ function formProblems(form: Watcher, hasWorkflows: boolean): string[] {
 export function WatcherEditor({
   initial,
   isNew,
+  kindKnown = false,
   onCancel,
   onSave,
 }: {
   initial: Watcher;
   /** Asks first what should start the workflow. */
   isNew: boolean;
+  /** Another page knows already what starts it. */
+  kindKnown?: boolean;
   onCancel: () => void;
   onSave: (watcher: Watcher) => Promise<void>;
 }): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
-  const [choosing, setChoosing] = useState(isNew);
-  const [chosen, setChosen] = useState(!isNew);
+  const [choosing, setChoosing] = useState(isNew && !kindKnown);
+  const [chosen, setChosen] = useState(!isNew || kindKnown);
   const [form, setForm] = useState<Watcher>({ ...initial });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);

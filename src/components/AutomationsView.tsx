@@ -1,44 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import './Automations.css';
-import type { Workflow } from '../lib/workflow';
+import { useEffect, useState } from 'react';
 import { getBackend, mayEdit, mayRefresh, mayRun, pairedBrowser } from '../lib/backend';
-import { EditOnly } from './EditOnly';
-import {
-  RISK_LABELS,
-  WEEKDAYS,
-  resolveAutomationInputs,
-  describeScheduleKind,
-  fromLocalInputValue,
-  oneTimeCompleted,
-  oneTimeSpent,
-  newScheduleId,
-  toLocalInputValue,
-  recordsFirst,
-  watcherNextCheck,
-  type NotificationPrefs,
-  type RiskCategory,
-  type Schedule,
-  type ScheduleKind,
-  type Watcher,
-  type WeekdayDto,
-} from '../lib/scheduler';
-import {
-  checkCron,
-  validTimezone,
-  weeklyKind,
-  weeklyTimes,
-  type WeeklyTimes,
-} from '../lib/schedule-times';
-import { formatTime } from '../lib/time';
-import { timeZoneLabel } from '../lib/time-zones';
-import { TimeZoneField } from './TimeZoneField';
-import { confirmDialog } from './ConfirmDialog';
-import { useAppStore } from '../store';
-import { CloseButton } from './CloseButton';
-import { Modal } from './Modal';
-import { Notice, useNoticeMessage } from './Notice';
-import { FormError, useSubmitValidation } from './FormValidation';
-import { readLocal, writeLocal } from '../lib/storage';
+import { capital } from '../lib/capital';
 import { errorMessage } from '../lib/errors';
 import {
   KEEP_AWAKE_CHOICES,
@@ -46,46 +8,49 @@ import {
   parseKeepAwake,
   type KeepAwake,
 } from '../lib/keep-awake';
-import type { DesktopInfo } from '../lib/updates';
-import { useSystem } from './useSystem';
-import { AlertChannels } from './AlertChannels';
-import { Switch } from './Switch';
+import { scheduleText } from '../lib/schedule-text';
 import {
-  AutomationInputs,
-  useNestedRisks,
-  withApproval,
-  withOverrides,
-} from './AutomationForm';
-import { WatcherEditor } from './WatcherEditor';
+  newScheduleId,
+  oneTimeCompleted,
+  oneTimeSpent,
+  recordsFirst,
+  watcherNextCheck,
+  type NotificationPrefs,
+  type Schedule,
+  type Watcher,
+} from '../lib/scheduler';
+import { readLocal, writeLocal } from '../lib/storage';
+import { formatTime } from '../lib/time';
+import { timeZoneLabel } from '../lib/time-zones';
+import type { DesktopInfo } from '../lib/updates';
 import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
+import type { Workflow } from '../lib/workflow';
+import { useAppStore } from '../store';
+import { AlertChannels } from './AlertChannels';
+import './Automations.css';
+import { CloseButton } from './CloseButton';
+import { confirmDialog } from './ConfirmDialog';
+import { EditOnly } from './EditOnly';
+import { Modal } from './Modal';
+import { Notice, useNoticeMessage } from './Notice';
+import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
+import { Switch } from './Switch';
+import { TouchDialog } from './TouchLabel';
+import { useSystem } from './useSystem';
+import { WatcherEditor } from './WatcherEditor';
 
-const WATCHERS_HINT =
-  'A watcher looks out for something and starts a workflow when it happens: a new mail, a new entry on a site, a file in a folder, a failed workflow, or news on GitHub.';
-import { Segmented } from './Segmented';
-import { TouchDetails } from './TouchLabel';
-
-function emptySchedule(workflowId: string): Schedule {
-  return {
-    id: newScheduleId('sched'),
-    name: 'Nightly review',
-    workflowId,
-    kind: { kind: 'daily', hour: 2, minute: 0 },
-    timezone: 'local',
-    enabled: false,
-    trusted: false,
-    missedPolicy: 'skip',
-  };
-}
-
-function emptyWatcher(workflowId: string): Watcher {
+function emptyWatcher(
+  workflowId: string,
+  known: Partial<Watcher> & Pick<Watcher, 'kind'> = { kind: 'newEntry' },
+): Watcher {
   return {
     id: newScheduleId('watch'),
-    name: KINDS.newEntry.name,
+    name: KINDS[known.kind].name,
     workflowId,
-    kind: 'newEntry',
     repoDir: '',
     enabled: true,
-    checkIntervalSecs: KINDS.newEntry.every,
+    checkIntervalSecs: KINDS[known.kind].every,
+    ...known,
   };
 }
 
@@ -97,10 +62,6 @@ function workflowName(
     workflows.find((w) => w.id === workflowId)?.name ??
     'Deleted workflow (delete this automation)'
   );
-}
-
-function oneHourFromNow(): string {
-  return new Date(Date.now() + 3600000).toISOString();
 }
 
 /** What closing the window does, given background mode and the tray. */
@@ -147,6 +108,7 @@ export function AutomationsView(): React.JSX.Element {
   const notifications = useAppStore((s) => s.notifications);
   const unreadCount = notifications.filter((n) => !n.read).length;
   const setView = useAppStore((s) => s.setView);
+  const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
   const notificationPrefs = useAppStore((s) => s.notificationPrefs);
   const backgroundMode = useAppStore((s) => s.backgroundMode);
   const refreshAutomations = useAppStore((s) => s.refreshAutomations);
@@ -158,11 +120,19 @@ export function AutomationsView(): React.JSX.Element {
     begun?.kind === 'schedule' ? begun.schedule : null,
   );
   const [editingWatcher, setEditingWatcher] = useState<Watcher | null>(() =>
-    begun?.kind === 'watcher' ? emptyWatcher(begun.workflowId) : null,
+    begun?.kind === 'watcher' ? emptyWatcher(begun.workflowId, begun.preset) : null,
   );
   useEffect(() => {
     if (begun !== null) useAppStore.getState().setPendingAutomation(null);
   }, [begun]);
+  // The first form came with it, and what starts the workflow may be known.
+  const [begunId] = useState(editingSchedule?.id ?? editingWatcher?.id);
+  const begunFor =
+    begun?.kind === 'schedule' ? begun.schedule.workflowId : begun?.workflowId;
+  const kindKnown =
+    begun?.kind === 'watcher' &&
+    begun.preset !== undefined &&
+    editingWatcher?.id === begunId;
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
   const [hintDismissed, setHintDismissed] = useState<boolean>(
     () => readLocal('orchevia.automationsHint.v1') === 'dismissed',
@@ -205,7 +175,23 @@ export function AutomationsView(): React.JSX.Element {
     };
   }, []);
 
-  const defaultWorkflow = workflows[0]?.id ?? '';
+  const [firstWorkflow] = workflows;
+  const newSchedule = (): void => {
+    if (firstWorkflow !== undefined) setEditingSchedule(emptySchedule(firstWorkflow));
+  };
+  const newWatcher = (): void => {
+    if (firstWorkflow !== undefined) setEditingWatcher(emptyWatcher(firstWorkflow.id));
+  };
+  // Another page saved the workflow before it opened this form.
+  const closeForm = (): void => {
+    const id = editingSchedule?.id ?? editingWatcher?.id;
+    setEditingSchedule(null);
+    setEditingWatcher(null);
+    if (id === undefined || id !== begunId) return;
+    const name = workflows.find((w) => w.id === begunFor)?.name;
+    if (name !== undefined)
+      setMessage(`The workflow '${name}' is saved. It does not start by itself yet.`);
+  };
   const place = (watcher: Watcher): { label: string; text: string } =>
     watchedPlace(watcher, (id) => workflowName(workflows, id));
 
@@ -225,20 +211,17 @@ export function AutomationsView(): React.JSX.Element {
     void Promise.all([refreshAutomations(), refreshNotifications()]);
   };
 
-  const saveSchedule = (schedule: Schedule): void => {
-    void getBackend()
-      .saveSchedule(schedule)
-      .then(() => {
-        setEditingSchedule(null);
-        setMessage(`Saved schedule '${schedule.name}'.`);
-        reload();
-      })
-      .catch((err: unknown) => {
-        setMessage(errorMessage(err), 'error');
-      });
-  };
-
   // A problem is shown in the form, where it can be corrected.
+  const saveSchedule = async (schedule: Schedule): Promise<void> => {
+    await getBackend().saveSchedule(schedule);
+    setEditingSchedule(null);
+    setMessage(
+      schedule.enabled
+        ? `Saved schedule '${schedule.name}'.`
+        : `Saved schedule '${schedule.name}'. It is off.`,
+    );
+    reload();
+  };
   const saveWatcher = async (watcher: Watcher): Promise<void> => {
     await getBackend().saveWatcher(watcher);
     setEditingWatcher(null);
@@ -291,7 +274,7 @@ export function AutomationsView(): React.JSX.Element {
         const text = errorMessage(err);
         setMessage(
           enabled && /trust/i.test(text)
-            ? `${text} Use Edit → Trusted to allow it.`
+            ? `'${schedule.name}' needs your permission first. Open Edit, look at what it can touch and allow it.`
             : text,
           'error',
         );
@@ -378,26 +361,22 @@ export function AutomationsView(): React.JSX.Element {
       <div className="topbar">
         <h1>Automations</h1>
         <span className="topbar-sub">
-          Schedules, watchers, and notifications — all local.
+          What starts by itself, and how you hear about it.
         </span>
         <div className="topbar-actions">
           {mayEdit() && (
             <>
               <button
                 className="btn btn-primary"
-                disabled={defaultWorkflow === ''}
-                onClick={() => {
-                  setEditingSchedule(emptySchedule(defaultWorkflow));
-                }}
+                disabled={firstWorkflow === undefined}
+                onClick={newSchedule}
               >
                 + New schedule
               </button>
               <button
                 className="btn"
-                disabled={defaultWorkflow === ''}
-                onClick={() => {
-                  setEditingWatcher(emptyWatcher(defaultWorkflow));
-                }}
+                disabled={firstWorkflow === undefined}
+                onClick={newWatcher}
               >
                 + New watcher
               </button>
@@ -424,121 +403,48 @@ export function AutomationsView(): React.JSX.Element {
         {!hintDismissed && (
           <Notice inline style={{ marginBottom: 16 }} onDismiss={dismissHint}>
             <span>
-              Orchevia must be running for schedules and watchers to fire (background mode
-              keeps it running when the window closes). New automations start{' '}
-              <strong>disabled</strong>; enabling anything above read-only needs an
-              explicit trust opt-in. Missed windows never storm: at most one catch-up per
-              policy.
+              Workflows start by themselves while Orchevia is running on this computer.
+              <strong> Background mode</strong> keeps it running after you close the
+              window.
             </span>{' '}
           </Notice>
         )}
 
-        <section aria-label="Background mode" className="tool-card">
-          <EditOnly>
-            <div className="background-card-head">
-              <h2 className="card-title">Background mode</h2>
-              <Switch
-                checked={backgroundMode}
-                onChange={toggleBackground}
-                label="Keep running when the window closes"
-                onText="Keep running when closed"
-                offText="Quit when closed"
-              />
-            </div>
-            <p className="field-hint" style={{ margin: '8px 0 0' }}>
-              {backgroundHint(backgroundMode, desktop)}
-            </p>
-            {backgroundMode && desktop?.trayAvailable === false && (
-              <Notice inline style={{ marginTop: 10 }}>
-                <span>
-                  Your desktop shows no tray icons. On GNOME, install the AppIndicator
-                  extension (
-                  <code>sudo apt install gnome-shell-extension-appindicator</code>
-                  ), then log out and back in to get Orchevia&apos;s tray icon.
-                </span>
-              </Notice>
-            )}
-            {/* Only someone at the computer decides what starts on it. */}
-            {desktop?.startAtLogin !== undefined && !pairedBrowser() && (
-              <div className="background-card-option">
-                <Switch
-                  checked={desktop.startAtLogin}
-                  onChange={toggleStartAtLogin}
-                  label="Start Orchevia when you sign in to this computer"
-                  onText="Starts when you sign in"
-                  offText="Start when you sign in"
-                />
-                <span className="field-hint">
-                  {loginHint(desktop.startAtLogin, backgroundMode, desktop.platform)}
-                </span>
-              </div>
-            )}
-            {desktop?.canKeepAwake === true && (
-              <div className="background-card-option">
-                <label htmlFor="keep-awake">Keep the computer awake</label>
-                <select
-                  id="keep-awake"
-                  value={keepAwake}
-                  onChange={(event) => {
-                    changeKeepAwake(parseKeepAwake(event.target.value));
-                  }}
-                >
-                  {KEEP_AWAKE_CHOICES.map((choice) => (
-                    <option key={choice.value} value={choice.value}>
-                      {choice.label}
-                    </option>
-                  ))}
-                </select>
-                <span className="field-hint">
-                  The screen can still turn off. Closing a laptop still puts it to sleep.
-                </span>
-              </div>
-            )}
-          </EditOnly>
-          <div className="background-card-actions">
-            {pairedBrowser() ? (
-              <button
-                className="btn btn-ghost"
-                onClick={() => pairedBrowser()?.devices()}
-              >
-                Account &amp; sync
-              </button>
-            ) : (
-              <button className="btn btn-ghost danger-hover" onClick={quit}>
-                Quit Orchevia
-              </button>
-            )}
-            <span className="field-hint">
-              Schedules start on time while Orchevia runs; it checks again at least every
-              minute.
-            </span>
-          </div>
-        </section>
-
-        <h2 className="section-title">Schedules ({schedules.length})</h2>
-        {schedules.length === 0 && (
+        {schedules.length + watchers.length === 0 && (
           <div className="empty-state">
-            <h2>No schedules yet</h2>
+            <h2>Nothing starts by itself yet</h2>
             <p>
-              Run a workflow nightly, weekly, or on a cron — disabled until you trust it.
+              Let a workflow start at the times you choose, or when something happens: a
+              new mail, a new entry on a site, a file in a folder or news on GitHub.
             </p>
             {mayEdit() && (
-              <button
-                className="btn btn-primary"
-                disabled={defaultWorkflow === ''}
-                title={
-                  defaultWorkflow === ''
-                    ? 'Create a workflow first — schedules need something to run'
-                    : undefined
-                }
-                onClick={() => {
-                  setEditingSchedule(emptySchedule(defaultWorkflow));
-                }}
-              >
-                + New schedule
-              </button>
+              <div className="template-actions">
+                {firstWorkflow !== undefined && (
+                  <>
+                    <button className="btn btn-primary" onClick={newSchedule}>
+                      At a time
+                    </button>
+                    <button className="btn btn-primary" onClick={newWatcher}>
+                      When something happens
+                    </button>
+                  </>
+                )}
+                <button
+                  className={`btn${firstWorkflow === undefined ? ' btn-primary' : ''}`}
+                  onClick={() => {
+                    setTemplateDomain('everyday');
+                    setView('templates');
+                  }}
+                >
+                  Pick a ready helper
+                </button>
+              </div>
             )}
           </div>
+        )}
+
+        {schedules.length > 0 && (
+          <h2 className="section-title">Schedules ({schedules.length})</h2>
         )}
         <div className="tool-grid">
           {schedules.map((s) => (
@@ -571,31 +477,8 @@ export function AutomationsView(): React.JSX.Element {
           ))}
         </div>
 
-        <h2 className="section-title">Watchers ({watchers.length})</h2>
-        {watchers.length === 0 && (
-          <div className="empty-state">
-            <h2>No watchers yet</h2>
-            <p>{WATCHERS_HINT}</p>
-            {mayEdit() && (
-              <button
-                className="btn btn-primary"
-                disabled={defaultWorkflow === ''}
-                title={
-                  defaultWorkflow === ''
-                    ? 'Create a workflow first — watchers need something to run'
-                    : undefined
-                }
-                onClick={() => {
-                  setEditingWatcher(emptyWatcher(defaultWorkflow));
-                }}
-              >
-                + New watcher
-              </button>
-            )}
-          </div>
-        )}
         {watchers.length > 0 && (
-          <p className="field-hint section-hint">{WATCHERS_HINT}</p>
+          <h2 className="section-title">Watchers ({watchers.length})</h2>
         )}
         <div className="tool-grid">
           {watchers.map((w) => (
@@ -726,21 +609,107 @@ export function AutomationsView(): React.JSX.Element {
                     Edit
                   </button>
                 )}
+                <TouchButton
+                  workflow={workflows.find((one) => one.id === w.workflowId)?.definition}
+                />
               </div>
             </div>
           ))}
         </div>
 
+        <section aria-label="Background mode" className="tool-card background-card">
+          <EditOnly>
+            <div className="background-card-head">
+              <h2 className="card-title">Background mode</h2>
+              <Switch
+                checked={backgroundMode}
+                onChange={toggleBackground}
+                label="Keep running when the window closes"
+                onText="Keep running when closed"
+                offText="Quit when closed"
+              />
+            </div>
+            <p className="field-hint" style={{ margin: '8px 0 0' }}>
+              {backgroundHint(backgroundMode, desktop)}
+            </p>
+            {backgroundMode && desktop?.trayAvailable === false && (
+              <Notice inline style={{ marginTop: 10 }}>
+                <span>
+                  Your desktop shows no tray icons. On GNOME, install the AppIndicator
+                  extension (
+                  <code>sudo apt install gnome-shell-extension-appindicator</code>
+                  ), then log out and back in to get Orchevia&apos;s tray icon.
+                </span>
+              </Notice>
+            )}
+            {/* Only someone at the computer decides what starts on it. */}
+            {desktop?.startAtLogin !== undefined && !pairedBrowser() && (
+              <div className="background-card-option">
+                <Switch
+                  checked={desktop.startAtLogin}
+                  onChange={toggleStartAtLogin}
+                  label="Start Orchevia when you sign in to this computer"
+                  onText="Starts when you sign in"
+                  offText="Start when you sign in"
+                />
+                <span className="field-hint">
+                  {loginHint(desktop.startAtLogin, backgroundMode, desktop.platform)}
+                </span>
+              </div>
+            )}
+            {desktop?.canKeepAwake === true && (
+              <div className="background-card-option">
+                <label htmlFor="keep-awake">Keep the computer awake</label>
+                <select
+                  id="keep-awake"
+                  value={keepAwake}
+                  onChange={(event) => {
+                    changeKeepAwake(parseKeepAwake(event.target.value));
+                  }}
+                >
+                  {KEEP_AWAKE_CHOICES.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="field-hint">
+                  The screen can still turn off. Closing a laptop still puts it to sleep.
+                </span>
+              </div>
+            )}
+          </EditOnly>
+          <div className="background-card-actions">
+            {pairedBrowser() ? (
+              <button
+                className="btn btn-ghost"
+                onClick={() => pairedBrowser()?.devices()}
+              >
+                Account &amp; sync
+              </button>
+            ) : (
+              <button className="btn btn-ghost danger-hover" onClick={quit}>
+                Quit Orchevia
+              </button>
+            )}
+            <span className="field-hint">
+              Schedules start on time while Orchevia runs; it checks again at least every
+              minute.
+            </span>
+          </div>
+        </section>
+
         {editingSchedule !== null && (
           <Modal
             label="Schedule editor"
-            onClose={() => setEditingSchedule(null)}
+            onClose={closeForm}
             closeLabel="Close schedule editor"
-            onBackdrop={() => setEditingSchedule(null)}
+            onBackdrop={closeForm}
           >
             <ScheduleEditor
               initial={editingSchedule}
-              onCancel={() => setEditingSchedule(null)}
+              isNew={!schedules.some((s) => s.id === editingSchedule.id)}
+              onCancel={closeForm}
               onSave={saveSchedule}
             />
           </Modal>
@@ -748,14 +717,15 @@ export function AutomationsView(): React.JSX.Element {
         {editingWatcher !== null && (
           <Modal
             label="Watcher editor"
-            onClose={() => setEditingWatcher(null)}
+            onClose={closeForm}
             closeLabel="Close watcher editor"
-            onBackdrop={() => setEditingWatcher(null)}
+            onBackdrop={closeForm}
           >
             <WatcherEditor
               initial={editingWatcher}
               isNew={!watchers.some((w) => w.id === editingWatcher.id)}
-              onCancel={() => setEditingWatcher(null)}
+              kindKnown={kindKnown}
+              onCancel={closeForm}
               onSave={saveWatcher}
             />
           </Modal>
@@ -783,51 +753,20 @@ export function AutomationsView(): React.JSX.Element {
   );
 }
 
-/** Each open disclosure owns its request. Closing it or changing the
- * schedule's workflow unmounts it and retires any in-flight result. */
-function ScheduleRisks({
+function TouchButton({
   workflow,
 }: {
   workflow: Workflow | undefined;
-}): React.JSX.Element {
-  const [result, setResult] = useState<RiskCategory[] | string | null>(null);
-  useEffect(() => {
-    if (workflow === undefined) return;
-    let active = true;
-    void getBackend()
-      .workflowRisks(workflow)
-      .then(
-        (values) => {
-          if (active) setResult(values);
-        },
-        (error: unknown) => {
-          if (active) setResult(errorMessage(error));
-        },
-      );
-    return () => {
-      active = false;
-    };
-  }, [workflow]);
-  if (workflow === undefined || typeof result === 'string') {
-    return (
-      <Notice inline variant="error">
-        {workflow === undefined
-          ? 'Choose an existing workflow to check its risks.'
-          : result}
-      </Notice>
-    );
-  }
+}): React.JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (workflow === undefined) return null;
   return (
-    <Notice inline>
-      {result === null ? (
-        'Checking workflow risks…'
-      ) : (
-        <>
-          <strong>Risk summary</strong>{' '}
-          {result.map((risk) => RISK_LABELS[risk]).join(' · ') || 'none'}
-        </>
-      )}
-    </Notice>
+    <>
+      <button className="btn btn-ghost" onClick={() => setOpen(true)}>
+        What it can touch
+      </button>
+      {open && <TouchDialog workflow={workflow} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
@@ -850,562 +789,102 @@ function ScheduleCard({
   onFire: () => void;
   onDelete: () => void;
 }): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const toggleId = useId();
-  const detailsId = useId();
   const current = useAppStore((state) => state.automationsCurrent);
   const zone = s.timezone.trim().toLowerCase();
-  const when = `${describeScheduleKind(s.kind)} (${zone === 'local' ? zone : timeZoneLabel(zone === 'utc' ? zone : s.timezone)})`;
+  const when = `${capital(scheduleText(s.kind))}${zone === 'local' ? '' : ` (${timeZoneLabel(zone === 'utc' ? zone : s.timezone)})`}`;
   return (
-    <div className="automation-pair">
-      <div
-        className="tool-card profile-card has-dismiss automation-card"
-        style={{ position: 'relative' }}
-      >
-        <div className="profile-head">
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{ margin: 0 }}>{s.name}</h3>
-            <div className="profile-sub">
-              {workflow?.name ?? 'Deleted workflow (delete this automation)'}
-            </div>
-          </div>
-          <div className="automation-head-actions">
-            {!s.enabled && oneTimeSpent(s) !== null ? (
-              // A spent one-time schedule needs a new time, not a switch.
-              <span
-                className="status-pill status-cancelled"
-                title={oneTimeSpent(s) ?? undefined}
-              >
-                {oneTimeCompleted(s) ? 'Done' : 'Expired'}
-              </span>
-            ) : (
-              <Switch
-                checked={s.enabled}
-                onChange={onToggle}
-                label={`Run schedule '${s.name}'`}
-                title={s.enabled ? 'Pause this schedule' : 'Resume this schedule'}
-                onText="On"
-                offText="Paused"
-                busy={saving}
-                disabled={!mayEdit()}
-              />
-            )}
-            {mayEdit() && (
-              <CloseButton
-                variant="card"
-                label={`Delete schedule '${s.name}'`}
-                title={`Delete schedule '${s.name}'`}
-                onClose={onDelete}
-              />
-            )}
+    <div
+      className="tool-card profile-card has-dismiss automation-card"
+      style={{ position: 'relative' }}
+    >
+      <div className="profile-head">
+        <div style={{ minWidth: 0 }}>
+          <h3 style={{ margin: 0 }}>{s.name}</h3>
+          <div className="profile-sub">
+            {workflow?.name ?? 'Deleted workflow (delete this automation)'}
           </div>
         </div>
-        {s.trusted && (
-          <div>
-            <span className="status-pill status-running">trusted</span>
-          </div>
-        )}
-        <dl className="profile-facts">
-          <div>
-            <dt>Schedule</dt>
-            <dd title={when}>{when}</dd>
-          </div>
-          <div>
-            <dt>Next run</dt>
-            <dd title={current ? s.nextRunAt : undefined}>
-              {!current
-                ? 'Unconfirmed'
-                : !s.enabled && oneTimeSpent(s) !== null
-                  ? '—'
-                  : !s.enabled
-                    ? 'Paused'
-                    : s.nextRunAt !== undefined
-                      ? formatTime(s.nextRunAt)
-                      : '—'}
-              {current && overdueNote(s) !== null && (
-                <span className="fact-note">{overdueNote(s)}</span>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Last run</dt>
-            <dd title={s.lastRunAt ?? 'never'}>
-              {s.lastRunAt !== undefined ? formatTime(s.lastRunAt) : 'never'}
-            </dd>
-          </div>
-        </dl>
-        {s.lastStatus !== undefined && (
-          <div className="watcher-result" title={s.lastStatus}>
-            <span className="field-label">Last result</span>
-            <span>{s.lastStatus}</span>
-          </div>
-        )}
-        <div className="profile-actions">
+        <div className="automation-head-actions">
+          {!s.enabled && oneTimeSpent(s) !== null ? (
+            // A spent one-time schedule needs a new time, not a switch.
+            <span
+              className="status-pill status-cancelled"
+              title={oneTimeSpent(s) ?? undefined}
+            >
+              {oneTimeCompleted(s) ? 'Done' : 'Expired'}
+            </span>
+          ) : (
+            <Switch
+              checked={s.enabled}
+              onChange={onToggle}
+              label={`Run schedule '${s.name}'`}
+              title={s.enabled ? 'Pause this schedule' : 'Resume this schedule'}
+              onText="On"
+              offText="Paused"
+              busy={saving}
+              disabled={!mayEdit()}
+            />
+          )}
           {mayEdit() && (
-            <button className="btn" onClick={onEdit}>
-              Edit
-            </button>
-          )}
-          {mayRun() && (
-            <button className="btn btn-ghost" disabled={firing} onClick={onFire}>
-              Run now
-            </button>
-          )}
-          <button
-            className="btn btn-ghost"
-            id={toggleId}
-            aria-expanded={open}
-            aria-label={`Risks for schedule '${s.name}'`}
-            aria-controls={open ? detailsId : undefined}
-            onClick={() => setOpen((value) => !value)}
-          >
-            Risks
-          </button>
-        </div>
-      </div>
-      {open && (
-        <div
-          className="automation-risks"
-          id={detailsId}
-          role="region"
-          aria-labelledby={toggleId}
-        >
-          <ScheduleRisks workflow={workflow} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ScheduleEditor({
-  initial,
-  onCancel,
-  onSave,
-}: {
-  initial: Schedule;
-  onCancel: () => void;
-  onSave: (s: Schedule) => void;
-}): React.JSX.Element {
-  const workflows = useAppStore((s) => s.workflows);
-  const [form, setForm] = useState<Schedule>({ ...initial });
-  const [preview, setPreview] = useState<string | null>(null);
-  // Only the last request may answer, and only for the timing on the screen.
-  const asked = useRef(0);
-  const clearPreview = (): void => {
-    asked.current += 1;
-    setPreview(null);
-  };
-  const workflow = workflows.find((item) => item.id === form.workflowId)?.definition;
-  const validation = useSubmitValidation(validateScheduleForm(form, workflow));
-  const nested = useNestedRisks(workflow);
-  const set = (patch: Partial<Schedule>): void => {
-    setForm((f) => ({ ...f, ...patch }));
-  };
-
-  const updateKind = (kind: ScheduleKind): void => {
-    // A single date hides the zone, so an unfinished one must not block it.
-    const zoneless = kind.kind === 'oneTime' && !validTimezone(form.timezone);
-    set({ kind, ...(zoneless ? { timezone: 'local' } : {}) });
-    clearPreview();
-  };
-
-  const showPreview = (): void => {
-    const request = ++asked.current;
-    void getBackend()
-      .schedulePreview(form.kind, form.timezone, 3)
-      .then((slots) => {
-        if (request !== asked.current) return;
-        // In local time, as the schedule card shows it (the core answers in UTC).
-        setPreview(
-          slots.length === 0
-            ? 'No upcoming slots.'
-            : [
-                ...slots.map(formatTime),
-                ...(form.timezone === 'local' ? [] : ['Shown in your own time.']),
-              ].join('\n'),
-        );
-      })
-      .catch((err: unknown) => {
-        if (request === asked.current) setPreview(errorMessage(err));
-      });
-  };
-
-  const fields = (
-    <div className="modal-body">
-      <div className="automation-fields">
-        <div className="field">
-          <label className="field-label" htmlFor="sched-name">
-            Name
-          </label>
-          <input
-            id="sched-name"
-            className="input"
-            value={form.name}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label className="field-label" htmlFor="sched-wf">
-            Workflow
-          </label>
-          <select
-            id="sched-wf"
-            className="input"
-            value={form.workflowId}
-            onChange={(e) => set({ workflowId: e.target.value, inputs: {} })}
-          >
-            {workflows.map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      {workflow !== undefined && (
-        <AutomationInputs
-          key={form.workflowId}
-          form={form}
-          workflow={workflow}
-          onChange={(inputs) =>
-            setForm((current) =>
-              current.workflowId === form.workflowId ? { ...current, inputs } : current,
-            )
-          }
-        />
-      )}
-      <KindEditor kind={form.kind} onChange={updateKind} />
-      <div className="automation-fields">
-        {/* A single date is an exact moment, typed in the time of this device. */}
-        {form.kind.kind !== 'oneTime' && (
-          <TimeZoneField
-            id="sched-tz"
-            value={form.timezone}
-            onChange={(timezone) => {
-              // Slots shown for the old time zone no longer apply.
-              set({ timezone });
-              clearPreview();
-            }}
-          />
-        )}
-        <div className="field">
-          <label className="field-label" htmlFor="sched-missed">
-            If a run is missed
-          </label>
-          <select
-            id="sched-missed"
-            className="input"
-            value={form.missedPolicy}
-            onChange={(e) =>
-              set({ missedPolicy: e.target.value === 'runOnce' ? 'runOnce' : 'skip' })
-            }
-          >
-            <option value="skip">Skip (no catch-up storm)</option>
-            <option value="runOnce">Run once, then continue</option>
-          </select>
-        </div>
-        <div className="field">
-          <span className="field-label">State</span>
-          <label className="field-hint" style={{ display: 'flex', gap: 6 }}>
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => set({ enabled: e.target.checked })}
+            <CloseButton
+              variant="card"
+              label={`Delete schedule '${s.name}'`}
+              title={`Delete schedule '${s.name}'`}
+              onClose={onDelete}
             />
-            Enabled
-          </label>
-          <label className="field-hint" style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-            <input
-              type="checkbox"
-              checked={form.trusted}
-              onChange={(e) => set({ trusted: e.target.checked })}
-            />
-            Trusted (required for write-capable workflows)
-          </label>
+          )}
         </div>
       </div>
-      {workflow !== undefined && <TouchDetails workflow={workflow} open />}
-      {nested.notice}
-      <div className="field">
-        <button className="btn btn-ghost" onClick={showPreview}>
-          Preview next runs
-        </button>
-        {preview !== null && (
-          <div className="log-block" style={{ marginTop: 8 }}>
-            {preview}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-  return (
-    <>
-      <h3 className="modal-title">Schedule</h3>
-      {fields}
-      <div className="modal-footer">
-        <FormError error={validation.error} />
-        <button
-          className="btn btn-primary"
-          disabled={nested.waiting}
-          onClick={() =>
-            validation.attempt(() =>
-              onSave(withApproval(withOverrides(form, workflow), nested.risks)),
-            )
-          }
-        >
-          Save schedule
-        </button>
-        <button className="btn btn-ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
-    </>
-  );
-}
-
-function KindEditor({
-  kind,
-  onChange,
-}: {
-  kind: ScheduleKind;
-  onChange: (k: ScheduleKind) => void;
-}): React.JSX.Element {
-  // What the fields show. A time that is not valid yet, such as 214 on the way
-  // to 21, reads as a plain cron and would take the fields away.
-  const [weekly, setWeekly] = useState(() => weeklyTimes(kind));
-  const changeWeekly = (times: WeeklyTimes): void => {
-    setWeekly(times);
-    onChange(weeklyKind(times));
-  };
-  const [tab, setTab] = useState(weekly === undefined ? kind.kind : 'weekly');
-  const switchTab = (next: ScheduleKind['kind']): void => {
-    setTab(next);
-    switch (next) {
-      case 'oneTime':
-        onChange({ kind: 'oneTime', at: oneHourFromNow() });
-        break;
-      case 'interval':
-        onChange({ kind: 'interval', everySecs: 3600 });
-        break;
-      case 'daily':
-        onChange({ kind: 'daily', hour: 2, minute: 0 });
-        break;
-      case 'weekly':
-        changeWeekly({ days: ['mon'], hour: 2, minute: 0 });
-        break;
-      case 'cron':
-        onChange({ kind: 'cron', expr: '0 2 * * *' });
-        break;
-    }
-  };
-  return (
-    <div className="field">
-      <span className="field-label" id="schedule-cadence-label">
-        Cadence
-      </span>
-      <Segmented
-        labelledBy="schedule-cadence-label"
-        className="cadence-switch"
-        value={tab}
-        onChange={switchTab}
-        options={[
-          { value: 'oneTime', label: 'Once' },
-          { value: 'interval', label: 'Every…' },
-          { value: 'daily', label: 'Daily' },
-          { value: 'weekly', label: 'Weekly' },
-          { value: 'cron', label: 'Cron' },
-        ]}
-      />
-      {kind.kind === 'oneTime' && (
-        <input
-          className="input"
-          type="datetime-local"
-          aria-label="Run once at (local time)"
-          value={toLocalInputValue(kind.at)}
-          onChange={(e) => {
-            const at = fromLocalInputValue(e.target.value);
-            // Keep the last valid time while the field is being cleared.
-            if (at !== null) onChange({ kind: 'oneTime', at });
-          }}
-        />
+      <dl className="profile-facts">
+        <div>
+          <dt>Starts</dt>
+          <dd title={when}>{when}</dd>
+        </div>
+        <div>
+          <dt>Next start</dt>
+          <dd title={current ? s.nextRunAt : undefined}>
+            {!current
+              ? 'Unconfirmed'
+              : !s.enabled && oneTimeSpent(s) !== null
+                ? '—'
+                : !s.enabled
+                  ? 'Paused'
+                  : s.nextRunAt !== undefined
+                    ? formatTime(s.nextRunAt)
+                    : '—'}
+            {current && overdueNote(s) !== null && (
+              <span className="fact-note">{overdueNote(s)}</span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>Last start</dt>
+          <dd title={s.lastRunAt ?? 'never'}>
+            {s.lastRunAt !== undefined ? formatTime(s.lastRunAt) : 'never'}
+          </dd>
+        </div>
+      </dl>
+      {s.lastStatus !== undefined && (
+        <div className="watcher-result" title={s.lastStatus}>
+          <span className="field-label">Last result</span>
+          <span>{s.lastStatus}</span>
+        </div>
       )}
-      {kind.kind === 'interval' && (
-        <label className="field-hint">
-          Every (seconds, 60 – 2592000)
-          <input
-            className="input"
-            type="number"
-            min={60}
-            max={2592000}
-            value={kind.everySecs}
-            onChange={(e) =>
-              onChange({ kind: 'interval', everySecs: Number(e.target.value) })
-            }
-          />
-        </label>
-      )}
-      {kind.kind === 'daily' && (
-        <TimeFields
-          hour={kind.hour}
-          minute={kind.minute}
-          onChange={(hour, minute) => onChange({ kind: 'daily', hour, minute })}
-        />
-      )}
-      {tab === 'weekly' && weekly !== undefined && (
-        <>
-          <WeekdayPicker
-            days={weekly.days}
-            onChange={(days) => changeWeekly({ ...weekly, days })}
-          />
-          <TimeFields
-            hour={weekly.hour}
-            minute={weekly.minute}
-            onChange={(hour, minute) => changeWeekly({ ...weekly, hour, minute })}
-          />
-        </>
-      )}
-      {tab === 'cron' && kind.kind === 'cron' && (
-        <label className="field-hint">
-          Cron (minute hour day month weekday)
-          <input
-            className="input"
-            value={kind.expr}
-            placeholder="0 2 * * *"
-            onChange={(e) => onChange({ kind: 'cron', expr: e.target.value })}
-          />
-        </label>
-      )}
-    </div>
-  );
-}
-
-const DAY_NAMES: Record<WeekdayDto, string> = {
-  mon: 'Monday',
-  tue: 'Tuesday',
-  wed: 'Wednesday',
-  thu: 'Thursday',
-  fri: 'Friday',
-  sat: 'Saturday',
-  sun: 'Sunday',
-};
-
-/** Any set of weekdays, one at least: the last chosen day stays on. */
-function WeekdayPicker({
-  days,
-  onChange,
-}: {
-  days: WeekdayDto[];
-  onChange: (days: WeekdayDto[]) => void;
-}): React.JSX.Element {
-  return (
-    <div className="chip-toggles weekday-picker" role="group" aria-label="Days">
-      {WEEKDAYS.map((day) => {
-        const chosen = days.includes(day);
-        const last = chosen && days.length === 1;
-        return (
-          <button
-            key={day}
-            type="button"
-            className="chip-toggle"
-            aria-label={DAY_NAMES[day]}
-            aria-pressed={chosen}
-            aria-disabled={last}
-            title={last ? 'Pick another day first. One day is needed.' : DAY_NAMES[day]}
-            onClick={() => {
-              if (last) return;
-              onChange(chosen ? days.filter((d) => d !== day) : [...days, day]);
-            }}
-          >
-            {DAY_NAMES[day].slice(0, 3)}
+      <div className="profile-actions">
+        {mayEdit() && (
+          <button className="btn" onClick={onEdit}>
+            Edit
           </button>
-        );
-      })}
+        )}
+        {mayRun() && (
+          <button className="btn btn-ghost" disabled={firing} onClick={onFire}>
+            Run now
+          </button>
+        )}
+        <TouchButton workflow={workflow} />
+      </div>
     </div>
   );
-}
-
-function TimeFields({
-  hour,
-  minute,
-  onChange,
-}: {
-  hour: number;
-  minute: number;
-  onChange: (h: number, m: number) => void;
-}): React.JSX.Element {
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-      <label className="field-hint">
-        Hour
-        <input
-          className="input"
-          type="number"
-          min={0}
-          max={23}
-          value={hour}
-          onChange={(e) => onChange(Number(e.target.value), minute)}
-        />
-      </label>
-      <label className="field-hint">
-        Minute
-        <input
-          className="input"
-          type="number"
-          min={0}
-          max={59}
-          value={minute}
-          onChange={(e) => onChange(hour, Number(e.target.value))}
-        />
-      </label>
-    </div>
-  );
-}
-
-function validateScheduleForm(form: Schedule, workflow: Workflow | undefined): string[] {
-  if (form.name.trim() === '') return ['Schedule name must not be empty.'];
-  if (workflow === undefined || form.workflowId.trim() === '')
-    return ['Pick the workflow this schedule runs.'];
-  if (!validTimezone(form.timezone))
-    return ['Pick a time zone from the list, or type a city such as Brussels.'];
-  const kind = form.kind;
-  if (kind.kind === 'oneTime') {
-    if (Number.isNaN(Date.parse(kind.at)))
-      return ['One-time schedules need a valid date.'];
-  } else if (kind.kind === 'interval') {
-    // The core stores whole seconds, hours and minutes.
-    if (
-      !Number.isInteger(kind.everySecs) ||
-      kind.everySecs < 60 ||
-      kind.everySecs > 2592000
-    )
-      return ['Interval must be a whole number of seconds from 60 s to 30 days.'];
-  } else if (kind.kind === 'daily' || kind.kind === 'weekly') {
-    if (
-      !Number.isInteger(kind.hour) ||
-      !Number.isInteger(kind.minute) ||
-      kind.hour < 0 ||
-      kind.hour > 23 ||
-      kind.minute < 0 ||
-      kind.minute > 59
-    )
-      return ['Hour must be a whole number 0–23 and minute 0–59.'];
-  } else if (kind.expr.trim() === '') {
-    return ['Cron expression must not be empty (e.g. “0 2 * * *”).'];
-  } else {
-    try {
-      checkCron(kind.expr);
-    } catch (err) {
-      return [errorMessage(err)];
-    }
-  }
-  if (form.enabled) {
-    try {
-      resolveAutomationInputs(workflow, form);
-    } catch (err) {
-      return [errorMessage(err)];
-    }
-  }
-  return [];
 }
 
 function fromPrefs(stored: NotificationPrefs | null): NotificationPrefs {

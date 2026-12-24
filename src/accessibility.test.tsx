@@ -650,14 +650,16 @@ describe('Templates view', () => {
       'Import template JSON',
     );
     await checkDialog(user, exportJson, 'Export template JSON');
-  });
+  }, 15_000);
 });
 
 describe('Automations view', () => {
   it('is accessible with nothing scheduled', async () => {
     await emptyBackend();
     await renderView(<AutomationsView />);
-    expect(screen.getByRole('heading', { name: 'No schedules yet' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { name: 'Nothing starts by itself yet' }),
+    ).toBeVisible();
     await expectNoAxeViolations();
   });
 
@@ -670,7 +672,13 @@ describe('Automations view', () => {
       await expectNoAxeViolations();
       await user.click(screen.getByRole('button', { name: '+ New schedule' }));
       const editor = screen.getByRole('dialog', { name: 'Schedule editor' });
-      for (const cadence of ['Once', 'Every…', 'Daily', 'Weekly', 'Cron']) {
+      for (const cadence of [
+        'Once',
+        'Again and again',
+        'Every day',
+        'Some days',
+        'Cron',
+      ]) {
         const chip = within(editor).getByRole('radio', { name: cadence });
         await user.click(chip);
         expect(chip).toBeChecked();

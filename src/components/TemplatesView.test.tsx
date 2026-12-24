@@ -112,12 +112,10 @@ it('lists declared tools the mapped profile lacks right after import', async () 
     }),
   );
   await user.click(screen.getByRole('button', { name: 'Import into my library' }));
-  const list = await screen.findByRole('list', { name: 'Tools not granted' });
+  const list = await screen.findByRole('list', { name: 'Not allowed yet' });
   expect(list).toHaveTextContent('Reviewer');
-  expect(list).toHaveTextContent('mcp__jira');
-  expect(
-    screen.getByRole('button', { name: 'Add to allowed tools' }),
-  ).toBeInTheDocument();
+  expect(list).toHaveTextContent('use the app jira');
+  expect(screen.getByRole('button', { name: 'Allow these' })).toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
 
@@ -175,7 +173,7 @@ it('asks for the repository before creating a workflow from a template', async (
   );
   expect(await backend.getSetting('agents.permissionDefault')).toBe('fullAccess');
   // Full access covers the template's declared tools: nothing left to grant.
-  expect(dialog).not.toHaveTextContent('declares tools');
+  expect(dialog).not.toHaveTextContent('need more than');
   await user.type(
     within(dialog).getByRole('textbox', { name: 'Repository folder (required)' }),
     '/work/shop',
@@ -344,7 +342,7 @@ it('filters templates by kind and search, and content needs no repository', asyn
   });
   expect(screen.getByText('No templates match.')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Search templates'), {
-    target: { value: 'blog' },
+    target: { value: 'blog post from' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Use template' }));
   const dialog = screen.getByRole('dialog', { name: /Use template Blog Post/ });
@@ -598,15 +596,15 @@ async function templateSetup(): Promise<{
   return { backend, user, open, writer, app, builtin };
 }
 
-it('offers no-AI and email shortcuts and can turn an empty search result into a draft', async () => {
+it('offers shortcuts that need no AI and can turn an empty search result into a draft', async () => {
   const { user } = await templateSetup();
   render(<TemplatesView />);
   const quick = within(screen.getByRole('group', { name: 'Quick start' }));
   await user.click(quick.getByRole('button', { name: /First Workflow/ }));
   expect(await screen.findByRole('dialog', { name: /First Workflow/ })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
-  await user.click(quick.getByRole('button', { name: /Notes to a Follow-up Email/ }));
-  expect(await screen.findByText('Weekly email')).toBeVisible();
+  await user.click(quick.getByRole('button', { name: /Is My Website Up/ }));
+  expect(await screen.findByText(/Start by itself: Every 15 minutes/)).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   const search = screen.getByLabelText('Search templates');
   fireEvent.change(search, { target: { value: 'prepare a store opening speech' } });
@@ -849,22 +847,61 @@ it('allows creating an unbound workflow while a slow first check is still runnin
   ).toBeUndefined();
 });
 
-it('offers review and bug shortcuts first and a blank workflow for any other field', async () => {
+it('offers everyday shortcuts first and a blank workflow for any other field', async () => {
   const { user } = await templateSetup();
   render(<TemplatesView />);
   const quick = within(screen.getByRole('group', { name: 'Quick start' })).getAllByRole(
     'button',
   );
-  expect(quick[0]).toHaveTextContent('Review Pull Request');
-  expect(quick[1]).toHaveTextContent('Investigate Bug');
+  expect(quick[0]).toHaveTextContent('A Draft Reply for Every Mail');
+  expect(quick[1]).toHaveTextContent('Morning News Brief');
   await user.click(quick[0]!);
   expect(
-    await screen.findByRole('dialog', { name: 'Use template Review Pull Request' }),
+    await screen.findByRole('dialog', {
+      name: 'Use template A Draft Reply for Every Mail',
+    }),
   ).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'Cancel' }));
   await user.click(screen.getByRole('button', { name: 'Start from scratch' }));
   expect(useAppStore.getState().pendingIntent).toEqual({ kind: 'new' });
   expect(useAppStore.getState().view).toBe('workflows');
+});
+
+it('goes on with the form of the start, and only when the person wants it', async () => {
+  const { backend, user, open } = await templateSetup();
+  render(<TemplatesView />);
+  const dialog = within(await open('Invoices from Mail into a Table'));
+  // The mail brings all its inputs, so nothing else is asked.
+  expect(dialog.queryByText(/fill in|Each run asks for/)).toBeNull();
+  const create = dialog.getByRole('button', { name: 'Create and set the start' });
+  expect(create).toBeDisabled();
+  const helper = 'My Writer (Claude Code)';
+  await user.selectOptions(await dialog.findByLabelText(/Analyst/), helper);
+  expect(create).toBeDisabled();
+  await user.type(dialog.getByLabelText('Folder for the files'), '/home/ana/Invoices');
+  await user.click(create);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
+  const stored = (await backend.listWorkflows()).find(
+    (w) => w.name === 'Invoices from Mail into a Table',
+  );
+  expect(stored?.definition.defaults?.repoDir).toBe('/home/ana/Invoices');
+  expect(useAppStore.getState().pendingAutomation).toMatchObject({
+    kind: 'watcher',
+    workflowId: stored?.id,
+    preset: { kind: 'newMail', repoDir: '/home/ana/Invoices' },
+  });
+  useAppStore.setState({ pendingAutomation: null, view: 'templates' });
+
+  const page = within(await open('Tell Me When a Page Shows It'));
+  expect(page.getByText('Next you also fill in')).toBeVisible();
+  expect(page.queryByText('New text')).toBeNull();
+  await user.click(page.getByRole('checkbox', { name: /Start by itself/ }));
+  expect(page.getByText('Each run asks for')).toBeVisible();
+  expect(page.getByText('New text')).toBeVisible();
+  await user.selectOptions(await page.findByRole('combobox'), helper);
+  await user.click(page.getByRole('button', { name: 'Create workflow' }));
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  expect(useAppStore.getState().pendingAutomation).toBeNull();
 });
 
 it('keeps software before other matching templates when searching across fields', async () => {

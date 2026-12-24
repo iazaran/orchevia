@@ -204,11 +204,10 @@ export function AgentAccessChoice({
     >
       <strong>Let AI agents work without asking?</strong>
       <p className="field-hint" style={{ margin: '4px 0 8px' }}>
-        Claude Code and Codex cannot ask for permission while a step runs: a tool their
-        settings do not allow is refused, and the step fails. Choose once for every
-        workflow. Full access lets them run any command, change any file and call any MCP
-        tool without asking. Change it anytime in Settings → AI agents → Agent
-        permissions, or per profile in Settings → AI agents.
+        Claude Code and Codex cannot stop and ask while a step runs. What they are not
+        allowed to do is refused, and the step fails. Without asking, they can run any
+        program, change any file and use any connected app. This counts for every
+        workflow, and you can change it in Settings → AI agents.
       </p>
       {limiting.length > 0 && (
         <label className="field-hint" style={{ display: 'block', marginBottom: 8 }}>
@@ -220,7 +219,7 @@ export function AgentAccessChoice({
               setSwitchOwn(e.target.checked);
             }}
           />{' '}
-          With full access, also switch {profileList(limiting)} to the app default
+          If you let them, also switch {profileList(limiting)} to the app default
         </label>
       )}
       {error !== null && (
@@ -245,7 +244,7 @@ export function AgentAccessChoice({
             choose('cliSettings');
           }}
         >
-          Keep each CLI’s settings
+          Keep their own settings
         </button>
       </div>
     </Notice>

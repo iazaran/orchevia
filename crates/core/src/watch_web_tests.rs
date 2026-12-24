@@ -11,8 +11,8 @@ type Hook = Box<dyn FnOnce() + Send>;
 
 /// A web site that shows what it is told to.
 #[derive(Clone)]
-struct Site {
-    address: String,
+pub(crate) struct Site {
+    pub address: String,
     shows: Arc<Mutex<String>>,
     asked: Arc<Mutex<usize>>,
     /// Done once, while somebody waits for the page.
@@ -20,7 +20,7 @@ struct Site {
 }
 
 impl Site {
-    fn new(shows: String) -> Self {
+    pub fn new(shows: String) -> Self {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let site = Self {
             address: format!("http://{}/", listener.local_addr().unwrap()),

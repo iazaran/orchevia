@@ -93,11 +93,35 @@ its run setup separately.
 
 ![Home with a workflow prompt, suggested goals and the next scheduled run](./images/home.webp)
 
+## Everyday helpers
+
+**Templates → Everyday helpers** holds nine workflows that start by themselves:
+
+| Helper                                  | Starts                        |
+| --------------------------------------- | ----------------------------- |
+| Morning News Brief                      | every weekday at 8:00         |
+| A Draft Reply for Every Mail            | when a mail arrives           |
+| Invoices from Mail into a Table         | when a mail arrives           |
+| Tell Me When a Page Shows It            | when a page changes           |
+| Notes from Every New Article or Episode | when a site has something new |
+| Posts for Every Channel When I Publish  | when a site has something new |
+| A Welcome Letter for Every Booking      | when a mail arrives           |
+| A Table from New Documents              | when a file arrives           |
+| Is My Website Up?                       | every 15 minutes, needs no AI |
+
+1. Choose **Use template**. **Start by itself** is on. Choose the folder when it asks for one.
+2. **Create and set the start** opens the form of the start with what is known already. Fill in
+   the rest: the mailbox, the site or the page. **Try it now** shows what it finds.
+3. Read what it can touch and save.
+
+Nothing is sent to anybody except you: replies and posts are drafts that wait for you. When you
+switch **Start by itself** off, or close the form of the start, the workflow is saved and you start
+it yourself. Every template that you export or import can carry such a start.
+
 ## Turn a few notes into a follow-up
 
 After [setting up an AI](#add-the-tools-you-need), open **Templates** and
-choose **Notes to a Follow-up Email** at the top. If you searched for it,
-choose **Use template** on its card. Check the Writer and leave **Project
+search for **Notes to a Follow-up Email** and choose **Use template** on its card. Check the Writer and leave **Project
 folder** on its own workspace. Choose **Create workflow**, then **Run**.
 Paste a few lines under
 **Your notes**. Try this fictional example.
@@ -257,7 +281,7 @@ they may do: the wizard's **Safety** step or **Settings → AI agents → Agent
 permissions**. **Let agents work without asking** gives Claude Code and Codex full
 access to run commands, change files and use connected tools. **Follow each
 CLI’s own settings** leaves the CLI in control. If you skip the choice, the
-first run or template offers **Keep each CLI’s settings**. Refused tools can
+first run or template offers **Keep their own settings**. Refused tools can
 cause a step to fail. See
 [tool permissions](./agents.md#tool-permissions).
 

@@ -293,7 +293,7 @@ it('matches collapsed card heights across groups and can shrink after reflow', a
   const { container } = render(
     <main>
       <div className="tool-grid">
-        <div className="automation-pair">
+        <div className="mcp-pair">
           <div className="tool-card">First</div>
           <p>Extra details</p>
         </div>

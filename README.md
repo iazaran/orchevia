@@ -269,8 +269,8 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 </td>
 <td width="50%" valign="top">
 
-**Start from a template.** Search 39 templates for code, content, research, media
-and data. Choose a helper and check the apps each step needs. If nothing
+**Start from a template.** Search 48 templates for code, content, research, media
+and data, or for mail, news and invoices that start by themselves. Choose a helper and check the apps each step needs. If nothing
 matches, **Draft from this search** opens your words in the workflow editor.
 
 <img src="./docs/images/templates.webp" alt="Templates with First Workflow and Notes to a Follow-up Email shortcuts, filters and cards showing the required inputs." />

@@ -71,7 +71,13 @@ export type WorkflowIntent =
   | { kind: 'new' };
 
 export type AutomationIntent =
-  { kind: 'schedule'; schedule: Schedule } | { kind: 'watcher'; workflowId: string };
+  | { kind: 'schedule'; schedule: Schedule }
+  | {
+      kind: 'watcher';
+      workflowId: string;
+      /** What is known already, such as from a template. */
+      preset?: Partial<Watcher> & Pick<Watcher, 'kind'>;
+    };
 
 export type View =
   | 'home'

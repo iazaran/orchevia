@@ -7,12 +7,15 @@
 //! this machine) is stripped to role refs where unambiguous, else rejected
 //! with guidance.
 
+use crate::schedule::{ScheduleKind, WatcherKind};
 use crate::workflow::{
     resolve_agent_roles, validate_workflow, ConditionConfig, Edge, Node, NodeConfig, NodeKind,
     Position, Workflow, CURRENT_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+mod everyday;
 
 pub const TEMPLATE_SCHEMA_VERSION: u32 = 1;
 
@@ -29,6 +32,64 @@ pub struct Template {
     #[serde(default = "general_scope")]
     pub category: String,
     pub workflow: Workflow,
+    /// How its workflow can start by itself (v1.2.0). The person decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<TemplateStart>,
+}
+
+/// Mirrors `TemplateStart` in `src/lib/template-start.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "by")]
+pub enum TemplateStart {
+    /// Again and again, at these times.
+    Time { at: ScheduleKind },
+    /// When something happens.
+    Event {
+        kind: WatcherKind,
+        /// Only for an entry, page or mail with one of these words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        /// Only for files with such a name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pattern: Option<String>,
+        /// The person chooses a folder: the one to watch, or the one for the
+        /// files of a mail. The workflow works in it too.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        folder: bool,
+    },
+}
+
+impl TemplateStart {
+    fn problem(&self) -> Option<String> {
+        match self {
+            Self::Time {
+                at: ScheduleKind::OneTime { .. },
+            } => Some("A template starts again and again, not at one moment.".into()),
+            Self::Time { at } => at.problem(),
+            Self::Event {
+                kind,
+                words,
+                pattern,
+                folder,
+            } => {
+                use WatcherKind as Kind;
+                let mail = *kind == Kind::NewMail;
+                let files = *kind == Kind::FolderChanged;
+                let web = matches!(kind, Kind::NewEntry | Kind::PageChanged);
+                if (words.is_some() && !(mail || web))
+                    || (pattern.is_some() && !files)
+                    || (*folder && !(mail || files))
+                {
+                    return Some(
+                        "The template looks for something that its start cannot find.".into(),
+                    );
+                }
+                let words = words.as_deref().and_then(crate::watch::words_problem);
+                let pattern = pattern.as_deref().and_then(crate::watch::pattern_problem);
+                words.or(pattern).map(String::from)
+            }
+        }
+    }
 }
 
 fn template_schema_version() -> u32 {
@@ -55,7 +116,7 @@ impl Template {
             ));
         }
         // Credential scan: templates must never carry secrets.
-        let flat = serde_json::to_string(&self.workflow)
+        let flat = serde_json::to_string(&(&self.workflow, &self.start))
             .unwrap_or_default()
             .to_ascii_lowercase();
         for marker in ["api-key", "apikey", "bearer", "password"] {
@@ -65,6 +126,7 @@ impl Template {
                 ));
             }
         }
+        errors.extend(self.start.as_ref().and_then(TemplateStart::problem));
         errors
     }
 }
@@ -567,12 +629,13 @@ fn template(
             nodes,
             edges,
         },
+        start: None,
     }
 }
 
 /// Portable built-in templates for preview and desktop.
 pub fn builtin_templates() -> Vec<Template> {
-    vec![
+    let mut all = vec![
         implement_task(),
         review_pull_request(),
         investigate_bug(),
@@ -612,7 +675,9 @@ pub fn builtin_templates() -> Vec<Template> {
         release_notes(),
         triage_log(),
         quick_follow_up(),
-    ]
+    ];
+    all.extend(everyday::all());
+    all
 }
 
 fn motif(ai: bool) -> Template {
@@ -3170,6 +3235,26 @@ mod tests {
         assert!(codes.contains(&"agent-required-tools-misplaced".to_string()));
     }
 
+    /// `src/lib/template-start.test.ts` holds the interface to the same answers.
+    #[test]
+    fn a_start_is_checked_like_in_the_interface() {
+        let cases: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../src/test/template-start.json")).unwrap();
+        let known = builtin_templates()
+            .into_iter()
+            .find(|template| template.id == "website-check")
+            .unwrap();
+        for case in cases {
+            let mut value = serde_json::to_value(&known).unwrap();
+            value["start"] = case["start"].clone();
+            let read = import_developer_template(&value.to_string(), &[]);
+            assert_eq!(read.is_ok(), case["ok"] == true, "{case} {read:?}");
+        }
+        let text = export_developer_template(&known, &[]).unwrap();
+        let read = import_developer_template(&text, &[]).unwrap();
+        assert_eq!(read.start, known.start);
+    }
+
     /// Replays every built-in template in the real engine: stub Claude/Codex,
     /// a fake Jira MCP server, a fake `gh`, and a temp repository with a local
     /// `origin`. Each must finish as a new user would run it after "Use
@@ -3230,6 +3315,9 @@ case "$prompt" in
       text='No P0/P1 issues found.'
     fi ;;
   *"finding block"*) text='No P0/P1 issues found.' ;;
+  *"Answer only with JSON"*)
+    text='Here it is.\n```json\n[{{\"date\":\"2026-12-01\",\"from\":\"Shop\",\"amount\":49.9}}]\n```' ;;
+  *"answer with one word only: URGENT"*) text='URGENT' ;;
   *"(round 1 of"*)
     text='I need one choice first.\n```orchevia-questions\n{{\"questions\":[{{\"id\":\"scope\",\"header\":\"Scope\",\"question\":\"How big should this be?\",\"options\":[{{\"label\":\"Small\"}},{{\"label\":\"Large\"}}]}}]}}\n```' ;;
   *) echo change >> stub-change.txt; text='Done.' ;;
@@ -3336,6 +3424,11 @@ done
             .map(|r| (r, "stub".to_string()))
             .collect();
 
+        let site = crate::watch_web::tests::Site::new(
+            "<rss version=\"2.0\"><channel><title>News</title><item><title>Late trains</title>\
+             <link>https://a.example/1</link><description>Until May</description></item></channel></rss>"
+                .into(),
+        );
         for template in builtin_templates() {
             for entry in std::fs::read_dir(&state).unwrap() {
                 std::fs::remove_file(entry.unwrap().path()).unwrap();
@@ -3431,6 +3524,19 @@ done
                 ("business", "A beauty salon in Lyon"),
                 ("motifLimit", "1"),
                 ("motifGitHub", "acme/shop"),
+                ("site", site.address.as_str()),
+                ("wish", "A price below 300 euros"),
+                ("pageUrl", site.address.as_str()),
+                ("pageChanges", "Now 290 euros"),
+                ("entryTitle", "Late trains: until May?"),
+                ("entryUrl", site.address.as_str()),
+                ("entryText", "Until May"),
+                ("mailFrom", "Ana <ana@example.com>"),
+                ("mailSubject", "Booking 12/2026"),
+                ("mailText", "We arrive on Friday."),
+                ("mailFiles", "[]"),
+                ("place", "Check-in from 3 pm"),
+                ("filePath", data_file.as_str()),
             ]
             .into_iter()
             .filter(|(name, _)| workflow.inputs.iter().any(|i| i.name == *name))
@@ -3438,6 +3544,12 @@ done
             .collect();
             let run_id = format!("run-{}", template.id);
             db.upsert_workflow(&workflow).unwrap();
+            // What a watcher finds comes from others, so it is only a name.
+            let mut inputs = inputs;
+            if let Some(TemplateStart::Event { kind, .. }) = &template.start {
+                inputs.insert("automationKind".into(), "watcher".into());
+                inputs.insert("watcherKind".into(), format!("{kind:?}"));
+            }
             engine.start_run(&workflow, &run_id, &inputs).unwrap();
             engine.execute(workflow.clone(), run_id.clone()).await;
             for round in 0..8 {
@@ -3650,6 +3762,58 @@ done
                     assert!(prompts.contains("- Cover the empty cart."), "{prompts}");
                 }
                 "multi-agent-review" => assert_eq!(visits("triage"), 0),
+                "morning-news" => {
+                    let prompts = std::fs::read_to_string(state.join("prompts")).unwrap();
+                    assert!(prompts.contains("Late trains"), "{prompts}");
+                    // The next morning there is nothing new.
+                    engine.start_run(&workflow, "news-2", &inputs).unwrap();
+                    engine.execute(workflow.clone(), "news-2".into()).await;
+                    let rows = db.list_node_results("news-2").unwrap();
+                    let none = |id: &str| {
+                        !rows
+                            .iter()
+                            .any(|r| r.node_id == id && r.status == "succeeded")
+                    };
+                    assert!(none("brief") && none("tell"), "{rows:?}");
+                    let run = db.get_run("news-2").unwrap().unwrap();
+                    assert_eq!(run.status, RunStatus::Succeeded);
+                }
+                "mail-replies" => assert_eq!((visits("ring"), visits("tell")), (1, 1)),
+                "mail-invoices" => {
+                    let table = std::fs::read_to_string(repo.join("Invoices.csv")).unwrap();
+                    assert!(
+                        table.contains("date,from,amount\n2026-12-01,Shop,49.9\n"),
+                        "{table}"
+                    );
+                    let line = rows.iter().find(|r| r.node_id == "line").unwrap();
+                    assert!(line.stdout.starts_with("Shop: 49.9"), "{}", line.stdout);
+                }
+                "folder-table" => assert!(repo.join("Table.csv").is_file()),
+                "entry-notes" => assert!(
+                    repo.join("Notes/Late trains- until May.md").is_file(),
+                    "{:?}",
+                    std::fs::read_dir(repo.join("Notes"))
+                        .map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>())
+                ),
+                "article-posts" => assert!(repo.join("Posts/Late trains- until May.md").is_file()),
+                "guest-welcome" => assert!(repo.join("Letters/Booking 12-2026.md").is_file()),
+                "website-check" => {
+                    assert_eq!(visits("tell"), 0);
+                    // It tells once a day that nobody answers.
+                    let gone =
+                        HashMap::from([("site".to_string(), "http://127.0.0.1:9/".to_string())]);
+                    for (id, told) in [("down-1", 1), ("down-2", 0)] {
+                        engine.start_run(&workflow, id, &gone).unwrap();
+                        engine.execute(workflow.clone(), id.into()).await;
+                        let rows = db.list_node_results(id).unwrap();
+                        let said = |r: &&crate::db::StoredNodeResult| {
+                            r.node_id == "tell" && r.status == "succeeded"
+                        };
+                        assert_eq!(rows.iter().filter(said).count(), told, "{rows:?}");
+                        let run = db.get_run(id).unwrap().unwrap();
+                        assert_eq!(run.status, RunStatus::Succeeded, "{rows:?}");
+                    }
+                }
                 "change-report" => {
                     let report = &rows
                         .iter()
@@ -4303,7 +4467,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 39);
+        assert_eq!(builtin_templates().len(), 48);
     }
 
     #[test]

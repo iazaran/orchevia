@@ -17,6 +17,7 @@ import type { Backend } from './backend';
 import { READER_ROLE } from './first-result';
 import { TICKET_TOOLS, mayBeSameService, type McpServerConfig } from './integrations';
 import { nestedBelow, nestedSaveProblem } from './nested';
+import type { TemplateStart } from './template-start';
 import { trimLikeRust } from './trim';
 import {
   commandArgv,
@@ -407,6 +408,8 @@ export interface WorkflowTemplate {
   description: string;
   category: string;
   workflow: Workflow;
+  /** How its workflow can start by itself. The person decides. */
+  start?: TemplateStart;
 }
 
 export interface InstantiationPreview {

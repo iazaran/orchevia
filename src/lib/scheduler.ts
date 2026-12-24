@@ -22,11 +22,9 @@ import {
   checkCron,
   nextRun,
   validTimezone,
-  weeklyTimes,
   WEEKDAYS,
   type WeekdayDto,
 } from './schedule-times';
-import { formatTime } from './time';
 import {
   branchProblem,
   labelProblem,
@@ -476,32 +474,6 @@ export function newScheduleId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}${rand}`;
 }
 
-export function describeScheduleKind(kind: ScheduleKind): string {
-  const weekly = weeklyTimes(kind);
-  if (weekly !== undefined) {
-    const { days, hour, minute } = weekly;
-    const names =
-      days.length === 7
-        ? 'every day'
-        : days.join() === 'mon,tue,wed,thu,fri'
-          ? 'weekdays'
-          : days.join(', ');
-    return `${names} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  }
-  switch (kind.kind) {
-    case 'oneTime':
-      return `once at ${formatTime(kind.at)}`;
-    case 'interval':
-      return `every ${String(kind.everySecs)}s`;
-    case 'daily':
-      return `daily ${String(kind.hour).padStart(2, '0')}:${String(kind.minute).padStart(2, '0')}`;
-    case 'cron':
-      return `cron ${kind.expr}`;
-    case 'weekly':
-      return '';
-  }
-}
-
 /** Value for an `<input type="datetime-local">`: the instant in local time. */
 export function toLocalInputValue(iso: string): string {
   const date = new Date(iso);
@@ -528,6 +500,35 @@ function validClock(hour: number, minute: number): boolean {
   );
 }
 
+/** Mirrors `ScheduleKind::problem`. */
+export function scheduleKindProblem(kind: ScheduleKind): string | null {
+  switch (kind.kind) {
+    case 'oneTime':
+      return null;
+    case 'interval':
+      return Number.isInteger(kind.everySecs) &&
+        kind.everySecs >= 60 &&
+        kind.everySecs <= 2_592_000
+        ? null
+        : 'Interval must be 60 s – 30 days.';
+    case 'daily':
+      return validClock(kind.hour, kind.minute)
+        ? null
+        : 'Daily time must be a valid HH:MM.';
+    case 'weekly':
+      return validClock(kind.hour, kind.minute)
+        ? null
+        : 'Weekly time must be a valid HH:MM.';
+    case 'cron':
+      try {
+        checkCron(kind.expr);
+        return null;
+      } catch (err) {
+        return `Invalid cron: ${err instanceof Error ? err.message : String(err)}`;
+      }
+  }
+}
+
 /** Mirrors `Schedule::validate` (same messages), so the browser mock refuses
  * what the desktop app refuses. */
 export function validateSchedule(schedule: Schedule): string[] {
@@ -539,34 +540,8 @@ export function validateSchedule(schedule: Schedule): string[] {
     errors.push(
       "Timezone must be 'utc', 'local', '±HH:MM', or a name such as 'Europe/Brussels'.",
     );
-  const kind = schedule.kind;
-  switch (kind.kind) {
-    case 'oneTime':
-      break;
-    case 'interval':
-      if (
-        !Number.isInteger(kind.everySecs) ||
-        kind.everySecs < 60 ||
-        kind.everySecs > 2592000
-      )
-        errors.push('Interval must be 60 s – 30 days.');
-      break;
-    case 'daily':
-      if (!validClock(kind.hour, kind.minute))
-        errors.push('Daily time must be a valid HH:MM.');
-      break;
-    case 'weekly':
-      if (!validClock(kind.hour, kind.minute))
-        errors.push('Weekly time must be a valid HH:MM.');
-      break;
-    case 'cron':
-      try {
-        checkCron(kind.expr);
-      } catch (err) {
-        errors.push(`Invalid cron: ${err instanceof Error ? err.message : String(err)}`);
-      }
-      break;
-  }
+  const problem = scheduleKindProblem(schedule.kind);
+  if (problem !== null) errors.push(problem);
   return errors;
 }
 
