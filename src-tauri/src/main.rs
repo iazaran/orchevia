@@ -7,6 +7,7 @@ mod alerts;
 mod commands;
 mod connection;
 mod keys;
+mod lookout;
 mod outlook;
 mod push;
 mod services;
@@ -559,6 +560,12 @@ fn open_app() {
             commands::watcher_scope_issues,
             commands::try_watcher,
             commands::delete_watcher,
+            lookout::look_for_new,
+            lookout::list_lookouts,
+            lookout::forget_lookout,
+            lookout::repeat_lookout,
+            lookout::missed_by_watcher,
+            lookout::resume_watcher,
             commands::workflow_risks,
             commands::get_run_findings,
             commands::list_notifications,

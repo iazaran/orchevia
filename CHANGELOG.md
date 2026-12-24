@@ -107,6 +107,12 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   the texts and what it could cost before you say yes. What could not be tested says so and never
   counts as passed. Works for the changes that an AI proposes too.
 
+- **See what is new in a folder or on a website**, without AI, an account or a workflow. Choose a
+  folder or write an address, and look again later to see only what came since. One press more, and
+  Orchevia tells you in the Inbox. Nothing is told twice, also after a restart.
+- **A pause does not swallow anything.** When you resume a paused watcher, Orchevia shows what came in
+  the meantime, and you choose whether it still counts.
+
 - **Keep records in a table, each one once** ([guide](./docs/steps-without-ai.md)). Invoices, orders,
   bookings or applicants go into a CSV table. A forwarded copy adds no second row, and a revised
   invoice never replaces the first by itself. Amounts and dates are read in German, French, English

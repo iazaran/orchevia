@@ -27,6 +27,10 @@ export function safeValue(value: string): boolean {
   );
 }
 
+/** Mirrors `UNSAFE_FOLDER` in `schedule.rs`. */
+export const UNSAFE_FOLDER =
+  'The folder path has characters that are not safe in a workflow, such as quotes or $.';
+
 /** The longest text of an event, in characters. */
 export const MAX_OUTSIDE_TEXT = 20_000;
 

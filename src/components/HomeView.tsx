@@ -57,6 +57,7 @@ import { readLocal, writeLocal } from '../lib/storage';
 import { CloseButton } from './CloseButton';
 import { TIME_BACK_DAYS } from '../lib/time-back';
 import { RepeatedWork } from './RepeatedWork';
+import { LookoutCards } from './LookoutCards';
 import { TimeBack } from './TimeBack';
 import { WhatsNew } from './WhatsNew';
 
@@ -1231,6 +1232,7 @@ export function HomeView(): React.JSX.Element {
           <>
             {/* Read after the first screen closes, which marks it as seen. */}
             {!firstResultOpen && <WhatsNew />}
+            {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
             <ForYou profile={personal} onDraft={draft} />
             <RepeatedWork />
           </>

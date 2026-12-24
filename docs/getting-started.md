@@ -51,6 +51,21 @@ tool, the folder and what it may do. Nothing runs before you choose the button.
   **Get set up** on Home. Until you answer, each AI tool follows its own permission
   settings, system notifications are off and no app is connected.
 
+## See what is new, without any setup
+
+**Show what is new in a folder** and **Collect new headlines** need no AI, no account
+and no workflow. You find them on the first screen, on **Home** while you start, in
+**Automations** and in the search (**Ctrl/⌘ + K**).
+
+1. Choose a folder such as Downloads, or write the address of a website. You see at once
+   what is there: names, sizes and dates, or headlines with their links.
+2. Choose **Look again** later. Only what came since the last look is shown as new.
+3. If you want to hear about it by itself, choose **Tell me when something new comes**.
+   New names or headlines then come to your **Inbox**.
+
+Orchevia only looks. It never opens, moves or changes your files.
+[What counts as new, and what happens in a pause](./scheduling.md#new-files-and-headlines-without-setup).
+
 ## Try a run with an approval
 
 1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs

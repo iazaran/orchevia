@@ -9,8 +9,10 @@ use crate::scheduler::{
 };
 use crate::watch::{
     branch_problem, full_path, opened_during, safe_value, scan_folder, shown_name, CheckState,
-    FolderState, IssueState, StartedRun, WorkSpan, MAX_CHECK_RUNS, MAX_WAITING, MAX_WATCHED,
+    FolderNotes, FolderState, FoundFile, Gets, IssueState, StartedRun, WorkSpan, MAX_CHECK_RUNS,
+    MAX_WAITING, MAX_WATCHED,
 };
+use crate::workflow::Workflow;
 use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Serialize};
 use std::collections::HashMap;
@@ -106,7 +108,7 @@ impl Scheduler {
 
     /// When a check last looked at everything. `last_checked_at` also moves
     /// when a check fails, so it cannot say which runs were accounted for.
-    fn looked_at(&self, watcher: &Watcher) -> Result<Option<DateTime<Utc>>, String> {
+    pub(crate) fn looked_at(&self, watcher: &Watcher) -> Result<Option<DateTime<Utc>>, String> {
         Ok(self
             .db
             .get_setting(&watcher_setting_key(watcher, "lookedAt"))
@@ -114,7 +116,11 @@ impl Scheduler {
             .and_then(|raw| raw.parse().ok()))
     }
 
-    fn save_looked_at(&self, watcher: &Watcher, now: DateTime<Utc>) -> Result<(), String> {
+    pub(crate) fn save_looked_at(
+        &self,
+        watcher: &Watcher,
+        now: DateTime<Utc>,
+    ) -> Result<(), String> {
         self.db
             .set_setting(&watcher_setting_key(watcher, "lookedAt"), &now.to_rfc3339())
             .map_err(|e| e.to_string())
@@ -448,6 +454,35 @@ impl Scheduler {
 
     // -- Folder changes -----------------------------------------------------
 
+    /// Compare what is in the folder with what is known, by the rules of what
+    /// the workflow does with it.
+    pub(crate) fn review_folder(
+        &self,
+        watcher: &Watcher,
+        workflow: &Workflow,
+        state: &mut FolderState,
+        files: &[FoundFile],
+    ) -> Result<FolderNotes, String> {
+        let (limit, gets) = if crate::lookout::names_only(workflow) {
+            (MAX_WATCHED, Gets::Name)
+        } else if workflow_consumes_input(workflow, "filePath") {
+            (MAX_WAITING, Gets::Path)
+        } else {
+            (MAX_WATCHED, Gets::Path)
+        };
+        // A workflow that only tells changes no file: what arrives while it
+        // works is news like any other.
+        let spans = if crate::lookout::tells_only(workflow) {
+            Vec::new()
+        } else {
+            let since = self
+                .looked_at(watcher)?
+                .map(|at| at - chrono::Duration::minutes(1));
+            self.work_spans(watcher, since, state.run.as_ref())?
+        };
+        Ok(state.review(&watcher.repo_dir, files, &spans, limit, gets))
+    }
+
     pub(crate) fn poll_folder(
         &self,
         starter: &Arc<dyn RunStarter>,
@@ -476,13 +511,8 @@ impl Scheduler {
         // Look at the files first: a run that wrote one of them has started by
         // then, so it is among the runs.
         let files = scan_folder(folder, pattern)?;
-        let since = self
-            .looked_at(watcher)?
-            .map(|at| at - chrono::Duration::minutes(1));
-        let spans = self.work_spans(watcher, since, stored.run.as_ref())?;
         let mut state = stored.clone();
-        let limit = if one_by_one { MAX_WAITING } else { MAX_WATCHED };
-        let notes = state.review(folder, &files, &spans, limit);
+        let notes = self.review_folder(watcher, &workflow, &mut state, &files)?;
         // The run is over (or gone) and its files are recorded now.
         let active = |status| {
             use crate::db::RunStatus::{Paused, Pending, Running};
@@ -556,14 +586,19 @@ impl Scheduler {
         let total = ready.len();
         ready.truncate(if one_by_one { 1 } else { MAX_WAITING });
         let paths: Vec<String> = ready.iter().map(|path| full_path(folder, path)).collect();
-        let event = if one_by_one {
-            HashMap::from([("filePath".to_string(), paths.concat())])
+        let named: Vec<(&str, bool)> = (ready.iter())
+            .map(|path| (path.as_str(), state.seen.contains_key(path)))
+            .collect();
+        let mut event =
+            HashMap::from([("fileNames".to_string(), crate::lookout::names_text(&named))]);
+        if one_by_one {
+            event.insert("filePath".into(), paths.concat());
         } else {
-            HashMap::from([(
-                "filePaths".to_string(),
-                serde_json::to_string(&paths).map_err(|e| e.to_string())?,
-            )])
-        };
+            let list = serde_json::to_string(&paths).map_err(|e| e.to_string())?;
+            event.insert("filePaths".into(), list);
+        }
+        let brought = crate::scheduler::brought_by_event(&workflow, watcher);
+        event.retain(|name, _| brought.contains(&name.as_str()));
         let before = state.clone();
         state.claim(&ready);
         let run = self.start_claimed(starter, watcher, &before, &state, event, budget)?;

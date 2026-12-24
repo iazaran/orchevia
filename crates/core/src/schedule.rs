@@ -1518,6 +1518,10 @@ fn default_check_interval() -> u64 {
     900
 }
 
+/// Mirrored by `UNSAFE_FOLDER` in `src/lib/watch.ts`.
+pub(crate) const UNSAFE_FOLDER: &str =
+    "The folder path has characters that are not safe in a workflow, such as quotes or $.";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WatcherKind {
@@ -1670,11 +1674,12 @@ impl Watcher {
                     }
                     .to_string(),
                 );
-            } else if !crate::watch::safe_value(&crate::watch::full_path(&self.repo_dir, "")) {
-                errors.push(
-                    "The folder path has characters that are not safe in a workflow, such as quotes or $."
-                        .to_string(),
-                );
+            } else if mail
+                && !crate::watch::safe_value(&crate::watch::full_path(&self.repo_dir, ""))
+            {
+                // For a watched folder this depends on what its workflow
+                // reads: see `validate_watcher_definition`.
+                errors.push(UNSAFE_FOLDER.to_string());
             }
         }
         if self.pr_number == Some(0) {

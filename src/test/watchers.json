@@ -174,6 +174,25 @@
         "repoDir": "/home/ana/Bob's files",
         "checkIntervalSecs": 60
       },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "newMail",
+        "repoDir": "/home/ana/Bob's files",
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "outlook-0123456789abcdef",
+          "folder": "AAMkAGI2THVSAAA=",
+          "folderName": "Inbox / Orders"
+        },
+        "checkIntervalSecs": 60
+      },
       [
         "The folder path has characters that are not safe in a workflow, such as quotes or $."
       ]

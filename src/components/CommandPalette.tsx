@@ -127,6 +127,26 @@ export function CommandPalette({
           store().setRepeatsOpen(true);
         },
       },
+      mayEdit() && {
+        id: 'action-new-files',
+        label: 'Show what is new in a folder',
+        group: 'Action',
+        icon: 'folder' as const,
+        keywords: 'files watch look downloads notify',
+        run: () => {
+          store().setLookout({ kind: 'folder' });
+        },
+      },
+      mayEdit() && {
+        id: 'action-new-headlines',
+        label: 'Collect new headlines',
+        group: 'Action',
+        icon: 'megaphone' as const,
+        keywords: 'news feed rss website blog watch look',
+        run: () => {
+          store().setLookout({ kind: 'feed' });
+        },
+      },
       {
         id: 'action-shortcuts',
         label: 'Keyboard shortcuts',

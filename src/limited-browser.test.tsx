@@ -29,7 +29,7 @@ const PAGES: View[] = [
 ];
 const START = /^(▶ Run|Run(?! time)|Dry run|Rehearse|Cancel run|Approve|Reject|Mark)\b/;
 const CHANGE =
-  /^(\+|New|Create|Save|Edit|Delete|Remove|Import|Generate|Refine|Remember|Clear finished|Personalize|Run setup|Draft|Browse templates|Set budget|Restore|Undo|Redo|Quit)\b/;
+  /^(\+|New|Create|Save|Edit|Delete|Remove|Import|Generate|Refine|Remember|Clear finished|Personalize|Run setup|Draft|Browse templates|Set budget|Restore|Undo|Redo|Quit|Show what is new|Collect|Tell me)\b/;
 
 /** A paired browser of the web app; its level changes between tests. */
 const browser: PairedBrowser = {
@@ -144,6 +144,12 @@ afterEach(() => {
 });
 
 describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level) => {
+  it('does not look for new files or headlines on the computer', () => {
+    browser.level = level;
+    useAppStore.getState().setLookout({ kind: 'folder' });
+    expect(useAppStore.getState().lookout).toBeNull();
+  });
+
   it('sees every page it may use, without actions it may not take', async () => {
     browser.level = level;
     watch(level);

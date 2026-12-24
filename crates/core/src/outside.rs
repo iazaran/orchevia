@@ -31,12 +31,15 @@ pub enum Outside {
 pub(crate) const OUTSIDE_INPUTS: &[(&str, Outside)] = &[
     ("filePath", Outside::File),
     ("filePaths", Outside::File),
+    // Only the names, to read: any character may be in them.
+    ("fileNames", Outside::Text),
     ("mailFiles", Outside::File),
     ("entryUrl", Outside::Link),
     ("pageUrl", Outside::Link),
     ("entryTitle", Outside::Text),
     ("entryText", Outside::Text),
     ("entries", Outside::Text),
+    ("entryList", Outside::Text),
     ("pageChanges", Outside::Text),
     ("mailFrom", Outside::Text),
     ("mailSubject", Outside::Text),
@@ -73,7 +76,7 @@ fn outside_inputs(
 fn supplied(kind: &str) -> BTreeMap<String, Outside> {
     // The older kinds only supply numbers and names of branches.
     let start = match kind {
-        "FolderChanged" => "filePath",
+        "FolderChanged" => "file",
         "NewEntry" => "entr",
         "PageChanged" => "page",
         "NewMail" => "mail",

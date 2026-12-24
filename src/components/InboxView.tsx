@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { LinkedText } from './LinkedText';
 import { Notice } from './Notice';
 import { useWaitingRecords, WaitingRecords } from './WaitingRecords';
 import { UnsureActions, WaitingRuns } from './WaitingRuns';
@@ -180,7 +181,9 @@ export function InboxView(): React.JSX.Element {
                 </span>
                 <span className="inbox-content">
                   <div className="inbox-title">{n.title}</div>
-                  <div className="wf-card-meta inbox-body">{n.body}</div>
+                  <div className="wf-card-meta inbox-body">
+                    <LinkedText text={n.body} />
+                  </div>
                   <div className="wf-card-meta" title={formatTime(n.createdAt)}>
                     {formatRelative(n.createdAt)}
                   </div>

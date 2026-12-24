@@ -53,7 +53,7 @@ impl Site {
         site
     }
 
-    fn show(&self, text: String) {
+    pub fn show(&self, text: String) {
         *self.shows.lock().unwrap() = text;
     }
 
@@ -63,7 +63,7 @@ impl Site {
 }
 
 /// Entries with the newest first, each from its own hour.
-fn feed(titles: &[&str]) -> String {
+pub(crate) fn feed(titles: &[&str]) -> String {
     let items: String = titles
         .iter()
         .enumerate()

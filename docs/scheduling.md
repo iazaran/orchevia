@@ -226,13 +226,43 @@ click.
 The first check only records what is already there, unless you choose **Also start once now with
 the newest one**.
 
+### New files and headlines without setup
+
+**Show what is new in a folder** and **Collect new headlines** open a small window. The first look
+shows what is there. Each later one says what came since, for example "1 new file since 14:05" or
+"Nothing new since 14:05". It works without AI, without an account and without a workflow. Orchevia
+reads only the names, sizes and dates of files, or the feed of the site.
+
+**Tell me when something new comes** makes an ordinary watcher and an ordinary workflow that puts
+new names or headlines into your Inbox. You can open and change both. Folders are looked at every
+minute, sites every 15 minutes. The computer has to be on with Orchevia open.
+
+- **Never twice.** The window and the watcher share one memory. What the window showed you does not
+  come to the Inbox as well, and the other way round. This also holds after a restart. When you
+  build more into the workflow than a message, it gets a memory of its own, so that a look takes no
+  work away from it.
+- **While Orchevia is closed** nobody looks. At the next start you hear once about what came in the
+  meantime. Sites list only their latest headlines, so some may be gone by then.
+- **While it is paused** nothing is lost. When you resume, in the window or in **Automations**, you
+  see what came in the meantime and choose. **Tell me about them** puts it into your Inbox now.
+  **Start from now** leaves it out. If nothing came, it goes on without a question.
+- **What counts as new**: a file with a new name, or one that was replaced by a new version, which
+  is marked as such. Hidden files, links, unfinished downloads and folders that programs fill are
+  left out. A file that is still being written counts when it is done. An empty file is told after
+  it stayed empty for two minutes. For sites it is a headline that was not listed before, also when
+  the site gives no dates.
+- When a folder is gone, may not be read or holds more than 5,000 files, or when a site does not
+  answer, Orchevia says so and forgets nothing.
+
+A paired browser with **Full control** can do the same. It sees the folders that it may browse.
+
 ### Sites, pages, mails and other workflows
 
 The run gets these inputs:
 
 | Start when                         | Inputs                                                                                                                                                                                                                                      |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` when a step uses that                                                                                                                                    |
+| A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` (JSON) or `entryList` (a text to read) when a step uses that                                                                                             |
 | A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                                                                                                                                                     |
 | A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files). With an Outlook mailbox also `mailId`, `mailThread` and `mailAccount`, which a [reply draft](./steps-without-ai.md#prepare-a-reply-draft-in-outlook) needs |
 | Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                                                                                                                                                                |
@@ -365,8 +395,10 @@ GitHub nodes to consume `prNumber` at runtime.
 These kinds share a few rules:
 
 - The first check only records what is already there. The same goes for the first
-  check after you resume the watcher or change what it watches or which workflow
-  it runs. What happened while it was paused does not start a run.
+  check after you change what the watcher watches or which workflow it runs, and
+  for the first check after a pause. Watchers of folders and sites can do more:
+  when you resume one, Orchevia shows what came in the pause, and you choose
+  whether the workflow works with it or starts from now.
 - What happened while Orchevia was closed is found at the next check.
 - Each event starts at most one run, also after a restart. It is written down
   before the run starts. If the start is refused, for example because an input is
@@ -377,11 +409,11 @@ These kinds share a few rules:
 The run gets these inputs. Give the workflow inputs with the same names to use
 them. They win over defaults and saved values.
 
-| Trigger       | Inputs                                                                          |
-| ------------- | ------------------------------------------------------------------------------- |
-| Checks failed | `branch`, `headSha`, `failedCount`, and for a PR `prNumber` and `prHeadSha`     |
-| New issue     | `issueNumber`, `issueUrl`                                                       |
-| Folder        | `filePath` when a step uses it, otherwise `filePaths`, a JSON list of all paths |
+| Trigger       | Inputs                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Checks failed | `branch`, `headSha`, `failedCount`, and for a PR `prNumber` and `prHeadSha`                                                                |
+| New issue     | `issueNumber`, `issueUrl`                                                                                                                  |
+| Folder        | `filePath` when a step uses it, otherwise `filePaths`, a JSON list of all paths. `fileNames` has only the names, one on each line, to read |
 
 `repoDir` holds the repository or the watched folder.
 
@@ -414,7 +446,9 @@ matching files, or 50,000 files and folders in all, is an error: watch a smaller
 - Orchevia cannot see that a second workflow writes into the folder. Do not let
   two watchers write into each other's folders.
 - File names with characters that a shell or a template could read as a command
-  (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them.
+  (quotes, `$`, `;`, `{{` and similar) are refused, and the Inbox names them. A
+  workflow that reads only `fileNames` gets every name, because it never uses it
+  as a path.
 - In an AI step the path is marked as data, because whoever sent the file chose
   its name.
 

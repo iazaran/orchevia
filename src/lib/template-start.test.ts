@@ -35,6 +35,8 @@ it('says how each everyday template starts', () => {
     'article-posts': 'When a site has something new',
     'guest-welcome': 'When a mail arrives',
     'folder-table': 'When a file arrives',
+    'new-files': 'When a file arrives',
+    'new-headlines': 'When a site has something new',
     'website-check': 'Every 15 minutes',
   });
 });

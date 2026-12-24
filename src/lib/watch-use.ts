@@ -40,8 +40,8 @@ const ARRIVALS: Partial<Record<WatcherKind, readonly Arrival[]>> = {
 
 /** Other names under which a workflow can read the same. */
 const ALSO: Partial<Record<WatcherKind, readonly string[]>> = {
-  folderChanged: ['filePaths'],
-  newEntry: ['entries'],
+  folderChanged: ['filePaths', 'fileNames'],
+  newEntry: ['entries', 'entryList'],
   newMail: ['mailId', 'mailThread', 'mailAccount'],
   workflowFailed: ['endedRunId'],
   workflowFinished: ['endedRunId'],

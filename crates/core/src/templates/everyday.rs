@@ -23,6 +23,8 @@ pub(super) fn all() -> Vec<Template> {
         guest_welcome(),
         folder_table(),
         website_check(),
+        new_files(),
+        new_headlines(),
     ]
 }
 
@@ -777,6 +779,84 @@ fn folder_table() -> Template {
             pattern: Some("*.pdf, *.docx, *.odt, *.txt, *.jpg, *.jpeg, *.png".into()),
             folder: true,
         },
+    )
+}
+
+/// The person can build other steps instead of the message without having to
+/// take its input away as well.
+fn brought(input: WorkflowInput) -> WorkflowInput {
+    WorkflowInput {
+        required: false,
+        ..input
+    }
+}
+
+/// It only tells, so a look on Home and its automation share one memory
+/// (`lookout.rs`).
+fn new_files() -> Template {
+    let nodes = vec![
+        start(),
+        tell(
+            "tell",
+            (MAIN, row(1)),
+            "Tell me",
+            "New files",
+            "{{input.fileNames}}",
+        ),
+        end(row(2)),
+    ];
+    starts_with(
+        template(
+            "new-files",
+            "Tell Me About New Files",
+            "everyday",
+            "Puts the names of new files in a folder into your Inbox. It only looks: no file is opened, moved or changed. It needs no AI.",
+            vec![brought(long_text(
+                "fileNames",
+                "New files",
+                None,
+                "Orchevia fills this in when files arrive.",
+            ))],
+            nodes,
+            edges(&[("start", "tell", None), ("tell", "end", None)]),
+        ),
+        TemplateStart::Event {
+            kind: WatcherKind::FolderChanged,
+            words: None,
+            pattern: None,
+            folder: true,
+        },
+    )
+}
+
+fn new_headlines() -> Template {
+    let nodes = vec![
+        start(),
+        tell(
+            "tell",
+            (MAIN, row(1)),
+            "Tell me",
+            "New headlines",
+            "{{input.entryList}}",
+        ),
+        end(row(2)),
+    ];
+    starts_with(
+        template(
+            "new-headlines",
+            "Tell Me About New Headlines",
+            "everyday",
+            "Puts the new headlines of a news site, blog, podcast or channel into your Inbox, with their links. It needs no AI.",
+            vec![brought(long_text(
+                "entryList",
+                "New headlines",
+                None,
+                "Orchevia fills this in when there is something new.",
+            ))],
+            nodes,
+            edges(&[("start", "tell", None), ("tell", "end", None)]),
+        ),
+        event(WatcherKind::NewEntry),
     )
 }
 

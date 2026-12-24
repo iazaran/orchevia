@@ -404,6 +404,8 @@ import {
 } from './standing';
 import { setupProblem, waitText } from './plain-steps';
 import { MockOutlook, mockMails } from './mock-outlook';
+import type { Looked, Lookout, Missed, PlaceKind, Repeat } from './lookout';
+import { MockLookouts, type MockLookoutData } from './mock-lookout';
 import {
   draftOf,
   type DraftNow,
@@ -830,6 +832,16 @@ export interface Backend {
   /** What the site, page or mailbox of a watcher holds now. Nothing starts. */
   tryWatcher(watcher: Watcher): Promise<WatchLook>;
   deleteWatcher(id: string): Promise<boolean>;
+  /** What is in a folder or on a site now, and what came since the last look. */
+  lookForNew(kind: PlaceKind, place: string): Promise<Looked>;
+  listLookouts(): Promise<Lookout[]>;
+  forgetLookout(kind: PlaceKind, place: string): Promise<void>;
+  /** Tell by itself from now on. A second call finds the first automation. */
+  repeatLookout(kind: PlaceKind, place: string): Promise<Repeat>;
+  /** What came while a watcher was paused. Nothing is recorded or started. */
+  missedByWatcher(id: string): Promise<Missed>;
+  /** `tell`: also what came in the pause. Otherwise it starts from now. */
+  resumeWatcher(id: string, tell: boolean): Promise<Watcher>;
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]>;
   getRunFindings(runId: string): Promise<GroupedFinding[]>;
   listNotifications(limit?: number, unreadOnly?: boolean): Promise<Notification[]>;
@@ -1649,6 +1661,24 @@ class TauriBackend implements Backend {
   deleteWatcher(id: string): Promise<boolean> {
     return this.invoke('delete_watcher', { id });
   }
+  lookForNew(kind: PlaceKind, place: string): Promise<Looked> {
+    return this.invoke('look_for_new', { kind, place });
+  }
+  listLookouts(): Promise<Lookout[]> {
+    return this.invoke('list_lookouts');
+  }
+  forgetLookout(kind: PlaceKind, place: string): Promise<void> {
+    return this.invoke('forget_lookout', { kind, place });
+  }
+  repeatLookout(kind: PlaceKind, place: string): Promise<Repeat> {
+    return this.invoke('repeat_lookout', { kind, place });
+  }
+  missedByWatcher(id: string): Promise<Missed> {
+    return this.invoke('missed_by_watcher', { id });
+  }
+  resumeWatcher(id: string, tell: boolean): Promise<Watcher> {
+    return this.invoke('resume_watcher', { id, tell });
+  }
   workflowRisks(workflow: Workflow): Promise<RiskCategory[]> {
     return this.invoke('workflow_risks', { workflow });
   }
@@ -2414,7 +2444,9 @@ class MockBackend implements Backend {
         outside?: OutsideAction[];
         records?: StoredRecord[];
         projectFiles?: MockProjectData;
+        lookouts?: MockLookoutData;
       };
+      if (data.lookouts) this.lookouts.restore(data.lookouts);
       if (data.projectFiles) this.projectFiles.restore(data.projectFiles);
       this.versions = new Map(data.versions ?? []);
       this.trials.examples = data.examples ?? [];
@@ -2541,6 +2573,7 @@ class MockBackend implements Backend {
           ...(this.outside.length === 0 ? {} : { outside: this.outside }),
           ...(this.records.rows.length === 0 ? {} : { records: this.records.rows }),
           projectFiles: this.projectFiles.data(),
+          lookouts: this.lookouts.data(),
         }),
       );
     } catch {
@@ -7635,6 +7668,36 @@ class MockBackend implements Backend {
     const removed = this.watchers.delete(id);
     this.persist();
     return removed;
+  }
+
+  /** Public so that tests can say what comes. */
+  readonly lookouts = new MockLookouts({
+    watchers: this.watchers,
+    workflows: this.workflows,
+    run: (workflowId, inputs) => {
+      void this.runWorkflow(workflowId, inputs);
+    },
+    changed: () => {
+      this.persist();
+    },
+  });
+  async lookForNew(kind: PlaceKind, place: string): Promise<Looked> {
+    return structuredClone(this.lookouts.look(kind, place));
+  }
+  async listLookouts(): Promise<Lookout[]> {
+    return structuredClone(this.lookouts.list());
+  }
+  async forgetLookout(kind: PlaceKind, place: string): Promise<void> {
+    this.lookouts.forget(kind, place);
+  }
+  async repeatLookout(kind: PlaceKind, place: string): Promise<Repeat> {
+    return this.lookouts.repeat(kind, place);
+  }
+  async missedByWatcher(id: string): Promise<Missed> {
+    return structuredClone(this.lookouts.missed(id));
+  }
+  async resumeWatcher(id: string, tell: boolean): Promise<Watcher> {
+    return this.lookouts.resume(id, tell);
   }
 
   async workflowRisks(workflow: Workflow): Promise<RiskCategory[]> {

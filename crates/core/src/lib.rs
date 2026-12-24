@@ -34,6 +34,7 @@ pub mod git;
 pub mod github;
 pub mod keys;
 pub mod login_start;
+pub mod lookout;
 pub mod mailbox;
 pub mod mcp;
 pub mod memory;

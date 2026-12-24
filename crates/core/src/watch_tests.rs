@@ -630,8 +630,8 @@ fn a_file_belongs_to_the_run_that_was_working_when_it_changed() {
             changed,
         };
         let mut state = FolderState::default();
-        state.review("/in", std::slice::from_ref(&file), &[span], 100);
-        state.review("/in", &[file], &[span], 100);
+        state.review("/in", std::slice::from_ref(&file), &[span], 100, Gets::Path);
+        state.review("/in", &[file], &[span], 100, Gets::Path);
         !state.settled().is_empty()
     };
     let done = (start, Some(end));

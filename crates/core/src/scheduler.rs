@@ -701,6 +701,15 @@ impl Scheduler {
             if began.elapsed() > MAX_WATCHING {
                 break;
             }
+            // A person can look at the same place at this moment.
+            let mut _held = None;
+            if crate::lookout::remembers(watcher.kind) {
+                _held = Some(crate::lookout::hold(&self.db, &watcher.id).await);
+                match self.db.get_watcher(&watcher.id) {
+                    Ok(Some(current)) if current.poll_due(now) => watcher = current,
+                    _ => continue,
+                }
+            }
             // last_checked_at also advances on failures for backoff. Preserve
             // the successful feedback watermark separately in the existing
             // watcher-scoped settings before a poll can overwrite that field.
@@ -1333,6 +1342,16 @@ pub fn validate_watcher_definition(
             .check_script(node)
             .map_err(|problem| format!("Step '{}': {problem}", node.id))?;
     }
+    // Only the names of the files reach the steps, so the folder may have any
+    // name as well.
+    let reads_place =
+        !crate::lookout::names_only(workflow) || workflow_consumes_input(workflow, "repoDir");
+    if watcher.kind == WatcherKind::FolderChanged
+        && reads_place
+        && !crate::watch::safe_value(&crate::watch::full_path(&watcher.repo_dir, ""))
+    {
+        return Err(crate::schedule::UNSAFE_FOLDER.into());
+    }
     // Only a repository says where the steps must work.
     if !watcher.kind.is_github() {
         return Ok(());
@@ -1453,10 +1472,17 @@ pub(crate) fn brought_by_event(workflow: &Workflow, watcher: &Watcher) -> &'stat
         WatcherKind::ChecksFailed if watcher.branch.is_some() => &["headSha", "failedCount"],
         WatcherKind::ChecksFailed => &["prNumber", "prHeadSha", "branch", "headSha", "failedCount"],
         WatcherKind::NewIssue => &["issueNumber", "issueUrl"],
-        WatcherKind::FolderChanged if workflow_consumes_input(workflow, "filePath") => {
-            &["filePath"]
+        WatcherKind::FolderChanged => {
+            let reads = |input| workflow_consumes_input(workflow, input);
+            match (reads("fileNames"), reads("filePath"), reads("filePaths")) {
+                (false, true, _) => &["filePath"],
+                (false, false, _) => &["filePaths"],
+                (true, true, _) => &["filePath", "fileNames"],
+                (true, false, true) => &["filePaths", "fileNames"],
+                (true, false, false) => &["fileNames"],
+            }
         }
-        WatcherKind::FolderChanged => &["filePaths"],
+        WatcherKind::NewEntry if workflow_consumes_input(workflow, "entryList") => &["entryList"],
         WatcherKind::NewEntry if workflow_consumes_input(workflow, "entries") => &["entries"],
         WatcherKind::NewEntry => &["entryTitle", "entryUrl", "entryText"],
         WatcherKind::PageChanged => &["pageUrl", "pageChanges"],

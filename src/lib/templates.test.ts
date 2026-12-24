@@ -31,7 +31,7 @@ it('creates independent workflow clones on repeated template use', () => {
 
 it('mirrors all portable templates, required commands and role setup', () => {
   const templates = builtinTemplates();
-  expect(templates).toHaveLength(48);
+  expect(templates).toHaveLength(50);
   for (const template of templates) {
     const roles = Object.fromEntries(
       template.workflow.nodes.flatMap((n) =>

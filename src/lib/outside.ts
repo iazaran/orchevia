@@ -22,12 +22,15 @@ export type Outside = 'file' | 'link' | 'told' | 'text';
 export const OUTSIDE_INPUTS: Readonly<Record<string, Outside>> = {
   filePath: 'file',
   filePaths: 'file',
+  // Only the names, to read: any character may be in them.
+  fileNames: 'text',
   mailFiles: 'file',
   entryUrl: 'link',
   pageUrl: 'link',
   entryTitle: 'text',
   entryText: 'text',
   entries: 'text',
+  entryList: 'text',
   pageChanges: 'text',
   mailFrom: 'text',
   mailSubject: 'text',
@@ -43,7 +46,7 @@ export const OUTSIDE_INPUTS: Readonly<Record<string, Outside>> = {
  * Mirrors `supplied`: the older kinds only give numbers and branch names. */
 export function outsideInputsOf(kind: WatcherKind): string[] {
   const start: Partial<Record<WatcherKind, string>> = {
-    folderChanged: 'filePath',
+    folderChanged: 'file',
     newEntry: 'entr',
     pageChanged: 'page',
     newMail: 'mail',

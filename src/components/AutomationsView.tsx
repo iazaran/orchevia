@@ -24,6 +24,7 @@ import { formatTime } from '../lib/time';
 import { zoneNote } from '../lib/time-zones';
 import type { DesktopInfo } from '../lib/updates';
 import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
+import { tellsOnly } from '../lib/lookout';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { AlertChannels } from './AlertChannels';
@@ -31,8 +32,10 @@ import './Automations.css';
 import { CloseButton } from './CloseButton';
 import { confirmDialog } from './ConfirmDialog';
 import { EditOnly } from './EditOnly';
+import { LookoutOffer } from './LookoutCards';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
+import { useResume } from './ResumeQuestion';
 import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
 import { TouchDialog } from './TouchLabel';
@@ -63,6 +66,11 @@ function workflowName(
     workflows.find((w) => w.id === workflowId)?.name ??
     'Deleted workflow (delete this automation)'
   );
+}
+
+/** Orchevia can say what came while such a watcher was paused. */
+function asksAboutPause(watcher: Watcher): boolean {
+  return watcher.kind === 'folderChanged' || watcher.kind === 'newEntry';
 }
 
 /** What closing the window does, given background mode and the tray. */
@@ -123,6 +131,7 @@ export function AutomationsView(): React.JSX.Element {
   const unreadCount = notifications.filter((n) => !n.read).length;
   const setView = useAppStore((s) => s.setView);
   const setTemplateDomain = useAppStore((s) => s.setTemplateDomain);
+  const setLookout = useAppStore((s) => s.setLookout);
   const notificationPrefs = useAppStore((s) => s.notificationPrefs);
   const backgroundMode = useAppStore((s) => s.backgroundMode);
   const refreshAutomations = useAppStore((s) => s.refreshAutomations);
@@ -243,6 +252,15 @@ export function AutomationsView(): React.JSX.Element {
     reload();
   };
   const saveWatcher = async (watcher: Watcher): Promise<void> => {
+    const paused = watchers.some((one) => one.id === watcher.id && !one.enabled);
+    if (watcher.enabled && paused && asksAboutPause(watcher)) {
+      // Save the rest first: turning it on asks what to do with the pause.
+      await getBackend().saveWatcher({ ...watcher, enabled: false });
+      setEditingWatcher(null);
+      reload();
+      resumeWatcher(watcher);
+      return;
+    }
     await getBackend().saveWatcher(watcher);
     setEditingWatcher(null);
     setMessage(
@@ -304,7 +322,34 @@ export function AutomationsView(): React.JSX.Element {
       });
   };
 
+  // What came while a folder or a site was not watched is shown first.
+  const { resuming, resume, question } = useResume({
+    onError: (text) => {
+      setMessage(text, 'error');
+    },
+    onResumed: (watcher, told) => {
+      setMessage(
+        told > 0
+          ? `Resumed watcher '${watcher.name}'. What came in the pause starts a run now.`
+          : `Resumed watcher '${watcher.name}'. What comes from now on starts a run.`,
+      );
+      reload();
+    },
+  });
+  const resumeWatcher = (watcher: Watcher): void => {
+    const workflow = workflows.find((one) => one.id === watcher.workflowId);
+    resume({
+      id: watcher.id,
+      name: watcher.name,
+      kind: watcher.kind === 'folderChanged' ? 'folder' : 'feed',
+      onlyTells: workflow !== undefined && tellsOnly(workflow.definition),
+    });
+  };
   const setWatcherEnabled = (watcher: Watcher, enabled: boolean): void => {
+    if (enabled && asksAboutPause(watcher)) {
+      resumeWatcher(watcher);
+      return;
+    }
     markSaving(watcher.id, true);
     void getBackend()
       .saveWatcher({ ...watcher, enabled })
@@ -524,7 +569,7 @@ export function AutomationsView(): React.JSX.Element {
                     title={w.enabled ? 'Pause this watcher' : 'Resume this watcher'}
                     onText="On"
                     offText="Paused"
-                    busy={saving.has(w.id)}
+                    busy={saving.has(w.id) || resuming === w.id}
                     disabled={!mayEdit()}
                   />
                   {mayEdit() && (
@@ -623,6 +668,12 @@ export function AutomationsView(): React.JSX.Element {
                     (w.enabled ? 'Waiting for first check' : 'never checked')}
                 </span>
               </div>
+              {!w.enabled && w.lastCheckedAt !== undefined && asksAboutPause(w) && (
+                <p className="field-hint">
+                  Nothing is lost in a pause. When you resume, you see what came in the
+                  meantime and choose whether it still counts.
+                </p>
+              )}
               <div className="profile-actions">
                 {mayEdit() && (
                   <button className="btn" onClick={() => setEditingWatcher({ ...w })}>
@@ -636,6 +687,14 @@ export function AutomationsView(): React.JSX.Element {
             </div>
           ))}
         </div>
+
+        {mayEdit() && (
+          <LookoutOffer
+            text="Hear about new files or headlines, without a workflow of your own:"
+            onOpen={setLookout}
+          />
+        )}
+        {question}
 
         <section aria-label="Background mode" className="tool-card background-card">
           <EditOnly>

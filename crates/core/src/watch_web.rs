@@ -56,18 +56,73 @@ const RUNS_PAGE: usize = 200;
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct EntryState {
     known: Vec<String>,
-    waiting: Vec<Found>,
-    read_at: Option<DateTime<Utc>>,
+    /// Found, but not handed to a run yet. The oldest is first.
+    pub(crate) waiting: Vec<Found>,
+    pub(crate) read_at: Option<DateTime<Utc>>,
+}
+
+impl EntryState {
+    /// What a site has that is not known yet, in the order of the site.
+    pub(crate) fn news(&self, site: &Site, words: Option<&str>) -> Vec<Found> {
+        // A list can also name the same entry twice.
+        let mut known: HashSet<String> = self.known.iter().cloned().collect();
+        // A site that gave its entries new names did not write them again.
+        let before = self.read_at.map(|at| at - chrono::Duration::days(2));
+        let old = |entry: &Entry| matches!((time_of(entry), before), (Some(at), Some(before)) if at < before);
+        site.entries
+            .iter()
+            .filter(|entry| known.insert(entry_mark(entry)) && !old(entry))
+            .filter(|entry| mentions(&format!("{}\n{}", entry.title, entry.summary), words))
+            .map(|entry| found(entry, site.own_network))
+            .collect()
+    }
+
+    /// From now on all of this is known.
+    pub(crate) fn remember(&mut self, site: &Site, now: DateTime<Utc>) {
+        remember(
+            &mut self.known,
+            site.entries.iter().map(entry_mark),
+            MAX_KNOWN,
+        );
+        self.read_at = Some(now);
+    }
+}
+
+/// The entries of a site as one look found them, the newest first.
+pub(crate) struct Site {
+    entries: Vec<Entry>,
+    /// It is in the network of the person.
+    own_network: bool,
+}
+
+impl Site {
+    pub(crate) async fn read(address: &str) -> Result<Self, String> {
+        let own_network = reqwest::Url::parse(address).is_ok_and(|url| {
+            url.host_str()
+                .is_some_and(crate::web_request::names_own_network)
+        });
+        Ok(Self {
+            entries: read_entries(address).await?,
+            own_network,
+        })
+    }
+
+    pub(crate) fn all(&self) -> Vec<Found> {
+        let entries = self.entries.iter();
+        entries
+            .map(|entry| found(entry, self.own_network))
+            .collect()
+    }
 }
 
 /// An entry as a run gets it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-struct Found {
-    title: String,
-    url: String,
+pub(crate) struct Found {
+    pub(crate) title: String,
+    pub(crate) url: String,
     text: String,
-    date: String,
+    pub(crate) date: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -334,31 +389,18 @@ impl Scheduler {
         let stored = self.watch_state::<EntryState>(watcher)?;
         let first = stored.is_none();
         let mut state = stored.unwrap_or_default();
+        let workflow = self.definition(watcher)?;
+        let together = workflow_consumes_input(&workflow, "entryList");
         if first || Self::look_now(watcher, state.read_at, now) {
-            let address = watcher.address.as_deref().unwrap_or_default();
-            let entries = read_entries(address).await?;
-            let here = reqwest::Url::parse(address).is_ok_and(|url| {
-                url.host_str()
-                    .is_some_and(crate::web_request::names_own_network)
-            });
-            // A list can also name the same entry twice.
-            let mut known: HashSet<String> = state.known.iter().cloned().collect();
-            // A site that gave its entries new names did not write them again.
-            let before = state.read_at.map(|at| at - chrono::Duration::days(2));
-            let old = |entry: &Entry| matches!((time_of(entry), before), (Some(at), Some(before)) if at < before);
-            let words = watcher.words.as_deref();
-            let mut fresh: Vec<Found> = entries
-                .iter()
-                .filter(|entry| known.insert(entry_mark(entry)) && !old(entry))
-                .filter(|entry| mentions(&format!("{}\n{}", entry.title, entry.summary), words))
-                .map(|entry| found(entry, here))
-                .collect();
+            let site = Site::read(watcher.address.as_deref().unwrap_or_default()).await?;
+            let mut fresh = state.news(&site, watcher.words.as_deref());
             if first {
                 fresh.truncate(usize::from(watcher.start_with_newest));
             }
-            remember(&mut state.known, entries.iter().map(entry_mark), MAX_KNOWN);
-            state.read_at = Some(now);
-            let room = MAX_FOUND.min(MAX_QUEUE.saturating_sub(state.waiting.len()));
+            state.remember(&site, now);
+            // All together they need one run only.
+            let most = if together { MAX_QUEUE } else { MAX_FOUND };
+            let room = most.min(MAX_QUEUE.saturating_sub(state.waiting.len()));
             if fresh.len() > room {
                 let waiting = match state.waiting.len() {
                     0 => String::new(),
@@ -379,7 +421,7 @@ impl Scheduler {
             if first && state.waiting.is_empty() {
                 return quiet(format!(
                     "first check done, {} known. The next new one starts a run",
-                    count(entries.len(), "entry already", "entries already")
+                    count(site.entries.len(), "entry already", "entries already")
                 ));
             }
         }
@@ -389,9 +431,13 @@ impl Scheduler {
         if !self.may_start(watcher, None, budget)? {
             return summary(watcher, &[], state.waiting.len(), "");
         }
-        let workflow = self.definition(watcher)?;
         let mut claimed = state.clone();
-        let (event, what) = if workflow_consumes_input(&workflow, "entries") {
+        let (event, what) = if together {
+            let list = crate::lookout::headlines_text(&claimed.waiting);
+            let all = count(claimed.waiting.len(), "entry", "entries");
+            claimed.waiting.clear();
+            (HashMap::from([("entryList".to_string(), list)]), all)
+        } else if workflow_consumes_input(&workflow, "entries") {
             let (list, taken) = listed(&claimed.waiting)?;
             claimed.waiting.drain(..taken);
             (

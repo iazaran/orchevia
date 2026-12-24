@@ -529,6 +529,7 @@ impl SqliteDb {
         conn.execute_batch(crate::project_files::TABLES)?;
         conn.execute_batch(crate::browser_activity::TABLES)?;
         conn.execute_batch(crate::web_export::TABLE)?;
+        conn.execute_batch(crate::lookout::TABLE)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
         conn.execute_batch(workflow_history::TABLE)?;
         // Milestone 3 columns (idempotent for existing databases).
@@ -1287,6 +1288,7 @@ impl SqliteDb {
     }
 
     pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
+        crate::lookout::keep_memory(self, |watcher| watcher.workflow_id == id);
         let mut conn = self
             .conn
             .lock()
@@ -3721,6 +3723,7 @@ impl SqliteDb {
 
     /// Remove a watcher and what it remembers (file names, revisions).
     pub fn delete_watcher(&self, id: &str) -> DbResult<bool> {
+        crate::lookout::keep_memory(self, |watcher| watcher.id == id);
         let removed = self.delete_definition("watchers", id)?;
         self.delete_settings(&format!("watcher.{id}."))?;
         Ok(removed)

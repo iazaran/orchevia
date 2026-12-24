@@ -96,6 +96,10 @@
 - `scheduler.rs`: thin async driver over a `RunStarter` seam — claims due
   schedules (bounded concurrency, fire-time trust re-check), polls watchers
   with SHA/handled-set dedup and bot-loop guards, records notifications.
+- `lookout.rs`: what is new in a folder or on a site, without setup. The `lookouts`
+  table keeps what somebody saw there. A watcher that only tells borrows that memory,
+  and `hold` lets only one of them work with it at a time. `resume` decides about
+  what came in a pause. `src/lib/mock-lookout.ts` is its twin in the browser preview.
 - `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
   `watch.rs` holds the state types, the bounded folder walk (same skip rules as
   `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.

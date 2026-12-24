@@ -26,6 +26,7 @@ import { WorkflowsView } from './components/WorkflowsView';
 import { HomeView } from './components/HomeView';
 import { CommandPalette } from './components/CommandPalette';
 import { RepeatedWorkDialog } from './components/RepeatedWork';
+import { Lookout } from './components/Lookout';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { isTypingTarget, shortcutFor } from './lib/shortcuts';
 import { useAppStore, viewAllowed, type View } from './store';
@@ -77,6 +78,7 @@ export function App(): React.JSX.Element {
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const repeatsOpen = useAppStore((s) => s.repeatsOpen);
+  const lookout = useAppStore((s) => s.lookout);
   const setRepeatsOpen = useAppStore((s) => s.setRepeatsOpen);
   const shortcutsOpen = useAppStore((s) => s.shortcutsOpen);
   const setShortcutsOpen = useAppStore((s) => s.setShortcutsOpen);
@@ -473,6 +475,7 @@ export function App(): React.JSX.Element {
           />
         )}
         {repeatsOpen && <RepeatedWorkDialog onClose={() => setRepeatsOpen(false)} />}
+        {lookout && <Lookout key={lookout.kind} target={lookout} />}
         {shortcutsOpen && (
           <ShortcutsDialog
             onClose={() => {

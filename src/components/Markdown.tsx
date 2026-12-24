@@ -1,10 +1,6 @@
 import { useMemo, useState } from 'react';
-import { getBackend } from '../lib/backend';
-import { errorMessage } from '../lib/errors';
 import { isMarkdown, renderMarkdown } from '../lib/markdown';
-import { webLinkOk } from '../lib/updates';
-import { useAppStore } from '../store';
-import { confirmDialog } from './ConfirmDialog';
+import { askToOpen } from './openLink';
 
 /**
  * Links in agent text open in the browser, after showing where they go: the
@@ -17,27 +13,7 @@ export function openClickedLink(event: React.MouseEvent<HTMLElement>): void {
   const href = anchor.getAttribute('href') ?? '';
   if (href.startsWith('#')) return;
   event.preventDefault();
-  if (!webLinkOk(href)) {
-    useAppStore.getState().pushUiNotice({
-      content: 'Only web (http, https) and mail links can be opened.',
-      variant: 'warn',
-    });
-    return;
-  }
-  void confirmDialog({
-    title: 'Open this link?',
-    message: href,
-    confirmLabel: href.startsWith('mailto:') ? 'Open in mail app' : 'Open in browser',
-  }).then((ok) => {
-    if (!ok) return;
-    return getBackend()
-      .openLink(href)
-      .catch((err: unknown) => {
-        useAppStore
-          .getState()
-          .pushUiNotice({ content: errorMessage(err), variant: 'error' });
-      });
-  });
+  askToOpen(href);
 }
 
 /**

@@ -3541,6 +3541,8 @@ done
                 ("mailFiles", "[]"),
                 ("place", "Check-in from 3 pm"),
                 ("filePath", data_file.as_str()),
+                ("fileNames", "it's new.txt"),
+                ("entryList", "Late trains\nhttps://a.example/1"),
             ]
             .into_iter()
             .filter(|(name, _)| workflow.inputs.iter().any(|i| i.name == *name))
@@ -4491,7 +4493,7 @@ done
                 template.id
             );
         }
-        assert_eq!(builtin_templates().len(), 48);
+        assert_eq!(builtin_templates().len(), 50);
     }
 
     #[test]

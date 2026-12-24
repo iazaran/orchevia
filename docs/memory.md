@@ -56,7 +56,7 @@ Use output handoffs to pass context between these steps.
 
 ## Templates
 
-Search the 48 built-in templates by name or kind. Try **First Workflow** for
+Search the 50 built-in templates by name or kind. Try **First Workflow** for
 a local command and approval, **Ticket to Draft PR** for a code review loop,
 or **Product Launch Kit** for writing. [Motif](./scheduling.md#motif-change-reports)
 compares changes between runs. Templates use the `v1` schema.

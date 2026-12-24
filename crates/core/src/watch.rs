@@ -406,6 +406,20 @@ pub struct FoundFile {
 }
 
 impl FoundFile {
+    /// Size in bytes, as the stamp keeps it.
+    pub fn size(&self) -> u64 {
+        let size = self.stamp.split(':').next().unwrap_or_default();
+        size.parse().unwrap_or(0)
+    }
+
+    /// Whether nothing changed it for this long. A clock that was set back
+    /// says nothing about it.
+    pub fn quiet_for(&self, time: Duration) -> bool {
+        let now = SystemTime::now();
+        (self.changed.iter().flatten())
+            .all(|at| now.duration_since(*at).map_or(true, |since| since >= time))
+    }
+
     /// Whether it changed while a run of the same workflow was working.
     fn by_run(&self, spans: &[WorkSpan]) -> bool {
         spans.iter().any(|(start, end)| {
@@ -437,13 +451,38 @@ pub fn opened_during(created_at: &str, spans: &[WorkSpan]) -> bool {
         .any(|(start, end)| at >= *start - slack && end.is_none_or(|end| at <= end + slack))
 }
 
+/// Why a folder cannot be looked through.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ScanProblem {
+    Gone,
+    Unreadable(String),
+    /// More files and folders than one look visits.
+    TooLarge,
+    /// More files than a watcher can follow.
+    TooMany,
+}
+
+/// [`scan`] in the words of a watcher.
+pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, String> {
+    scan(folder, pattern).map_err(|problem| match problem {
+        ScanProblem::Gone => format!("Folder not found: {folder}"),
+        ScanProblem::Unreadable(error) => format!("Cannot read the folder {folder}: {error}"),
+        ScanProblem::TooLarge => format!(
+            "{folder} holds more than {MAX_VISITED} files and folders. Watch a smaller folder."
+        ),
+        ScanProblem::TooMany => format!(
+            "{folder} holds more than {MAX_WATCHED} files to watch. Watch a smaller folder or add a name pattern."
+        ),
+    })
+}
+
 /// Look through a folder: nothing hidden, no Git, dependency, build or cache
 /// folder, no link followed, no unfinished download. Same rules and bounds as
 /// the files of a run (`outputs.rs`).
-pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, String> {
+pub fn scan(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, ScanProblem> {
     let root = Path::new(folder);
     if !root.is_dir() {
-        return Err(format!("Folder not found: {folder}"));
+        return Err(ScanProblem::Gone);
     }
     let mut found = Vec::new();
     let mut visited = 0;
@@ -455,17 +494,13 @@ pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>
         }
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(error) if depth == 0 => {
-                return Err(format!("Cannot read the folder {folder}: {error}"))
-            }
+            Err(error) if depth == 0 => return Err(ScanProblem::Unreadable(error.to_string())),
             Err(_) => continue,
         };
         for entry in entries.flatten() {
             visited += 1;
             if visited > MAX_VISITED {
-                return Err(format!(
-                    "{folder} holds more than {MAX_VISITED} files and folders. Watch a smaller folder."
-                ));
+                return Err(ScanProblem::TooLarge);
             }
             // `file_type` does not follow links.
             let Ok(kind) = entry.file_type() else {
@@ -490,9 +525,7 @@ pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>
                 continue;
             };
             if found.len() == MAX_WATCHED {
-                return Err(format!(
-                    "{folder} holds more than {MAX_WATCHED} files to watch. Watch a smaller folder or add a name pattern."
-                ));
+                return Err(ScanProblem::TooMany);
             }
             let path = entry.path();
             let modified = meta
@@ -555,6 +588,25 @@ pub struct FolderNotes {
     pub overflow: usize,
 }
 
+/// What the workflow gets from a new file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gets {
+    /// Where it is, for commands and programs too: only a safe name.
+    Path,
+    /// Its name as a text to read. Every name will do, and an empty file is
+    /// one as well.
+    Name,
+}
+
+/// How long an empty file must stay as it is to count by its name. Browsers
+/// create the final name empty and fill it at the end.
+const STAYS_EMPTY: Duration = Duration::from_secs(120);
+
+/// Whether an empty file got its content since it was recorded.
+fn filled_since(seen: Option<&String>, file: &FoundFile) -> bool {
+    !file.empty && seen.is_some_and(|stamp| stamp.starts_with("0:"))
+}
+
 impl FolderState {
     /// First check: everything there is already known.
     pub fn first(files: &[FoundFile]) -> Self {
@@ -578,6 +630,7 @@ impl FolderState {
         files: &[FoundFile],
         spans: &[WorkSpan],
         limit: usize,
+        gets: Gets,
     ) -> FolderNotes {
         let mut notes = FolderNotes::default();
         let present: BTreeMap<&str, &FoundFile> = files
@@ -591,9 +644,18 @@ impl FolderState {
                 self.waiting.remove(&file.path);
                 continue;
             }
+            // Its name was told when it was still empty.
+            if gets == Gets::Name && filled_since(self.seen.get(&file.path), file) {
+                self.waiting.remove(&file.path);
+                self.seen.insert(file.path.clone(), file.stamp.clone());
+                continue;
+            }
             // It was waiting before the run, so the run did not cause it.
             if let Some(waiting) = self.waiting.get_mut(&file.path) {
-                waiting.settled = waiting.stamp == file.stamp && !file.empty;
+                let ready = waiting.settled
+                    || !file.empty
+                    || (gets == Gets::Name && file.quiet_for(STAYS_EMPTY));
+                waiting.settled = waiting.stamp == file.stamp && ready;
                 waiting.stamp.clone_from(&file.stamp);
                 continue;
             }
@@ -605,11 +667,10 @@ impl FolderState {
                 }
                 continue;
             }
-            // Browsers create the final name empty and fill it at the end.
-            if file.empty {
+            if file.empty && gets == Gets::Path {
                 continue;
             }
-            if !safe_value(&full_path(folder, &file.path)) {
+            if gets == Gets::Path && !safe_value(&full_path(folder, &file.path)) {
                 self.seen.insert(file.path.clone(), file.stamp.clone());
                 notes.refused.push(shown_name(&file.path));
                 continue;
@@ -658,6 +719,14 @@ impl FolderState {
         self.left_out.clear();
         self.left_out_count = 0;
     }
+}
+
+/// A name as a person reads it, whole and on one line. What cannot be seen, or
+/// would turn the text around, becomes `_`.
+pub fn whole_name(name: &str) -> String {
+    name.chars()
+        .map(|c| if invisible(c) { '_' } else { c })
+        .collect()
 }
 
 /// With `/` on every system: a shell reads `\` as more than part of a name.

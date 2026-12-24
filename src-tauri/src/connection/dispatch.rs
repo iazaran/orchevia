@@ -2,11 +2,24 @@
 //! Parameter types, application state, validation and execution are shared
 //! with the registered desktop commands.
 use crate::commands::{self, AppState};
+use crate::lookout;
 use orchevia_core::browser_inputs::{hidden, visible, PLACES};
 use orchevia_core::connected::Result;
 use orchevia_core::workflow_history::{Change, VersionReason};
 use serde_json::{json, Value};
 use tauri::Manager;
+
+/// A browser sees the names in the same folders that it may browse.
+fn may_look(app: &tauri::AppHandle, state: &AppState, args: &Value) -> Result<()> {
+    if args["kind"] == "folder" {
+        let home = app.path().home_dir();
+        let home = home.map_err(|_| "Home folder unavailable.")?;
+        let root = orchevia_core::workspace::root(&state.db);
+        let folder = args["place"].as_str().unwrap_or_default().trim();
+        visible(&home, root.as_deref(), std::path::Path::new(folder))?;
+    }
+    Ok(())
+}
 
 fn encode(data: impl serde::Serialize) -> Result<Value> {
     serde_json::to_value(data).map_err(|_| "Cannot encode desktop result.".into())
@@ -289,6 +302,20 @@ pub(super) async fn dispatch(
             encode(commands::watcher_scope_issues(state, arg!("watcher")).await?)
         }
         "delete_watcher" => encode(commands::delete_watcher(state, arg!("id"))?),
+        "look_for_new" => {
+            may_look(app, &state, args)?;
+            encode(lookout::look_for_new(state, arg!("kind"), arg!("place")).await?)
+        }
+        "list_lookouts" => encode(lookout::list_lookouts(state)?),
+        "forget_lookout" => {
+            encode(lookout::forget_lookout(state, arg!("kind"), arg!("place")).await?)
+        }
+        "repeat_lookout" => {
+            may_look(app, &state, args)?;
+            encode(lookout::repeat_lookout(state, arg!("kind"), arg!("place")).await?)
+        }
+        "missed_by_watcher" => encode(lookout::missed_by_watcher(state, arg!("id")).await?),
+        "resume_watcher" => encode(lookout::resume_watcher(state, arg!("id"), arg!("tell")).await?),
         "workflow_risks" => encode(commands::workflow_risks(state, arg!("workflow"))?),
         "get_run_findings" => encode(commands::get_run_findings(state, arg!("runId"))?),
         "list_notifications" => encode(commands::list_notifications(

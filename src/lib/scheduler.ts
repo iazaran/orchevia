@@ -34,6 +34,7 @@ import {
   patternProblem,
   safeEventValue,
   safeValue,
+  UNSAFE_FOLDER,
   watchedAddressProblem,
   wordsProblem,
   type Mailbox,
@@ -196,11 +197,13 @@ export function automationTriggerInputs(
       trigger.issueUrl = undefined;
       break;
     case 'folderChanged':
+      if (workflowConsumesInput(workflow, 'fileNames')) trigger.fileNames = undefined;
       if (workflowConsumesInput(workflow, 'filePath')) trigger.filePath = undefined;
-      else trigger.filePaths = undefined;
+      else if (!namesOnly(workflow)) trigger.filePaths = undefined;
       break;
     case 'newEntry':
-      if (workflowConsumesInput(workflow, 'entries')) trigger.entries = undefined;
+      if (workflowConsumesInput(workflow, 'entryList')) trigger.entryList = undefined;
+      else if (workflowConsumesInput(workflow, 'entries')) trigger.entries = undefined;
       else pending('entryTitle', 'entryUrl', 'entryText');
       break;
     case 'pageChanged':
@@ -660,10 +663,9 @@ export function validateWatcher(watcher: Watcher): string[] {
         ? 'The folder to watch must be a full path.'
         : 'The folder for attached files must be a full path.',
     );
-  else if ((folder || mail) && !safeValue(watcher.repoDir))
-    errors.push(
-      'The folder path has characters that are not safe in a workflow, such as quotes or $.',
-    );
+  // For a watched folder this depends on what its workflow reads: see
+  // `validateWatcherScope`.
+  else if (mail && !safeValue(watcher.repoDir)) errors.push(UNSAFE_FOLDER);
   if (
     watcher.prNumber !== undefined &&
     (!Number.isInteger(watcher.prNumber) || watcher.prNumber <= 0)
@@ -843,6 +845,13 @@ export function workflowConsumesInput(workflow: Workflow, input: string): boolea
   });
 }
 
+/** The workflow gets the names of new files as a text and never where they
+ * are, so any name will do. Mirrors `names_only`. */
+export function namesOnly(workflow: Workflow): boolean {
+  const reads = (input: string): boolean => workflowConsumesInput(workflow, input);
+  return reads('fileNames') && !reads('filePath') && !reads('filePaths');
+}
+
 /** Browser mock mirrors declared directory checks; native resolves Git roots and symlinks. */
 export function validateWatcherScope(
   workflow: Workflow,
@@ -855,6 +864,11 @@ export function validateWatcherScope(
     const problem = scriptProblem(node, origins);
     if (problem !== null) return [`Step '${node.id}': ${problem}`];
   }
+  // Only the names of the files reach the steps, so the folder may have any
+  // name as well.
+  const readsPlace = !namesOnly(workflow) || workflowConsumesInput(workflow, 'repoDir');
+  if (watcher.kind === 'folderChanged' && readsPlace && !safeValue(watcher.repoDir))
+    return [UNSAFE_FOLDER];
   // Only a repository says where the steps must work.
   if (!isGithubKind(watcher.kind)) return [];
   const expected = projectScope(watcher.repoDir);

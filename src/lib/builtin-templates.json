@@ -7642,5 +7642,168 @@
         "everySecs": 900
       }
     }
+  },
+  {
+    "id": "new-files",
+    "version": 1,
+    "name": "Tell Me About New Files",
+    "description": "Puts the names of new files in a folder into your Inbox. It only looks: no file is opened, moved or changed. It needs no AI.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-new-files",
+      "name": "Tell Me About New Files",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{input.fileNames}}",
+            "extendOnOutput": false,
+            "subject": "New files",
+            "sendTo": "inbox"
+          },
+          "label": "Tell me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "tell"
+        },
+        {
+          "id": "e1",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "fileNames",
+          "label": "New files",
+          "required": false,
+          "description": "Orchevia fills this in when files arrive.",
+          "multiline": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "folderChanged",
+      "folder": true
+    }
+  },
+  {
+    "id": "new-headlines",
+    "version": 1,
+    "name": "Tell Me About New Headlines",
+    "description": "Puts the new headlines of a news site, blog, podcast or channel into your Inbox, with their links. It needs no AI.",
+    "category": "everyday",
+    "workflow": {
+      "schemaVersion": 6,
+      "id": "tpl-new-headlines",
+      "name": "Tell Me About New Headlines",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "start",
+          "position": {
+            "x": 80.0,
+            "y": 0.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "Start"
+        },
+        {
+          "id": "tell",
+          "type": "message",
+          "position": {
+            "x": 80.0,
+            "y": 120.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{input.entryList}}",
+            "extendOnOutput": false,
+            "subject": "New headlines",
+            "sendTo": "inbox"
+          },
+          "label": "Tell me"
+        },
+        {
+          "id": "end",
+          "type": "end",
+          "position": {
+            "x": 80.0,
+            "y": 240.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false
+          },
+          "label": "End"
+        }
+      ],
+      "edges": [
+        {
+          "id": "e0",
+          "source": "start",
+          "target": "tell"
+        },
+        {
+          "id": "e1",
+          "source": "tell",
+          "target": "end"
+        }
+      ],
+      "inputs": [
+        {
+          "name": "entryList",
+          "label": "New headlines",
+          "required": false,
+          "description": "Orchevia fills this in when there is something new.",
+          "multiline": true
+        }
+      ]
+    },
+    "start": {
+      "by": "event",
+      "kind": "newEntry"
+    }
   }
 ]

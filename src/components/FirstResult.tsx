@@ -17,6 +17,7 @@ import { reportResult, runProgress } from '../lib/run-report';
 import type { StoredNodeResult, StoredRun, StoredWorkflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { BrowseButton, canBrowse, DirPicker } from './DirPicker';
+import { LookoutOffer } from './LookoutCards';
 import { MarkdownText } from './Markdown';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -117,6 +118,7 @@ function ChooseSample({
   const templates = useAppStore((s) => s.builtinTemplates);
   const setOpen = useAppStore((s) => s.setFirstResultOpen);
   const setWizardOpen = useAppStore((s) => s.setWizardOpen);
+  const setLookout = useAppStore((s) => s.setLookout);
   const [starting, setStarting] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -205,10 +207,11 @@ function ChooseSample({
       }
     })();
   };
-  const skip = (): void => {
+  const skip = (then?: () => void): void => {
     void completeOnboarding('later')
       .then(() => {
         setOpen(false);
+        then?.();
       })
       .catch((err: unknown) => {
         setError(errorMessage(err));
@@ -368,6 +371,15 @@ function ChooseSample({
             </dl>
           </section>
         )}
+        <LookoutOffer
+          text="Or start without a workflow and without AI:"
+          disabled={starting}
+          onOpen={(target) => {
+            skip(() => {
+              setLookout(target);
+            });
+          }}
+        />
         {error !== null && (
           <Notice
             variant="error"
@@ -424,7 +436,9 @@ function ChooseSample({
           type="button"
           className="btn btn-ghost first-result-skip"
           disabled={starting}
-          onClick={skip}
+          onClick={() => {
+            skip();
+          }}
         >
           Skip
         </button>
