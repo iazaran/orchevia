@@ -426,15 +426,28 @@ async fn what_a_service_did_before_its_answer_broke_off_still_counts() {
     let begun = json!({"type": "response.output_item.done", "item": {"type": "reasoning"}});
     let failed = json!({"type": "response.failed", "response": {
         "error": {"code": "server_error"}, "output": [{"type": "message", "content": []}]}});
-    let mut reader = read(Protocol::Responses, &[search, begun]);
-    reader.event(&failed).unwrap_err();
-    assert_eq!(reader.so_far().unwrap().searches, ["bread"]);
+    for told in [vec![search.clone(), begun], vec![search]] {
+        let mut reader = read(Protocol::Responses, &told);
+        reader.event(&failed).unwrap_err();
+        assert_eq!(reader.so_far().unwrap().searches, ["bread"]);
+    }
     // The numbers can stand beside an error.
     let failed = json!({"error": {"message": "Down"},
         "usage": {"prompt_tokens": 8, "completion_tokens": 2}});
     let mut reader = Reader::new(Protocol::Chat);
     reader.event(&failed).unwrap_err();
     assert_eq!(reader.so_far().unwrap().used.input, 8);
+    // Less than before says nothing new.
+    let counted = json!({"choices": [],
+        "usage": {"prompt_tokens": 800, "completion_tokens": 100, "cost": 0.5}});
+    for usage in [json!({}), json!({"prompt_tokens": 3})] {
+        let mut reader = read(Protocol::Chat, &[counted.clone()]);
+        let failed = json!({"error": {"message": "Down"}, "usage": usage});
+        reader.event(&failed).unwrap_err();
+        let used = reader.so_far().unwrap().used;
+        assert_eq!((used.known, used.input, used.output), (true, 800, 100));
+        assert_eq!(used.cost, Some(0.5));
+    }
     // Numbers without a word are something too.
     let numbers = json!({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 1}});
     let found = read(Protocol::Chat, &[numbers]).so_far().unwrap();

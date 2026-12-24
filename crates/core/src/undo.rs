@@ -859,13 +859,18 @@ fn small_text(path: &Path) -> Option<String> {
 
 /// Where Git keeps what it knows about a folder.
 fn git_of(folder: &Path) -> Option<PathBuf> {
-    folder.ancestors().find_map(|dir| {
-        let git = dir.join(".git");
-        if std::fs::metadata(&git).ok()?.is_dir() {
-            return Some(git);
-        }
-        Some(dir.join(small_text(&git)?.strip_prefix("gitdir:")?.trim()))
-    })
+    folder
+        .ancestors()
+        .find_map(|dir| git_behind(&dir.join(".git")))
+}
+
+/// The folder that a `.git` is or leads to.
+fn git_behind(git: &Path) -> Option<PathBuf> {
+    if std::fs::metadata(git).ok()?.is_dir() {
+        return Some(git.into());
+    }
+    let words = small_text(git)?;
+    Some(git.parent()?.join(words.strip_prefix("gitdir:")?.trim()))
 }
 
 /// Which branch or commit a folder is on.
@@ -1363,23 +1368,40 @@ fn is_only_a_note(path: &Path, git: &Path) -> bool {
 fn sum_of(folder: &Path, look: &Look) -> Option<u64> {
     let end = Instant::now() + COMPARE_TIME;
     let mut next: Vec<PathBuf> = look.skipped.iter().map(PathBuf::from).collect();
-    // Git can keep its own things outside the folder.
-    let git = git_of(folder);
-    if let Some(git) = &git {
+    // Git can keep its own things outside the folder, and those of a copy of
+    // another project inside it. Two ways can lead to one place.
+    let real = |path: PathBuf| crate::paths::real(&path).unwrap_or(path);
+    let follow = |git: PathBuf, next: &mut Vec<PathBuf>| {
         let shared = small_text(&git.join("commondir"));
-        next.extend(shared.map(|shared| git.join(shared.trim())));
-        next.push(git.clone());
+        next.extend(shared.map(|shared| real(git.join(shared.trim()))));
+        next.push(git);
+    };
+    let is_git = |path: &Path| path.file_name().is_some_and(|name| name == ".git");
+    let git = git_of(folder).map(real);
+    let inside = look.files.keys().map(Path::new).filter(|path| is_git(path));
+    let git_behind = |path: &Path| git_behind(path).filter(|git| git.is_dir());
+    for git in git
+        .iter()
+        .cloned()
+        .chain(inside.filter_map(git_behind).map(real))
+    {
+        follow(git, &mut next);
     }
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut sum = 0u64;
     while let Some(path) = next.pop() {
         let known = !seen.insert(path.clone());
         let note = (git.as_deref()).is_some_and(|git| is_only_a_note(&path, git));
-        if known || note || crate::paths::names_a_device(&path) {
+        if known || note {
             continue;
         }
         if seen.len() > MAX_SUMMED || Instant::now() > end {
             return None;
+        }
+        // Nobody opens it, so only its name says something.
+        if crate::paths::names_a_device(&path) {
+            sum = sum.wrapping_add(number_of(&path));
+            continue;
         }
         let meta = std::fs::symlink_metadata(&path).ok()?;
         let about = if meta.is_dir() {
@@ -1389,6 +1411,11 @@ fn sum_of(folder: &Path, look: &Look) -> Option<u64> {
             // Its times also change with a file that is there for a moment.
             None
         } else {
+            if is_git(&path) {
+                if let Some(git) = git_behind(&path) {
+                    follow(real(git), &mut next);
+                }
+            }
             Some((meta.len(), change_times(&meta)))
         };
         sum = sum.wrapping_add(number_of(&(path, about)));

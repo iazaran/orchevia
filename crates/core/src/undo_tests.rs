@@ -1374,6 +1374,22 @@ fn a_glance_tells_work_from_what_reading_leaves_behind() {
     git(&["-C", &inside, "init", "-q"]);
     let staged = || git(&["-C", &inside, "add", "plan.txt"]);
     assert_eq!(after(&staged), None);
+    // So does a copy of a project that keeps it somewhere else.
+    git(&["-C", &inside, "commit", "-q", "-m", "Plan"]);
+    let away = bench.dir.path().join("away");
+    std::fs::rename(&inside, &away).unwrap();
+    git(&[
+        "-C",
+        away.to_str().unwrap(),
+        "worktree",
+        "add",
+        "-q",
+        &inside,
+    ]);
+    bench.write("inside/plan.txt", "2");
+    assert_eq!(after(&|| {}), Some(false));
+    let staged = || git(&["-C", &inside, "add", "plan.txt"]);
+    assert_eq!(after(&staged), None);
     assert_eq!(after(&|| bench.write("menu.txt", "Rice")), Some(true));
 
     // The other copy of a repository keeps this outside its folder.
@@ -1381,6 +1397,12 @@ fn a_glance_tells_work_from_what_reading_leaves_behind() {
     let copy = copy.to_str().unwrap();
     git(&["worktree", "add", "-q", copy]);
     let before = Glance::of(copy).unwrap();
+    assert_eq!(before.changed(), Some(false));
+    // Git reads there too, and writes down what it looked at.
+    let index = bench.path(".git/worktrees/copy/index");
+    let index = File::options().append(true).open(index).unwrap();
+    index.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    git(&["-C", copy, "status", "--short"]);
     assert_eq!(before.changed(), Some(false));
     git(&["-C", copy, "commit", "-q", "--allow-empty", "-m", "Empty"]);
     assert_eq!(before.changed(), Some(true));

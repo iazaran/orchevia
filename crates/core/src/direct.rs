@@ -473,7 +473,7 @@ pub(crate) async fn work(
         listener,
         own: false,
         used: Used::default(),
-        cost: Some(0.0),
+        cost: None,
         answered: false,
         uncounted: false,
         key: None,
@@ -508,7 +508,7 @@ struct Step {
     /// The model runs on this computer or another one of the person.
     own: bool,
     used: Used,
-    /// `None` once a price is not known.
+    /// What is known of it. `None`: nobody said a price until now.
     cost: Option<f64>,
     /// An answer came, and one that did not say how many tokens it took.
     answered: bool,
@@ -640,10 +640,7 @@ impl Step {
             for turn in talk.take_broken() {
                 // Without its numbers it says nothing about those of the others.
                 if turn.used.known {
-                    let known = self.cost;
                     self.count(line.service, &job.model, &turn);
-                    // What is known about the others stays known.
-                    self.cost = self.cost.or(known);
                 }
                 self.report(&turn);
             }
@@ -745,10 +742,10 @@ impl Step {
         } else {
             &turn.model
         };
-        self.cost = match (self.cost, service.cost(model, used, self.own)) {
-            (Some(sum), Some(cost)) => Some(sum + cost),
-            _ => None,
-        };
+        // What is known about the others stays known without the price of one.
+        if let Some(cost) = service.cost(model, used, self.own) {
+            self.cost = Some(self.cost.unwrap_or(0.0) + cost);
+        }
         self.used.input += used.input;
         self.used.output += used.output;
         self.used.read += used.read;

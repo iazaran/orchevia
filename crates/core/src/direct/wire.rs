@@ -1164,7 +1164,7 @@ impl Reader {
         if failed {
             // It still says what it did and used until then.
             if event["type"] == "response.failed" {
-                self.closing(&event["response"]);
+                self.closing(&event["response"], true);
             }
             if self.protocol == Protocol::Chat {
                 self.count_chat(&event["usage"]);
@@ -1266,8 +1266,13 @@ impl Reader {
 
     /// The counts of the others: what came from the cache is part of the input.
     fn count_all(&mut self, input: &Value, cached: &Value, output: &Value, cost: &Value) {
+        let told = [input.is_u64(), output.is_u64()];
+        // A part of the numbers never replaces the whole.
+        if self.told == [true; 2] && told != self.told {
+            return;
+        }
         let read = cached.as_u64().unwrap_or(0);
-        self.told = [input.is_u64(), output.is_u64()];
+        self.told = told;
         self.used = Used {
             known: input.is_u64() && output.is_u64(),
             input: input.as_u64().unwrap_or(0).saturating_sub(read),
@@ -1277,7 +1282,8 @@ impl Reader {
             searches: 0,
             cost: cost
                 .as_f64()
-                .filter(|cost| cost.is_finite() && *cost >= 0.0),
+                .filter(|cost| cost.is_finite() && *cost >= 0.0)
+                .or(self.used.cost),
         };
     }
 
@@ -1306,7 +1312,7 @@ impl Reader {
             kind @ ("response.completed" | "response.incomplete") => {
                 self.whole = kind == "response.completed";
                 let response = &event["response"];
-                self.closing(response);
+                self.closing(response, false);
                 let why = response.pointer("/incomplete_details/reason");
                 self.stop = why.and_then(Value::as_str).unwrap_or_default().into();
                 self.ended = true;
@@ -1316,12 +1322,26 @@ impl Reader {
     }
 
     /// What `responses` says at the end about the whole answer.
-    fn closing(&mut self, response: &Value) {
-        // An answer that failed can say less here than it did before.
-        let items = response["output"].as_array();
-        if let Some(items) = items.filter(|all| !all.is_empty() && all.len() >= self.items.len()) {
-            self.looking &= !items.iter().any(|item| item["type"] == "web_search_call");
-            self.items.clone_from(items);
+    fn closing(&mut self, response: &Value, failed: bool) {
+        let items = response["output"].as_array().filter(|all| !all.is_empty());
+        match items {
+            // It can say less here than it did before.
+            Some(items) if failed => {
+                self.looking &= !items.iter().any(|item| item["type"] == "web_search_call");
+                for item in items {
+                    let same = |one: &Value| {
+                        one == item || (item["id"].is_string() && one["id"] == item["id"])
+                    };
+                    if !self.items.iter().any(same) {
+                        self.items.push(item.clone());
+                    }
+                }
+            }
+            Some(items) => {
+                self.looking = false;
+                self.items.clone_from(items);
+            }
+            None => {}
         }
         if let Some(model) = response["model"].as_str() {
             self.model = model.into();

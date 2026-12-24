@@ -502,6 +502,48 @@ async fn what_was_used_is_known_after_every_answer() {
     assert_eq!(output.usage["input_tokens"], 50);
 }
 
+#[test]
+fn an_unknown_price_is_never_zero_and_takes_nothing_away() {
+    let turn = |cost: Option<f64>| Turn {
+        text: String::new(),
+        calls: Vec::new(),
+        searches: Vec::new(),
+        stop: Stop::Done,
+        used: Used {
+            known: true,
+            input: 800,
+            cost,
+            ..Used::default()
+        },
+        model: String::new(),
+    };
+    let sum = |costs: &[Option<f64>]| {
+        let mut step = Step {
+            text: false,
+            listener: Arc::new(|_| {}),
+            own: false,
+            used: Used::default(),
+            cost: None,
+            answered: false,
+            uncounted: false,
+            key: None,
+            veil: None,
+            at_work: false,
+        };
+        for cost in costs {
+            step.count(service("openrouter").unwrap(), "any", &turn(*cost));
+        }
+        let mut event = json!({});
+        step.sum(&mut event);
+        event
+    };
+    let event = sum(&[None]);
+    let given: Vec<&String> = event.as_object().unwrap().keys().collect();
+    assert_eq!(given, ["usage"]);
+    let all = sum(&[Some(0.5), None, Some(0.25)]).to_string();
+    assert!(all.contains(":0.75"), "{all}");
+}
+
 #[tokio::test]
 async fn half_a_count_is_no_count() {
     let half = json!({"choices": [{"delta": {"content": "Fine"}, "finish_reason": "stop"}],
