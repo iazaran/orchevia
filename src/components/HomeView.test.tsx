@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
 import {
@@ -90,7 +90,9 @@ it('does a task once, right away, without adding a workflow', async () => {
   });
   const before = await backend.listWorkflows();
   // Without an AI there is nobody to do it.
-  vi.spyOn(backend, 'listAgentProfiles').mockResolvedValueOnce([]);
+  vi.spyOn(backend, 'listAgentProfiles')
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([]);
   fireEvent.click(now);
   await waitFor(() => expect(useAppStore.getState().view).toBe('agents'));
   useAppStore.setState({ view: 'home' });
@@ -113,7 +115,9 @@ it('does a task once, right away, without adding a workflow', async () => {
     name: 'Which AI should do your tasks?',
   });
   expect(await backend.listRuns()).toHaveLength(0);
-  expect(question).toHaveTextContent('Your task starts as soon as you choose.');
+  expect(question).toHaveTextContent('“Answer this guest” starts as soon as you choose.');
+  // The next task can be in the box already. The question is about this one.
+  act(() => useAppStore.getState().setHomeTask('Something else'));
   const reader = within(question).getByRole('button', { name: /My reader/ });
   expect(reader).toHaveTextContent(
     'Works in its folder /home/me/project and with full access to this computer.',
@@ -122,7 +126,7 @@ it('does a task once, right away, without adding a workflow', async () => {
   await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
   // The box is empty for the next task, and says who does it, and where.
   const box = screen.getByLabelText('Describe what you want done');
-  expect(box).toHaveValue('');
+  expect(box).toHaveValue('Something else');
   fireEvent.change(box, { target: { value: 'Answer the next one' } });
   expect((await backend.roleMapDefault())['generalPurpose']).toBe(profile.id);
   expect(await screen.findByText(/does it now, in its folder/)).toHaveTextContent(
@@ -161,6 +165,25 @@ it('starts only the AI that it names, as it names it', async () => {
   fireEvent.click(now);
   await waitFor(() =>
     expect(words).toHaveTextContent('with full access to this computer'),
+  );
+  await waitFor(() => expect(now).toBeEnabled());
+  expect(await backend.listRuns()).toHaveLength(0);
+  // Another model, or one more right, waits for another press as well.
+  await backend.saveAgentProfile({
+    ...first,
+    permissionLevel: 'fullAccess',
+    model: 'other-model',
+  });
+  fireEvent.click(now);
+  await waitFor(() =>
+    expect(useAppStore.getState().uiNotices.at(-1)?.text).toContain('just changed'),
+  );
+  await waitFor(() => expect(now).toBeEnabled());
+  // Nothing starts when its settings cannot be read, and the person reads why.
+  vi.spyOn(backend, 'getSetting').mockRejectedValueOnce(new Error('No connection.'));
+  fireEvent.click(now);
+  await waitFor(() =>
+    expect(useAppStore.getState().uiNotices.at(-1)?.text).toBe('No connection.'),
   );
   await waitFor(() => expect(now).toBeEnabled());
   expect(await backend.listRuns()).toHaveLength(0);

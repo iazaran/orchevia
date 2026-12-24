@@ -1,13 +1,15 @@
 import {
   hasFullAccess,
+  resolveForRun,
   withAppDefault,
   type AgentProfile,
   type AppPermissionDefault,
 } from './agents';
+import type { AppAbilities } from './abilities';
 import { getBackend } from './backend';
 import { nameOf, taskWorkflow, type Rhythm } from './repeated-work';
 import { WEEKDAYS, type WeekdayDto } from './schedule-times';
-import type { StoredRun } from './workflow';
+import { comparisonJson, type StoredRun } from './workflow';
 
 /**
  * A task that is done once: its workflow is not in the list until the person
@@ -53,11 +55,15 @@ export function howItWorks(
     : place;
 }
 
-/** What a person was told about this AI. When it changes, the task waits. */
+/**
+ * This AI as it would work now: its model, folder, and all that it may do. When
+ * any of it is another one than the person saw, the task waits.
+ */
 export const toldAbout = (
   profile: AgentProfile,
   appDefault: AppPermissionDefault | null,
-): string => JSON.stringify([profile.id, profile.name, howItWorks(profile, appDefault)]);
+  abilities: AppAbilities,
+): string => comparisonJson(resolveForRun(profile, appDefault, abilities)) ?? '';
 
 /** Keeps the choice, as the page of the playbooks does. */
 export const keepTaskAgent = (profileId: string): Promise<unknown> =>

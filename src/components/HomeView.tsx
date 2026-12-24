@@ -632,9 +632,9 @@ export function HomeView(): React.JSX.Element {
   const goal = useAppStore((s) => s.homeTask);
   const setGoal = useAppStore((s) => s.setHomeTask);
   const doing = useAppStore((s) => s.startingTask);
-  // Who does a task, and the question for it: `start` goes on with the task.
+  // Who does a task, and the question for it, which can go on with a task.
   const [agentId, setAgentId] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'start' | 'change' | null>(null);
+  const [asking, setAsking] = useState<{ task: string | null } | null>(null);
   useEffect(() => {
     let alive = true;
     taskAgent()
@@ -800,20 +800,23 @@ export function HomeView(): React.JSX.Element {
     setView('workflows');
   };
   /** One AI does it now. A task that comes back is kept on the page of its run. */
-  const doNow = (chosen?: { id: string; told: string }): void => {
-    if (useAppStore.getState().startingTask || goal.trim() === '') return;
+  const doNow = (chosen?: { id: string; told: string; task: string }): void => {
+    const task = chosen?.task ?? goal;
+    const seen = useAppStore.getState();
+    if (seen.startingTask || task.trim() === '') return;
     useAppStore.setState({ startingTask: true });
-    // Only the AI that the person sees starts, as it is described there.
-    const described =
-      agent && toldAbout(agent, useAppStore.getState().agentPermissionDefault);
-    const told = chosen?.told ?? described;
+    // Only the AI that the person sees starts, as it is now.
+    const told =
+      chosen?.told ??
+      (agent && toldAbout(agent, seen.agentPermissionDefault, seen.agentAbilities));
     void (async () => {
       try {
         const by = chosen?.id ?? (await taskAgent());
+        // Without its settings of this moment, nothing starts.
+        const { profiles: all, ...may } = await useAppStore.getState().agentsNow();
         if (by === null) {
-          await useAppStore.getState().refreshProfiles();
-          if (useAppStore.getState().profiles.length > 0) {
-            setAsking('start');
+          if (all.length > 0) {
+            setAsking({ task });
             return;
           }
           const content = 'First connect an AI that does the work.';
@@ -821,19 +824,22 @@ export function HomeView(): React.JSX.Element {
           setView('agents');
           return;
         }
-        await useAppStore.getState().refreshProfiles();
-        const { profiles: all, agentPermissionDefault } = useAppStore.getState();
         const fresh = all.find((one) => one.id === by);
-        if (fresh === undefined || toldAbout(fresh, agentPermissionDefault) !== told) {
+        if (
+          fresh === undefined ||
+          toldAbout(fresh, may.agentPermissionDefault, may.agentAbilities) !== told
+        ) {
           setAgentId(by);
           const content =
-            'Look below the box who does it now. Then choose Do it now once more.';
+            fresh !== undefined && by === (chosen?.id ?? agent?.id)
+              ? `The settings of ${fresh.name} just changed. Look below the box how it works now. Then choose Do it now once more.`
+              : 'Look below the box who does it now. Then choose Do it now once more.';
           pushUiNotice({ content, text: content, variant: 'info' });
           return;
         }
-        const runId = await doTask(goal, by);
+        const runId = await doTask(task, by);
         // The next task can be in the box already.
-        if (useAppStore.getState().homeTask === goal) setGoal('');
+        if (useAppStore.getState().homeTask === task) setGoal('');
         await openRunInRuns(runId);
       } catch (err) {
         const message = errorMessage(err);
@@ -1018,12 +1024,11 @@ export function HomeView(): React.JSX.Element {
         {asking !== null && (
           <ChooseTaskAgent
             current={agentId}
-            starts={asking === 'start'}
+            starts={asking.task}
             onChosen={(id, told) => {
-              const goesOn = asking === 'start';
               setAgentId(id);
               setAsking(null);
-              if (goesOn) doNow({ id, told });
+              if (asking.task !== null) doNow({ id, told, task: asking.task });
             }}
             onClose={() => setAsking(null)}
           />
@@ -1115,7 +1120,10 @@ export function HomeView(): React.JSX.Element {
                   </span>
                 </div>
                 {goal.trim() !== '' && agent !== undefined && (
-                  <TaskAgentLine agent={agent} onChange={() => setAsking('change')} />
+                  <TaskAgentLine
+                    agent={agent}
+                    onChange={() => setAsking({ task: null })}
+                  />
                 )}
                 <SimilarStarts
                   goal={goal}

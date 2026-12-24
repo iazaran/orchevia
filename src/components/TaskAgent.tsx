@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { profileOptionLabel, type AgentProfile } from '../lib/agents';
 import { howItWorks, keepTaskAgent, toldAbout } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
+import { nameOf } from '../lib/repeated-work';
 import { useAppStore } from '../store';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -33,21 +34,22 @@ export function ChooseTaskAgent({
   onClose,
 }: {
   current: string | null;
-  /** The choice starts the task that the person wrote. */
-  starts: boolean;
+  /** The task that the choice starts. */
+  starts: string | null;
   /** The AI, and what its card said about it. */
   onChosen: (id: string, told: string) => void;
   onClose: () => void;
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
+  const abilities = useAppStore((s) => s.agentAbilities);
   const [busy, setBusy] = useState(false);
   // Whoever closes the question while the answer is on its way starts nothing.
   const closed = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const choose = (profile: AgentProfile): void => {
     const { id } = profile;
-    const told = toldAbout(profile, appDefault);
+    const told = toldAbout(profile, appDefault, abilities);
     setBusy(true);
     setError(null);
     keepTaskAgent(id)
@@ -72,7 +74,8 @@ export function ChooseTaskAgent({
       <div className="modal-body">
         <p className="field-hint">
           Orchevia uses it for every task that you start on Home, until you choose another
-          one here.{starts && ' Your task starts as soon as you choose.'}
+          one here.
+          {starts !== null && ` “${nameOf(starts)}” starts as soon as you choose.`}
         </p>
         <div className="task-agents">
           {profiles.map((profile) => (

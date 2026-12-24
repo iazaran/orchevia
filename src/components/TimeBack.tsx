@@ -36,7 +36,7 @@ export function TimeBack({
   const last = useRef(new Map<string, number>());
   const byHand = known ?? {};
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
   useEffect(() => {
     let alive = true;
     getBackend()
@@ -64,7 +64,11 @@ export function TimeBack({
     const turn = (last.current.get(id) ?? 0) + 1;
     last.current.set(id, turn);
     setKnown((all) => positive({ ...all, [id]: value }));
-    setError(null);
+    // Only the last answer for a workflow says whether that worked.
+    const says = (problem: string | null): void => {
+      if (last.current.get(id) === turn) setErrors((all) => ({ ...all, [id]: problem }));
+    };
+    says(null);
     // One after the other, and only this answer: another device can have given
     // the others in the meantime.
     saving.current = saving.current
@@ -87,9 +91,10 @@ export function TimeBack({
         // A newer answer for the same workflow stays.
         if (last.current.get(id) === turn)
           setKnown((all) => positive({ ...all, [id]: kept.current[id] ?? 0 }));
-        setError(errorMessage(err));
+        says(errorMessage(err));
       });
   };
+  const error = Object.values(errors).find((one) => one !== null) ?? null;
   const close = (): void => setOpen(false);
   return (
     <>

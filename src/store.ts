@@ -243,6 +243,10 @@ interface AppState {
   /** Read the workspace root again (after Environment changes it). */
   refreshWorkspaceRoot: () => Promise<void>;
   refreshProfiles: () => Promise<void>;
+  /** The AIs and what they may do, read now. Fails when that cannot be read. */
+  agentsNow: () => Promise<
+    Pick<AppState, 'profiles' | 'agentPermissionDefault' | 'agentAbilities'>
+  >;
   /**
    * Switch `profiles` (their own level) back to following the app-wide agent
    * permission level, then save that level. Rejects with the backend error,
@@ -704,6 +708,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
       // Browser mock before profiles exist, or Tauri command missing in
       // older builds: profiles simply stay empty.
     }
+  },
+
+  agentsNow: async () => {
+    const backend = getBackend();
+    const [profiles, permissionDefault, abilities] = await Promise.all([
+      backend.listAgentProfiles(),
+      backend.getSetting(PERMISSION_DEFAULT_SETTING),
+      backend.getSetting(ABILITIES_SETTING),
+    ]);
+    const now = {
+      profiles,
+      agentPermissionDefault: readPermissionDefault(permissionDefault),
+      agentAbilities: storedAbilities(abilities),
+    };
+    set(now);
+    return now;
   },
 
   setAgentPermissionDefault: async (level, profiles = []) => {

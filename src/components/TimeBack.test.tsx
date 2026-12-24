@@ -148,6 +148,8 @@ it('keeps a newer answer when the one before could not be saved', async () => {
     expect(await backend.getSetting(BY_HAND_SETTING)).toBe('{"Guest mails":45}'),
   );
   expect(field).toHaveDisplayValue('45 min');
+  // The newer answer is saved, so nothing is wrong any more.
+  expect(screen.queryByText('The disk is full.')).toBeNull();
 });
 
 it('changes nothing before it knows the earlier answers', async () => {

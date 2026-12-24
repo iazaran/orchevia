@@ -444,11 +444,13 @@ function ArrivalNotice({
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [told, setTold] = useState<string | null>(null);
-  if (told === workflow.id && usesArrival(workflow, form.kind))
+  const [told, setTold] = useState<{ id: string; added: boolean } | null>(null);
+  if (told?.id === workflow.id && usesArrival(workflow, form.kind))
     return (
       <Notice inline>
-        Added to the end of the task of that step. You can change it in the workflow.
+        {told.added
+          ? 'Added to the end of the task of that step. You can change it in the workflow.'
+          : 'This workflow changed a moment ago, on another device. A step of it reads what arrives now, so nothing was added here.'}
       </Notice>
     );
   if (usesArrival(workflow, form.kind)) return null;
@@ -464,7 +466,10 @@ function ArrivalNotice({
         throw new Error('This step was changed elsewhere. Look which one is meant now.');
       return next;
     })
-      .then(() => setTold(workflow.id))
+      .then(async (added) => {
+        if (!added) await useAppStore.getState().refreshWorkflows();
+        setTold({ id: workflow.id, added });
+      })
       .catch((err: unknown) => {
         setError(errorMessage(err));
         return useAppStore.getState().refreshWorkflows();
@@ -676,13 +681,16 @@ export function WatcherEditor({
   // A new workflow from a template got its folder a moment ago. Another one
   // here is meant for both, or its files would still go to the first one.
   const [begunIn, setBegunIn] = useState(initial.repoDir);
-  const sharesFolder =
+  // Until the person has read that another device chose a folder of its own.
+  const [agreed, setAgreed] = useState(
     isNew &&
-    kindKnown &&
-    initial.repoDir !== '' &&
-    form.kind === initial.kind &&
-    form.workflowId === initial.workflowId &&
-    workflow?.defaults?.repoDir === begunIn;
+      kindKnown &&
+      initial.repoDir !== '' &&
+      workflow?.defaults?.repoDir === initial.repoDir,
+  );
+  const oneFolder =
+    agreed && form.kind === initial.kind && form.workflowId === initial.workflowId;
+  const sharesFolder = oneFolder && workflow?.defaults?.repoDir === begunIn;
   const save = (): void => {
     setSaving(true);
     setSaveError(null);
@@ -696,17 +704,19 @@ export function WatcherEditor({
       const folder = ready.repoDir.trim();
       let moved = false;
       try {
-        if (sharesFolder && folder !== '' && folder !== begunIn) {
-          moved = await move(begunIn, folder);
+        if (oneFolder && folder !== '') {
+          moved = folder !== begunIn && (await move(begunIn, folder));
           if (!moved) {
-            // Another device was faster. The same folder is fine.
+            // Another device can have chosen one too. The same folder is fine.
             const now = (await getBackend().getWorkflow(form.workflowId))?.definition
               .defaults?.repoDir;
-            await useAppStore.getState().refreshWorkflows();
-            if (now !== folder)
+            if (now !== folder) {
+              setAgreed(false);
+              await useAppStore.getState().refreshWorkflows();
               throw new Error(
                 `The workflow now works in ${now === undefined || now === '' ? 'a folder of its own' : now}. Look at the folder here, then save again.`,
               );
+            }
           }
         }
         await onSave(withApproval(withOverrides(ready, workflow), nested.risks));
