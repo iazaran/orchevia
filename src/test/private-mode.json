@@ -1,0 +1,830 @@
+{
+  "providers": [
+    {
+      "profile": {
+        "id": "p",
+        "name": "Service with a key",
+        "adapter": "direct",
+        "model": "claude-sonnet-5",
+        "connection": {
+          "service": "anthropic"
+        }
+      },
+      "to": {
+        "name": "Anthropic",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama here",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "ollama"
+        }
+      },
+      "to": {
+        "name": "Ollama",
+        "here": true,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama at this address",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "ollama",
+          "address": "http://127.0.0.1:11434/v1"
+        }
+      },
+      "to": {
+        "name": "Ollama",
+        "here": true,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama on another computer",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "ollama",
+          "address": "http://192.168.1.20:11434/v1"
+        }
+      },
+      "to": {
+        "name": "Ollama (192.168.1.20)",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama with a model of its service",
+        "adapter": "direct",
+        "model": "big:120b-cloud",
+        "connection": {
+          "service": "ollama"
+        }
+      },
+      "to": {
+        "name": "Ollama",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "LM Studio here",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "lmstudio"
+        }
+      },
+      "to": {
+        "name": "LM Studio",
+        "here": true,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Own address on the internet",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "other",
+          "address": "https://ai.example.com/v1"
+        }
+      },
+      "to": {
+        "name": "ai.example.com",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Own address here",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "other",
+          "address": "http://localhost:8080/v1"
+        }
+      },
+      "to": {
+        "name": "localhost",
+        "here": true,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Claude Code",
+        "adapter": "claude"
+      },
+      "to": {
+        "name": "Claude Code",
+        "here": false,
+        "opensFiles": true
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Codex",
+        "adapter": "codex"
+      },
+      "to": {
+        "name": "Codex",
+        "here": false,
+        "opensFiles": true
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama program",
+        "adapter": "custom",
+        "executable": "ollama",
+        "extraArgs": ["run", "llama3.2"]
+      },
+      "to": {
+        "name": "Ollama (local models)",
+        "here": true,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama program with a cloud model",
+        "adapter": "custom",
+        "executable": "ollama",
+        "extraArgs": ["run", "big:cloud"]
+      },
+      "to": {
+        "name": "Ollama (local models)",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama program that may use the web",
+        "adapter": "custom",
+        "executable": "ollama",
+        "extraArgs": ["run", "llama3.2", "--experimental-websearch"]
+      },
+      "to": {
+        "name": "Ollama (local models)",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Ollama program with another command",
+        "adapter": "custom",
+        "executable": "ollama",
+        "extraArgs": ["launch", "claude"]
+      },
+      "to": {
+        "name": "Ollama (local models)",
+        "here": false,
+        "opensFiles": false
+      }
+    },
+    {
+      "profile": {
+        "id": "p",
+        "name": "Own program",
+        "adapter": "custom",
+        "executable": "/opt/tools/helper"
+      },
+      "to": {
+        "name": "/opt/tools/helper",
+        "here": false,
+        "opensFiles": true
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "start",
+      "step": {
+        "id": "s",
+        "type": "start",
+        "config": {}
+      }
+    },
+    {
+      "name": "end",
+      "step": {
+        "id": "s",
+        "type": "end",
+        "config": {}
+      }
+    },
+    {
+      "name": "approval",
+      "step": {
+        "id": "s",
+        "type": "approval",
+        "config": {
+          "message": "Go on?"
+        }
+      }
+    },
+    {
+      "name": "condition",
+      "step": {
+        "id": "s",
+        "type": "condition",
+        "config": {}
+      }
+    },
+    {
+      "name": "wait",
+      "step": {
+        "id": "s",
+        "type": "wait",
+        "config": {
+          "seconds": 1
+        }
+      }
+    },
+    {
+      "name": "file",
+      "step": {
+        "id": "s",
+        "type": "file",
+        "config": {
+          "fileWrite": {
+            "path": "a.txt",
+            "content": "x"
+          }
+        }
+      }
+    },
+    {
+      "name": "git",
+      "step": {
+        "id": "s",
+        "type": "git",
+        "config": {
+          "operation": "status"
+        }
+      }
+    },
+    {
+      "name": "another workflow",
+      "step": {
+        "id": "s",
+        "type": "workflow",
+        "config": {
+          "workflowId": "w2"
+        }
+      }
+    },
+    {
+      "name": "AI service",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Service with a key",
+        "adapter": "direct",
+        "model": "claude-sonnet-5",
+        "connection": {
+          "service": "anthropic"
+        }
+      },
+      "local": {
+        "code": "local-ai-outside",
+        "problem": "The AI 'Service with a key' sends its texts to Anthropic, outside this computer.",
+        "fix": "Choose an AI on this computer for this step, such as Ollama or LM Studio."
+      }
+    },
+    {
+      "name": "AI here",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Ollama here",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "ollama"
+        }
+      }
+    },
+    {
+      "name": "AI here that reads the web",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Reader",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "ollama",
+          "web": true
+        }
+      },
+      "local": {
+        "code": "local-ai-reaches-out",
+        "problem": "The AI 'Reader' may read web pages or use apps.",
+        "fix": "Turn both off for it in Settings under AI agents, or choose another AI for this step."
+      }
+    },
+    {
+      "name": "AI here that uses an app",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Helper",
+        "adapter": "direct",
+        "model": "tiny",
+        "connection": {
+          "service": "ollama",
+          "apps": ["mail"]
+        }
+      },
+      "local": {
+        "code": "local-ai-reaches-out",
+        "problem": "The AI 'Helper' may read web pages or use apps.",
+        "fix": "Turn both off for it in Settings under AI agents, or choose another AI for this step."
+      }
+    },
+    {
+      "name": "AI program",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Claude Code",
+        "adapter": "claude"
+      },
+      "hide": {
+        "code": "private-opens-files",
+        "problem": "Claude Code opens files by itself, and Orchevia cannot hide anything in them.",
+        "fix": "Choose an AI service for this step, which gets its files through Orchevia, or allow it under “What may leave this computer”."
+      },
+      "local": {
+        "code": "local-ai-outside",
+        "problem": "The AI 'Claude Code' sends its texts to Claude Code, outside this computer.",
+        "fix": "Choose an AI on this computer for this step, such as Ollama or LM Studio."
+      }
+    },
+    {
+      "name": "AI program that opens no files",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      },
+      "profile": {
+        "id": "p",
+        "name": "Text only",
+        "adapter": "custom",
+        "executable": "llm"
+      },
+      "local": {
+        "code": "local-ai-outside",
+        "problem": "The AI 'Text only' sends its texts to LLM, outside this computer.",
+        "fix": "Choose an AI on this computer for this step, such as Ollama or LM Studio."
+      }
+    },
+    {
+      "name": "AI not chosen yet",
+      "step": {
+        "id": "s",
+        "type": "agent",
+        "config": {
+          "prompt": "x"
+        }
+      }
+    },
+    {
+      "name": "change data",
+      "step": {
+        "id": "s",
+        "type": "data",
+        "config": {
+          "data": {
+            "source": "{{input.text}}",
+            "changes": []
+          }
+        }
+      }
+    },
+    {
+      "name": "check with a mailbox",
+      "step": {
+        "id": "s",
+        "type": "data",
+        "config": {
+          "data": {
+            "source": "{{input.text}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Mail",
+                    "from": "mail"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This check reads mails, and the mailbox is outside this computer.",
+        "fix": "Choose another source for it, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "read a website",
+      "step": {
+        "id": "s",
+        "type": "http",
+        "config": {
+          "website": {
+            "url": "https://example.com"
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step reads a website.",
+        "fix": "Take this step out, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "ask an address outside",
+      "step": {
+        "id": "s",
+        "type": "http",
+        "config": {
+          "http": {
+            "method": "get",
+            "url": "https://example.com/a"
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step asks an address outside this computer.",
+        "fix": "Take this step out, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "ask an address here",
+      "step": {
+        "id": "s",
+        "type": "http",
+        "config": {
+          "http": {
+            "method": "get",
+            "url": "http://localhost:8080/{{input.list}}"
+          }
+        }
+      }
+    },
+    {
+      "name": "ask an address nobody knows",
+      "step": {
+        "id": "s",
+        "type": "http",
+        "config": {
+          "http": {
+            "method": "get",
+            "url": "{{input.list}}"
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Nobody can tell yet where the address of this step leads.",
+        "fix": "Begin it with an address on this computer, such as http://localhost:8080/."
+      }
+    },
+    {
+      "name": "ask a host that a value completes",
+      "step": {
+        "id": "s",
+        "type": "http",
+        "config": {
+          "http": {
+            "method": "get",
+            "url": "http://localhost{{input.list}}/a"
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Nobody can tell yet where the address of this step leads.",
+        "fix": "Begin it with an address on this computer, such as http://localhost:8080/."
+      }
+    },
+    {
+      "name": "GitHub",
+      "step": {
+        "id": "s",
+        "type": "github",
+        "config": {
+          "operation": "listPrs"
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step works with GitHub.",
+        "fix": "Take this step out, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "draft in a mailbox",
+      "step": {
+        "id": "s",
+        "type": "message",
+        "config": {
+          "message": "x",
+          "draft": {
+            "to": "a@example.com"
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step puts a draft in a mailbox, which is outside this computer.",
+        "fix": "Take this step out, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "message to everything",
+      "step": {
+        "id": "s",
+        "type": "message",
+        "config": {
+          "message": "x"
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step sends a message to a service outside this computer.",
+        "fix": "Choose “Only my Inbox in Orchevia” in the step, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "message to a service",
+      "step": {
+        "id": "s",
+        "type": "message",
+        "config": {
+          "message": "x",
+          "sendTo": "slack"
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step sends a message to a service outside this computer.",
+        "fix": "Choose “Only my Inbox in Orchevia” in the step, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "message to the Inbox",
+      "step": {
+        "id": "s",
+        "type": "message",
+        "config": {
+          "message": "x",
+          "sendTo": "inbox"
+        }
+      }
+    },
+    {
+      "name": "app",
+      "step": {
+        "id": "s",
+        "type": "mcp",
+        "config": {
+          "mcpServerId": "m"
+        }
+      },
+      "server": {
+        "id": "m",
+        "name": "Notes",
+        "command": "notes-mcp",
+        "args": [],
+        "enabled": true
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Orchevia cannot see whether the app of this step uses the internet.",
+        "fix": "If you know that it does not, turn on “This step stays on this computer” in the step."
+      }
+    },
+    {
+      "name": "app that a person marked",
+      "step": {
+        "id": "s",
+        "type": "mcp",
+        "config": {
+          "mcpServerId": "m",
+          "staysLocal": true
+        }
+      },
+      "server": {
+        "id": "m",
+        "name": "Notes",
+        "command": "notes-mcp",
+        "args": [],
+        "enabled": true
+      }
+    },
+    {
+      "name": "app on the internet that a person marked",
+      "step": {
+        "id": "s",
+        "type": "mcp",
+        "config": {
+          "mcpServerId": "m",
+          "staysLocal": true
+        }
+      },
+      "server": {
+        "id": "m",
+        "name": "Notes",
+        "command": "npx",
+        "args": ["mcp-remote", "https://mcp.example.com/sse"],
+        "enabled": true
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "The app of this step works at an address on the internet.",
+        "fix": "Take this step out, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
+      "name": "app at an address here",
+      "step": {
+        "id": "s",
+        "type": "mcp",
+        "config": {
+          "mcpServerId": "m",
+          "staysLocal": true
+        }
+      },
+      "server": {
+        "id": "m",
+        "name": "Notes",
+        "command": "npx",
+        "args": ["mcp-remote", "http://localhost:9000/sse"],
+        "enabled": true
+      }
+    },
+    {
+      "name": "ticket",
+      "step": {
+        "id": "s",
+        "type": "ticket",
+        "config": {
+          "mcpServerId": "m"
+        }
+      },
+      "server": {
+        "id": "m",
+        "name": "Tickets",
+        "command": "tickets-mcp",
+        "args": [],
+        "enabled": true
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Orchevia cannot see whether the app of this step uses the internet.",
+        "fix": "If you know that it does not, turn on “This step stays on this computer” in the step."
+      }
+    },
+    {
+      "name": "command that only reads",
+      "step": {
+        "id": "s",
+        "type": "command",
+        "config": {
+          "executable": "cat",
+          "args": ["notes.txt"]
+        }
+      }
+    },
+    {
+      "name": "command that nobody knows",
+      "step": {
+        "id": "s",
+        "type": "command",
+        "config": {
+          "executable": "curl",
+          "args": ["https://example.com"]
+        }
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Orchevia cannot see whether the program of this step uses the internet.",
+        "fix": "If you know that it does not, turn on “This step stays on this computer” in the step."
+      }
+    },
+    {
+      "name": "command that a person marked",
+      "step": {
+        "id": "s",
+        "type": "command",
+        "config": {
+          "executable": "make",
+          "args": ["report"],
+          "staysLocal": true
+        }
+      }
+    },
+    {
+      "name": "GitHub program",
+      "step": {
+        "id": "s",
+        "type": "command",
+        "config": {
+          "executable": "gh",
+          "args": ["pr", "list"]
+        }
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Orchevia cannot see whether the program of this step uses the internet.",
+        "fix": "If you know that it does not, turn on “This step stays on this computer” in the step."
+      }
+    },
+    {
+      "name": "script",
+      "step": {
+        "id": "s",
+        "type": "command",
+        "config": {
+          "scriptFile": "tidy.sh"
+        }
+      },
+      "local": {
+        "code": "local-step-unknown",
+        "problem": "Orchevia cannot see whether the program of this step uses the internet.",
+        "fix": "If you know that it does not, turn on “This step stays on this computer” in the step."
+      }
+    }
+  ]
+}

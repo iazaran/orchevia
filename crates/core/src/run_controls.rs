@@ -75,6 +75,10 @@ pub struct RunExecution {
     /// edits never change an existing run.
     #[serde(default)]
     pub resolved_limits: ResolvedLimits,
+    /// What may leave this computer in this run (v1.2.0). Absent in a run of
+    /// an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<crate::private_mode::Privacy>,
     /// Agent attempts dispatched so far in this run (retries and loop
     /// visits count). Survives approvals, restarts and continuations;
     /// recovery starts a new budget and reused results are not re-charged.
@@ -191,6 +195,11 @@ pub struct WorkflowLimits {
     /// Correction rounds feedback may start in one run (1–5, default 2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_correction_rounds: Option<u32>,
+    /// What may leave this computer (v1.2.0, `private_mode.rs`). It stands
+    /// here because every version before that refuses a limit it does not
+    /// know, so none of them runs the workflow with less protection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<crate::private_mode::Privacy>,
 }
 
 /// Effective per-run limits after merging saved workflow limits with the

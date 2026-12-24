@@ -1,0 +1,90 @@
+.privacy-fields {
+  display: grid;
+  gap: 12px;
+}
+.privacy-fields input {
+  flex: none;
+}
+.privacy-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.privacy-kinds legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+.privacy-line-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.privacy-words {
+  margin-top: 16px;
+}
+.privacy-words textarea {
+  width: 100%;
+  resize: vertical;
+}
+.privacy-words .btn {
+  justify-self: start;
+  align-self: flex-start;
+}
+.ai-text {
+  margin: 0;
+  max-height: 45vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ai-text-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+.hidden-values {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+.hidden-values > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.hidden-values dt {
+  min-width: 9em;
+  color: var(--text-dim);
+}
+.hidden-values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sent-to-ai {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 6px 0;
+}
+@media (max-width: 640px) {
+  .hidden-values > div {
+    display: grid;
+    gap: 0;
+  }
+  .privacy-fields .check-row,
+  .sent-to-ai .btn,
+  .privacy-words .btn,
+  .privacy-line-value .btn {
+    min-height: 44px;
+  }
+}

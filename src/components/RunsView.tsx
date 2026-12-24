@@ -89,6 +89,7 @@ import { Notice, useNoticeMessage } from './Notice';
 import { KeepExampleButton } from './Examples';
 import { RememberRunButton, RunMemoryChip } from './RememberRun';
 import { ShareReportDialog } from './SharedReports';
+import { SentToAi } from './AiTexts';
 import { PermissionDenials } from './PermissionDenials';
 import { permissionDeniedFrom } from '../lib/permissions';
 import { isOnce } from '../lib/do-once';
@@ -2540,6 +2541,7 @@ export function RunsView(): React.JSX.Element {
                               profileId={workflowNode?.config.agentProfileId}
                             />
                           )}
+                          <SentToAi runId={activeRun.id} row={r} />
                           <ReviewFindings findings={findingsByResult.get(r.id) ?? []} />
                           {draft !== null && (
                             <WrittenReplyDraft

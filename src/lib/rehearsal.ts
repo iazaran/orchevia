@@ -316,25 +316,32 @@ const DOES = [
   'ticketKey',
 ] as const;
 
-/** A step that does something else has to be marked as “only reads” again. */
+/** A step that does something else has to be marked again as one that “only
+ * reads” or “stays on this computer”. */
 export function keepMark(before: NodeConfig, after: NodeConfig): NodeConfig {
-  if (after.onlyReads === undefined || before.onlyReads === undefined) return after;
   if (DOES.every((name) => same(before[name], after[name]))) return after;
-  const { onlyReads: _was, ...config } = after;
-  return config;
+  const { onlyReads, staysLocal, ...config } = after;
+  return {
+    ...config,
+    // Set together with what the step does, a mark is about the new work.
+    ...(onlyReads !== undefined && before.onlyReads === undefined && { onlyReads }),
+    ...(staysLocal !== undefined && before.staysLocal === undefined && { staysLocal }),
+  };
 }
 
 /**
- * Take back every “This step only reads” that the person did not give to this
- * very step: a file or a draft cannot say so about itself (`keep_marks`).
+ * Take back every “This step only reads” and “This step stays on this
+ * computer” that the person did not give to this very step: a file or a draft
+ * cannot say so about itself (`keep_marks`).
  */
 export const keepMarks = (workflow: Workflow, known?: Workflow): Workflow => ({
   ...workflow,
   nodes: workflow.nodes.map((node) => {
-    if (node.config.onlyReads === undefined) return node;
+    if (node.config.onlyReads === undefined && node.config.staysLocal === undefined)
+      return node;
     const old = known?.nodes.find((n) => n.id === node.id);
     if (old?.type === node.type && same(old.config, node.config)) return node;
-    const { onlyReads: _was, ...config } = node.config;
+    const { onlyReads: _reads, staysLocal: _stays, ...config } = node.config;
     return { ...node, config };
   }),
 });

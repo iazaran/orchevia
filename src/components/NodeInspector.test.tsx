@@ -10,6 +10,7 @@ import {
   type WorkflowNode,
 } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
+import { withPrivacy } from '../lib/private-mode';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -1138,4 +1139,42 @@ it('names only a question that was just made after its words', async () => {
   fireEvent.change(made, { target: { value: 'Which room?' } });
   fireEvent.blur(made);
   expect(names()).toEqual(['input1', 'whichRoom']);
+});
+
+it('names the choice for what may leave, and lets a person vouch for a program', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = withPrivacy(createEmptyWorkflow('Stays here'), { mayLeave: 'local' });
+  workflow.nodes.push({
+    id: 'tidy',
+    type: 'command',
+    label: 'Tidy',
+    position: { x: 0, y: 0 },
+    config: { executable: 'my-tool' },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'tidy',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  expect(screen.getByText(/this step does not start/)).toHaveTextContent(
+    'With “Nothing leaves this computer” this step does not start. Orchevia cannot see whether the program of this step uses the internet.',
+  );
+  fireEvent.click(
+    screen.getByRole('checkbox', { name: /This step stays on this computer/ }),
+  );
+  await waitFor(() => expect(screen.queryByText(/this step does not start/)).toBeNull());
+  await waitFor(async () =>
+    expect(
+      (await backend.getWorkflow(stored.id))?.definition.nodes.find(
+        (n) => n.id === 'tidy',
+      )?.config.staysLocal,
+    ).toBe(true),
+  );
+  // Another program is another promise.
+  fireEvent.change(screen.getByLabelText('Program'), { target: { value: 'curl' } });
+  expect(await screen.findByText(/this step does not start/)).toBeVisible();
 });

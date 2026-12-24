@@ -182,6 +182,14 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **What it can touch** ([guide](./docs/execution.md#what-a-workflow-can-touch)). Before a run, an
   automation or a new template you read, by name, which services get something from you, which folders
   can change, which AI reads along and which keys are used, and what waits for your yes first.
+- **What may leave this computer** ([guide](./docs/security.md#what-may-leave-this-computer-v120)).
+  Choose for each workflow, or for all: everything a step needs, hide personal data first, or nothing
+  leaves this computer. With hiding, an AI outside gets “Person 1” or “IBAN 1”, and Orchevia puts the
+  real values back here. Rules cannot find everything, so look at the text first.
+- **Only on this computer.** With “Nothing leaves this computer”, only an AI on your computer works. A
+  step that would send something out is refused before the run, with what to change.
+- **See what the AI gets.** Each AI step shows the exact text and the service that receives it, before
+  a run and afterwards.
 - **Approve the exact words** ([guide](./docs/execution.md#approve-the-exact-words)). Before a comment,
   a message or a file goes out you read the finished text, where it goes and what it was made from,
   and you can change it. Your yes sends that text and nothing else. When there is a new commit, or

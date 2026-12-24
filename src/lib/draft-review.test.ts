@@ -5,6 +5,7 @@ import type { ConditionClause } from './conditions';
 import { createEmptyWorkflow, type Workflow, type WorkflowNode } from './workflow';
 import { reviewAssignments, type GenerationPreview } from './generation';
 import { reviewDraft } from './draft-review';
+import { withPrivacy, type Privacy } from './private-mode';
 import type { ExampleRoute } from './example-routes';
 import { codexTool, claudeTool } from '../test/cli-models';
 
@@ -382,4 +383,33 @@ it('reads PASS or FAIL from one run of another workflow, not from a list', () =>
   expect(review(p).routes.map((r) => r.kind)).toEqual(['works', 'fails', 'unclear']);
   nested.config.forEach = 'a';
   expect(review(p).risks.join(' ')).toContain(list);
+});
+
+it('tells what may leave this computer, and which steps do not fit it', () => {
+  const review = (own?: Privacy, forAll?: Privacy): ReturnType<typeof reviewDraft> => {
+    const preview = fixture();
+    preview.workflow = withPrivacy(preview.workflow, own);
+    return reviewDraft(
+      preview,
+      profiles,
+      [],
+      [],
+      null,
+      NO_ABILITIES,
+      [],
+      () => undefined,
+      forAll,
+    );
+  };
+  const line = 'What may leave this computer: ';
+  expect(review().details).toContain(`${line}Everything the step needs.`);
+  const strict = review(undefined, { mayLeave: 'local' });
+  expect(strict.details).toContain(`${line}Nothing leaves this computer.`);
+  expect(strict.risks.join('\n')).toMatch(/draft: The AI .* outside this computer/);
+  expect(review({ mayLeave: 'hide' }).risks.join('\n')).toMatch(
+    /draft: .* opens files by itself/,
+  );
+  expect(review({ mayLeave: 'everything' }).risks.join('\n')).not.toMatch(
+    /draft: The AI/,
+  );
 });

@@ -20,6 +20,13 @@ import type { McpServerConfig } from './integrations';
 import { clauseOp } from './conditions';
 import { exerciseRoutes, type ExampleRoute } from './example-routes';
 import type { WorkflowLookup } from './nested';
+import {
+  conflictsIn,
+  EVERYTHING,
+  MAY_LEAVE,
+  ownPrivacy,
+  type Privacy,
+} from './private-mode';
 import { isFullPath } from './paths';
 import {
   issueLine,
@@ -178,12 +185,19 @@ export function reviewDraft(
   abilities: AppAbilities,
   checkedExecutables: ToolStatus[] = [],
   find: WorkflowLookup = () => undefined,
+  /** What may leave this computer for a workflow without its own choice. */
+  forAll: Privacy = EVERYTHING,
 ): DraftReview {
   const wf = preview.workflow;
   const risks = new Set<string>();
+  const privacy = ownPrivacy(wf) ?? forAll;
+  for (const { node, conflict } of conflictsIn(privacy, wf, { profiles, servers }))
+    risks.add(`${label(node)}: ${conflict.problem} ${conflict.fix}`);
   if (preview.blocking.length || preview.setupNeeded.length || preview.unavailable.length)
     risks.add('Resolve the outstanding setup and validation items below.');
-  const details = new Set<string>();
+  const details = new Set<string>([
+    `What may leave this computer: ${MAY_LEAVE[privacy.mayLeave].name}.`,
+  ]);
   const resources: Requirement[] = [];
   const writers = new Map<string, WorkflowNode[]>();
   const inputs: { resource: Requirement; node: WorkflowNode }[] = [];

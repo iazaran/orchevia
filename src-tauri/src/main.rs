@@ -10,6 +10,7 @@ mod keys;
 mod lookout;
 mod outlook;
 mod preflight;
+mod private_mode;
 mod push;
 mod services;
 mod start_problem;
@@ -583,6 +584,14 @@ fn open_app() {
             preflight::preflight_saved,
             preflight::preflight_connect,
             preflight::start_warnings,
+            private_mode::privacy_settings,
+            private_mode::save_privacy_default,
+            private_mode::own_hidden_words,
+            private_mode::save_own_hidden_words,
+            private_mode::preview_ai_text,
+            private_mode::preview_hidden_values,
+            private_mode::sent_to_ai,
+            private_mode::hidden_from_ai,
             commands::get_run_findings,
             commands::list_notifications,
             commands::mark_notification_read,

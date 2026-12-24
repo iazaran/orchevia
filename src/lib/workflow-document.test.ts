@@ -443,3 +443,38 @@ it('keeps the fields of a table, and refuses what the core cannot read', () => {
     records: { fields: [records.fields[0], { name: 'Amount', required: true }] },
   });
 });
+
+it('carries what may leave the computer, never the own words, and a file cannot loosen it', () => {
+  const wf = createEmptyWorkflow('Guests');
+  const strict = { ...wf, limits: { privacy: { mayLeave: 'local' as const } } };
+  const { json } = encodeDocument(strict, []);
+  expect(JSON.parse(json)).toMatchObject({ limits: { privacy: { mayLeave: 'local' } } });
+  expect(decodeDocument(json, [], {}).limits).toEqual(strict.limits);
+  const open = JSON.stringify({
+    ...wf,
+    limits: { privacy: { mayLeave: 'hide', shown: ['iban'], openFiles: true } },
+  });
+  // The kinds that are not hidden, and programs that open files, are for the
+  // person to allow.
+  expect(decodeDocument(open, [], {}).limits).toEqual({ privacy: { mayLeave: 'hide' } });
+  expect(decodeDocument(open, [], {}, strict).limits).toEqual(strict.limits);
+  expect(decodeDocument(JSON.stringify(wf), [], {}, strict).limits).toEqual(
+    strict.limits,
+  );
+});
+
+it('refuses a choice that it does not know, so nothing runs with less protection', () => {
+  const wf = createEmptyWorkflow('Guests');
+  for (const privacy of [
+    { mayLeave: 'nothing' },
+    {},
+    'local',
+    { mayLeave: 'hide', shown: ['shoe size'] },
+    { mayLeave: 'hide', shown: 'mail' },
+    { mayLeave: 'hide', openFiles: 'yes' },
+    { mayLeave: 'hide', words: ['Blue Falcon'] },
+  ])
+    expect(() =>
+      decodeDocument(JSON.stringify({ ...wf, limits: { privacy } }), [], {}),
+    ).toThrow(/privacy|openFiles/);
+});

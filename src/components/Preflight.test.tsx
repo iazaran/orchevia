@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ConfirmHost } from './ConfirmDialog';
 import { InboxView } from './InboxView';
 import { PreflightDialog, StartCheck } from './Preflight';
+import * as backendModule from '../lib/backend';
 import { __setMockBackendForTests } from '../lib/backend';
 import {
   START_CHECK,
@@ -111,6 +112,81 @@ it('works with the keyboard and names everything for a screen reader', async () 
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(screen.getByRole('button', { name: 'See what to do' })).toHaveFocus();
+});
+
+const offer: Finding = {
+  code: 'private-offer',
+  kind: 'privacy',
+  severity: 'fine',
+  problem: 'Bank accounts (IBAN) go to Anthropic as they are.',
+  fix: 'Orchevia can put stand-ins in their place first, such as “IBAN 1”.',
+  place: 'workflow',
+};
+
+it('offers to hide personal data with one button, and only while it is not chosen', async () => {
+  vi.spyOn(backend, 'preflight').mockResolvedValue(finds([offer]));
+  await backend.saveWorkflow(workflow);
+  render(<PreflightDialog workflow={workflow} by={byHand} onClose={vi.fn()} />);
+  expect(await screen.findByText(offer.problem)).toBeVisible();
+  // It is an offer: the workflow is ready.
+  expect(screen.queryByRole('region', { name: 'Fix this first' })).toBeNull();
+  await expectNoAxeViolations(document.body);
+  await userEvent.click(screen.getByRole('button', { name: 'Hide personal data first' }));
+  expect(await screen.findByText(/hides personal data first/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Hide personal data first' })).toBeNull();
+  const saved = await backend.getWorkflow(workflow.id);
+  expect(saved?.definition.limits).toEqual({ privacy: { mayLeave: 'hide' } });
+});
+
+it('says the offer in the start form too, and nothing to a browser that may not change it', async () => {
+  vi.spyOn(backend, 'preflight').mockResolvedValue(finds([offer]));
+  await backend.saveWorkflow(workflow);
+  const { unmount } = render(<StartCheck workflow={workflow} by={byHand} />);
+  expect(await screen.findByText(offer.problem)).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Ready');
+  await userEvent.click(screen.getByRole('button', { name: 'Hide personal data first' }));
+  expect(await screen.findByText(/hides personal data first/)).toBeVisible();
+  expect(screen.queryByText(offer.problem)).toBeNull();
+  const saved = await backend.getWorkflow(workflow.id);
+  expect(saved?.definition.limits).toEqual({ privacy: { mayLeave: 'hide' } });
+  unmount();
+  vi.spyOn(backendModule, 'mayEdit').mockReturnValue(false);
+  render(<StartCheck workflow={workflow} by={byHand} />);
+  expect(await screen.findByText('Ready')).toBeVisible();
+  expect(screen.queryByText(offer.problem)).toBeNull();
+});
+
+it('keeps an edit that was not saved yet when the offer is taken', async () => {
+  vi.spyOn(backend, 'preflight').mockResolvedValue(finds([offer]));
+  await backend.saveWorkflow(workflow);
+  await useAppStore.getState().refreshWorkflows();
+  useAppStore.setState({ activeWorkflowId: workflow.id });
+  useAppStore.getState().updateActiveWorkflow({ ...workflow, name: 'A newer name' });
+  render(<StartCheck workflow={workflow} by={byHand} />);
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Hide personal data first' }),
+  );
+  expect(await screen.findByText(/hides personal data first/)).toBeVisible();
+  const saved = await backend.getWorkflow(workflow.id);
+  expect(saved?.definition).toMatchObject({
+    name: 'A newer name',
+    limits: { privacy: { mayLeave: 'hide' } },
+  });
+  const { workflows, workflowSaveStates } = useAppStore.getState();
+  expect(workflows.find((one) => one.id === workflow.id)?.definition).toEqual(
+    saved?.definition,
+  );
+  expect(workflowSaveStates[workflow.id]?.status).not.toBe('error');
+});
+
+it('says why hiding could not be set, and keeps the offer', async () => {
+  vi.spyOn(backend, 'preflight').mockResolvedValue(finds([offer]));
+  render(<PreflightDialog workflow={workflow} by={byHand} onClose={vi.fn()} />);
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Hide personal data first' }),
+  );
+  expect(await screen.findByText(/Save the workflow first/)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Hide personal data first' })).toBeVisible();
 });
 
 it('leads to the step and to the page where it can be changed', async () => {

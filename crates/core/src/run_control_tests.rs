@@ -733,6 +733,7 @@ fn workflow_and_node_allowances_reject_zero_and_out_of_range() {
         max_subagents: None,
         spend_limit_usd: None,
         max_correction_rounds: None,
+        privacy: None,
     });
     assert!(crate::workflow::validate_workflow(&wf)
         .iter()

@@ -91,6 +91,7 @@ const CONFIG_KEYS: &[&str] = &[
     "publishes",
     "exact",
     "onlyReads",
+    "staysLocal",
     "includeMemory",
     "askQuestions",
     "maxQuestionRounds",
@@ -416,6 +417,7 @@ pub fn import_document(
 ) -> Result<Workflow, String> {
     let mut workflow = read_document(json, base, node_ids, profiles, role_map, workflow_id)?;
     crate::rehearsal::keep_marks(&mut workflow, base);
+    crate::private_mode::keep_choice(&mut workflow, base);
     Ok(workflow)
 }
 

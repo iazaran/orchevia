@@ -1370,7 +1370,7 @@ struct Open {
 
 /// How an item came to its run, or did not.
 enum Started {
-    Run(String, Workflow),
+    Run(String, Box<Workflow>),
     Kept(ItemResult),
     Failed(String),
     Cancelled,
@@ -1417,7 +1417,7 @@ pub(crate) async fn run_step(
                 let started = ItemResult::new(Some(run_id.clone()), "running");
                 open.progress.results.push(started);
                 save(db, &open)?;
-                let running = engine.execute_nested(target, run_id.clone());
+                let running = engine.execute_nested(*target, run_id.clone());
                 tokio::pin!(running);
                 while tokio::time::timeout(POLL, &mut running).await.is_err() {
                     if flag.load(Ordering::SeqCst) {
@@ -1556,7 +1556,7 @@ async fn start_item(
     };
     // Started before, but the step did not get to note it.
     if let Some(run_id) = db.nested_run(open.row.id, index)? {
-        return Ok(Started::Run(run_id, target));
+        return Ok(Started::Run(run_id, Box::new(target)));
     }
     if db.get_workflow(&target.id)?.is_none() && db.file_workflow(&target.id)?.is_none() {
         return Ok(Started::Failed(format!(
@@ -1691,7 +1691,7 @@ async fn start_item(
             None => engine.start_nested(&target, &run_id, &inputs, &options, from),
         };
         match started {
-            Ok(()) => return Ok(Started::Run(run_id, target)),
+            Ok(()) => return Ok(Started::Run(run_id, Box::new(target))),
             // An update that is about to install finds this run and gives up.
             Err(EngineError::Updating) => {}
             Err(EngineError::Validation(message)) if message.contains(WORKSPACE_BUSY) => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultProfile, type AgentProfile } from './agents';
 import { newConnection, aiService } from './ai-services';
+import { withPrivacy, type Privacy } from './private-mode';
 import {
   touchesAfter,
   touchLabel,
@@ -49,6 +50,41 @@ const names = (more: Partial<TouchNames> = {}): TouchNames => ({
 });
 
 describe('what a workflow can touch', () => {
+  it('tells what may leave this computer, and the steps that this refuses', () => {
+    const steps = chain(
+      'news',
+      ['write', 'agent', { agentProfileId: 'claude' }],
+      ['post', 'message', { message: 'Done', sendTo: 'team' }],
+      ['note', 'message', { message: 'Done', sendTo: 'inbox' }],
+    );
+    const label = (own?: Privacy, privacy?: Privacy): unknown[] => {
+      const found = touchLabel(
+        withPrivacy(steps, own),
+        names({ ...(privacy && { privacy }) }),
+      );
+      return [found.privacy?.mayLeave, found.refused];
+    };
+    expect(label()).toEqual(['everything', []]);
+    expect(label({ mayLeave: 'hide' })).toEqual(['hide', ['write']]);
+    expect(label({ mayLeave: 'hide', openFiles: true })).toEqual(['hide', []]);
+    expect(label({ mayLeave: 'local' })).toEqual(['local', ['write', 'post']]);
+    expect(label(undefined, { mayLeave: 'local' })).toEqual(['local', ['write', 'post']]);
+    expect(label({ mayLeave: 'everything' }, { mayLeave: 'local' })).toEqual([
+      'everything',
+      [],
+    ]);
+  });
+
+  it('looks at the steps of the workflows that it runs with the stricter choice', () => {
+    const below = chain('below', ['write', 'agent', { agentProfileId: 'claude' }]);
+    const top = chain('top', ['run', 'workflow', { workflowId: 'below' }]);
+    const label = touchLabel(
+      withPrivacy(top, { mayLeave: 'local' }),
+      names({ lookup: (id) => (id === 'below' ? below : undefined) }),
+    );
+    expect(label.refused).toEqual(['write']);
+  });
+
   it('names what it sends, changes and reads, and what waits for a yes', () => {
     const workflow = chain(
       'news',
@@ -78,6 +114,8 @@ describe('what a workflow can touch', () => {
     );
     expect(label).toEqual({
       keys: ['Shop'],
+      privacy: { mayLeave: 'everything' },
+      refused: [],
       touches: [
         { group: 'sends', what: 'Sends data to', where: ['api.shop.test'], asks: true },
         { group: 'sends', what: 'Sends messages to', where: ['Team'], asks: true },

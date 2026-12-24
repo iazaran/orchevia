@@ -46,6 +46,7 @@ pub enum Kind {
     Limit,
     Step,
     Start,
+    Privacy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -317,6 +318,8 @@ impl<'a> Look<'a> {
             self.issue(top, issue);
         }
         self.approval(top, &tree);
+        let privacy = self.privacy(top, &values);
+        self.leaves(top, &privacy);
         self.steps(top, values);
         for below in tree.values() {
             let here = Here {
@@ -324,6 +327,8 @@ impl<'a> Look<'a> {
                 below: true,
                 node: None,
             };
+            let own = crate::private_mode::of(self.db, below);
+            self.leaves(here, &own.and(privacy.clone()));
             self.steps(here, given_from_above(below, workflow, &tree));
         }
     }
@@ -658,6 +663,95 @@ impl<'a> Look<'a> {
         if self.key(top, &mailbox.key, &mailbox.host) {
             let about = self.finding(top, "mail-unreachable", Kind::Mailbox, Place::Automation);
             self.contact(mailbox.host.clone(), Ask::Mail(mailbox.host.clone()), about);
+        }
+    }
+
+    // -- What may leave this computer -----------------------------------------
+
+    /// What counts for this run, with a word about it when it is not
+    /// everything.
+    fn privacy(
+        &mut self,
+        top: Here<'_>,
+        values: &HashMap<String, String>,
+    ) -> crate::private_mode::Privacy {
+        use crate::private_mode::{of, with_memory, MayLeave};
+        let mut privacy = of(self.db, top.workflow);
+        let of_kind = |look: &Self, code| look.finding(top, code, Kind::Privacy, Place::Workflow);
+        if let Some((memory, both)) = with_memory(self.db, top.workflow, None, values, &privacy) {
+            let finding = of_kind(self, "private-memory");
+            self.say(
+                finding,
+                Severity::Fine,
+                format!(
+                    "The memory “{memory}” has notes of runs with “{}”, so the same counts here.",
+                    both.name()
+                ),
+                "Choose another memory to use the choice of the workflow.",
+            );
+            privacy = both;
+        }
+        let choice = of_kind(self, "private-choice");
+        match privacy.may_leave {
+            MayLeave::Everything => {
+                if let Some(line) = crate::private_mode::offer::line(self.db, top.workflow, values)
+                {
+                    let finding = of_kind(self, "private-offer");
+                    self.say(
+                        finding,
+                        Severity::Fine,
+                        line,
+                        "Orchevia can put stand-ins such as “Person 1” in their place first.",
+                    );
+                }
+            }
+            MayLeave::Hide => self.fine(
+                choice,
+                "Personal data is hidden before a text goes to an AI outside this computer. Rules find most of it, not all.",
+            ),
+            MayLeave::Local => {
+                self.fine(choice, "Nothing leaves this computer.");
+            }
+        }
+        privacy
+    }
+
+    /// The steps that do not fit that choice.
+    fn leaves(&mut self, here: Here<'_>, privacy: &crate::private_mode::Privacy) {
+        let done = |node: &Node| crate::unfinished::missing(node).is_none();
+        let found = crate::private_mode::strict::conflicts(self.db, privacy, here.workflow, done);
+        for (node, conflict) in found {
+            let here = Here {
+                node: Some(node),
+                ..here
+            };
+            let finding = self.finding(here, conflict.code, Kind::Privacy, Place::Step);
+            self.say(finding, Severity::Stops, conflict.problem, conflict.fix);
+        }
+        if !(privacy.hides() && privacy.open_files) {
+            return;
+        }
+        for node in here.workflow.nodes.iter().filter(|node| done(node)) {
+            let Some(to) = self.profile(node).map(crate::private_mode::provider) else {
+                continue;
+            };
+            if to.here || !to.opens_files {
+                continue;
+            }
+            let here = Here {
+                node: Some(node),
+                ..here
+            };
+            let finding = self.finding(here, "private-files-open", Kind::Privacy, Place::Step);
+            self.say(
+                finding,
+                Severity::Fine,
+                format!(
+                    "{} opens files by itself. Personal data in them is not hidden.",
+                    to.name
+                ),
+                "Choose an AI service for this step if its files hold personal data.",
+            );
         }
     }
 

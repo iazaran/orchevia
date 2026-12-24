@@ -164,7 +164,7 @@ can read the configuration, including any embedded secrets.
   a link, and a paired browser has no access to them.
 - Third-party CLIs (Claude Code, Codex) act under their own permissions and may send
   prompt/repo content to their providers. Orchevia cannot make them offline and does
-  not claim to.
+  not claim to. [What may leave this computer](#what-may-leave-this-computer-v120) can refuse them.
 - Automatic update checks use an unauthenticated
   `GET` to GitHub's releases API for this repository, shortly after launch and
   twice a day. It carries nothing about you or your work beyond what any HTTPS
@@ -246,6 +246,109 @@ can read the configuration, including any embedded secrets.
 6. **Bounded + cancellable.** Node-or-profile timeout (1–43200 s) kills hung agents;
    cancel kills the in-flight child; missing prompt variables fail the node instead of
    sending a half-rendered prompt.
+
+## What may leave this computer (v1.2.0)
+
+Under **Settings → General → What may leave this computer** you choose for all workflows. Each
+workflow can have its own choice in its settings.
+
+- **Everything the step needs.** The default, and how Orchevia always worked.
+- **Hide personal data first.** An AI outside this computer gets stand-ins such as “Person 1” or
+  “IBAN 1”. Orchevia puts the real values back into its answer, here.
+- **Nothing leaves this computer.** Only an AI on this computer works, and a step that sends
+  something out does not start.
+
+A workflow that another one runs follows the stricter of both choices. The AI that writes drafts,
+repairs and the notes of a memory follows the choice too, and so do tries, corrections, tests on past
+work and comparisons of AIs.
+
+### See what an AI gets
+
+- **Before a run:** open an AI step and press **What the AI gets**. You see the exact text, the name of
+  the service, and whether it works on this computer or outside. Where a run would fill in values, you
+  see the ones of the last run or examples. Nothing is sent for this.
+- **In a run:** each AI step says where its texts went and how many values were hidden. **See what it
+  got** shows the texts as they were sent, with the answers of its tools. The words behind the
+  stand-ins appear only after another press, and only on this computer.
+
+These texts are kept with the run and are deleted with it. A backup has them.
+
+### What is hidden
+
+Orchevia finds these with rules, on this computer and without AI: names of people, mail addresses,
+phone numbers, postal addresses, bank accounts (IBAN), payment card numbers, national numbers
+(Belgium, France, the Netherlands, Germany, Spain), VAT numbers, birth dates, passwords and keys, and IP
+addresses. You can turn each kind off. Numbers with check digits count only when these are right.
+
+**Rules cannot find everything.** They read English, French, Dutch, German and Spanish. They find a name after
+“Mr” or “Dear”, in a `From:` line, in a field such as “Guest:” or in a column with such a heading, and
+then everywhere else in the run. A name in the middle of a sentence, with nothing that says so, can stay.
+A nickname, a rare illness or the story itself can also tell who somebody is. Look at **What the AI
+gets** before you rely on it.
+
+Add the names of customers, projects or places under **Always hide these words**. The list stays on this
+computer: it is in no workflow, no export and no paired browser. A backup of this computer has it.
+
+### How stand-ins work
+
+- The same value has the same stand-in in the whole run, also in the workflows that it runs, after a
+  failure and in a correction.
+- When the AI changes a stand-in a little (“person 1”, “Personne 1”), Orchevia still finds it. When it
+  is not certain, the stand-in stays in the answer and the run says so.
+- A text that says “Person 2” itself keeps that. Nobody else gets this number.
+- An AI service reads files through Orchevia, so their texts and names are hidden too. When it writes or
+  changes a file, the file gets the real values.
+- Pictures, PDF files and other files that are no text cannot be hidden. Such an AI does not get them.
+- **An AI program such as Claude Code or Codex opens files by itself.** Orchevia cannot hide anything in
+  them. So a step with such a program does not start, unless you allow it under the choice. Then only the
+  question has stand-ins, and the run says that nothing was hidden in the files.
+- Your [checks](./execution.md#turn-a-correction-into-a-check-v120) test the answer with the real values in
+  it. When the AI has to write it again, it gets its last answer with stand-ins.
+- A memory remembers the strictest choice of the runs that wrote in it. A run that continues it follows
+  that choice.
+
+Only the texts for an AI are hidden. A mail, a message, a request to a website or an app gets the real
+values, because it could not do its work otherwise. The apps that an AI uses also get the real values;
+their answers are hidden again before the AI sees them.
+
+### What “Nothing leaves this computer” refuses
+
+Orchevia checks before the run, and again when each step starts.
+
+| Step                                                  | It works when                                                                                                                                                                                                                               |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AI                                                    | the AI works on this computer: Ollama, LM Studio or your own address here. It has no web pages and no apps. AI programs count as outside, because they send texts to their service. The Ollama program works with a model on this computer. |
+| Web page or service                                   | its address begins with this computer, such as `http://localhost:8080/`. It is not followed to another one.                                                                                                                                 |
+| Website where you sign in, GitHub, draft in a mailbox | never                                                                                                                                                                                                                                       |
+| Check of facts                                        | it does not read a mailbox                                                                                                                                                                                                                  |
+| Message                                               | it goes only to your Inbox in Orchevia                                                                                                                                                                                                      |
+| Command                                               | Orchevia knows that it only reads here, such as `cat` or `git status`, or you turned on **This step stays on this computer**                                                                                                                |
+| App (MCP) and ticket                                  | you turned on **This step stays on this computer**, and the app has no address on the internet                                                                                                                                              |
+| File, data, condition, approval, wait, Git            | always                                                                                                                                                                                                                                      |
+
+Alerts about such a run stay in the Inbox and on the screen. They do not go to your message services or
+to a paired browser as an alert.
+
+What this does not do:
+
+- It is no firewall. **This step stays on this computer** is your word, and Orchevia cannot check it. An
+  import, a template or an AI draft cannot give it.
+- A program at an address on this computer, such as a proxy in front of a model, can send texts on.
+  Orchevia only sees the address.
+- What starts the workflow can come from outside, for example a watcher that reads your mailbox.
+- A [paired browser](./connected-workspace.md) still shows the run to you, through the service, with the
+  same encryption as before.
+
+### Files, sharing and older versions
+
+An exported or shared workflow carries the choice, never your list of words. A file or an AI draft can
+only make a workflow stricter: which kinds are not hidden, and programs that open files, are for you to
+allow on this computer. An Orchevia before 1.2.0 refuses a workflow with its own choice, so it never runs
+one with less protection. It does not know the choice for all workflows: set the choice in the workflow
+itself when a computer with an older version uses it too.
+
+A paired browser sees the choice. Only one with full control can change it or see the texts that an AI
+got, and none sees the words behind the stand-ins.
 
 ## Integrations (Milestone 4)
 

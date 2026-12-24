@@ -1,6 +1,8 @@
 import { areChecks } from './checks';
 import { plainStepShape } from './plain-step-shape';
 import { WELL_KNOWN_ROLES, roleFromProfileName, type AgentProfile } from './agents';
+import { keepChoice, MAY_LEAVE } from './private-mode';
+import { PRIVATE_KINDS } from './private-text';
 import { keepMarks } from './rehearsal';
 import {
   CURRENT_SCHEMA_VERSION,
@@ -63,6 +65,7 @@ const configKeys = [
   'publishes',
   'exact',
   'onlyReads',
+  'staysLocal',
   'includeMemory',
   'askQuestions',
   'maxQuestionRounds',
@@ -164,6 +167,7 @@ function configShape(value: unknown, raw = false): void {
   boolField(config, 'publishes');
   boolField(config, 'exact');
   boolField(config, 'onlyReads');
+  boolField(config, 'staysLocal');
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);
@@ -312,6 +316,30 @@ function configShape(value: unknown, raw = false): void {
       if (typeof value !== 'string')
         throw new Error('Invalid workflow input: expected a string.');
 }
+/** What may leave this computer. A choice that this version does not know is
+ * refused, and never read as a weaker one. */
+function privacyShape(limits: Record<string, unknown>): void {
+  if (limits.privacy === null) delete limits.privacy;
+  if (limits.privacy === undefined) return;
+  const privacy = objectShape(limits.privacy, 'privacy');
+  for (const key of Object.keys(privacy))
+    if (!['mayLeave', 'shown', 'openFiles'].includes(key))
+      throw new Error(`Unknown privacy field '${key}'.`);
+  if (!Object.hasOwn(MAY_LEAVE, String(privacy.mayLeave)))
+    throw new Error(
+      "Invalid privacy: 'mayLeave' must be 'everything', 'hide' or 'local'.",
+    );
+  boolField(privacy, 'openFiles');
+  const shown: unknown = privacy.shown;
+  if (
+    shown !== undefined &&
+    !(
+      Array.isArray(shown) &&
+      shown.every((kind) => (PRIVATE_KINDS as readonly unknown[]).includes(kind))
+    )
+  )
+    throw new Error("Invalid privacy: 'shown' must be a list of kinds of private data.");
+}
 function workflowFieldsShape(value: Record<string, unknown>): void {
   if (value.defaults === null) delete value.defaults;
   if (value.defaults !== undefined) {
@@ -326,17 +354,28 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     const limits = objectShape(value.limits, 'limits');
     for (const key of Object.keys(limits))
       if (
-        !['maxAgentAttempts', 'maxToolCalls', 'maxSubagents', 'spendLimitUsd'].includes(
-          key,
-        )
+        ![
+          'maxAgentAttempts',
+          'maxToolCalls',
+          'maxSubagents',
+          'spendLimitUsd',
+          'maxCorrectionRounds',
+          'privacy',
+        ].includes(key)
       )
         throw new Error(`Unknown limits field '${key}'.`);
-    for (const key of ['maxAgentAttempts', 'maxToolCalls', 'maxSubagents'] as const)
+    for (const key of [
+      'maxAgentAttempts',
+      'maxToolCalls',
+      'maxSubagents',
+      'maxCorrectionRounds',
+    ] as const)
       uintField(limits, key, false, 4294967295);
     if (limits.spendLimitUsd === null) delete limits.spendLimitUsd;
     const spend: unknown = limits.spendLimitUsd;
     if (spend !== undefined && (typeof spend !== 'number' || !Number.isFinite(spend)))
       throw new Error("Invalid limits: 'spendLimitUsd' must be a finite number.");
+    privacyShape(limits);
   }
   if (value.inputs !== undefined) {
     if (!Array.isArray(value.inputs))
@@ -494,7 +533,8 @@ export const decodeDocument = (
   roles: Record<string, string>,
   base?: Workflow,
   nodeIds: Record<string, string> = {},
-): Workflow => keepMarks(readDocument(json, profiles, roles, base, nodeIds), base);
+): Workflow =>
+  keepChoice(keepMarks(readDocument(json, profiles, roles, base, nodeIds), base), base);
 
 function readDocument(
   json: string,

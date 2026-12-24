@@ -5,10 +5,12 @@
 //! [`PROGRAM`] with one job in JSON, and what it does comes out in the events
 //! of Claude Code, so runs, limits, costs and checks need no second way.
 
+mod shade;
 mod tools;
 mod wire;
 
 use crate::mcp::McpServerConfig;
+use crate::private_mode::Veil;
 use crate::process::{CommandObserver, CommandSpec, ProcessError, ProcessResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -65,7 +67,7 @@ fn yes() -> bool {
 
 impl Service {
     /// `Anthropic`, without what is in brackets.
-    fn short_name(&self) -> &str {
+    pub(crate) fn short_name(&self) -> &str {
         self.name.split(" (").next().unwrap_or(&self.name)
     }
 
@@ -369,6 +371,8 @@ pub(crate) enum Said<'a> {
     Alive,
     Out(&'a [u8]),
     Err(&'a str),
+    /// The answer of a tool, by its name, as the service gets it.
+    Sent(&'a str, &'a str),
 }
 
 pub(crate) type Listener = Arc<dyn Fn(Said<'_>) + Send + Sync>;
@@ -378,6 +382,7 @@ pub(crate) async fn work(
     args: Vec<String>,
     prompt: String,
     folder: Option<String>,
+    veil: Option<Veil>,
     listener: Listener,
     stop: Arc<AtomicBool>,
 ) -> i32 {
@@ -394,6 +399,7 @@ pub(crate) async fn work(
         answered: false,
         uncounted: false,
         key: None,
+        veil,
     };
     let done = step.run(&job, &prompt, folder, &stop).await;
     step.end(done)
@@ -418,6 +424,8 @@ struct Step {
     answered: bool,
     uncounted: bool,
     key: Option<String>,
+    /// Hides private values from the service.
+    veil: Option<Veil>,
 }
 
 impl Step {
@@ -469,6 +477,9 @@ impl Step {
             line.service.protocol,
             stop,
         );
+        if let Some(veil) = &self.veil {
+            toolbox.hide(veil);
+        }
         if !job.servers.is_empty() {
             let (servers, stop) = (job.servers.clone(), Arc::clone(stop));
             let opened = tokio::task::spawn_blocking(move || {
@@ -565,7 +576,7 @@ impl Step {
                     },
                     Ok(input) => toolbox.run(&call.name, input).await,
                     Err(text) => Output {
-                        text: json!({ "INVALID_JSON": text }).to_string(),
+                        text: json!({ "INVALID_JSON": self.returned(text) }).to_string(),
                         failed: true,
                         ..Output::default()
                     },
@@ -573,7 +584,17 @@ impl Step {
                 alive();
                 output.id.clone_from(&call.id);
                 output.text = self.hide(&output.text);
-                self.answered(&output);
+                if let Err(problem) = self.answered(&output) {
+                    return End::Failed(problem);
+                }
+                if let Some(veil) = &self.veil {
+                    output.text = match veil.finish(&output.text) {
+                        Ok(text) => text,
+                        Err(problem) => return End::Failed(problem),
+                    };
+                }
+                let part = self.hide(&call.name);
+                (self.listener)(Said::Sent(&part, &output.text));
                 outputs.push(output);
             }
             talk.answer(outputs);
@@ -648,9 +669,20 @@ impl Step {
         }
     }
 
-    fn answered(&self, output: &Output) {
+    /// A text of the model that goes back to it.
+    fn returned(&self, text: &str) -> String {
+        match &self.veil {
+            Some(veil) => veil.recover(text),
+            None => text.to_string(),
+        }
+    }
+
+    fn answered(&self, output: &Output) -> Result<(), String> {
         // A run keeps what was done, not every file that was read.
-        let short = crate::services::shorten(output.text.trim(), 500);
+        let mut short = crate::services::shorten(output.text.trim(), 500);
+        if let Some(veil) = &self.veil {
+            short = veil.finish(&short)?;
+        }
         self.event(&json!({
             "type": "user",
             "message": {"content": [{
@@ -659,6 +691,7 @@ impl Step {
             }]},
             "tool_use_result": {"type": if output.created { "create" } else { "" }}
         }));
+        Ok(())
     }
 
     fn end(&self, end: End) -> i32 {
@@ -718,9 +751,13 @@ fn system(job: &Job, toolbox: &Toolbox) -> String {
         chrono::Local::now().format("%A, %-d %B %Y")
     );
     if let Some(folder) = toolbox.folder() {
+        // The path often holds the name of the person.
+        let named = match toolbox.hides() {
+            true => "Your working folder is the folder of this workflow".to_string(),
+            false => format!("Your working folder is {}", folder.display()),
+        };
         text.push_str(&format!(
-            "\n\nYour working folder is {}. Give paths from there. You cannot run programs or commands.",
-            folder.display()
+            "\n\n{named}. Give paths from there. You cannot run programs or commands."
         ));
         if job.connection.files == FileAccess::Read {
             text.push_str(" You can read its files, not change them.");
@@ -784,6 +821,7 @@ async fn open(connection: &Connection, stop: &Arc<AtomicBool>) -> Result<Line, S
 /// wait: workflow steps go through the engine.
 pub(crate) fn run(
     spec: &CommandSpec,
+    veil: Option<&Veil>,
     limit: Option<Duration>,
     observer: Option<CommandObserver<'_>>,
 ) -> Result<ProcessResult, ProcessError> {
@@ -812,6 +850,7 @@ pub(crate) fn run(
                 Said::Alive => {}
                 Said::Out(bytes) => heard.out.extend_from_slice(bytes),
                 Said::Err(text) => heard.err.push_str(text),
+                Said::Sent(..) => {}
             }
         })
     };
@@ -821,6 +860,7 @@ pub(crate) fn run(
         spec.args.clone(),
         spec.stdin.clone().unwrap_or_default(),
         spec.working_dir.clone(),
+        veil.cloned(),
         listener,
         Arc::clone(&stop),
     );

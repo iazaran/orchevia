@@ -7,8 +7,18 @@ import { factCheckOf } from './data-change';
 import { errorMessage } from './errors';
 import { keyMayGoTo, type KeyInfo } from './keys';
 import type { McpServerConfig } from './integrations';
+import { telling } from './mock-private';
 import { checkNested, nestedBelow, type WorkflowLookup } from './nested';
 import type { Finding, FixPlace, PreflightReport, Starter } from './preflight';
+import {
+  conflictsIn,
+  ownPrivacy,
+  providerOf,
+  stricter,
+  type AiPreview,
+  type Privacy,
+} from './private-mode';
+import { kindNames } from './private-text';
 import {
   automationTriggerInputs,
   nestedTrustError,
@@ -38,6 +48,13 @@ export interface PreflightHost {
   hasMailbox: (workflowId: string) => boolean;
   /** Approvals that go on by themselves for now. */
   passes: (workflowId: string, nodeId: string) => boolean;
+  /** What may leave this computer for this workflow, and for all. */
+  privacy: Privacy;
+  forAll: Privacy;
+  servers: McpServerConfig[];
+  /** No run of it sent anything yet. */
+  neverRan: boolean;
+  previewOf: (nodeId: string, inputs: Record<string, string>) => AiPreview;
 }
 
 /** Most messages say what is wrong and then what to do. */
@@ -121,9 +138,22 @@ export function mockPreflight(
   });
 
   startProblems(workflow, by, below, host).forEach(add);
+  choice(workflow, by, host).forEach(add);
   issues(checkNested(workflow, host.lookup), workflow);
   for (const each of [workflow, ...below]) {
     issues(validateWorkflowLocal(each), each);
+    const privacy =
+      each.id === workflow.id
+        ? host.privacy
+        : stricter(ownPrivacy(each) ?? host.forAll, host.privacy);
+    for (const { node, conflict } of conflictsIn(privacy, each, host))
+      add({
+        ...conflict,
+        kind: 'privacy',
+        severity: 'stops',
+        place: 'step',
+        ...at(each, node),
+      });
     for (const node of each.nodes) {
       const here = at(each, node);
       const wrong = goesOn(each, node) ? 'mayStop' : 'stops';
@@ -268,6 +298,65 @@ export function mockPreflight(
   const rank = (one: Finding): number =>
     one.severity === 'stops' ? 0 : one.severity === 'mayStop' ? 1 : one.fix ? 2 : 3;
   return { findings: findings.sort((a, b) => rank(a) - rank(b)), contacts };
+}
+
+/** What may leave this computer, or the offer to hide personal data first. */
+function choice(workflow: Workflow, by: Starter, host: PreflightHost): Finding[] {
+  const say = (code: string, problem: string, fix?: string): Finding => ({
+    code,
+    kind: 'privacy',
+    severity: 'fine',
+    problem,
+    ...(fix !== undefined && { fix }),
+    place: 'workflow',
+  });
+  if (host.privacy.mayLeave === 'hide')
+    return [
+      say(
+        'private-choice',
+        'Personal data is hidden before a text goes to an AI outside this computer. Rules find most of it, not all.',
+      ),
+      ...workflow.nodes.flatMap((node): Finding[] => {
+        const profile = host.profiles.find(({ id }) => id === node.config.agentProfileId);
+        if (node.type !== 'agent' || profile === undefined) return [];
+        const to = providerOf(profile);
+        return to.here || !to.opensFiles || host.privacy.openFiles !== true
+          ? []
+          : [
+              {
+                ...say(
+                  'private-files-open',
+                  `${to.name} opens files by itself. Personal data in them is not hidden.`,
+                  'Choose an AI service for this step if its files hold personal data.',
+                ),
+                place: 'step',
+                nodeId: node.id,
+                step: node.label?.trim() || node.id,
+              },
+            ];
+      }),
+    ];
+  if (host.privacy.mayLeave === 'local')
+    return [say('private-choice', 'Nothing leaves this computer.')];
+  if (ownPrivacy(workflow) !== undefined || !host.neverRan) return [];
+  for (const node of workflow.nodes) {
+    if (node.type !== 'agent') continue;
+    try {
+      const { to, text } = host.previewOf(node.id, by.kind === 'person' ? by.inputs : {});
+      const kinds = to.here ? [] : telling(text);
+      if (kinds.length > 0)
+        return [
+          say(
+            'private-offer',
+            `${kindNames(kinds)} go to ${to.name} as they are.`,
+            'Orchevia can put stand-ins such as “Person 1” in their place first.',
+          ),
+        ];
+    } catch {
+      // Without an AI, the check of the step says so.
+    }
+  }
+  return [];
 }
 
 /** What is wrong with the start itself: its fields, what was allowed, limits. */

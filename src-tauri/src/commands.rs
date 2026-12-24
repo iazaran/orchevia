@@ -3,6 +3,7 @@
 //! The UI must never spawn processes or touch SQLite directly; everything
 //! goes through these commands.
 
+use orchevia_core::private_mode;
 use orchevia_core::scheduler::RunStarter;
 use orchevia_core::worktree::Leaving;
 use orchevia_core::{
@@ -2998,6 +2999,15 @@ pub async fn generate_workflow(
     } else {
         profile
     };
+    // What may leave this computer counts for a draft too.
+    let mut privacy = match &base {
+        Some(workflow) => private_mode::of(&state.db, workflow),
+        None => private_mode::for_all(&state.db),
+    };
+    if let Some(run) = assistance.as_ref().and_then(|a| a.run_id.as_deref()) {
+        privacy = privacy.and(private_mode::of_run(&state.db, run));
+    }
+    let apart = Arc::new(private_mode::Apart::new(&state.db, &privacy, &profile)?);
     if let Some(problem) = orchevia_core::direct::missing(&state.db, &profile) {
         return Err(problem);
     }
@@ -3120,8 +3130,12 @@ pub async fn generate_workflow(
         .db
         .remembered_mcp_tools(&servers)
         .map_err(|e| e.to_string())?;
-    let (mut apps, ask) =
+    let (mut apps, mut ask) =
         draft_context::plan_apps(goal.trim(), servers, remembered, chrono::Utc::now());
+    if privacy.is_local() {
+        // An app can use the internet as soon as it starts.
+        ask.clear();
+    }
     if !ask.is_empty() {
         report("tools")?;
     }
@@ -3236,9 +3250,11 @@ pub async fn generate_workflow(
         let cancel = guard.flag.clone();
         let profile = profile.clone();
         let repo_dir = repo_dir.clone();
+        let apart = Arc::clone(&apart);
         async move {
             tauri::async_runtime::spawn_blocking(move || {
                 orchevia_core::generation::run_generator_observed(
+                    &apart,
                     &profile,
                     &prompt,
                     repo_dir.as_deref(),

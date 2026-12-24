@@ -115,25 +115,24 @@ describe('the same rules as in the engine', () => {
   });
 });
 
-describe('the mark “This step only reads”', () => {
-  const marked = { executable: 'x', args: ['a'], onlyReads: true };
+describe.each(['onlyReads', 'staysLocal'] as const)('the mark %s of a step', (name) => {
+  const marked = { executable: 'x', args: ['a'], [name]: true };
 
   it('goes when the step does something else, and stays when it does not', () => {
-    expect(keepMark(marked, { ...marked, timeoutSecs: 5 })).toHaveProperty('onlyReads');
-    expect(keepMark(marked, { ...marked, args: ['a'] })).toHaveProperty('onlyReads');
+    expect(keepMark(marked, { ...marked, timeoutSecs: 5 })).toHaveProperty(name);
+    expect(keepMark(marked, { ...marked, args: ['a'] })).toHaveProperty(name);
     expect(keepMark(marked, { ...marked, args: ['b'] })).toEqual({
       executable: 'x',
       args: ['b'],
     });
     // Ticking it is no change of the step.
-    const { onlyReads: _was, ...plain } = marked;
-    expect(keepMark(plain, marked)).toBe(marked);
+    expect(keepMark({ executable: 'x', args: ['a'] }, marked)).toBe(marked);
   });
 
   it('stays in a file only for a step that is still the same', () => {
     const known = chain('W', [['a', 'command', marked]]);
     const mark = (workflow: Workflow): unknown =>
-      workflow.nodes.find((n) => n.id === 'a')?.config.onlyReads;
+      workflow.nodes.find((n) => n.id === 'a')?.config[name];
     const file = JSON.stringify(known);
     expect(mark(decodeDocument(file, [], {}, known))).toBe(true);
     expect(mark(decodeDocument(file, [], {}))).toBeUndefined();

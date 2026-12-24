@@ -11,6 +11,7 @@ import {
   type AppPermissionDefault,
 } from './lib/agents';
 import type { GitHubState, McpServerConfig } from './lib/integrations';
+import { EVERYTHING, type Privacy, type PrivacySettings } from './lib/private-mode';
 import {
   ABILITIES_SETTING,
   NO_ABILITIES,
@@ -279,6 +280,10 @@ interface AppState {
   ) => Promise<void>;
   /** Save the app-wide abilities; rejects with the backend error. */
   setAgentAbilities: (abilities: AppAbilities) => Promise<void>;
+  /** What may leave this computer for every workflow without its own choice. */
+  privacy: PrivacySettings;
+  refreshPrivacy: () => Promise<void>;
+  savePrivacyDefault: (privacy: Privacy) => Promise<void>;
   /** Run the CLI's listing commands to see what it brings (no prompt). */
   detectHostAbilities: (adapter: 'claude' | 'codex') => Promise<void>;
   refreshIntegrations: (keepGitHub?: boolean) => Promise<void>;
@@ -389,6 +394,8 @@ function continuesTyping(workflowId: string): boolean {
 function without<T>(record: Record<string, T>, id: string): Record<string, T> {
   return Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
 }
+const NO_PRIVACY: PrivacySettings = { forAll: EVERYTHING, words: 0 };
+
 export const useAppStore = create<AppState>()((set, get) => ({
   view: 'home',
   workflows: [],
@@ -430,6 +437,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   profiles: [],
   agentPermissionDefault: null,
   agentAbilities: NO_ABILITIES,
+  privacy: NO_PRIVACY,
   hostAbilities: {},
   knownFolders: [],
   workspaceRoot: null,
@@ -722,8 +730,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  refreshPrivacy: async () => {
+    // A desktop before 1.2 has no such choice: everything goes, as always.
+    const privacy = await getBackend()
+      .privacySettings()
+      .catch(() => NO_PRIVACY);
+    set({ privacy });
+  },
+
+  savePrivacyDefault: async (privacy) => {
+    await getBackend().savePrivacyDefault(privacy);
+    await get().refreshPrivacy();
+  },
+
   refreshProfiles: async () => {
     const backend = getBackend();
+    void get().refreshPrivacy();
     try {
       const [profiles, adapters, knownFolders, permissionDefault, abilities] =
         await Promise.all([

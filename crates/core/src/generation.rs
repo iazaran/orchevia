@@ -2115,18 +2115,32 @@ pub(crate) fn generator_command(
     Ok(spec)
 }
 
+/// Whether a line of the question for a draft is the same for everybody.
+pub(crate) fn is_own_line(line: &str) -> bool {
+    static LINES: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    let lines = LINES.get_or_init(|| {
+        let question = build_generator_prompt("", &[], &[], None, "");
+        question.lines().map(str::to_string).collect()
+    });
+    lines.contains(line.trim_end_matches(['\n', '\r']))
+}
+
 /// Run the generator CLI synchronously (blocking thread at the Tauri layer)
 /// and parse the proposal. Pure transport: prompt in, structured JSON out.
+/// `apart` hides private values on the way.
 pub fn run_generator_cli(
+    apart: &crate::private_mode::Apart,
     profile: &crate::agents::AgentProfile,
     prompt: &str,
     repo_dir: Option<&str>,
     cancel: &Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<String, String> {
-    run_generator_observed(profile, prompt, repo_dir, cancel, &|| {})
+    run_generator_observed(apart, profile, prompt, repo_dir, cancel, &|| {})
 }
 
 pub fn run_generator_observed(
+    apart: &crate::private_mode::Apart,
     profile: &crate::agents::AgentProfile,
     prompt: &str,
     repo_dir: Option<&str>,
@@ -2137,9 +2151,11 @@ pub fn run_generator_observed(
     if cancel.load(Ordering::SeqCst) {
         return Err("Cancelled.".to_string());
     }
-    let spec = generator_command(profile, prompt, repo_dir)?;
+    let prompt = apart.hide_beside(prompt, is_own_line)?;
+    let spec = generator_command(profile, &prompt, repo_dir)?;
     let result = crate::direct::run(
         &spec,
+        apart.veil(),
         Some(std::time::Duration::from_secs(
             profile.default_timeout_secs.clamp(1, MAX_TIMEOUT_SECS),
         )),
@@ -2156,10 +2172,10 @@ pub fn run_generator_observed(
         return Err(format!(
             "Generator exited with status {}: {}",
             result.exit_code.unwrap_or(-1),
-            snippet(&result.stderr, 500)
+            snippet(&apart.restore(result.stderr), 500)
         ));
     }
-    Ok(result.stdout)
+    Ok(apart.restore(result.stdout))
 }
 
 fn snippet(text: &str, max: usize) -> String {

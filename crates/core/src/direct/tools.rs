@@ -4,9 +4,11 @@
 //! The names and inputs are those of Claude Code, so a run shows the work of
 //! every AI in the same way.
 
+use super::shade::Shade;
 use super::wire::{Media, Output, Protocol, Tool};
 use super::FileAccess;
 use crate::mcp::{McpServerConfig, Session};
+use crate::private_mode::Veil;
 use serde_json::{json, Value};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, Write};
@@ -100,6 +102,8 @@ struct Files {
     /// The size of the pictures and documents that the model saw. Each one is
     /// sent again with every later question.
     media: Arc<AtomicU64>,
+    /// Private values are hidden from the model.
+    shade: Option<Shade>,
 }
 
 pub struct Toolbox {
@@ -109,6 +113,7 @@ pub struct Toolbox {
     apps: Vec<Arc<App>>,
     app_tools: Vec<AppTool>,
     pub list: Vec<Tool>,
+    veil: Option<Veil>,
 }
 
 type Answer = Result<Output, String>;
@@ -136,6 +141,7 @@ impl Toolbox {
                 protocol,
                 stop: Arc::clone(stop),
                 media: Arc::default(),
+                shade: None,
             });
         let mut toolbox = Self {
             stop: Arc::clone(stop),
@@ -144,12 +150,35 @@ impl Toolbox {
             apps: Vec::new(),
             app_tools: Vec::new(),
             list: Vec::new(),
+            veil: None,
         };
         toolbox.list = toolbox.own_tools();
         toolbox
     }
 
     /// The folder, when files may be used at all.
+    /// Hide private values in everything that the tools answer. Pictures and
+    /// PDF files stay closed: nothing can be hidden in them.
+    pub fn hide(&mut self, veil: &Veil) {
+        self.veil = Some(veil.clone());
+        if let Some(files) = &mut self.files {
+            files.shade = Some(Shade::new(veil.clone()));
+        }
+        self.list = self.own_tools();
+    }
+
+    pub fn hides(&self) -> bool {
+        self.veil.is_some()
+    }
+
+    /// An answer before it is shortened, so that no value is cut in two.
+    fn covered(&self, answer: &str) -> Result<String, String> {
+        match &self.veil {
+            Some(veil) => veil.cover(answer),
+            None => Ok(answer.to_string()),
+        }
+    }
+
     pub fn folder(&self) -> Option<&Path> {
         self.files.as_ref().map(|files| files.folder.as_path())
     }
@@ -168,6 +197,7 @@ impl Toolbox {
         let mut list = Vec::new();
         if let Some(files) = &self.files {
             let media = match files.protocol {
+                _ if self.hides() => "",
                 Protocol::Chat => "",
                 _ => " Also shows a picture or a PDF.",
             };
@@ -290,7 +320,11 @@ impl Toolbox {
 
     async fn app(&self, tool: &AppTool, input: &Value) -> Answer {
         let app = self.apps.get(tool.app).ok_or("This app is closed.")?;
-        let (app, name, input) = (Arc::clone(app), tool.tool.clone(), input.clone());
+        let (app, name, mut input) = (Arc::clone(app), tool.tool.clone(), input.clone());
+        if let Some(veil) = &self.veil {
+            // The app is the person's own, and works with the real values.
+            veil.restore_json(&mut input);
+        }
         let done = tokio::task::spawn_blocking(move || {
             let mut session = app.session.lock().unwrap_or_else(PoisonError::into_inner);
             session
@@ -299,7 +333,7 @@ impl Toolbox {
         });
         let (failed, answer) = done.await.map_err(|_| "This app stopped.")??;
         Ok(Output {
-            text: cut(&answer),
+            text: cut(&self.covered(&answer)?),
             failed,
             ..Output::default()
         })
@@ -323,7 +357,14 @@ impl Toolbox {
         };
         text(match shown.trim().is_empty() {
             true => "This page has no text of its own. It builds its content in a browser.".into(),
-            false => format!("Text of {at}:\n\n{}", cut(&shown)),
+            false => {
+                let at = match &self.veil {
+                    // It holds what the model asked for.
+                    Some(veil) => veil.cover_whole(&veil.recover(&at))?,
+                    None => at,
+                };
+                format!("Text of {at}:\n\n{}", cut(&self.covered(&shown)?))
+            }
         })
     }
 
@@ -355,17 +396,17 @@ impl Files {
         let folder = self.folder.as_path();
         match (name, self.access) {
             ("Read", _) => self.read(input),
-            ("Glob", _) => find(folder, input, &self.stop),
-            ("Grep", _) => search(folder, input, &self.stop),
-            ("Write", FileAccess::Write) => write(folder, input, &self.stop),
-            ("Edit", FileAccess::Write) => edit(folder, input, &self.stop),
+            ("Glob", _) => find(folder, input, &self.stop, self.shade.as_ref()),
+            ("Grep", _) => search(folder, input, &self.stop, self.shade.as_ref()),
+            ("Write", FileAccess::Write) => write(folder, input, &self.stop, self.shade.as_ref()),
+            ("Edit", FileAccess::Write) => edit(folder, input, &self.stop, self.shade.as_ref()),
             ("Write" | "Edit", _) => Err("This agent may not change files.".into()),
             _ => Err(format!("There is no tool '{name}'.")),
         }
     }
 
     fn read(&self, input: &Value) -> Answer {
-        let path = inside(&self.folder, wanted(input, "file_path")?)?;
+        let path = named(&self.folder, input, self.shade.as_ref())?;
         let about = std::fs::metadata(&path).map_err(|e| failed("read", &e))?;
         if about.is_dir() {
             return Err("This is a folder. Use Glob to list its files.".into());
@@ -379,6 +420,9 @@ impl Files {
             "pdf" => "application/pdf",
             _ => "",
         };
+        if !kind.is_empty() && self.shade.is_some() {
+            return Err("Pictures and PDF files stay closed in this workflow: private values cannot be hidden in them. Go on without this file, and say in your answer that you did not read it.".into());
+        }
         if !kind.is_empty() {
             if self.protocol == Protocol::Chat {
                 return Err("This AI service only reads text files here.".into());
@@ -400,7 +444,10 @@ impl Files {
                 ..Output::default()
             });
         }
-        let content = load_text(&self.folder, &path)?;
+        let mut content = load_text(&self.folder, &path)?;
+        if let Some(shade) = &self.shade {
+            content = shade.veil.cover(&content)?;
+        }
         let number = |name: &str, usual: usize| {
             let given = input[name].as_u64().and_then(|n| usize::try_from(n).ok());
             given.filter(|n| *n > 0).unwrap_or(usual)
@@ -758,19 +805,58 @@ fn pattern(glob: &str) -> Result<regex::Regex, String> {
     regex::Regex::new(&out).map_err(|_| "This pattern cannot be read.".into())
 }
 
-fn find(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
+/// The file that the model names.
+fn named(folder: &Path, input: &Value, shade: Option<&Shade>) -> Result<PathBuf, String> {
+    let given = wanted(input, "file_path")?;
+    match shade {
+        Some(shade) => inside(folder, &shade.path(given)),
+        None => inside(folder, given),
+    }
+}
+
+/// The name of a file as the model sees it.
+fn shown_name(name: &str, shade: Option<&Shade>) -> Result<String, String> {
+    match shade {
+        Some(shade) => shade.name(name),
+        None => Ok(name.to_string()),
+    }
+}
+
+/// A name that was hidden already keeps its form in the answer.
+fn kept(name: String, shade: Option<&Shade>) -> String {
+    match shade {
+        Some(shade) => {
+            shade.veil.written(&shade.veil.recover(&name));
+            shade.veil.keep(&name)
+        }
+        None => name,
+    }
+}
+
+fn find(folder: &Path, input: &Value, stop: &AtomicBool, shade: Option<&Shade>) -> Answer {
     let pattern = pattern(wanted(input, "pattern")?)?;
     let mut found = Vec::new();
     let mut more = false;
+    let mut problem = None;
     walk(folder, stop, &mut |name, _| {
-        if pattern.is_match(name) {
+        let name = match shown_name(name, shade) {
+            Ok(name) => name,
+            Err(why) => {
+                problem = Some(why);
+                return false;
+            }
+        };
+        if pattern.is_match(&name) {
             more = found.len() == MAX_FOUND;
             if !more {
-                found.push(name.to_string());
+                found.push(kept(name, shade));
             }
         }
         !more
     });
+    if let Some(problem) = problem {
+        return Err(problem);
+    }
     text(match (found.is_empty(), more) {
         (true, _) => "No file has such a name.".into(),
         (_, true) => format!(
@@ -781,7 +867,7 @@ fn find(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     })
 }
 
-fn search(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
+fn search(folder: &Path, input: &Value, stop: &AtomicBool, shade: Option<&Shade>) -> Answer {
     let wanted = regex::Regex::new(wanted(input, "pattern")?)
         .map_err(|_| "This regular expression cannot be read.")?;
     let only = match input["glob"]
@@ -792,24 +878,46 @@ fn search(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
         None => None,
     };
     let mut found: Vec<String> = Vec::new();
-    walk(folder, stop, &mut |name, path| {
-        if only.as_ref().is_some_and(|only| !only.is_match(name)) {
-            return true;
+    let mut look = |name: &str, path: &Path| -> Result<bool, String> {
+        let name = shown_name(name, shade)?;
+        if only.as_ref().is_some_and(|only| !only.is_match(&name)) {
+            return Ok(true);
         }
-        let Ok(content) = load_text(folder, path) else {
-            return true;
+        let Ok(mut content) = load_text(folder, path) else {
+            return Ok(true);
         };
+        if let Some(shade) = shade {
+            content = shade.veil.cover(&content)?;
+        }
+        let name = kept(name, shade);
         for (at, line) in content.lines().enumerate() {
             if found.len() == MAX_FOUND {
-                return false;
+                return Ok(false);
             }
-            if wanted.is_match(line) {
+            // The model searches in what it may see, and learns nothing about
+            // a hidden value by trying.
+            let fits = match shade {
+                Some(shade) => wanted.is_match(&shade.veil.preview(line)),
+                None => wanted.is_match(line),
+            };
+            if fits {
                 let line = crate::services::shorten(line, 300);
                 found.push(format!("{name}:{}: {line}", at + 1));
             }
         }
-        true
+        Ok(true)
+    };
+    let mut problem = None;
+    walk(folder, stop, &mut |name, path| match look(name, path) {
+        Ok(go_on) => go_on,
+        Err(why) => {
+            problem = Some(why);
+            false
+        }
     });
+    if let Some(problem) = problem {
+        return Err(problem);
+    }
     text(match found.len() {
         0 => "Nothing matches.".into(),
         MAX_FOUND => format!(
@@ -820,9 +928,13 @@ fn search(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     })
 }
 
-fn write(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
-    let path = inside(folder, wanted(input, "file_path")?)?;
+fn write(folder: &Path, input: &Value, stop: &AtomicBool, shade: Option<&Shade>) -> Answer {
+    let path = named(folder, input, shade)?;
     let content = wanted(input, "content")?;
+    let content = &match shade {
+        Some(shade) => (shade.veil).restore_file(&path.to_string_lossy(), content),
+        None => content.to_string(),
+    };
     if let Some(parent) = path.parent() {
         make_folders(folder, parent, stop)?;
     }
@@ -839,8 +951,8 @@ fn write(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     })
 }
 
-fn edit(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
-    let path = inside(folder, wanted(input, "file_path")?)?;
+fn edit(folder: &Path, input: &Value, stop: &AtomicBool, shade: Option<&Shade>) -> Answer {
+    let path = named(folder, input, shade)?;
     let (old, new) = (wanted(input, "old_string")?, wanted(input, "new_string")?);
     if old.is_empty() || old == new {
         return Err("old_string is empty or the same as new_string.".into());
@@ -850,26 +962,36 @@ fn edit(folder: &Path, input: &Value, stop: &AtomicBool) -> Answer {
     let content = String::from_utf8(bytes)
         .map_err(|_| "This file is not in UTF-8, so it cannot be changed here.")?;
     let all = input["replace_all"].as_bool() == Some(true);
-    let places = content.matches(old).count();
-    match places {
-        0 => return Err("old_string is not in the file. Read the file again.".into()),
-        1 => {}
-        _ if all => {}
-        many => {
+    let changed = match shade {
+        Some(shade) => shade.veil.replace(&content, old, new, all),
+        None => {
+            let places = content.matches(old).count();
+            let fine = places == 1 || (all && places > 1);
+            let grows = new.len().saturating_sub(old.len()).saturating_mul(places);
+            if fine && content.len().saturating_add(grows) as u64 > MAX_FILE {
+                return Err(too_large());
+            }
+            fine.then(|| content.replace(old, new)).ok_or(places)
+        }
+    };
+    let changed = match changed {
+        Ok(changed) => changed,
+        Err(0) => return Err("old_string is not in the file. Read the file again.".into()),
+        Err(many) => {
             return Err(format!(
                 "old_string is in the file {many} times. Take more of the text around it, or set replace_all."
             ))
         }
+    };
+    if changed.len() as u64 > MAX_FILE {
+        return Err(too_large());
     }
-    let grows = new.len().saturating_sub(old.len()).saturating_mul(places);
-    if content.len().saturating_add(grows) as u64 > MAX_FILE {
-        return Err(format!(
-            "The file would be larger than {} MB.",
-            MAX_FILE / 1_000_000
-        ));
-    }
-    save(folder, &path, &content.replace(old, new), stop)?;
+    save(folder, &path, &changed, stop)?;
     text("The file was changed.")
+}
+
+fn too_large() -> String {
+    format!("The file would be larger than {} MB.", MAX_FILE / 1_000_000)
 }
 
 #[cfg(test)]

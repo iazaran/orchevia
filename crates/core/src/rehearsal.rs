@@ -267,6 +267,7 @@ pub(crate) fn still_reads(node: &Node, filled: &Filled) -> bool {
 }
 
 /// A step with its values filled in.
+#[derive(Debug)]
 pub(crate) enum Filled {
     Command(String, Vec<String>),
     Address(String),
@@ -558,12 +559,12 @@ pub fn way(workflow: &Workflow, node_id: &str) -> bool {
     leads_on(EdgeKind::TrueBranch) || !leads_on(EdgeKind::FalseBranch)
 }
 
-/// Take back every “This step only reads” that the person did not give to this
-/// very step: a file or a draft cannot say so about itself. `known` is the
-/// workflow as the person has it.
+/// Take back every “This step only reads” and “This step stays on this
+/// computer” that the person did not give to this very step: a file or a draft
+/// cannot say so about itself. `known` is the workflow as the person has it.
 pub fn keep_marks(workflow: &mut Workflow, known: Option<&Workflow>) {
     for node in &mut workflow.nodes {
-        if node.config.only_reads.is_none() {
+        if node.config.only_reads.is_none() && node.config.stays_local.is_none() {
             continue;
         }
         let same = known
@@ -571,6 +572,7 @@ pub fn keep_marks(workflow: &mut Workflow, known: Option<&Workflow>) {
             .is_some_and(|old| old.kind == node.kind && old.config == node.config);
         if !same {
             node.config.only_reads = None;
+            node.config.stays_local = None;
         }
     }
 }
@@ -698,24 +700,27 @@ mod tests {
     }
 
     #[test]
-    fn only_the_person_says_that_a_step_reads() {
+    fn only_the_person_says_what_a_step_does_not_do() {
         let step = |config: serde_json::Value| {
             workflow(&serde_json::json!({"edges": [], "nodes": [
                 {"id": "a", "type": "command", "position": {"x": 0, "y": 0}, "config": config}]}))
         };
-        let marked = step(serde_json::json!({"executable": "x", "onlyReads": true}));
-        let mut own = marked.clone();
-        keep_marks(&mut own, Some(&marked));
-        assert_eq!(own, marked);
-        let other = step(serde_json::json!({"executable": "rm", "onlyReads": true}));
-        let unmarked = step(serde_json::json!({"executable": "x"}));
-        for (mut file, known) in [
-            (marked.clone(), None),
-            (other, Some(&marked)),
-            (marked.clone(), Some(&unmarked)),
-        ] {
-            keep_marks(&mut file, known);
-            assert_eq!(file.nodes[0].config.only_reads, None);
+        for mark in ["onlyReads", "staysLocal"] {
+            let marked = step(serde_json::json!({"executable": "x", mark: true}));
+            let mut own = marked.clone();
+            keep_marks(&mut own, Some(&marked));
+            assert_eq!(own, marked);
+            let other = step(serde_json::json!({"executable": "rm", mark: true}));
+            let unmarked = step(serde_json::json!({"executable": "x"}));
+            for (mut file, known) in [
+                (marked.clone(), None),
+                (other, Some(&marked)),
+                (marked.clone(), Some(&unmarked)),
+            ] {
+                keep_marks(&mut file, known);
+                let config = &file.nodes[0].config;
+                assert_eq!((config.only_reads, config.stays_local), (None, None));
+            }
         }
     }
 

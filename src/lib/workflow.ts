@@ -5,6 +5,7 @@ import {
   keepsRecords,
   type FileWork,
 } from './file-step';
+import type { Privacy } from './private-mode';
 import type { RunExecution } from './run-controls';
 /**
  * Workflow domain model (TypeScript mirror of `orchevia-core`).
@@ -362,6 +363,11 @@ export interface NodeConfig {
    */
   onlyReads?: boolean;
   /**
+   * The person says that this step uses nothing outside this computer, so it
+   * may run when nothing may leave it (v1.2.0). Mirrors `stays_local`.
+   */
+  staysLocal?: boolean;
+  /**
    * AI steps only: `false` leaves the run's memory out of this step's prompt
    * (v0.5.0). Absent or `true` includes it. Mirrors `include_memory`.
    */
@@ -456,6 +462,8 @@ export interface WorkflowLimits {
   spendLimitUsd?: number;
   /** Correction rounds feedback may start in one run (1–5, default 2). */
   maxCorrectionRounds?: number;
+  /** What may leave this computer (v1.2.0). Absent: the choice for all. */
+  privacy?: Privacy;
 }
 
 /** Hard bounds mirror Rust MAX_*_LIMIT. */

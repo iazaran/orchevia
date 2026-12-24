@@ -440,6 +440,9 @@ that goes on by itself now does not count as your yes.
 While a run waits for you, **After your yes** names what follows, up to the next question. It reads
 the workflows as they were when the run began, and it also counts the runs above this one.
 
+Below the lists stands [what may leave this computer](./security.md#what-may-leave-this-computer-v120)
+in this workflow, and the steps that do not start with that choice.
+
 The label is read from the settings of the steps, and in doubt it says more, not less. It is no
 sandbox: a program or an AI with full access can do whatever you can do on this computer.
 
@@ -474,6 +477,9 @@ run:
 - mailboxes, message services and websites that you showed: connected, on and still saved
 - the values of the start form, the monthly AI budget, and in an automation also what you
   allowed
+- [what may leave this computer](./security.md#what-may-leave-this-computer-v120): each step that does
+  not fit the choice of the workflow. When bank accounts, card numbers, national numbers or many names
+  are about to go to an AI outside as they are, it offers once to hide personal data first
 
 **Fix this first** would stop the run. **This may stop it** depends on something the check
 cannot know, such as a file that an earlier step still makes, or a step with a way on for

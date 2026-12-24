@@ -58,6 +58,8 @@ pub mod permissions;
 pub mod pick;
 pub mod preflight;
 mod private_file;
+pub mod private_mode;
+pub mod private_text;
 pub mod process;
 pub mod project_detect;
 pub mod project_files;
@@ -126,6 +128,8 @@ mod fact_engine_tests;
 mod feedback_engine_tests;
 #[cfg(test)]
 mod plain_steps_tests;
+#[cfg(test)]
+mod private_mode_engine_tests;
 #[cfg(test)]
 mod questions_engine_tests;
 #[cfg(test)]

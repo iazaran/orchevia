@@ -28,6 +28,7 @@ export function changedSettings(node: WorkflowNode): string[] {
       config.publishes === true ? 'publishes' : 'does not publish',
     ],
     [config.onlyReads === true, 'only reads'],
+    [config.staysLocal === true, 'stays on this computer'],
     [(config.maxVisits ?? 1) > 1, `up to ${String(config.maxVisits)} times`],
   ];
   return all.filter(([set]) => set).map(([, name]) => name);
@@ -38,7 +39,12 @@ export function workflowSettings({ defaults, limits }: Workflow): string[] {
     [(defaults?.branch ?? '').trim() !== '', 'branch'],
     [defaults?.worktree === true, 'own copy'],
     [(defaults?.memory ?? '').trim() !== '', 'memory'],
-    [Object.values(limits ?? {}).some((value) => value !== undefined), 'limits'],
+    [
+      Object.entries(limits ?? {}).some(
+        ([name, value]) => name !== 'privacy' && value !== undefined,
+      ),
+      'limits',
+    ],
   ];
   return all.filter(([set]) => set).map(([, name]) => name);
 }

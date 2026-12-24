@@ -52,28 +52,40 @@ pub(super) fn reason(db: &SqliteDb, task: &TaskInput) -> Option<Reason> {
     if let found @ Some(_) = reason_now(db, &task.node, &unknown) {
         return found;
     }
+    acts_with(task, &filled(db, task)?)
+}
+
+/// With its values filled in, a step can turn out to do more than read.
+fn acts_with(task: &TaskInput, filled: &Filled) -> Option<Reason> {
+    let reason = match filled {
+        Filled::Command(..) => Reason::Changes,
+        Filled::Address(_) => Reason::Sends,
+    };
+    (!crate::rehearsal::still_reads(&task.node, filled)).then_some(reason)
+}
+
+/// The command or the address of a step with its values.
+pub(super) fn filled(db: &SqliteDb, task: &TaskInput) -> Option<Filled> {
     let mut vars = vars_of(db, task).ok()?;
     if task.node.kind == NodeKind::Command {
         task.origins.tame(&mut vars);
     }
-    acts_with(task, &vars)
+    filled_with(task, &vars)
 }
 
-/// With its values filled in, a step can turn out to do more than read.
-fn acts_with(task: &TaskInput, vars: &HashMap<String, String>) -> Option<Reason> {
-    let config = &task.node.config;
-    let (filled, reason) = match task.node.kind {
+fn filled_with(task: &TaskInput, vars: &HashMap<String, String>) -> Option<Filled> {
+    match task.node.kind {
         NodeKind::Command => {
             let (program, args) = command_invocation(task, vars, false).ok()?;
-            (Filled::Command(program, args), Reason::Changes)
+            Some(Filled::Command(program, args))
         }
         NodeKind::Http => {
-            let (address, _) = crate::web_request::preview(config.http.as_ref()?, vars).ok()?;
-            (Filled::Address(address), Reason::Sends)
+            let request = task.node.config.http.as_ref()?;
+            let (address, _) = crate::web_request::preview(request, vars).ok()?;
+            Some(Filled::Address(address))
         }
-        _ => return None,
-    };
-    (!crate::rehearsal::still_reads(&task.node, &filled)).then_some(reason)
+        _ => None,
+    }
 }
 
 pub(super) fn vars_of(db: &SqliteDb, task: &TaskInput) -> Result<HashMap<String, String>, String> {
@@ -243,7 +255,7 @@ pub(super) fn act(
     }
     let acts = node.kind == NodeKind::Workflow
         || reason_now(db, node, &HashSet::new()).is_some()
-        || acts_with(task, &vars).is_some();
+        || filled_with(task, &vars).is_some_and(|filled| acts_with(task, &filled).is_some());
     if !acts {
         return None;
     }

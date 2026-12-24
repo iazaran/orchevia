@@ -1433,6 +1433,9 @@ fn remember_run_as(
         }
     }
     let text = build_entry(&workflow, &run, &rows);
+    // First, so that these notes never go to an AI that this run kept out.
+    db.tighten_memory(memory_id, &crate::private_mode::of_run(db, run_id))
+        .map_err(db_error)?;
     let ended = run
         .finished_at
         .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
@@ -1621,6 +1624,9 @@ fn compact_claimed(
         .map_err(db_error)?
         .ok_or_else(|| format!("The AI '{profile_id}' is not there any more."))?;
     let profile = summarizer_profile(profile);
+    let privacy =
+        crate::private_mode::for_all(db).and(crate::private_mode::of_memory(db, memory_id));
+    let apart = crate::private_mode::Apart::new(db, &privacy, &profile)?;
     let entries = db.list_memory_entries(memory_id)?;
     let Some((prompt, fold)) = compaction_prompt(&memory, &entries) else {
         return Err(format!(
@@ -1628,7 +1634,7 @@ fn compact_claimed(
         ));
     };
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let reply = crate::generation::run_generator_cli(&profile, &prompt, None, &cancel)
+    let reply = crate::generation::run_generator_cli(&apart, &profile, &prompt, None, &cancel)
         .map_err(|e| e.replace("Generator", "Summarizer"))?;
     let summary = clean_summary(&reply, summary_limit(&memory))?;
     db.apply_memory_compaction(memory_id, &memory.summary, &summary, &fold)?;

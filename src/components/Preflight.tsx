@@ -6,7 +6,9 @@ import { Notice } from './Notice';
 import { useSetupChecks } from './SetupCheck';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { MAY_LEAVE, withPrivacy } from '../lib/private-mode';
 import {
+  isOffer,
   placeButton,
   readyLine,
   sorted,
@@ -50,6 +52,52 @@ async function ask(
   return getBackend().preflightSaved(
     workflow.id,
     by.kind === 'schedule' ? { schedule: by.schedule.id } : { watcher: by.watcher.id },
+  );
+}
+
+/** Set “Hide personal data first” for a saved workflow. */
+async function hidePersonalData(workflowId: string): Promise<void> {
+  const store = useAppStore.getState();
+  const state = store.workflowSaveStates[workflowId]?.status;
+  // Edits that are not saved yet come first, or they would be in conflict.
+  if (store.activeWorkflowId === workflowId && (state === 'saving' || state === 'error'))
+    await store.saveActiveWorkflow();
+  const stored = await getBackend().getWorkflow(workflowId);
+  if (stored === null)
+    throw new Error('Save the workflow first. Then you can change this in its settings.');
+  await getBackend().saveWorkflow(
+    withPrivacy(stored.definition, { mayLeave: 'hide' }),
+    stored.updatedAt,
+  );
+  await store.refreshWorkflows();
+}
+
+type Hiding = 'done' | { error: string } | null;
+
+/** What the button of the offer did. `after` looks again. */
+function useHiding(workflowId: string, after: () => void): [Hiding, () => void] {
+  const [hiding, setHiding] = useState<Hiding>(null);
+  const hide = (): void => {
+    setHiding(null);
+    hidePersonalData(workflowId).then(
+      () => {
+        setHiding('done');
+        after();
+      },
+      (reason: unknown) => setHiding({ error: errorMessage(reason) }),
+    );
+  };
+  return [hiding, hide];
+}
+
+function HidingNotice({ hiding }: { hiding: Hiding }): React.JSX.Element | null {
+  if (hiding === null) return null;
+  return (
+    <Notice variant={hiding === 'done' ? 'info' : 'error'} inline>
+      {hiding === 'done'
+        ? 'From now on this workflow hides personal data first. You can change that under “What may leave this computer” in its settings.'
+        : hiding.error}
+    </Notice>
   );
 }
 
@@ -122,27 +170,41 @@ const look = (groups: Sorted): { icon: IconName; tone: string } =>
 /** One line where a workflow starts: `Ready`, or what to fix first. */
 export function StartCheck(source: PreflightSource): React.JSX.Element {
   const [open, setOpen] = useState(false);
-  const { report, error, checking } = useLook(source.workflow, source.by, false);
+  const [turn, setTurn] = useState(0);
+  const { report, error, checking } = useLook(source.workflow, source.by, false, turn);
   const groups = useSorted(report);
+  const [hiding, hide] = useHiding(source.workflow.id, () => setTurn(turn + 1));
+  const offer = hiding === 'done' ? undefined : groups?.hints.find(isOffer);
   const { icon, tone } =
     groups === null ? { icon: 'search' as const, tone: 'checking' } : look(groups);
   return (
-    <div className={`start-check start-check-${tone}`}>
-      <span className="start-check-line" role="status" aria-busy={checking}>
-        <Icon name={icon} size={16} />
-        {groups !== null
-          ? readyLine(groups)
-          : error === null
-            ? 'Checking what it needs…'
-            : 'What it needs could not be checked.'}
-      </span>
-      <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
-        {tone === 'stops' || tone === 'may-stop'
-          ? 'See what to do'
-          : 'See what is checked'}
-      </button>
-      {open && <PreflightDialog {...source} onClose={() => setOpen(false)} />}
-    </div>
+    <>
+      <div className={`start-check start-check-${tone}`}>
+        <span className="start-check-line" role="status" aria-busy={checking}>
+          <Icon name={icon} size={16} />
+          {groups !== null
+            ? readyLine(groups)
+            : error === null
+              ? 'Checking what it needs…'
+              : 'What it needs could not be checked.'}
+        </span>
+        <button type="button" className="btn btn-ghost" onClick={() => setOpen(true)}>
+          {tone === 'stops' || tone === 'may-stop'
+            ? 'See what to do'
+            : 'See what is checked'}
+        </button>
+        {open && <PreflightDialog {...source} onClose={() => setOpen(false)} />}
+      </div>
+      {offer !== undefined && mayEdit() && (
+        <div className="start-offer">
+          <span dir="auto">{offer.problem}</span>
+          <button type="button" className="btn btn-ghost" onClick={hide}>
+            {MAY_LEAVE.hide.name}
+          </button>
+        </div>
+      )}
+      <HidingNotice hiding={hiding} />
+    </>
   );
 }
 
@@ -154,7 +216,7 @@ function FindingRow({
   onFix: ((finding: Finding) => void) | null;
 }): React.JSX.Element {
   const where = whereText(finding);
-  const button = placeButton(finding.place);
+  const button = isOffer(finding) ? MAY_LEAVE.hide.name : placeButton(finding.place);
   return (
     <li className="preflight-item">
       <div className="preflight-text" dir="auto">
@@ -214,6 +276,7 @@ export function PreflightDialog({
   onClose,
 }: PreflightSource & { onClose: () => void }): React.JSX.Element {
   const [turn, setTurn] = useState(0);
+  const [hiding, hide] = useHiding(workflow.id, () => setTurn(turn + 1));
   const { report, error, checking } = useLook(workflow, by, true, turn);
   const groups = useSorted(report);
   const edits = mayEdit();
@@ -238,6 +301,10 @@ export function PreflightDialog({
   );
   const fix = (finding: Finding): void => {
     const { place, nodeId, workflowId } = finding;
+    if (isOffer(finding)) {
+      hide();
+      return;
+    }
     if (inForm && (place === 'startForm' || place === 'automation')) onClose();
     else if (
       place === 'step' &&
@@ -272,6 +339,7 @@ export function PreflightDialog({
             What it needs could not be checked: {error}
           </Notice>
         )}
+        <HidingNotice hiding={hiding} />
         {groups !== null && (
           <>
             <Group
@@ -290,7 +358,9 @@ export function PreflightDialog({
             <Group
               title="Good to know"
               tone="hints"
-              findings={groups.hints}
+              findings={groups.hints.filter(
+                (one) => !(hiding === 'done' && isOffer(one)),
+              )}
               onFix={edits ? fix : null}
             />
             {groups.fine.length > 0 && (

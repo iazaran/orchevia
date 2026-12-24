@@ -422,6 +422,11 @@ pub struct NodeConfig {
     /// it (v1.2.0). For commands, apps and web requests that send something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub only_reads: Option<bool>,
+    /// The person says that this step does not use the internet, so it may
+    /// work when nothing leaves this computer (v1.2.0, `private_mode.rs`).
+    /// For commands and apps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stays_local: Option<bool>,
     /// AI steps only: `false` leaves the run's memory out of this step's
     /// prompt (v0.5.0). Absent or `true` includes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

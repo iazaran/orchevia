@@ -223,6 +223,7 @@ pub(super) async fn web_request(
             typed: !task.origins.choose_host(&request.url),
             only_reads: task.execution.options.rehearsal
                 && task.node.config.only_reads != Some(true),
+            only_here: task.privacy(db).is_local(),
         },
         said.as_ref(),
     )

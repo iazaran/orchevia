@@ -10,6 +10,7 @@
     "workflow_risks",
     "preflight_saved",
     "start_warnings",
+    "privacy_settings",
     "list_runs",
     "list_active_runs",
     "search_runs",

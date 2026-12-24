@@ -668,7 +668,15 @@ Saved workflows may carry optional `limits` (`maxAgentAttempts`,
 `maxCorrectionRounds`, 1–5, default 2) and per-Agent-node
 `maxToolCalls` / `maxSubagents` allowances; all are mirrored in validation,
 Simple JSON (document v1) and generation assistance, and require no schema
-migration. Stored runs include `execution.options`, optional
+migration. `limits.privacy` (1.2.0) is [what may leave this computer](./security.md#what-may-leave-this-computer-v120):
+`{"mayLeave": "everything" | "hide" | "local", "shown": [...], "openFiles": true}`. `shown` names the
+kinds that are not hidden (`ownWord`, `person`, `mail`, `phone`, `address`, `iban`, `card`,
+`nationalNumber`, `vatNumber`, `birthDate`, `secret`, `ipAddress`), and `openFiles` allows AI programs
+that open files by themselves; both only count with `hide`. Absent means the choice for all workflows. It
+stands in `limits` because every earlier version refuses a limit that it does not know, so none of them
+runs the workflow with less protection. An import keeps only what makes the workflow stricter, and drops
+`shown` and `openFiles` that the saved workflow does not have. A run keeps what counted for it in
+`execution.privacy`. Stored runs include `execution.options`, optional
 `execution.recoveredFrom`, per-node `execution.recoveryChoices`, snapshotted
 `execution.resolvedLimits`, a persisted `execution.consumedAgentAttempts` counter, and optional `execution.spendPause` / `execution.usagePause` guards,
 each with its unique `id`. Since v0.2.0 `execution.feedback` holds the feedback
@@ -690,6 +698,10 @@ steps after it, and sends only those. See [execution.md](./execution.md#approve-
 page, Ticket or MCP step changes nothing, so a rehearsal really does it. A file cannot say so about
 itself: an import, a template, a project file, Advanced JSON and an AI draft keep it only for a step
 that is still exactly the same as in the saved workflow.
+
+`config.staysLocal` (optional boolean, schema stays 6) is the same kind of word that a Command, Ticket or
+MCP step uses nothing on the internet, so it may run with `limits.privacy.mayLeave` = `local`. The same
+rule holds for files.
 
 `config.publishes` (optional boolean, schema stays 6) says a step publishes outside
 the machine: a push, a pull request, a comment, a release. GitHub `createPr` and

@@ -439,6 +439,12 @@ pub fn set_forwarder(forward: impl Fn(Outgoing) + Send + Sync + 'static) {
     let _ = FORWARDER.set(Box::new(forward));
 }
 
+/// Whether an alert may go to the services of the person. Its words can come
+/// from a run whose texts may not leave this computer.
+pub(crate) fn may_leave(db: &crate::db::SqliteDb, run_id: Option<&str>) -> bool {
+    !run_id.is_some_and(|run| crate::private_mode::of_run(db, run).is_local())
+}
+
 /// Tell the person outside the app: as a system notification when they turned
 /// those on, and through the services they added. Blocks for a moment.
 pub fn announce(
@@ -448,7 +454,7 @@ pub fn announce(
     body: &str,
     run_id: Option<&str>,
 ) {
-    if let Some(forward) = FORWARDER.get() {
+    if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
         forward(Outgoing {
             kind: kind.to_string(),
             title: title.to_string(),

@@ -19,7 +19,8 @@ export type FindingKind =
   | 'waits'
   | 'limit'
   | 'step'
-  | 'start';
+  | 'start'
+  | 'privacy';
 
 export type FindingSeverity = 'stops' | 'mayStop' | 'fine';
 
@@ -140,6 +141,9 @@ const BUTTONS: Record<Exclude<FixPlace, 'elsewhere'>, string> = {
 /** What the button of a finding says. `null`: the app has no place for it. */
 export const placeButton = (place: FixPlace): string | null =>
   place === 'elsewhere' ? null : BUTTONS[place];
+
+/** The offer to hide personal data first, which the list can do by itself. */
+export const isOffer = (finding: Finding): boolean => finding.code === 'private-offer';
 
 /** What is known of the last check of an AI. */
 export interface AiCheck {

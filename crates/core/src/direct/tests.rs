@@ -111,7 +111,7 @@ async fn step(
     let args = arguments(connection, "tiny", None, false).unwrap();
     let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
     let stop = Arc::new(AtomicBool::new(false));
-    let code = work(args, "Do it".into(), folder, listener, stop).await;
+    let code = work(args, "Do it".into(), folder, None, listener, stop).await;
     let raw = out.lock().unwrap().clone();
     let mut output = crate::agent_output::AgentOutput::new(crate::agents::AdapterKind::Direct);
     output.push(&raw);
@@ -569,7 +569,7 @@ fn a_draft_gets_the_answer_as_plain_text_and_can_be_stopped() {
         working_dir: None,
         stdin: Some("Draft".into()),
     };
-    let result = run(&spec(&base), Some(Duration::from_secs(20)), None).unwrap();
+    let result = run(&spec(&base), None, Some(Duration::from_secs(20)), None).unwrap();
     assert_eq!(result.exit_code, Some(0), "{}", result.stderr);
     assert_eq!(result.stdout, "{\"version\":1}");
     served.join().unwrap();
@@ -577,14 +577,14 @@ fn a_draft_gets_the_answer_as_plain_text_and_can_be_stopped() {
     // Nobody answers: the time runs out, or a person stops it.
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}/v1", silent.local_addr().unwrap());
-    let result = run(&spec(&base), Some(Duration::from_millis(200)), None).unwrap();
+    let result = run(&spec(&base), None, Some(Duration::from_millis(200)), None).unwrap();
     assert!(result.timed_out);
     let cancel = AtomicBool::new(true);
     let observer = CommandObserver {
         cancel: &cancel,
         activity: &|| {},
     };
-    assert!(run(&spec(&base), None, Some(observer)).is_err());
+    assert!(run(&spec(&base), None, None, Some(observer)).is_err());
 }
 
 #[test]

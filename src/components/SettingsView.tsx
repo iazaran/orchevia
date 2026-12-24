@@ -15,6 +15,7 @@ import { BrandMark, Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import { UpdatesSection, useDesktopInfo } from './Updates';
 import { BackupSection } from './BackupSection';
+import { PrivacySection } from './PrivacyChoice';
 import { WorkspaceLoader } from './WorkspaceLoader';
 import { ConnectedWorkspace } from './ConnectedWorkspace';
 import { SharedReports } from './SharedReports';
@@ -359,6 +360,8 @@ export function GeneralSettings({
             <ThemeToggle theme={theme} setTheme={setTheme} />
           </div>
         </section>
+
+        <PrivacySection />
 
         {/* Only someone at the computer saves or replaces its data. */}
         {!pairedBrowser() && <BackupSection />}

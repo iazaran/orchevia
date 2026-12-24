@@ -77,7 +77,7 @@ function numbers(host: string): number[] | null {
 }
 
 /** Mirrors Rust `is_this_computer`. */
-function isThisComputer(host: string): boolean {
+export function isThisComputer(host: string): boolean {
   return (
     host === 'localhost' ||
     host.endsWith('.localhost') ||

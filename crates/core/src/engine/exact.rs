@@ -806,6 +806,9 @@ pub(super) fn begun_with(task: &TaskInput, workflow: &Workflow) -> Vec<Source> {
             found.extend(crate::exact::file_source(std::path::Path::new(path)));
         }
     }
+    if (task.execution.privacy.as_ref()).is_some_and(crate::private_mode::Privacy::is_local) {
+        return found;
+    }
     let number = (task.inputs.get("prNumber"))
         .and_then(|text| text.trim().trim_start_matches('#').parse::<u64>().ok());
     if let (Some(number), Ok(root)) = (number, resolve_repo_root(task)) {

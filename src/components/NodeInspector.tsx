@@ -35,7 +35,16 @@ import {
   type WorkflowInput,
 } from '../lib/workflow';
 import { GIT_WORDS, GITHUB_WORDS } from '../lib/git-words';
+import {
+  conflictOf,
+  isSeenToStay,
+  MAY_LEAVE,
+  ownPrivacy,
+  providerOf,
+} from '../lib/private-mode';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
+import { WhatTheAiGets } from './AiTexts';
+import { WorkflowPrivacy } from './PrivacyChoice';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
 import { ChecksEditor } from './ChecksEditor';
@@ -828,6 +837,8 @@ export function NodeInspector(): React.JSX.Element | null {
   const selectedNodeId = useAppStore((s) => s.selectedNodeId);
   const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
   const profiles = useAppStore((s) => s.profiles);
+  const servers = useAppStore((s) => s.mcpServers);
+  const forAll = useAppStore((s) => s.privacy.forAll);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
@@ -1275,6 +1286,7 @@ export function NodeInspector(): React.JSX.Element | null {
             result or an answer”.
           </span>
         </div>
+        <WorkflowPrivacy workflow={workflow} onSave={updateActiveWorkflow} />
         <MoreSettings changed={workflowSettings(workflow)}>
           <div className="field">
             {branchDetectMsg !== null && (
@@ -1335,20 +1347,21 @@ export function NodeInspector(): React.JSX.Element | null {
           <div className="field">
             <span className="field-label">Limits for its runs</span>
             <span className="field-hint" style={{ marginBottom: 8 }}>
-              {workflow.limits === undefined ||
-              Object.values(workflow.limits).every((v) => v === undefined)
+              {Object.entries(workflow.limits ?? {}).every(
+                ([name, value]) => name === 'privacy' || value === undefined,
+              )
                 ? 'None. '
                 : `Saved: ${[
-                    workflow.limits.maxAgentAttempts !== undefined
+                    workflow.limits?.maxAgentAttempts !== undefined
                       ? `${String(workflow.limits.maxAgentAttempts)} AI attempts`
                       : null,
-                    workflow.limits.maxToolCalls !== undefined
+                    workflow.limits?.maxToolCalls !== undefined
                       ? `${String(workflow.limits.maxToolCalls)} tool calls (a wish)`
                       : null,
-                    workflow.limits.maxSubagents !== undefined
+                    workflow.limits?.maxSubagents !== undefined
                       ? `${String(workflow.limits.maxSubagents)} helpers (a wish)`
                       : null,
-                    workflow.limits.spendLimitUsd !== undefined
+                    workflow.limits?.spendLimitUsd !== undefined
                       ? `USD ${String(workflow.limits.spendLimitUsd)} (estimated)`
                       : null,
                   ]
@@ -1393,6 +1406,14 @@ export function NodeInspector(): React.JSX.Element | null {
       : ai.workingDirMode === 'profile'
         ? `${ai.name} always works in its own folder, ${(ai.workingDir ?? '').trim()}. You can change that under Settings, AI agents.`
         : `${ai.name} always works in the folder that Orchevia started in. You can change that under Settings, AI agents.`;
+
+  const privacy = ownPrivacy(workflow) ?? forAll;
+  const conflict = conflictOf(
+    privacy,
+    node,
+    profiles.find((p) => p.id === node.config.agentProfileId),
+    servers.find((s) => s.id === node.config.mcpServerId),
+  );
 
   const previewKey = `${workflow.id}\n${node.id}`;
   const setPreview = (text: string | null, key = previewKey): void => {
@@ -1447,6 +1468,12 @@ export function NodeInspector(): React.JSX.Element | null {
     <aside className="inspector" aria-label="Step settings">
       <h2 style={{ marginTop: 0, fontSize: '1.17em' }}>{meta.label}</h2>
       {!checksFacts(node) && <p className="field-hint">{meta.description}</p>}
+      {conflict !== null && missingIn(node) === undefined && (
+        <Notice variant="warn" inline>
+          With “{MAY_LEAVE[privacy.mayLeave].name}” this step does not start.{' '}
+          {conflict.problem} {conflict.fix}
+        </Notice>
+      )}
       <UnfinishedStep
         node={node}
         onChange={(config) => {
@@ -1724,7 +1751,13 @@ export function NodeInspector(): React.JSX.Element | null {
               {(() => {
                 const profile = profiles.find((p) => p.id === node.config.agentProfileId);
                 if (profile)
-                  return `${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'its usual one'} · effort: ${profile.effort ? effortLabel(profile) : 'as usual'}. When it runs, the task and the files it reads go to the provider of this AI.`;
+                  return `${ADAPTER_LABELS[profile.adapter]} · model: ${profileModelName(profile) ?? 'its usual one'} · effort: ${profile.effort ? effortLabel(profile) : 'as usual'}. ${
+                    providerOf(profile).here &&
+                    profile.connection?.web !== true &&
+                    (profile.connection?.apps ?? []).length === 0
+                      ? 'When it runs, the task and the files it reads stay on this computer.'
+                      : 'When it runs, the task and the files it reads go to the provider of this AI.'
+                  }`;
                 if (node.config.agentProfileId)
                   return 'This AI agent is no longer there. Choose another one.';
                 if (node.config.agentRole)
@@ -1734,6 +1767,9 @@ export function NodeInspector(): React.JSX.Element | null {
                   : 'Choose who does this step.';
               })()}
             </span>
+            {node.config.agentProfileId !== undefined && (
+              <WhatTheAiGets workflow={workflow} nodeId={node.id} />
+            )}
           </div>
           <label className="field-hint inspector-check">
             <input
@@ -2322,6 +2358,32 @@ export function NodeInspector(): React.JSX.Element | null {
               </label>
             </div>
           )}
+
+          {['command', 'mcp', 'ticket'].includes(node.type) &&
+            !isSeenToStay(node) &&
+            (privacy.mayLeave === 'local' || node.config.staysLocal === true) && (
+              <div className="field">
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={node.config.staysLocal === true}
+                    onChange={(e) => {
+                      const { staysLocal: _was, ...config } = node.config;
+                      patch(
+                        e.target.checked ? { ...config, staysLocal: true } : config,
+                        node.label,
+                      );
+                    }}
+                  />
+                  <span>
+                    <strong>This step stays on this computer</strong>. It uses nothing on
+                    the internet, so it may run when nothing may leave this computer.
+                    Orchevia cannot check that. Tick it again after you change what the
+                    step does.
+                  </span>
+                </label>
+              </div>
+            )}
 
           <div className="field">
             <label className="field-label" htmlFor="node-maxvisits">

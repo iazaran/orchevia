@@ -9,6 +9,7 @@ fn files(access: FileAccess) -> (tempfile::TempDir, Files) {
         protocol: Protocol::Messages,
         stop: Arc::default(),
         media: Arc::default(),
+        shade: None,
     };
     (dir, files)
 }

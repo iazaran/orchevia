@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod asking;
 mod checking;
 mod exact;
 mod facts;
@@ -48,6 +49,7 @@ mod reply_draft;
 mod sending;
 mod steps;
 mod trial;
+pub use asking::{preview, Preview};
 pub(crate) use checking::broken_in;
 pub(crate) use sending::{kind_of, mark_exact};
 pub(crate) use steps::{missing_setup, wait_text};
@@ -929,8 +931,9 @@ impl Engine {
             let saved = crate::run_requests::chosen_version(saved, version)
                 .map_err(EngineError::Validation)?;
             let options = &from.source.execution.options;
+            let privacy = self.privacy_of(&saved, None);
             let (inputs, below) =
-                self.check_start(&saved, &from.source.inputs, options, false, false)?;
+                self.check_start(&saved, &from.source.inputs, options, &privacy, false, false)?;
             crate::worktree::check_change(&self.db, &saved, &from.source, &[])
                 .map_err(EngineError::Validation)?;
             let limits = run_controls::resolve_limits(saved.limits.as_ref(), options);
@@ -1126,7 +1129,24 @@ impl Engine {
             None => (None, source.execution.resolved_limits.clone()),
         };
         let above = self.worktrees_above(nested.as_ref())?;
+        let privacy = self.recovered_privacy(source, workflow, below.is_some(), nested.as_ref());
+        if !source.execution.options.practice() {
+            let again = |node: &Node| {
+                !seeds.iter().any(|row| row.node_id == node.id)
+                    && choices.get(&node.id) != Some(&RecoveryChoice::Skip)
+                    && crate::unfinished::missing(node).is_none()
+            };
+            let refused = self.may_not_run(workflow, &privacy, again);
+            if !refused.is_empty() {
+                let lines = refused.iter();
+                let lines = lines.map(|issue| crate::workflow::issue_line(workflow, issue));
+                return Err(EngineError::Validation(
+                    lines.collect::<Vec<_>>().join("; "),
+                ));
+            }
+        }
         let mut execution = RunExecution {
+            privacy: Some(privacy),
             workspace,
             workspace_is_new: false,
             worktree: None,
@@ -1683,6 +1703,89 @@ impl Engine {
         self.start(workflow, run_id, inputs, options, start)
     }
 
+    /// What may leave this computer in a run that starts now. A run that
+    /// another one starts never lets more out than that one.
+    fn privacy_of(
+        &self,
+        workflow: &Workflow,
+        origin: Option<&crate::nested::Origin>,
+    ) -> crate::private_mode::Privacy {
+        let chosen = crate::private_mode::of(&self.db, workflow);
+        match origin {
+            Some(origin) => {
+                chosen.and(crate::private_mode::of_run(&self.db, &origin.parent_run_id))
+            }
+            None => chosen,
+        }
+    }
+
+    /// The memory that a new run continues, when its notes may leave less than
+    /// the workflow says.
+    fn stricter_memory(
+        &self,
+        workflow: &Workflow,
+        inputs: &HashMap<String, String>,
+        options: &RunOptions,
+        trial: Option<Option<&crate::run_memory::RunMemory>>,
+        privacy: &crate::private_mode::Privacy,
+    ) -> Option<(String, crate::private_mode::Privacy)> {
+        if options.dry_run || crate::motif::enabled(workflow) {
+            return None;
+        }
+        let Some(memory) = trial else {
+            let (merged, _) = Self::resolve_run_inputs(workflow.inputs.iter(), inputs, false);
+            let name = options.memory.as_deref();
+            return crate::private_mode::with_memory(&self.db, workflow, name, &merged, privacy);
+        };
+        let memory = memory?;
+        let both = crate::private_mode::of_memory(&self.db, &memory.id).and(privacy.clone());
+        (both != *privacy).then(|| (memory.name.clone(), both))
+    }
+
+    /// The same for a run that goes on after a failed one. Only a workflow that
+    /// the person changed since then can let out more than the failed run did.
+    fn recovered_privacy(
+        &self,
+        source: &crate::db::StoredRun,
+        workflow: &Workflow,
+        changed: bool,
+        origin: Option<&crate::nested::Origin>,
+    ) -> crate::private_mode::Privacy {
+        let mut chosen = self.privacy_of(workflow, origin);
+        if let Some(memory) = &source.execution.memory {
+            chosen = chosen.and(crate::private_mode::of_memory(&self.db, &memory.id));
+        }
+        if changed {
+            return chosen;
+        }
+        let then = match &source.execution.privacy {
+            Some(privacy) => privacy.clone(),
+            None => chosen.clone(),
+        };
+        let saved = self.db.get_workflow(&workflow.id).ok().flatten();
+        let now = saved.map_or(chosen, |saved| self.privacy_of(&saved.definition, origin));
+        then.and(now)
+    }
+
+    /// The steps that would send more than the person allows.
+    fn may_not_run(
+        &self,
+        workflow: &Workflow,
+        privacy: &crate::private_mode::Privacy,
+        done: impl Fn(&Node) -> bool,
+    ) -> Vec<crate::workflow::ValidationIssue> {
+        crate::private_mode::strict::conflicts(&self.db, privacy, workflow, done)
+            .into_iter()
+            .map(|(node, conflict)| crate::workflow::ValidationIssue {
+                code: conflict.code.to_string(),
+                message: conflict.text(),
+                severity: ValidationSeverity::Error,
+                node_id: Some(node.id.clone()),
+                edge_id: None,
+            })
+            .collect()
+    }
+
     /// Everything that has to be right before a run starts: its inputs with
     /// their defaults, and the workflows that its steps run.
     fn check_start(
@@ -1690,6 +1793,7 @@ impl Engine {
         workflow: &Workflow,
         inputs: &HashMap<String, String>,
         options: &RunOptions,
+        privacy: &crate::private_mode::Privacy,
         nested: bool,
         trial: bool,
     ) -> Result<(HashMap<String, String>, Tree), EngineError> {
@@ -1727,6 +1831,7 @@ impl Engine {
                 !only_shown.contains_key(&node.id) && crate::unfinished::missing(node).is_none()
             };
             issues.extend(missing_for_steps(&self.db, workflow, motif, done)?);
+            issues.extend(self.may_not_run(workflow, privacy, done));
         }
         if issues
             .iter()
@@ -1740,7 +1845,13 @@ impl Engine {
             return Err(EngineError::Validation(msgs.join("; ")));
         }
         if !options.dry_run {
-            let missing = crate::nested::unavailable(&self.db, &below, options.rehearsal)?;
+            let mut missing = crate::nested::unavailable(&self.db, &below, options.rehearsal)?;
+            missing.extend(crate::private_mode::strict::conflicts_below(
+                &self.db,
+                privacy,
+                &below,
+                options.rehearsal,
+            ));
             if !missing.is_empty() {
                 return Err(EngineError::Validation(missing.join("; ")));
             }
@@ -1763,8 +1874,31 @@ impl Engine {
             trial,
         }: Start<'_>,
     ) -> Result<(), EngineError> {
-        let (merged, below) =
-            self.check_start(workflow, inputs, options, from.is_some(), trial.is_some())?;
+        let chosen = self.privacy_of(workflow, from.as_ref().map(|(origin, _)| origin));
+        let stricter = self.stricter_memory(
+            workflow,
+            inputs,
+            options,
+            trial.map(|(_, memory)| memory),
+            &chosen,
+        );
+        let check = |privacy: &crate::private_mode::Privacy| {
+            let (nested, trial) = (from.is_some(), trial.is_some());
+            self.check_start(workflow, inputs, options, privacy, nested, trial)
+        };
+        let ((merged, below), privacy) = match stricter {
+            None => (check(&chosen)?, chosen),
+            Some((memory, both)) => match check(&both) {
+                Ok(checked) => (checked, both),
+                Err(EngineError::Validation(problem)) if check(&chosen).is_ok() => {
+                    return Err(EngineError::Validation(format!(
+                        "{problem} The memory “{memory}” has notes of runs with “{}”, so the same counts for this run. Choose another memory to use the choice of the workflow.",
+                        both.name()
+                    )))
+                }
+                Err(error) => return Err(error),
+            },
+        };
         // The definitions that this run keeps, not those that are saved later.
         if let Some(rehearsal) = rehearsal {
             self.check_rehearsed(rehearsal, workflow, &below)?;
@@ -1834,6 +1968,7 @@ impl Engine {
                 worktree,
                 options: options.clone(),
                 resolved_limits,
+                privacy: Some(privacy),
                 workspace_is_new: (options.rehearsal || once)
                     && workspace
                         .as_ref()
@@ -4033,27 +4168,22 @@ impl Engine {
                 }
             }
         } else {
-            let mut vars = build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)
+            let vars = build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)
                 .unwrap_or_default();
-            task.origins.mark(&mut vars);
-            let template = node.config.prompt.clone().unwrap_or_default();
-            let (mut instructions, _) = render_prompt(&template, &vars);
-            instructions.push_str(&crate::outside::outside_note(&instructions));
             let written_on = items
                 .iter()
                 .find(|i| i.node_id != target)
-                .map(|i| i.node_id.clone());
-            // Display labels may be edited online. Use local IDs in the
-            // agent prompt, as the other node references already do.
-            let written_result = written_on.as_deref().map(latest);
-            let prompt = fb::check_prompt(&fb::CheckPrompt {
-                step_label: target,
-                instructions: &instructions,
-                latest_result: &latest(target),
-                written_on: written_on.as_deref().zip(written_result.as_deref()),
+                .map(|i| (i.node_id.clone(), latest(&i.node_id)));
+            let check = asking::Check {
+                node: &node,
+                vars,
+                origins: &task.origins,
+                latest: latest(target),
+                written_on,
                 items,
-            });
-            run_check_attempt(&self.db, &task, &prompt, marker.clone(), flag).await
+                rehearsal: run.execution.options.rehearsal,
+            };
+            run_check_attempt(&self.db, &task, check, marker.clone(), flag).await
         };
         let rows = self.db.list_node_results(run_id)?;
         let row = rows
@@ -4569,8 +4699,8 @@ async fn execute_fixture_task(
         if let Some(command) = &planned {
             metadata["command"] = serde_json::json!(command);
         }
-        if let Some((serde_json::Value::Object(extra), _)) =
-            correction_context(db, &task.run_id, &task.node.id, &[])
+        if let Some(serde_json::Value::Object(extra)) =
+            correction_context(db, &task.run_id, &task.node.id, &[]).map(|one| one.meta)
         {
             for (key, value) in extra {
                 metadata[key] = value;
@@ -4649,7 +4779,7 @@ enum CheckResult {
 async fn run_check_attempt(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
-    prompt: &str,
+    check: asking::Check<'_>,
     marker: serde_json::Value,
     flag: &Arc<AtomicBool>,
 ) -> TaskOutcome {
@@ -4671,6 +4801,10 @@ async fn run_check_attempt(
     if task.motif {
         return fail("Start a fresh Motif report to reassess changes. Feedback cannot make extra summary calls.");
     }
+    let privacy = task.privacy(db);
+    if let Some(conflict) = may_not_leave(db, task, &privacy) {
+        return fail(&conflict.text());
+    }
     if let Err(error) =
         crate::worktree::check_step(db, &task.execution, &task.node, command_working_dir(task))
     {
@@ -4689,9 +4823,7 @@ async fn run_check_attempt(
     if let Some(problem) = crate::direct::missing(db, &profile) {
         return fail(&problem);
     }
-    let mut prompt = prompt.to_string();
     let profile = if task.execution.options.rehearsal {
-        prompt.push_str(crate::rehearsal::NOTE);
         match crate::rehearsal::reading_profile(profile) {
             Some(reads) => reads,
             None => return fail(
@@ -4700,6 +4832,14 @@ async fn run_check_attempt(
         }
     } else {
         profile
+    };
+    let to = match asking::Addressee::of(db, &task.run_id, privacy, &profile) {
+        Ok(to) => to,
+        Err(e) => return fail(&e),
+    };
+    let prompt = match asking::check_question(check, &to) {
+        Ok(prompt) => prompt,
+        Err(e) => return fail(&e),
     };
     let spec = match build_agent_command(&profile, &prompt, command_working_dir(task)) {
         Ok(spec) => spec,
@@ -4759,6 +4899,7 @@ async fn run_check_attempt(
         check: Some(marker.clone()),
         questions: None,
         judge: None,
+        asks: Some((&to, &prompt)),
     })
     .await
 }
@@ -4790,6 +4931,36 @@ struct ManagedAgent {
     group: String,
     resume_id: Option<String>,
     turn: u32,
+}
+
+impl TaskInput {
+    /// What may leave this computer in the run of this step.
+    fn privacy(&self, db: &SqliteDb) -> crate::private_mode::Privacy {
+        match &self.execution.privacy {
+            Some(privacy) => privacy.clone(),
+            None => crate::private_mode::of_run(db, &self.run_id),
+        }
+    }
+}
+
+/// Why this step must not start with the choice of what may leave this
+/// computer. Every step comes through here, also in a run of another run, a
+/// new try, and a test on past work.
+fn may_not_leave(
+    db: &SqliteDb,
+    task: &TaskInput,
+    privacy: &crate::private_mode::Privacy,
+) -> Option<crate::private_mode::strict::Conflict> {
+    use crate::private_mode::strict;
+    if let found @ Some(_) = strict::conflict_here(db, privacy, &task.node) {
+        return found;
+    }
+    if !privacy.is_local() || !matches!(task.node.kind, NodeKind::Command | NodeKind::Http) {
+        return None;
+    }
+    // Without its values the step fails by itself, before it sends anything.
+    let filled = rehearse::filled(db, task)?;
+    strict::filled_conflict(privacy, &task.node, &filled)
 }
 
 /// Execute one node (Start/End/Command/Agent/Condition) with retries.
@@ -4844,6 +5015,23 @@ async fn execute_node_task(
         }
     } else if let Some(reason) = held {
         return rehearse::show(&db, &task, reason);
+    }
+    let privacy = task.privacy(&db);
+    if let Some(conflict) = may_not_leave(&db, &task, &privacy) {
+        let _ = db.record_node_result(NewNodeResult {
+            structured_json: &serde_json::json!({
+                "notDispatched": true, "failureKind": "privacy", "privacyRule": conflict.code,
+            })
+            .to_string(),
+            ..NewNodeResult::simple(
+                &task.run_id,
+                &node_id,
+                "failed",
+                None,
+                Some(&conflict.text()),
+            )
+        });
+        return TaskOutcome::Failed;
     }
     if let Err(error) =
         crate::worktree::check_step(&db, &task.execution, &task.node, command_working_dir(&task))
@@ -5013,6 +5201,7 @@ async fn execute_node_task(
                 check: None,
                 questions: None,
                 judge: None,
+                asks: None,
             });
             let outcome = proof::around_command(&db, &task, &command, work).await;
             sending::program_ended(&db, &task, line, &outcome);
@@ -5306,7 +5495,11 @@ async fn execute_agent_task(
             None => return rehearse::show(db, task, crate::rehearsal::Reason::Program),
         };
     }
-    let mut vars = match build_vars(
+    let to = match asking::Addressee::of(db, &task.run_id, task.privacy(db), &profile) {
+        Ok(to) => to,
+        Err(e) => return agent_failure(db, task, node_id, &e),
+    };
+    let vars = match build_vars(
         db,
         &task.workflow_id,
         &task.workflow_name,
@@ -5318,65 +5511,33 @@ async fn execute_agent_task(
             return agent_failure(db, task, node_id, &e.to_string());
         }
     };
+    // With the real values, as its answers are tested when they stand in them.
     let judge = checking::Judge::of(&task.node, vars.clone());
-    task.origins.mark(&mut vars);
-    let template = task.node.config.prompt.clone().unwrap_or_default();
-    let (rendered, missing) = render_prompt(&template, &vars);
-    if !missing.is_empty() {
-        return agent_failure(db, task, node_id, &format!(
-                "Missing prompt variables: {}. Referenced inputs must come from completed upstream nodes.",
-                missing.join(", ")
-            ));
-    }
     let context_rows = match db.list_node_results(&task.run_id) {
         Ok(rows) => rows,
         Err(e) => return agent_failure(db, task, node_id, &e.to_string()),
     };
-    let mut rendered = match crate::prompt::compose_agent_context(
-        &rendered,
-        &task.node.config.context_refs,
-        task.node.config.context_max_chars,
-        &context_rows,
-        &task.origins,
+    let correction = correction_context(db, &task.run_id, node_id, &context_rows);
+    let asking::Question {
+        text: rendered,
+        round: question_round,
+    } = match asking::question(
+        asking::Parts {
+            node: &task.node,
+            vars: vars.clone(),
+            rows: &context_rows,
+            origins: &task.origins,
+            places: &places_of(db, &task.run_id),
+            correction: correction.as_ref(),
+            memory: task.execution.memory.as_ref(),
+            final_step: task.final_step,
+            rehearsal,
+        },
+        &to,
     ) {
-        Ok(prompt) => prompt,
+        Ok(question) => question,
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
-    // Feedback being corrected on this step travels with its prompt.
-    let correction = correction_context(db, &task.run_id, node_id, &context_rows);
-    if let Some((_, section)) = &correction {
-        rendered.push_str(section);
-    }
-    // What earlier runs did, when this run continues a memory.
-    if let Some(memory) = task
-        .execution
-        .memory
-        .as_ref()
-        .filter(|_| task.node.config.include_memory != Some(false))
-    {
-        rendered.push_str(&crate::run_memory::agent_section(memory));
-    }
-    rendered.push_str(&crate::outside::outside_note(&rendered));
-    rendered.push_str(&crate::checks::section(&crate::checks::on(&task.node)));
-    // The workflow's last word gets a short, formatted result for the person.
-    if task.final_step {
-        rendered.push_str(crate::prompt::FINAL_RESULT_SECTION);
-    }
-    // The questions this visit asked with the person's answers, then whether
-    // the step may ask (more). Last, so the reply format is what it reads last.
-    let history = crate::questions::visit_history(&context_rows, node_id);
-    rendered.push_str(&crate::questions::history_section(&history));
-    let question_round = if task.node.config.ask_questions == Some(true) {
-        let allowed = crate::questions::allowed_rounds(task.node.config.max_question_rounds);
-        let asked = u32::try_from(history.len()).unwrap_or(u32::MAX);
-        rendered.push_str(&crate::questions::protocol_section(asked, allowed));
-        (asked < allowed).then_some(asked + 1)
-    } else {
-        None
-    };
-    if rehearsal {
-        rendered.push_str(crate::rehearsal::NOTE);
-    }
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
@@ -5388,6 +5549,8 @@ async fn execute_agent_task(
     // A shared session would go on with what a rehearsal may not do.
     let session = task.node.config.session_group.as_deref();
     if let Some(template) = session.filter(|_| !rehearsal) {
+        let mut vars = vars;
+        task.origins.mark(&mut vars);
         let group = match crate::prompt::render_prompt_strict(template, &vars) {
             Ok(group)
                 if !group.trim().is_empty()
@@ -5570,24 +5733,31 @@ async fn execute_agent_task(
             node: &task.node,
             limits: &task.execution.resolved_limits,
         }),
-        extra_meta: correction.map(|(meta, _)| meta),
+        extra_meta: correction.map(|correction| correction.meta),
         check: None,
         questions: question_round,
         judge: judge.as_ref(),
+        asks: Some((&to, &rendered)),
     })
     .await;
     drop(group_guard);
     outcome
 }
 
+/// The inputs of a run that name a file or a folder.
+fn places_of(db: &SqliteDb, run_id: &str) -> HashSet<String> {
+    let workflow = db.get_run_workflow(run_id).ok().flatten();
+    workflow.as_ref().map(asking::places_in).unwrap_or_default()
+}
+
 /// The feedback a step is being corrected for in this run: the metadata its
-/// rows carry and the section appended to its prompt.
+/// rows carry and what is appended to its prompt.
 fn correction_context(
     db: &SqliteDb,
     run_id: &str,
     node_id: &str,
     rows: &[StoredNodeResult],
-) -> Option<(serde_json::Value, String)> {
+) -> Option<asking::Correction> {
     let items: Vec<crate::feedback::RunFeedback> = db
         .list_feedback(run_id)
         .ok()?
@@ -5604,13 +5774,17 @@ fn correction_context(
         .iter()
         .rev()
         .find(|r| r.node_id == node_id && r.status == "succeeded")
-        .map(|r| r.stdout.as_str())
-        .unwrap_or("(no earlier result)");
+        .map_or("(no earlier result)", |r| r.stdout.as_str())
+        .to_string();
     let meta = serde_json::json!({"correction": {
         "feedbackIds": items.iter().map(|i| i.id).collect::<Vec<_>>(),
         "round": items.iter().filter_map(|i| i.round).max(),
     }});
-    Some((meta, crate::feedback::correction_section(&items, previous)))
+    Some(asking::Correction {
+        meta,
+        items,
+        previous,
+    })
 }
 
 fn agent_failure(db: &SqliteDb, task: &TaskInput, node_id: &str, error: &str) -> TaskOutcome {
@@ -7781,6 +7955,8 @@ struct RetryRequest<'a> {
     questions: Option<u32>,
     /// Tests the answer of an AI step against the checks of the person.
     judge: Option<&'a checking::Judge>,
+    /// An AI step: who gets its question, and the question itself.
+    asks: Option<(&'a asking::Addressee, &'a str)>,
 }
 
 /// The un-injected composed task prompt, used to build one current policy
@@ -7959,6 +8135,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         check,
         questions,
         judge,
+        asks,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -8029,9 +8206,13 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
             .map(|policy| {
                 let mut prompt = current_agent_prompt(db, run_id, policy)?;
                 if let Some(again) = &again {
-                    prompt.push_str(again);
+                    // Its last answer has the real values in it by now.
+                    match asks.and_then(|(to, _)| to.veil.as_ref()) {
+                        Some(veil) => prompt.push_str(&veil.finish(again)?),
+                        None => prompt.push_str(again),
+                    }
                 }
-                match agent {
+                let spec = match agent {
                     Some(a) => build_session_command(
                         &a.profile,
                         &prompt,
@@ -8043,7 +8224,8 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         },
                     ),
                     None => build_agent_command(policy.profile, &prompt, working_dir),
-                }
+                }?;
+                Ok::<_, String>((spec, prompt))
             })
             .transpose()
         {
@@ -8090,6 +8272,20 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         if let (Some(id), Some(marker)) = (live_id, &check) {
             let _ = db.merge_result_metadata(id, "feedbackCheck", marker);
         }
+        let (policy_spec, prompt) = policy_spec.unzip();
+        let said = match (live_id, asks) {
+            (Some(result_id), Some((to, question))) => {
+                let said = asking::Said {
+                    db: Arc::clone(db),
+                    run_id: run_id.to_string(),
+                    result_id,
+                    to: to.clone(),
+                };
+                said.note("task", prompt.as_deref().unwrap_or(question));
+                Some(said)
+            }
+            _ => None,
+        };
         let stream = match (agent, decode) {
             (Some(a), _) => Some(AgentOutput::new(a.profile.adapter)),
             (None, Some(adapter)) => Some(AgentOutput::tolerant(adapter)),
@@ -8134,6 +8330,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
             flag,
             live_id.map(|id| (db.as_ref(), id)),
             stream.clone(),
+            said,
         )
         .await;
         let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
@@ -8201,6 +8398,11 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                             &decoded.permission_denials,
                         ));
                     }
+                }
+                if let Some((to, _)) = asks.filter(|_| started) {
+                    let mut texts = vec![&mut stdout, &mut stderr];
+                    texts.extend(denied.as_mut());
+                    to.settle(&mut texts, &mut metadata, output_folder.as_deref());
                 }
                 if started {
                     stamp_agent_meta(&mut metadata, agent_meta);
@@ -8360,7 +8562,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     return TaskOutcome::Cancelled;
                 }
             }
-            CommandOutcome::Cancelled { stdout, stderr } => {
+            CommandOutcome::Cancelled {
+                mut stdout,
+                mut stderr,
+            } => {
                 let mut metadata = serde_json::json!({});
                 if let Some(a) = agent {
                     metadata["agentSession"] =
@@ -8373,6 +8578,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                     if !decoded.digest.is_empty() {
                         metadata["agentDigest"] = serde_json::json!(decoded.digest);
                     }
+                }
+                if let Some((to, _)) = asks {
+                    let mut texts = [&mut stdout, &mut stderr];
+                    to.settle(&mut texts, &mut metadata, output_folder.as_deref());
                 }
                 stamp_agent_meta(&mut metadata, agent_meta);
                 if let Some(note) = output_note {
@@ -8741,6 +8950,7 @@ async fn run_command_cancellable(
         cancel,
         progress,
         None,
+        None,
     )
     .await
 }
@@ -8787,6 +8997,7 @@ async fn run_command_with_output(
     cancel: &Arc<AtomicBool>,
     progress: Option<(&SqliteDb, i64)>,
     agent_output: Option<Arc<Mutex<AgentOutput>>>,
+    asking: Option<asking::Said>,
 ) -> CommandOutcome {
     if executable.trim().is_empty() {
         return CommandOutcome::Completed {
@@ -8826,11 +9037,15 @@ async fn run_command_with_output(
     let mut work = if executable == crate::direct::PROGRAM && agent_output.is_some() {
         let stop = Arc::new(AtomicBool::new(false));
         let heard = Arc::clone(&capture);
+        let veil = asking.as_ref().and_then(|said| said.to.veil.clone());
         let listener: crate::direct::Listener = Arc::new(move |said| {
             use crate::direct::Said;
+            if let (Said::Sent(part, text), Some(asking)) = (&said, &asking) {
+                asking.note(part, text);
+            }
             if let Ok(mut capture) = heard.lock() {
                 match said {
-                    Said::Alive => capture.append(&[], true),
+                    Said::Alive | Said::Sent(..) => capture.append(&[], true),
                     Said::Out(bytes) => capture.append(bytes, true),
                     Said::Err(text) => capture.append(text.as_bytes(), false),
                 }
@@ -8840,6 +9055,7 @@ async fn run_command_with_output(
             args.to_vec(),
             stdin.unwrap_or_default().to_string(),
             working_dir.map(str::to_string),
+            veil,
             listener,
             Arc::clone(&stop),
         );
@@ -13955,6 +14171,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"complete on retry","u
             max_subagents: Some(2),
             spend_limit_usd: None,
             max_correction_rounds: None,
+            privacy: None,
         });
         run_to_end(&db, &engine, wf, "review-guidance").await;
         let first_prompt = std::fs::read_to_string(first_dir.path().join("stdin")).unwrap();
@@ -14450,6 +14667,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
             max_subagents: Some(2),
             spend_limit_usd: None,
             max_correction_rounds: None,
+            privacy: None,
         });
         run_to_end(&db, &engine, wf, "usage-policy").await;
         let stdin = std::fs::read_to_string(dir.path().join("stdin")).unwrap();
@@ -14654,6 +14872,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"done","usage":{}}'"#;
                 max_subagents: None,
                 spend_limit_usd: None,
                 max_correction_rounds: None,
+                privacy: None,
             }),
             nodes: vec![Node {
                 id: "a".into(),

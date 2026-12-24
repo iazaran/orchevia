@@ -4,6 +4,7 @@
 use crate::commands::{self, AppState};
 use crate::lookout;
 use crate::preflight;
+use crate::private_mode;
 use orchevia_core::browser_inputs::{hidden, visible, PLACES};
 use orchevia_core::connected::Result;
 use orchevia_core::workflow_history::{Change, VersionReason};
@@ -353,6 +354,19 @@ pub(super) async fn dispatch(
             preflight::preflight_connect(state, arg!("workflow"), arg!("by"), arg!("seen")).await?,
         ),
         "start_warnings" => encode(preflight::start_warnings(state)?),
+        "privacy_settings" => encode(private_mode::privacy_settings(state)),
+        "save_privacy_default" => {
+            encode(private_mode::save_privacy_default(state, arg!("privacy"))?)
+        }
+        "preview_ai_text" => encode(
+            private_mode::preview_ai_text(state, arg!("workflow"), arg!("nodeId"), arg!("inputs"))
+                .await?,
+        ),
+        "sent_to_ai" => encode(private_mode::sent_to_ai(
+            state,
+            arg!("runId"),
+            arg!("resultId"),
+        )?),
         "get_run_findings" => encode(commands::get_run_findings(state, arg!("runId"))?),
         "list_notifications" => encode(commands::list_notifications(
             state,

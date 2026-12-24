@@ -116,6 +116,7 @@ const MANNERS = new Set([
   'retry',
   'sessionGroup',
   'sessionMaxTurns',
+  'staysLocal',
   'timeoutSecs',
 ]);
 

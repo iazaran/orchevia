@@ -611,6 +611,9 @@ export function UsageLimitsDialog({
     setError(null);
     void (async () => {
       const limits: WorkflowLimits = {};
+      // It is set in its own place, “What may leave this computer”.
+      if (workflow.limits?.privacy !== undefined)
+        limits.privacy = workflow.limits.privacy;
       if (attempts.trim() !== '') limits.maxAgentAttempts = Number(attempts);
       if (tools.trim() !== '') limits.maxToolCalls = Number(tools);
       if (subagents.trim() !== '') limits.maxSubagents = Number(subagents);

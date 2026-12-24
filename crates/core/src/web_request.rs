@@ -694,6 +694,9 @@ struct Guard {
     /// A rehearsal goes to no address that names an action.
     only_reads: bool,
     acted: AtomicBool,
+    /// Nothing may leave this computer.
+    only_here: bool,
+    left: AtomicBool,
     /// The person's host is in their own network itself.
     own: AtomicBool,
     stopped: AtomicBool,
@@ -707,6 +710,8 @@ impl Guard {
             typed: reach.typed.then_some(host),
             only_reads: reach.only_reads,
             acted: AtomicBool::new(false),
+            only_here: reach.only_here,
+            left: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         })
     }
@@ -714,6 +719,10 @@ impl Guard {
     fn allows(&self, url: &reqwest::Url) -> bool {
         if self.only_reads && crate::rehearsal::acts(url.as_str()) {
             self.acted.store(true, Ordering::SeqCst);
+            return false;
+        }
+        if self.only_here && !is_this_computer(url) {
+            self.left.store(true, Ordering::SeqCst);
             return false;
         }
         let host = url.host_str().unwrap_or_default();
@@ -729,6 +738,9 @@ impl Guard {
     fn problem(&self, host: &str) -> String {
         if self.acted.load(Ordering::SeqCst) {
             return format!("{host} led to an address that may do something. A rehearsal only reads, so it stopped there.");
+        }
+        if self.left.load(Ordering::SeqCst) {
+            return format!("{host} led to an address outside this computer, and nothing of this workflow may leave it. So it stopped there.");
         }
         format!("{host} led into your own network, so nothing was read there. Enter that address yourself if you trust it.")
     }
@@ -828,7 +840,12 @@ async fn once(
         return Err(guard.problem(&host).into());
     }
     let moved = Arc::new(AtomicBool::new(false));
-    let client = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder();
+    if guard.only_here {
+        // A proxy would be another computer.
+        client = client.no_proxy();
+    }
+    let client = client
         .timeout(timeout)
         .connect_timeout(Duration::from_secs(20).min(timeout))
         .redirect(redirects(
@@ -857,7 +874,8 @@ async fn once(
         call = call.body(body.clone());
     }
     let mut response = call.send().await.map_err(|error| {
-        if guard.stopped.load(Ordering::SeqCst) || guard.acted.load(Ordering::SeqCst) {
+        let stopped = [&guard.stopped, &guard.acted, &guard.left];
+        if stopped.iter().any(|one| one.load(Ordering::SeqCst)) {
             return Failed::from(guard.problem(&host));
         }
         Failed {
@@ -1010,6 +1028,8 @@ pub struct Reach {
     pub typed: bool,
     /// It must not do anything there, as in a rehearsal.
     pub only_reads: bool,
+    /// Only an address on this computer, also after a redirect.
+    pub only_here: bool,
 }
 
 /// Send a request, with up to `tries` tries when another one can help.

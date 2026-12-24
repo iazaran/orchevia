@@ -221,7 +221,7 @@ fn run_checks(profile: &AgentProfile, timeout: Duration) -> Vec<SetupCheckItem> 
             return items;
         }
     };
-    let outcome = match crate::direct::run(&spec, Some(timeout), None) {
+    let outcome = match crate::direct::run(&spec, None, Some(timeout), None) {
         Ok(result) => decode(profile, &result),
         Err(e) => {
             items.push(item(

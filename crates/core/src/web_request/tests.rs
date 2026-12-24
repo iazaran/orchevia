@@ -400,6 +400,7 @@ async fn a_rehearsal_follows_no_address_that_acts() {
             let reach = Reach {
                 typed: true,
                 only_reads: true,
+                only_here: false,
             };
             let limit = Duration::from_secs(10);
             let vars = HashMap::new();

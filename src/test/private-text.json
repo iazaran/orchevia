@@ -1,0 +1,368 @@
+{
+  "about": "What the rules for private texts find, in crates/core/src/private_text.rs and in src/lib/private-text.ts. All names and numbers are invented or are the published examples of their format.",
+  "cases": [
+    {
+      "text": "",
+      "found": []
+    },
+    {
+      "text": "Write a short summary of the week for the team.",
+      "found": []
+    },
+    {
+      "text": "Mail jan.peeters@example.be or to: info@sub.example.co.uk.",
+      "found": [
+        ["mail", "jan.peeters@example.be"],
+        ["mail", "info@sub.example.co.uk"]
+      ]
+    },
+    {
+      "text": "logo@2x.png and lodash@4.17.21 and git@github.com:owner/repo.git",
+      "found": []
+    },
+    {
+      "text": "https://example.com/?to=lea%40example.fr",
+      "found": [["mail", "lea%40example.fr"]]
+    },
+    {
+      "text": "Call +32 475 12 34 56, 0475/12.34.56 or (02) 123 45 67.",
+      "found": [
+        ["phone", "+32 475 12 34 56"],
+        ["phone", "0475/12.34.56"],
+        ["phone", "(02) 123 45 67"]
+      ]
+    },
+    {
+      "text": "Tél. 06 12 34 56 78, 0031 6 12345678, 030 12345678, +49 (0)30 1234567",
+      "found": [
+        ["phone", "06 12 34 56 78"],
+        ["phone", "0031 6 12345678"],
+        ["phone", "030 12345678"],
+        ["phone", "+49 (0)30 1234567"]
+      ]
+    },
+    {
+      "text": "Tel: 12 34 56",
+      "found": [["phone", "12 34 56"]]
+    },
+    {
+      "text": "On 01.02.2026 14:30 we sold 1250 pieces for EUR 12,500.00 (order 2026-0012345).",
+      "found": []
+    },
+    {
+      "text": "From 24-12-2026 to 2026-12-27, invoice 20260117, 3 nights, 09:00.",
+      "found": []
+    },
+    {
+      "text": "Pay to BE71 0961 2345 6769, NL91ABNA0417164300 or de89 3704 0044 0532 0130 00 today.",
+      "found": [
+        ["iban", "BE71 0961 2345 6769"],
+        ["iban", "NL91ABNA0417164300"],
+        ["iban", "de89 3704 0044 0532 0130 00"]
+      ]
+    },
+    {
+      "text": "FR14 2004 1010 0505 0001 3M02 606",
+      "found": [["iban", "FR14 2004 1010 0505 0001 3M02 606"]]
+    },
+    {
+      "text": "Product BE71 961 234 567 is no account.",
+      "found": []
+    },
+    {
+      "text": "IBAN: BE71 0961 2345 6770 (typed by hand)",
+      "found": [["iban", "BE71 0961 2345 6770"]]
+    },
+    {
+      "text": "He wrote BE71 0961 234…",
+      "found": [["iban", "BE71 0961 234"]]
+    },
+    {
+      "text": "Card 4111 1111 1111 1111 123, 5555-5555-5555-4444, 378282246310005.",
+      "found": [
+        ["card", "4111 1111 1111 1111"],
+        ["card", "5555-5555-5555-4444"],
+        ["card", "378282246310005"]
+      ]
+    },
+    {
+      "text": "Parcel 4111 1111 1111 1112 and EAN 5412345678908",
+      "found": []
+    },
+    {
+      "text": "Rijksregister 85.07.30-033.28, plain 85073003328, wrong 85.07.30-033.29",
+      "found": [
+        ["nationalNumber", "85.07.30-033.28"],
+        ["nationalNumber", "85073003328"]
+      ]
+    },
+    {
+      "text": "NIR 2 55 08 14 168 025 38",
+      "found": [["nationalNumber", "2 55 08 14 168 025 38"]]
+    },
+    {
+      "text": "Steuer-ID 86095742719, not 86095742718",
+      "found": [["nationalNumber", "86095742719"]]
+    },
+    {
+      "text": "BSN\n111222333\n111222334",
+      "found": [["nationalNumber", "111222333"]]
+    },
+    {
+      "text": "Order 111222333",
+      "found": []
+    },
+    {
+      "text": "TVA BE 0477.472.701, 0477.472.701, NL123456789B01, ATU12345678, FR 12 345 678 901",
+      "found": [
+        ["vatNumber", "BE 0477.472.701"],
+        ["vatNumber", "0477.472.701"],
+        ["vatNumber", "NL123456789B01"],
+        ["vatNumber", "ATU12345678"],
+        ["vatNumber", "FR 12 345 678 901"]
+      ]
+    },
+    {
+      "text": "Date of birth: 12/03/1980. Née le 4 février 1991. Geboren am 5. März 1975. Geboortedatum 1-2-2003.",
+      "found": [
+        ["birthDate", "12/03/1980"],
+        ["birthDate", "4 février 1991"],
+        ["birthDate", "5. März 1975"],
+        ["birthDate", "1-2-2003"]
+      ]
+    },
+    {
+      "text": "She arrives on 12/03/2027.",
+      "found": []
+    },
+    {
+      "text": "Kerkstraat 12 bus 3, 9000 Gent",
+      "found": [["address", "Kerkstraat 12 bus 3, 9000 Gent"]]
+    },
+    {
+      "text": "Hauptstr. 5, 10115 Berlin\nLange Weg 7\nSpring 2026",
+      "found": [
+        ["address", "Hauptstr. 5, 10115 Berlin"],
+        ["address", "Lange Weg 7"]
+      ]
+    },
+    {
+      "text": "12 bis rue de la Paix, 75002 Paris",
+      "found": [["address", "12 bis rue de la Paix, 75002 Paris"]]
+    },
+    {
+      "text": "Rue de l'Église 16\n1000 Bruxelles",
+      "found": [
+        ["address", "Rue de l'Église 16"],
+        ["address", "1000 Bruxelles"]
+      ]
+    },
+    {
+      "text": "221b Baker Street, London NW1 6XE",
+      "found": [
+        ["address", "221b Baker Street, London"],
+        ["address", "NW1 6XE"]
+      ]
+    },
+    {
+      "text": "Please place the order for 12 rooms close to the road 5 times.",
+      "found": []
+    },
+    {
+      "text": "{\"address\": \"Villa Sonne, Dorf 3\"}",
+      "found": [["address", "Villa Sonne, Dorf 3"]]
+    },
+    {
+      "text": "Password: hunter2!\nmot de passe : Soleil-99\nThe door code is 4711#",
+      "found": [
+        ["secret", "hunter2!"],
+        ["secret", "Soleil-99"],
+        ["secret", "4711#"]
+      ]
+    },
+    {
+      "text": "The password is required. Password: none",
+      "found": []
+    },
+    {
+      "text": "postgres://app:s3cr3t@db.example.com/x",
+      "found": [["secret", "s3cr3t@db.example.com"]]
+    },
+    {
+      "text": "Key sk-test_abcdefghijklmnop1234 and commit 0123456789abcdef0123456789abcdef01234567",
+      "found": [["secret", "sk-test_abcdefghijklmnop1234"]]
+    },
+    {
+      "text": "-----BEGIN PRIVATE KEY-----\nMIIBVQ\nabc=\n-----END PRIVATE KEY-----\nend",
+      "found": [
+        ["secret", "-----BEGIN PRIVATE KEY-----\nMIIBVQ\nabc=\n-----END PRIVATE KEY-----"]
+      ]
+    },
+    {
+      "text": "From 203.0.113.7 and 2001:db8::1, not 127.0.0.1, 999.1.1.1 or 10:30:45",
+      "found": [
+        ["ipAddress", "203.0.113.7"],
+        ["ipAddress", "2001:db8::1"]
+      ]
+    },
+    {
+      "text": "Dear Mr Peeters,\nThank you. Peeters called. MR PEETERS too.",
+      "found": [
+        ["person", "Peeters"],
+        ["person", "Peeters"],
+        ["person", "PEETERS"]
+      ]
+    },
+    {
+      "text": "Dear Anna van der Berg,\nHello team, Dear Sir or Madam, Hi there!",
+      "found": [["person", "Anna van der Berg"]]
+    },
+    {
+      "text": "Bonjour Madame Lefèvre,\nSehr geehrte Frau Dr. Müller-Lüdenscheid,\nBeste Koen,",
+      "found": [
+        ["person", "Lefèvre"],
+        ["person", "Müller-Lüdenscheid"],
+        ["person", "Koen"]
+      ]
+    },
+    {
+      "text": "Mit freundlichen Grüßen\nKlaus Beispiel\n\nKind regards,\n\nJ. Smith",
+      "found": [
+        ["person", "Klaus Beispiel"],
+        ["person", "J. Smith"]
+      ]
+    },
+    {
+      "text": "From: Marie Dupont <marie@example.fr>\nTo: \"Booking Team\" <info@example.com>\nDe: Paul Martin",
+      "found": [
+        ["person", "Marie Dupont"],
+        ["mail", "marie@example.fr"],
+        ["mail", "info@example.com"],
+        ["person", "Paul Martin"]
+      ]
+    },
+    {
+      "text": "Name: jan peeters\nGuest: Sofia Rossi Phone: 0475 12 34 56\nVoyageur : Léa Petit\nFile name: Quarterly Report",
+      "found": [
+        ["person", "jan peeters"],
+        ["person", "Sofia Rossi"],
+        ["phone", "0475 12 34 56"],
+        ["person", "Léa Petit"]
+      ]
+    },
+    {
+      "text": "[{\"guest\":\"Sofia Rossi\",\"room\":\"Blue\"},{\"guest\":\"Tom O'Hara\",\"room\":\"Red\"}]",
+      "found": [
+        ["person", "Sofia Rossi"],
+        ["person", "Tom O'Hara"]
+      ]
+    },
+    {
+      "text": "Room;Guest;Nights\nBlue;Sofia Rossi;3\nRed;Ola Nord;2\n\nRed;Green;1",
+      "found": [
+        ["person", "Sofia Rossi"],
+        ["person", "Ola Nord"]
+      ]
+    },
+    {
+      "text": "Guest: Theresa May. In May we saw Theresa.",
+      "found": [
+        ["person", "Theresa"],
+        ["person", "Theresa"]
+      ]
+    },
+    {
+      "text": "The PROJECT Falcon starts. falcon's plan, Falcons, unfalconed, Blue   Bird",
+      "own": ["Falcon", "blue bird", "x"],
+      "found": [
+        ["ownWord", "Falcon"],
+        ["ownWord", "falcon"],
+        ["ownWord", "Falcon"],
+        ["ownWord", "Blue   Bird"]
+      ]
+    },
+    {
+      "text": "Hidden mail anna.falcon@example.com",
+      "own": ["falcon"],
+      "found": [["mail", "anna.falcon@example.com"]]
+    },
+    {
+      "text": "{\"name\":\"api_key\",\"list\":[{\"name\":\"House rules\"},{\"name\":\"Jan van den Berg\"}]}",
+      "found": [["person", "Jan van den Berg"]]
+    },
+    {
+      "text": "DNI 12345678Z, 12.345.678-Z or 12345678 Z, not 12345678A. NIE X1234567L and Y-1234567-X.",
+      "found": [
+        ["nationalNumber", "12345678Z"],
+        ["nationalNumber", "12.345.678-Z"],
+        ["nationalNumber", "12345678 Z"],
+        ["nationalNumber", "X1234567L"],
+        ["nationalNumber", "Y-1234567-X"]
+      ]
+    },
+    {
+      "text": "CIF B12345674 y A-58818501, no B12345675. NIF-IVA ESB12345674.",
+      "found": [
+        ["vatNumber", "B12345674"],
+        ["vatNumber", "A-58818501"],
+        ["vatNumber", "ESB12345674"]
+      ]
+    },
+    {
+      "text": "Llame al 612 34 56 78 o al 91 123 45 67. Móvil: 612 345 678. Son 612 345 euros.",
+      "found": [
+        ["phone", "612 34 56 78"],
+        ["phone", "91 123 45 67"],
+        ["phone", "612 345 678"]
+      ]
+    },
+    {
+      "text": "Estimada Sra. García Márquez:\nMuchas gracias.\nUn cordial saludo,\nLucía Ortega",
+      "found": [
+        ["person", "García Márquez"],
+        ["person", "Lucía Ortega"]
+      ]
+    },
+    {
+      "text": "Hola Mateo, buenos días a todos. Estimados señores: Gracias, equipo.",
+      "found": [["person", "Mateo"]]
+    },
+    {
+      "text": "Nombre: Lucía Ortega\nHuésped: Mateo Ruiz de la Torre\nNombre: Cliente",
+      "found": [
+        ["person", "Lucía Ortega"],
+        ["person", "Mateo Ruiz de la Torre"]
+      ]
+    },
+    {
+      "text": "Nacida el 3 de mayo de 1985. Fecha de nacimiento: 12/03/1980. Llega el 3 de mayo de 2027.",
+      "found": [
+        ["birthDate", "3 de mayo de 1985"],
+        ["birthDate", "12/03/1980"]
+      ]
+    },
+    {
+      "text": "Calle de Alcalá, 45, 3º B, 28014 Madrid\nC/ Gran Vía 12\nAvda. de los Olivos 7, 41001 Sevilla",
+      "found": [
+        ["address", "Calle de Alcalá, 45, 3º B, 28014 Madrid"],
+        ["address", "C/ Gran Vía 12"],
+        ["address", "Avda. de los Olivos 7, 41001 Sevilla"]
+      ]
+    },
+    {
+      "text": "Contraseña: Girasol-88\nLa contraseña es girasol88. La clave está en la recepción.",
+      "found": [
+        ["secret", "Girasol-88"],
+        ["secret", "girasol88"]
+      ]
+    },
+    {
+      "text": "Dear Mr Peeters:\nEstimado D. Mateo Ruiz: le escribo por su reserva.\nDon Mateo ya pagó.",
+      "found": [
+        ["person", "Peeters"],
+        ["person", "Mateo Ruiz"],
+        ["person", "Mateo"]
+      ]
+    }
+  ]
+}

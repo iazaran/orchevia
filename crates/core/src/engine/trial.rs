@@ -39,6 +39,7 @@ const MANNERS: &[&str] = &[
     "retry",
     "sessionGroup",
     "sessionMaxTurns",
+    "staysLocal",
     "timeoutSecs",
 ];
 
@@ -76,7 +77,7 @@ fn question(
     if node.kind == NodeKind::Agent {
         let id = node.config.agent_profile_id.as_deref().unwrap_or("");
         let profile = db.get_effective_agent_profile(id).ok().flatten();
-        let mut ai = serde_json::to_value(profile).unwrap_or_default();
+        let mut ai = serde_json::to_value(&profile).unwrap_or_default();
         if let Some(all) = ai.as_object_mut() {
             for name in ["id", "name", "bestFor", "role", "defaultTimeoutSecs"] {
                 all.remove(name);
@@ -105,6 +106,12 @@ fn question(
             .collect();
         if !told.is_empty() {
             parts["told"] = serde_json::json!(crate::checks::section(&told));
+        }
+        // With "Person 1" in its text an AI can answer something else.
+        let privacy = task.privacy(db);
+        let outside = profile.is_some_and(|ai| !crate::private_mode::provider(&ai).here);
+        if privacy.hides() && outside {
+            parts["shown"] = serde_json::json!(privacy.shown);
         }
     }
     if let Some(id) = crate::nested::target(node) {
@@ -562,7 +569,15 @@ fn look(
         if kept && !corrections.contains(&row.id) {
             let mut structured = about(row);
             if let Some(all) = structured.as_object_mut() {
-                for name in ["rehearsed", "asked", "stored", "notDispatched", "exact"] {
+                for name in [
+                    "rehearsed",
+                    "asked",
+                    "stored",
+                    "notDispatched",
+                    "exact",
+                    // It says what an AI got then. Now none is asked.
+                    crate::private_mode::TOLD,
+                ] {
                     all.remove(name);
                 }
                 // An answer of then keeps the time that it took then.

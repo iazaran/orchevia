@@ -22,6 +22,16 @@ import {
   type LocalAi,
 } from './ai-services';
 import type { DraftResource, ResourceState } from './draft-review';
+import { MockPrivacy } from './mock-private';
+import {
+  conflictsIn,
+  stricter,
+  type AiPreview,
+  type Hidden,
+  type Privacy,
+  type PrivacySettings,
+  type SentText,
+} from './private-mode';
 import {
   checkNested,
   isNestedRun,
@@ -914,6 +924,28 @@ export interface Backend {
   preflightConnect(workflow: Workflow, by: Starter, seen: string[]): Promise<Finding[]>;
   /** The problems of schedules and watchers that are in the Inbox. */
   startWarnings(): Promise<StartWarning[]>;
+  /** What may leave this computer for every workflow without its own choice. */
+  privacySettings(): Promise<PrivacySettings>;
+  savePrivacyDefault(privacy: Privacy): Promise<void>;
+  /** "Always hide these words". Only for the person at the computer. */
+  ownHiddenWords(): Promise<string[]>;
+  saveOwnHiddenWords(words: string[]): Promise<string[]>;
+  /** The text that the AI of a step gets, as a run would send it now. */
+  previewAiText(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): Promise<AiPreview>;
+  /** The values behind its stand-ins. Only for the person at the computer. */
+  previewHiddenValues(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): Promise<Hidden[]>;
+  /** What the AI of one try of a step really got. */
+  sentToAi(runId: string, resultId: number): Promise<SentText[]>;
+  /** The values behind its stand-ins. Only for the person at the computer. */
+  hiddenFromAi(runId: string, resultId: number): Promise<Hidden[]>;
   getRunFindings(runId: string): Promise<GroupedFinding[]>;
   listNotifications(limit?: number, unreadOnly?: boolean): Promise<Notification[]>;
   markNotificationRead(id: number): Promise<void>;
@@ -1802,6 +1834,38 @@ class TauriBackend implements Backend {
   }
   startWarnings(): Promise<StartWarning[]> {
     return this.invoke('start_warnings', {});
+  }
+  privacySettings(): Promise<PrivacySettings> {
+    return this.invoke('privacy_settings');
+  }
+  savePrivacyDefault(privacy: Privacy): Promise<void> {
+    return this.invoke('save_privacy_default', { privacy });
+  }
+  ownHiddenWords(): Promise<string[]> {
+    return this.invoke('own_hidden_words');
+  }
+  saveOwnHiddenWords(words: string[]): Promise<string[]> {
+    return this.invoke('save_own_hidden_words', { words });
+  }
+  previewAiText(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): Promise<AiPreview> {
+    return this.invoke('preview_ai_text', { workflow, nodeId, inputs });
+  }
+  previewHiddenValues(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): Promise<Hidden[]> {
+    return this.invoke('preview_hidden_values', { workflow, nodeId, inputs });
+  }
+  sentToAi(runId: string, resultId: number): Promise<SentText[]> {
+    return this.invoke('sent_to_ai', { runId, resultId });
+  }
+  hiddenFromAi(runId: string, resultId: number): Promise<Hidden[]> {
+    return this.invoke('hidden_from_ai', { runId, resultId });
   }
   getRunFindings(runId: string): Promise<GroupedFinding[]> {
     return this.invoke('get_run_findings', { runId });
@@ -2977,6 +3041,8 @@ class MockBackend implements Backend {
             ) ?? this.missingForAgent(node);
           if (problem !== null) throw new Error(problem);
         }
+        const refused = this.privacyProblem(each, this.privacy.of(workflow), shown);
+        if (refused !== null) throw new Error(refused);
       }
     if (isMotif(workflow)) {
       validateMotif(workflow, resolveRunInputs(workflow.inputs ?? [], inputs));
@@ -4524,6 +4590,19 @@ class MockBackend implements Backend {
               },
             });
           }
+          if (run !== undefined)
+            live.structuredJson = JSON.stringify({
+              ...resultMetadata(live),
+              privacy: this.privacy.ask(
+                this.firstRun(run).id,
+                runId,
+                live.id,
+                prompt,
+                Object.values(vars),
+                profile,
+                this.privacyOfRun(run),
+              ),
+            });
           const correction = this.correctionMeta(runId, nodeId);
           if (correction.correction !== undefined)
             live.structuredJson = JSON.stringify({
@@ -7855,6 +7934,7 @@ class MockBackend implements Backend {
   }
 
   private settings = new Map<string, string>();
+  private privacy = new MockPrivacy(this.settings);
 
   private automationUnsupported(): never {
     throw new Error('Automation APIs need the desktop app (browser mock).');
@@ -8089,6 +8169,90 @@ class MockBackend implements Backend {
     return this.lookAhead(workflow, by);
   }
 
+  async privacySettings(): Promise<PrivacySettings> {
+    return this.privacy.settingsNow();
+  }
+  async savePrivacyDefault(privacy: Privacy): Promise<void> {
+    this.privacy.saveForAll(privacy);
+    this.persist();
+  }
+  async ownHiddenWords(): Promise<string[]> {
+    return this.privacy.words();
+  }
+  async saveOwnHiddenWords(words: string[]): Promise<string[]> {
+    const saved = this.privacy.saveWords(words);
+    this.persist();
+    return saved;
+  }
+  async previewAiText(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): Promise<AiPreview> {
+    return this.previewOf(workflow, nodeId, inputs).preview;
+  }
+  async previewHiddenValues(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): Promise<Hidden[]> {
+    return this.previewOf(workflow, nodeId, inputs).hidden;
+  }
+  async sentToAi(runId: string, resultId: number): Promise<SentText[]> {
+    return this.privacy.sentTo(runId, resultId);
+  }
+  async hiddenFromAi(runId: string, resultId: number): Promise<Hidden[]> {
+    return this.privacy.hiddenFrom(runId, resultId);
+  }
+
+  private previewOf(
+    workflow: Workflow,
+    nodeId: string,
+    inputs: Record<string, string>,
+  ): ReturnType<MockPrivacy['preview']> {
+    const run = this.runs.find(
+      (one) =>
+        one.workflowId === workflow.id &&
+        one.execution?.trial === undefined &&
+        one.execution?.options.dryRun !== true &&
+        one.execution?.options.rehearsal !== true,
+    );
+    const rows = run === undefined ? [] : (this.results.get(run.id) ?? []);
+    return this.privacy.preview(
+      workflow,
+      nodeId,
+      inputs,
+      this.effectiveProfiles(),
+      run && { run, rows },
+    );
+  }
+
+  /** What counts for a run: the stricter one of its own choice and of the
+   * runs above it. */
+  private privacyOfRun(run: StoredRun): Privacy {
+    const workflow = this.runWorkflows.get(run.id);
+    const own =
+      workflow === undefined ? this.privacy.forAll() : this.privacy.of(workflow);
+    const above = this.runs.find((one) => one.id === run.execution?.nested?.parentRunId);
+    return above === undefined ? own : stricter(own, this.privacyOfRun(above));
+  }
+
+  /** The first step that the choice of its workflow refuses. */
+  private privacyProblem(
+    workflow: Workflow,
+    top: Privacy,
+    shown?: ReadonlyMap<string, unknown>,
+  ): string | null {
+    const found = conflictsIn(stricter(this.privacy.of(workflow), top), workflow, {
+      profiles: this.effectiveProfiles(),
+      servers: [...this.mcpServers.values()],
+    }).filter(({ node }) => shown?.has(node.id) !== true);
+    const [first] = found;
+    return first === undefined
+      ? null
+      : `Step “${first.node.label ?? first.node.id}”: ${first.conflict.problem} ${first.conflict.fix}`;
+  }
+
   private async lookAhead(workflow: Workflow, by: Starter): Promise<PreflightReport> {
     const profiles = this.effectiveProfiles();
     const { budget, spentUsd } = await this.budgetStatus();
@@ -8113,6 +8277,12 @@ class MockBackend implements Backend {
         ),
       passes: (workflowId, nodeId) =>
         passing.some((one) => one.workflowId === workflowId && one.nodeId === nodeId),
+      privacy: this.privacy.of(workflow),
+      forAll: this.privacy.forAll(),
+      servers: [...this.mcpServers.values()],
+      neverRan: !this.runs.some((run) => run.workflowId === workflow.id),
+      previewOf: (nodeId, inputs) =>
+        this.privacy.preview(workflow, nodeId, inputs, profiles).preview,
     });
   }
 

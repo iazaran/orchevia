@@ -8,6 +8,8 @@ Orchevia works with your AI in two ways:
   see [Agents without a program](#agents-without-a-program).
 
 Orchevia itself needs no account. Your AI gets the text of its steps and the files it reads.
+You can hide personal data first, or let nothing leave your computer: see
+[what may leave this computer](./security.md#what-may-leave-this-computer-v120).
 
 ## Agents without a program
 
@@ -510,6 +512,11 @@ Invoking a profile runs a third-party CLI that **may send your prompt and reposi
 content to its own provider** according to that tool's behavior. Orchevia cannot make
 Claude/Codex offline and does not claim to. The Agents UI and node inspector surface
 this before every run; approval gates let you review plans before implementation runs.
+
+**What the AI gets** in an AI step shows the exact text and where it goes. You can choose that personal
+data is hidden first, or that nothing leaves this computer. A program that opens files by itself, such as
+Claude Code or Codex, reads them as they are. See
+[what may leave this computer](./security.md#what-may-leave-this-computer-v120).
 
 ## Recommended setup
 

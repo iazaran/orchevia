@@ -11,6 +11,7 @@ import {
   type TouchLabel as Label,
   type TouchNames,
 } from '../lib/touch';
+import { MAY_LEAVE } from '../lib/private-mode';
 import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon, type IconName } from './Icon';
@@ -26,6 +27,7 @@ type Saved = Pick<
 export function useTouchNames(): Omit<TouchNames, 'lookup'> {
   const profiles = useAppStore((s) => s.profiles);
   const servers = useAppStore((s) => s.mcpServers);
+  const privacy = useAppStore((s) => s.privacy.forAll);
   const [saved, setSaved] = useState<Saved>({});
   useEffect(() => {
     let alive = true;
@@ -50,7 +52,10 @@ export function useTouchNames(): Omit<TouchNames, 'lookup'> {
       alive = false;
     };
   }, []);
-  return useMemo(() => ({ ...saved, profiles, servers }), [saved, profiles, servers]);
+  return useMemo(
+    () => ({ ...saved, profiles, servers, privacy }),
+    [saved, profiles, servers, privacy],
+  );
 }
 
 /** Whether an approval goes on by itself now, in any of these workflows. When
@@ -118,39 +123,62 @@ export function TouchList({ label }: { label: Label }): React.JSX.Element {
   const groups = (Object.keys(TOUCH_TITLES) as TouchGroup[]).filter((group) =>
     label.touches.some((one) => one.group === group),
   );
+  const choice = <ChosenPrivacy label={label} />;
   if (groups.length === 0 && label.keys.length === 0)
-    return <p className="field-hint">It touches nothing outside this run.</p>;
+    return (
+      <>
+        <p className="field-hint">It touches nothing outside this run.</p>
+        {choice}
+      </>
+    );
   return (
-    <dl className="touch-label">
-      {groups.map((group) => (
-        <div key={group} className={`touch-group touch-${group}`}>
-          <dt>
-            <Icon name={ICONS[group]} size={16} />
-            {TOUCH_TITLES[group]}
-          </dt>
-          {label.touches
-            .filter((one) => one.group === group)
-            .map((one) => (
-              <dd key={one.what}>
-                {one.what}{' '}
-                {one.where.length > 0 && <strong>{one.where.join(', ')}</strong>}
-                {one.asks && <span className="touch-asks">only after your yes</span>}
-              </dd>
-            ))}
-        </div>
-      ))}
-      {label.keys.length > 0 && (
-        <div className="touch-group">
-          <dt>
-            <Icon name="key" size={16} />
-            Keys it signs in with
-          </dt>
-          <dd>
-            <strong>{label.keys.join(', ')}</strong>
-          </dd>
-        </div>
-      )}
-    </dl>
+    <>
+      <dl className="touch-label">
+        {groups.map((group) => (
+          <div key={group} className={`touch-group touch-${group}`}>
+            <dt>
+              <Icon name={ICONS[group]} size={16} />
+              {TOUCH_TITLES[group]}
+            </dt>
+            {label.touches
+              .filter((one) => one.group === group)
+              .map((one) => (
+                <dd key={one.what}>
+                  {one.what}{' '}
+                  {one.where.length > 0 && <strong>{one.where.join(', ')}</strong>}
+                  {one.asks && <span className="touch-asks">only after your yes</span>}
+                </dd>
+              ))}
+          </div>
+        ))}
+        {label.keys.length > 0 && (
+          <div className="touch-group">
+            <dt>
+              <Icon name="key" size={16} />
+              Keys it signs in with
+            </dt>
+            <dd>
+              <strong>{label.keys.join(', ')}</strong>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {choice}
+    </>
+  );
+}
+
+/** What may leave this computer, and the steps that do not fit that. */
+function ChosenPrivacy({ label }: { label: Label }): React.JSX.Element | null {
+  const { privacy, refused = [] } = label;
+  if (privacy === undefined) return null;
+  return (
+    <p className="touch-privacy">
+      What may leave this computer: <strong>{MAY_LEAVE[privacy.mayLeave].name}</strong>.
+      {privacy.mayLeave === 'hide' && ' Rules cannot find everything.'}
+      {refused.length > 0 &&
+        ` With this choice it does not start, because of: ${refused.join(', ')}.`}
+    </p>
   );
 }
 

@@ -13,14 +13,22 @@ import {
   type AgentProfile,
   type AppPermissionDefault,
 } from './agents';
-import { connectionHost, staysHere } from './ai-services';
+import { connectionHost } from './ai-services';
 import type { AlertChannel } from './alerts';
 import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { draftPlace, type OutlookAccount } from './outlook';
-import { nestedSteps, type WorkflowLookup } from './nested';
+import { nestedBelow, nestedSteps, type WorkflowLookup } from './nested';
 import { readableText } from './plain-condition';
 import { messageTarget, siteOf } from './plain-steps';
+import {
+  conflictsIn,
+  EVERYTHING,
+  ownPrivacy,
+  providerOf,
+  stricter,
+  type Privacy,
+} from './private-mode';
 import { isSeenToRead } from './rehearsal';
 import { missingIn } from './unfinished';
 import {
@@ -47,6 +55,10 @@ export interface TouchLabel {
   touches: Touch[];
   /** Names of saved keys that it signs in with. */
   keys: string[];
+  /** What may leave this computer, when the whole workflow is looked at. */
+  privacy?: Privacy;
+  /** The steps that this choice refuses. */
+  refused?: string[];
 }
 
 /** What is saved in this app and gives the names. */
@@ -61,6 +73,8 @@ export interface TouchNames {
   lookup: WorkflowLookup;
   /** Whether this approval goes on by itself now, as the person agreed. */
   passes?: (workflowId: string, nodeId: string) => boolean;
+  /** What may leave this computer for a workflow without its own choice. */
+  privacy?: Privacy;
 }
 
 /** An approval that waits, or a step of a run above that waits for it. */
@@ -117,8 +131,7 @@ function agentTouches(
     const { connection } = profile;
     const host = connection?.address?.trim() ? connectionHost(connection) : null;
     const who = `${profileProviderName(profile)}${host === null ? '' : ` (${host})`}`;
-    if (profile.adapter === 'direct' && connection && staysHere(connection))
-      add('thinks', 'Asks an AI on this computer', who);
+    if (providerOf(profile).here) add('thinks', 'Asks an AI on this computer', who);
     else add('thinks', 'Gives texts to an AI', who);
     if (hasFullAccess(profile))
       add('changes', 'Can do anything on this computer', `through ${who}`);
@@ -444,7 +457,22 @@ class Collector {
 export function touchLabel(workflow: Workflow, names: TouchNames): TouchLabel {
   const found = new Collector(names);
   found.walk(workflow, startOf(workflow), false, true);
-  return found.label();
+  const privacy = ownPrivacy(workflow) ?? names.privacy ?? EVERYTHING;
+  const all = [workflow, ...nestedBelow(workflow, names.lookup).values()];
+  const refused = all.flatMap((one) => {
+    const own = ownPrivacy(one) ?? names.privacy ?? EVERYTHING;
+    return conflictsIn(stricter(own, privacy), one, {
+      profiles: names.profiles.map((profile) =>
+        resolveForRun(
+          profile,
+          names.permissionDefault ?? null,
+          names.abilities ?? NO_ABILITIES,
+        ),
+      ),
+      ...(names.servers && { servers: names.servers }),
+    }).map(({ node }) => node.label?.trim() || node.id);
+  });
+  return { ...found.label(), privacy, refused: [...new Set(refused)] };
 }
 
 /**
