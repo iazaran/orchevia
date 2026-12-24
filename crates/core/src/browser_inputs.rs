@@ -663,6 +663,7 @@ pub fn check(
         changed.insert(input.name.clone());
         let parts = match input.path_kind() {
             // A list of files is as good as its worst one.
+            Some("files") => crate::workflow::input_files(value),
             Some(_) => crate::file_step::listed(value).unwrap_or_else(|| vec![value.clone()]),
             None => parts(value),
         };
@@ -972,6 +973,25 @@ mod tests {
             &list(&["notes/a.xml", ".ssh/key"]).to_string()
         ));
         assert!(!ok(&listed, &none, r#"[{"path": "/etc/passwd"}]"#));
+        // The same for files that somebody typed, one in each line.
+        let mut several = listed.clone();
+        several.inputs[0].kind = Some("files".into());
+        let lines = |all: &[&str]| all.iter().map(|path| at(path)).collect::<Vec<_>>();
+        assert!(ok(
+            &several,
+            &none,
+            &lines(&["notes/a.xml", "b.pdf"]).join("\n")
+        ));
+        assert!(!ok(
+            &several,
+            &none,
+            &lines(&["notes/a.xml", ".ssh/key"]).join("\n")
+        ));
+        assert!(!ok(
+            &several,
+            &none,
+            &list(&["b.pdf", ".ssh/key"]).to_string()
+        ));
 
         // The e-invoice that a request sends would leave the computer.
         let sends = |path: &str, kind: Option<&str>| {

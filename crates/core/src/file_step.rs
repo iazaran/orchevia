@@ -706,6 +706,31 @@ pub(crate) fn read(place: &Place) -> Result<Done, String> {
     })
 }
 
+/// The texts of several files, each one below its name.
+pub(crate) fn read_all(places: &[Place]) -> Result<Done, String> {
+    let mut text = String::new();
+    let mut room = MAX_TEXT;
+    for place in places {
+        let one = read(place)?.text;
+        let part = format!("=== {} ===\n\n{}\n\n", shown(&place.path), one.trim_end());
+        let Some(left) = room.checked_sub(part.chars().count()) else {
+            return Err(format!(
+                "The files are together longer than the {MAX_TEXT} characters that a step can pass on. Choose fewer files, or let an AI step read them: write their paths in the task."
+            ));
+        };
+        room = left;
+        text.push_str(&part);
+    }
+    Ok(Done {
+        text: text.trim_end().to_string(),
+        note: match places.len() {
+            1 => "Read 1 file.".into(),
+            many => format!("Read {many} files."),
+        },
+        ..Done::default()
+    })
+}
+
 /// UTF-8, the UTF-16 of Windows programs, or the older letters of Excel.
 pub(crate) fn decoded(bytes: &[u8]) -> Option<String> {
     let wide = |bytes: &[u8], order: fn([u8; 2]) -> u16| {

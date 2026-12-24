@@ -36,6 +36,7 @@ import {
   commandArgv,
   commandPublishes,
   findLoopEdges,
+  inputFiles,
   inputPathKind,
   isPublicationStep,
   validateWorkflowLocal,
@@ -457,13 +458,14 @@ export function reviewDraft(
       const kind = inputPathKind(input);
       if (!kind || !JSON.stringify(c).includes('input.' + input.name)) continue;
       if (input.default)
-        resources.push({
-          name: input.default,
-          kind,
-          step,
-          inferred: false,
-          ...directory,
-        });
+        for (const name of kind === 'files' ? inputFiles(input.default) : [input.default])
+          resources.push({
+            name,
+            kind: kind === 'folder' ? kind : 'file',
+            step,
+            inferred: false,
+            ...directory,
+          });
       else
         risks.add(step + ' needs ' + kind + ' input “' + input.name + '” at run time.');
     }

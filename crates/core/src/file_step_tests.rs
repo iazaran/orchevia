@@ -579,6 +579,88 @@ async fn a_run_reads_lists_and_writes_files() {
 }
 
 #[tokio::test]
+async fn a_run_reads_all_the_files_that_the_person_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = crate::paths::real(dir.path()).unwrap();
+    std::fs::write(folder.join("a, b.txt"), "One\n").unwrap();
+    std::fs::write(folder.join("c.txt"), "Two").unwrap();
+    std::fs::write(folder.join("d.pdf"), "%PDF-1.7").unwrap();
+    let bench = Bench::new();
+    let mut wf = one(
+        json!({"action": "read", "path": " {{ input.list }} "}),
+        &folder,
+        Vec::new(),
+    );
+    wf.inputs =
+        vec![
+            serde_json::from_value(json!({"name": "list", "kind": "files", "required": true}))
+                .unwrap(),
+        ];
+    let issues = crate::workflow::validate_workflow(&wf);
+    assert!(issues.is_empty(), "{issues:?}");
+    let whole = |name: &str| crate::paths::with_slashes(&folder.join(name));
+    // One in each line, as people type them, and one of them twice.
+    let typed = format!(
+        "{}\n\"{}\"\r\n{}\n",
+        whole("a, b.txt"),
+        whole("c.txt"),
+        whole("a, b.txt")
+    );
+    assert_eq!(
+        bench.run(&wf, "r1", &typed, json!({})).await,
+        RunStatus::Succeeded
+    );
+    let row = bench.row("r1", "file");
+    assert_eq!(
+        row.stdout,
+        "=== a, b.txt ===\n\nOne\n\n=== c.txt ===\n\nTwo"
+    );
+    assert_eq!(row.stderr, "Read 2 files.");
+    let about: Json = serde_json::from_str(&row.structured_json).unwrap();
+    assert_eq!(about["sources"].as_array().unwrap().len(), 2);
+    let run = bench.db.get_run("r1").unwrap().unwrap();
+    assert_eq!(
+        run.inputs["list"],
+        json!([whole("a, b.txt"), whole("c.txt")]).to_string()
+    );
+    // What went in is no result of the run.
+    let files = crate::outputs::list_run_files(&bench.db, "r1").unwrap();
+    assert!(files.files.is_empty(), "{:?}", files.files);
+    // A file that holds no text stops the step and is named.
+    let list = json!([whole("c.txt"), whole("d.pdf")]).to_string();
+    assert_eq!(
+        bench.run(&wf, "r2", &list, json!({})).await,
+        RunStatus::Failed
+    );
+    let error = bench.row("r2", "file").error.unwrap();
+    assert!(error.contains("'d.pdf' is not a text"), "{error}");
+    // Nothing starts with a file that is gone, a folder or far too many.
+    let refused = |value: String| {
+        let inputs = HashMap::from([("list".to_string(), value)]);
+        let start = bench.engine().start_run(&wf, "r3", &inputs);
+        start.unwrap_err().to_string()
+    };
+    let gone = refused(format!("{}\n{}", whole("c.txt"), whole("gone.txt")));
+    let words = format!(
+        "'list' names a file that is not there: {}",
+        whole("gone.txt")
+    );
+    assert!(gone.contains(&words), "{gone}");
+    let at = refused(whole(""));
+    assert!(at.contains("'list' asks for files, but"), "{at}");
+    let many: Vec<_> = (0..=crate::workflow::MAX_INPUT_FILES)
+        .map(|n| whole(&format!("{n}.txt")))
+        .collect();
+    let many = refused(many.join("\n"));
+    assert!(
+        many.contains("names 201 files, and 200 is the most"),
+        "{many}"
+    );
+    let none = refused(" \n".into());
+    assert!(none.contains("'list' is required"), "{none}");
+}
+
+#[tokio::test]
 async fn a_rehearsal_writes_nothing_and_says_where() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("in.txt"), "Hello").unwrap();

@@ -1090,7 +1090,9 @@ export function TemplatesView(): React.JSX.Element {
                       <li key={input.name}>
                         {input.label ?? input.name}
                         {inputPathKind(input) !== null
-                          ? ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
+                          ? inputPathKind(input) === 'files'
+                            ? ` (one or more files${input.required === true ? '' : ', optional'})`
+                            : ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
                           : (input.options ?? []).length > 0
                             ? ` (choose: ${(input.options ?? []).join(', ')})`
                             : input.default !== undefined && input.default.trim() !== ''

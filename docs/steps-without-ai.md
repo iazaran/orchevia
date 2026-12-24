@@ -222,7 +222,7 @@ anything goes out: [Approve the exact words](execution.md#approve-the-exact-word
 | **Save a text as a file**      | A new file. With a name that is used already, it gets a number: `News (2).md`                                                                 |
 | **Add to a file or a table**   | New lines at the end of a text, or new rows in a CSV table                                                                                    |
 | **Keep records in a table**    | Each invoice, order or booking once in a CSV table. You decide about what is not clear                                                        |
-| **Read a file**                | The text of a file of up to 2 MB                                                                                                              |
+| **Read a file**                | The text of a file of up to 2 MB, or of several files that the workflow asks for                                                              |
 | **List the files of a folder** | Name, path, date and size of each file, newest first. Combine it with **Work on a list** and **Keep only new items** to handle each file once |
 
 It also reads, checks and makes [e-invoices](./e-invoices.md): XML files in UBL or CII, and PDF files

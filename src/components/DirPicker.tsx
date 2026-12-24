@@ -26,18 +26,23 @@ export function canBrowse(): boolean {
  * Renders nothing in the browser preview, where no native dialog exists.
  */
 export function BrowseButton({
+  id,
   pick,
   value,
   onPicked,
+  onPickedAll,
   disabled = false,
   label,
   text = 'Browse…',
   className = 'btn',
 }: {
-  pick: 'folder' | 'file';
+  id?: string;
+  /** `files` lets the person pick more than one (`onPickedAll`). */
+  pick: 'folder' | 'file' | 'files';
   /** The current value; the picker opens there when it is a full path. */
   value?: string;
   onPicked: (path: string) => void;
+  onPickedAll?: (paths: string[]) => void;
   disabled?: boolean;
   /** Accessible name, e.g. "Browse for Document to translate". */
   label?: string;
@@ -54,6 +59,13 @@ export function BrowseButton({
     more: boolean;
   } | null>(null);
   const [error, setError] = useState('');
+  const [marked, setMarked] = useState<string[]>([]);
+  const what = pick === 'files' ? 'files' : 'a ' + pick;
+  const close = (): void => {
+    setError('');
+    setFolders(null);
+    setMarked([]);
+  };
   if (!isDesktop() && !browser) return null;
   const list = (path: string): void => {
     if (!browser) return;
@@ -77,10 +89,11 @@ export function BrowseButton({
         const current = (value ?? '').trim();
         const selected = await open({
           directory: pick === 'folder',
-          multiple: false,
+          multiple: pick === 'files',
           ...(isFullPath(current) ? { defaultPath: current } : {}),
         });
-        if (typeof selected === 'string' && selected !== '') onPicked(selected);
+        if (Array.isArray(selected)) onPickedAll?.(selected);
+        else if (typeof selected === 'string' && selected !== '') onPicked(selected);
       } catch {
         // No dialog available: the path can still be typed.
       } finally {
@@ -92,6 +105,7 @@ export function BrowseButton({
     <>
       <button
         type="button"
+        {...(id === undefined ? {} : { id })}
         className={className}
         style={{ whiteSpace: 'nowrap' }}
         disabled={busy || disabled}
@@ -99,23 +113,16 @@ export function BrowseButton({
         title={
           browser
             ? 'Browse on ' + browser.device
-            : 'Choose a ' + pick + ' with the system picker'
+            : 'Choose ' + what + ' with the system picker'
         }
         {...(label === undefined ? {} : { 'aria-label': label })}
       >
         {busy ? '…' : text}
       </button>
       {browser && (folders || error) && (
-        <Modal
-          label={'Choose a ' + pick}
-          onClose={() => {
-            setError('');
-            setFolders(null);
-          }}
-          closeDisabled={busy}
-        >
+        <Modal label={'Choose ' + what} onClose={close} closeDisabled={busy}>
           <h2 className="modal-title">
-            Choose a {pick} · {browser.device}
+            Choose {what} · {browser.device}
           </h2>
           <div className="modal-body">
             {error && <Notice variant="error">{error}</Notice>}
@@ -136,25 +143,43 @@ export function BrowseButton({
                 )}
                 <div className="paired-folder">
                   {folders.items
-                    .filter((item) => item.folder || pick === 'file')
-                    .map((item) => (
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busy}
-                        key={item.path}
-                        onClick={() => {
-                          if (item.folder) list(item.path);
-                          else {
-                            onPicked(item.path);
-                            setFolders(null);
-                          }
-                        }}
-                      >
-                        {item.name}
-                        {item.folder ? '/' : ''}
-                      </button>
-                    ))}
+                    .filter((item) => item.folder || pick !== 'folder')
+                    .map((item) =>
+                      pick === 'files' && !item.folder ? (
+                        <label key={item.path} className="pick-many">
+                          <input
+                            type="checkbox"
+                            disabled={busy}
+                            checked={marked.includes(item.path)}
+                            onChange={(e) =>
+                              setMarked(
+                                e.target.checked
+                                  ? [...marked, item.path]
+                                  : marked.filter((path) => path !== item.path),
+                              )
+                            }
+                          />
+                          <span dir="auto">{item.name}</span>
+                        </label>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busy}
+                          key={item.path}
+                          onClick={() => {
+                            if (item.folder) list(item.path);
+                            else {
+                              onPicked(item.path);
+                              setFolders(null);
+                            }
+                          }}
+                        >
+                          {item.name}
+                          {item.folder ? '/' : ''}
+                        </button>
+                      ),
+                    )}
                 </div>
                 <p className="field-hint">
                   Browsing shows {folders.more ? 'the first 500 ' : ''}visible items in
@@ -164,17 +189,24 @@ export function BrowseButton({
             )}
           </div>
           <div className="modal-footer">
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => {
-                setError('');
-                setFolders(null);
-              }}
-            >
+            <button type="button" className="btn" disabled={busy} onClick={close}>
               Cancel
             </button>
+            {folders && pick === 'files' && (
+              <button
+                type="button"
+                disabled={busy || marked.length === 0}
+                className="btn btn-primary"
+                onClick={() => {
+                  onPickedAll?.(marked);
+                  close();
+                }}
+              >
+                {marked.length <= 1
+                  ? 'Choose the file'
+                  : `Choose ${String(marked.length)} files`}
+              </button>
+            )}
             {folders && pick === 'folder' && (
               <button
                 type="button"

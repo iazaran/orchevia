@@ -55,6 +55,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   when it ends. You can stop it or delete all of it at any time.
 - **Pick values out of a text** takes names, dates and numbers out of texts that always look the
   same, checks them, and gives each one a name for the later steps.
+- **Several files at once.** A workflow can ask for a file, a folder or, new, several files that
+  you pick one by one. An AI gets all of them, and a step without AI reads their texts.
 - **Read or save a file** saves a result with the date in its name, adds a row to a table for
   Excel or Google Sheets, reads a text and lists what is in a folder. Nothing is overwritten
   unless you ask for it, and **Undo file changes** takes it back.

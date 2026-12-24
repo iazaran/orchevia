@@ -13,7 +13,7 @@ import { signOf } from './record-table';
 import { recordProblems, type RecordWork } from './records';
 import { INVISIBLE } from './watch';
 import { trimLikeRust } from './trim';
-import { normalizePathInput, type WorkflowNode } from './workflow';
+import { listedFiles, normalizePathInput, type WorkflowNode } from './workflow';
 
 export type FileAction =
   | 'read'
@@ -127,6 +127,13 @@ export const MAX_FILES_LISTED = 1000;
 
 export const isTooLong = (text: string): boolean =>
   text.length > MAX_TEXT && Array.from(text).length > MAX_TEXT;
+
+/** What the preview says in the place of a file that it cannot open. */
+export const notReadHere = (name: string): string =>
+  `The text of ${name}. The preview cannot read the files of this computer.`;
+
+export const TOO_LONG_TOGETHER =
+  'The files are together longer than the 200000 characters that a step can pass on. Choose fewer files, or let an AI step read them: write their paths in the task.';
 
 export const tooLong = (name: string): string =>
   `'${name}' is longer than the ${String(MAX_TEXT)} characters that a step can pass on. Let an AI step read it: write its path in the task. Or use a smaller file.`;
@@ -270,6 +277,34 @@ export function onlyAName(work: FileWork, origins: Origins, name: string): boole
   if (name.startsWith('run.') || isPlace(origins, name)) return false;
   return origins.has(name) || (writesFile(work) && !isOwn(origins, name));
 }
+
+/** The files of a step whose path is nothing but one value with a list of them
+ * (`listed_places`). `null`: the path is that of one file or folder. */
+export function filePaths(
+  work: FileWork,
+  origins: Origins,
+  vars: Readonly<Record<string, string>>,
+): string[] | null {
+  const name = /^\{\{\s*([^{}]*?)\s*\}\}$/.exec(work.path.trim())?.[1];
+  const files = name === undefined ? null : listedFiles(vars[name] ?? '');
+  if (name === undefined || files === null) return null;
+  if (onlyAName(work, origins, name))
+    throw new Error(
+      'This list of files comes from a text that somebody else wrote. Use the files that the workflow started with, or a step that lists a folder.',
+    );
+  if (files.length === 0)
+    throw new Error('The list has no file, so there is nothing to read.');
+  return files.map((path) => {
+    const plain = normalizePathInput(path);
+    if (plain.trim() === '' || /[\n\r\0]/.test(plain))
+      throw new Error('The list has something that is not the path of a file.');
+    return plain;
+  });
+}
+
+/** The texts of several files, each one below its name (`read_all`). */
+export const textsOfFiles = (files: readonly { name: string; text: string }[]): string =>
+  files.map(({ name, text }) => `=== ${name} ===\n\n${text.trimEnd()}`).join('\n\n');
 
 /** The path with its values filled in, relative to the step's folder or whole. */
 export function filePath(

@@ -612,6 +612,10 @@ Errors block execution; warnings don't. Current rules:
   a `file://` URI becomes its path and `~/` the home folder; a full path that names
   nothing, or a folder where a file is asked for, refuses the run
   (`input-path-missing`). Relative paths are left to the steps.
+- `kind: "files"` (since 1.2.0) asks for up to 200 files. A run keeps them as a JSON list,
+  such as `["/home/me/a.pdf","/home/me/b.pdf"]`; a value with one path in each line works
+  too. A `file` step whose `path` is exactly `{{input.NAME}}` reads the texts of all of
+  them, each below its name, and a `workflow` step can go through them with `forEach`.
 - runs additionally require the referenced profile to exist and its CLI to be on
   `PATH` (checked at start; missing tools fail with `agent-cli-unavailable`)
 - a `workflow` node needs a `workflowId` (`nested-workflow-required`) that is not its

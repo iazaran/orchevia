@@ -50,6 +50,9 @@ Options for `run`:
 | `--trust`                | With `--file`: trust whatever is in the file now, for CI                           |
 | `--json`                 | Print one JSON object, also for `list` and `status`                                |
 
+For an input that asks for several files, repeat it with the same name:
+`--input letters=a.txt --input letters=b.txt`.
+
 An input that you leave out has its default value. A file or folder may be
 relative to the folder you are in. Do not pass passwords or keys as an input:
 other programs on the computer can read a command line.

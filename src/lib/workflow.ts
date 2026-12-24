@@ -157,18 +157,61 @@ export interface WorkflowInput {
   /** The values a run may use; anything else is refused at run start. */
   options?: string[] | undefined;
   /**
-   * What the value names (v0.5.2): `file` or `folder` give the start form a
-   * Browse button, and a run refuses a full path that is not there. Absent
-   * means text. Any other string is a validation message (mirrors Rust).
+   * What the value names (v0.5.2): `file`, `files` or `folder` give the start
+   * form a Browse button, and a run refuses a full path that is not there.
+   * `files` holds a list (`inputFiles`). Absent means text. Any other string is a validation message (mirrors Rust).
    */
   kind?: string | undefined;
 }
 
 /** The kinds an input may name (Rust `INPUT_KINDS`). */
-export const INPUT_KINDS = ['file', 'folder'] as const;
+export const INPUT_KINDS = ['file', 'files', 'folder'] as const;
 export type InputPathKind = (typeof INPUT_KINDS)[number];
 
-/** `file` or `folder` when the input names a path (Rust `path_kind`). */
+/** The most files that one input can name (Rust `MAX_INPUT_FILES`). */
+export const MAX_INPUT_FILES = 200;
+
+/** The paths of a value that is a list of them: what a trigger found, the files
+ * of a mail, or a step that listed a folder (Rust `file_step::listed`). */
+export function listedFiles(value: string): string[] | null {
+  const text = trimLikeRust(value);
+  if (!text.startsWith('[')) return null;
+  try {
+    const list = JSON.parse(text) as unknown;
+    if (!Array.isArray(list)) return null;
+    const paths = list.map((one: unknown) =>
+      typeof one === 'object' && one !== null && 'path' in one ? one.path : one,
+    );
+    return paths.every((path) => typeof path === 'string') ? paths : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The files that an input of kind `files` names: a list, or one path in each
+ * line, as people type it (Rust `input_files`). */
+export function inputFiles(value: string): string[] {
+  const given = listedFiles(value) ?? value.split(/\r?\n/);
+  return [...new Set(given.filter((path) => trimLikeRust(path) !== ''))];
+}
+
+/** How a run keeps them: as a list, or nothing (Rust `file_list`). */
+export const listOfFiles = (files: readonly string[]): string =>
+  files.length === 0 ? '' : JSON.stringify(files);
+
+/** The clean value of an input that names one file, a folder or several files. */
+export const cleanPaths = (kind: InputPathKind, value: string): string =>
+  kind === 'files'
+    ? listOfFiles([...new Set(inputFiles(value).map(normalizePathInput))])
+    : normalizePathInput(value);
+
+/** An answer of the start form as people read it: a list shows its names. */
+export const inputInWords = (value: string): string =>
+  listedFiles(value)
+    ?.map((path) => path.split(/[\\/]/).at(-1) ?? path)
+    .join(', ') ?? value;
+
+/** `file`, `files` or `folder` when the input names a path (Rust `path_kind`). */
 export function inputPathKind(input: WorkflowInput): InputPathKind | null {
   const kind = trimLikeRust(input.kind ?? '');
   return INPUT_KINDS.find((k) => k === kind) ?? null;
@@ -223,13 +266,14 @@ export function cleanPathInputs(
   const out = { ...values };
   for (const input of workflow.inputs ?? []) {
     const value = out[input.name];
+    const kind = inputPathKind(input);
     if (
-      inputPathKind(input) !== null &&
+      kind !== null &&
       Object.hasOwn(out, input.name) &&
       value !== undefined &&
       exact[input.name] !== value
     )
-      out[input.name] = normalizePathInput(value);
+      out[input.name] = cleanPaths(kind, value);
   }
   return out;
 }
@@ -269,11 +313,12 @@ export function inputSettingsProblem(input: WorkflowInput): string | null {
   if (input.kind !== undefined) {
     const kind = inputPathKind(input);
     if (kind === null)
-      return `Input '${name}' asks for '${trimLikeRust(input.kind)}'; use file, folder or leave it as text.`;
+      return `Input '${name}' asks for '${trimLikeRust(input.kind)}'; use file, files, folder or leave it as text.`;
+    const asked = kind === 'files' ? kind : `a ${kind}`;
     if ((input.options ?? []).length > 0)
-      return `Input '${name}' asks for a ${kind}, so it cannot also offer choices.`;
+      return `Input '${name}' asks for ${asked}, so it cannot also offer choices.`;
     if (input.multiline === true)
-      return `Input '${name}' asks for a ${kind}, so it cannot also be long text.`;
+      return `Input '${name}' asks for ${asked}, so it cannot also be long text.`;
   }
   if (Array.from(input.description ?? '').length > MAX_INPUT_DESCRIPTION_CHARS)
     return `Input '${name}' help text must be at most ${String(MAX_INPUT_DESCRIPTION_CHARS)} characters.`;

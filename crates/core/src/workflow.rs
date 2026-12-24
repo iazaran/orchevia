@@ -80,24 +80,57 @@ pub struct WorkflowInput {
     /// with any other value is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<String>,
-    /// What the value names (v0.5.2): `file` or `folder` give the start form
-    /// a Browse button, and a run refuses a full path that is not there.
-    /// Absent means text. A string, so an unknown kind is a validation
+    /// What the value names (v0.5.2): `file`, `files` or `folder` give the
+    /// start form a Browse button, and a run refuses a full path that is not
+    /// there. `files` holds a list (`input_files`). Absent means text. A string, so an unknown kind is a validation
     /// message rather than a document that cannot be read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
 }
 
 /// The kinds a workflow input may name (mirrored in `workflow.ts`).
-pub const INPUT_KINDS: [&str; 2] = ["file", "folder"];
+pub const INPUT_KINDS: [&str; 3] = ["file", "files", "folder"];
+/// The most files that one input can name (mirrored in `workflow.ts`).
+pub const MAX_INPUT_FILES: usize = 200;
+
+/// The files that an input of kind `files` names: a list, as the start form,
+/// a watcher or a step gives it, or one path in each line, as people type it.
+pub fn input_files(value: &str) -> Vec<String> {
+    let given = crate::file_step::listed(value)
+        .unwrap_or_else(|| value.lines().map(str::to_string).collect());
+    let mut files: Vec<String> = Vec::new();
+    for path in given {
+        if !path.trim().is_empty() && !files.contains(&path) {
+            files.push(path);
+        }
+    }
+    files
+}
+
+/// How a run keeps them: as a list, or nothing (`fileList` in `workflow.ts`).
+pub fn file_list(files: &[String]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    serde_json::json!(files).to_string()
+}
 
 impl WorkflowInput {
-    /// `file` or `folder` when the input names a path on this computer.
+    /// `file`, `files` or `folder` when the input names paths on this computer.
     pub fn path_kind(&self) -> Option<&str> {
         self.kind
             .as_deref()
             .map(str::trim)
             .filter(|kind| INPUT_KINDS.contains(kind))
+    }
+
+    /// The paths in a value of this input. None for an input that is a text.
+    pub fn paths_in(&self, value: &str) -> Vec<String> {
+        match self.path_kind() {
+            Some("files") => input_files(value),
+            Some(_) if !value.trim().is_empty() => vec![value.to_string()],
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -171,18 +204,22 @@ pub fn input_settings_problem(input: &WorkflowInput) -> Option<String> {
     if let Some(kind) = input.kind.as_deref() {
         let Some(kind) = input.path_kind() else {
             return Some(format!(
-                "Input '{name}' asks for '{}'; use file, folder or leave it as text.",
+                "Input '{name}' asks for '{}'; use file, files, folder or leave it as text.",
                 kind.trim()
             ));
         };
+        let kind = match kind {
+            "files" => "files".to_string(),
+            one => format!("a {one}"),
+        };
         if !input.options.is_empty() {
             return Some(format!(
-                "Input '{name}' asks for a {kind}, so it cannot also offer choices."
+                "Input '{name}' asks for {kind}, so it cannot also offer choices."
             ));
         }
         if input.multiline {
             return Some(format!(
-                "Input '{name}' asks for a {kind}, so it cannot also be long text."
+                "Input '{name}' asks for {kind}, so it cannot also be long text."
             ));
         }
     }
@@ -3925,6 +3962,15 @@ mod tests {
                 "{input:?}"
             );
         }
+        for case in fixture["lists"].as_array().unwrap() {
+            let input = case[0].as_str().unwrap();
+            assert_eq!(serde_json::json!(input_files(input)), case[1], "{input:?}");
+        }
+        assert_eq!(file_list(&[]), "");
+        assert_eq!(
+            file_list(&["/a, b".into(), "/c".into()]),
+            r#"["/a, b","/c"]"#
+        );
     }
 
     #[test]
@@ -4016,7 +4062,7 @@ mod tests {
                     kind: Some("image".into()),
                     ..base()
                 },
-                "Input 'tone' asks for 'image'; use file, folder or leave it as text.",
+                "Input 'tone' asks for 'image'; use file, files, folder or leave it as text.",
             ),
             (
                 WorkflowInput {

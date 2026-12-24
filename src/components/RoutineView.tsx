@@ -13,7 +13,7 @@ import {
   type RoutineStepTest,
 } from '../lib/routine';
 import { roleLabel } from '../lib/agents';
-import type { Workflow } from '../lib/workflow';
+import { inputInWords, type Workflow } from '../lib/workflow';
 import { Notice } from './Notice';
 import { TouchList } from './TouchLabel';
 import './Examples.css';
@@ -118,7 +118,7 @@ function SampleView({
                       {workflow.inputs?.find((input) => input.name === name)?.label ??
                         name}
                     </dt>
-                    <dd dir="auto">{value}</dd>
+                    <dd dir="auto">{inputInWords(value)}</dd>
                   </div>
                 ))}
               </dl>

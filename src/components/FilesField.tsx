@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import {
+  cleanPaths,
+  inputFiles,
+  listedFiles,
+  listOfFiles,
+  MAX_INPUT_FILES,
+} from '../lib/workflow';
+import { CloseButton } from './CloseButton';
+import { BrowseButton, canBrowse } from './DirPicker';
+import './FilesField.css';
+
+/** Several files that a person picks one by one, or writes one in each line. */
+export function FilesField({
+  id,
+  label,
+  value,
+  onChange,
+  disabled = false,
+  describedBy,
+}: {
+  id: string;
+  label: string;
+  /** A list, or one path in each line (`inputFiles`). */
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  describedBy?: string | undefined;
+}): React.JSX.Element {
+  // Where nothing can be picked, the paths are all there is.
+  const [writes, setWrites] = useState(!canBrowse());
+  const files = inputFiles(value);
+  const described = describedBy === undefined ? {} : { 'aria-describedby': describedBy };
+  const keep = (next: string[]): void => onChange(listOfFiles([...new Set(next)]));
+  return (
+    <div className="files-field">
+      {writes ? (
+        <textarea
+          id={id}
+          className="textarea"
+          rows={Math.min(8, Math.max(3, files.length + 1))}
+          value={listedFiles(value)?.join('\n') ?? value}
+          placeholder="The full path of a file, one in each line"
+          disabled={disabled}
+          spellCheck={false}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={() => {
+            const clean = cleanPaths('files', value);
+            if (clean !== value) onChange(clean);
+          }}
+          {...described}
+        />
+      ) : (
+        files.length > 0 && (
+          <ul className="files-picked" aria-label={`Files for ${label}`}>
+            {files.map((path) => {
+              const name = path.split(/[\\/]/).at(-1) ?? path;
+              return (
+                <li key={path}>
+                  <span title={path} dir="auto">
+                    <strong>{name}</strong>
+                    <small className="field-hint">
+                      {path.slice(0, path.length - name.length)}
+                    </small>
+                  </span>
+                  <CloseButton
+                    variant="ghost"
+                    label={`Remove ${name}`}
+                    disabled={disabled}
+                    onClose={() => {
+                      // The button goes with its file, so the focus moves on.
+                      document.getElementById(id)?.focus({ preventScroll: true });
+                      keep(files.filter((one) => one !== path));
+                    }}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )
+      )}
+      {canBrowse() && (
+        <div className="step-row">
+          {!writes && (
+            <BrowseButton
+              id={id}
+              pick="files"
+              value={files.at(-1) ?? ''}
+              disabled={disabled}
+              label={
+                files.length === 0
+                  ? `Choose files for ${label}`
+                  : `Add files for ${label}`
+              }
+              text={files.length === 0 ? 'Choose files…' : 'Add files…'}
+              onPicked={(path) => keep([...files, path])}
+              onPickedAll={(paths) => keep([...files, ...paths])}
+            />
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost btn-inline"
+            disabled={disabled}
+            onClick={() => setWrites(!writes)}
+          >
+            {writes ? 'Show them as a list' : 'Write the paths'}
+          </button>
+        </div>
+      )}
+      {files.length > MAX_INPUT_FILES && (
+        <span className="field-hint" role="alert">
+          These are {files.length} files, and {MAX_INPUT_FILES} is the most. Use a
+          workflow that asks for a folder instead.
+        </span>
+      )}
+    </div>
+  );
+}

@@ -1350,6 +1350,18 @@ impl<'a> Look<'a> {
         if work.action == FileAction::Invoice && crate::file_step::listed(&filled).is_some() {
             return;
         }
+        // Several files that the person chose at the start.
+        if work.action == FileAction::Read {
+            let own = Self::own_folder(here, node).map(|(folder, _)| folder);
+            let places =
+                crate::file_step::listed_places(work, &known.origins, &known.vars, own.as_deref());
+            if let Ok(Some(places)) = places {
+                for place in &places {
+                    self.reads(here, finding.clone(), &place.path, false);
+                }
+                return;
+            }
+        }
         let relative =
             crate::paths::is_relative(Path::new(&crate::workspace::plain_path_input(path)));
         let folder = if relative && !path.starts_with("{{") {

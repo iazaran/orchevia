@@ -8,7 +8,7 @@
 pub mod args;
 pub(crate) mod summary;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -703,6 +703,7 @@ fn prepare_inputs(
             )
         })
         .collect();
+    let mut again: HashSet<&String> = HashSet::new();
     for (name, value) in given {
         let Some(input) = workflow.inputs.iter().find(|input| input.name == *name) else {
             let known: Vec<_> = workflow.inputs.iter().map(|i| i.name.as_str()).collect();
@@ -716,10 +717,27 @@ fn prepare_inputs(
                 )
             });
         };
-        let nearby = here
-            .as_deref()
-            .filter(|_| input.path_kind().is_some() && !value.trim().is_empty())
-            .and_then(|here| existing_path(here, value));
+        let near = |path: &str| {
+            let here = here.as_deref()?;
+            existing_path(here, path)
+        };
+        if input.path_kind() == Some("files") {
+            // Given more than once, it has all of them.
+            let mut files = match again.contains(name) {
+                true => inputs
+                    .get(name)
+                    .map_or_else(Vec::new, |known| input.paths_in(known)),
+                false => Vec::new(),
+            };
+            again.insert(name);
+            let more = input.paths_in(value);
+            files.extend(more.into_iter().map(|path| near(&path).unwrap_or(path)));
+            inputs.insert(name.clone(), crate::workflow::file_list(&files));
+            continue;
+        }
+        let nearby = (input.path_kind().is_some() && !value.trim().is_empty())
+            .then(|| near(value))
+            .flatten();
         inputs.insert(name.clone(), nearby.unwrap_or_else(|| value.clone()));
     }
     Ok(inputs)

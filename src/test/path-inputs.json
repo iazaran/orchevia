@@ -21,5 +21,20 @@
     ["''", ""],
     ["﻿/home/me/a.txt", "﻿/home/me/a.txt"],
     ["/home/me/a.txt", "/home/me/a.txt"]
+  ],
+  "lists": [
+    ["", []],
+    ["  \n\n ", []],
+    ["/home/me/a.txt", ["/home/me/a.txt"]],
+    ["/home/me/a.txt\r\n/home/me/b.txt\n", ["/home/me/a.txt", "/home/me/b.txt"]],
+    ["/home/me/a.txt\n/home/me/a.txt", ["/home/me/a.txt"]],
+    [
+      "[\"/home/me/a, b.txt\",\"/home/me/c.txt\"]",
+      ["/home/me/a, b.txt", "/home/me/c.txt"]
+    ],
+    ["[{\"name\":\"a.txt\",\"path\":\"/home/me/a.txt\",\"size\":3}]", ["/home/me/a.txt"]],
+    ["[work]/a.txt", ["[work]/a.txt"]],
+    ["[1, 2]", ["[1, 2]"]],
+    ["[]", []]
   ]
 }

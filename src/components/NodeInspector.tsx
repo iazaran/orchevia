@@ -1209,7 +1209,7 @@ export function NodeInspector(): React.JSX.Element | null {
                       setInput(
                         next === 'long'
                           ? { ...rest, multiline: true }
-                          : next === 'file' || next === 'folder'
+                          : next === 'file' || next === 'files' || next === 'folder'
                             ? { ...rest, kind: next }
                             : rest,
                       );
@@ -1218,6 +1218,7 @@ export function NodeInspector(): React.JSX.Element | null {
                     <option value="text">Text</option>
                     <option value="long">Long text (a brief, notes, a list)</option>
                     <option value="file">A file (any type, with Browse)</option>
+                    <option value="files">Several files (with Browse)</option>
                     <option value="folder">A folder (with Browse)</option>
                     {inputValueKind(input) === 'unknown' && (
                       <option value="unknown" disabled>

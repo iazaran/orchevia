@@ -635,9 +635,13 @@ import {
 import {
   fileList,
   filePath,
+  filePaths,
   fileTemplates,
   isTableFile,
   isTooLong,
+  notReadHere,
+  textsOfFiles,
+  TOO_LONG_TOGETHER,
   keepsRecords,
   MAX_FILES_LISTED,
   needsCare,
@@ -9920,19 +9924,29 @@ class MockBackend implements Backend {
       this.mockCheckInvoices(workflow, run, node, vars);
       return;
     }
+    const files =
+      work.action === 'read'
+        ? filePaths(work, this.mockOrigins(workflow, run), vars)
+        : null;
+    if (files !== null) {
+      const there = this.mockDisk();
+      const texts = files.map((file) => {
+        const name = file.split(/[\\/]/).at(-1) ?? file;
+        return { name, text: there.get(file)?.text ?? notReadHere(name) };
+      });
+      const text = textsOfFiles(texts);
+      if (isTooLong(text)) throw new Error(TOO_LONG_TOGETHER);
+      this.pushResult(run.id, node.id, 'succeeded', text).stderr =
+        files.length === 1 ? 'Read 1 file.' : `Read ${String(files.length)} files.`;
+      return;
+    }
     const path = this.mockFilePlace(workflow, run, node, vars);
     const disk = this.mockDisk();
     const name = path.split(/[\\/]/).at(-1) ?? path;
     if (work.action === 'read') {
       const text = disk.get(path)?.text;
       if (text !== undefined && isTooLong(text)) throw new Error(tooLong(name));
-      this.pushResult(
-        run.id,
-        node.id,
-        'succeeded',
-        text ??
-          `The text of ${name}. The preview cannot read the files of this computer.`,
-      );
+      this.pushResult(run.id, node.id, 'succeeded', text ?? notReadHere(name));
       return;
     }
     if (work.action === 'list') {

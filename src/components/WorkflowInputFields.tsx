@@ -3,6 +3,7 @@ import { inputPathKind, normalizePathInput, type WorkflowInput } from '../lib/wo
 import { isOwnId } from '../lib/watch-use';
 import { useAppStore } from '../store';
 import { BrowseButton } from './DirPicker';
+import { FilesField } from './FilesField';
 
 /** The same text, choice and path controls for Start run and automations.
  * Automations pass sparse overrides and reset by removing the key. */
@@ -58,7 +59,7 @@ export function WorkflowInputFields({
           (input.multiline === true ||
             expanded[input.name] === true ||
             value.length > 80);
-        const described =
+        const described: { 'aria-describedby'?: string } =
           input.description !== undefined && input.description.trim() !== ''
             ? { 'aria-describedby': hintId }
             : {};
@@ -138,6 +139,15 @@ export function WorkflowInputFields({
                   </option>
                 ))}
               </select>
+            ) : pathKind === 'files' ? (
+              <FilesField
+                id={id}
+                label={ownName}
+                value={value}
+                disabled={busy}
+                describedBy={described['aria-describedby']}
+                onChange={(next) => setInput(input.name, next)}
+              />
             ) : pathKind !== null ? (
               <div className="path-input-row">
                 <input

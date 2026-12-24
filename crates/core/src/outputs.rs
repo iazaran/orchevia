@@ -951,13 +951,13 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
     let mut inputs = BTreeSet::new();
     for folder in &roots {
         truncated |= owned_paths(folder, run_id, &mut candidates);
-        for input in workflow
-            .inputs
-            .iter()
-            .filter(|i| i.path_kind() == Some("file"))
-        {
-            if let Some(value) = run.inputs.get(&input.name) {
-                let input = folder.join(value);
+        for input in &workflow.inputs {
+            if input.path_kind() == Some("folder") {
+                continue;
+            }
+            let given = run.inputs.get(&input.name);
+            for file in given.map(|value| input.paths_in(value)).unwrap_or_default() {
+                let input = folder.join(file);
                 inputs.insert(crate::paths::real(&input).unwrap_or(input));
             }
         }

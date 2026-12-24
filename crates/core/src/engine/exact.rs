@@ -825,12 +825,12 @@ pub(super) fn begun_with(task: &TaskInput, workflow: &Workflow) -> Vec<Source> {
     }
     let mut found = Vec::new();
     for input in &workflow.inputs {
-        if input.kind.as_deref() != Some("file") {
+        if input.path_kind() == Some("folder") {
             continue;
         }
-        let path = task.inputs.get(&input.name).map_or("", |path| path.trim());
-        if !path.is_empty() {
-            found.extend(crate::exact::file_source(std::path::Path::new(path)));
+        let given = task.inputs.get(&input.name).map(String::as_str);
+        for path in input.paths_in(given.unwrap_or("")) {
+            found.extend(crate::exact::file_source(std::path::Path::new(path.trim())));
         }
     }
     if (task.execution.privacy.as_ref()).is_some_and(crate::private_mode::Privacy::is_local) {

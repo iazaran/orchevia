@@ -1545,10 +1545,23 @@ impl Engine {
             }
             if let Some(value) = merged.get_mut(&input.name) {
                 // Dry runs never look at the disk.
-                *value = if dry_run {
-                    crate::workspace::plain_path_input(value)
+                let clean = |path: &str| {
+                    if dry_run {
+                        crate::workspace::plain_path_input(path)
+                    } else {
+                        crate::workspace::clean_path_input(path)
+                    }
+                };
+                *value = if input.path_kind() == Some("files") {
+                    let files: Vec<String> = crate::workflow::input_files(value)
+                        .iter()
+                        .map(|path| clean(path))
+                        .collect();
+                    // Two ways to write one path are one file.
+                    let list = crate::workflow::file_list(&files);
+                    crate::workflow::file_list(&crate::workflow::input_files(&list))
                 } else {
-                    crate::workspace::clean_path_input(value)
+                    clean(value)
                 };
             }
         }
@@ -1557,37 +1570,21 @@ impl Engine {
         for input in declared {
             // A full path must name what the input asks for (v0.5.2); a
             // relative one is for the steps to resolve in their own folder.
-            if let (Some(kind), Some(value), false) = (
-                input.path_kind(),
-                merged.get(&input.name).filter(|v| !v.is_empty()),
-                dry_run,
-            ) {
-                let path = std::path::Path::new(value);
-                let problem = if !path.is_absolute() && !crate::paths::is_relative(path) {
-                    // `C:notes.txt` and `\work` depend on where Orchevia itself is.
+            if let (Some(kind), Some(value), false) =
+                (input.path_kind(), merged.get(&input.name), dry_run)
+            {
+                let paths = input.paths_in(value);
+                let count = paths.len();
+                let problem = if count > crate::workflow::MAX_INPUT_FILES {
                     Some(format!(
-                        "Workflow input '{}' needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}",
-                        input.name
-                    ))
-                } else if !path.is_absolute() {
-                    None
-                } else if !path.exists() {
-                    Some(format!(
-                        "Workflow input '{}' names a {kind} that is not there: {value}",
-                        input.name
-                    ))
-                } else if kind == "file" && !path.is_file() {
-                    Some(format!(
-                        "Workflow input '{}' asks for a file, but {value} is a folder.",
-                        input.name
-                    ))
-                } else if kind == "folder" && !path.is_dir() {
-                    Some(format!(
-                        "Workflow input '{}' asks for a folder, but {value} is a file.",
-                        input.name
+                        "Workflow input '{}' names {count} files, and {} is the most. Use an input that asks for a folder instead.",
+                        input.name,
+                        crate::workflow::MAX_INPUT_FILES
                     ))
                 } else {
-                    None
+                    paths
+                        .iter()
+                        .find_map(|path| input_path_problem(&input.name, kind, path))
                 };
                 if let Some(message) = problem {
                     issues.push(crate::workflow::ValidationIssue {
@@ -5846,6 +5843,36 @@ async fn execute_agent_task(
     .await;
     drop(group_guard);
     outcome
+}
+
+/// Why a start cannot use this path for an input that asks for a `kind`.
+fn input_path_problem(name: &str, kind: &str, value: &str) -> Option<String> {
+    let path = std::path::Path::new(value);
+    if !path.is_absolute() {
+        // `C:notes.txt` and `\work` depend on where Orchevia itself is.
+        return (!crate::paths::is_relative(path)).then(|| {
+            format!("Workflow input '{name}' needs a full path on Windows. Start it with the drive, such as C:\\work\\notes.txt: {value}")
+        });
+    }
+    let folder = kind == "folder";
+    if !path.exists() {
+        let kind = if folder { "folder" } else { "file" };
+        return Some(format!(
+            "Workflow input '{name}' names a {kind} that is not there: {value}"
+        ));
+    }
+    if folder && !path.is_dir() {
+        return Some(format!(
+            "Workflow input '{name}' asks for a folder, but {value} is a file."
+        ));
+    }
+    if !folder && !path.is_file() {
+        let asked = if kind == "files" { "files" } else { "a file" };
+        return Some(format!(
+            "Workflow input '{name}' asks for {asked}, but {value} is a folder."
+        ));
+    }
+    None
 }
 
 /// The inputs of a run that name a file or a folder.

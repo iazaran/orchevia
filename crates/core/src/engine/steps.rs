@@ -532,6 +532,62 @@ pub(super) fn file_place(
     Ok((place, text))
 }
 
+/// The files that a step reads when its path is a value with a list of them.
+fn several_files(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<Option<Vec<crate::file_step::Place>>, String> {
+    let work = task.node.config.file.clone().unwrap_or_default();
+    if work.action != crate::file_step::FileAction::Read {
+        return Ok(None);
+    }
+    let folder = command_working_dir(task);
+    let listed = crate::file_step::listed_places(&work, &task.origins, vars, folder)?;
+    let copied = listed.map(|places| {
+        let places = places.into_iter();
+        places
+            .map(|place| in_copy(db, task, &work, place))
+            .collect()
+    });
+    copied.transpose()
+}
+
+/// Read all of them. Nothing is written.
+async fn read_files(
+    task: &TaskInput,
+    live: Live<'_>,
+    places: Vec<crate::file_step::Place>,
+) -> TaskOutcome {
+    if places.is_empty() {
+        return live.fail("The list has no file, so there is nothing to read.");
+    }
+    let keeps_sources = !task.execution.options.practice();
+    let done = tokio::task::spawn_blocking(move || {
+        // Looked at first: a change in between counts as one.
+        let sources: Vec<_> = (places.iter().filter(|_| keeps_sources))
+            .filter_map(|place| crate::exact::file_source(&place.path))
+            .collect();
+        crate::file_step::read_all(&places).map(|done| (done, sources))
+    });
+    let (done, sources) = match done.await {
+        Ok(Ok(done)) => done,
+        Ok(Err(problem)) => return live.fail(&problem),
+        Err(_) => return live.fail("The files could not be read."),
+    };
+    let mut about = serde_json::json!({});
+    if !sources.is_empty() {
+        about["sources"] = serde_json::json!(sources);
+    }
+    live.finish(NewNodeResult {
+        stdout: &done.text,
+        stderr: &done.note,
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+    });
+    TaskOutcome::Succeeded
+}
+
 /// The same place in the run's own copy of the project, when it has one.
 pub(super) fn in_copy(
     db: &SqliteDb,
@@ -722,6 +778,11 @@ pub(super) async fn file(
     let live = Live::start(db, task);
     if file_step::reads_invoices(&task.node) {
         return check_invoices(db, task, live).await;
+    }
+    match live.vars().and_then(|vars| several_files(db, task, &vars)) {
+        Ok(None) => {}
+        Ok(Some(places)) => return read_files(task, live, places).await,
+        Err(problem) => return live.fail(&problem),
     }
     let (place, text) = match live.vars().and_then(|vars| file_place(db, task, &vars)) {
         Ok(found) => found,

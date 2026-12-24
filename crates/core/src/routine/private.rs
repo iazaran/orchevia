@@ -571,8 +571,10 @@ pub(super) fn folders_of(workflow: &Workflow, samples: &[Sample]) -> Vec<String>
             continue;
         };
         let given = samples.iter().filter_map(|one| one.inputs.get(&input.name));
-        for path in given.chain(&input.default) {
-            add(path, kind == "folder");
+        for value in given.chain(&input.default) {
+            for path in input.paths_in(value) {
+                add(&path, kind == "folder");
+            }
         }
     }
     found
