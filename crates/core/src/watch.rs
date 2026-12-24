@@ -480,14 +480,29 @@ pub fn scan_folder(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>
 /// folder, no link followed, no unfinished download. Same rules and bounds as
 /// the files of a run (`outputs.rs`).
 pub fn scan(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, ScanProblem> {
+    match scan_some(folder, pattern, MAX_WATCHED, &|| false)? {
+        (found, None) => Ok(found),
+        (_, Some(problem)) => Err(problem),
+    }
+}
+
+/// The same for a look that can do with a part: what was found until there
+/// was too much or somebody stopped it, and why it ended there.
+pub(crate) fn scan_some(
+    folder: &str,
+    pattern: Option<&str>,
+    most: usize,
+    stopped: &dyn Fn() -> bool,
+) -> Result<(Vec<FoundFile>, Option<ScanProblem>), ScanProblem> {
     let root = Path::new(folder);
     if !root.is_dir() {
         return Err(ScanProblem::Gone);
     }
     let mut found = Vec::new();
     let mut visited = 0;
+    let mut problem = None;
     let mut stack = vec![(root.to_path_buf(), 0)];
-    while let Some((dir, depth)) = stack.pop() {
+    'folders: while let Some((dir, depth)) = stack.pop() {
         // A bare Git store has no `.git` in its name.
         if depth > 0 && git_storage(&dir) {
             continue;
@@ -499,8 +514,9 @@ pub fn scan(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, ScanP
         };
         for entry in entries.flatten() {
             visited += 1;
-            if visited > MAX_VISITED {
-                return Err(ScanProblem::TooLarge);
+            if visited > MAX_VISITED || stopped() {
+                problem = Some(ScanProblem::TooLarge);
+                break 'folders;
             }
             // `file_type` does not follow links.
             let Ok(kind) = entry.file_type() else {
@@ -524,8 +540,9 @@ pub fn scan(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, ScanP
             let Ok(meta) = entry.metadata() else {
                 continue;
             };
-            if found.len() == MAX_WATCHED {
-                return Err(ScanProblem::TooMany);
+            if found.len() == most {
+                problem = Some(ScanProblem::TooMany);
+                break 'folders;
             }
             let path = entry.path();
             let modified = meta
@@ -542,7 +559,7 @@ pub fn scan(folder: &str, pattern: Option<&str>) -> Result<Vec<FoundFile>, ScanP
         }
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok(found)
+    Ok((found, problem))
 }
 
 /// A new or changed file that has not started a run yet.

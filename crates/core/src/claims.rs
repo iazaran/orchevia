@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use facts::{Fact, Person, Reading};
 use read::{Base, Bound};
-use words::{plain_text, Hit};
+pub(crate) use words::plain_text;
+use words::Hit;
 
 /// A text has at most this many facts that are looked at one by one.
 const MOST_CLAIMS: usize = 400;

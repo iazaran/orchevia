@@ -28,6 +28,10 @@ pub(crate) struct Server {
     pub silent: Arc<Mutex<String>>,
     /// When the mails came, as the server writes it.
     pub date: Arc<Mutex<String>>,
+    /// The same for a single mail, by its folder and number.
+    pub came: Arc<Mutex<HashMap<(bool, u32), String>>>,
+    /// Mails that the person answered.
+    pub answered: Arc<Mutex<Vec<u32>>>,
     /// Done once, when a command starts like this.
     pub when: Arc<Mutex<Option<Hook>>>,
 }
@@ -74,6 +78,18 @@ impl Server {
     pub fn send(&self, uid: u32, mail: &str) {
         let mail = mail.replace('\n', "\r\n");
         self.sent.lock().unwrap().push((uid, mail));
+    }
+
+    /// When this mail came: `2026-12-03 09:30`. `sent` for the folder `Sent`.
+    pub fn at(&self, sent: bool, uid: u32, time: &str) {
+        let time = chrono::NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M").unwrap();
+        let time = time.format("%d-%b-%Y %H:%M:%S +0000").to_string();
+        self.came.lock().unwrap().insert((sent, uid), time);
+    }
+
+    fn date_of(&self, sent: bool, uid: u32) -> String {
+        let own = self.came.lock().unwrap().get(&(sent, uid)).cloned();
+        own.unwrap_or_else(|| self.date.lock().unwrap().clone())
     }
 
     fn serve(&self, stream: std::net::TcpStream) -> Option<()> {
@@ -154,6 +170,16 @@ impl Server {
             }
             let found: Vec<String> = found.iter().map(u32::to_string).collect();
             out = format!("* SEARCH {}\r\n", found.join(" "));
+        } else if let Some(day) = command.strip_prefix("UID SEARCH SINCE ") {
+            let day_of = |text: &str| chrono::NaiveDate::parse_from_str(text, "%d-%b-%Y").unwrap();
+            let first = day_of(day);
+            let found = mails.iter().map(|mail| mail.0);
+            let found = found.filter(|uid| {
+                let came = self.date_of(in_sent, *uid);
+                day_of(came.split(' ').next().unwrap()) >= first
+            });
+            let found: Vec<String> = found.map(|uid| uid.to_string()).collect();
+            out = format!("* SEARCH {}\r\n", found.join(" "));
         } else if let Some(rest) = command.strip_prefix("UID SEARCH ") {
             let first: usize = rest.trim_end_matches(":*").parse().unwrap();
             let found: Vec<String> = mails[first - 1..].iter().map(|m| m.0.to_string()).collect();
@@ -165,9 +191,19 @@ impl Server {
                     continue;
                 }
                 let at = at + 1;
-                let date = format!("INTERNALDATE \"{}\"", self.date.lock().unwrap());
+                let date = format!("INTERNALDATE \"{}\"", self.date_of(in_sent, *uid));
                 out.push_str(&if what.contains("RFC822.SIZE") {
                     format!("* {at} FETCH (UID {uid} RFC822.SIZE {})\r\n", mail.len())
+                } else if what.contains("BODYSTRUCTURE") {
+                    let answered = self.answered.lock().unwrap().contains(uid);
+                    let flags = if answered { "\\Seen \\Answered" } else { "" };
+                    let text = r#"("TEXT" "PLAIN" NIL NIL NIL "7BIT" 12 1 NIL NIL NIL NIL)"#;
+                    let file = r#"("APPLICATION" "PDF" NIL NIL NIL "BASE64" 4 NIL ("ATTACHMENT" ("FILENAME" "a.pdf")) NIL NIL)"#;
+                    let parts = match mail.contains("Content-Disposition: attachment") {
+                        true => format!(r#"({text}{file} "MIXED" NIL NIL NIL NIL)"#),
+                        false => text.to_string(),
+                    };
+                    format!("* {at} FETCH (UID {uid} FLAGS ({flags}) BODYSTRUCTURE {parts})\r\n")
                 } else if what.contains("HEADER.FIELDS") {
                     let head = mail.split("\r\n\r\n").next().unwrap().to_string() + "\r\n\r\n";
                     format!("* {at} FETCH (UID {uid} {date} BODY[HEADER.FIELDS (FROM SUBJECT)] {{{}}}\r\n{head})\r\n", head.len())
@@ -271,6 +307,36 @@ async fn a_new_mail_is_read_without_a_trace() {
     for word in ["SELECT", "STORE", "BODY["] {
         assert!(!asked.contains(word), "{asked}");
     }
+}
+
+#[tokio::test]
+async fn the_signs_of_a_mail_are_known_without_its_words() {
+    let (server, mailbox) = Server::start(&database(), "signs");
+    server.add(1, "From: a@example.com\nSubject: Old\n\nHi");
+    server.add(2, INVOICE);
+    server.add(3, "From: b@example.com\nSubject: New\n\nHi");
+    server.at(false, 1, "2026-10-31 23:59");
+    server.at(false, 2, "2026-11-02 08:00");
+    server.at(false, 3, "2026-12-01 08:00");
+    server.answered.lock().unwrap().push(3);
+    let (mut session, _) = open(&mailbox).await.unwrap();
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+    let found = session.since(day).await.unwrap();
+    assert_eq!(found, [2, 3]);
+    let signs = session.signs(&found).await.unwrap();
+    let known: Vec<_> = (signs.iter())
+        .map(|one| (one.uid, one.answered, one.attached))
+        .collect();
+    assert_eq!(known, [(2, false, true), (3, true, false)]);
+    let none = session.since(day + chrono::Days::new(60)).await.unwrap();
+    assert!(none.is_empty() && session.signs(&none).await.unwrap().is_empty());
+    session.end().await;
+    let asked = server.asked.lock().unwrap().join("\n");
+    assert!(asked.contains("UID SEARCH SINCE 1-Nov-2026"), "{asked}");
+    assert!(
+        !asked.contains("PEEK") && !asked.contains("STORE"),
+        "{asked}"
+    );
 }
 
 #[tokio::test]
