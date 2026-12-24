@@ -1784,6 +1784,22 @@ export function NodeInspector(): React.JSX.Element | null {
               </span>
             </div>
           )}
+          <div className="field">
+            <button
+              type="button"
+              className="btn btn-inline"
+              onClick={() =>
+                useAppStore
+                  .getState()
+                  .setPendingIntent({ kind: 'lessAi', stepId: node.id })
+              }
+            >
+              Does this step need an AI?
+            </button>
+            <span className="field-hint">
+              Looks at past runs, without an AI, for a fixed rule that does the same.
+            </span>
+          </div>
         </>
       )}
 

@@ -641,6 +641,31 @@ Then a table shows for each AI how many results were right, how much is left to 
 advice never calls it cheaper. Orchevia suggests a change only from three examples on, and only to an AI
 that was right at least as often as yours.
 
+### Does this step need an AI?
+
+Some AI steps only filter, sort, count or fill in a text. A fixed rule does that at once, always the same
+way and without an API value. Open an AI step and choose **Does this step need an AI?**, or let **Usage &
+costs → Steps that may not need an AI** look through all workflows.
+
+1. Orchevia reads what the step was given in past runs and what the AI answered. This happens on your
+   computer, and no AI is asked. Rehearsals, tests and runs with another task do not count. It needs at
+   least five answers to different texts.
+2. It looks for a rule in the older answers: which entries stay, their order, the first ones, a total, how
+   a line is written, or which values of a text go into a sentence.
+3. It tries the rule on the newer answers, which it did not learn from. You see how many are the same, and
+   every one that is not, side by side. When fewer than four of five are the same, it says that an AI is
+   right here. Examples that you keep apart are never learned from.
+
+**Use the step without AI** changes the step only then. Its name, its lines and its result stay, so later
+steps work as before. **Put the AI back** and the history of the workflow bring the version before back.
+When a text misses something that the rule needs, the step stops and says what is missing. It never writes
+half a text.
+
+**Compare AIs** offers the same rule beside your AIs, on the examples that you kept.
+
+Keep the AI when the step also changes files or uses apps, or when new texts will look different from the
+old ones: past answers cannot show that.
+
 **Use …** puts that AI into the step. Your workflow changes only then, and the version before stays in its
 history.
 

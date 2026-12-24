@@ -135,6 +135,8 @@ function dataShape(data: Fields): void {
             'notContains',
             'greater',
             'less',
+            'atLeast',
+            'atMost',
             'empty',
             'notEmpty',
           ],

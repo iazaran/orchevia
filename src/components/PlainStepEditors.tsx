@@ -738,6 +738,8 @@ const TESTS: { value: DataTest; label: string }[] = [
   { value: 'isNot', label: 'is not' },
   { value: 'greater', label: 'is more than' },
   { value: 'less', label: 'is less than' },
+  { value: 'atLeast', label: 'is at least' },
+  { value: 'atMost', label: 'is at most' },
   { value: 'notEmpty', label: 'is filled in' },
   { value: 'empty', label: 'is empty' },
 ];

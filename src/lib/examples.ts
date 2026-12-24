@@ -98,6 +98,8 @@ export interface Contender {
   steps: string[];
   /** The saved AI. Without one it is the workflow as it is. */
   profileId?: string;
+  /** No AI: a fixed rule does the steps (`less-ai.ts`). */
+  rule?: boolean;
 }
 
 export interface TrialCase {

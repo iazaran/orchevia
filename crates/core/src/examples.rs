@@ -232,6 +232,9 @@ pub struct Contender {
     /// The saved AI. Without one it is the workflow as it is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profile_id: Option<String>,
+    /// No AI: a fixed rule does the steps.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rule: bool,
 }
 
 /// One example in a trial.

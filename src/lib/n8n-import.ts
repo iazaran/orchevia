@@ -2160,6 +2160,8 @@ const KEEPS = new Map<ConditionOp, DataTest>([
   ['notContains', 'notContains'],
   ['greater', 'greater'],
   ['less', 'less'],
+  ['greaterOrEqual', 'atLeast'],
+  ['lessOrEqual', 'atMost'],
 ]);
 const KEEPS_EMPTY = new Map<ConditionOp, DataTest>([
   ['equals', 'empty'],

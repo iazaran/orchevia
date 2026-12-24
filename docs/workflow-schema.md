@@ -308,6 +308,7 @@ A Data step with the change `pick` makes such an object without AI:
   `small`, `large` or `plain`.
 - `known` lists the only values that are right. `optional` allows a missing one.
 - `usual` lists the only other words that a text has. Everything else is a problem.
+- `strict` lets the step fail when there is a problem, so nothing goes on with half a text.
 - `decimals` and `dates` say how the texts write numbers and dates, as in
   [records](#records-in-a-table-v120).
 

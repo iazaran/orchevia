@@ -60,6 +60,7 @@ const trial = (name: string, cases: TrialCase[]): Trial => ({
 const score = (more: Partial<Score>): Score => ({
   trialId: 't',
   name: 'Now',
+  rule: false,
   total: 5,
   right: 4,
   wrong: 1,
@@ -113,6 +114,18 @@ describe('several AIs on the same examples', () => {
     expect(found.costUsd).toBeCloseTo(0.32);
     expect(found.durationMs).toBe(2400);
     expect(found.edits).toBe((3 + 1) / 5);
+  });
+
+  it('suggests a rule first when it is right as often', () => {
+    const now = score({});
+    const rule = score({ name: 'A step without AI', rule: true, answers: 0, costUsd: 0 });
+    const small = score({ name: 'Small', costUsd: 0.25 });
+    expect(suggestion([now, small, rule], now)).toEqual({
+      take: rule,
+      text: 'A fixed rule is right as often as the AI of today, on 5 examples. It needs no AI in this step.',
+    });
+    const poor = { ...rule, right: 3, wrong: 2 };
+    expect(suggestion([now, small, poor], now).take).toBe(small);
   });
 
   it('suggests a saving only when the quality and the wishes hold', () => {

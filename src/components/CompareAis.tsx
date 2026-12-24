@@ -10,8 +10,11 @@ import {
   withAi,
   type Score,
 } from '../lib/compare-ais';
+import type { DataChange } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
 import type { Judged, Trial } from '../lib/examples';
+import { ruleSentences, withoutAi } from '../lib/less-ai';
+import { lessAi } from '../lib/past-answers';
 import { stepLabel } from '../lib/run-report';
 import { useTrials } from '../lib/useTrial';
 import { formatDurationMs, formatUsd } from '../lib/usage';
@@ -25,6 +28,7 @@ import './Examples.css';
 
 const ASK = { ask: true, read: false };
 const ALL = '*';
+const RULE = 'A step without AI';
 const times = (count: number, one: string): string =>
   `${String(count)} ${count === 1 ? one : `${one}s`}`;
 
@@ -34,6 +38,10 @@ const JUDGED: { value: Judged; text: string }[] = [
   { value: 'worse', text: 'Worse' },
 ];
 
+/** The workflow as it is, beside the others. */
+const isToday = ({ contender }: Trial): boolean =>
+  contender?.profileId === undefined && contender?.rule !== true;
+
 /** The newest comparison of this workflow, with the AI of today first. */
 function lastComparison(trials: readonly Trial[]): Trial[] {
   const group = trials.find((one) => one.contender !== undefined)?.contender?.group;
@@ -41,8 +49,7 @@ function lastComparison(trials: readonly Trial[]): Trial[] {
     .filter((one) => group !== undefined && one.contender?.group === group)
     .sort(
       (a, b) =>
-        Number(a.contender?.profileId !== undefined) -
-          Number(b.contender?.profileId !== undefined) ||
+        Number(!isToday(a)) - Number(!isToday(b)) ||
         a.createdAt.localeCompare(b.createdAt),
     );
 }
@@ -138,7 +145,11 @@ function Scores({
                 {one.name}
                 <small>
                   {one === now ? 'Today · ' : ''}
-                  {local(one) ? 'stays on this computer' : 'gets your texts'}
+                  {one.rule
+                    ? 'no AI in this step'
+                    : local(one)
+                      ? 'stays on this computer'
+                      : 'gets your texts'}
                 </small>
               </th>
               <td data-label="Right">
@@ -186,6 +197,12 @@ export function CompareAis({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [used, setUsed] = useState<string | null>(null);
+  const [rule, setRule] = useState<{
+    step: string;
+    change: DataChange;
+    text: string;
+  } | null>(null);
+  const [withRule, setWithRule] = useState(true);
   const { trials, follow, change } = useTrials();
   useEffect(() => {
     let alive = true;
@@ -201,6 +218,23 @@ export function CompareAis({
     };
   }, [workflow.id, follow]);
   const which = step === ALL ? steps.map(({ id }) => id) : [step];
+  // A rule takes the place of one step, so it is looked for when one is chosen.
+  useEffect(() => {
+    if (step === ALL) return;
+    let alive = true;
+    lessAi(workflow, step)
+      .then(({ found }) => {
+        if (!alive || !('proposal' in found)) return;
+        const { change, tried } = found.proposal;
+        setRule({ step, change, text: ruleSentences(change, tried[0]?.past).join(' ') });
+      })
+      // Then the AIs are compared without it.
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [workflow, step]);
+  const ruleHere = rule?.step === step ? rule : null;
   const today = [
     ...new Set(
       steps
@@ -256,6 +290,16 @@ export function CompareAis({
               profileId: ai.id,
             }),
           );
+        if (ruleHere !== null && withRule)
+          started.push(
+            await backend.startTrial(
+              withoutAi(workflow, ruleHere.step, ruleHere.change),
+              null,
+              [],
+              ASK,
+              { group, name: RULE, steps: which, rule: true },
+            ),
+          );
       } finally {
         // What has started already goes on and is shown.
         if (started.length > 0) {
@@ -267,27 +311,37 @@ export function CompareAis({
     });
   const running = trials.some((one) => one.state === 'running');
   const scores = trials.map(scoreOf);
-  const now = scores.find((one) => one.profileId === undefined);
+  const now = scores.find((one) => one.profileId === undefined && !one.rule);
   const toJudge = !running && scores.some((one) => one.toJudge > 0);
   const compared = trials[0]?.contender?.steps ?? [];
   const local = (score: Score): boolean =>
-    score.profileId === undefined
+    score.rule ||
+    (score.profileId === undefined
       ? steps
           .filter(({ id }) => compared.includes(id))
           .every(({ config }) =>
             isLocalAi(profiles.find((one) => one.id === config.agentProfileId)),
           )
-      : isLocalAi(profiles.find((one) => one.id === score.profileId));
+      : isLocalAi(profiles.find((one) => one.id === score.profileId)));
   const advice =
     now === undefined || running
       ? null
       : suggestion(scores, now, (one) => !stay || local(one));
   const labels = (ids: readonly string[]): string =>
     ids
-      .map((id) => steps.find((node) => node.id === id))
+      .map((id) => workflow.nodes.find((node) => node.id === id))
       .filter((node) => node !== undefined)
       .map((node) => `“${stepLabel(node.id, node.label)}”`)
       .join(', ');
+  /** The workflow of now with what was compared. */
+  const changedTo = (one: Score): Workflow => {
+    if (!one.rule) return withAi(workflow, compared, one.profileId ?? '');
+    const tested = trials.find(({ id }) => id === one.trialId)?.workflow;
+    const did = tested?.nodes.find(({ id }) => id === compared[0]);
+    return did?.config.data === undefined
+      ? workflow
+      : withoutAi(workflow, did.id, did.config.data);
+  };
   const choosing = trials.length === 0 || asking;
   return (
     <Modal label="Compare AIs" onClose={onClose} maxWidth={820}>
@@ -359,6 +413,19 @@ export function CompareAis({
                   </label>
                 );
               })}
+              {ruleHere !== null && (
+                <label className="compare-ai">
+                  <input
+                    type="checkbox"
+                    checked={withRule}
+                    onChange={(e) => setWithRule(e.target.checked)}
+                  />
+                  <span>
+                    {RULE}
+                    <small>{ruleHere.text}</small>
+                  </span>
+                </label>
+              )}
               {others.length === 0 && (
                 <p className="field-hint">
                   You have connected one AI. Connect another one under Settings → AI
@@ -428,7 +495,7 @@ export function CompareAis({
                 )}
                 <div className="example-actions">
                   {scores
-                    .filter((one) => one.profileId !== undefined && one.right > 0)
+                    .filter((one) => one !== now && one.right > 0)
                     .sort((one) => (one === advice?.take ? -1 : 0))
                     .map((one) => (
                       <button
@@ -438,12 +505,11 @@ export function CompareAis({
                         disabled={busy || used !== null}
                         onClick={() =>
                           doing(async () => {
-                            const next = withAi(workflow, compared, one.profileId ?? '');
-                            if (await onUse(next)) setUsed(one.name);
+                            if (await onUse(changedTo(one))) setUsed(one.name);
                           })
                         }
                       >
-                        Use {one.name}
+                        Use {one.rule ? 'the rule' : one.name}
                       </button>
                     ))}
                 </div>
@@ -494,7 +560,7 @@ export function CompareAis({
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy || picked.length === 0}
+            disabled={busy || (picked.length === 0 && !(ruleHere !== null && withRule))}
             onClick={start}
           >
             {busy ? 'Starting…' : `Compare on ${times(examples, 'example')}`}

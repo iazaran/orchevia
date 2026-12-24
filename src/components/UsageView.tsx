@@ -43,6 +43,7 @@ import { WorkspaceLoader } from './WorkspaceLoader';
 import { SettingsHeader } from './SettingsView';
 import { BrandIcon } from './BrandIcon';
 import { Icon } from './Icon';
+import { LessAiFinder } from './LessAi';
 import { useAppStore } from '../store';
 import { Segmented } from './Segmented';
 
@@ -1652,6 +1653,9 @@ export function UsageView(): React.JSX.Element {
               </div>
             </fieldset>
           </section>
+        </EditOnly>
+        <EditOnly>
+          <LessAiFinder />
         </EditOnly>
         <section aria-label="What a budget is enough for">
           <h2>What a budget is enough for (optional)</h2>

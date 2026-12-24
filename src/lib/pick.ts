@@ -56,6 +56,9 @@ export interface Picks extends ValueStyle {
    * everything else in a text is a problem.
    */
   usual?: string[];
+  /** The step fails when something is missing or not clear, so nothing after it
+   * goes on with half a text. */
+  strict?: boolean;
 }
 
 // -- Signs ---------------------------------------------------------------------

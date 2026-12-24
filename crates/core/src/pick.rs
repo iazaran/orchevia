@@ -34,6 +34,10 @@ pub struct Picks {
     /// everything else in a text is a problem.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usual: Option<Vec<String>>,
+    /// The step fails when something is missing or not clear, so nothing
+    /// after it goes on with half a text.
+    #[serde(skip_serializing_if = "is_default")]
+    pub strict: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -524,7 +528,11 @@ pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
             ));
         }
     }
-    put(PROBLEMS, problems.join(" "));
+    let problems = problems.join(" ");
+    if picks.strict && !problems.is_empty() {
+        return Err(problems);
+    }
+    put(PROBLEMS, problems);
     Ok(Value::Record(fields))
 }
 

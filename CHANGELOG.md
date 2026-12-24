@@ -141,12 +141,17 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   a text waits for your yes, it is no longer listed as ready, and you see why.
 - **Your own rules for texts**, such as "Do not offer discounts", with the exception that a booking
   confirms one.
-
 - **Find the AI that does your work well enough**
   ([guide](./docs/execution.md#compare-ais-on-the-same-past-work)). Up to four AIs do the same past
   work. You judge their answers without knowing who wrote them, then see results, time and cost side
   by side. Orchevia suggests a cheaper or a local AI only when it was right as often as yours, and
   changes nothing until you say so.
+- **Does this step need an AI?** ([guide](./docs/execution.md#does-this-step-need-an-ai)). Some AI
+  steps only filter, sort, count or fill in a text. Orchevia looks at their past answers, on your
+  computer and without an AI, for a fixed rule that gives the same. It learns from the older
+  answers and tries the rule on the newer ones, shows every difference and what you would save,
+  and changes the step only when you say so. **Usage & costs** looks through all workflows, and
+  **Compare AIs** can compare the rule too.
 
 - **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
   page lists the files that an AI or a command changed, made or deleted. Put all of them back, or

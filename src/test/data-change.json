@@ -353,6 +353,56 @@
         ]
       },
       "output": "FAIL"
+    },
+    {
+      "name": "keeps what is at least and at most a number, and leaves out what is no number",
+      "input": "[{\"id\":\"a\",\"total\":99},{\"id\":\"b\",\"total\":\"100\"},{\"id\":\"c\",\"total\":101},{\"id\":\"d\",\"total\":\"much\"},{\"id\":\"e\"}]",
+      "change": {
+        "changes": [
+          { "op": "keep", "field": "total", "test": "atLeast", "value": "100" },
+          { "op": "keep", "field": "total", "test": "atMost", "value": "100" },
+          { "op": "text", "template": "{{item.id}}" }
+        ]
+      },
+      "output": "b"
+    },
+    {
+      "name": "stops when a value is missing and the step may not go on without it",
+      "input": "Name: Ada",
+      "change": {
+        "read": "text",
+        "changes": [
+          {
+            "op": "pick",
+            "strict": true,
+            "values": [
+              { "name": "name", "from": { "place": "after", "text": "Name:" } },
+              { "name": "day", "from": { "place": "after", "text": "Day:" } }
+            ]
+          },
+          { "op": "text", "template": "{{item.name}} on {{item.day}}" }
+        ]
+      },
+      "error": "Change 1: “day” is missing."
+    },
+    {
+      "name": "writes a text from the values of one text",
+      "input": "Name: Ada\nDay: 4 May",
+      "change": {
+        "read": "text",
+        "changes": [
+          {
+            "op": "pick",
+            "strict": true,
+            "values": [
+              { "name": "name", "from": { "place": "after", "text": "Name:" } },
+              { "name": "day", "from": { "place": "after", "text": "Day:" } }
+            ]
+          },
+          { "op": "text", "template": "{{item.name}} on {{item.day}}" }
+        ]
+      },
+      "output": "Ada on 4 May"
     }
   ],
   "problems": [

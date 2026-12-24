@@ -388,6 +388,18 @@ export function PickEditor({
           onChange={(usual) => onChange({ ...op, usual })}
         />
       )}
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={op.strict === true}
+          onChange={(e) => {
+            const next: Picks = { ...op, strict: true };
+            if (!e.target.checked) delete next.strict;
+            onChange(next);
+          }}
+        />
+        Stop here when a value is missing or not clear
+      </label>
       <span className="field-hint">
         A later step can use each value by its name. In a condition, “problems” is empty
         when every value is there and clear.

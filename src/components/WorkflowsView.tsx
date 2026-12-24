@@ -105,6 +105,7 @@ import { readLocal, writeLocal } from '../lib/storage';
 import { errorMessage } from '../lib/errors';
 import { Segmented } from './Segmented';
 import { JsonEditor, JsonView } from './JsonEditor';
+import { LessAi } from './LessAi';
 import { ImportReportDialog } from './ImportReport';
 import { WorkflowTransfer, type FromN8nFile } from './WorkflowTransfer';
 import { MenuButton, type MenuItem } from './Menu';
@@ -394,6 +395,9 @@ export function WorkflowsView(): React.JSX.Element {
   const [intent] = useState(() => useAppStore.getState().pendingIntent);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [examplesOpen, setExamplesOpen] = useState(intent?.kind === 'examples');
+  const [lessAiStep, setLessAiStep] = useState(
+    intent?.kind === 'lessAi' ? intent.stepId : null,
+  );
   const [panel, setPanel] = useState<WorkflowPanel>(
     intent?.kind === 'examples' ? 'details' : 'graph',
   );
@@ -975,6 +979,7 @@ export function WorkflowsView(): React.JSX.Element {
     if (useAppStore.getState().pendingIntent !== null)
       useAppStore.getState().setPendingIntent(null);
     if (intent?.kind === 'new') createWorkflow();
+    if (intent?.kind === 'lessAi') selectNode(intent.stepId);
     // Once, on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1015,6 +1020,9 @@ export function WorkflowsView(): React.JSX.Element {
       setPanel('details');
     } else if (next.kind === 'repair') {
       repairAfter(next.workflowId, next.runId);
+    } else if (next.kind === 'lessAi') {
+      selectNode(next.stepId);
+      setLessAiStep(next.stepId);
     } else {
       setAssistanceBase(null);
       setRepairedRun(null);
@@ -3410,6 +3418,17 @@ export function WorkflowsView(): React.JSX.Element {
           </EditOnly>
         )}
       </div>
+      {lessAiStep !== null && active !== null && (
+        <LessAi
+          key={`${active.id} ${lessAiStep}`}
+          workflow={active.definition}
+          stepId={lessAiStep}
+          onUse={async (changed) =>
+            (await saveActiveWorkflow(changed, undefined, 'examples')) !== undefined
+          }
+          onClose={() => setLessAiStep(null)}
+        />
+      )}
       {jsonModal && active !== null && (
         <Modal
           label="The workflow as text"

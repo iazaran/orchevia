@@ -149,6 +149,8 @@ pub enum DataTest {
     NotContains,
     Greater,
     Less,
+    AtLeast,
+    AtMost,
     Empty,
     NotEmpty,
 }
@@ -1380,6 +1382,8 @@ fn passes(found: &Value, test: DataTest, wanted: &str) -> bool {
         DataTest::NotContains => !has(found),
         DataTest::Greater => order() == Some(Ordering::Greater),
         DataTest::Less => order() == Some(Ordering::Less),
+        DataTest::AtLeast => order().is_some_and(Ordering::is_ge),
+        DataTest::AtMost => order().is_some_and(Ordering::is_le),
         DataTest::Empty => found.is_empty(),
         DataTest::NotEmpty => !found.is_empty(),
     }

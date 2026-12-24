@@ -211,6 +211,7 @@ async fn another_ai_does_the_same_work_and_each_keeps_what_it_took() {
         name: name.into(),
         steps: vec!["think".into()],
         profile_id: profile.map(Into::into),
+        rule: false,
     };
     let engine = bench.engine();
     let refused = engine.new_trial(None, &workflow, &[], ASK, Some(as_one(" ", None)));
@@ -260,6 +261,47 @@ async fn another_ai_does_the_same_work_and_each_keeps_what_it_took() {
         saved.nodes[1].config.agent_profile_id.as_deref(),
         Some("writer")
     );
+}
+
+/// A rule in the place of an AI is compared like another AI, and asks none.
+#[tokio::test]
+async fn a_rule_is_compared_with_the_ai_on_the_same_example() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench);
+    let before = saved(
+        &bench,
+        vec![think("{{input.guest}}"), tell("{{node.think.output}}")],
+        &["guest"],
+    );
+    bench
+        .go(&before, "real", &inputs(&[("guest", "Noor")]))
+        .await;
+    let example = bench.engine().keep_example("real").unwrap();
+    let mut now = before.clone();
+    now.nodes[1] = serde_json::from_value(step(
+        "think",
+        "data",
+        json!({"data": {"source": "{{input.guest}}", "read": "lines", "changes": [
+            {"op": "text", "template": example.expected.text.replace("Noor", "{{item}}")},
+        ]}}),
+    ))
+    .unwrap();
+    let rule = Contender {
+        group: "g".into(),
+        name: "A step without AI".into(),
+        steps: vec!["think".into()],
+        profile_id: None,
+        rule: true,
+    };
+    let engine = bench.engine();
+    let trial = engine.new_trial(None, &now, &[], FREE, Some(rule)).unwrap();
+    let trial = engine.run_trial(&trial.id).await.unwrap();
+    let case = &trial.cases[0];
+    assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
+    assert_eq!((case.asked.len(), ai.calls()), (0, 1));
+    assert_eq!(case.work.clone().unwrap().answers, 0);
+    let kept = &bench.db.list_trials("w").unwrap()[0];
+    assert!(kept.contender.as_ref().unwrap().rule);
 }
 
 #[tokio::test]

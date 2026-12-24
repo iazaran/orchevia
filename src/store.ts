@@ -73,6 +73,8 @@ export type WorkflowIntent =
   /** Open the start form for a rehearsal, or the examples and their test. */
   | { kind: 'rehearse' }
   | { kind: 'examples' }
+  /** Whether this step needs its AI. */
+  | { kind: 'lessAi'; stepId: string }
   | { kind: 'new' };
 
 export type AutomationIntent =

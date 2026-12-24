@@ -19,7 +19,16 @@ import { ITEM_TEXT, pickProblems, PROBLEMS, pickValues, type Picks } from './pic
 export type ReadAs = 'auto' | 'json' | 'csv' | 'lines' | 'text';
 export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
 export type DataTest =
-  'is' | 'isNot' | 'contains' | 'notContains' | 'greater' | 'less' | 'empty' | 'notEmpty';
+  | 'is'
+  | 'isNot'
+  | 'contains'
+  | 'notContains'
+  | 'greater'
+  | 'less'
+  | 'atLeast'
+  | 'atMost'
+  | 'empty'
+  | 'notEmpty';
 export type Total = 'count' | 'sum' | 'average' | 'smallest' | 'largest';
 
 export interface FieldPick {
@@ -60,7 +69,7 @@ const TOO_LONG =
   "The result is too long for a step. Keep fewer items or fields, for example with 'Keep the first few'.";
 
 /** Fields in the order they came, with any name (`__proto__` too). */
-class Row {
+export class Row {
   readonly fields = new Map<string, Value>();
 }
 export type Value = null | boolean | number | string | Value[] | Row;
@@ -112,7 +121,7 @@ function toJson(value: Value, indent: string | null): string {
   );
 }
 
-function textOf(value: Value): string {
+export function textOf(value: Value): string {
   if (value === null) return '';
   if (typeof value === 'object') return toJson(value, null);
   return String(value);
@@ -171,7 +180,7 @@ function isEmpty(value: Value): boolean {
   return value instanceof Row && value.fields.size === 0;
 }
 
-function numberOf(value: Value): number | null {
+export function numberOf(value: Value): number | null {
   if (typeof value === 'number') return value;
   return typeof value === 'string' ? textNumber(value) : null;
 }
@@ -195,7 +204,7 @@ function pathParts(path: string): string[] {
   return parts;
 }
 
-function lookUp(value: Value, rawPath: string): Value | undefined {
+export function lookUp(value: Value, rawPath: string): Value | undefined {
   const path = rawPath.trim();
   if (path === '') return value;
   if (value instanceof Row && value.fields.has(path)) return value.fields.get(path);
@@ -330,6 +339,10 @@ function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
     );
   return { value: readLines(text), lines: true };
 }
+
+/** The data of a text, as a step reads it. */
+export const readData = (text: string, how: ReadAs = 'auto'): Value =>
+  read(text, how).value;
 
 /** This reader rounds a number of more than 15 digits, and a run does not. */
 const LONG_NUMBER =
@@ -620,6 +633,7 @@ function pickedFrom(item: Value, picks: Picks, inList: boolean): Row {
     picks,
     isRecord ? fieldOf : undefined,
   );
+  if (picks.strict === true && problems.length > 0) throw new Error(problems.join(' '));
   for (const [name, text] of values) row.fields.set(name, text);
   row.fields.set(PROBLEMS, problems.join(' '));
   return row;
@@ -724,7 +738,7 @@ const ITEM_NUMBER = 'itemIndex';
 export const isItemReference = (name: string): boolean =>
   name === 'item' || name === ITEM_NUMBER || name.startsWith('item.');
 
-function passes(found: Value, test: DataTest, wanted: string): boolean {
+export function passes(found: Value, test: DataTest, wanted: string): boolean {
   const a = numberOf(found);
   const b = textNumber(wanted);
   const same = a !== null && b !== null ? a === b : textOf(found) === wanted;
@@ -750,6 +764,10 @@ function passes(found: Value, test: DataTest, wanted: string): boolean {
       return (order() ?? 0) > 0;
     case 'less':
       return (order() ?? 0) < 0;
+    case 'atLeast':
+      return (order() ?? -1) >= 0;
+    case 'atMost':
+      return (order() ?? 1) <= 0;
     case 'empty':
       return isEmpty(found);
     case 'notEmpty':

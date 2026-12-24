@@ -79,6 +79,8 @@ export interface Score {
   trialId: string;
   name: string;
   profileId?: string | undefined;
+  /** A fixed rule in the place of an AI. */
+  rule: boolean;
   total: number;
   /** The same as what the person accepted, or as good. */
   right: number;
@@ -112,6 +114,7 @@ export function scoreOf(trial: Trial): Score {
     trialId: trial.id,
     name: trial.contender?.name ?? '',
     profileId: trial.contender?.profileId,
+    rule: trial.contender?.rule === true,
     total: cases.length,
     right: count(isRight),
     wrong: count(
@@ -170,7 +173,9 @@ export function suggestion(
         ? 'An AI that does it as well sends your texts away, and you want to keep them here.'
         : 'No other AI did as well on your examples. Keep the one you have.',
     };
-  const known = (one: Score): boolean => one.answers > 0 && one.unknownCosts === 0;
+  // A rule asks no AI, so nothing about it is unknown.
+  const known = (one: Score): boolean =>
+    (one.rule || one.answers > 0) && one.unknownCosts === 0;
   const better = good
     .filter((one) => one.right > now.right)
     .sort((a, b) => b.right - a.right || a.costUsd - b.costUsd)[0];
@@ -178,6 +183,12 @@ export function suggestion(
     return {
       take: better,
       text: `${better.name} is right ${String(better.right)} times out of ${String(better.total)}, the AI of today ${String(now.right)} times.`,
+    };
+  const rule = good.find((one) => one.rule);
+  if (rule !== undefined)
+    return {
+      take: rule,
+      text: `A fixed rule is right as often as the AI of today, on ${String(rule.total)} examples. It needs no AI in this step.`,
     };
   const cheaper = good
     .filter((one) => known(one) && known(now) && one.costUsd <= now.costUsd * 0.8)

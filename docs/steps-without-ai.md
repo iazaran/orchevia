@@ -143,7 +143,8 @@ values that you know, such as `Confirmed, Cancelled`.
 
 Later steps use each value by its name, for example `{{node.read.output.guest}}`. The value
 **problems** is empty when everything is there and clear. Ask for that in a condition, and send
-the text to yourself when it is not.
+the text to yourself when it is not. Or tick **Stop here when a value is missing or not clear**:
+then the step fails with the same words, and nothing after it goes on with half a text.
 
 You do not have to fill this in yourself: [show two examples](./teach-by-example.md) and Orchevia
 finds the places.
