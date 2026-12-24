@@ -144,8 +144,8 @@ const givesResult = (node: WorkflowNode): boolean =>
   (node.type === 'file' &&
     (node.config.file?.action === 'read' || node.config.file?.action === 'list'));
 
-/** More than this many forks are not looked through one by one. */
-const MAX_FORKS = 12;
+/** More than this many ways through a workflow are not looked at one by one. */
+const MAX_WAYS = 4096;
 
 /**
  * The steps that have surely worked when a run comes to this place, whichever
@@ -172,22 +172,34 @@ function surelyDone(workflow: Workflow, place: StepPlace): Set<string> {
   const begins = (id: string): boolean =>
     starts.length > 0 ? starts.includes(id) : into(id).length === 0;
   const wanted = classifyEdgeLabel(place.label);
-  const forks = order.filter(
-    (id) =>
-      isCondition(id) ||
-      (id === place.after && wanted === 'failure') ||
-      edges.some((e) => e.source === id && classifyEdgeLabel(e.label) === 'failure'),
-  );
-  if (forks.length > MAX_FORKS) return new Set(wanted === 'failure' ? [] : [place.after]);
+  const hasWayToFail = (id: string): boolean =>
+    (id === place.after && wanted === 'failure') ||
+    edges.some((e) => e.source === id && classifyEdgeLabel(e.label) === 'failure');
+  type Ending = 'good' | 'no' | 'failed';
+  const forks = new Map<string, Ending[]>();
+  for (const id of order) {
+    const endings: Ending[] = ['good'];
+    if (isCondition(id)) endings.push('no');
+    if (hasWayToFail(id)) endings.push('failed');
+    if (endings.length > 1) forks.set(id, endings);
+  }
+  const all = [...forks.values()].reduce((ways, endings) => ways * endings.length, 1);
+  if (all > MAX_WAYS) return new Set(wanted === 'failure' ? [] : [place.after]);
   let sure: Set<string> | undefined;
-  for (let ways = 0; ways < 2 ** forks.length; ways += 1) {
-    const good = (id: string): boolean => ((ways >> forks.indexOf(id)) & 1) === 0;
+  for (let way = 0; way < all; way += 1) {
+    const endings = new Map<string, Ending>();
+    let rest = way;
+    for (const [id, ends] of forks) {
+      endings.set(id, ends[rest % ends.length] ?? 'good');
+      rest = Math.floor(rest / ends.length);
+    }
+    const failed = (id: string): boolean => endings.get(id) === 'failed';
     // Which connections a step takes after it ran.
     const takes = (id: string, label: string | undefined): boolean => {
       const kind = classifyEdgeLabel(label);
-      if (isCondition(id)) return kind === (good(id) ? 'true' : 'false');
-      const failed = forks.includes(id) && !good(id);
-      return failed ? kind === 'failure' : kind === 'success' || kind === 'unknown';
+      if (failed(id)) return kind === 'failure';
+      if (isCondition(id)) return kind === (endings.get(id) === 'no' ? 'false' : 'true');
+      return kind === 'success' || kind === 'unknown';
     };
     const ran = new Set<string>();
     for (const id of order) {
@@ -198,9 +210,7 @@ function surelyDone(workflow: Workflow, place: StepPlace): Set<string> {
         ran.add(id);
     }
     if (!ran.has(place.after) || !takes(place.after, place.label)) continue;
-    const worked = [...ran].filter(
-      (id) => isCondition(id) || !forks.includes(id) || good(id),
-    );
+    const worked = [...ran].filter((id) => !failed(id));
     sure = new Set(sure === undefined ? worked : worked.filter((id) => sure?.has(id)));
   }
   return sure ?? new Set();

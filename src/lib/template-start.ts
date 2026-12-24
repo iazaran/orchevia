@@ -6,6 +6,7 @@
 import type { AutomationIntent } from '../store';
 import { capital } from './capital';
 import { scheduleText } from './schedule-text';
+import { ownTimeZone } from './time-zones';
 import {
   isWebKind,
   newScheduleId,
@@ -154,7 +155,7 @@ export function startIntent(
         name: workflow.name,
         workflowId: workflow.id,
         kind: start.at,
-        timezone: 'local',
+        timezone: ownTimeZone(),
         enabled: true,
         trusted: false,
         missedPolicy: 'runOnce',

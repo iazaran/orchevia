@@ -32,6 +32,8 @@ import {
   programName,
   setWorkflowDefaults,
   validateWorkflowLocal,
+  type Workflow,
+  type WorkflowNode,
 } from '../lib/workflow';
 import { templateNeedsRepository, templateRoleSteps } from '../lib/templates';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
@@ -39,6 +41,7 @@ import { DirPicker } from './DirPicker';
 import { CopyButton } from './CopyButton';
 import { JsonEditor, JsonView } from './JsonEditor';
 import { Segmented } from './Segmented';
+import { SendTo } from './SendTo';
 import { prepareImportText, toN8n } from '../lib/n8n';
 import { MCP_PRESETS, TICKET_TOOLS, type McpServerConfig } from '../lib/integrations';
 import {
@@ -64,6 +67,21 @@ function expectedMcpSetups(template: WorkflowTemplate): string[] {
     preset.tools.some((tool) => tools.includes(tool.name)),
   ).map((preset) => preset.name);
 }
+
+/** A message that the template keeps for the person. */
+const tellsOnlyMe = (node: WorkflowNode): boolean =>
+  node.type === 'message' && node.config.sendTo === 'inbox';
+
+/** The workflow with those messages going where the person chose. */
+const sentTo = (workflow: Workflow, to: string): Workflow => ({
+  ...workflow,
+  nodes: workflow.nodes.map((node) => {
+    if (!tellsOnlyMe(node)) return node;
+    const { sendTo: _inbox, ...config } = node.config;
+    void _inbox;
+    return { ...node, config: to === '' ? config : { ...config, sendTo: to } };
+  }),
+});
 
 function categoryTone(category: string): string {
   switch (category) {
@@ -112,6 +130,8 @@ export function TemplatesView(): React.JSX.Element {
   } | null>(null);
   // Whether the workflow should also start by itself.
   const [byItself, setByItself] = useState(true);
+  /** Who gets the messages of its steps. */
+  const [sendTo, setSendTo] = useState('inbox');
   const session = useRef(0);
   const [creating, setCreating] = useState(false);
   const [creationError, setCreationError] = useState<string | null>(null);
@@ -275,6 +295,7 @@ export function TemplatesView(): React.JSX.Element {
     setCreationError(null);
     setProfileError(null);
     setByItself(true);
+    setSendTo('inbox');
     setUseTarget({
       template,
       builtin,
@@ -303,10 +324,13 @@ export function TemplatesView(): React.JSX.Element {
           builtin,
           useRoleMap,
         );
-        const workflow = setWorkflowDefaults(
-          preview.workflow,
-          repoDir,
-          preview.workflow.defaults?.branch ?? '',
+        const workflow = sentTo(
+          setWorkflowDefaults(
+            preview.workflow,
+            repoDir,
+            preview.workflow.defaults?.branch ?? '',
+          ),
+          sendTo,
         );
         if (roleSteps.length) {
           const changed = changedReviewedHelpers(
@@ -1130,6 +1154,14 @@ export function TemplatesView(): React.JSX.Element {
                   </p>
                 </details>
               )}
+              {useTarget.template.workflow.nodes.some(tellsOnlyMe) && (
+                <SendTo
+                  id="tpl-send-to"
+                  label="Where should it tell you?"
+                  value={sendTo}
+                  onChange={setSendTo}
+                />
+              )}
               {useRoleMap !== undefined && (
                 <ToolGrantNotice
                   workflow={useTarget.template.workflow}
@@ -1138,7 +1170,10 @@ export function TemplatesView(): React.JSX.Element {
                 />
               )}
               <TouchDetails
-                workflow={withRoles(useTarget.template.workflow, useRoleMap)}
+                workflow={sentTo(
+                  withRoles(useTarget.template.workflow, useRoleMap),
+                  sendTo,
+                )}
               />
               {creationError && (
                 <div ref={errorBox} tabIndex={-1}>

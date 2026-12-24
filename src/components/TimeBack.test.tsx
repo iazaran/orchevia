@@ -37,6 +37,9 @@ it('counts what the person says a run takes by hand', async () => {
   const user = userEvent.setup();
   await user.click(tile);
   const dialog = within(screen.getByRole('dialog', { name: 'Time given back' }));
+  await waitFor(() =>
+    expect(dialog.getByLabelText('By hand: Guest mails')).toBeEnabled(),
+  );
   // The one that ran most is first. What did not run is not asked about.
   expect(dialog.getAllByRole('combobox').map((one) => one.ariaLabel)).toEqual([
     'By hand: Guest mails',
@@ -64,11 +67,40 @@ it('counts what the person says a run takes by hand', async () => {
   await waitFor(async () => expect(await backend.getSetting(BY_HAND_SETTING)).toBe('{}'));
 });
 
+it('keeps the answers that another device gave in the meantime', async () => {
+  render(<TimeBack stamps={stamps} now={now} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Time given back/ }));
+  const mails = screen.getByLabelText('By hand: Guest mails');
+  await waitFor(() => expect(mails).toBeEnabled());
+  await backend.setSetting(BY_HAND_SETTING, '{"Never ran":45,"Weekly report":60}');
+  await user.selectOptions(mails, '20 min');
+  await waitFor(async () =>
+    expect(JSON.parse((await backend.getSetting(BY_HAND_SETTING)) ?? '')).toEqual({
+      'Never ran': 45,
+      'Weekly report': 60,
+      'Guest mails': 20,
+    }),
+  );
+});
+
+it('changes nothing before it knows the earlier answers', async () => {
+  vi.spyOn(backend, 'getSetting').mockRejectedValue(new Error('No connection.'));
+  render(<TimeBack stamps={stamps} now={now} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Time given back/ }));
+  expect(await screen.findByText(/could not read your earlier answers/)).toBeVisible();
+  expect(screen.getByLabelText('By hand: Guest mails')).toBeDisabled();
+});
+
 it('says when an answer was not saved', async () => {
   vi.spyOn(backend, 'setSetting').mockRejectedValue(new Error('The disk is full.'));
   render(<TimeBack stamps={stamps} now={now} />);
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: /Time given back/ }));
+  await waitFor(() =>
+    expect(screen.getByLabelText('By hand: Guest mails')).toBeEnabled(),
+  );
   await user.selectOptions(screen.getByLabelText('By hand: Guest mails'), '20 min');
   expect(await screen.findByText('The disk is full.')).toBeVisible();
   expect(screen.getByLabelText('By hand: Guest mails')).toHaveDisplayValue(

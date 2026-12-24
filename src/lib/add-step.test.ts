@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  resultBefore,
   insertStep,
   placeOnEdge,
   stepPlaces,
@@ -221,6 +222,27 @@ describe('a new step already uses what came before', () => {
     expect(tell?.config(material).message).toBe(
       '“Sum it up” did not work in {{workflow.name}}.',
     );
+  });
+
+  it('never uses a result that a condition which failed has skipped', () => {
+    const at = { x: 0, y: 0 };
+    const wf = createEmptyWorkflow('Checks');
+    const start = wf.nodes.find((node) => node.type === 'start');
+    wf.nodes.push(
+      { id: 'big', type: 'condition', position: at, config: {} },
+      { id: 'write', type: 'agent', position: at, config: { prompt: 'Write' } },
+      { id: 'tell', type: 'message', position: at, config: {} },
+    );
+    wf.edges = [
+      { id: 'a', source: start?.id ?? '', target: 'big' },
+      { id: 'b', source: 'big', target: 'write', label: 'true' },
+      { id: 'c', source: 'write', target: 'tell' },
+    ];
+    const before = (): string | undefined => resultBefore(wf, placeOf(wf, 'tell'))?.id;
+    expect(before()).toBe('write');
+    // Now the message is also sent when the comparison did not work.
+    wf.edges.push({ id: 'd', source: 'big', target: 'tell', label: 'failure' });
+    expect(before()).toBeUndefined();
   });
 
   it('says the same for a step on the way of a failure', () => {

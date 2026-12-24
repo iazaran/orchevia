@@ -138,7 +138,9 @@ export function TaskForm({
   const ask = (words: string): void => {
     const next = askEachTime(prompt, words);
     if (next === null) {
-      setError('First select the words in the text above that are other ones each time.');
+      setError(
+        'First select the words in the text above that are other ones each time. Select a link or a path as a whole.',
+      );
       return;
     }
     setError(null);
@@ -163,7 +165,12 @@ export function TaskForm({
       id: task.once?.id,
     });
     void (async () => {
-      const stored = await getBackend().saveWorkflow(workflow);
+      const stored = await getBackend().saveWorkflow(
+        workflow,
+        undefined,
+        undefined,
+        task.once === undefined ? undefined : 'once',
+      );
       const store = useAppStore.getState();
       await store.refreshWorkflows();
       store.selectWorkflow(stored.id);

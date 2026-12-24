@@ -331,8 +331,15 @@ it('shows and edits a one-time schedule in local time', async () => {
   await user.clear(zone);
   await user.type(zone, 'Bru');
   await user.click(screen.getByRole('radio', { name: 'Once' }));
+  await user.click(screen.getByRole('radio', { name: 'Every day' }));
+  // Nor does another zone stay behind a date.
+  await user.clear(screen.getByLabelText('Time zone'));
+  await user.type(screen.getByLabelText('Time zone'), 'Tokyo');
+  await user.click(screen.getByRole('radio', { name: 'Once' }));
   await user.click(screen.getByRole('button', { name: 'Save schedule' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(useAppStore.getState().schedules[0]?.timezone).toBe('local');
+  expect(screen.queryByText(/Tokyo/)).toBeNull();
 });
 
 it('shows only the preview of the settings on the screen', async () => {

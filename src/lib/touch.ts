@@ -265,9 +265,10 @@ const isLast = (workflow: Workflow, node: WorkflowNode): boolean =>
       ['success', 'true', 'false'].includes(classifyEdgeLabel(edge.label)),
   );
 
-/** A step that can fail and that has no way for it: the run fails there. */
+/** A step that can fail and that has no way for it: the run fails there. A
+ * condition fails when it compares “N/A” with a number, for example. */
 const endsIt = (workflow: Workflow, node: WorkflowNode): boolean =>
-  !['start', 'end', 'approval', 'condition'].includes(node.type) &&
+  !['start', 'end', 'approval'].includes(node.type) &&
   !workflow.edges.some(
     (edge) => edge.source === node.id && classifyEdgeLabel(edge.label) === 'failure',
   );

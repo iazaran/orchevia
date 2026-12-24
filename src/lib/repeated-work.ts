@@ -4,6 +4,7 @@
  * the workflows that they start by hand at the same time of the day.
  */
 import type { SignalSource } from './personal';
+import { ownTimeZone } from './time-zones';
 import { isPractice } from './run-controls';
 import { isNestedRun } from './nested';
 import { clockText, daysText } from './schedule-text';
@@ -142,7 +143,7 @@ export function scheduleOf(
     workflowId: workflow.id,
     ...(Object.keys(inputs).length > 0 && { inputs }),
     kind: scheduleKindOf(rhythm),
-    timezone: 'local',
+    timezone: ownTimeZone(),
     enabled: true,
     trusted: false,
     missedPolicy: 'runOnce',
@@ -231,11 +232,15 @@ export function inputOf(part: Changing): WorkflowInput {
   };
 }
 
-/** What can be another one the next time, as it reads in a text. */
+/**
+ * What can be another one the next time, as it reads in a text. The group, if
+ * there is one, is the part without its quotes. No pattern looks behind:
+ * WebKit before 16.4 cannot read such a program at all.
+ */
 const PARTS: readonly (readonly [string, RegExp])[] = [
   ['link', /https?:\/\/[^\s"“”«»<>()]+[^\s"“”«»<>().,;:!?]/g],
   ['mail', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
-  ['text', /(?<=")[^"\n]{2,80}(?=")|(?<=“)[^”\n]{2,80}(?=”)|(?<=«)[^»\n]{2,80}(?=»)/g],
+  ['text', /"([^"\n]{2,80})"|“([^”\n]{2,80})”|«([^»\n]{2,80})»/g],
   ['date', /\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g],
 ];
 
@@ -243,12 +248,15 @@ const PARTS: readonly (readonly [string, RegExp])[] = [
 export function partsOf(prompt: string): Pick<Changing, 'kind' | 'last'>[] {
   const found = new Map<string, { kind: string; last: string; at: number }>();
   let rest = prompt.replace(/\{\{[^}]*\}\}/g, (mark) => ' '.repeat(mark.length));
-  for (const [kind, pattern] of PARTS)
-    rest = rest.replace(pattern, (last: string, ...more: unknown[]) => {
-      const at = more.find((one) => typeof one === 'number') ?? 0;
-      if (last.trim() !== '' && !found.has(last)) found.set(last, { kind, last, at });
-      return ' '.repeat(last.length);
-    });
+  for (const [kind, pattern] of PARTS) {
+    for (const match of rest.matchAll(pattern)) {
+      const groups: (string | undefined)[] = match.slice(1);
+      const last = groups.find((group) => group !== undefined) ?? match[0];
+      if (last.trim() !== '' && !found.has(last))
+        found.set(last, { kind, last, at: match.index });
+    }
+    rest = rest.replace(pattern, (match) => ' '.repeat(match.length));
+  }
   return [...found.values()]
     .sort((a, b) => a.at - b.at)
     .slice(0, 5)
@@ -268,11 +276,35 @@ export function askEachTime(
   const free = (name: string): boolean => !prompt.includes(`{{input.${name}}}`);
   let name = kind;
   for (let more = 2; !free(name); more++) name = `${kind}${String(more)}`;
-  // Not in the middle of a longer word or address.
-  const pattern = last.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const whole = new RegExp(`(?<![\\p{L}\\p{N}_])${pattern}(?![\\p{L}\\p{N}_/])`, 'gu');
-  const next = prompt.replace(whole, () => `{{input.${name}}}`);
+  // The names of values that are there already stay as they are.
+  const next = prompt
+    .split(/(\{\{[^}]*\}\})/)
+    .map((piece, index) =>
+      index % 2 === 1 ? piece : replaceWhole(piece, last, `{{input.${name}}}`),
+    )
+    .join('');
   return next === prompt ? null : { prompt: next, part: { name, kind, last } };
+}
+
+/**
+ * Replaces words, but not in the middle of a longer word, address or path.
+ * After a backslash or a brace the name of a value would not be read as one
+ * (Rust `render_prompt`).
+ */
+function replaceWhole(text: string, words: string, by: string): string {
+  let next = '';
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(words, from);
+    if (at === -1) return next + text.slice(from);
+    const end = at + words.length;
+    // Two units, for letters that take two.
+    const inside =
+      /[\p{L}\p{N}_\\{]$/u.test(text.slice(Math.max(0, at - 2), at)) ||
+      /^[\p{L}\p{N}_/\\]/u.test(text.slice(end, end + 2));
+    next += text.slice(from, at) + (inside ? words : by);
+    from = end;
+  }
 }
 
 /**

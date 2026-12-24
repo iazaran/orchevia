@@ -74,7 +74,7 @@ export function commandOnlyReads(executable: string, args: readonly string[]): b
 /** The first word of `sendMessage`, `send-message` or `Send`. */
 const firstWord = (name: string): string =>
   (/^\p{L}+/u.exec(name)?.[0] ?? '')
-    .replace(/(?<=\p{Ll})\p{Lu}[\s\S]*$/u, '')
+    .replace(/(\p{Ll})\p{Lu}[\s\S]*$/u, '$1')
     .toLowerCase();
 
 /** The letters that an address writes as numbers: `/%73end` is `/send`. */

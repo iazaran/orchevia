@@ -93,9 +93,31 @@ it('does a task once, right away, without adding a workflow', async () => {
   fireEvent.click(now);
   await waitFor(() => expect(useAppStore.getState().view).toBe('agents'));
   useAppStore.setState({ view: 'home' });
-  const profile = await backend.saveAgentProfile(createDefaultProfile('claude'));
+  // Several, and none for everyday tasks: Orchevia asks instead of guessing.
+  await backend.saveAgentProfile({
+    ...createDefaultProfile('codex'),
+    name: 'My builder',
+    role: 'implementation',
+  });
+  const profile = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    name: 'My reader',
+    role: 'deepReview',
+    workingDirMode: 'profile',
+    workingDir: '/home/me/project',
+  });
   fireEvent.click(now);
+  const question = await screen.findByRole('dialog', {
+    name: 'Which AI should do your tasks?',
+  });
+  expect(await backend.listRuns()).toHaveLength(0);
+  fireEvent.click(within(question).getByRole('button', { name: /My reader/ }));
   await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+  // The answer is kept, and the box says who does it, and where.
+  expect((await backend.roleMapDefault())['generalPurpose']).toBe(profile.id);
+  expect(await screen.findByText(/does it now, in its folder/)).toHaveTextContent(
+    'My reader does it now, in its folder /home/me/project. Change',
+  );
   const [run] = await backend.listRuns();
   expect(run?.execution?.file).toEqual({ name: 'Answer this guest', path: '' });
   expect(useAppStore.getState().activeRunId).toBe(run?.id);

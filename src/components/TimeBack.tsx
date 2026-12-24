@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getBackend, mayEdit } from '../lib/backend';
 import { formatSpan, type RunStamp } from '../lib/dashboard';
 import { errorMessage } from '../lib/errors';
@@ -14,6 +14,9 @@ import { Icon } from './Icon';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
 
+const positive = (all: Record<string, number>): Record<string, number> =>
+  Object.fromEntries(Object.entries(all).filter(([, minutes]) => minutes > 0));
+
 /** The tile on Home, and the dialog where the person says how long it takes. */
 export function TimeBack({
   stamps,
@@ -23,7 +26,11 @@ export function TimeBack({
   now: number;
 }): React.JSX.Element {
   const workflows = useAppStore((s) => s.workflows);
-  const [byHand, setByHand] = useState<Record<string, number>>({});
+  // Null until the answers are read: nothing may be saved over them before.
+  const [known, setKnown] = useState<Record<string, number> | null>(null);
+  const [unread, setUnread] = useState(false);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const byHand = known ?? {};
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -31,10 +38,12 @@ export function TimeBack({
     getBackend()
       .getSetting(BY_HAND_SETTING)
       .then((value) => {
-        if (alive && value !== null) setByHand(readByHand(value));
+        if (alive) setKnown(value === null ? {} : readByHand(value));
       })
       // A computer with an older version does not know it.
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setUnread(true);
+      });
     return () => {
       alive = false;
     };
@@ -46,19 +55,28 @@ export function TimeBack({
     .map(({ id, name }) => ({ id, name, count: worked.get(id) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const answer = (id: string, value: number): void => {
-    // Deleted workflows leave the list here.
-    const next = Object.fromEntries(
-      Object.entries({ ...byHand, [id]: value }).filter(
-        ([one, time]) => time > 0 && workflows.some((w) => w.id === one),
-      ),
-    );
-    const before = byHand;
-    setByHand(next);
+    const before = byHand[id] ?? 0;
+    const show = (minutes: number): void =>
+      setKnown((all) => positive({ ...all, [id]: minutes }));
+    show(value);
     setError(null);
-    getBackend()
-      .setSetting(BY_HAND_SETTING, JSON.stringify(next))
+    // One after the other, and only this answer: another device can have given
+    // the others in the meantime.
+    saving.current = saving.current
+      .then(async () => {
+        const stored = await getBackend().getSetting(BY_HAND_SETTING);
+        const all = { ...(stored === null ? {} : readByHand(stored)), [id]: value };
+        // Deleted workflows leave the list here.
+        const there = Object.entries(positive(all)).filter(([one]) =>
+          useAppStore.getState().workflows.some((w) => w.id === one),
+        );
+        await getBackend().setSetting(
+          BY_HAND_SETTING,
+          JSON.stringify(Object.fromEntries(there)),
+        );
+      })
       .catch((err: unknown) => {
-        setByHand(before);
+        show(before);
         setError(errorMessage(err));
       });
   };
@@ -94,6 +112,12 @@ export function TimeBack({
                 {error}
               </Notice>
             )}
+            {unread && (
+              <Notice inline variant="warn">
+                Orchevia could not read your earlier answers, so you cannot change them
+                now.
+              </Notice>
+            )}
             {rows.length === 0 ? (
               <p className="field-hint">
                 No workflow has worked for you in the last 30 days yet. Come back after
@@ -122,7 +146,7 @@ export function TimeBack({
                         className="input"
                         aria-label={`By hand: ${name}`}
                         value={String(mine ?? 0)}
-                        disabled={!mayEdit()}
+                        disabled={!mayEdit() || known === null}
                         onChange={(event) => answer(id, Number(event.target.value))}
                       >
                         <option value="0">Do not count</option>

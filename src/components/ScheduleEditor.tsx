@@ -3,6 +3,7 @@ import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { nestedBelow } from '../lib/nested';
 import { clockText, DAY_NAMES } from '../lib/schedule-text';
+import { ownTimeZone } from '../lib/time-zones';
 import {
   validTimezone,
   weeklyKind,
@@ -43,7 +44,7 @@ export function emptySchedule(workflow: { id: string; name: string }): Schedule 
     name: workflow.name,
     workflowId: workflow.id,
     kind: { kind: 'daily', hour: 8, minute: 0 },
-    timezone: 'local',
+    timezone: ownTimeZone(),
     enabled: true,
     trusted: false,
     missedPolicy: 'runOnce',
@@ -94,9 +95,10 @@ export function ScheduleEditor({
     });
   };
   const changeKind = (kind: ScheduleKind): void => {
-    // A single date hides the zone, so an unfinished one must not block it.
-    const zoneless = kind.kind === 'oneTime' && !validTimezone(form.timezone);
-    set({ kind, ...(zoneless ? { timezone: 'local' } : {}) });
+    // A single date is an exact moment, so no other zone may stay behind it.
+    const was = form.kind.kind === 'oneTime';
+    const once = kind.kind === 'oneTime';
+    set({ kind, ...(was !== once && { timezone: once ? 'local' : ownTimeZone() }) });
   };
   const save = (): void => {
     setSaving(true);
@@ -287,7 +289,7 @@ function NextStarts({
         ? 'Next starts: …'
         : slots.length === 0
           ? 'It would never start with this setting.'
-          : `Next starts: ${slots.map(startTime).join(' · ')}${timezone === 'local' ? '' : ' (in your own time)'}`}
+          : `Next starts: ${slots.map(startTime).join(' · ')}${timezone === ownTimeZone() ? '' : ' (in your own time)'}`}
     </p>
   );
 }

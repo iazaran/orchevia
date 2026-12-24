@@ -331,6 +331,37 @@ describe('what a workflow can touch', () => {
       expect(where(waiting, { lookup })).toEqual(['a.test', 'c.test']);
     });
 
+    it('knows that a condition can fail too, and what the run above does then', () => {
+      const below = chain(
+        'b',
+        ['ask', 'approval'],
+        [
+          'big',
+          'condition',
+          {
+            condition: {
+              logic: 'and',
+              clauses: [{ left: 'input.price', op: 'greater', right: '5' }],
+            },
+          },
+        ],
+      );
+      below.edges = below.edges.flatMap((edge) =>
+        edge.source === 'big'
+          ? ['true', 'false'].map((label) => ({ ...edge, id: label, label }))
+          : [edge],
+      );
+      const top = chain('t', ['call', 'workflow', { workflowId: 'b' }]);
+      top.nodes.push(...chain('x', tell('f', 'failed.test')).nodes.slice(1, 2));
+      const waiting = [
+        { workflow: below, after: 'ask' },
+        { workflow: top, after: 'call' },
+      ];
+      expect(where(waiting)).toEqual([]);
+      top.edges.push({ id: 'f', source: 'call', target: 'f', label: 'failure' });
+      expect(where(waiting)).toEqual(['failed.test']);
+    });
+
     it('knows that a run can fail after the yes, before it asks again', () => {
       const below = chain('b', ['ask', 'approval'], tell('a', 'a.test'), [
         'again',

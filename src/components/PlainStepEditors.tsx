@@ -1,8 +1,7 @@
 // The settings of the four steps that need no AI and no program: Web page or
 // service, Work on a list, Wait and Send a message (v1.2.0).
 import { useEffect, useId, useRef, useState } from 'react';
-import { getBackend, pairedBrowser } from '../lib/backend';
-import type { AlertChannel } from '../lib/alerts';
+import { getBackend } from '../lib/backend';
 import {
   dataChangeProblems,
   dataFields,
@@ -33,10 +32,10 @@ import {
   type WebRequest,
 } from '../lib/web-request';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
-import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
 import { InsertValue } from './InsertValue';
+import { SendTo } from './SendTo';
 import { KeyPicker } from './KeyPicker';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
@@ -1303,24 +1302,8 @@ export function MessageStepEditor({
   onChange,
 }: EditorProps): React.JSX.Element {
   const id = useId();
-  const setView = useAppStore((s) => s.setView);
-  const [services, setServices] = useState<AlertChannel[] | null>(null);
   const { config } = node;
-  const to = config.sendTo ?? '';
-  useEffect(() => {
-    let shown = true;
-    void getBackend()
-      .listAlertChannels()
-      .catch(() => [])
-      .then((list) => {
-        if (shown) setServices(list);
-      });
-    return () => {
-      shown = false;
-    };
-  }, []);
   const text = config.message ?? '';
-  const known = to === '' || to === 'inbox' || (services ?? []).some((s) => s.id === to);
   const set = (key: 'message' | 'subject' | 'sendTo', value: string): void => {
     const next: NodeConfig = { ...config, [key]: value };
     if (next.subject === '') delete next.subject;
@@ -1329,46 +1312,12 @@ export function MessageStepEditor({
   };
   return (
     <>
-      <div className="field">
-        <label className="field-label" htmlFor={`${id}-to`}>
-          Send it to
-        </label>
-        <select
-          id={`${id}-to`}
-          className="input"
-          value={to}
-          onChange={(e) => set('sendTo', e.target.value)}
-        >
-          <option value="">My Inbox and every service I turned on</option>
-          <option value="inbox">Only my Inbox in Orchevia</option>
-          {!known && services !== null && (
-            <option value={to}>
-              {pairedBrowser()
-                ? 'A service on the computer'
-                : 'A service that is not set up here'}
-            </option>
-          )}
-          {(services ?? []).map((service) => (
-            <option key={service.id} value={service.id}>
-              {service.name}
-              {service.enabled ? '' : ' (turned off)'}
-            </option>
-          ))}
-        </select>
-        {services?.length === 0 && !pairedBrowser() && (
-          <span className="field-hint">
-            To get messages on your phone, in Slack, Discord or Teams, or by email,{' '}
-            <button
-              type="button"
-              className="btn btn-ghost btn-inline"
-              onClick={() => setView('automations')}
-            >
-              add a service in Automations
-            </button>
-            .
-          </span>
-        )}
-      </div>
+      <SendTo
+        id={`${id}-to`}
+        label="Send it to"
+        value={config.sendTo ?? ''}
+        onChange={(to) => set('sendTo', to)}
+      />
       <div className="field">
         <label className="field-label" htmlFor={`${id}-subject`}>
           Title (optional)
@@ -1387,7 +1336,7 @@ export function MessageStepEditor({
         </label>
         <textarea
           id={`${id}-text`}
-          className="textarea"
+          className="textarea prose"
           rows={6}
           value={text}
           onChange={(e) => set('message', e.target.value)}

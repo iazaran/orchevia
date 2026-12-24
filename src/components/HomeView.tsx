@@ -9,7 +9,7 @@ import {
   type TemplateDomain,
 } from '../lib/template-domains';
 import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
-import { doTask } from '../lib/do-once';
+import { doTask, taskAgent } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
@@ -44,6 +44,7 @@ import {
 import { NODE_KIND_META, type StoredRun, type Workflow } from '../lib/workflow';
 import { LiveBadge } from './LiveBadge';
 import { SimilarStarts } from './SimilarStarts';
+import { ChooseTaskAgent, TaskAgentLine } from './TaskAgent';
 import {
   PERSONAL_SETTING,
   WORK_ROLES,
@@ -630,6 +631,21 @@ export function HomeView(): React.JSX.Element {
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const [goal, setGoal] = useState('');
   const [doing, setDoing] = useState(false);
+  // Who does a task, and the question for it: `start` goes on with the task.
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [asking, setAsking] = useState<'start' | 'change' | null>(null);
+  useEffect(() => {
+    let alive = true;
+    taskAgent()
+      .then((id) => {
+        if (alive) setAgentId(id);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [profiles]);
+  const agent = profiles.find((one) => one.id === agentId);
   const [now, setNow] = useState(() => Date.now());
   // The recent list plus older runs that still work or wait.
   const runsCurrent = useAppStore((s) => s.runsCurrent);
@@ -782,19 +798,24 @@ export function HomeView(): React.JSX.Element {
     setView('workflows');
   };
   /** One AI does it now. A task that comes back is kept on the page of its run. */
-  const doNow = (): void => {
+  const doNow = (chosen?: string): void => {
     if (doing || goal.trim() === '') return;
     setDoing(true);
     void (async () => {
       try {
-        const runId = await doTask(goal);
-        if (runId === null) {
+        const by = chosen ?? (await taskAgent());
+        if (by === null) {
+          await useAppStore.getState().refreshProfiles();
+          if (useAppStore.getState().profiles.length > 0) {
+            setAsking('start');
+            return;
+          }
           const content = 'First connect an AI that does the work.';
           pushUiNotice({ content, text: content, variant: 'info' });
           setView('agents');
           return;
         }
-        await openRunInRuns(runId);
+        await openRunInRuns(await doTask(goal, by));
       } catch (err) {
         const message = errorMessage(err);
         pushUiNotice({ content: message, text: message, variant: 'error' });
@@ -977,6 +998,18 @@ export function HomeView(): React.JSX.Element {
       </div>
       <div className="view home-view">
         <WorkspaceShortcut home />
+        {asking !== null && (
+          <ChooseTaskAgent
+            current={agentId}
+            onChosen={(id) => {
+              const goesOn = asking === 'start';
+              setAgentId(id);
+              setAsking(null);
+              if (goesOn) doNow(id);
+            }}
+            onClose={() => setAsking(null)}
+          />
+        )}
         <section className="home-hero" aria-labelledby="home-goal-title">
           <div className="home-hero-head">
             <div>
@@ -1063,6 +1096,9 @@ export function HomeView(): React.JSX.Element {
                     it before it runs.
                   </span>
                 </div>
+                {goal.trim() !== '' && agent !== undefined && (
+                  <TaskAgentLine agent={agent} onChange={() => setAsking('change')} />
+                )}
                 <SimilarStarts
                   goal={goal}
                   onOpenWorkflow={(id) => openWorkflow(id, false)}

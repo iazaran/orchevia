@@ -28,7 +28,7 @@ import {
   KINDS,
 } from '../lib/watch-kinds';
 import { arrivals, firstAgentStep, usesArrival, withArrival } from '../lib/watch-use';
-import type { Workflow } from '../lib/workflow';
+import { setWorkflowDefaults, type Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import {
   AutomationInputs,
@@ -150,7 +150,18 @@ function WebFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Ele
   );
 }
 
-function MailFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+/** The template put the same folder into the workflow (`TemplatesView.tsx`). */
+const SAME_FOLDER = 'The workflow works in this folder too.';
+
+function MailFields({
+  form,
+  set,
+  shared,
+}: {
+  form: Watcher;
+  set: Change;
+  shared: boolean;
+}): React.JSX.Element {
   const box = form.mailbox ?? { host: '', user: '', key: '' };
   const change = (patch: Partial<typeof box>): void =>
     set({ mailbox: { ...box, ...patch } });
@@ -265,6 +276,7 @@ function MailFields({ form, set }: { form: Watcher; set: Change }): React.JSX.El
         value={form.repoDir}
         onChange={(repoDir) => set({ repoDir })}
       />
+      {shared && <p className="field-hint">{SAME_FOLDER}</p>}
       <p className="field-hint">
         Orchevia only reads. Mails stay unread, and nothing is moved or deleted. Programs,
         scripts and documents with macros are not saved.
@@ -304,7 +316,15 @@ function RunFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Ele
   );
 }
 
-function PlaceFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Element {
+function PlaceFields({
+  form,
+  set,
+  shared,
+}: {
+  form: Watcher;
+  set: Change;
+  shared: boolean;
+}): React.JSX.Element {
   const folder = form.kind === 'folderChanged';
   return (
     <div className="automation-fields">
@@ -315,6 +335,7 @@ function PlaceFields({ form, set }: { form: Watcher; set: Change }): React.JSX.E
         value={form.repoDir}
         onChange={(repoDir) => set({ repoDir })}
       />
+      {shared && <p className="field-hint">{SAME_FOLDER}</p>}
       {folder && (
         <TextField
           id="watch-detail"
@@ -643,15 +664,35 @@ export function WatcherEditor({
     ...errors,
     ...(scopeResult?.key === scopeKey ? scopeResult.issues : []),
   ]);
+  // A new workflow from a template got its folder a moment ago. Another one
+  // here is meant for both, or its files would still go to the first one.
+  const [begunIn, setBegunIn] = useState(initial.repoDir);
+  const sharesFolder =
+    isNew &&
+    kindKnown &&
+    initial.repoDir !== '' &&
+    form.kind === initial.kind &&
+    form.workflowId === initial.workflowId &&
+    workflow?.defaults?.repoDir === begunIn;
   const save = (): void => {
     setSaving(true);
     setSaveError(null);
-    onSave(withApproval(withOverrides(ready, workflow), nested.risks)).catch(
-      (err: unknown) => {
+    void (async () => {
+      try {
+        const folder = ready.repoDir.trim();
+        if (sharesFolder && folder !== '' && folder !== begunIn) {
+          await getBackend().saveWorkflow(
+            setWorkflowDefaults(workflow, folder, workflow.defaults?.branch ?? ''),
+          );
+          setBegunIn(folder);
+          await useAppStore.getState().refreshWorkflows();
+        }
+        await onSave(withApproval(withOverrides(ready, workflow), nested.risks));
+      } catch (err: unknown) {
         setSaveError(errorMessage(err));
         setSaving(false);
-      },
-    );
+      }
+    })();
   };
 
   if (choosing)
@@ -701,11 +742,11 @@ export function WatcherEditor({
         {web ? (
           <WebFields form={form} set={set} />
         ) : mail ? (
-          <MailFields form={form} set={set} />
+          <MailFields form={form} set={set} shared={sharesFolder} />
         ) : followsRuns(form.kind) ? (
           <RunFields form={form} set={set} />
         ) : (
-          <PlaceFields form={form} set={set} />
+          <PlaceFields form={form} set={set} shared={sharesFolder} />
         )}
         {(web || mail) && <TryWatcher form={form} />}
         <div className="automation-fields">

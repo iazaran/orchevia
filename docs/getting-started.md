@@ -99,7 +99,9 @@ You do not need a workflow to begin:
 
 1. On **Home**, write what you want done and choose **Do it now**. Your AI starts at once, and **Runs**
    shows its answer. The AI of the role **General purpose** does it, with the permissions that you gave
-   it. Files go into a folder of this task.
+   it. When no AI has this role, Orchevia asks you once which one does your tasks. Below the box you
+   read who does it and where it works; **Change** chooses another one. Files go into a new folder of
+   this task, or into the folder of the AI when you gave it one.
 2. Was it good, and do you need it more often? Choose **Let it repeat** below the report.
 3. Is something different each time, such as a link or a name? Press **Ask me for “…”**, or select the
    words and press **Ask me for the words I select**. Orchevia then asks for it at every start.
@@ -112,8 +114,8 @@ choose **Draft a workflow** instead.
 
 **Time given back** on Home shows what your workflows saved you. Select it and say how long you would
 need by hand for one run. Orchevia multiplies that by the runs that worked in the last 30 days.
-Rehearsals and runs you deleted do not count. The answers stay on this computer and are not a part of
-the workflow.
+Rehearsals and runs you deleted do not count. The answers are kept on this computer. They are not a part of
+the workflow or of an export, but your connected browsers show them too.
 
 ## Everyday helpers
 
@@ -136,7 +138,9 @@ the workflow.
    the rest: the mailbox, the site or the page. **Try it now** shows what it finds.
 3. Read what it can touch and save.
 
-Nothing is sent to anybody except you: replies and posts are drafts that wait for you. When you
+Nothing is sent to anybody except you: replies and posts are drafts that wait for you. **Where should
+it tell you?** offers your Inbox first; choose a phone, chat or email service there if you want its
+messages outside Orchevia. When you
 switch **Start by itself** off, or close the form of the start, the workflow is saved and you start
 it yourself. Every template that you export or import can carry such a start.
 

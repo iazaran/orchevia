@@ -22,11 +22,11 @@ beforeEach(async () => {
     name: 'My Codex',
   });
   vi.spyOn(backend, 'roleMapDefault').mockResolvedValue({ generalPurpose: profile.id });
-  const id = await doTask('Read https://shop.example/new and write "a post" about it.');
-  const [found, kept] = [
-    await backend.getRun(id ?? ''),
-    await backend.getRunWorkflow(id ?? ''),
-  ];
+  const id = await doTask(
+    'Read https://shop.example/new and write "a post" about it.',
+    profile.id,
+  );
+  const [found, kept] = [await backend.getRun(id), await backend.getRunWorkflow(id)];
   if (!found || !kept) throw new Error('fixture');
   [run, workflow] = [found, kept];
   useAppStore.setState({
@@ -81,6 +81,19 @@ it('asks at every start for what is different each time', async () => {
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
   const stored = await backend.getWorkflow(run.workflowId);
   expect(stored?.definition.inputs).toMatchObject([{ name: 'link', required: true }]);
+});
+
+it('never replaces a task that another device kept already', async () => {
+  render(<DoAgain run={run} workflow={workflow} />);
+  const user = userEvent.setup();
+  await user.click(button('Let it repeat'));
+  const theirs = { ...workflow, name: 'Kept on the phone' };
+  await backend.saveWorkflow(theirs, undefined, undefined, 'once');
+  await user.click(button('Create and set the start'));
+  expect(await screen.findByText(/is kept already/)).toBeVisible();
+  expect((await backend.getWorkflow(run.workflowId))?.name).toBe('Kept on the phone');
+  // The same answer again is no conflict, such as after a lost connection.
+  await backend.saveWorkflow(theirs, undefined, undefined, 'once');
 });
 
 it('goes to what can start it, and offers nothing for other runs', async () => {

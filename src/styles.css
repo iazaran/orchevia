@@ -8230,6 +8230,14 @@ details[open] > .gen-summary::after {
   flex: 1;
   min-width: 0;
 }
+.task-agent {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.task-agents {
+  display: grid;
+  gap: 8px;
+}
 .similar-starts,
 .home-for-you-ready {
   display: flex;

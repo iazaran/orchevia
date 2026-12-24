@@ -21,7 +21,7 @@ import {
 } from '../lib/scheduler';
 import { readLocal, writeLocal } from '../lib/storage';
 import { formatTime } from '../lib/time';
-import { timeZoneLabel } from '../lib/time-zones';
+import { zoneNote } from '../lib/time-zones';
 import type { DesktopInfo } from '../lib/updates';
 import { everyText, KINDS, watchedPlace } from '../lib/watch-kinds';
 import type { Workflow } from '../lib/workflow';
@@ -790,8 +790,7 @@ function ScheduleCard({
   onDelete: () => void;
 }): React.JSX.Element {
   const current = useAppStore((state) => state.automationsCurrent);
-  const zone = s.timezone.trim().toLowerCase();
-  const when = `${capital(scheduleText(s.kind))}${zone === 'local' ? '' : ` (${timeZoneLabel(zone === 'utc' ? zone : s.timezone)})`}`;
+  const when = `${capital(scheduleText(s.kind))}${zoneNote(s.kind, s.timezone)}`;
   return (
     <div
       className="tool-card profile-card has-dismiss automation-card"

@@ -630,6 +630,10 @@ describe('mock backend (browser dev)', () => {
     await vi.waitFor(async () =>
       expect((await backend.getRun(runId))?.status).toBe('failed'),
     );
+    const once = { name: 'Dry', path: '' };
+    const { runs } = backend as unknown as { runs: StoredRun[] };
+    const failed = runs.find((run) => run.id === runId);
+    if (failed?.execution) failed.execution.file = once;
     const plan = await backend.previewRecovery(runId);
     await expect(
       backend.recoverRun(runId, {}, plan.fingerprint, 'bad'),
@@ -646,6 +650,8 @@ describe('mock backend (browser dev)', () => {
     expect(
       (await backend.getRunResults(child.runId)).find((r) => r.nodeId === 'a')?.stdout,
     ).toBe('kept');
+    // A task that was done once stays one, so it can still be kept.
+    expect((await backend.getRun(child.runId))?.execution?.file).toEqual(once);
     expect(
       await backend.recoverRun(
         runId,

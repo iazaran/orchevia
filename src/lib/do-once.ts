@@ -10,25 +10,40 @@ import type { StoredRun } from './workflow';
 export const isOnce = (run: Pick<StoredRun, 'execution'>): boolean =>
   run.execution?.file?.path === '';
 
-/** The AI for a task when the person named none. */
-export function usualAgent(
-  roles: Record<string, string>,
-  profiles: readonly { id: string }[],
-): string | undefined {
-  const usual = roles['generalPurpose'];
-  return profiles.some((one) => one.id === usual) ? usual : profiles[0]?.id;
-}
-
-/** Lets one AI do a task now. Gives the run, or null when there is no AI yet. */
-export async function doTask(task: string): Promise<string | null> {
+/**
+ * The AI for the tasks of Home: the one with the role General purpose, or the
+ * one the person chose for it. Never a guess: an AI for another job can have a
+ * project as its folder and more rights. A single AI without a folder of its
+ * own needs no question.
+ */
+export async function taskAgent(): Promise<string | null> {
   const backend = getBackend();
   const [roles, profiles] = await Promise.all([
     backend.roleMapDefault(),
     backend.listAgentProfiles(),
   ]);
-  const profileId = usualAgent(roles, profiles);
-  if (profileId === undefined) return null;
-  const { runId } = await backend.doOnce(
+  const usual = roles['generalPurpose'];
+  const known = profiles.find((one) => one.id === usual);
+  const [only] = profiles;
+  if (known === undefined && profiles.length === 1 && only?.workingDirMode === 'node')
+    return only.id;
+  return known?.id ?? null;
+}
+
+/** Keeps the choice, as the page of the playbooks does. */
+export const keepTaskAgent = (profileId: string): Promise<unknown> =>
+  getBackend().savePreference({
+    key: 'role.generalPurpose.profile',
+    scope: '*',
+    value: profileId,
+    source: 'manual',
+    enabled: true,
+    note: 'Chosen for the tasks of Home.',
+  });
+
+/** Lets this AI do a task now. Gives the run. */
+export async function doTask(task: string, profileId: string): Promise<string> {
+  const { runId } = await getBackend().doOnce(
     taskWorkflow({
       name: nameOf(task),
       // The person's own words, not the name of a value.

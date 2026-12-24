@@ -898,10 +898,57 @@ it('goes on with the form of the start, and only when the person wants it', asyn
   await user.click(page.getByRole('checkbox', { name: /Start by itself/ }));
   expect(page.getByText('Each run asks for')).toBeVisible();
   expect(page.getByText('New text')).toBeVisible();
-  await user.selectOptions(await page.findByRole('combobox'), helper);
+  const boxes = await page.findAllByRole('combobox');
+  await user.selectOptions(
+    boxes.find(({ id }) => id !== 'tpl-send-to')!,
+    helper,
+  );
   await user.click(page.getByRole('button', { name: 'Create workflow' }));
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
   expect(useAppStore.getState().pendingAutomation).toBeNull();
+});
+
+it('keeps drafts and invoices for the person, unless they choose a service', async () => {
+  const { backend, user, open } = await templateSetup();
+  const team = {
+    id: 'team',
+    kind: 'slack',
+    name: 'Team',
+    enabled: true,
+    target: 'hooks.slack.com',
+  } as const;
+  backend.listAlertChannels = () => Promise.resolve([team]);
+  render(<TemplatesView />);
+  const sent = async (choice?: string): Promise<unknown[]> => {
+    useAppStore.setState({ view: 'templates' });
+    const dialog = within(await open('Is My Website Up?'));
+    const to = dialog.getByLabelText('Where should it tell you?');
+    expect(to).toHaveDisplayValue('Only my Inbox in Orchevia');
+    await dialog.findByRole('option', { name: 'Team' });
+    if (choice !== undefined) await user.selectOptions(to, choice);
+    await user.click(dialog.getByRole('button', { name: 'Create and set the start' }));
+    await waitFor(() => expect(useAppStore.getState().view).toBe('automations'));
+    const made = (await backend.listWorkflows()).filter(
+      ({ name }) => name === 'Is My Website Up?',
+    );
+    const newest = made.find(({ id }) => !known.has(id));
+    known.add(newest?.id ?? '');
+    return (newest?.definition.nodes ?? [])
+      .filter(({ type }) => type === 'message')
+      .map(({ config }) => config.sendTo);
+  };
+  const known = new Set((await backend.listWorkflows()).map(({ id }) => id));
+  expect(await sent()).toEqual(['inbox']);
+  expect(await sent('Team')).toEqual([team.id]);
+  expect(await sent('My Inbox and every service I turned on')).toEqual([undefined]);
+});
+
+it('ships no message that goes to a service nobody chose', async () => {
+  const { builtin } = await templateSetup();
+  const steps = builtin.flatMap(({ workflow }) => workflow.nodes);
+  const messages = steps.filter(({ type }) => type === 'message');
+  expect(messages.length).toBeGreaterThan(5);
+  expect(messages.every(({ config }) => config.sendTo === 'inbox')).toBe(true);
 });
 
 it('keeps software before other matching templates when searching across fields', async () => {

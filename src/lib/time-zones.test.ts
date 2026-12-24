@@ -1,7 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as backend from './backend';
-import { validTimezone } from './schedule-times';
-import { timeZoneFromText, timeZoneLabel, timeZoneNames } from './time-zones';
+import * as times from './schedule-times';
+import {
+  ownTimeZone,
+  timeZoneFromText,
+  timeZoneLabel,
+  timeZoneNames,
+  zoneNote,
+} from './time-zones';
+
+const { validTimezone } = times;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -33,6 +41,22 @@ describe('time zone search', () => {
     vi.spyOn(backend, 'pairedBrowser').mockReturnValue({} as backend.PairedBrowser);
     expect(timeZoneLabel('local')).toBe('The computer’s time zone');
     expect(timeZoneFromText('The computer’s time zone')).toBe('local');
+  });
+
+  it('keeps the times of a paired browser in the zone of that browser', () => {
+    const daily = { kind: 'daily' };
+    expect(ownTimeZone()).toBe('local');
+    expect(zoneNote(daily, 'local')).toBe('');
+    expect(zoneNote(daily, 'Asia/Tokyo')).toBe(' (Asia/Tokyo)');
+    vi.spyOn(backend, 'pairedBrowser').mockReturnValue({} as backend.PairedBrowser);
+    const zone = vi.spyOn(times, 'computerTimeZone').mockReturnValue('Asia/Tokyo');
+    expect(ownTimeZone()).toBe('Asia/Tokyo');
+    expect(zoneNote(daily, 'Asia/Tokyo')).toBe('');
+    expect(zoneNote(daily, 'local')).toBe(' (The computer’s time zone)');
+    // A single date is shown in the time of the person who reads it.
+    expect(zoneNote({ kind: 'oneTime' }, 'local')).toBe('');
+    zone.mockReturnValue('Not/AZone');
+    expect(ownTimeZone()).toBe('local');
   });
 
   it('still offers this computer in a browser without the zone list', () => {

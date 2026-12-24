@@ -2273,6 +2273,10 @@ class MockBackend implements Backend {
     if (problem !== null) throw new Error(problem);
     if (existing && JSON.stringify(existing.definition) === JSON.stringify(workflow))
       return existing;
+    if (existing && reason === 'once')
+      throw new Error(
+        'This task is kept already. Open it on the Workflows page to change it.',
+      );
     const now = new Date(
       Math.max(Date.now(), existing ? Date.parse(existing.updatedAt) + 1 : 0),
     ).toISOString();
@@ -2286,7 +2290,7 @@ class MockBackend implements Backend {
     if (existing) {
       const kept = keepVersion(this.versions.get(workflow.id) ?? [], existing, workflow, {
         id: this.versionCounter++,
-        reason,
+        reason: reason === 'once' ? undefined : reason,
         ran: this.usedByRun(existing),
         now,
       });
@@ -4512,6 +4516,10 @@ class MockBackend implements Backend {
       ...(workspace === undefined ? {} : { workspace }),
       ...(worktree === undefined ? {} : { worktree }),
       ...(nested === undefined ? {} : { nested: nested.origin }),
+      // A file, or a task that was done once, stays what it is.
+      ...(source.execution?.file === undefined
+        ? {}
+        : { file: { ...source.execution.file } }),
       // The same memory text: a recovery continues what the failed run knew.
       ...(source.execution?.memory === undefined
         ? {}

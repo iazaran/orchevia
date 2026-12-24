@@ -225,6 +225,47 @@ describe('starting when something happens', () => {
     expect(await screen.findByText('main')).toBeInTheDocument();
   });
 
+  it('moves a new workflow to the folder that its first start gets', async () => {
+    const made = await addWorkflow('Bills', '{{input.filePath}}');
+    const workflow = await backend.saveWorkflow({
+      ...made.definition,
+      defaults: { repoDir: '/first', branch: 'main' },
+    });
+    const begin = (repoDir: string): void =>
+      useAppStore.setState({
+        workflows: [workflow],
+        schedules: [],
+        watchers: [],
+        notifications: [],
+        pendingAutomation: {
+          kind: 'watcher',
+          workflowId: workflow.id,
+          preset: { kind: 'folderChanged', repoDir },
+        },
+      });
+    const folders = async (): Promise<unknown[]> => [
+      (await backend.listWatchers()).map(({ repoDir }) => repoDir),
+      (await backend.getWorkflow(workflow.id))?.definition.defaults,
+    ];
+    begin('/first');
+    const { unmount } = render(<AutomationsView />);
+    expect(dialog().getByText('The workflow works in this folder too.')).toBeVisible();
+    const folder = dialog().getByLabelText('Folder to watch');
+    await user.clear(folder);
+    await user.type(folder, '/second');
+    await save();
+    expect(await folders()).toEqual([
+      ['/second'],
+      { repoDir: '/second', branch: 'main' },
+    ]);
+    unmount();
+    // A folder of its own stays its own.
+    begin('/elsewhere');
+    render(<AutomationsView />);
+    expect(dialog().queryByText('The workflow works in this folder too.')).toBeNull();
+    await user.click(dialog().getByRole('button', { name: 'Cancel' }));
+  });
+
   it('never saves the files of mails where a repository was', async () => {
     const stored = await addWorkflow('Triage', '{{input.mailText}}');
     const watcher = await backend.saveWatcher({

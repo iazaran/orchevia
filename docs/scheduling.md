@@ -67,7 +67,8 @@ named time zones: such a schedule stops there until you choose another zone.
 Time zones:
 
 - `local`: the zone of the computer that runs the schedule, also after that
-  computer moves to another zone. This is the default.
+  computer moves to another zone. This is the default in the desktop app. In a connected browser
+  the default is the zone of that browser, so 8:00 is what your own clock says there.
 - An IANA name such as `Europe/Brussels`. Type a city in **Time zone** to find
   it. Letter case does not matter. Short names such as `EST` are refused because
   they do not mean the same everywhere.

@@ -173,8 +173,26 @@ describe('what can be another one the next time', () => {
     expect(askEachTime('Take 12 of them (a+b)', '(a+b)')?.prompt).toBe(
       'Take 12 of them {{input.text}}',
     );
+    // The name of a value that is there already stays as it is.
+    expect(askEachTime('Open {{input.link}}, my link', 'link')?.prompt).toBe(
+      'Open {{input.link}}, my {{input.text}}',
+    );
     for (const words of ['', '  ', 'missing', '{{input.text}}'])
       expect(askEachTime(first?.prompt ?? '', words)).toBeNull();
+  });
+});
+
+describe('a part of a path', () => {
+  it('is never put where it would not be filled in', () => {
+    const task = String.raw`Read C:\Users\ana\notes.txt and {ana} of ana`;
+    // `\{{` and `{{{` are no names of values when the step starts.
+    expect(askEachTime(task, 'ana')?.prompt).toBe(
+      String.raw`Read C:\Users\ana\notes.txt and {ana} of {{input.text}}`,
+    );
+    expect(askEachTime(task, String.raw`C:\Users\ana`)).toBeNull();
+    expect(askEachTime(task, String.raw`C:\Users\ana\notes.txt`)?.prompt).toBe(
+      'Read {{input.text}} and {ana} of ana',
+    );
   });
 });
 

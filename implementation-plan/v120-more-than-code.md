@@ -205,7 +205,10 @@ that they want it every day.
 - **Do it now** makes the same one-step workflow as above and runs it. `once.rs` keeps that workflow
   outside the list, like the one of a file that is only run, with an empty path. It goes away with its
   run. A name conflict or a full list is never a reason not to try something.
-- Keeping it saves it under the same id, so its first run belongs to it.
+- Only the AI with the role General purpose does it. Any other one is asked for once, by name and
+  with its folder: an agent for code can have a project and full access.
+- Keeping it saves it under the same id, so its first run belongs to it. The reason `once` of a save
+  refuses when another device kept it first.
 - `partsOf` offers links, addresses, dates and quoted words as questions. Everything else is a
   selection in the text, as a guess about ordinary words would be wrong too often.
 - An empty workspace folder of such a task is removed when it is done.

@@ -59,7 +59,8 @@ All notable changes are recorded here, following
 - **Do it now** ([guide](./docs/getting-started.md#do-a-task-once-then-let-it-repeat)). Type a task on
   Home and your AI does it, once, without building a workflow first. When it was good, **Let it
   repeat** keeps it: every day, every week, when something happens, or when you press Run. Choose the
-  words that are other ones each time, and Orchevia asks you for them.
+  words that are other ones each time, and Orchevia asks you for them. You read who does the task and
+  where before it starts, and choose another AI there.
 - **Find the work you repeat** ([guide](./docs/getting-started.md#find-the-work-you-repeat)).
   Orchevia compares what you asked Claude Code, Codex or Gemini CLI, or an export of your ChatGPT
   or Claude chats, and shows what comes back. One press makes a workflow of it: it asks you for what
@@ -72,7 +73,8 @@ All notable changes are recorded here, following
 - **Nine everyday helpers** ([guide](./docs/getting-started.md#everyday-helpers)): a morning news
   brief, a draft reply for every mail, invoices from mail into a table, a page or a website that is
   watched, posts from new articles, a welcome for guests, a table of the documents in a folder. They
-  start by themselves: choose one, fill in one or two fields, done.
+  start by themselves: choose one, fill in one or two fields, done. They tell you in your Inbox, or in
+  the service that you choose.
 
 **Trust it before you let it work alone**
 
