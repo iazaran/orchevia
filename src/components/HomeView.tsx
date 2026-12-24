@@ -9,7 +9,7 @@ import {
   type TemplateDomain,
 } from '../lib/template-domains';
 import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
-import { doTask, taskAgent, toldAbout } from '../lib/do-once';
+import { doTask, taskAgent, toldAbout, whatChanged } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
@@ -831,8 +831,8 @@ export function HomeView(): React.JSX.Element {
         ) {
           setAgentId(by);
           const content =
-            fresh !== undefined && by === (chosen?.id ?? agent?.id)
-              ? `The settings of ${fresh.name} just changed. Look below the box how it works now. Then choose Do it now once more.`
+            fresh !== undefined && told != null && by === (chosen?.id ?? agent?.id)
+              ? `${fresh.name} just changed: ${whatChanged(told, toldAbout(fresh, may.agentPermissionDefault, may.agentAbilities))}. If that is right, choose Do it now once more.`
               : 'Look below the box who does it now. Then choose Do it now once more.';
           pushUiNotice({ content, text: content, variant: 'info' });
           return;

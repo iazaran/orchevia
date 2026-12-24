@@ -711,8 +711,8 @@ export function WatcherEditor({
             const now = (await getBackend().getWorkflow(form.workflowId))?.definition
               .defaults?.repoDir;
             if (now !== folder) {
-              setAgreed(false);
               await useAppStore.getState().refreshWorkflows();
+              setAgreed(false);
               throw new Error(
                 `The workflow now works in ${now === undefined || now === '' ? 'a folder of its own' : now}. Look at the folder here, then save again.`,
               );

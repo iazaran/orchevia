@@ -19,6 +19,10 @@ import { confirmDialog } from './ConfirmDialog';
 const told = (rules: readonly string[]): string =>
   [...new Set(rules.map(ruleText))].join(', ');
 
+/** The same, and each rule as it is saved. One rule can cover more than its words say. */
+const exact = (rules: readonly string[]): string =>
+  `${told(rules)} (${rules.join(', ')})`;
+
 /**
  * What Claude refused on a step, each with what would admit it, and actions
  * (after confirmation) that allow the AI of the step these rules, or give all
@@ -82,13 +86,13 @@ export function PermissionDenials({
     const switching = (profile.permissionLevel ?? 'appDefault') !== 'allowedTools';
     void confirmDialog({
       title: `Allow this for '${profile.name}'?`,
-      message: `${capital(told(pending))}.${
-        dormant.length > 0 ? ` Also what you allowed it before: ${told(dormant)}.` : ''
+      message: `${capital(exact(pending))}.${
+        dormant.length > 0 ? ` Also what you allowed it before: ${exact(dormant)}.` : ''
       }${switching ? ' What the settings of Claude Code allow stays allowed.' : ''}${
         inherited.length > 0
-          ? ` So does what all workflow steps may do: ${told(inherited)}.`
+          ? ` So does what all workflow steps may do: ${exact(inherited)}.`
           : ''
-      } It counts in every workflow that uses this AI, also for more than it asked for this time: ${pending.join(', ')}.`,
+      } It counts in every workflow that uses this AI, and can cover more than it asked for this time.`,
       confirmLabel: 'Allow these',
     }).then(async (ok) => {
       if (!ok) return;

@@ -41,8 +41,10 @@ it('discloses saved rules that adding a refused tool reactivates', async () => {
   });
   await userEvent.setup().click(screen.getByRole('button', { name: 'Allow these' }));
   const confirm = await screen.findByRole('alertdialog');
-  expect(confirm).toHaveTextContent('Use the app jira.');
-  expect(confirm).toHaveTextContent('Also what you allowed it before: run any program.');
+  expect(confirm).toHaveTextContent('Use the app jira (mcp__jira)');
+  expect(confirm).toHaveTextContent(
+    'Also what you allowed it before: run any program (Bash).',
+  );
   expect(within(confirm).getByRole('button', { name: 'Allow these' })).toBeVisible();
 });
 

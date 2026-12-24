@@ -65,6 +65,39 @@ export const toldAbout = (
   abilities: AppAbilities,
 ): string => comparisonJson(resolveForRun(profile, appDefault, abilities)) ?? '';
 
+/** The settings that decide what an AI may do. */
+const RIGHTS = [
+  'permissionLevel',
+  'allowedTools',
+  'extraArgs',
+  'browser',
+  'connection',
+  'skills',
+];
+
+/** What became another one since the person saw it, in words. Both come from `toldAbout`. */
+export function whatChanged(told: string, now: string): string {
+  const [before, after] = [told, now].map(
+    (text) => JSON.parse(text) as Record<string, unknown>,
+  ) as [Record<string, unknown>, Record<string, unknown>];
+  const keys = Object.keys({ ...before, ...after }).filter(
+    (key) => comparisonJson(before[key]) !== comparisonJson(after[key]),
+  );
+  const rules = (one: Record<string, unknown>): string[] =>
+    Array.isArray(one['allowedTools']) ? (one['allowedTools'] as string[]) : [];
+  const more = rules(after).filter((rule) => !rules(before).includes(rule));
+  const model = after['model'];
+  const words = [
+    keys.some((key) => key === 'adapter' || key === 'executable') && 'the program',
+    keys.includes('model') &&
+      `the model${typeof model === 'string' && model !== '' ? ` (now ${model})` : ''}`,
+    keys.some((key) => key === 'workingDir' || key === 'workingDirMode') && 'the folder',
+    keys.some((key) => RIGHTS.includes(key)) &&
+      `what it may do${more.length > 0 ? ` (now also ${more.join(', ')})` : ''}`,
+  ].filter((word) => word !== false);
+  return words.length > 0 ? words.join(', ') : 'its other settings';
+}
+
 /** Keeps the choice, as the page of the playbooks does. */
 export const keepTaskAgent = (profileId: string): Promise<unknown> =>
   getBackend().savePreference({

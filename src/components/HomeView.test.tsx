@@ -176,7 +176,9 @@ it('starts only the AI that it names, as it names it', async () => {
   });
   fireEvent.click(now);
   await waitFor(() =>
-    expect(useAppStore.getState().uiNotices.at(-1)?.text).toContain('just changed'),
+    expect(useAppStore.getState().uiNotices.at(-1)?.text).toContain(
+      'just changed: the model (now other-model).',
+    ),
   );
   await waitFor(() => expect(now).toBeEnabled());
   // Nothing starts when its settings cannot be read, and the person reads why.
