@@ -74,7 +74,7 @@ pub fn review_requested_updates<'a>(
 }
 
 /// Pure: new actionable feedback since last handled state.
-/// `handled_comment_ids` uses author+timestamp+body-prefix keys; own comments
+/// `handled` has the keys of [`comment_key`]; own comments
 /// (by login or Orchevia marker) are ignored to avoid bot loops.
 pub fn feedback_updates<'a>(
     comments: &'a [PrComment],
@@ -94,7 +94,7 @@ pub fn feedback_updates<'a>(
             if comment.body.contains(orchevia_marker) {
                 return false;
             }
-            if handled.contains(&comment_key(comment)) {
+            if handled.contains(&comment_key(comment)) || handled.contains(&text_key(comment)) {
                 return false;
             }
             match (since, parse_time(&comment.created_at)) {
@@ -106,7 +106,17 @@ pub fn feedback_updates<'a>(
         .collect()
 }
 
+/// Its id, which stays the same when somebody edits it.
 fn comment_key(comment: &PrComment) -> String {
+    if comment.id.is_empty() {
+        text_key(comment)
+    } else {
+        comment.id.clone()
+    }
+}
+
+/// How feedback was noted before 1.2.0.
+fn text_key(comment: &PrComment) -> String {
     let head: String = comment.body.chars().take(80).collect();
     format!("{}|{}|{}", comment.author, comment.created_at, head)
 }
@@ -120,6 +130,11 @@ fn parse_time(raw: &str) -> Option<DateTime<Utc>> {
 pub const MAX_CHECK_WAIT_SECS: u64 = 60;
 /// Re-check delay for work that is due but waiting (run limit, active run).
 pub const DUE_RECHECK_SECS: u64 = 30;
+/// Feedback is looked at again for this long: GitHub gives its time in whole
+/// seconds and by another clock. What was handled is known by its id.
+const OVERLAP: chrono::Duration = chrono::Duration::minutes(5);
+/// Handled feedback that a watcher remembers.
+const MAX_HANDLED: usize = 500;
 /// After this time the other watchers wait for the next check.
 const MAX_WATCHING: std::time::Duration = std::time::Duration::from_secs(40);
 
@@ -703,8 +718,11 @@ impl Scheduler {
                     before = watcher.clone();
                 }
             } else {
-                self.remember_shas(&watcher, &HashMap::new());
-                self.remember_comments(&watcher, Vec::new());
+                let noted = self.remember(&watcher, &HashMap::new(), Vec::new(), None);
+                if noted.is_err() {
+                    // It could not tell what is new. It stays due.
+                    continue;
+                }
             }
             if watcher.kind == WatcherKind::Feedback {
                 let since = self
@@ -862,14 +880,13 @@ impl Scheduler {
             }
             WatcherKind::ReviewRequested => {
                 let prs = crate::github::list_requested_reviews(&runner, &watcher.repo_dir)?;
-                let mut known = HashMap::new();
+                let mut known_all = self.known_shas(watcher)?;
                 if let (Some(number), Some(sha)) =
                     (watcher.pr_number, watcher.last_head_sha.clone())
                 {
-                    known.insert(number, sha);
+                    // From before it knew each pull request. It can be older.
+                    known_all.entry(number).or_insert(sha);
                 }
-                let mut known_all = self.known_shas(watcher);
-                known_all.extend(known);
                 let fresh: Vec<_> =
                     review_requested_updates(&prs, &known_all, auth.user.as_deref())
                         .into_iter()
@@ -971,7 +988,7 @@ impl Scheduler {
                     ));
                 }
                 let pr = crate::github::pr_details(&runner, &watcher.repo_dir, number)?;
-                let known = self.known_shas(watcher);
+                let known = self.known_shas(watcher)?;
                 let changed = known
                     .get(&number)
                     .map(|sha| sha != &pr.head_sha)
@@ -1007,10 +1024,10 @@ impl Scheduler {
                 }
                 // Feedback: comments/checks newer than the last handled state.
                 let comments = crate::github::pr_comments(&runner, &watcher.repo_dir, number)?;
-                let handled = self.handled_comments(watcher);
+                let handled = self.handled_comments(watcher)?.into_iter().collect();
                 let fresh = feedback_updates(
                     &comments,
-                    self.feedback_since(watcher),
+                    self.feedback_since(watcher).map(|since| since - OVERLAP),
                     &handled,
                     auth.user.as_deref(),
                     "posted by Orchevia",
@@ -1114,10 +1131,15 @@ impl Scheduler {
         self.db.set_setting(&key, &raw).map_err(|e| e.to_string())?;
         let started = self.start_watcher(starter, watcher, inputs, &seen.id);
         if started.is_ok() {
-            self.remember_seen(watcher, seen);
+            // The note stays when this fails, and the next check reads it.
+            self.remember(watcher, &seen.shas, seen.comments, Some(&key))
+                .map_err(|error| {
+                    format!("Its run began, but Orchevia could not note it: {error}")
+                })?;
+        } else {
+            // Left behind, it does no harm: the next check looks whether it began.
+            let _ = self.db.delete_settings(&key);
         }
-        // Left behind, it does no harm: the next check looks whether it began.
-        let _ = self.db.delete_settings(&key);
         started
     }
 
@@ -1130,17 +1152,10 @@ impl Scheduler {
         if let Ok(seen) = serde_json::from_str::<Seen>(&raw) {
             let began = self.db.has_event_run(&seen.id);
             if began.map_err(|e| e.to_string())? {
-                self.remember_seen(watcher, seen);
+                return self.remember(watcher, &seen.shas, seen.comments, Some(&key));
             }
         }
         self.db.delete_settings(&key).map_err(|e| e.to_string())
-    }
-
-    fn remember_seen(&self, watcher: &Watcher, seen: Seen) {
-        self.remember_shas(watcher, &seen.shas);
-        if !seen.comments.is_empty() {
-            self.remember_comments(watcher, seen.comments);
-        }
     }
 
     pub(crate) fn overlaps(
@@ -1215,68 +1230,63 @@ impl Scheduler {
             })
     }
 
+    /// What this watcher noted under `name`, also before its notes had the
+    /// scope of the watcher in their name.
+    fn noted(&self, watcher: &Watcher, name: &str) -> Result<Option<String>, String> {
+        let read = |key: &str| self.db.get_setting(key).map_err(|e| e.to_string());
+        let own = read(&watcher_setting_key(watcher, name))?;
+        let is_new = watcher.last_checked_at.is_none() && watcher.last_head_sha.is_none();
+        if own.is_some() || is_new {
+            return Ok(own);
+        }
+        read(&format!("watcher.{}.{name}", watcher.id))
+    }
+
     /// Known head SHAs, persisted as settings (watcher-scoped).
-    fn known_shas(&self, watcher: &Watcher) -> HashMap<u64, String> {
-        self.db
-            .get_setting(&watcher_setting_key(watcher, "shas"))
-            .ok()
-            .flatten()
-            .or_else(|| {
-                (watcher.last_checked_at.is_some() || watcher.last_head_sha.is_some())
-                    .then(|| {
-                        self.db
-                            .get_setting(&format!("watcher.{}.shas", watcher.id))
-                            .ok()
-                            .flatten()
-                    })
-                    .flatten()
-            })
+    fn known_shas(&self, watcher: &Watcher) -> Result<HashMap<u64, String>, String> {
+        Ok(self
+            .noted(watcher, "shas")?
             .and_then(|raw| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 
-    fn remember_shas(&self, watcher: &Watcher, shas: &HashMap<u64, String>) {
-        let mut known = self.known_shas(watcher);
+    /// The feedback that runs were started for, the oldest first.
+    fn handled_comments(&self, watcher: &Watcher) -> Result<Vec<String>, String> {
+        Ok(self
+            .noted(watcher, "handled")?
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default())
+    }
+
+    /// Note revisions and feedback as handled, all or nothing, and remove the
+    /// setting `done` with it.
+    fn remember(
+        &self,
+        watcher: &Watcher,
+        shas: &HashMap<u64, String>,
+        comments: Vec<String>,
+        done: Option<&str>,
+    ) -> Result<(), String> {
+        let mut known = self.known_shas(watcher)?;
         known.extend(shas.clone());
-        if let Ok(raw) = serde_json::to_string(&known) {
-            let _ = self
-                .db
-                .set_setting(&watcher_setting_key(watcher, "shas"), &raw);
-        }
-    }
-
-    fn handled_comments(&self, watcher: &Watcher) -> HashSet<String> {
+        let mut handled = self.handled_comments(watcher)?;
+        handled.retain(|key| !comments.contains(key));
+        handled.extend(comments);
+        // The newest are the ones that can still show up.
+        handled.drain(..handled.len().saturating_sub(MAX_HANDLED));
+        let notes = [
+            (
+                watcher_setting_key(watcher, "shas"),
+                serde_json::to_string(&known).map_err(|e| e.to_string())?,
+            ),
+            (
+                watcher_setting_key(watcher, "handled"),
+                serde_json::to_string(&handled).map_err(|e| e.to_string())?,
+            ),
+        ];
         self.db
-            .get_setting(&watcher_setting_key(watcher, "handled"))
-            .ok()
-            .flatten()
-            .or_else(|| {
-                (watcher.last_checked_at.is_some() || watcher.last_head_sha.is_some())
-                    .then(|| {
-                        self.db
-                            .get_setting(&format!("watcher.{}.handled", watcher.id))
-                            .ok()
-                            .flatten()
-                    })
-                    .flatten()
-            })
-            .and_then(|raw| serde_json::from_str::<Vec<String>>(&raw).ok())
-            .map(|v| v.into_iter().collect())
-            .unwrap_or_default()
-    }
-
-    fn remember_comments(&self, watcher: &Watcher, fresh: Vec<String>) {
-        let mut handled = self.handled_comments(watcher);
-        handled.extend(fresh);
-        // Bound the set.
-        let mut vec: Vec<String> = handled.into_iter().collect();
-        vec.sort();
-        vec.truncate(500);
-        if let Ok(raw) = serde_json::to_string(&vec) {
-            let _ = self
-                .db
-                .set_setting(&watcher_setting_key(watcher, "handled"), &raw);
-        }
+            .replace_settings(&notes, done)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -1610,6 +1620,7 @@ mod tests {
 
     fn comment(author: &str, body: &str, at: &str) -> PrComment {
         PrComment {
+            id: String::new(),
             author: author.into(),
             body: body.into(),
             path: String::new(),
@@ -1637,6 +1648,16 @@ mod tests {
         );
         assert_eq!(fresh.len(), 1);
         assert_eq!(fresh[0].author, "bob");
+    }
+
+    #[test]
+    fn feedback_that_was_edited_does_not_refire() {
+        let mut one = comment("bot", "Looking at it", "2026-03-04T10:00:00Z");
+        one.id = "IC_1".into();
+        let handled = HashSet::from([comment_key(&one)]);
+        one.body = "Two problems".into();
+        let comments = [one];
+        assert!(feedback_updates(&comments, None, &handled, None, "by Orchevia").is_empty());
     }
 
     #[test]
@@ -2931,7 +2952,10 @@ fi
             notes.iter().any(|note| note.contains("repository")),
             "{notes:?}"
         );
-        assert!(Scheduler::new(db).known_shas(&watcher).is_empty());
+        assert!(Scheduler::new(db)
+            .known_shas(&watcher)
+            .expect("known")
+            .is_empty());
         std::env::remove_var("ORCHEVIA_GH_BIN");
     }
 
@@ -3280,10 +3304,159 @@ fi
         let scheduler = Scheduler::new(db);
         scheduler.tick_once(&starter, Utc::now()).await;
         assert_eq!(
-            scheduler.known_shas(&watcher).get(&1).map(String::as_str),
+            scheduler
+                .known_shas(&watcher)
+                .expect("known")
+                .get(&1)
+                .map(String::as_str),
             Some("a")
         );
-        assert!(!scheduler.known_shas(&watcher).contains_key(&2));
+        assert!(!scheduler
+            .known_shas(&watcher)
+            .expect("known")
+            .contains_key(&2));
         std::env::remove_var("ORCHEVIA_GH_BIN");
+    }
+
+    /// Notes the event of each run that it starts, and then the disk is full.
+    struct Noting {
+        db: Arc<SqliteDb>,
+        started: Mutex<Vec<String>>,
+        refuses: &'static str,
+    }
+
+    impl RunStarter for Noting {
+        fn start_workflow_run(
+            &self,
+            _: &str,
+            _: &HashMap<String, String>,
+        ) -> Result<String, String> {
+            Err("Only for an event.".into())
+        }
+
+        fn start_event_run(
+            &self,
+            workflow: &str,
+            inputs: &HashMap<String, String>,
+            event: &str,
+        ) -> Result<String, String> {
+            self.db.create_run(event, workflow, inputs).expect("run");
+            self.db.note_event(event, event);
+            self.db
+                .finish_run(event, crate::db::RunStatus::Succeeded)
+                .expect("done");
+            self.db.refuse_settings(self.refuses);
+            self.started.lock().expect("runs").push(event.into());
+            Ok(event.into())
+        }
+    }
+
+    fn noting(db: &Arc<SqliteDb>, refuses: &'static str) -> Arc<Noting> {
+        Arc::new(Noting {
+            db: Arc::clone(db),
+            started: Mutex::default(),
+            refuses,
+        })
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_revision_that_was_recovered_does_not_start_again() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (_dir, db, mut watcher) = setup(true);
+        // The app ended before the watcher's own row knew the newest one.
+        watcher.pr_number = Some(1);
+        watcher.last_head_sha = Some("older".into());
+        db.upsert_watcher(&watcher).expect("watcher");
+        let key = watcher_setting_key(&watcher, "shas");
+        db.set_setting(&key, r#"{"1":"a"}"#).expect("known");
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        Scheduler::new(db).tick_once(&starter, Utc::now()).await;
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert!(concrete.started.lock().expect("runs").is_empty());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_run_that_could_not_be_noted_does_not_start_again() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (_dir, db, mut watcher) = setup(true);
+        watcher.pr_number = Some(1);
+        db.upsert_watcher(&watcher).expect("watcher");
+        let concrete = noting(&db, "handled");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let now = Utc::now();
+        let minutes = chrono::Duration::minutes;
+        let first = scheduler.tick_once(&starter, now).await;
+        let full = scheduler.tick_once(&starter, now + minutes(5)).await;
+        // Nothing is noted by half.
+        let known = scheduler.known_shas(&watcher).expect("known");
+        db.refuse_settings("nothing");
+        let later = scheduler.tick_once(&starter, now + minutes(10)).await;
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert!(first[0].contains("could not note it"), "{first:?}");
+        assert!(known.is_empty(), "{known:?}");
+        assert!(full.is_empty() && later.is_empty(), "{full:?} {later:?}");
+        assert_eq!(concrete.started.lock().expect("runs").len(), 1);
+        let known = scheduler.known_shas(&watcher).expect("known");
+        assert_eq!(known.get(&1).map(String::as_str), Some("a"));
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn feedback_of_the_second_of_the_last_check_is_not_lost() {
+        let _guard = crate::github::GH_BIN_TEST_LOCK.lock().expect("lock");
+        let (dir, db, mut watcher) = setup(true);
+        let gh = |comments: &str| {
+            let text = format!(
+                r#"#!/bin/sh
+if [ "$1" = "auth" ]; then
+  echo 'Logged in to github.com account alice (keyring)'
+elif [ "$5" = "reviews,comments" ]; then
+  echo '{{"reviews":[],"comments":[{comments}]}}'
+else
+  echo '{{"number":7,"headRefOid":"stable"}}'
+fi
+"#
+            );
+            std::fs::write(dir.path().join("gh"), text).expect("script");
+        };
+        let said = |id: &str, body: &str| {
+            format!(
+                r#"{{"id":"{id}","author":{{"login":"bob"}},"body":"{body}","createdAt":"2026-03-04T10:00:00Z"}}"#
+            )
+        };
+        let now: DateTime<Utc> = "2026-03-04T10:00:00.300Z".parse().expect("now");
+        watcher.kind = crate::schedule::WatcherKind::Feedback;
+        watcher.pr_number = Some(7);
+        watcher.last_head_sha = Some("stable".into());
+        watcher.last_checked_at = Some(now - chrono::Duration::hours(1));
+        watcher.last_result = Some("quiet".into());
+        db.upsert_watcher(&watcher).expect("watcher");
+        db.set_setting(&watcher_setting_key(&watcher, "shas"), r#"{"7":"stable"}"#)
+            .expect("known");
+        let concrete = noting(&db, "nothing");
+        let starter: Arc<dyn RunStarter> = concrete.clone();
+        let scheduler = Scheduler::new(Arc::clone(&db));
+        let mut counts = Vec::new();
+        for (minutes, comments) in [
+            (0, String::new()),
+            // Written in the same second, after the check had looked.
+            (5, said("IC_1", "Please fix")),
+            (10, said("IC_1", "Please fix this, too")),
+            (
+                15,
+                format!("{},{}", said("IC_1", "Please"), said("IC_2", "Second")),
+            ),
+        ] {
+            gh(&comments);
+            let at = now + chrono::Duration::minutes(minutes);
+            scheduler.tick_once(&starter, at).await;
+            counts.push(concrete.started.lock().expect("runs").len());
+        }
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+        assert_eq!(counts, [0, 1, 1, 1]);
     }
 }

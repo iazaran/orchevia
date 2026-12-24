@@ -66,6 +66,9 @@ pub struct CheckStatus {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrComment {
+    /// GitHub's own id. Only watchers need it.
+    #[serde(skip)]
+    pub id: String,
     pub author: String,
     pub body: String,
     pub path: String,
@@ -453,6 +456,10 @@ pub fn pr_checks(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<CheckS
 
 /// Review + inline comments, normalized with a bot-source heuristic.
 pub fn pr_comments(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<PrComment>, String> {
+    let id_of = |item: &serde_json::Value| {
+        let id = item.get("id").and_then(|id| id.as_str());
+        id.unwrap_or_default().to_string()
+    };
     let num = number.to_string();
     let out = runner.run(cwd, &["pr", "view", &num, "--json", "reviews,comments"])?;
     let value: serde_json::Value =
@@ -471,6 +478,7 @@ pub fn pr_comments(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<PrCo
                 continue;
             }
             comments.push(PrComment {
+                id: id_of(review),
                 source: classify_comment_source(&author, body),
                 author,
                 body: body.to_string(),
@@ -497,6 +505,7 @@ pub fn pr_comments(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<PrCo
                 continue;
             }
             comments.push(PrComment {
+                id: id_of(item),
                 source: classify_comment_source(&author, body),
                 author,
                 body: body.to_string(),

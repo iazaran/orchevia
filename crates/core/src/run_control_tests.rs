@@ -1299,7 +1299,8 @@ async fn going_on_repeats_nothing_after_a_way_that_was_not_taken() {
     );
     db.upsert_workflow(&other).unwrap();
     let ways = engine.ways_on("first").unwrap();
-    assert_eq!(ways.changed.unwrap(), ["a", "yes", "both"]);
+    let told: Vec<_> = ways.changed.iter().flatten().map(|step| &step.id).collect();
+    assert_eq!(told, ["a", "yes", "both"]);
     assert!(ways.again.is_empty());
 
     // Only the version that the person saw goes on.
@@ -1416,7 +1417,7 @@ async fn going_on_after_a_loop_sends_nothing_twice() {
     // Another version of the step does it again, and says so.
     db.upsert_workflow(&flow("echo other >> log")).unwrap();
     let changed = engine.ways_on("first").unwrap().changed.unwrap();
-    assert!(changed.contains(&"send".to_string()), "{changed:?}");
+    assert!(changed.iter().any(|step| step.id == "send"), "{changed:?}");
 
     std::fs::write(folder.path().join("fixed"), "").unwrap();
     engine.go_on("first", "second", false, None, "1").unwrap();

@@ -598,9 +598,9 @@ it('reviews local CLI assistance before replacing the current workflow and never
 it('repairs a workflow after a failed run and goes on with that run', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();
-  vi.spyOn(backend, 'waysOn').mockResolvedValue({
+  const waysOn = vi.spyOn(backend, 'waysOn').mockResolvedValue({
     again: [],
-    changed: ['Tell the team'],
+    changed: [{ id: 'tell', name: 'Tell the team' }],
   });
   const stored = await backend.saveWorkflow(createEmptyWorkflow('Morning prices'));
   // Nobody can hold this one to reading, so it is not offered.
@@ -668,6 +668,13 @@ it('repairs a workflow after a failed run and goes on with that run', async () =
   // An AI that finds nothing to change only says what to do.
   expect(await screen.findByText(/a changed workflow would not help/)).toBeVisible();
   expect(screen.queryByRole('button', { name: /Apply/ })).toBeNull();
+  // Without a change, too, nothing is done twice without a word.
+  waysOn.mockResolvedValueOnce({ again: [{ id: 'pay', name: 'Order it' }] });
+  await user.click(screen.getByRole('button', { name: /^Go on/ }));
+  const first = await screen.findByRole('alertdialog');
+  expect(first).toHaveTextContent('“Order it” is done again');
+  await user.click(within(first).getByRole('button', { name: 'Not now' }));
+  expect(goOn).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   await user.click(
     await screen.findByRole('button', { name: 'Apply and go on with the run' }),

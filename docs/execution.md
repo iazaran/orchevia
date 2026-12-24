@@ -565,6 +565,10 @@ card shows the new list:
   not take. It also uses the workflows that it runs as they are saved now.
 - Steps whose files you put back with [**Undo file changes**](#undo-file-changes), and those after them.
 
+For a step that runs a workflow for each item of a list, this counts for each item: items that worked
+are kept, and the card names the steps of an item that has to start from its beginning. An item whose
+folder is gone starts again only when its finished steps did nothing but read.
+
 The step that failed starts over: what it already sent or changed stays. A run goes on in the place
 where it began. When the changed workflow now works in a separate copy of the project, start a new
 run instead.

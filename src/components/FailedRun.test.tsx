@@ -10,6 +10,7 @@ import {
   type StoredWorkflow,
   type Workflow,
 } from '../lib/workflow';
+import type { Again } from '../lib/run-controls';
 import { useAppStore } from '../store';
 import { FailedRun } from './FailedRun';
 
@@ -134,10 +135,35 @@ it('goes on with a workflow that was changed since, or without the changes', asy
   ]);
 });
 
+const named = (...names: string[]): Again[] => names.map((name) => ({ id: name, name }));
+
+it('names every step that is done again, also those with the same name', async () => {
+  const steps = [
+    ...named('One', 'Two', 'Three', 'Four', 'Five', 'Six'),
+    { id: 'list[1]/send', name: 'Send' },
+    { id: 'list[2]/send', name: 'Send' },
+  ];
+  const ways = vi.spyOn(backend, 'waysOn').mockResolvedValue({ again: steps });
+  const goOn = vi.spyOn(backend, 'goOnWithRun');
+  show();
+  expect(
+    await screen.findByText(/“Five” and 2 others are done again/),
+  ).toBeInTheDocument();
+  await userEvent.click(screen.getByText('Show all 8'));
+  expect(screen.getAllByText('Send')).toHaveLength(2);
+  // Another step with a name that was told is still another one.
+  ways.mockResolvedValue({
+    again: [...steps, { id: 'list[3]/send', name: 'Send' }],
+  });
+  await userEvent.click(button('Go on from this step'));
+  expect(await screen.findByText(/Other steps are done again now/)).toBeVisible();
+  expect(goOn).not.toHaveBeenCalled();
+});
+
 it('tells which finished steps are done again', async () => {
   vi.spyOn(backend, 'waysOn').mockResolvedValue({
-    again: ['Write the list'],
-    changed: ['Read the page', 'Send it'],
+    again: named('Write the list'),
+    changed: named('Read the page', 'Send it'),
   });
   show();
   expect(
@@ -208,7 +234,7 @@ it('waits until it is known what is done again', async () => {
   await waitFor(() => expect(button('Go on from this step')).toBeEnabled());
 
   // Someone put files back in the meantime: the person reads that first.
-  ways.mockResolvedValue({ again: ['Write the list'] });
+  ways.mockResolvedValue({ again: named('Write the list') });
   await userEvent.click(button('Go on from this step'));
   expect(await screen.findByText(/“Write the list” is done again/)).toBeVisible();
   expect(goOn).not.toHaveBeenCalled();

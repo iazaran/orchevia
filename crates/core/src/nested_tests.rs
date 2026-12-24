@@ -2,11 +2,11 @@
 //! tools. Nothing here uses the network, a paid tool or the real database.
 
 use crate::agents::AgentProfile;
-use crate::db::{RunFilter, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
+use crate::db::{NewNodeResult, RunFilter, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::engine::{CancellationRegistry, Engine};
 use crate::nested::{self, progress_of, Progress};
 use crate::process::test_support::PermissionsExt;
-use crate::run_controls::{RecoveryChoice, RunOptions};
+use crate::run_controls::{Again, RecoveryChoice, RunOptions};
 use crate::schedule::{MissedPolicy, Schedule, ScheduleKind, Watcher, WatcherKind};
 use crate::scheduler::{
     save_schedule, schedule_inputs, validate_watcher_workflow, RunStarter, Scheduler,
@@ -2156,11 +2156,10 @@ async fn a_recovery_keeps_parent_and_children_in_the_shared_worktree() {
 #[tokio::test]
 async fn an_item_without_its_old_folder_starts_again() {
     let repo = Repo::new();
-    repo.saved(
-        "child",
-        true,
-        vec![place("work", "true"), place("check", UNTIL_GO)],
-    );
+    // Reading a second time does no harm.
+    let read = json!({"id": "read", "type": "command",
+        "config": {"executable": "cat", "args": ["a.txt"]}});
+    repo.saved("child", true, vec![read, place("check", UNTIL_GO)]);
     let top = repo.saved("parent", false, vec![runs("call", "child", each("b"))]);
     assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
     let child = repo.bench.children("top").remove(0).id;
@@ -2174,8 +2173,8 @@ async fn an_item_without_its_old_folder_starts_again() {
     let again = repo.bench.children("again").remove(0);
     assert_eq!(again.execution.recovered_from, None);
     let places = repo.places();
-    assert_eq!(places.len(), 4);
-    assert_ne!(places[1].1, places[2].1);
+    assert_eq!(places.len(), 2);
+    assert_ne!(places[0].1, places[1].1);
 }
 
 #[tokio::test]
@@ -2549,11 +2548,17 @@ async fn what_a_changed_workflow_below_does_again_is_told() {
     assert!(ways().again.is_empty());
     // A step of the item that failed is another one now.
     bench.saved("child", first("two {{input.topic}}"));
-    assert_eq!(ways().changed, Some(vec!["call: before".to_string()]));
+    let told = |ways: Option<Vec<Again>>| names(&ways.expect("changed"));
+    assert_eq!(told(ways().changed), ["call, item 2: before"]);
     // A workflow whose step had worked is another one now: all of it.
     bench.saved("done", vec![note("only", "other")]);
-    let told = ways().changed.expect("changed");
-    assert_eq!(told, ["early", "call", "call: before"]);
+    let all = [
+        "early",
+        "call, item 1: before",
+        "call, item 1: check",
+        "call, item 2: before",
+    ];
+    assert_eq!(told(ways().changed), all);
     engine
         .go_on("top", "again", true, None, "again")
         .expect("goes on");
@@ -2569,18 +2574,150 @@ async fn what_a_changed_workflow_below_does_again_is_told() {
 
 /// Without its folder an item starts again, but it never sends twice.
 #[tokio::test]
-async fn an_item_that_sent_something_does_not_start_again() {
+async fn an_item_that_did_something_does_not_start_again() {
     let repo = Repo::new();
-    let mut send = place("work", "true");
-    send["config"]["publishes"] = json!(true);
+    // It does not say that it publishes, and nobody can know.
+    let send = place("work", "true");
     repo.saved("child", true, vec![send, place("check", UNTIL_GO)]);
     let top = repo.saved("parent", false, vec![runs("call", "child", each("b"))]);
     assert_eq!(repo.bench.run(&top, "").await.status, RunStatus::Failed);
     let child = repo.bench.children("top").remove(0).id;
     let removal = worktree::remove_for_run(&repo.bench.db, &child, false).expect("answer");
     assert!(removal.removed);
-    assert_eq!(repo.recover("top", "again").await.status, RunStatus::Failed);
-    assert!(repo.bench.children("again").is_empty());
-    let error = repo.bench.row("again", "call").error.expect("why");
-    assert!(error.contains("send something twice"), "{error}");
+    // Also not when it was tried before.
+    for (from, id) in [("top", "again"), ("again", "third")] {
+        assert_eq!(repo.recover(from, id).await.status, RunStatus::Failed);
+        assert!(repo.bench.children(id).is_empty());
+        let error = repo.bench.row(id, "call").error.expect("why");
+        assert!(error.contains("finished steps twice"), "{error}");
+    }
+}
+
+fn names(steps: &[Again]) -> Vec<String> {
+    steps.iter().map(|step| step.name.clone()).collect()
+}
+
+impl Bench {
+    /// Go on with a run to its end or its next stop.
+    async fn go_on(&self, from: &str, id: &str, changed: bool) -> RunStatus {
+        let engine = self.engine();
+        engine.go_on(from, id, changed, None, id).expect("goes on");
+        let used = self.db.get_run_workflow(id).expect("read").expect("one");
+        engine.execute(used, id.into()).await;
+        self.get(id).status
+    }
+
+    /// A run that goes on, and that the end of the app stops before its first step.
+    fn stopped(&self, from: &str, id: &str) {
+        let engine = self.engine();
+        engine.go_on(from, id, false, None, id).expect("goes on");
+        let why = NewNodeResult::simple(id, "run", "failed", None, Some("Orchevia closed"));
+        self.db.record_node_result(why).expect("row");
+        self.db.finish_run(id, RunStatus::Failed).expect("ends");
+    }
+}
+
+/// Work that a run did not get to use again is still done.
+#[tokio::test]
+async fn a_run_that_stopped_early_forgets_nothing() {
+    let bench = Bench::new();
+    bench.saved(
+        "child",
+        vec![
+            note("send", "{{input.topic}}"),
+            script("check", "test $1 != c || test -e go", "{{input.topic}}"),
+        ],
+    );
+    let list = each("a\nb\nc");
+    let steps = vec![note("first", "first"), runs("call", "child", list)];
+    let top = bench.saved("parent", steps);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    let log = ["first", "a", "b", "c"];
+    assert_eq!(bench.log(), log);
+    bench.stopped("top", "second");
+    bench.stopped("second", "third");
+    assert!(bench
+        .engine()
+        .ways_on("third")
+        .expect("ways")
+        .again
+        .is_empty());
+
+    // This one got to the first item only.
+    bench.stopped("third", "fourth");
+    let mut progress = bench.progress("top", "call");
+    progress.results.truncate(1);
+    let about = json!({ "nested": progress }).to_string();
+    let half = NewNodeResult {
+        structured_json: &about,
+        ..NewNodeResult::simple("fourth", "call", "failed", None, Some("Orchevia closed"))
+    };
+    bench.db.record_node_result(half).expect("row");
+    std::fs::write(bench.dir.path().join("go"), "").expect("go");
+    assert!(bench
+        .engine()
+        .ways_on("fourth")
+        .expect("ways")
+        .again
+        .is_empty());
+    assert_eq!(
+        bench.go_on("fourth", "fifth", false).await,
+        RunStatus::Succeeded
+    );
+    assert_eq!(bench.log(), log);
+}
+
+/// A step that was to run again, and did not get to it, is still told.
+#[tokio::test]
+async fn a_step_that_was_to_run_again_is_told_until_it_did() {
+    let bench = Bench::new();
+    let flow = |text: &str| vec![note("send", text), script("check", "false", "")];
+    let top = bench.saved("parent", flow("one"));
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    bench.saved("parent", flow("two"));
+    let engine = bench.engine();
+    let ways = |id: &str| engine.ways_on(id).expect("ways");
+    assert_eq!(names(&ways("top").changed.expect("changed")), ["send"]);
+    engine
+        .go_on("top", "second", true, None, "second")
+        .expect("goes on");
+    bench
+        .db
+        .finish_run("second", RunStatus::Failed)
+        .expect("ends");
+    let why = NewNodeResult::simple("second", "run", "failed", None, None);
+    bench.db.record_node_result(why).expect("row");
+    assert_eq!(names(&ways("second").again), ["send"]);
+}
+
+/// Another value starts an item from its first step, so its steps are told.
+#[tokio::test]
+async fn an_item_that_gets_other_values_is_told() {
+    let bench = Bench::new();
+    let child = vec![note("before", "x"), script("check", "false", "")];
+    bench.saved("child", child);
+    let inputs = json!({"workflowInputs": {"topic": "{{run.id}}"}});
+    let top = bench.saved("parent", vec![runs("call", "child", inputs)]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    let ways = bench.engine().ways_on("top").expect("ways");
+    assert_eq!(names(&ways.again), ["call: before"]);
+    assert_eq!(bench.go_on("top", "again", false).await, RunStatus::Failed);
+    assert_eq!(bench.log(), ["x", "x"]);
+}
+
+/// The way down to a change can be long.
+#[tokio::test]
+async fn a_change_two_workflows_down_is_told() {
+    let bench = Bench::new();
+    bench.saved("low", vec![note("say", "one")]);
+    let middle = vec![runs("deep", "low", json!({})), script("check", "false", "")];
+    bench.saved("middle", middle);
+    let top = bench.saved("parent", vec![runs("call", "middle", json!({}))]);
+    assert_eq!(bench.run(&top, "").await.status, RunStatus::Failed);
+    bench.saved("low", vec![note("say", "two")]);
+    let ways = bench.engine().ways_on("top").expect("ways");
+    assert!(ways.again.is_empty());
+    assert_eq!(names(&ways.changed.expect("changed")), ["call: deep"]);
+    assert_eq!(bench.go_on("top", "again", true).await, RunStatus::Failed);
+    assert_eq!(bench.log(), ["one", "two"]);
 }

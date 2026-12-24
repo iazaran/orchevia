@@ -555,15 +555,22 @@ export function passedBy(rows: StoredNodeResult[]): Map<string, boolean> {
   return passed;
 }
 
+/** A step that is done again although it worked. The id tells apart steps with
+ * the same name, and the same step for each item of a list. */
+export interface Again {
+  id: string;
+  name: string;
+}
+
 /**
- * The ways on from a failed run: the names of the finished steps that each does
- * again. Mirrors `WaysOn` in `run_controls.rs`.
+ * The ways on from a failed run, with the finished steps that each does again.
+ * Mirrors `WaysOn` in `run_controls.rs`.
  */
 export interface WaysOn {
   /** With the workflow as the run used it. */
-  again: string[];
+  again: Again[];
   /** As it is saved now. Absent when it, and those that it runs, are the same. */
-  changed?: string[];
+  changed?: Again[];
 }
 
 export function recoveryPlan(

@@ -26,11 +26,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
+use crate::earlier::{did_something, history, way_of, works_on_new_results, Way};
 use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
 use crate::ownership::Process;
-use crate::run_controls::{
-    self, FixtureResult, RecoveryChoice, ResolvedLimits, RunExecution, RunOptions,
-};
+use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
 use crate::workflow::{
     validate_workflow, ConditionOp, ItemFailure, Node, NodeKind, ValidationIssue,
     ValidationSeverity, Workflow,
@@ -419,29 +418,6 @@ pub(crate) fn changed_below(workflow: &Workflow, then: &Tree, now: &Tree) -> Vec
         .filter(|(_, id)| other.contains(id))
         .map(|(node, _)| node.id.clone())
         .collect()
-}
-
-/// Whether a step of this run already sent something, or may have.
-fn sent_something(db: &SqliteDb, run_id: &str) -> Result<bool, EngineError> {
-    use crate::rehearsal::Reason;
-    let Some(workflow) = db.get_run_snapshot(run_id)? else {
-        return Ok(true);
-    };
-    let rows = db.list_node_results(run_id)?;
-    let worked: HashSet<&str> = rows
-        .iter()
-        .filter(|row| row.status == "succeeded")
-        .map(|row| row.node_id.as_str())
-        .collect();
-    Ok(workflow.nodes.iter().any(|node| {
-        worked.contains(node.id.as_str())
-            && (node.kind == NodeKind::Workflow
-                || crate::workflow::publishes(node)
-                || matches!(
-                    crate::rehearsal::shown(node, None),
-                    Some(Reason::Sends | Reason::App)
-                ))
-    }))
 }
 
 /// Every saved workflow below this one.
@@ -1635,19 +1611,17 @@ async fn start_item(
         None => None,
     };
     if let Some(earlier) = earlier {
-        // Without its files, a finished item is not finished any more.
-        let undone = || crate::undo::undone_steps(db, &earlier.id).map_err(EngineError::Validation);
-        match earlier.status {
-            RunStatus::Succeeded if undone()?.is_empty() => {
+        match way_of(db, &earlier)? {
+            Way::Keep => {
                 let mut kept = ItemResult::new(Some(earlier.id.clone()), "succeeded");
                 kept.reused = true;
                 take_result(db, &target, &earlier, &mut kept)?;
                 return Ok(Started::Kept(kept));
             }
             // It goes on where it stopped, in its folder. When that folder is
-            // gone, or no step began, the item starts from its first step, but
-            // never when that would send something once more.
-            RunStatus::Failed if !db.list_node_results(&earlier.id)?.is_empty() => {
+            // gone, the item starts from its first step, but never when that
+            // would do something once more.
+            Way::GoOn => {
                 let above = engine.worktrees_above(Some(&origin))?;
                 let folder =
                     crate::worktree::check_change(db, &target, &earlier, &above).and_then(|()| {
@@ -1655,15 +1629,15 @@ async fn start_item(
                     });
                 match folder {
                     Ok(_) => stopped = Some(earlier.id),
-                    Err(why) if sent_something(db, &earlier.id)? => {
+                    Err(why) if did_something(db, &earlier.id)? => {
                         return Ok(Started::Failed(format!(
-                            "{why} Starting this item again would send something twice."
+                            "{why} Starting this item from its first step would do its finished steps twice."
                         )));
                     }
                     Err(_) => {}
                 }
             }
-            _ => {}
+            Way::Afresh => {}
         }
     }
     if db.nested_runs(step.run_id)? >= MAX_RUNS {
@@ -1750,34 +1724,6 @@ enum Earlier {
     Deleted,
 }
 
-/// Whether a step before this one ran again in a recovery, or a feedback
-/// correction changed its work. The values may be the same while the files are
-/// not, so an old "PASS" says nothing about them. A step on a branch that this
-/// run did not take changed nothing.
-fn works_on_new_results(
-    db: &SqliteDb,
-    step: &Step<'_>,
-    now: &[StoredNodeResult],
-) -> Result<bool, EngineError> {
-    if run_controls::corrected_steps(now).contains(&step.node.id) {
-        return Ok(true);
-    }
-    let choices = &step.execution.recovery_choices;
-    let again: HashSet<String> = now
-        .iter()
-        .filter(|row| row.status != "skipped" && row.node_id != step.node.id)
-        .filter(|row| choices.get(&row.node_id) == Some(&RecoveryChoice::Replay))
-        .map(|row| row.node_id.clone())
-        .collect();
-    if again.is_empty() {
-        return Ok(false);
-    }
-    let Some(workflow) = db.get_run_snapshot(step.run_id)? else {
-        return Ok(true);
-    };
-    Ok(run_controls::downstream_closure(&workflow, &again).contains(&step.node.id))
-}
-
 /// In a run that recovers a failed one: the run this item had there, when the
 /// item and every value it got are still the same.
 fn earlier_run(
@@ -1798,13 +1744,13 @@ fn earlier_run(
         of_step.cloned().collect()
     };
     let now = db.list_node_results(step.run_id)?;
-    if works_on_new_results(db, step, &now)? {
+    let choices = &step.execution.recovery_choices;
+    let workflow = db.get_run_snapshot(step.run_id)?;
+    if works_on_new_results(workflow.as_ref(), choices, &now, &step.node.id) {
         return Ok(None);
     }
     // What a feedback correction replaced there does not count as a visit.
-    let mut before = visits(&run_controls::current_results(
-        &db.list_node_results(source)?,
-    ));
+    let mut before = visits(&run_controls::current_results(&history(db, source)?.rows));
     let now = visits(&now);
     let visit = now.iter().filter(|row| row.id < open.row.id).count();
     if before.len() != visit + 1 {

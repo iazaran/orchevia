@@ -3,7 +3,7 @@ import {
   GenerationProgress,
   GenerationTimings,
 } from './GenerationProgress';
-import { doneAgain, goOn, showStarted } from '../lib/go-on';
+import { allNames, doneAgain, doneAgainAsBefore, goOn, showStarted } from '../lib/go-on';
 import { canOnlyRead, canRehearse } from '../lib/rehearsal';
 import { DraftChecks } from './DraftChecks';
 import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
@@ -1274,19 +1274,22 @@ export function WorkflowsView(): React.JSX.Element {
     runId: string,
     version: string | null,
   ): Promise<void> => {
-    if (version !== null) {
-      const again = (await getBackend().waysOn(runId)).changed ?? [];
-      if (
-        again.length > 0 &&
-        !(await confirmDialog({
-          title: 'Do finished steps again?',
-          message: `The repair is saved. When the run goes on, ${doneAgain(again)}`,
-          confirmLabel: 'Go on',
-          cancelLabel: 'Not now',
-        }))
-      )
-        return;
-    }
+    const ways = await getBackend().waysOn(runId);
+    const changed = version === null ? undefined : ways.changed;
+    const again = changed ?? ways.again;
+    if (
+      again.length > 0 &&
+      !(await confirmDialog({
+        title: 'Do finished steps again?',
+        message: `${version === null ? '' : 'The repair is saved. '}When the run goes on, ${
+          changed === undefined ? doneAgainAsBefore(again) : doneAgain(again)
+        }`,
+        names: allNames(again),
+        confirmLabel: 'Go on',
+        cancelLabel: 'Not now',
+      }))
+    )
+      return;
     const started = await goOn(runId, version);
     setView('runs');
     await showStarted(refreshRuns().then(() => selectRun(started)));

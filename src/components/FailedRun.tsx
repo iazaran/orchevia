@@ -2,13 +2,20 @@ import { useEffect, useMemo, useState } from 'react';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { failureHelp, failureReason, type Ending } from '../lib/failure-help';
-import { doneAgain, goOn as startAgain, namesOf, showStarted } from '../lib/go-on';
+import {
+  allNames,
+  doneAgain,
+  doneAgainAsBefore,
+  goOn as startAgain,
+  showStarted,
+} from '../lib/go-on';
 import { isNestedRun } from '../lib/nested';
 import { canOnlyRead } from '../lib/rehearsal';
 import { changedSteps, type WaysOn } from '../lib/run-controls';
 import type { NodeConfig, StoredRun, StoredWorkflow, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { Icon } from './Icon';
+import { NameList } from './NameList';
 import { useSystem } from './useSystem';
 import './FailedRun.css';
 
@@ -152,10 +159,11 @@ export function FailedRun({
           : version;
       // Nothing is done again that the card did not name.
       const on = await getBackend().waysOn(run.id);
-      const told = new Set(withChanges ? [...againChanged, ...again] : again);
-      if (
-        !(withChanges ? (on.changed ?? on.again) : on.again).every((n) => told.has(n))
-      ) {
+      const told = new Set(
+        (withChanges ? [...againChanged, ...again] : again).map((one) => one.id),
+      );
+      const next = withChanges ? (on.changed ?? on.again) : on.again;
+      if (!next.every((one) => told.has(one.id))) {
         setTries((n) => n + 1);
         throw new Error('Other steps are done again now. Read which, then go on.');
       }
@@ -279,16 +287,19 @@ export function FailedRun({
             </p>
           )}
           {changed && againChanged.length > 0 && (
-            <p className="failed-run-again">
-              With the changed workflow, {doneAgain(againChanged)}
-            </p>
+            <div className="failed-run-again">
+              <p>With the changed workflow, {doneAgain(againChanged)}</p>
+              <NameList names={allNames(againChanged)} />
+            </div>
           )}
           {again.length > 0 && (
-            <p className="failed-run-again">
-              {changed && 'Without the changes, '}
-              {namesOf(again)} {again.length === 1 ? 'is' : 'are'} done again, because you
-              undid file changes that the next steps may need.
-            </p>
+            <div className="failed-run-again">
+              <p>
+                {changed && 'Without the changes, '}
+                {doneAgainAsBefore(again)}
+              </p>
+              <NameList names={allNames(again)} />
+            </div>
           )}
           <p className="field-hint">
             {known !== undefined &&

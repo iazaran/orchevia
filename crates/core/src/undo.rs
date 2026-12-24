@@ -1240,11 +1240,14 @@ pub(crate) fn undone_steps(db: &SqliteDb, run_id: &str) -> Found<BTreeSet<String
                     .map(|(_, step)| step.clone()),
             );
         }
+        let rows = db.list_node_results(&id).map_err(|e| e.to_string())?;
         let choices = run.execution.recovery_choices.into_iter();
         own.extend(
             choices
                 .filter(|(_, choice)| *choice != crate::run_controls::RecoveryChoice::Reuse)
-                .map(|(step, _)| step),
+                .map(|(step, _)| step)
+                // It can have stopped before it got there.
+                .filter(|step| rows.iter().any(|row| row.node_id == *step)),
         );
         next = run.execution.recovered_from;
     }
@@ -1545,12 +1548,15 @@ fn make(store: &Store, target: &Entry, path: &Path) -> std::io::Result<()> {
     to.sync_data()
 }
 
-/// Whether a file that was only moved is still what it was.
+fn look_at(path: &Path) -> Option<Entry> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    entry(path, &meta)
+}
+
+/// Whether a file that was only moved is still what it was, by its content:
+/// some programs write to a file and give it its old time again.
 fn still(path: &Path, was: &Entry) -> bool {
-    let Some(now) = std::fs::symlink_metadata(path)
-        .ok()
-        .and_then(|meta| entry(path, &meta))
-    else {
+    let Some(now) = look_at(path) else {
         return false;
     };
     let untouched = now.size == was.size
@@ -1559,8 +1565,7 @@ fn still(path: &Path, was: &Entry) -> bool {
         && now.id == was.id
         && now.link == was.link;
     untouched
-        && (!was.fresh
-            || was.link.is_some()
+        && (was.link.is_some()
             || hash_of(path, &mut Budget::new(MAX_WORK, u64::MAX)).ok() == was.hash)
 }
 
@@ -1581,6 +1586,15 @@ fn beside(path: &Path, id: &str, end: &str) -> PathBuf {
     path.with_file_name(format!(".orchevia-{id}.{end}"))
 }
 
+/// What became of the file that a [`Swap`] put aside.
+enum Old {
+    Gone,
+    /// It could not be removed yet.
+    Stays(PathBuf),
+    /// Somebody wrote to it at this moment, so it is theirs.
+    Written(PathBuf),
+}
+
 /// How a [`Swap`] ended without its new version.
 enum Failed {
     /// Everything is as it was.
@@ -1597,9 +1611,8 @@ impl From<Error> for Failed {
 
 impl Swap {
     /// Nothing is ever written over: the file goes aside, is looked at once
-    /// more, and only then its new version takes the free place. Returns the
-    /// file that was put aside when it could not be removed.
-    fn run(&self, store: &Store) -> Result<Option<PathBuf>, Failed> {
+    /// more, and only then its new version takes the free place.
+    fn run(&self, store: &Store) -> Result<Old, Failed> {
         let new = beside(&self.to, &self.id, "new");
         let old = beside(&self.here, &self.id, "old");
         if !way_is_clear(&self.folder, &self.here) || !way_is_clear(&self.folder, &self.to) {
@@ -1629,7 +1642,7 @@ impl Swap {
         done
     }
 
-    fn exchange(&self, new: &Path, old: &Path) -> Result<Option<PathBuf>, Failed> {
+    fn exchange(&self, new: &Path, old: &Path) -> Result<Old, Failed> {
         // What was there goes back to its place.
         let back = |why: Error| {
             if self.was.is_none() || crate::paths::move_to_free(old, &self.here).is_ok() {
@@ -1640,8 +1653,10 @@ impl Swap {
                 old.file_name().unwrap_or_default().to_string_lossy()
             )))
         };
+        let mut moved = None;
         if let Some(was) = &self.was {
             crate::paths::move_to_free(&self.here, old)?;
+            moved = look_at(old);
             if !still(old, was) {
                 return Err(back(Error::other("It changed at this moment. Try again.")));
             }
@@ -1656,8 +1671,17 @@ impl Swap {
             crate::paths::move_to_free(new, &self.to).map_err(back)?;
         }
         // The new version is there, whatever becomes of the old one.
-        let stays = self.was.is_some() && remove(old).is_err();
-        Ok(stays.then(|| old.to_path_buf()))
+        let Some(moved) = moved else {
+            return Ok(Old::Gone);
+        };
+        // A program that had it open can still have written to it.
+        if look_at(old).is_some_and(|now| !now.same_times(&moved)) {
+            return Ok(Old::Written(old.to_path_buf()));
+        }
+        Ok(match remove(old) {
+            Ok(()) => Old::Gone,
+            Err(_) => Old::Stays(old.to_path_buf()),
+        })
     }
 }
 
@@ -1905,9 +1929,19 @@ pub fn put_back(
             continue;
         };
         match done {
-            Ok(aside) => {
-                if let (Some(path), Some(was)) = (aside, &swap.was) {
-                    record.aside.insert(path, was.clone());
+            Ok(old) => {
+                match (old, &swap.was) {
+                    (Old::Stays(path), Some(was)) => {
+                        record.aside.insert(path, was.clone());
+                    }
+                    (Old::Written(path), _) => problems.push(FileProblem {
+                        rel_path: swap.rel_path.clone(),
+                        problem: format!(
+                            "Something wrote to it at this moment. That version is beside it as {}.",
+                            path.file_name().unwrap_or_default().to_string_lossy()
+                        ),
+                    }),
+                    _ => {}
                 }
                 let target = swap.target.as_ref();
                 let now = now_at(&swap.to.to_string_lossy(), &[target], &mut budget);

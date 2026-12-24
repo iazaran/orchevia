@@ -815,7 +815,7 @@ describe('mock backend (browser dev)', () => {
     await change('a');
     expect(await backend.waysOn(runId)).toEqual({
       again: [],
-      changed: ['A', 'YES', 'BOTH'],
+      changed: ['A', 'YES', 'BOTH'].map((name) => ({ id: name.toLowerCase(), name })),
     });
   });
   it('asks only an AI for a repair that can be held to reading', async () => {

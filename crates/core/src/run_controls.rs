@@ -534,17 +534,26 @@ pub fn passed_by(rows: &[StoredNodeResult]) -> HashMap<String, bool> {
         .collect()
 }
 
+/// A step that is done again although it worked. The id tells apart steps with
+/// the same name, and the same step for each item of a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Again {
+    pub id: String,
+    pub name: String,
+}
+
 /// The ways on from a failed run, and what each does again although it worked.
 /// Mirrors `WaysOn` in `run-controls.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaysOn {
-    /// The names of those steps, with the workflow as the run used it.
-    pub again: Vec<String>,
+    /// Those steps, with the workflow as the run used it.
+    pub again: Vec<Again>,
     /// The same with the workflow as it is saved now. `None` when that one,
     /// and those that it runs, are not different.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub changed: Option<Vec<String>>,
+    pub changed: Option<Vec<Again>>,
 }
 
 /// Data references supplement graph dependencies, including ids containing dots.

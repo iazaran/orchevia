@@ -653,6 +653,42 @@ fn a_cut_off_undo_never_goes_through_a_link() {
     assert_eq!(b.read("docs/a.txt").as_deref(), Some("by the run"));
 }
 
+/// Some programs write to a file and give it its old time again.
+#[test]
+fn a_version_that_looks_the_same_from_outside_is_never_removed() {
+    let b = Bench::new();
+    b.run("r", RunOptions::default());
+    b.write("text.txt", "old");
+    b.step("r", || b.write("text.txt", "by the run"));
+    let (store, path) = (Store::of(&b.db).unwrap(), PathBuf::from(b.path("text.txt")));
+    let time = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let write = |text: &str| {
+        let mut file = File::options().write(true).open(&path).unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+        file.set_modified(time).unwrap();
+    };
+    write("by the run");
+    let mut budget = Budget::new(MAX_WORK, u64::MAX);
+    let (mut was, _) = store.keep(&path, &mut budget, true).unwrap();
+    was.fresh = false;
+    write("by me, now");
+    assert!(!still(&path, &was));
+    let record = store.record("r").unwrap().unwrap();
+    let swap = Swap {
+        path: b.path("text.txt"),
+        rel_path: "text.txt".into(),
+        folder: place_of(&record, &b.path("text.txt")).unwrap().0,
+        here: path.clone(),
+        to: path.clone(),
+        id: "one".into(),
+        was: Some(was),
+        target: record.changes[&b.path("text.txt")].before.clone(),
+    };
+    assert!(matches!(swap.run(&store), Err(Failed::Undone(_))));
+    assert_eq!(b.read("text.txt").as_deref(), Some("by me, now"));
+    assert_eq!(b.names(), ["text.txt"]);
+}
+
 #[test]
 fn a_file_that_could_not_be_removed_goes_later() {
     let b = Bench::new();
@@ -1132,7 +1168,8 @@ async fn going_on_does_undone_steps_again() {
 
     b.back("r", &["one.txt"], false);
     assert!(b.read("one.txt").is_none());
-    assert_eq!(engine.ways_on("r").unwrap().again, ["one"]);
+    let again = engine.ways_on("r").unwrap().again;
+    assert_eq!((again.len(), again[0].id.as_str()), (1, "one"));
     std::fs::write(b.work().join("../fixed"), "").unwrap();
     let go_on = async |from: &str, id: &str| {
         engine.go_on(from, id, false, None, id).unwrap();
@@ -1143,6 +1180,50 @@ async fn going_on_does_undone_steps_again() {
     assert_eq!(b.read("all.txt").as_deref(), Some("one\ntwo\n"));
     // It was done by the run that went on, so nothing of it is missing there.
     assert!(undone_steps(&b.db, "again").unwrap().is_empty());
+}
+
+/// An item without its files starts again, with every step that worked.
+#[tokio::test]
+async fn going_on_tells_all_steps_of_an_item_without_its_files() {
+    let b = Bench::new();
+    let step = |id: &str, script: &str| {
+        json!({"id": id, "type": "command", "position": {"x": 0, "y": 0},
+            "config": {"executable": "sh", "args": ["-c", script]}})
+    };
+    let flow = |id: &str, steps: serde_json::Value| -> Workflow {
+        let end =
+            |id: &str| json!({"id": id, "type": id, "config": {}, "position": {"x": 0, "y": 0}});
+        let mut nodes = vec![end("start")];
+        nodes.extend(steps.as_array().unwrap().iter().cloned());
+        nodes.push(end("end"));
+        let edges: Vec<_> = (nodes.windows(2))
+            .map(|two| json!({"id": two[0]["id"], "source": two[0]["id"], "target": two[1]["id"]}))
+            .collect();
+        let workflow: Workflow = serde_json::from_value(json!({
+            "schemaVersion": crate::CURRENT_SCHEMA_VERSION, "id": id, "name": id,
+            "defaults": {"repoDir": b.path("")}, "nodes": nodes, "edges": edges,
+        }))
+        .unwrap();
+        b.db.upsert_workflow(&workflow).unwrap();
+        workflow
+    };
+    let write = step("write", "echo one > one.txt");
+    flow("child", json!([write, step("send", "echo sent >> ../log")]));
+    let call = json!({"id": "call", "type": "workflow", "position": {"x": 0, "y": 0},
+        "config": {"workflowId": "child"}});
+    let top = flow("top", json!([call, step("last", "false")]));
+    let engine = Engine::new(Arc::clone(&b.db), CancellationRegistry::default());
+    engine.start_run(&top, "r", &HashMap::new()).unwrap();
+    engine.execute(top.clone(), "r".into()).await;
+    assert!(engine.ways_on("r").unwrap().again.is_empty());
+    b.back("r", &["one.txt"], false);
+    let again = engine.ways_on("r").unwrap().again;
+    let ids: Vec<_> = again.iter().map(|step| step.id.as_str()).collect();
+    assert_eq!(ids, ["call[1]/write", "call[1]/send"]);
+    engine.go_on("r", "again", false, None, "again").unwrap();
+    engine.execute(top, "again".into()).await;
+    let log = std::fs::read_to_string(b.work().join("../log")).unwrap();
+    assert_eq!(log, "sent\nsent\n");
 }
 
 #[test]

@@ -2145,6 +2145,17 @@ impl SqliteDb {
             .transpose()
     }
 
+    /// All results that a run was to use again, in the order of their visits.
+    pub(crate) fn recovery_results(&self, run_id: &str) -> DbResult<Vec<StoredNodeResult>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT definition FROM recovery_results WHERE run_id = ?1 ORDER BY node_id, visit",
+        )?;
+        let rows = stmt.query_map(params![run_id], |row| row.get::<_, String>(0))?;
+        rows.map(|row| serde_json::from_str(&row?).map_err(DbError::from))
+            .collect()
+    }
+
     /// Whether a step of the run waits for answers: its latest row asked.
     fn has_open_questions(conn: &Connection, run_id: &str) -> rusqlite::Result<bool> {
         conn.query_row(
@@ -3748,6 +3759,29 @@ impl SqliteDb {
         Ok(())
     }
 
+    /// Write some settings and remove `gone`, all or nothing.
+    pub(crate) fn replace_settings(
+        &self,
+        values: &[(String, String)],
+        gone: Option<&str>,
+    ) -> DbResult<()> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let tx = conn.transaction()?;
+        for (key, value) in values {
+            tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )?;
+        }
+        tx.execute("DELETE FROM settings WHERE key = ?1", params![gone])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Read a setting and write what `change` makes of it, with nobody in
     /// between.
     pub(crate) fn change_setting<R>(
@@ -3831,6 +3865,17 @@ impl SqliteDb {
             Ok((row.get(0)?, row.get(1)?))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Tests: a disk that takes no more settings whose name ends in `end`.
+    #[cfg(test)]
+    pub(crate) fn refuse_settings(&self, end: &str) {
+        let sql = format!(
+            "DROP TRIGGER IF EXISTS refuse; CREATE TEMP TRIGGER refuse BEFORE INSERT ON settings
+             WHEN NEW.key LIKE '%{end}' BEGIN SELECT RAISE(ABORT, 'disk is full'); END;"
+        );
+        let conn = self.connection().expect("open");
+        conn.execute_batch(&sql).expect("trigger");
     }
 
     /// Tests: a run that started and ended earlier than now.

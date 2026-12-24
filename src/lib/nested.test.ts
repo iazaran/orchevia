@@ -614,10 +614,90 @@ describe('a step that runs a workflow, in the browser preview', () => {
     expect(await backend.waysOn(runId)).toEqual({ again: [] });
     // A step of the item that failed is another one now.
     await backend.saveWorkflow(line('leaf', [other, issue], inputs));
-    expect((await backend.waysOn(runId)).changed).toEqual(['each: say']);
+    const told = async (id = runId): Promise<string[] | undefined> =>
+      (await backend.waysOn(id)).changed?.map((step) => step.name);
+    expect(await told()).toEqual(['each, item 2: say']);
     // A workflow whose step had worked is another one now: all of it.
     await backend.saveWorkflow(line('done', [{ ...other, id: 'only' }]));
-    expect((await backend.waysOn(runId)).changed).toEqual(['early', 'each', 'each: say']);
+    expect(await told()).toEqual([
+      'early',
+      'each, item 1: say',
+      'each, item 1: issue',
+      'each, item 2: say',
+    ]);
+  });
+
+  it('tells about another value and a change two workflows down', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    await backend.saveWorkflow(line('leaf', [command('say')]));
+    const mid = [{ ...calls('leaf', { workflowInputs: {} }), id: 'deep' }, issue];
+    await backend.saveWorkflow(line('mid', mid, inputs));
+    const once = { workflowInputs: { issueNumber: 'none' } };
+    await backend.saveWorkflow(line('top', [calls('mid', once)]));
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    expect(await backend.waysOn(runId)).toEqual({ again: [] });
+    const other = { ...command('say'), config: { executable: 'other' } };
+    await backend.saveWorkflow(line('leaf', [other]));
+    expect((await backend.waysOn(runId)).changed).toEqual([
+      { id: 'each[1]/deep', name: 'each: deep' },
+    ]);
+    const own = { workflowInputs: { issueNumber: '{{run.id}}' } };
+    await backend.saveWorkflow(line('top', [calls('mid', own)]));
+    const next = await backend.runWorkflow('top');
+    await until(next.runId, 'failed');
+    expect((await backend.waysOn(next.runId)).again).toEqual([
+      { id: 'each[1]/deep', name: 'each: deep' },
+    ]);
+  });
+
+  it('forgets no finished work when a run that goes on stops early', async () => {
+    const issue = {
+      id: 'issue',
+      type: 'github' as const,
+      config: {
+        githubOp: { op: 'issueDetails' as const, number: 0 },
+        workingDir: '/repo',
+      },
+    };
+    const inputs = { inputs: [{ name: 'issueNumber' }] };
+    await backend.saveWorkflow(line('leaf', [command('say'), issue], inputs));
+    const list = { forEach: '3\nnone', workflowInputs: { issueNumber: '{{item}}' } };
+    const top = line('top', [command('first'), calls('leaf', list)]);
+    await backend.saveWorkflow(top);
+    const { runId } = await backend.runWorkflow('top');
+    await until(runId, 'failed');
+    const done = await childOf(runId);
+    // A question beside the other steps comes first now, and the answer is no.
+    top.nodes.splice(1, 0, { ...gate, position: { x: 0, y: 0 }, config: {} });
+    top.edges.push(
+      { id: 'in', source: 'start', target: 'gate' },
+      { id: 'out', source: 'gate', target: 'end' },
+    );
+    await backend.saveWorkflow(top);
+    const second = await backend.goOnWithRun(runId, true, 'second');
+    await until(second.runId, 'paused');
+    expect(await backend.getRunResults(second.runId)).not.toContainEqual(
+      expect.objectContaining({ nodeId: 'each' }),
+    );
+    await backend.approveRun(second.runId, false);
+    expect(await backend.waysOn(second.runId)).toEqual({ again: [] });
+    const third = await backend.goOnWithRun(second.runId, false, 'third');
+    await until(third.runId, 'paused');
+    await backend.approveRun(third.runId, true);
+    await until(third.runId, 'failed');
+    const results = nestedProgress(await last(third.runId))?.results;
+    expect(results?.[0]).toMatchObject({ reused: true });
+    const next = results?.[1]?.runId ?? '';
+    expect((await backend.getRun(next))?.execution?.recoveredFrom).toBe(done);
   });
 
   it('a limit on AI attempts covers the runs below', async () => {

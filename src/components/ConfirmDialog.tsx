@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Modal } from './Modal';
+import { NameList } from './NameList';
 
 export interface ConfirmOptions {
   title: string;
   message: string;
+  /** Names that the message shortens, all of them. */
+  names?: readonly string[];
   confirmLabel?: string;
   /** What the button that says no reads; Cancel unless given. */
   cancelLabel?: string;
@@ -72,6 +75,7 @@ export function ConfirmHost(): React.JSX.Element | null {
       </h3>
       <div className="modal-body">
         <p className="field-hint">{opts.message}</p>
+        <NameList names={opts.names ?? []} />
       </div>
       <div className="modal-footer">
         <button className="btn" onClick={() => close(false)}>
