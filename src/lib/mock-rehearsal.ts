@@ -1,5 +1,7 @@
 import { writesFile } from './file-step';
 import { renderPromptLenient, renderPromptStrict } from './agents';
+import { mockReply } from './mock-outlook';
+import type { OutlookAccount } from './outlook';
 import { messageTarget, waitText } from './plain-steps';
 import { noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
 import { stepLabel } from './run-report';
@@ -13,6 +15,8 @@ interface Places {
   /** The command with its values. */
   command: string;
   app?: string | undefined;
+  /** The mailboxes that are connected, for the names of drafts. */
+  mailboxes: readonly OutlookAccount[];
   /** The file or folder of a File step with its values. */
   file?: string;
 }
@@ -115,6 +119,17 @@ function would(
         text: renderPromptLenient(config.message ?? '', vars),
       };
     case 'message': {
+      if (config.draft !== undefined) {
+        const { text, account } = mockReply(config, vars);
+        const place =
+          places.mailboxes.find(({ id }) => id === account)?.address ??
+          'a mailbox that is not connected';
+        const who = config.draft.all === true ? ' to everyone' : '';
+        return {
+          what: `Write a draft of the reply${who} into ${place}. Nothing is sent`,
+          text,
+        };
+      }
       const { title, body } = mockMessage(config, vars, workflow.name);
       // The preview has no such services, so none is set up.
       const place =

@@ -86,6 +86,7 @@
     "file-invalid",
     "wait-time-invalid",
     "message-text-required",
+    "draft-invalid",
     "step-variable-unknown",
     "step-settings-misplaced"
   ],
@@ -146,6 +147,10 @@
       "reason": "Needs the machine's PATH to find the MCP server command."
     },
     { "code": "key-missing", "reason": "Needs the list of saved keys in the database." },
+    {
+      "code": "reply-mailbox-missing",
+      "reason": "Needs the list of connected mailboxes in the database."
+    },
     {
       "code": "message-service-missing",
       "reason": "Needs the list of services in the database."
@@ -4104,6 +4109,73 @@
         { "code": "file-invalid", "severity": "error", "nodeId": "sheet" },
         { "code": "file-invalid", "severity": "error", "nodeId": "sheet" },
         { "code": "step-variable-unknown", "severity": "error", "nodeId": "read" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
+      ]
+    },
+    {
+      "name": "a reply draft needs its mailbox, its mail and a text, and no title",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "drafts",
+        "name": "Drafts",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "message",
+            "config": {
+              "message": "Hello {{input.mailFrom}}",
+              "draft": {
+                "account": "{{input.mailAccount}}",
+                "replyTo": "{{input.mailId}}",
+                "all": true
+              }
+            }
+          },
+          {
+            "id": "bare",
+            "type": "message",
+            "config": { "draft": { "account": "", "replyTo": "" } }
+          },
+          {
+            "id": "titled",
+            "type": "message",
+            "config": {
+              "message": "Hi",
+              "subject": "Re",
+              "sendTo": "inbox",
+              "draft": { "account": "outlook-1", "replyTo": "{{input.gone}}" }
+            }
+          },
+          {
+            "id": "other",
+            "type": "wait",
+            "config": {
+              "waitSecs": 5,
+              "draft": { "account": "outlook-1", "replyTo": "AAMk" }
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "bare" },
+          { "id": "e3", "source": "bare", "target": "titled" },
+          { "id": "e4", "source": "titled", "target": "other" },
+          { "id": "e5", "source": "other", "target": "end" }
+        ],
+        "inputs": [
+          { "name": "mailFrom" },
+          { "name": "mailAccount" },
+          { "name": "mailId" }
+        ]
+      },
+      "issues": [
+        { "code": "message-text-required", "severity": "error", "nodeId": "bare" },
+        { "code": "draft-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "draft-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "draft-invalid", "severity": "error", "nodeId": "titled" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "titled" },
         { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
       ]
     }

@@ -421,7 +421,8 @@ export function stepPurpose(
       return `Waits ${waitText(config.waitSecs ?? 0)}`.trim();
     case 'message':
       return (
-        shorten(inputsRendered(config.message ?? '', inputs), 160) || 'Sends a message'
+        shorten(inputsRendered(config.message ?? '', inputs), 160) ||
+        (config.draft === undefined ? 'Sends a message' : 'Writes a reply draft')
       );
     case 'approval':
       return shorten(config.message ?? '', 160) || 'Waits for your approval';

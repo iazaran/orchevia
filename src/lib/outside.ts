@@ -68,7 +68,7 @@ export function templatesOf(node: WorkflowNode): unknown {
     case 'ticket':
       return config.ticketKey;
     case 'message':
-      return [config.message, config.subject];
+      return [config.message, config.subject, config.draft];
     case 'http':
       return config.http;
     case 'data':

@@ -35,7 +35,9 @@ import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
 import { InsertValue } from './InsertValue';
+import { ReplyDraftFields } from './ReplyDraft';
 import { SendTo } from './SendTo';
+import { DRAFT_ACCOUNT, DRAFT_MAIL } from '../lib/outlook';
 import { KeyPicker } from './KeyPicker';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
@@ -1310,29 +1312,65 @@ export function MessageStepEditor({
     if (next.sendTo === '') delete next.sendTo;
     onChange(next);
   };
+  const { draft } = config;
   return (
     <>
-      <SendTo
-        id={`${id}-to`}
-        label="Send it to"
-        value={messageTarget(config)}
-        onChange={(to) => set('sendTo', to)}
-      />
       <div className="field">
-        <label className="field-label" htmlFor={`${id}-subject`}>
-          Title (optional)
+        <label className="field-label" htmlFor={`${id}-does`}>
+          What it does
         </label>
-        <input
-          id={`${id}-subject`}
+        <select
+          id={`${id}-does`}
           className="input"
-          value={config.subject ?? ''}
-          placeholder={workflow.name}
-          onChange={(e) => set('subject', e.target.value)}
-        />
+          value={draft === undefined ? 'send' : 'draft'}
+          onChange={(e) => {
+            const next: NodeConfig = { ...config };
+            delete next.draft;
+            if (e.target.value === 'draft') {
+              // A reply has the title and the people of its mail.
+              delete next.subject;
+              delete next.sendTo;
+              next.draft = { account: DRAFT_ACCOUNT, replyTo: DRAFT_MAIL };
+            }
+            onChange(next);
+          }}
+        >
+          <option value="send">Send me or my team a message</option>
+          <option value="draft">Prepare a reply draft in Outlook</option>
+        </select>
       </div>
+      {draft === undefined ? (
+        <>
+          <SendTo
+            id={`${id}-to`}
+            label="Send it to"
+            value={messageTarget(config)}
+            onChange={(to) => set('sendTo', to)}
+          />
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-subject`}>
+              Title (optional)
+            </label>
+            <input
+              id={`${id}-subject`}
+              className="input"
+              value={config.subject ?? ''}
+              placeholder={workflow.name}
+              onChange={(e) => set('subject', e.target.value)}
+            />
+          </div>
+        </>
+      ) : (
+        <ReplyDraftFields
+          workflow={workflow}
+          nodeId={node.id}
+          draft={draft}
+          onChange={(next) => onChange({ ...config, draft: next })}
+        />
+      )}
       <div className="field">
         <label className="field-label" htmlFor={`${id}-text`}>
-          Message
+          {draft === undefined ? 'Message' : 'Reply'}
         </label>
         <textarea
           id={`${id}-text`}

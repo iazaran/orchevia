@@ -28,6 +28,7 @@ import { getBackend } from '../lib/backend';
 import { conditionText, readableText } from '../lib/plain-condition';
 import { gitText, githubText } from '../lib/git-words';
 import { dataChangeText, waitText, webRequestText } from '../lib/plain-steps';
+import { withDraftInputs } from '../lib/outlook';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   NODE_KIND_META,
@@ -591,13 +592,14 @@ export function WorkflowCanvas({
 
   const addStep = useCallback(
     (step: NewStep, place: StepPlace | null) => {
-      const added = insertStep(
+      const inserted = insertStep(
         workflow,
         step,
         place,
         middle(),
         appliedDirection === 'horizontal',
       );
+      const added = { ...inserted, workflow: withDraftInputs(inserted.workflow) };
       setPicker(null);
       setToolsOpen(false);
       updateActiveWorkflow(added.workflow);

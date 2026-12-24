@@ -988,7 +988,9 @@ async fn a_mail_that_shows_up_late_is_told_once() {
 
 #[tokio::test]
 async fn many_mails_after_a_long_break_are_all_told_even_when_one_is_deleted_meanwhile() {
-    let (there, bench) = bench("mailSubject", |watcher| watcher.words = Some("order".into()));
+    let (there, bench) = bench("mailSubject", |watcher| {
+        watcher.words = Some("order".into())
+    });
     there.mail("F-inbox=", "Old", 9 * 86_400);
     bench.check().await;
     // Several days, with some in the same second.
@@ -1134,14 +1136,35 @@ async fn trying_it_shows_the_newest_mails_and_starts_nothing() {
 
 #[test]
 fn every_id_is_safe_in_a_workflow() {
-    for id in ["AAkALgAAAAAA-_=", "AAMk/a+b.c=="] {
+    let cases = shared();
+    for id in cases["ids"].as_array().unwrap() {
+        let id = id.as_str().unwrap();
         assert!(is_id(id));
         for name in ["mailId", "mailThread", "mailAccount"] {
             assert!(crate::watch::safe_event_value(name, id), "{id}");
         }
     }
-    for id in ["", "-x", "a b", "a'b", "{{x}}", "a%2F", "é", "a\nb"] {
-        assert!(!is_id(id), "{id}");
+    for id in cases["badIds"].as_array().unwrap() {
+        assert!(!is_id(id.as_str().unwrap()), "{id}");
+    }
+}
+
+/// The interface reads the same cases (`outlook.test.ts`).
+fn shared() -> Value {
+    serde_json::from_str(include_str!("../../../../src/test/outlook.json")).unwrap()
+}
+
+#[test]
+fn the_interface_and_the_core_say_the_same_problems() {
+    let cases = shared();
+    for case in cases["apps"].as_array().unwrap() {
+        let app: App = serde_json::from_value(case[0].clone()).unwrap();
+        assert_eq!(app.problem(), case[1].as_str(), "{case}");
+    }
+    for case in cases["drafts"].as_array().unwrap() {
+        let config: crate::workflow::NodeConfig = serde_json::from_value(case[0].clone()).unwrap();
+        let said = config.draft.as_ref().unwrap().problems(&config);
+        assert_eq!(serde_json::json!(said), case[1], "{case}");
     }
 }
 

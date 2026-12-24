@@ -168,7 +168,7 @@ export function shownReason(
     case 'wait':
       return 'waits';
     case 'message':
-      return 'sends';
+      return config.draft === undefined ? 'sends' : 'changes';
     case 'file':
       return writesFile(config.file) ? 'changes' : null;
     case 'http':

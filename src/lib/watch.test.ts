@@ -199,7 +199,8 @@ describe('what people see', () => {
     expect(mailServiceOf('Ana@GMAIL.com')?.host).toBe('imap.gmail.com');
     expect(mailServiceOf('gmail.com')).toBeUndefined();
     expect(mailServiceOf('me@hotel.example')).toBeUndefined();
-    expect(mailRefused('me@hotmail.com')).toContain('Forward');
+    expect(mailRefused('me@hotmail.com')).toContain('Outlook or Microsoft 365');
+    expect(mailRefused('me@pm.me')).toContain('Forward');
     expect(mailRefused('me@work.example', 'outlook.office365.com')).toContain('365');
     expect(mailRefused('me@gmail.com', 'imap.gmail.com')).toBeNull();
     const domains = MAIL_SERVICES.flatMap((service) => service.domains);

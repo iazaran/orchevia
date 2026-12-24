@@ -37,6 +37,7 @@ import { emptySchedule, ScheduleEditor } from './ScheduleEditor';
 import { Switch } from './Switch';
 import { TouchDialog } from './TouchLabel';
 import { useSystem } from './useSystem';
+import { useMailboxes } from './Mailboxes';
 import { WatcherEditor } from './WatcherEditor';
 
 function emptyWatcher(
@@ -201,12 +202,18 @@ export function AutomationsView(): React.JSX.Element {
     setEditingSchedule(null);
     setEditingWatcher(null);
     if (id === undefined || id !== begunId) return;
+    if (begun?.kind === 'watcher' && begun.nothingSaved === true) return;
     const name = workflows.find((w) => w.id === begunFor)?.name;
     if (name !== undefined)
       setMessage(`The workflow '${name}' is saved. It does not start by itself yet.`);
   };
+  const { mailboxes } = useMailboxes();
   const place = (watcher: Watcher): { label: string; text: string } =>
-    watchedPlace(watcher, (id) => workflowName(workflows, id));
+    watchedPlace(
+      watcher,
+      (id) => workflowName(workflows, id),
+      (id) => mailboxes?.find((one) => one.id === id)?.address,
+    );
 
   useEffect(() => {
     // The scheduler runs independently; refresh visible status while this

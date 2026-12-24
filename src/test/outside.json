@@ -444,5 +444,39 @@
       "node.sh": "text"
     },
     "problems": ["sh"]
+  },
+  {
+    "name": "the ids of a mail are made by Microsoft, but the reply has words of others",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "answer",
+        "type": "message",
+        "label": "answer",
+        "config": {
+          "message": "You wrote: {{input.mailText}}",
+          "draft": {
+            "account": "{{input.mailAccount}}",
+            "replyTo": "{{input.mailId}}"
+          }
+        }
+      },
+      {
+        "id": "ids",
+        "type": "command",
+        "label": "ids",
+        "config": {
+          "executable": "sh",
+          "args": [
+            "-c",
+            "echo {{input.mailId}} {{input.mailThread}} {{input.mailAccount}}"
+          ]
+        }
+      }
+    ],
+    "origins": {
+      "node.answer": "text"
+    },
+    "problems": []
   }
 ]

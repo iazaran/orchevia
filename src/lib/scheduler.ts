@@ -28,6 +28,7 @@ import {
 import {
   branchProblem,
   labelProblem,
+  isOutlookMailbox,
   mailboxProblems,
   normalizeMailbox,
   patternProblem,
@@ -207,6 +208,10 @@ export function automationTriggerInputs(
       break;
     case 'newMail':
       pending('mailFrom', 'mailSubject', 'mailText', 'mailFiles');
+      if (isOutlookMailbox(automation.mailbox)) {
+        pending('mailId', 'mailThread');
+        trigger.mailAccount = automation.mailbox.account;
+      }
       break;
     case 'workflowFailed':
     case 'workflowFinished':
@@ -374,7 +379,8 @@ export function workflowRisks(
         if ((config.http?.method ?? 'get') !== 'get') risks.add('remoteWrite');
         break;
       case 'message':
-        risks.add('sendMessages');
+        // A draft stays in the person's own mailbox at Microsoft.
+        risks.add(config.draft === undefined ? 'sendMessages' : 'remoteWrite');
         break;
       case 'file':
         if (writesFile(config.file)) risks.add('localWrite');
@@ -794,6 +800,7 @@ function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
     a?.host === b?.host &&
     a?.user === b?.user &&
     a?.key === b?.key &&
+    (a?.account ?? '') === (b?.account ?? '') &&
     (a?.folder ?? '') === (b?.folder ?? '')
   );
 }

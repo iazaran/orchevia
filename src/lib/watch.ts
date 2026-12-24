@@ -1,4 +1,5 @@
 import { cleanHost } from './keys';
+import { isOutlookId } from './outlook';
 import { OUTSIDE_INPUTS } from './outside';
 
 /**
@@ -144,14 +145,35 @@ export interface Mailbox {
   host: string;
   user: string;
   key: string;
-  /** The folder in the mailbox; absent is the inbox. */
+  /** The folder in the mailbox; absent is the inbox. For Outlook its id. */
   folder?: string | undefined;
+  /** A connected Outlook mailbox in place of a server, an address and a
+   * password. */
+  account?: string | undefined;
+  /** How the person knows an Outlook folder. */
+  folderName?: string | undefined;
 }
+
+/** Mirrors `Mailbox::is_outlook`. */
+export const isOutlookMailbox = (
+  mailbox: Mailbox | undefined,
+): mailbox is Mailbox & { account: string } => (mailbox?.account ?? '').trim() !== '';
 
 /** Mirrors `Mailbox::normalize`. */
 export function normalizeMailbox(mailbox: Mailbox): Mailbox {
   const folder = mailbox.folder?.trim() ?? '';
   const host = mailbox.host.trim();
+  if (isOutlookMailbox(mailbox)) {
+    const folderName = mailbox.folderName?.trim() ?? '';
+    return {
+      host: '',
+      user: '',
+      key: '',
+      ...(folder === '' || folder.toLowerCase() === 'inbox' ? {} : { folder }),
+      account: mailbox.account.trim(),
+      ...(folderName === '' ? {} : { folderName }),
+    };
+  }
   return {
     host: cleanHost(host) ?? host,
     user: mailbox.user.trim(),
@@ -163,6 +185,12 @@ export function normalizeMailbox(mailbox: Mailbox): Mailbox {
 /** Mirrors `Mailbox::problems`. */
 export function mailboxProblems(mailbox: Mailbox): string[] {
   const problems: string[] = [];
+  if (isOutlookMailbox(mailbox)) {
+    const folder = mailbox.folder?.trim() ?? '';
+    return isOutlookId(mailbox.account.trim()) && (folder === '' || isOutlookId(folder))
+      ? []
+      : ['Choose the mailbox and its folder again.'];
+  }
   const host = mailbox.host.trim();
   if (host === '')
     problems.push('Enter the server for incoming mail, such as imap.gmail.com.');

@@ -7,6 +7,7 @@ import { capital } from './capital';
 import type { AlertChannel } from './alerts';
 import type { DataChange, DataOp } from './data-change';
 import type { KeyInfo } from './keys';
+import { replyDraftSetupProblem, type OutlookAccount } from './outlook';
 import type { WebRequest } from './web-request';
 import type { NodeConfig, WorkflowNode } from './workflow';
 
@@ -19,6 +20,7 @@ export function setupProblem(
   node: WorkflowNode,
   keys: readonly KeyInfo[],
   services: readonly AlertChannel[],
+  mailboxes: readonly OutlookAccount[] = [],
 ): string | null {
   if (node.type === 'http') {
     const name = node.config.http?.auth?.key.trim();
@@ -26,6 +28,8 @@ export function setupProblem(
     return `The key '${name}' is not saved on this computer. Add it in Settings under Keys.`;
   }
   if (node.type === 'message') {
+    const { draft } = node.config;
+    if (draft !== undefined) return replyDraftSetupProblem(draft, mailboxes);
     const to = messageTarget(node.config);
     if (to === '' || to === 'inbox' || services.some((service) => service.id === to))
       return null;

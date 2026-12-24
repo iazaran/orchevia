@@ -134,6 +134,7 @@ impl App {
             return Some("The application ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444.");
         }
         let named = self.tenant.contains('.')
+            && !self.tenant.starts_with('*')
             && crate::keys::clean_host(&self.tenant).is_ok_and(|host| host == self.tenant);
         (!self.tenant.is_empty() && !is_number(&self.tenant) && !named)
             .then_some("The directory ID looks like 00001111-aaaa-2222-bbbb-3333cccc4444, or like example.com.")
@@ -867,6 +868,8 @@ pub(crate) fn is_id(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 1_000
         && !text.starts_with('-')
+        // `..` would lead to another place of an address.
+        && text.bytes().any(|b| b != b'.')
         && text
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_=+/.".contains(&b))

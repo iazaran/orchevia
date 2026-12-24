@@ -331,10 +331,12 @@ import {
 import type { AlertAddress, AlertChannel } from './alerts';
 import { HANDLED_SINCE, MAX_SEEN_ITEMS, runDataChange } from './data-change';
 import {
+  isOutlookMailbox,
   mailboxProblems,
   mentions,
   safeValue,
   watchedAddressProblem,
+  type Mailbox,
   type WatchLook,
 } from './watch';
 import {
@@ -379,6 +381,15 @@ import {
   type StandingEnd,
 } from './standing';
 import { setupProblem, waitText } from './plain-steps';
+import { MockOutlook, mockMails } from './mock-outlook';
+import {
+  draftOf,
+  type DraftNow,
+  type OutlookAccount,
+  type OutlookApp,
+  type OutlookFolder,
+  type OutlookSetup,
+} from './outlook';
 import {
   NO_CHANGES,
   UNDO_SETTING,
@@ -807,6 +818,25 @@ export interface Backend {
   /** Let a key go to one more address, next to those it may go to now. */
   allowKeyHost(name: string, host: string): Promise<KeyInfo>;
   deleteKey(name: string): Promise<void>;
+  /** Whether this computer can sign in to Outlook. */
+  outlookSetup(): Promise<OutlookSetup>;
+  /** Use the registration of a company, or none of one's own. */
+  saveOutlookApp(own: OutlookApp): Promise<OutlookSetup>;
+  listOutlookAccounts(): Promise<OutlookAccount[]>;
+  /**
+   * Start a sign-in and give Microsoft's page to open. `account` signs in to
+   * the same mailbox again. Empty in the preview, which contacts nobody.
+   */
+  beginOutlookSignIn(account?: string): Promise<string>;
+  /** Wait for the person in the browser. Null when it was cancelled. */
+  finishOutlookSignIn(): Promise<OutlookAccount | null>;
+  cancelOutlookSignIn(): Promise<void>;
+  /** Look whether the mailbox can be read now. */
+  checkOutlookAccount(id: string): Promise<OutlookAccount>;
+  disconnectOutlookAccount(id: string): Promise<void>;
+  listOutlookFolders(id: string): Promise<OutlookFolder[]>;
+  /** Whether a draft that a step wrote still waits. */
+  lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow>;
   /** Send the request of a step once, to see what comes back. */
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer>;
   /** How many items a step with "Only new items" remembers. */
@@ -1547,6 +1577,36 @@ class TauriBackend implements Backend {
   }
   deleteKey(name: string): Promise<void> {
     return this.invoke('delete_key', { name });
+  }
+  outlookSetup(): Promise<OutlookSetup> {
+    return this.invoke('outlook_setup');
+  }
+  saveOutlookApp(own: OutlookApp): Promise<OutlookSetup> {
+    return this.invoke('save_outlook_app', { own });
+  }
+  listOutlookAccounts(): Promise<OutlookAccount[]> {
+    return this.invoke('list_outlook_accounts');
+  }
+  beginOutlookSignIn(account?: string): Promise<string> {
+    return this.invoke('begin_outlook_sign_in', { account: account ?? null });
+  }
+  finishOutlookSignIn(): Promise<OutlookAccount | null> {
+    return this.invoke('finish_outlook_sign_in');
+  }
+  cancelOutlookSignIn(): Promise<void> {
+    return this.invoke('cancel_outlook_sign_in');
+  }
+  checkOutlookAccount(id: string): Promise<OutlookAccount> {
+    return this.invoke('check_outlook_account', { id });
+  }
+  disconnectOutlookAccount(id: string): Promise<void> {
+    return this.invoke('disconnect_outlook_account', { id });
+  }
+  listOutlookFolders(id: string): Promise<OutlookFolder[]> {
+    return this.invoke('list_outlook_folders', { id });
+  }
+  lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow> {
+    return this.invoke('look_at_reply_draft', { runId, resultId });
   }
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer> {
     return this.invoke('try_web_request', { request, vars });
@@ -2512,7 +2572,8 @@ class MockBackend implements Backend {
         for (const node of each.nodes) {
           if (shown?.has(node.id) === true) continue;
           const problem =
-            setupProblem(node, this.keys(), []) ?? this.missingForAgent(node);
+            setupProblem(node, this.keys(), [], this.outlook.accounts()) ??
+            this.missingForAgent(node);
           if (problem !== null) throw new Error(problem);
         }
       }
@@ -3572,6 +3633,7 @@ class MockBackend implements Backend {
                   ? mockStepCommand(workflow, runId, node, inputs)
                   : '',
               app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
+              mailboxes: this.outlook.accounts(),
               file:
                 node.type === 'file'
                   ? this.mockFilePlace(
@@ -7258,6 +7320,19 @@ class MockBackend implements Backend {
     }
   }
 
+  private checkMailKey(mailbox: Mailbox | undefined): void {
+    const key = this.keys().find((one) => one.name === mailbox?.key);
+    if (key === undefined)
+      throw new Error(
+        `The key '${mailbox?.key ?? ''}' is not saved on this computer. Add it in Settings under Keys.`,
+      );
+    const host = mailbox?.host ?? '';
+    if (!keyMayGoTo(key.hosts, host))
+      throw new Error(
+        `The key '${key.name}' may not go to ${host}. Add this address to the key in Settings under Keys.`,
+      );
+  }
+
   /** The preview contacts nobody; the samples say so. */
   async tryWatcher(draft: Watcher): Promise<WatchLook> {
     const watcher = normalizeWatcher(draft);
@@ -7265,23 +7340,15 @@ class MockBackend implements Backend {
     if (kind === 'newMail') {
       const problem = mailboxProblems(mailbox ?? { host: '', user: '', key: '' })[0];
       if (problem !== undefined) throw new Error(problem);
-      const key = this.keys().find((one) => one.name === mailbox?.key);
-      if (key === undefined)
-        throw new Error(
-          `The key '${mailbox?.key ?? ''}' is not saved on this computer. Add it in Settings under Keys.`,
-        );
-      const host = mailbox?.host ?? '';
-      if (!keyMayGoTo(key.hosts, host))
-        throw new Error(
-          `The key '${key.name}' may not go to ${host}. Add this address to the key in Settings under Keys.`,
-        );
+      if (isOutlookMailbox(mailbox)) this.outlook.open(mailbox.account);
+      else this.checkMailKey(mailbox);
     } else if (isWebKind(kind)) {
       const problem = watchedAddressProblem(watcher.address ?? '');
       if (problem !== null) throw new Error(problem);
     } else throw new Error('There is nothing to try for this kind.');
     const all =
       kind === 'newMail'
-        ? ['Sample shop: Your invoice', 'Sample friend: Dinner on Friday?']
+        ? mockMails(mailbox?.folder ?? '')
         : kind === 'newEntry'
           ? ['Sample entry three', 'Sample entry two', 'Sample entry one']
           : ['Sample page', 'This is sample text. The preview does not contact it.'];
@@ -7604,6 +7671,58 @@ class MockBackend implements Backend {
     this.persist();
   }
 
+  /** Made-up mailboxes: the preview never contacts Microsoft. */
+  private readonly outlook = new MockOutlook({
+    get: (key) => this.settings.get(key),
+    set: (key, value) => {
+      this.settings.set(key, value);
+      this.persist();
+    },
+  });
+
+  async outlookSetup(): Promise<OutlookSetup> {
+    return this.outlook.setup();
+  }
+
+  async saveOutlookApp(own: OutlookApp): Promise<OutlookSetup> {
+    return this.outlook.saveApp(own);
+  }
+
+  async listOutlookAccounts(): Promise<OutlookAccount[]> {
+    return this.outlook.accounts();
+  }
+
+  async beginOutlookSignIn(account?: string): Promise<string> {
+    return this.outlook.begin(account);
+  }
+
+  finishOutlookSignIn(): Promise<OutlookAccount | null> {
+    return this.outlook.finish();
+  }
+
+  async cancelOutlookSignIn(): Promise<void> {
+    this.outlook.cancel();
+  }
+
+  async checkOutlookAccount(id: string): Promise<OutlookAccount> {
+    return this.outlook.open(id);
+  }
+
+  async disconnectOutlookAccount(id: string): Promise<void> {
+    this.outlook.disconnect(id);
+  }
+
+  async listOutlookFolders(id: string): Promise<OutlookFolder[]> {
+    return this.outlook.folders(id);
+  }
+
+  async lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow> {
+    const row = this.results.get(runId)?.find((one) => one.id === resultId);
+    const draft = draftOf(row?.structuredJson);
+    if (row === undefined || draft === null) throw new Error('This step wrote no draft.');
+    return this.outlook.look(draft, row.stdout);
+  }
+
   async tryWebRequest(
     request: WebRequest,
     vars: Record<string, string>,
@@ -7895,6 +8014,10 @@ class MockBackend implements Backend {
         );
       } else if (node.type === 'file') {
         this.mockFileStep(workflow, run, node, vars);
+      } else if (node.config.draft !== undefined) {
+        const { text, ...draft } = this.outlook.write(node.config, vars);
+        this.pushResult(run.id, node.id, 'succeeded', text).structuredJson =
+          JSON.stringify({ message: { draft } });
       } else {
         const made = mockMessage(node.config, vars, workflow.name);
         const words = this.approvedWords(run.id, node.id);

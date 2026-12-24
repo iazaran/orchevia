@@ -1,4 +1,5 @@
-// Settings › Keys: what online services gave the person to sign in with.
+// Settings › Keys: what online services gave the person to sign in with, and
+// the mailboxes that they connected.
 import { useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -7,6 +8,7 @@ import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { KeyForm, useKeys } from './KeyPicker';
+import { MailboxSection } from './Mailboxes';
 import { Notice, useNoticeMessage } from './Notice';
 import { SettingsHeader } from './SettingsView';
 import { WorkspaceLoader } from './WorkspaceLoader';
@@ -71,7 +73,10 @@ export function KeysView(): React.JSX.Element {
             {message}
           </Notice>
         )}
-        <section className="settings-card" aria-label="Saved keys">
+        <section className="settings-card" aria-labelledby="settings-keys-title">
+          <h2 id="settings-keys-title" className="section-title">
+            Saved keys
+          </h2>
           <p className="field-hint">
             A key is like a password that an online service gives you, so that a program
             can use the service for you. Save it once here. Then choose it by name in a
@@ -137,6 +142,7 @@ export function KeysView(): React.JSX.Element {
             </p>
           )}
         </section>
+        <MailboxSection />
       </div>
       {editing !== null && (
         <KeyForm

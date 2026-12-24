@@ -161,10 +161,18 @@ export const MAIL_SERVICES: readonly MailService[] = [
   },
 ];
 
+const MICROSOFT: readonly string[] = [
+  'outlook.com',
+  'hotmail.com',
+  'live.com',
+  'msn.com',
+  'hotmail.fr',
+];
+
 const REFUSING: readonly { domains: readonly string[]; why: string }[] = [
   {
-    domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'hotmail.fr'],
-    why: 'Outlook and Hotmail no longer let programs sign in with a password. Forward the mails you need to a mailbox at another provider, such as Gmail, and watch that one.',
+    domains: MICROSOFT,
+    why: 'Outlook and Hotmail no longer let programs sign in with a password. Choose “Outlook or Microsoft 365” instead.',
   },
   {
     domains: ['proton.me', 'protonmail.com', 'pm.me'],
@@ -192,13 +200,17 @@ export function mailServiceAt(host: string): MailService | undefined {
   return MAIL_SERVICES.find((service) => service.host === wanted);
 }
 
+/** Whether Microsoft has the mails of an address or server. */
+export const isMicrosoftMail = (address: string, host = ''): boolean =>
+  MICROSOFT.includes(ending(address)) ||
+  /(^|\.)(office365|outlook)\.com$/.test(host.trim().toLowerCase());
+
 /** Why the mails of an address or server cannot be read. */
 export function mailRefused(address: string, host = ''): string | null {
   const domain = ending(address);
-  const server = host.trim().toLowerCase();
   const found = REFUSING.find((one) => one.domains.includes(domain));
   if (found !== undefined) return found.why;
-  return /(^|\.)(office365|outlook)\.com$/.test(server)
-    ? 'Microsoft 365 no longer lets programs sign in with a password. Forward the mails you need to a mailbox at another provider and watch that one.'
+  return isMicrosoftMail(address, host)
+    ? 'Microsoft 365 no longer lets programs sign in with a password. Choose “Outlook or Microsoft 365” instead.'
     : null;
 }

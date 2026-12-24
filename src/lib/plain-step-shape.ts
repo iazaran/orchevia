@@ -145,13 +145,22 @@ function fileShape(file: Fields): void {
     throw new Error('Invalid replace: expected a boolean.');
 }
 
-/** Check and complete `http`, `data` and `file` of a step's settings, in place. */
+function draftShape(draft: Fields): void {
+  text(draft, 'account', '');
+  text(draft, 'replyTo', '');
+  if (draft.all !== undefined && typeof draft.all !== 'boolean')
+    throw new Error('Invalid all: expected a boolean.');
+}
+
+/** Check and complete `http`, `data`, `file` and `draft` of a step's settings,
+ * in place. */
 export function plainStepShape(config: Fields): void {
-  for (const name of ['http', 'data', 'file'])
+  for (const name of ['http', 'data', 'file', 'draft'])
     if (config[name] === null) Reflect.deleteProperty(config, name);
   if (config.http !== undefined) httpShape(fields(config.http, 'http'));
   if (config.data !== undefined) dataShape(fields(config.data, 'data'));
   if (config.file !== undefined) fileShape(fields(config.file, 'file'));
+  if (config.draft !== undefined) draftShape(fields(config.draft, 'draft'));
 }
 
 /** The same for every step of a file. */

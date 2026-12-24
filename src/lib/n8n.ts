@@ -13,6 +13,7 @@ import { fileText } from './file-step';
 import { serviceName } from './ai-services';
 import type { DataOp } from './data-change';
 import { dataChangeText } from './plain-steps';
+import { replyDraftText } from './outlook';
 import type { Pair, WebRequest } from './web-request';
 import type { AdapterKind, AgentProfile } from './agents';
 import { clauseOp } from './conditions';
@@ -661,7 +662,9 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
               ? `${dataChangeText(c.data)} of ${c.data?.source ?? ''}. Replace with the matching n8n list nodes.`
               : node.type === 'file'
                 ? `${fileText(c.file)} (${c.file?.path ?? ''}). Replace with Read/Write Files from Disk.`
-                : `Sends: ${c.message ?? ''}. Replace with the node of your chat or email service.`,
+                : c.draft !== undefined
+                  ? `${replyDraftText(c.draft)}: ${c.message ?? ''}. Replace with the node of Microsoft Outlook.`
+                  : `Sends: ${c.message ?? ''}. Replace with the node of your chat or email service.`,
           notesInFlow: true,
         });
         notes.add(

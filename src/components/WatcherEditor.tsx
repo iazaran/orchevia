@@ -1,10 +1,16 @@
 // Setting up what starts a workflow by itself: first what happens, then only
 // the fields that this needs (v1.2.0).
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { changeStored } from '../lib/stored-workflow';
-import { mailRefused, mailServiceAt, mailServiceOf } from '../lib/mail-services';
+import {
+  isMicrosoftMail,
+  mailRefused,
+  mailServiceAt,
+  mailServiceOf,
+} from '../lib/mail-services';
+import { draftMismatch } from '../lib/outlook';
 import {
   automationTriggerInputs,
   followsRuns,
@@ -20,7 +26,7 @@ import {
   type Watcher,
   type WatcherKind,
 } from '../lib/scheduler';
-import type { WatchLook } from '../lib/watch';
+import { isOutlookMailbox, type Mailbox, type WatchLook } from '../lib/watch';
 import {
   completeAddress,
   everyText,
@@ -41,6 +47,13 @@ import { DirPicker } from './DirPicker';
 import { FormError, useSubmitValidation } from './FormValidation';
 import { Icon } from './Icon';
 import { KeyPicker } from './KeyPicker';
+import {
+  MailboxFolder,
+  MailboxPicker,
+  MailWays,
+  useMailboxes,
+  type MailWay,
+} from './Mailboxes';
 import { Notice } from './Notice';
 import { TouchDetails } from './TouchLabel';
 
@@ -154,16 +167,53 @@ function WebFields({ form, set }: { form: Watcher; set: Change }): React.JSX.Ele
 /** The template put the same folder into the workflow (`TemplatesView.tsx`). */
 const SAME_FOLDER = 'The workflow works in this folder too.';
 
+const NO_MAILBOX = { host: '', user: '', key: '' };
+
 function MailFields({
   form,
   set,
   shared,
+  workflow,
+  way,
+  onWay,
 }: {
   form: Watcher;
   set: Change;
   shared: boolean;
+  workflow: Workflow | undefined;
+  way: MailWay;
+  onWay: (way: MailWay) => void;
 }): React.JSX.Element {
-  const box = form.mailbox ?? { host: '', user: '', key: '' };
+  const box: Mailbox = form.mailbox ?? NO_MAILBOX;
+  const { mailboxes } = useMailboxes();
+  const first = mailboxes?.[0]?.id;
+  const pick = (next: MailWay): void => {
+    onWay(next);
+    // A folder has a name in one of them and an id in the other.
+    const { host, user, key } = box;
+    set({
+      mailbox: {
+        host,
+        user,
+        key,
+        ...(next === 'outlook' && first !== undefined ? { account: first } : {}),
+      },
+    });
+  };
+  // Who connected Outlook most likely means it.
+  const preset = useEffectEvent((account: string) => {
+    if (form.mailbox !== undefined) return;
+    onWay('outlook');
+    set({ mailbox: { ...NO_MAILBOX, account } });
+  });
+  useEffect(() => {
+    if (first !== undefined) preset(first);
+  }, [first]);
+  const outlook = way === 'outlook';
+  const mismatch =
+    workflow === undefined
+      ? null
+      : draftMismatch(workflow, outlook ? (box.account ?? first ?? '') : '');
   const change = (patch: Partial<typeof box>): void =>
     set({ mailbox: { ...box, ...patch } });
   const known = mailServiceOf(box.user);
@@ -175,7 +225,7 @@ function MailFields({
   const refused = mailRefused(box.user, box.host);
   const showHost = ownHost || (box.user.includes('@') && known === undefined);
   const pushUiNotice = useAppStore((s) => s.pushUiNotice);
-  return (
+  const server = (
     <>
       <div className="automation-fields">
         <TextField
@@ -218,7 +268,16 @@ function MailFields({
       </div>
       {refused !== null ? (
         <Notice inline variant="warn">
-          {refused}
+          {refused}{' '}
+          {isMicrosoftMail(box.user, box.host) && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-inline"
+              onClick={() => pick('outlook')}
+            >
+              Use Outlook
+            </button>
+          )}
         </Notice>
       ) : (
         <>
@@ -253,6 +312,43 @@ function MailFields({
           )}
         </>
       )}
+    </>
+  );
+  return (
+    <>
+      <MailWays value={way} onPick={pick} />
+      {outlook ? (
+        <div className="automation-fields">
+          <MailboxPicker
+            label="Mailbox"
+            value={box.account ?? ''}
+            onChange={(account) => set({ mailbox: { ...NO_MAILBOX, account } })}
+          />
+          {isOutlookMailbox(box) && (
+            <MailboxFolder
+              account={box.account}
+              value={box.folder ?? ''}
+              name={box.folderName}
+              onChange={({ id, name }) =>
+                set({
+                  mailbox: {
+                    ...NO_MAILBOX,
+                    account: box.account,
+                    ...(id === '' ? {} : { folder: id, folderName: name }),
+                  },
+                })
+              }
+            />
+          )}
+        </div>
+      ) : (
+        server
+      )}
+      {mismatch !== null && (
+        <Notice inline variant="warn">
+          {mismatch}
+        </Notice>
+      )}
       <div className="automation-fields">
         <TextField
           id="watch-words"
@@ -262,13 +358,15 @@ function MailFields({
           onChange={(words) => set({ words })}
           hint="In the sender or the subject."
         />
-        <TextField
-          id="watch-mail-folder"
-          label="Folder of the mailbox (optional)"
-          value={box.folder}
-          placeholder="blank = inbox"
-          onChange={(folder) => change({ folder })}
-        />
+        {!outlook && (
+          <TextField
+            id="watch-mail-folder"
+            label="Folder of the mailbox (optional)"
+            value={box.folder}
+            placeholder="blank = inbox"
+            onChange={(folder) => change({ folder })}
+          />
+        )}
       </div>
       <DirPicker
         id="watch-dir"
@@ -279,7 +377,7 @@ function MailFields({
       />
       {shared && <p className="field-hint">{SAME_FOLDER}</p>}
       <p className="field-hint">
-        Orchevia only reads. Mails stay unread, and nothing is moved or deleted. Programs,
+        This only reads. Mails stay unread, and nothing is moved or deleted. Programs,
         scripts and documents with macros are not saved.
       </p>
     </>
@@ -559,7 +657,7 @@ function runGets(workflow: Workflow, form: Watcher): string[] {
   );
 }
 
-function formProblems(form: Watcher, hasWorkflows: boolean): string[] {
+function formProblems(form: Watcher, hasWorkflows: boolean, way: MailWay): string[] {
   if (form.name.trim() === '') return ['Watcher name must not be empty.'];
   if (!hasWorkflows || form.workflowId.trim() === '')
     return ['Pick the workflow this watcher runs.'];
@@ -570,8 +668,11 @@ function formProblems(form: Watcher, hasWorkflows: boolean): string[] {
     return [
       `${form.kind === 'folderChanged' ? 'A folder to watch' : 'The folder of the repository'} is required (Browse… or type it).`,
     ];
+  const outlook = isOutlookMailbox(form.mailbox);
+  if (form.kind === 'newMail' && way === 'outlook' && !outlook)
+    return ['Connect or choose your Outlook mailbox.'];
   const refused =
-    form.kind === 'newMail'
+    form.kind === 'newMail' && !outlook
       ? mailRefused(form.mailbox?.user ?? '', form.mailbox?.host)
       : null;
   if (refused !== null) return [refused];
@@ -600,6 +701,9 @@ export function WatcherEditor({
   const [form, setForm] = useState<Watcher>({ ...initial });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [mailWay, setMailWay] = useState<MailWay>(
+    isOutlookMailbox(initial.mailbox) ? 'outlook' : 'imap',
+  );
   const set: Change = (patch) => {
     setSaveError(null);
     setForm((f) => ({ ...f, ...patch }));
@@ -641,7 +745,7 @@ export function WatcherEditor({
     () => normalizeWatcher({ ...form, address: completeAddress(form.address ?? '') }),
     [form],
   );
-  const errors = formProblems(ready, workflow !== undefined);
+  const errors = formProblems(ready, workflow !== undefined, mailWay);
   const nested = useNestedRisks(workflow);
   const checked = useMemo(() => withApproval(ready, nested.risks), [ready, nested.risks]);
   const placed =
@@ -776,13 +880,22 @@ export function WatcherEditor({
         {web ? (
           <WebFields form={form} set={set} />
         ) : mail ? (
-          <MailFields form={form} set={set} shared={sharesFolder} />
+          <MailFields
+            form={form}
+            set={set}
+            shared={sharesFolder}
+            workflow={workflow}
+            way={mailWay}
+            onWay={setMailWay}
+          />
         ) : followsRuns(form.kind) ? (
           <RunFields form={form} set={set} />
         ) : (
           <PlaceFields form={form} set={set} shared={sharesFolder} />
         )}
-        {(web || mail) && <TryWatcher form={form} />}
+        {(web || (mail && (mailWay === 'imap' || isOutlookMailbox(form.mailbox)))) && (
+          <TryWatcher form={form} />
+        )}
         <div className="automation-fields">
           <div className="field">
             <label className="field-label" htmlFor="watch-wf">

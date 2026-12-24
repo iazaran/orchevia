@@ -2,6 +2,8 @@ import { WorkspaceLoader } from './WorkspaceLoader';
 import { NestedRuns, StartedBy } from './NestedRuns';
 import { RunTimeline } from './RunTimeline';
 import { heldBy, isNestedRun, nestedProgress, readableOutput } from '../lib/nested';
+import { draftOf } from '../lib/outlook';
+import { WrittenReplyDraft } from './ReplyDraft';
 import { unfinished } from '../lib/dashboard';
 import { LiveBadge } from './LiveBadge';
 import { RunFilesPanel } from './RunFiles';
@@ -2295,6 +2297,7 @@ export function RunsView(): React.JSX.Element {
                     const shortOutput =
                       r.stdout.length <= 400 && r.stdout.split('\n').length <= 4;
                     const practised = rehearsed(r);
+                    const draft = draftOf(r.structuredJson);
                     const outputInView =
                       askedRound !== null || r.status === ANSWERED || practised !== null
                         ? false
@@ -2508,6 +2511,13 @@ export function RunsView(): React.JSX.Element {
                             />
                           )}
                           <ReviewFindings findings={findingsByResult.get(r.id) ?? []} />
+                          {draft !== null && (
+                            <WrittenReplyDraft
+                              runId={activeRun.id}
+                              resultId={r.id}
+                              draft={draft}
+                            />
+                          )}
                           {outputInView && stdoutBlock}
                           {hasDetails && (
                             <details

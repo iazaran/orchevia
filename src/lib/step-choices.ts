@@ -11,6 +11,7 @@ import {
 } from './add-step';
 import type { AgentProfile } from './agents';
 import { READER_ROLE } from './first-result';
+import { DRAFT_ACCOUNT, DRAFT_MAIL } from './outlook';
 import {
   NODE_KIND_META,
   type NodeConfig,
@@ -327,6 +328,20 @@ export const STEP_CHOICES: StepChoice[] = [
     label: 'Tell me',
     config: ({ text, failed }) => ({
       message: failed === null ? text : `“${failed}” did not work in {{workflow.name}}.`,
+    }),
+  },
+  {
+    id: 'reply-draft',
+    group: 'send',
+    title: 'Prepare a reply to a mail',
+    help: 'A draft in the same conversation in Outlook. You read it and send it.',
+    words:
+      'answer mail email outlook hotmail microsoft 365 office draft respond mailbox reply',
+    kind: 'message',
+    label: 'Reply draft',
+    config: ({ text }) => ({
+      message: text,
+      draft: { account: DRAFT_ACCOUNT, replyTo: DRAFT_MAIL },
     }),
   },
   {

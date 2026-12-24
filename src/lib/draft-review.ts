@@ -1,6 +1,7 @@
 import { writesFile } from './file-step';
 import { connectionOnlyAnswers } from './ai-services';
 import { messageTarget, siteOf } from './plain-steps';
+import { draftPlace } from './outlook';
 import {
   ADAPTERS,
   BUILTIN_ADAPTERS,
@@ -332,7 +333,11 @@ export function reviewDraft(
     }
     if (node.type === 'file' && writesFile(c.file))
       details.add(`${step} writes to ${c.file?.path.trim() ?? 'a file'}.`);
-    if (node.type === 'message') {
+    if (node.type === 'message' && c.draft !== undefined)
+      details.add(
+        `${step} writes a reply draft into ${draftPlace(c.draft, undefined)}. Nothing is sent.`,
+      );
+    else if (node.type === 'message') {
       const to = messageTarget(c);
       details.add(
         to === 'inbox'

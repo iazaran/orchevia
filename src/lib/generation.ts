@@ -6,6 +6,7 @@
 import { fileText } from './file-step';
 import { gitText, githubText } from './git-words';
 import { dataChangeText, messageTarget, waitText } from './plain-steps';
+import { replyDraftText } from './outlook';
 import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
@@ -548,6 +549,8 @@ export function describeGeneratedStep(
       : `${fileText(file)} (${file.path.trim()})`;
   }
   if (node.type === 'wait') return `Waits ${waitText(node.config.waitSecs ?? 0)}`;
+  if (node.type === 'message' && node.config.draft !== undefined)
+    return `${replyDraftText(node.config.draft)}: ${node.config.message ?? 'missing text'}`;
   if (node.type === 'message') {
     const to = messageTarget(node.config);
     const place =

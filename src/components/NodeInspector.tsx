@@ -62,6 +62,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { workspaceFolder } from '../lib/outputs';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
+import { withDraftInputs } from '../lib/outlook';
 import { examplePath } from '../lib/system';
 import { useSystem } from './useSystem';
 import { StandingNote } from './ApprovalOffer';
@@ -1359,7 +1360,7 @@ export function NodeInspector(): React.JSX.Element | null {
 
   const meta = NODE_KIND_META[node.type];
   const patch = (config: typeof node.config, label?: string): void => {
-    updateActiveWorkflow({
+    const next = {
       ...workflow,
       nodes: workflow.nodes.map((n) => {
         if (n.id !== node.id) return n;
@@ -1371,7 +1372,8 @@ export function NodeInspector(): React.JSX.Element | null {
         }
         return updated;
       }),
-    });
+    };
+    updateActiveWorkflow(withDraftInputs(next));
   };
 
   // Where a Command step runs; a relative script path resolves against it.

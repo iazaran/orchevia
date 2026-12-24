@@ -77,6 +77,9 @@ export type AutomationIntent =
       workflowId: string;
       /** What is known already, such as from a template. */
       preset?: Partial<Watcher> & Pick<Watcher, 'kind'>;
+      /** The other page saved no workflow, so there is nothing to tell when
+       * the person closes the form. */
+      nothingSaved?: true;
     };
 
 export type View =

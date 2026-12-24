@@ -17,7 +17,10 @@ import { Icon, type IconName } from './Icon';
 import { Modal } from './Modal';
 import './TouchLabel.css';
 
-type Saved = Pick<TouchNames, 'channels' | 'permissionDefault' | 'abilities'>;
+type Saved = Pick<
+  TouchNames,
+  'channels' | 'mailboxes' | 'permissionDefault' | 'abilities'
+>;
 
 /** The names of what is saved in this app. */
 export function useTouchNames(): Omit<TouchNames, 'lookup'> {
@@ -33,10 +36,12 @@ export function useTouchNames(): Omit<TouchNames, 'lookup'> {
       mayEdit() ? backend.listAlertChannels().catch(() => []) : [],
       backend.getSetting(PERMISSION_DEFAULT_SETTING).catch(() => null),
       backend.getSetting(ABILITIES_SETTING).catch(() => null),
-    ]).then(([channels, level, abilities]) => {
+      mayEdit() ? backend.listOutlookAccounts().catch(() => []) : [],
+    ]).then(([channels, level, abilities, mailboxes]) => {
       if (alive)
         setSaved({
           channels,
+          mailboxes,
           permissionDefault: readPermissionDefault(level),
           abilities: storedAbilities(abilities),
         });

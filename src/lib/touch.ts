@@ -16,6 +16,7 @@ import {
 import { connectionHost, staysHere } from './ai-services';
 import type { AlertChannel } from './alerts';
 import type { McpServerConfig } from './integrations';
+import { draftPlace, type OutlookAccount } from './outlook';
 import { nestedSteps, type WorkflowLookup } from './nested';
 import { readableText } from './plain-condition';
 import { messageTarget, siteOf } from './plain-steps';
@@ -51,6 +52,7 @@ export interface TouchNames {
   profiles: readonly AgentProfile[];
   servers?: readonly McpServerConfig[];
   channels?: readonly AlertChannel[];
+  mailboxes?: readonly OutlookAccount[];
   /** The app-wide settings that profiles can follow. */
   permissionDefault?: AppPermissionDefault | null;
   abilities?: AppAbilities;
@@ -136,6 +138,9 @@ function agentTouches(
 const appName = (id: string | undefined, names: TouchNames): string =>
   names.servers?.find((server) => server.id === id)?.name ?? 'an app that you choose';
 
+/** It goes to the person's own mailbox, and no further without them. */
+const DRAFTS = 'Writes reply drafts, which only you can send, into';
+
 /** The whole address is one answer from the start of the run. */
 const GIVEN = /^\{\{\s*input\.[\w-]+\s*\}\}$/;
 
@@ -155,6 +160,8 @@ function stepTouches(
     case 'agent':
       return agentTouches(node, folder, names, add);
     case 'message': {
+      if (config.draft !== undefined)
+        return add('sends', DRAFTS, draftPlace(config.draft, names.mailboxes));
       const to = messageTarget(config);
       if (to === 'inbox') return add('changes', 'Writes to', 'your Inbox');
       const channel = names.channels?.find((one) => one.id === to)?.name;
@@ -474,7 +481,8 @@ export const TOUCH_TITLES: Record<TouchGroup, string> = {
 /** The label in one line, for a place with little room. */
 export function touchLine({ touches }: TouchLabel): string {
   const of = (group: TouchGroup): Touch[] => touches.filter((one) => one.group === group);
-  const sends = of('sends');
+  const drafts = of('sends').some((one) => one.what === DRAFTS);
+  const sends = of('sends').filter((one) => one.what !== DRAFTS);
   const outside = sends.length > 0;
   const parts = [
     ...(outside
@@ -484,6 +492,7 @@ export function touchLine({ touches }: TouchLabel): string {
             : 'Sends something out',
         ]
       : []),
+    ...(drafts ? ['writes drafts into your mailbox'] : []),
     ...(of('changes').length > 0 ? ['changes something on this computer'] : []),
     ...(of('thinks').length > 0
       ? [

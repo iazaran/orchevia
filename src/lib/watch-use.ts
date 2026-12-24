@@ -42,6 +42,7 @@ const ARRIVALS: Partial<Record<WatcherKind, readonly Arrival[]>> = {
 const ALSO: Partial<Record<WatcherKind, readonly string[]>> = {
   folderChanged: ['filePaths'],
   newEntry: ['entries'],
+  newMail: ['mailId', 'mailThread'],
   workflowFailed: ['endedRunId'],
   workflowFinished: ['endedRunId'],
 };

@@ -57,7 +57,7 @@ export const SETTINGS_SECTIONS: {
     id: 'keys',
     label: 'Keys',
     icon: 'key',
-    hint: 'Keys of online services, kept safely on this computer',
+    hint: 'Keys of online services and your mailboxes, kept safely on this computer',
   },
   {
     id: 'tools',

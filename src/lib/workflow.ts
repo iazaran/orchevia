@@ -17,6 +17,7 @@ import { trimLikeRust } from './trim';
 import { dataChangeProblems, dataChangeReferences, type DataChange } from './data-change';
 import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
 import { plainStepShapes } from './plain-step-shape';
+import { replyDraftProblems, type ReplyDraft } from './outlook';
 
 export const CURRENT_SCHEMA_VERSION = 6;
 
@@ -386,6 +387,11 @@ export interface NodeConfig {
    * Inbox and every service that is on.
    */
   sendTo?: string;
+  /**
+   * The message becomes a reply draft in an Outlook mailbox. Nothing is sent,
+   * so `subject` and `sendTo` do not go with it.
+   */
+  draft?: ReplyDraft;
 }
 
 export interface WorkflowNode {
@@ -1204,6 +1210,7 @@ export const VALIDATION_CODES = [
   'file-invalid',
   'wait-time-invalid',
   'message-text-required',
+  'draft-invalid',
   'step-variable-unknown',
   'step-settings-misplaced',
   'retry-unbounded',
@@ -1656,11 +1663,21 @@ function plainStepIssues(
       ]);
   } else {
     const text = config.message ?? '';
+    const { draft } = config;
     if (text.trim() === '')
-      issues.push(['message-text-required', 'Write the message to send.']);
+      issues.push([
+        'message-text-required',
+        draft === undefined
+          ? 'Write the message to send.'
+          : 'Write the text of the reply.',
+      ]);
+    for (const message of draft === undefined ? [] : replyDraftProblems(draft, config))
+      issues.push(['draft-invalid', message]);
     names = [
       ...new Set(
-        [text, config.subject ?? ''].flatMap((template) => referencedVariables(template)),
+        [text, config.subject ?? '', draft?.account ?? '', draft?.replyTo ?? ''].flatMap(
+          (template) => referencedVariables(template),
+        ),
       ),
     ].sort();
   }
@@ -2339,7 +2356,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       (node.type !== 'data' && config.data !== undefined) ||
       (node.type !== 'wait' && config.waitSecs !== undefined) ||
       (node.type !== 'file' && config.file !== undefined) ||
-      (node.type !== 'message' && (config.sendTo ?? config.subject) !== undefined) ||
+      (node.type !== 'message' &&
+        (config.sendTo ?? config.subject ?? config.draft) !== undefined) ||
       (node.type !== 'approval' && config.exact !== undefined)
     )
       error(

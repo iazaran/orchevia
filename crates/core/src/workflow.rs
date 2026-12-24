@@ -1049,6 +1049,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "file-invalid",
     "wait-time-invalid",
     "message-text-required",
+    "draft-invalid",
     "step-variable-unknown",
     "step-settings-misplaced",
     "retry-unbounded",
@@ -4391,7 +4392,11 @@ mod parity_tests {
     /// stay out of `validate_workflow` and must really exist in the engine.
     #[test]
     fn exemptions_are_real_run_start_checks() {
-        let engine = concat!(include_str!("engine.rs"), include_str!("engine/steps.rs"));
+        let engine = concat!(
+            include_str!("engine.rs"),
+            include_str!("engine/steps.rs"),
+            include_str!("engine/reply_draft.rs")
+        );
         for exemption in fixture()["exemptions"].as_array().expect("exemptions") {
             let code = exemption["code"].as_str().expect("code");
             assert!(!VALIDATION_CODES.contains(&code), "{code} is validated");

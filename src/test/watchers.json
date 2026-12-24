@@ -76,6 +76,61 @@
         "id": "w",
         "name": "W",
         "workflowId": "wf",
+        "kind": "newMail",
+        "repoDir": "",
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "outlook-0123456789abcdef",
+          "folder": "AAMkAGI2THVSAAA=",
+          "folderName": "Inbox / Orders"
+        },
+        "checkIntervalSecs": 60
+      },
+      []
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "newMail",
+        "repoDir": "",
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "outlook-1",
+          "folder": ".."
+        },
+        "checkIntervalSecs": 60
+      },
+      ["Choose the mailbox and its folder again."]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
+        "kind": "newMail",
+        "repoDir": "",
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "outlook-1",
+          "folder": "a?b"
+        },
+        "checkIntervalSecs": 60
+      },
+      ["Choose the mailbox and its folder again."]
+    ],
+    [
+      {
+        "id": "w",
+        "name": "W",
+        "workflowId": "wf",
         "kind": "folderChanged",
         "repoDir": "/in",
         "pattern": "*.pdf",

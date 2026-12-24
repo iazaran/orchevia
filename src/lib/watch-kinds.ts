@@ -1,6 +1,7 @@
 /** How the interface names what can start a workflow (v1.2.0). */
 import type { IconName } from '../components/Icon';
 import { minWatcherInterval, type Watcher, type WatcherKind } from './scheduler';
+import { isOutlookMailbox } from './watch';
 
 interface KindInfo {
   /** After "Start when". */
@@ -143,6 +144,8 @@ export function completeAddress(text: string): string {
 export function watchedPlace(
   watcher: Watcher,
   nameOf: (workflowId: string) => string,
+  /** The address of a connected Outlook mailbox. */
+  addressOf: (account: string) => string | undefined = () => undefined,
 ): { label: string; text: string } {
   switch (watcher.kind) {
     case 'newEntry':
@@ -150,10 +153,17 @@ export function watchedPlace(
     case 'pageChanged':
       return { label: 'Page', text: watcher.address ?? '' };
     case 'newMail': {
-      const folder = watcher.mailbox?.folder;
+      const { mailbox } = watcher;
+      const outlook = isOutlookMailbox(mailbox);
+      const box = outlook ? (addressOf(mailbox.account) ?? 'Outlook') : mailbox?.user;
+      // The id of an Outlook folder says nothing to a person.
+      const folder =
+        outlook && mailbox.folder !== undefined
+          ? (mailbox.folderName ?? 'one folder')
+          : mailbox?.folder;
       return {
         label: 'Mailbox',
-        text: `${watcher.mailbox?.user ?? ''}${folder === undefined ? '' : ` · ${folder}`}`,
+        text: `${box ?? ''}${folder === undefined ? '' : ` · ${folder}`}`,
       };
     }
     case 'folderChanged':

@@ -47,6 +47,17 @@
       "shown": "sends"
     },
     {
+      "type": "message",
+      "config": {
+        "message": "Hi",
+        "draft": {
+          "account": "{{input.mailAccount}}",
+          "replyTo": "{{input.mailId}}"
+        }
+      },
+      "shown": "changes"
+    },
+    {
       "type": "http",
       "config": {
         "http": {
