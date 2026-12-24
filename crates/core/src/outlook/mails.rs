@@ -82,9 +82,12 @@ pub(super) struct Head {
     pub from: String,
     pub address: String,
     pub subject: String,
+    /// Files hang on it. A watcher does not keep that.
+    #[serde(skip)]
+    pub attached: bool,
 }
 
-const HEAD: &str = "id,conversationId,receivedDateTime,from,sender,subject,isDraft";
+const HEAD: &str = "id,conversationId,receivedDateTime,from,sender,subject,isDraft,hasAttachments";
 
 /// `Ada Lovelace (ada@example.com)` and the address alone.
 fn sender(mail: &Value) -> (String, String) {
@@ -121,6 +124,7 @@ fn head(mail: &Value) -> Option<Head> {
         from: short(&from),
         address: short(&address),
         subject: short(mail["subject"].as_str().unwrap_or("")),
+        attached: mail["hasAttachments"] == true,
     })
 }
 

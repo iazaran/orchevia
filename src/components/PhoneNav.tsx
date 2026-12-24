@@ -65,7 +65,7 @@ export function PhoneNav({
 }): React.JSX.Element {
   const [more, setMore] = useState(false);
   const setHelpOpen = useAppStore((s) => s.setHelpOpen);
-  const inBar = view === 'records' ? 'inbox' : view;
+  const inBar = view === 'records' ? 'inbox' : view === 'advisor' ? 'home' : view;
   const close = (): void => setMore(false);
   const go = (next: View): void => {
     close();

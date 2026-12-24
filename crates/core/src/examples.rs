@@ -424,7 +424,7 @@ pub(crate) fn zone_here(at: DateTime<Utc>) -> i32 {
 // -- Comparing ---------------------------------------------------------------
 
 /// The JSON of a text, also inside a fenced block.
-fn json_in(text: &str) -> Option<serde_json::Value> {
+pub(crate) fn json_in(text: &str) -> Option<serde_json::Value> {
     let text = text.trim();
     let inner = text
         .strip_prefix("```")

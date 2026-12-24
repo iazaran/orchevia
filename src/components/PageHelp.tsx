@@ -15,6 +15,7 @@ function follow(action: HelpAction): void {
     store().setView('workflows');
   } else if (action === 'teach') store().setTeachOpen(true);
   else if (action === 'folder') store().setLookout({ kind: 'folder' });
+  else if (action === 'advisor') store().setView('advisor');
   else store().setWizardOpen(true, action === 'work' ? WORK_STEP : AI_STEP);
 }
 

@@ -60,6 +60,7 @@ import { useSimple } from '../lib/ui-mode';
 import { CloseButton } from './CloseButton';
 import { HomeShortcuts, ShortcutButton, useChosenShortcuts } from './HomeShortcuts';
 import { TIME_BACK_DAYS } from '../lib/time-back';
+import { AdvisorCard, useAdvisorCard } from './AdvisorCard';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TimeBack } from './TimeBack';
@@ -589,6 +590,7 @@ function ForYou({
 }
 
 export function HomeView(): React.JSX.Element {
+  const advisor = useAdvisorCard();
   const workflows = useAppStore((s) => s.workflows);
   const runs = useAppStore((s) => s.runs);
   const activeRuns = useAppStore((s) => s.activeRuns);
@@ -1298,6 +1300,13 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
+        {/* One thing after the other: first something that works. */}
+        {(!simple || setupLeft === 0) && (
+          <>
+            {advisor.offered && <AdvisorCard onDismiss={advisor.dismiss} />}
+            <RepeatedWork offer={!advisor.offered} />
+          </>
+        )}
         {mayEdit() && setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">
             <div className="home-card-head">

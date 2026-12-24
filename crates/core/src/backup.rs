@@ -152,6 +152,7 @@ fn write_backup(source: &Path, target: &Path, version: &str, leaves: bool) -> Re
     let conn = copy(&source, target)?;
     drop(source);
     crate::alongside::take_out(&conn).map_err(|e| e.to_string())?;
+    crate::advisor::take_out(&conn).map_err(|e| e.to_string())?;
     drop_tables(&conn, &ONLY_HERE)?;
     drop_tables(&conn, &NEVER_RESTORED)?;
     for (key, value) in [
@@ -263,6 +264,7 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
     drop(original);
     drop_tables(&conn, &NEVER_RESTORED).map_err(failed)?;
     crate::alongside::take_out(&conn).map_err(|e| failed(e.to_string()))?;
+    crate::advisor::take_out(&conn).map_err(|e| failed(e.to_string()))?;
     conn.execute(
         // Schedules come back switched off, and approvals ask again.
         "DELETE FROM settings WHERE key IN (?1, ?2, ?3)",

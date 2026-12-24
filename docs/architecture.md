@@ -108,6 +108,13 @@
   `alongside_items` are in no backup. `src/lib/alongside-judge.ts` and
   `src/lib/mock-alongside.ts` are the twins, and `src/test/alongside.json` the fixture that
   both must match.
+- `advisor.rs`: [what could be handed over](advisor.md). `advisor/places.rs` and `advisor/mails.rs`
+  read one place once, `group.rs` and `rhythm.rs` find what comes back and how regularly,
+  `calculate.rs` holds the fixed calculation and `steps.rs` splits a described process. It reads
+  AI questions through `repeated_work.rs` and measures through `benefit.rs`. The words in five
+  languages and the next steps are in `src/lib/advisor-catalog.json`, which both sides use. The table
+  `advisor` is in no backup. `src/lib/advisor.ts` and `src/lib/mock-advisor.ts` are the twins, and
+  `src/test/advisor.json` the fixture that both must match.
 - `watch.rs`, `watch_poll.rs`: the failed-checks, new-issue and folder watchers.
   `watch.rs` holds the state types, the bounded folder walk (same skip rules as
   `outputs.rs`) and the rules for names from outside; `watch_poll.rs` is one check.

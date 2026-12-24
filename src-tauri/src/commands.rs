@@ -853,13 +853,6 @@ pub fn settle_outside_action(
         .map_err(|e| e.to_string())
 }
 
-pub(crate) fn plainly(error: orchevia_core::engine::EngineError) -> String {
-    match error {
-        orchevia_core::engine::EngineError::Validation(message) => message,
-        other => other.to_string(),
-    }
-}
-
 /// What the import of this workflow kept, and what is still to do.
 #[tauri::command]
 pub fn get_import_report(

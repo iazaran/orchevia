@@ -318,7 +318,7 @@ pub(super) fn unseen(sign: char) -> bool {
 }
 
 /// A text in plain letters, words with one space between.
-pub(super) fn plain_text(text: &str) -> String {
+pub(crate) fn plain_text(text: &str) -> String {
     let words = Words::get();
     let mut plain = String::new();
     for letter in text.chars() {

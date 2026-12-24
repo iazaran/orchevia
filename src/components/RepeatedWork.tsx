@@ -70,14 +70,19 @@ function useLastRuns(key: string): StoredRun[] {
  * "Work you repeat" on Home: workflows that the person starts by hand at the
  * same time, and an offer to look for what they ask an AI again and again.
  */
-export function RepeatedWork(): React.JSX.Element | null {
+export function RepeatedWork({
+  offer = true,
+}: {
+  /** Another card on the page offers the search already. */
+  offer?: boolean;
+}): React.JSX.Element | null {
   // The histories are on the computer, and so is the file to pick.
-  return mayFindRepeats() ? <Card /> : null;
+  return mayFindRepeats() ? <Card offered={offer} /> : null;
 }
 
 export const mayFindRepeats = (): boolean => mayEdit() && pairedBrowser() === null;
 
-function Card(): React.JSX.Element | null {
+function Card({ offered }: { offered: boolean }): React.JSX.Element | null {
   const workflows = useAppStore((s) => s.workflows);
   const schedules = useAppStore((s) => s.schedules);
   const watchers = useAppStore((s) => s.watchers);
@@ -95,7 +100,7 @@ function Card(): React.JSX.Element | null {
         .slice(0, 3),
     [runs, workflows, schedules, watchers, now, hidden],
   );
-  const offer = !hidden.includes(CARD);
+  const offer = offered && !hidden.includes(CARD);
   if (!offer && starts.length === 0) return null;
   return (
     <section
@@ -128,6 +133,9 @@ function Card(): React.JSX.Element | null {
               onClick={() => setRepeatsOpen(true)}
             >
               Look for it
+            </button>
+            <button type="button" className="btn" onClick={() => setView('advisor')}>
+              Look in other places
             </button>
           </div>
         </>

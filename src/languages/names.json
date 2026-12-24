@@ -206,9 +206,6 @@
  "Memory: {0}": [
   0
  ],
- "More for {0}": [
-  0
- ],
  "More room for {0}": [
   0
  ],
@@ -434,6 +431,9 @@
  "These stop working until you choose another connection: {0}. The key is removed from this computer. Delete it in {1} too if you no longer need it.": [
   1
  ],
+ "This AI sends its texts to {0} now. Look at it again and say yes to that first.": [
+  0
+ ],
  "This is what became of “<1>{0}</1>”, imported on {1}. Nothing starts by itself, and no account or key came along.": [
   0
  ],
@@ -481,6 +481,9 @@
  "What should it do in {0}?": [
   0
  ],
+ "What was seen for {0}": [
+  0
+ ],
  "Which company in {0}?": [
   0
  ],
@@ -494,6 +497,12 @@
   0
  ],
  "Worktree path already exists: {0}": [
+  0
+ ],
+ "Yes, send the text above to {0}.": [
+  0
+ ],
+ "Yes, {0} on this computer may read the text above.": [
   0
  ],
  "You already have a connection to {0} with this name. Choose another name.": [

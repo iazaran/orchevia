@@ -182,6 +182,7 @@ export function MailFields({
   set,
   shared,
   files = true,
+  words = true,
   workflow,
   way,
   onWay,
@@ -191,6 +192,8 @@ export function MailFields({
   shared: boolean;
   /** Ask where attached files go. */
   files?: boolean;
+  /** Ask for words that a mail must have. */
+  words?: boolean;
   workflow: Workflow | undefined;
   way: MailWay;
   onWay: (way: MailWay) => void;
@@ -361,14 +364,16 @@ export function MailFields({
         </Notice>
       )}
       <div className="automation-fields">
-        <TextField
-          id="watch-words"
-          label="Only with one of these words (optional)"
-          value={form.words}
-          placeholder="e.g. invoice, order, ben@example.com"
-          onChange={(words) => set({ words })}
-          hint="In the sender or the subject."
-        />
+        {words && (
+          <TextField
+            id="watch-words"
+            label="Only with one of these words (optional)"
+            value={form.words}
+            placeholder="e.g. invoice, order, ben@example.com"
+            onChange={(next) => set({ words: next })}
+            hint="In the sender or the subject."
+          />
+        )}
         {!outlook && (
           <TextField
             id="watch-mail-folder"
@@ -390,8 +395,8 @@ export function MailFields({
       )}
       {shared && <p className="field-hint">{SAME_FOLDER}</p>}
       <p className="field-hint">
-        This only reads. Mails stay unread, and nothing is moved or deleted. Programs,
-        scripts and documents with macros are not saved.
+        This only reads. Mails stay unread, and nothing is moved or deleted.
+        {files && ' Programs, scripts and documents with macros are not saved.'}
       </p>
     </>
   );

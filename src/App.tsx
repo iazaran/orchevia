@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useRef } from 'react';
 import { watchCardLayout } from './lib/card-layout';
 import { ViewErrorBoundary } from './components/ErrorBoundary';
 import { Notice, NoticeHost } from './components/Notice';
+import { AdvisorView } from './components/AdvisorView';
 import { AgentsView } from './components/AgentsView';
 import { ConfirmHost, confirmDialog } from './components/ConfirmDialog';
 import { FirstResult } from './components/FirstResult';
@@ -402,7 +403,7 @@ export function App(): React.JSX.Element {
             return (
               <button
                 key={item.id}
-                className={`nav-btn${view === item.id ? ' active' : ''}`}
+                className={`nav-btn${view === item.id || (item.id === 'home' && view === 'advisor') ? ' active' : ''}`}
                 onClick={() => {
                   setView(item.id);
                 }}
@@ -573,6 +574,7 @@ export function App(): React.JSX.Element {
         <ViewErrorBoundary key={view}>
           {view === 'settings' && <GeneralSettings theme={theme} setTheme={setTheme} />}
           {view === 'home' && <HomeView />}
+          {view === 'advisor' && <AdvisorView />}
           {view === 'workflows' && <WorkflowsView />}
           {view === 'agents' && <AgentsView />}
           {view === 'templates' && <TemplatesView />}

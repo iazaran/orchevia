@@ -1,7 +1,7 @@
 import type { View } from '../store';
 
 /** What a way does when the person presses its button. */
-export type HelpAction = 'draft' | 'teach' | 'folder' | 'work' | 'connectAi';
+export type HelpAction = 'draft' | 'teach' | 'folder' | 'work' | 'advisor' | 'connectAi';
 
 export interface HelpWay {
   /** What a person wants. */
@@ -51,9 +51,37 @@ export const PAGE_HELP: Record<View, PageHelp> = {
         how: 'Tell Orchevia what you do. Tasks, templates and ideas then come from that work.',
         go: { label: 'Choose your work', action: 'work' },
       },
+      {
+        want: 'Find out what comes back',
+        how: 'Choose a folder, a mailbox or a table. Orchevia reads it once and says what repeats and what that could save.',
+        go: { label: 'Find out', action: 'advisor' },
+      },
     ],
     note: 'The bookmark on a workflow keeps it at the top of this page.',
     guide: 'getting-started.md',
+  },
+  advisor: {
+    title: 'What could Orchevia do for you?',
+    what: 'This page looks for work that comes back, says which part could be prepared for you, and works out what that could save.',
+    ways: [
+      {
+        want: 'Let it look for you',
+        how: 'Choose a place and press Read it only once, now. It is opened once, and nothing in it changes.',
+        point: 'advisor-places',
+      },
+      {
+        want: 'Describe work in your own words',
+        how: 'Choose A process that you describe and write what you do, one step in each line. No AI is needed.',
+        point: 'advisor-places',
+      },
+      {
+        want: 'Begin with one of the ideas',
+        how: 'Each idea shows what was seen, the whole sum and what speaks against it. A button opens the next step, and nothing runs before you start it.',
+        point: 'advisor-result',
+      },
+    ],
+    note: 'The numbers are estimates. Change the ones that do not fit, and the sums follow.',
+    guide: 'advisor.md',
   },
   workflows: {
     title: 'Workflows',

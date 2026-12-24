@@ -289,6 +289,14 @@ pub struct Head {
     pub at: String,
 }
 
+/// What a mail server knows about a mail beside its head.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Signs {
+    pub uid: u32,
+    pub answered: bool,
+    pub attached: bool,
+}
+
 /// What says which mail answers which.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Thread {
@@ -490,6 +498,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         Ok(found)
     }
 
+    /// The numbers of the mails that came on this day or later, rising. A day
+    /// begins where the server is, so a few can be older.
+    pub(crate) async fn since(&mut self, day: chrono::NaiveDate) -> Result<Vec<u32>> {
+        // The names of the months are always English here.
+        let day = day.format("%-d-%b-%Y");
+        self.search(&format!("SINCE {day}")).await
+    }
+
     async fn search(&mut self, what: &str) -> Result<Vec<u32>> {
         let lines = self
             .ask(&[Part::Raw(&format!("UID SEARCH {what}"))], MAX_ANSWER)
@@ -562,6 +578,34 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             .filter_map(|line| {
                 let uid = after(&line.text, "UID ")?.parse().ok()?;
                 Some(thread(uid, received(&line.text), line.long.first()?))
+            })
+            .filter(|one| numbers.contains(&one.uid))
+            .collect();
+        found.sort_by_key(|one| one.uid);
+        found.dedup_by_key(|one| one.uid);
+        Ok(found)
+    }
+
+    /// Whether these were answered, and whether files hang on them. No word of
+    /// them is read.
+    pub(crate) async fn signs(&mut self, numbers: &[u32]) -> Result<Vec<Signs>> {
+        if numbers.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list: Vec<String> = numbers.iter().map(u32::to_string).collect();
+        let ask = format!("UID FETCH {} (UID FLAGS BODYSTRUCTURE)", list.join(","));
+        let lines = self.ask(&[Part::Raw(&ask)], MAX_ANSWER).await?;
+        let mut found: Vec<Signs> = lines
+            .iter()
+            .filter_map(|line| {
+                let uid = after(&line.text, "UID ")?.parse().ok()?;
+                let text = line.text.to_ascii_lowercase();
+                Some(Signs {
+                    uid,
+                    answered: text.contains("\\answered"),
+                    // How the structure names a part that is a file.
+                    attached: text.contains("(\"attachment\""),
+                })
             })
             .filter(|one| numbers.contains(&one.uid))
             .collect();

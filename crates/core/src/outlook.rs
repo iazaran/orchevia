@@ -16,6 +16,7 @@ mod beside;
 /// Open for the record of actions: `create_reply_draft`, `find_reply_draft`
 /// and `open_draft`.
 pub(crate) mod drafts;
+mod heads;
 mod mails;
 pub(crate) mod sign_in;
 mod watch;
@@ -23,6 +24,7 @@ mod watch;
 pub(crate) use beside::{new_mails, sent_mails, SENT};
 pub(crate) use drafts::{create_reply_draft, find_reply_draft, mail_to_answer, Answered, MAX_TEXT};
 pub use drafts::{draft_of_run, Draft, DraftNow, DraftState, Found, ReplyDraft};
+pub(crate) use heads::heads_since;
 pub(crate) use mails::Reading;
 pub use mails::{folders, Folder};
 pub use sign_in::{begin, begin_with, cancel, finish};

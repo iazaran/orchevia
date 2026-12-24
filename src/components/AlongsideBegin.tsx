@@ -107,7 +107,7 @@ function firstSource(
 }
 
 /** The name that most mailboxes give to the folder with sent mails. */
-const sentName = (host: string | undefined): string =>
+export const sentName = (host: string | undefined): string =>
   mailServiceAt(host ?? '')?.host === 'imap.gmail.com' ? '[Gmail]/Sent Mail' : 'Sent';
 
 export function BeginAlongside({
