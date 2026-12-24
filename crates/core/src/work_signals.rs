@@ -127,6 +127,21 @@ pub fn validate_personal_setting(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The workflows that a person keeps at the top of Home (TypeScript
+/// `SHORTCUTS_SETTING`).
+pub const SHORTCUTS_SETTING: &str = "home.shortcuts";
+pub const MAX_SHORTCUTS_BYTES: usize = 2000;
+const MOST_SHORTCUTS: usize = 12;
+
+/// Mirror of TypeScript `parseShortcuts`.
+pub fn validate_shortcuts(value: &str) -> Result<(), String> {
+    serde_json::from_str::<Vec<String>>(value)
+        .ok()
+        .filter(|ids| ids.len() <= MOST_SHORTCUTS && ids.iter().all(|id| !id.trim().is_empty()))
+        .map(|_| ())
+        .ok_or_else(|| format!("Shortcuts must be a list of at most {MOST_SHORTCUTS} workflows."))
+}
+
 /// Look at this computer's AI CLI and shell histories, as chosen.
 pub fn scan(options: ScanOptions) -> Result<WorkSignals, String> {
     let home = crate::workspace::home_dir()

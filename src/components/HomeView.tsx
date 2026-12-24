@@ -53,41 +53,16 @@ import {
   type PersonalProfile,
 } from '../lib/personal';
 import { setupQuestionsLeft } from '../lib/onboarding';
+import { exampleTasks } from '../lib/role-examples';
 import { readLocal, writeLocal } from '../lib/storage';
+import { useSimple } from '../lib/ui-mode';
 import { CloseButton } from './CloseButton';
+import { HomeShortcuts, ShortcutButton, useChosenShortcuts } from './HomeShortcuts';
 import { TIME_BACK_DAYS } from '../lib/time-back';
 import { RepeatedWork } from './RepeatedWork';
 import { LookoutCards } from './LookoutCards';
 import { TimeBack } from './TimeBack';
 import { WhatsNew } from './WhatsNew';
-
-/** Goals a first-time visitor can start from with one click. */
-export const EXAMPLE_GOALS = [
-  [
-    'Write some posts',
-    'Write three short posts about our summer offer: one for Instagram, one for Facebook and one for LinkedIn.',
-  ],
-  [
-    'Tidy a folder',
-    'Look at the files in my Downloads folder and suggest which ones I can delete. Delete nothing.',
-  ],
-  [
-    'Turn meeting notes into actions',
-    'Turn meeting notes into action items and a follow-up email',
-  ],
-  [
-    'Plan a video',
-    'Turn my notes into a video outline, a shot list and a script for review.',
-  ],
-  [
-    'Review a pull request',
-    'Review a pull request with two agents and combine their findings into a checklist for me to approve.',
-  ],
-  [
-    'Investigate a bug',
-    'Reproduce a bug, identify the root cause and write a regression test. Ask me before applying the fix.',
-  ],
-] as const;
 
 const DOMAIN_ICON: Record<TemplateDomain, IconName> = {
   everyday: 'clock',
@@ -629,6 +604,8 @@ export function HomeView(): React.JSX.Element {
   const firstResultOpen = useAppStore((s) => s.firstResultOpen);
   const setFirstResultOpen = useAppStore((s) => s.setFirstResultOpen);
   const { personal, questionsLeft } = usePersonalProfile();
+  const simple = useSimple();
+  const { chosen, toggle } = useChosenShortcuts();
   const goalInput = useRef<HTMLTextAreaElement>(null);
   const goal = useAppStore((s) => s.homeTask);
   const setGoal = useAppStore((s) => s.setHomeTask);
@@ -1014,6 +991,70 @@ export function HomeView(): React.JSX.Element {
     };
   })();
 
+  // Simple shows only the parts that have something to say.
+  const hasNews =
+    !runsCurrent ||
+    !automationsCurrent ||
+    liveRuns.length + upcoming.length + runs.length > 0;
+  const needsYou = (
+    <section
+      className={`home-card${attention.total > 0 ? ' home-attention' : ''}`}
+      aria-labelledby="home-attention-title"
+    >
+      <div className="home-card-head">
+        <h2 id="home-attention-title" className="section-title">
+          Needs you
+        </h2>
+        {attention.total > 0 && <span className="home-count">{attention.total}</span>}
+      </div>
+      {!runsCurrent && attention.total === 0 ? (
+        <p className="field-hint">
+          Approvals and other requests will update when the computer responds.
+        </p>
+      ) : attention.total === 0 ? (
+        <div className="home-idle">
+          <span className="home-idle-icon ok" aria-hidden="true">
+            <Icon name="checkCircle" size={22} />
+          </span>
+          <div>
+            <strong>All clear.</strong>
+            <p className="field-hint">
+              Approvals, failures and findings land here and in the Inbox.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <ul className="home-feed">{attention.items.map(attentionRow)}</ul>
+      )}
+      {(moreNotices > 0 || moreRuns > 0) && (
+        <div className="home-more">
+          {moreNotices > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setView('inbox');
+              }}
+            >
+              {String(moreNotices)} more in the Inbox <Icon name="arrowRight" size={14} />
+            </button>
+          )}
+          {moreRuns > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setView('runs');
+              }}
+            >
+              {String(moreRuns)} more in Runs <Icon name="arrowRight" size={14} />
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <>
       <div className="topbar">
@@ -1141,14 +1182,19 @@ export function HomeView(): React.JSX.Element {
               </form>
               <div className="home-examples" role="group" aria-label="Example goals">
                 <span className="field-hint">Examples:</span>
-                {EXAMPLE_GOALS.map(([label, example]) => (
+                {exampleTasks(personal).map(([label, example]) => (
                   <button
                     key={example}
                     type="button"
                     className="filter-chip"
                     onClick={() => {
                       setGoal(example);
-                      goalInput.current?.focus();
+                      const box = goalInput.current;
+                      box?.focus();
+                      // What the person pastes goes behind it.
+                      requestAnimationFrame(() =>
+                        box?.setSelectionRange(example.length, example.length),
+                      );
                     }}
                   >
                     {label}
@@ -1159,7 +1205,17 @@ export function HomeView(): React.JSX.Element {
           )}
         </section>
 
-        {runs.length > 0 && (
+        {attention.total > 0 && needsYou}
+
+        <HomeShortcuts
+          stamps={counted}
+          now={now}
+          chosen={chosen}
+          onToggle={toggle}
+          onOpen={openWorkflow}
+        />
+
+        {runs.length > 0 && !simple && (
           <section className="home-stats" aria-label="At a glance">
             <button
               type="button"
@@ -1236,16 +1292,6 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
-        {mayEdit() && (
-          <>
-            {/* Read after the first screen closes, which marks it as seen. */}
-            {!firstResultOpen && <WhatsNew />}
-            {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
-            <ForYou profile={personal} onDraft={draft} />
-            <RepeatedWork />
-          </>
-        )}
-
         {mayEdit() && setupLeft > 0 && (
           <section className="home-card home-setup" aria-labelledby="home-setup-title">
             <div className="home-card-head">
@@ -1302,290 +1348,26 @@ export function HomeView(): React.JSX.Element {
           </section>
         )}
 
-        <div className="home-grid">
-          <div className="home-col">
-            {runs.length > 0 && (
-              <section className="home-card" aria-labelledby="home-activity-title">
-                <div className="home-card-head">
-                  <h2 id="home-activity-title" className="section-title">
-                    Activity · last 14 days
-                  </h2>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setView('runs');
-                    }}
-                  >
-                    Runs <Icon name="arrowRight" size={14} />
-                  </button>
-                </div>
-                <ActivityChart days={activity} />
-              </section>
-            )}
+        {mayEdit() && (
+          <>
+            {/* Read after the first screen closes, which marks it as seen. */}
+            {!firstResultOpen && <WhatsNew />}
+            {setupLeft > 0 && runs.length < 10 && <LookoutCards />}
+            <ForYou profile={personal} onDraft={draft} />
+            {/* One thing after the other: first something that works. */}
+            {(!simple || setupLeft === 0) && <RepeatedWork />}
+          </>
+        )}
 
-            <section className="home-card" aria-labelledby="home-live-title">
-              <div className="home-card-head">
-                <h2 id="home-live-title" className="section-title">
-                  {runsCurrent ? 'Running now' : 'Run status'}
-                </h2>
-                {live && <LiveBadge />}
-              </div>
-              {!runsCurrent ? (
-                <p className="field-hint">
-                  {connection?.online === false
-                    ? 'Can’t reach the computer. Recent runs show the last available history.'
-                    : 'Waiting for the computer to confirm current runs.'}
-                </p>
-              ) : liveRuns.length === 0 ? (
-                <div className="home-idle">
-                  <span className="home-idle-icon" aria-hidden="true">
-                    <Icon name="pulse" size={22} />
-                  </span>
-                  <div>
-                    <strong>Nothing is running.</strong>
-                    <p className="field-hint">
-                      {next === undefined
-                        ? 'Start a workflow below, or let one start by itself.'
-                        : next.kind === 'schedule'
-                          ? `${next.name} starts ${formatRelative(next.at, now)}.`
-                          : `${next.name} checks again ${formatRelative(next.at, now)}.`}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <ul className="home-live">
-                  {liveRuns.map((run) => {
-                    const p = progress[run.id];
-                    const finished =
-                      p === undefined
-                        ? 0
-                        : p.done + p.failed + p.rejected + p.cancelled + p.skipped;
-                    const percent =
-                      p === undefined || p.total === 0 ? 0 : (100 * finished) / p.total;
-                    const current = p?.running.join(', ') ?? '';
-                    return (
-                      <li key={run.id} className="home-live-item">
-                        <div className="home-live-top">
-                          <span className="home-live-spinner" aria-hidden="true" />
-                          <button
-                            type="button"
-                            className="home-link home-live-name"
-                            onClick={() => {
-                              openRun(run.id);
-                            }}
-                          >
-                            {nameOf(run)}
-                          </button>
-                          <span className="field-hint" title={formatTime(run.startedAt)}>
-                            {runDuration(run, now) ?? ''}
-                          </span>
-                        </div>
-                        {/* Without a reading yet the bar has no value (indeterminate). */}
-                        <div
-                          className="home-progress"
-                          role="progressbar"
-                          aria-label={`${nameOf(run)} progress`}
-                          {...(p === undefined
-                            ? {}
-                            : {
-                                'aria-valuemin': 0,
-                                'aria-valuemax': p.total,
-                                'aria-valuenow': finished,
-                                'aria-valuetext': `${String(finished)} of ${String(p.total)} steps done`,
-                              })}
-                        >
-                          <span style={{ width: `${String(Math.max(4, percent))}%` }} />
-                        </div>
-                        <span className="field-hint">
-                          {p === undefined
-                            ? 'Starting…'
-                            : `${String(finished)} of ${String(p.total)} steps done${current === '' ? '' : ` · ${current}`}`}
-                        </span>
-                      </li>
-                    );
-                  })}
-                  {running.length > LIVE_LIMIT && (
-                    <li>
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        onClick={() => {
-                          setView('runs');
-                        }}
-                      >
-                        {String(running.length - LIVE_LIMIT)} more running →
-                      </button>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </section>
-
-            <section className="home-card" aria-labelledby="home-next-title">
-              <div className="home-card-head">
-                <h2 id="home-next-title" className="section-title">
-                  Up next
-                </h2>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setView('automations');
-                  }}
-                >
-                  Automations <Icon name="arrowRight" size={14} />
-                </button>
-              </div>
-              {!automationsCurrent ? (
-                <p className="field-hint">
-                  The computer hasn’t confirmed the next run or check yet.
-                </p>
-              ) : upcoming.length === 0 ? (
-                <p className="field-hint">
-                  Nothing starts by itself yet. Let a workflow start every morning, or
-                  when a mail, a file or a page is new.
-                </p>
-              ) : (
-                <ul className="home-upcoming">
-                  {upcoming.map((item) => (
-                    <li key={`${item.kind}-${item.id}`}>
-                      <span className="home-upcoming-icon" aria-hidden="true">
-                        <Icon
-                          name={item.kind === 'schedule' ? 'clock' : 'eye'}
-                          size={16}
-                        />
-                      </span>
-                      <span className="home-upcoming-text">
-                        <strong title={item.name}>{item.name}</strong>
-                        <span className="field-hint">
-                          {item.kind === 'schedule' ? 'Runs' : 'Watches for'}{' '}
-                          {item.workflowName}
-                        </span>
-                      </span>
-                      <span className="home-upcoming-when" title={formatTime(item.at)}>
-                        {Date.parse(item.at) <= now
-                          ? 'due now'
-                          : `${item.kind === 'watcher' ? 'checks ' : ''}${formatRelative(item.at, now)}`}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="home-card" aria-labelledby="home-runs-title">
-              <div className="home-card-head">
-                <h2 id="home-runs-title" className="section-title">
-                  Recent runs
-                </h2>
-                {runs.length > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => {
-                      setView('runs');
-                    }}
-                  >
-                    All runs <Icon name="arrowRight" size={14} />
-                  </button>
-                )}
-              </div>
-              {runs.length === 0 ? (
-                <p className="field-hint">
-                  No runs yet. Runs show each step’s output, the files it made and what it
-                  cost.
-                </p>
-              ) : (
-                <ul className="home-list">
-                  {runs.slice(0, 6).map((run) => (
-                    <li key={run.id}>
-                      {!runsCurrent && unfinished(run) ? (
-                        <span
-                          className="status-pill"
-                          title={'Last known: ' + statusWords(run.status)}
-                        >
-                          Unconfirmed
-                        </span>
-                      ) : (
-                        <span className={`status-pill status-${run.status}`}>
-                          {statusWords(run.status)}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        className="home-list-name home-link"
-                        onClick={() => {
-                          openRun(run.id);
-                        }}
-                      >
-                        {nameOf(run)}
-                      </button>
-                      <span className="field-hint home-list-meta">
-                        {runsCurrent || !unfinished(run)
-                          ? (runDuration(run, now) ?? '')
-                          : ''}
-                      </span>
-                      <span
-                        className="field-hint home-list-when"
-                        title={formatTime(run.startedAt)}
-                      >
-                        {formatRelative(run.startedAt, now)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-
-          <div className="home-col">
-            <section
-              className={`home-card${attention.total > 0 ? ' home-attention' : ''}`}
-              aria-labelledby="home-attention-title"
-            >
-              <div className="home-card-head">
-                <h2 id="home-attention-title" className="section-title">
-                  Needs you
-                </h2>
-                {attention.total > 0 && (
-                  <span className="home-count">{attention.total}</span>
-                )}
-              </div>
-              {!runsCurrent && attention.total === 0 ? (
-                <p className="field-hint">
-                  Approvals and other requests will update when the computer responds.
-                </p>
-              ) : attention.total === 0 ? (
-                <div className="home-idle">
-                  <span className="home-idle-icon ok" aria-hidden="true">
-                    <Icon name="checkCircle" size={22} />
-                  </span>
-                  <div>
-                    <strong>All clear.</strong>
-                    <p className="field-hint">
-                      Approvals, failures and findings land here and in the Inbox.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <ul className="home-feed">{attention.items.map(attentionRow)}</ul>
-              )}
-              {(moreNotices > 0 || moreRuns > 0) && (
-                <div className="home-more">
-                  {moreNotices > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() => {
-                        setView('inbox');
-                      }}
-                    >
-                      {String(moreNotices)} more in the Inbox{' '}
-                      <Icon name="arrowRight" size={14} />
-                    </button>
-                  )}
-                  {moreRuns > 0 && (
+        {(!simple || hasNews) && (
+          <div className={simple ? 'home-grid is-simple' : 'home-grid'}>
+            <div className="home-col">
+              {runs.length > 0 && !simple && (
+                <section className="home-card" aria-labelledby="home-activity-title">
+                  <div className="home-card-head">
+                    <h2 id="home-activity-title" className="section-title">
+                      Activity · last 14 days
+                    </h2>
                     <button
                       type="button"
                       className="btn btn-ghost"
@@ -1593,36 +1375,272 @@ export function HomeView(): React.JSX.Element {
                         setView('runs');
                       }}
                     >
-                      {String(moreRuns)} more in Runs <Icon name="arrowRight" size={14} />
+                      Runs <Icon name="arrowRight" size={14} />
                     </button>
-                  )}
-                </div>
+                  </div>
+                  <ActivityChart days={activity} />
+                </section>
               )}
-            </section>
 
-            <section className="home-card" aria-labelledby="home-usage-title">
-              <div className="home-card-head">
-                <h2 id="home-usage-title" className="section-title">
-                  Usage this month
-                </h2>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setView('usage');
-                  }}
-                >
-                  Details <Icon name="arrowRight" size={14} />
-                </button>
-              </div>
-              {connection?.online === false ? (
-                <p className="field-hint">Reconnect the computer to update usage.</p>
-              ) : (
-                <HomeUsage usage={usage} />
+              {(!simple || !runsCurrent || liveRuns.length > 0) && (
+                <section className="home-card" aria-labelledby="home-live-title">
+                  <div className="home-card-head">
+                    <h2 id="home-live-title" className="section-title">
+                      {runsCurrent ? 'Running now' : 'Run status'}
+                    </h2>
+                    {live && <LiveBadge />}
+                  </div>
+                  {!runsCurrent ? (
+                    <p className="field-hint">
+                      {connection?.online === false
+                        ? 'Can’t reach the computer. Recent runs show the last available history.'
+                        : 'Waiting for the computer to confirm current runs.'}
+                    </p>
+                  ) : liveRuns.length === 0 ? (
+                    <div className="home-idle">
+                      <span className="home-idle-icon" aria-hidden="true">
+                        <Icon name="pulse" size={22} />
+                      </span>
+                      <div>
+                        <strong>Nothing is running.</strong>
+                        <p className="field-hint">
+                          {next === undefined
+                            ? 'Start a workflow below, or let one start by itself.'
+                            : next.kind === 'schedule'
+                              ? `${next.name} starts ${formatRelative(next.at, now)}.`
+                              : `${next.name} checks again ${formatRelative(next.at, now)}.`}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <ul className="home-live">
+                      {liveRuns.map((run) => {
+                        const p = progress[run.id];
+                        const finished =
+                          p === undefined
+                            ? 0
+                            : p.done + p.failed + p.rejected + p.cancelled + p.skipped;
+                        const percent =
+                          p === undefined || p.total === 0
+                            ? 0
+                            : (100 * finished) / p.total;
+                        const current = p?.running.join(', ') ?? '';
+                        return (
+                          <li key={run.id} className="home-live-item">
+                            <div className="home-live-top">
+                              <span className="home-live-spinner" aria-hidden="true" />
+                              <button
+                                type="button"
+                                className="home-link home-live-name"
+                                onClick={() => {
+                                  openRun(run.id);
+                                }}
+                              >
+                                {nameOf(run)}
+                              </button>
+                              <span
+                                className="field-hint"
+                                title={formatTime(run.startedAt)}
+                              >
+                                {runDuration(run, now) ?? ''}
+                              </span>
+                            </div>
+                            {/* Without a reading yet the bar has no value (indeterminate). */}
+                            <div
+                              className="home-progress"
+                              role="progressbar"
+                              aria-label={`${nameOf(run)} progress`}
+                              {...(p === undefined
+                                ? {}
+                                : {
+                                    'aria-valuemin': 0,
+                                    'aria-valuemax': p.total,
+                                    'aria-valuenow': finished,
+                                    'aria-valuetext': `${String(finished)} of ${String(p.total)} steps done`,
+                                  })}
+                            >
+                              <span
+                                style={{ width: `${String(Math.max(4, percent))}%` }}
+                              />
+                            </div>
+                            <span className="field-hint">
+                              {p === undefined
+                                ? 'Starting…'
+                                : `${String(finished)} of ${String(p.total)} steps done${current === '' ? '' : ` · ${current}`}`}
+                            </span>
+                          </li>
+                        );
+                      })}
+                      {running.length > LIVE_LIMIT && (
+                        <li>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            onClick={() => {
+                              setView('runs');
+                            }}
+                          >
+                            {String(running.length - LIVE_LIMIT)} more running →
+                          </button>
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </section>
               )}
-            </section>
+
+              {(!simple || !automationsCurrent || upcoming.length > 0) && (
+                <section className="home-card" aria-labelledby="home-next-title">
+                  <div className="home-card-head">
+                    <h2 id="home-next-title" className="section-title">
+                      Up next
+                    </h2>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setView('automations');
+                      }}
+                    >
+                      Automations <Icon name="arrowRight" size={14} />
+                    </button>
+                  </div>
+                  {!automationsCurrent ? (
+                    <p className="field-hint">
+                      The computer hasn’t confirmed the next run or check yet.
+                    </p>
+                  ) : upcoming.length === 0 ? (
+                    <p className="field-hint">
+                      Nothing starts by itself yet. Let a workflow start every morning, or
+                      when a mail, a file or a page is new.
+                    </p>
+                  ) : (
+                    <ul className="home-upcoming">
+                      {upcoming.map((item) => (
+                        <li key={`${item.kind}-${item.id}`}>
+                          <span className="home-upcoming-icon" aria-hidden="true">
+                            <Icon
+                              name={item.kind === 'schedule' ? 'clock' : 'eye'}
+                              size={16}
+                            />
+                          </span>
+                          <span className="home-upcoming-text">
+                            <strong title={item.name}>{item.name}</strong>
+                            <span className="field-hint">
+                              {item.kind === 'schedule' ? 'Runs' : 'Watches for'}{' '}
+                              {item.workflowName}
+                            </span>
+                          </span>
+                          <span
+                            className="home-upcoming-when"
+                            title={formatTime(item.at)}
+                          >
+                            {Date.parse(item.at) <= now
+                              ? 'due now'
+                              : `${item.kind === 'watcher' ? 'checks ' : ''}${formatRelative(item.at, now)}`}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+
+              {(!simple || runs.length > 0) && (
+                <section className="home-card" aria-labelledby="home-runs-title">
+                  <div className="home-card-head">
+                    <h2 id="home-runs-title" className="section-title">
+                      Recent runs
+                    </h2>
+                    {runs.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => {
+                          setView('runs');
+                        }}
+                      >
+                        All runs <Icon name="arrowRight" size={14} />
+                      </button>
+                    )}
+                  </div>
+                  {runs.length === 0 ? (
+                    <p className="field-hint">
+                      No runs yet. Runs show each step’s output, the files it made and
+                      what it cost.
+                    </p>
+                  ) : (
+                    <ul className="home-list">
+                      {runs.slice(0, simple ? 3 : 6).map((run) => (
+                        <li key={run.id}>
+                          {!runsCurrent && unfinished(run) ? (
+                            <span
+                              className="status-pill"
+                              title={'Last known: ' + statusWords(run.status)}
+                            >
+                              Unconfirmed
+                            </span>
+                          ) : (
+                            <span className={`status-pill status-${run.status}`}>
+                              {statusWords(run.status)}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="home-list-name home-link"
+                            onClick={() => {
+                              openRun(run.id);
+                            }}
+                          >
+                            {nameOf(run)}
+                          </button>
+                          <span className="field-hint home-list-meta">
+                            {runsCurrent || !unfinished(run)
+                              ? (runDuration(run, now) ?? '')
+                              : ''}
+                          </span>
+                          <span
+                            className="field-hint home-list-when"
+                            title={formatTime(run.startedAt)}
+                          >
+                            {formatRelative(run.startedAt, now)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
+            </div>
+
+            {!simple && (
+              <div className="home-col">
+                {attention.total === 0 && needsYou}
+                <section className="home-card" aria-labelledby="home-usage-title">
+                  <div className="home-card-head">
+                    <h2 id="home-usage-title" className="section-title">
+                      Usage this month
+                    </h2>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      onClick={() => {
+                        setView('usage');
+                      }}
+                    >
+                      Details <Icon name="arrowRight" size={14} />
+                    </button>
+                  </div>
+                  {connection?.online === false ? (
+                    <p className="field-hint">Reconnect the computer to update usage.</p>
+                  ) : (
+                    <HomeUsage usage={usage} />
+                  )}
+                </section>
+              </div>
+            )}
           </div>
-        </div>
+        )}
 
         <section aria-labelledby="home-workflows-title">
           <div className="home-card-head">
@@ -1682,6 +1700,12 @@ export function HomeView(): React.JSX.Element {
                       <WorkflowPreview workflow={workflow.definition} />
                       <span className="home-workflow-name">{workflow.name}</span>
                     </button>
+                    <ShortcutButton
+                      id={workflow.id}
+                      name={workflow.name}
+                      chosen={chosen}
+                      onToggle={toggle}
+                    />
                     <span className="field-hint">
                       {stepsText(workflow.definition.nodes)}
                       {last === undefined ? ' · never run' : ''}

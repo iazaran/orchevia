@@ -1987,6 +1987,7 @@ const ALLOWED_SETTINGS: &[&str] = &[
     orchevia_core::budget::SETTING,
     orchevia_core::workspace::WORKSPACE_ROOT_SETTING,
     orchevia_core::work_signals::PERSONAL_SETTING,
+    orchevia_core::work_signals::SHORTCUTS_SETTING,
     orchevia_core::undo::SETTING,
     orchevia_core::by_hand::SETTING,
     orchevia_core::by_hand::AGAIN_SETTING,
@@ -2120,6 +2121,8 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
         orchevia_core::workspace::MAX_ROOT_BYTES
     } else if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::MAX_PERSONAL_BYTES
+    } else if key == orchevia_core::work_signals::SHORTCUTS_SETTING {
+        orchevia_core::work_signals::MAX_SHORTCUTS_BYTES
     } else if key == orchevia_core::by_hand::SETTING || key == orchevia_core::by_hand::AGAIN_SETTING
     {
         orchevia_core::by_hand::MAX_BYTES
@@ -2142,6 +2145,9 @@ fn set_setting_for_db(db: &SqliteDb, key: &str, value: &str) -> Result<(), Strin
     }
     if key == orchevia_core::work_signals::PERSONAL_SETTING {
         orchevia_core::work_signals::validate_personal_setting(value)?;
+    }
+    if key == orchevia_core::work_signals::SHORTCUTS_SETTING {
+        orchevia_core::work_signals::validate_shortcuts(value)?;
     }
     if key == orchevia_core::by_hand::SETTING {
         orchevia_core::by_hand::validate(value)?;
@@ -3835,6 +3841,20 @@ mod tests {
         super::set_setting_for_db(&db, key, r#"{"hourly":40,"currency":"EUR"}"#).unwrap();
         assert!(super::set_setting_for_db(&db, key, r#"{"hourly":40}"#).is_err());
         assert!(super::set_setting_for_db(&db, key, &" ".repeat(401)).is_err());
+
+        let key = orchevia_core::work_signals::SHORTCUTS_SETTING;
+        super::set_setting_for_db(&db, key, r#"["wf-a","wf-b"]"#).unwrap();
+        for wrong in [
+            r#"{"wf-a":1}"#,
+            "[1]",
+            r#"[" "]"#,
+            &format!("[{}]", vec![r#""a""#; 13].join(",")),
+        ] {
+            assert!(
+                super::set_setting_for_db(&db, key, wrong).is_err(),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

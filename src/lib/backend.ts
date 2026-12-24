@@ -429,6 +429,7 @@ import {
   sampleChecked,
 } from './mock-invoices';
 import { mockMessage, mockShownStep } from './mock-rehearsal';
+import { MAX_SHORTCUTS_BYTES, parseShortcuts, SHORTCUTS_SETTING } from './home-shortcuts';
 import { MockTrials } from './mock-trials';
 import { MockRoutines } from './mock-routines';
 import type {
@@ -8796,6 +8797,7 @@ class MockBackend implements Backend {
         'usage.planShare',
         WORKSPACE_ROOT_SETTING,
         PERSONAL_SETTING,
+        SHORTCUTS_SETTING,
         UNDO_SETTING,
         BY_HAND_SETTING,
         AGAIN_SETTING,
@@ -8825,13 +8827,15 @@ class MockBackend implements Backend {
           ? MAX_WORKSPACE_ROOT_BYTES
           : key === PERSONAL_SETTING
             ? MAX_PERSONAL_BYTES
-            : key === BY_HAND_SETTING
-              ? MAX_BY_HAND_BYTES
-              : key === AGAIN_SETTING
-                ? MAX_AGAIN_BYTES
-                : key === WORK_VALUE_SETTING
-                  ? MAX_WORK_VALUE_BYTES
-                  : 200;
+            : key === SHORTCUTS_SETTING
+              ? MAX_SHORTCUTS_BYTES
+              : key === BY_HAND_SETTING
+                ? MAX_BY_HAND_BYTES
+                : key === AGAIN_SETTING
+                  ? MAX_AGAIN_BYTES
+                  : key === WORK_VALUE_SETTING
+                    ? MAX_WORK_VALUE_BYTES
+                    : 200;
     if (new TextEncoder().encode(value).length > maxLen)
       throw new Error('Setting value too long.');
     if (key === WORKSPACE_ROOT_SETTING) {
@@ -8839,6 +8843,7 @@ class MockBackend implements Backend {
       if (problem !== null) throw new Error(problem);
     }
     if (key === PERSONAL_SETTING) validatePersonalSetting(value);
+    if (key === SHORTCUTS_SETTING) parseShortcuts(value);
     if (key === BY_HAND_SETTING) readByHand(value);
     if (key === AGAIN_SETTING) readAgain(value);
     if (key === WORK_VALUE_SETTING) parseWorkValue(value);

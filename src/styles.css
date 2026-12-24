@@ -7138,6 +7138,9 @@ details[open] > .gen-summary::after {
   gap: 20px;
   min-width: 0;
 }
+.home-grid.is-simple {
+  grid-template-columns: minmax(0, 1fr);
+}
 @media (max-width: 1180px) {
   .home-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -7641,6 +7644,7 @@ details[open] > .gen-summary::after {
   gap: 14px;
 }
 .home-workflow {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
