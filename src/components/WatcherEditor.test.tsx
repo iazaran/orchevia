@@ -1,6 +1,6 @@
 import { queries, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import type { Watcher } from '../lib/scheduler';
 import { createEmptyWorkflow, type StoredWorkflow } from '../lib/workflow';
@@ -264,6 +264,48 @@ describe('starting when something happens', () => {
     render(<AutomationsView />);
     expect(dialog().queryByText('The workflow works in this folder too.')).toBeNull();
     await user.click(dialog().getByRole('button', { name: 'Cancel' }));
+  });
+
+  it('keeps what another device changed, and the folder when no watcher comes', async () => {
+    const made = await addWorkflow('Bills', '{{input.filePath}}');
+    const workflow = await backend.saveWorkflow({
+      ...made.definition,
+      defaults: { repoDir: '/first', branch: 'main' },
+    });
+    useAppStore.setState({
+      workflows: [workflow],
+      schedules: [],
+      watchers: [],
+      notifications: [],
+      pendingAutomation: {
+        kind: 'watcher',
+        workflowId: workflow.id,
+        preset: { kind: 'folderChanged', repoDir: '/first' },
+      },
+    });
+    render(<AutomationsView />);
+    const folder = dialog().getByLabelText('Folder to watch');
+    await user.clear(folder);
+    await user.type(folder, '/second');
+    const other = { ...workflow.definition, description: 'Changed on the phone' };
+    await backend.saveWorkflow(other);
+    const refused = vi
+      .spyOn(backend, 'saveWatcher')
+      .mockRejectedValueOnce(new Error('The disk is full.'));
+    await waitFor(() =>
+      expect(dialog().getByRole('button', { name: 'Save watcher' })).toBeEnabled(),
+    );
+    await user.click(dialog().getByRole('button', { name: 'Save watcher' }));
+    expect(await dialog().findByText('The disk is full.')).toBeVisible();
+    const now = async (): Promise<unknown> =>
+      (await backend.getWorkflow(workflow.id))?.definition;
+    expect(await now()).toEqual(other);
+    refused.mockRestore();
+    await save();
+    expect(await now()).toEqual({
+      ...other,
+      defaults: { repoDir: '/second', branch: 'main' },
+    });
   });
 
   it('never saves the files of mails where a repository was', async () => {

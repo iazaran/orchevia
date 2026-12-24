@@ -30,6 +30,8 @@ export function TimeBack({
   const [known, setKnown] = useState<Record<string, number> | null>(null);
   const [unread, setUnread] = useState(false);
   const saving = useRef<Promise<void>>(Promise.resolve());
+  // What the computer has, for an answer that cannot be saved.
+  const kept = useRef<Record<string, number>>({});
   const byHand = known ?? {};
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +40,9 @@ export function TimeBack({
     getBackend()
       .getSetting(BY_HAND_SETTING)
       .then((value) => {
-        if (alive) setKnown(value === null ? {} : readByHand(value));
+        if (!alive) return;
+        kept.current = value === null ? {} : readByHand(value);
+        setKnown(kept.current);
       })
       // A computer with an older version does not know it.
       .catch(() => {
@@ -55,28 +59,33 @@ export function TimeBack({
     .map(({ id, name }) => ({ id, name, count: worked.get(id) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const answer = (id: string, value: number): void => {
-    const before = byHand[id] ?? 0;
-    const show = (minutes: number): void =>
-      setKnown((all) => positive({ ...all, [id]: minutes }));
-    show(value);
+    setKnown((all) => positive({ ...all, [id]: value }));
     setError(null);
     // One after the other, and only this answer: another device can have given
     // the others in the meantime.
     saving.current = saving.current
       .then(async () => {
         const stored = await getBackend().getSetting(BY_HAND_SETTING);
-        const all = { ...(stored === null ? {} : readByHand(stored)), [id]: value };
-        // Deleted workflows leave the list here.
-        const there = Object.entries(positive(all)).filter(([one]) =>
-          useAppStore.getState().workflows.some((w) => w.id === one),
-        );
-        await getBackend().setSetting(
-          BY_HAND_SETTING,
-          JSON.stringify(Object.fromEntries(there)),
-        );
+        let all = positive({
+          ...(stored === null ? {} : readByHand(stored)),
+          [id]: value,
+        });
+        // Deleted workflows leave a long list. The computer knows which ones
+        // there are: another device can have made one a moment ago.
+        if (Object.keys(all).length > 200) {
+          const there = new Set((await getBackend().listWorkflows()).map((w) => w.id));
+          all = Object.fromEntries(Object.entries(all).filter(([one]) => there.has(one)));
+        }
+        await getBackend().setSetting(BY_HAND_SETTING, JSON.stringify(all));
+        kept.current = all;
       })
       .catch((err: unknown) => {
-        show(before);
+        // A newer answer for the same workflow stays.
+        setKnown((all) =>
+          (all?.[id] ?? 0) === value
+            ? positive({ ...all, [id]: kept.current[id] ?? 0 })
+            : all,
+        );
         setError(errorMessage(err));
       });
   };

@@ -1292,6 +1292,11 @@ fn a_file_that_was_not_read_is_no_unchanged_one_where_times_tell_little() {
         ..read(None)
     };
     assert!(!link.is_unsure(&link, false));
+    // A file that is gone, or was not there, leaves no doubt.
+    let unsure = |a: Option<&Entry>, b: Option<&Entry>| super::is_unsure(a, b, false);
+    assert!(unsure(Some(&known), Some(&unknown)));
+    assert!(!unsure(Some(&known), Some(&known)));
+    assert!(!unsure(Some(&unknown), None) && !unsure(None, None));
 }
 
 /// Whatever it takes to compare the files, the copies are kept.

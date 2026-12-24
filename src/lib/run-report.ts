@@ -1,7 +1,12 @@
 import { nestedProgress, readableOutput } from './nested';
 import { isRecord, resultMetadata, type RunOptions } from './run-controls';
 import { parseTestCounts } from './step-summary';
-import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
+import {
+  reachableFrom,
+  type StoredNodeResult,
+  type StoredRun,
+  type Workflow,
+} from './workflow';
 
 /** A step that a rehearsal only showed, and whose answer nobody knows. */
 const hasNoAnswer = (row: StoredNodeResult): boolean => {
@@ -118,18 +123,6 @@ export function resultStepIds(workflow: Workflow): Set<string> {
   return finals;
 }
 
-function canReach(workflow: Workflow, from: string, target: string): boolean {
-  const seen = new Set<string>();
-  const stack = [from];
-  for (let current = stack.pop(); current !== undefined; current = stack.pop()) {
-    if (seen.has(current)) continue;
-    seen.add(current);
-    for (const edge of workflow.edges)
-      if (edge.source === current) stack.push(edge.target);
-  }
-  return seen.has(target);
-}
-
 /** Mirror of Rust `work_follows`: a working step follows `id` directly. */
 function workFollows(
   workflow: Workflow,
@@ -145,7 +138,7 @@ function workFollows(
       type !== 'condition' &&
       type !== 'approval' &&
       type !== 'start';
-    return working && edge.target !== id && !canReach(workflow, edge.target, id);
+    return working && edge.target !== id && !reachableFrom(workflow, edge.target).has(id);
   });
 }
 

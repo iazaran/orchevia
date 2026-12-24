@@ -257,10 +257,14 @@ export function partsOf(prompt: string): Pick<Changing, 'kind' | 'last'>[] {
     }
     rest = rest.replace(pattern, (match) => ' '.repeat(match.length));
   }
-  return [...found.values()]
-    .sort((a, b) => a.at - b.at)
-    .slice(0, 5)
-    .map(({ kind, last }) => ({ kind, last }));
+  return (
+    [...found.values()]
+      // Not a part of a longer path, and nothing with another part cut out.
+      .filter(({ last }) => askEachTime(prompt, last) !== null)
+      .sort((a, b) => a.at - b.at)
+      .slice(0, 5)
+      .map(({ kind, last }) => ({ kind, last }))
+  );
 }
 
 /** Asks for this part of the task at every start. */
@@ -298,10 +302,12 @@ function replaceWhole(text: string, words: string, by: string): string {
     const at = text.indexOf(words, from);
     if (at === -1) return next + text.slice(from);
     const end = at + words.length;
-    // Two units, for letters that take two.
+    // Two units for a letter that takes two, and one for a sign between them:
+    // `Ana` stays as it is in `/reports/Ana.pdf`, `Ana@example.org` and `Ana-May`.
     const inside =
-      /[\p{L}\p{N}_\\{]$/u.test(text.slice(Math.max(0, at - 2), at)) ||
-      /^[\p{L}\p{N}_/\\]/u.test(text.slice(end, end + 2));
+      /(?:[\p{L}\p{N}_\\{/@]|[\p{L}\p{N}_][.-])$/u.test(
+        text.slice(Math.max(0, at - 3), at),
+      ) || /^(?:[\p{L}\p{N}_/\\@]|[.-][\p{L}\p{N}_])/u.test(text.slice(end, end + 3));
     next += text.slice(from, at) + (inside ? words : by);
     from = end;
   }

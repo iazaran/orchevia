@@ -8,7 +8,11 @@ import type { AlertChannel } from './alerts';
 import type { DataChange, DataOp } from './data-change';
 import type { KeyInfo } from './keys';
 import type { WebRequest } from './web-request';
-import type { WorkflowNode } from './workflow';
+import type { NodeConfig, WorkflowNode } from './workflow';
+
+/** `inbox`, the id of a service, or empty for everything that is on. */
+export const messageTarget = (config: Pick<NodeConfig, 'sendTo'>): string =>
+  (config.sendTo ?? '').trim();
 
 /** What this computer lacks for a step. Mirrors Rust `missing_setup`. */
 export function setupProblem(
@@ -22,7 +26,7 @@ export function setupProblem(
     return `The key '${name}' is not saved on this computer. Add it in Settings under Keys.`;
   }
   if (node.type === 'message') {
-    const to = (node.config.sendTo ?? '').trim();
+    const to = messageTarget(node.config);
     if (to === '' || to === 'inbox' || services.some((service) => service.id === to))
       return null;
     return 'The service this message goes to is not set up on this computer. Choose another one in the step.';

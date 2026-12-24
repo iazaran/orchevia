@@ -1453,7 +1453,8 @@ export function findLoopEdges(wf: Workflow): Set<string> {
 }
 
 /** Node ids reachable from `from` along edges, including `from`. */
-function reachableFrom(wf: Workflow, from: string): Set<string> {
+/** This step and every step behind it. */
+export function reachableFrom(wf: Workflow, from: string): Set<string> {
   const seen = new Set<string>();
   const pending = [from];
   for (let current = pending.pop(); current !== undefined; current = pending.pop()) {

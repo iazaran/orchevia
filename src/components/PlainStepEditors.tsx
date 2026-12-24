@@ -19,7 +19,7 @@ import {
 } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
 import { fixedHost } from '../lib/keys';
-import { siteOf } from '../lib/plain-steps';
+import { messageTarget, siteOf } from '../lib/plain-steps';
 import { newRequest, signInOf } from '../lib/services';
 import { onTry, rememberTry, sampleValues, stepValues } from '../lib/step-values';
 import {
@@ -1315,7 +1315,7 @@ export function MessageStepEditor({
       <SendTo
         id={`${id}-to`}
         label="Send it to"
-        value={config.sendTo ?? ''}
+        value={messageTarget(config)}
         onChange={(to) => set('sendTo', to)}
       />
       <div className="field">

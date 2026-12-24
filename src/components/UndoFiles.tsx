@@ -113,6 +113,7 @@ export function UndoFiles({
     (changes.files.length === 0 &&
       changes.problems.length === 0 &&
       changes.saved.length === 0 &&
+      !changes.partial &&
       error === null)
   )
     return null;
@@ -202,6 +203,12 @@ export function UndoFiles({
             ))}
           </ul>
         </Notice>
+      )}
+      {changes.partial && (
+        <p className="field-hint">
+          Some files could not be looked at, for example because the folder is very large.
+          Changes to them are not listed here.
+        </p>
       )}
       {choosing && left.length > 0 && (
         <UndoDialog
@@ -313,7 +320,7 @@ function UndoDialog({
           The list has what AI steps and commands changed while they worked. Commits,
           packages and caches are not in it.
           {changes.partial &&
-            ' Some files could not be looked at, for example because the folder is very large.'}
+            ' Some files could not be looked at, so it is not complete.'}
         </p>
       </div>
       <div className="modal-footer">

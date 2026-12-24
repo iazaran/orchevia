@@ -268,6 +268,27 @@ fn folder_before<'a>(template: &'a str, names: &[String]) -> &'a str {
     ""
 }
 
+/// The same place without `..`. A folder that is not there yet would otherwise
+/// make it another place as soon as the folder is made.
+fn straight(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                // Above a link is above the folder that it leads to. Windows
+                // reads the names only.
+                if cfg!(unix) {
+                    plain = crate::paths::real(&plain).unwrap_or(plain);
+                }
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    plain
+}
+
 /// The place of the file, with its values filled in.
 pub(crate) fn place(
     node: &Node,
@@ -346,9 +367,25 @@ pub(crate) fn place(
         let own = crate::prompt::render_prompt_strict(folder_before(&template, &names), &vars)?;
         Some(whole(&crate::paths::with_slashes(Path::new(&own)))?)
     };
+    let Some(base) = within else {
+        return Ok(Place {
+            path: straight(&full),
+            within: None,
+            copy: None,
+        });
+    };
+    // Names of others only ever go down from the folder of the person.
+    let rest = full.strip_prefix(&base).unwrap_or(&full);
+    if rest.components().any(|part| part == Component::ParentDir) {
+        return Err(
+            "'..' cannot stand after a name that comes from elsewhere. Write the folder in front of it."
+                .into(),
+        );
+    }
+    let base = straight(&base);
     Ok(Place {
-        path: full,
-        within,
+        path: base.join(rest),
+        within: Some(base),
         copy: None,
     })
 }

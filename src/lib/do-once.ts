@@ -1,3 +1,9 @@
+import {
+  hasFullAccess,
+  withAppDefault,
+  type AgentProfile,
+  type AppPermissionDefault,
+} from './agents';
 import { getBackend } from './backend';
 import { nameOf, taskWorkflow, type Rhythm } from './repeated-work';
 import { WEEKDAYS, type WeekdayDto } from './schedule-times';
@@ -28,6 +34,23 @@ export async function taskAgent(): Promise<string | null> {
   if (known === undefined && profiles.length === 1 && only?.workingDirMode === 'node')
     return only.id;
   return known?.id ?? null;
+}
+
+/** Where a task of this AI works and with which rights, as Home says it. */
+export function howItWorks(
+  profile: AgentProfile,
+  appDefault: AppPermissionDefault | null,
+): string {
+  const own = (profile.workingDir ?? '').trim();
+  const place =
+    profile.workingDirMode === 'profile' && own !== ''
+      ? `in its folder ${own}`
+      : profile.workingDirMode === 'inherit'
+        ? 'in the folder that Orchevia started in'
+        : 'in a new folder of the task';
+  return hasFullAccess(withAppDefault(profile, appDefault))
+    ? `${place} and with full access to this computer`
+    : place;
 }
 
 /** Keeps the choice, as the page of the playbooks does. */

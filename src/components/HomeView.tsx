@@ -9,7 +9,8 @@ import {
   type TemplateDomain,
 } from '../lib/template-domains';
 import { getBackend, mayEdit, mayRefresh, mayRun } from '../lib/backend';
-import { doTask, taskAgent } from '../lib/do-once';
+import type { AgentProfile } from '../lib/agents';
+import { doTask, howItWorks, taskAgent } from '../lib/do-once';
 import { errorMessage } from '../lib/errors';
 import { heldBy, isNestedRun } from '../lib/nested';
 import { isPractice } from '../lib/run-controls';
@@ -521,8 +522,8 @@ function ForYou({
               Make Orchevia yours
             </h2>
             <p className="field-hint">
-              Describe your work in software, media or any other field and get AI helpers
-              and workflows that fit, in about three minutes.
+              Say what you do for work, whatever it is. You get AI helpers and workflows
+              that fit, in about three minutes.
             </p>
           </div>
           <button
@@ -752,8 +753,8 @@ export function HomeView(): React.JSX.Element {
   }[] = [
     {
       done: profiles.length > 0,
-      label: 'Connect an AI agent',
-      hint: 'Claude Code, Codex, Gemini or another CLI you are signed in to.',
+      label: 'Connect an AI',
+      hint: 'Use the plan you have for Claude, ChatGPT or Gemini, a key, or a model on your own computer.',
       action: () => {
         setView('agents');
       },
@@ -770,7 +771,7 @@ export function HomeView(): React.JSX.Element {
             },
           }
         : {
-            hint: 'Try a local command and an approval without signing in.',
+            hint: 'It needs no AI: it runs one small command and asks for your yes.',
             actionLabel: 'Try First Workflow',
             action: () => {
               setTemplateQuery('First Workflow');
@@ -781,8 +782,8 @@ export function HomeView(): React.JSX.Element {
     },
     {
       done: schedules.length + watchers.length > 0,
-      label: 'Automate something',
-      hint: 'Run a workflow on a schedule or when a pull request changes.',
+      label: 'Let something start by itself',
+      hint: 'Every morning, or when a mail, a file or a page is new.',
       action: () => {
         setView('automations');
       },
@@ -814,6 +815,22 @@ export function HomeView(): React.JSX.Element {
           pushUiNotice({ content, text: content, variant: 'info' });
           setView('agents');
           return;
+        }
+        if (chosen === undefined) {
+          // Only the AI that is named below the box starts, as it is named there.
+          const words = (one: AgentProfile | undefined): string | undefined =>
+            one &&
+            `${one.id} ${one.name} ${howItWorks(one, useAppStore.getState().agentPermissionDefault)}`;
+          const told = words(agent);
+          await useAppStore.getState().refreshProfiles();
+          const fresh = useAppStore.getState().profiles.find((one) => one.id === by);
+          if (fresh === undefined || words(fresh) !== told) {
+            setAgentId(by);
+            const content =
+              'Look below the box who does it now. Then choose Do it now once more.';
+            pushUiNotice({ content, text: content, variant: 'info' });
+            return;
+          }
         }
         await openRunInRuns(await doTask(goal, by));
       } catch (err) {
@@ -992,15 +1009,14 @@ export function HomeView(): React.JSX.Element {
     <>
       <div className="topbar">
         <h1>Home</h1>
-        <span className="topbar-sub">
-          Your AI agents as reviewable workflows, on your machine.
-        </span>
+        <span className="topbar-sub">Your AI does the work. You stay in charge.</span>
       </div>
       <div className="view home-view">
         <WorkspaceShortcut home />
         {asking !== null && (
           <ChooseTaskAgent
             current={agentId}
+            starts={asking === 'start'}
             onChosen={(id) => {
               const goesOn = asking === 'start';
               setAgentId(id);
@@ -1105,9 +1121,7 @@ export function HomeView(): React.JSX.Element {
                 />
               </form>
               <div className="home-examples" role="group" aria-label="Example goals">
-                <span className="field-hint">
-                  Try an example or describe your own idea
-                </span>
+                <span className="field-hint">Examples:</span>
                 {EXAMPLE_GOALS.map(([label, example]) => (
                   <button
                     key={example}
@@ -1127,7 +1141,7 @@ export function HomeView(): React.JSX.Element {
         </section>
 
         {runs.length > 0 && (
-          <section className="home-stats" aria-label="Workspace at a glance">
+          <section className="home-stats" aria-label="At a glance">
             <button
               type="button"
               className="home-stat"
@@ -1312,7 +1326,7 @@ export function HomeView(): React.JSX.Element {
                     <strong>Nothing is running.</strong>
                     <p className="field-hint">
                       {next === undefined
-                        ? 'Start a workflow below, or schedule one to run on its own.'
+                        ? 'Start a workflow below, or let one start by itself.'
                         : next.kind === 'schedule'
                           ? `${next.name} starts ${formatRelative(next.at, now)}.`
                           : `${next.name} checks again ${formatRelative(next.at, now)}.`}
@@ -1409,8 +1423,8 @@ export function HomeView(): React.JSX.Element {
                 </p>
               ) : upcoming.length === 0 ? (
                 <p className="field-hint">
-                  Nothing scheduled. Run a workflow every morning, or whenever a pull
-                  request changes.
+                  Nothing starts by itself yet. Let a workflow start every morning, or
+                  when a mail, a file or a page is new.
                 </p>
               ) : (
                 <ul className="home-upcoming">
@@ -1748,8 +1762,7 @@ function HomeUsage({ usage }: { usage: MonthUsage | 'error' | null }): React.JSX
   if (totals.agentAttempts === 0)
     return (
       <p className="field-hint">
-        No agent work this month yet. Each agent step’s tokens and reported cost add up
-        here.
+        No AI has worked for you this month yet. What it uses and costs adds up here.
       </p>
     );
   const top = [...summary.byWorkflow]
@@ -1782,15 +1795,15 @@ function HomeUsage({ usage }: { usage: MonthUsage | 'error' | null }): React.JSX
           </span>
           <span className="field-hint">
             {totals.reportedUsdAttempts === 0
-              ? 'API value not reported'
+              ? 'API value unknown'
               : totals.reportedUsdAttempts < totals.agentAttempts
-                ? `API value, ${String(totals.reportedUsdAttempts)} of ${String(totals.agentAttempts)} reported`
-                : 'API value reported'}
+                ? `API value, ${String(totals.reportedUsdAttempts)} of ${String(totals.agentAttempts)} known`
+                : 'API value'}
           </span>
         </div>
         <div>
           <span className="home-usage-value">{formatCompact(totals.agentAttempts)}</span>
-          <span className="field-hint">Agent attempts</span>
+          <span className="field-hint">AI attempts</span>
         </div>
         <div>
           <span className="home-usage-value">
@@ -1800,15 +1813,15 @@ function HomeUsage({ usage }: { usage: MonthUsage | 'error' | null }): React.JSX
           </span>
           <span className="field-hint">
             {tokenReports === 0
-              ? 'Tokens not reported'
+              ? 'Tokens unknown'
               : tokenReports < totals.agentAttempts
-                ? 'Tokens, partly reported'
+                ? 'Tokens, partly known'
                 : 'Tokens'}
           </span>
         </div>
       </div>
       {top.length > 0 && (
-        <ul className="home-bars" aria-label="Workflows with the most agent attempts">
+        <ul className="home-bars" aria-label="Workflows that used an AI most">
           {top.map((row) => (
             <li key={row.workflowId}>
               <span className="home-bars-name" title={row.workflowName}>
@@ -1823,8 +1836,8 @@ function HomeUsage({ usage }: { usage: MonthUsage | 'error' | null }): React.JSX
         </ul>
       )}
       <p className="field-hint home-usage-note">
-        The UTC month so far, as on Usage & costs. Orchevia cannot see your remaining
-        quota; this is what ran here.
+        This month so far, for what ran in Orchevia. It cannot see what is left of your
+        plan.
       </p>
     </div>
   );

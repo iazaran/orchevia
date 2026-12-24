@@ -127,6 +127,15 @@ describe('what a workflow can touch', () => {
     expect(asks({ ...workflow, edges: workflow.edges.slice(0, 1) })).toBe(false);
   });
 
+  it('says where a message goes as the computer reads it', () => {
+    const to = (sendTo: string): string[] | undefined =>
+      touchLabel(chain('w', ['send', 'message', { message: 'Hi', sendTo }]), names())
+        .touches[0]?.where;
+    expect(to(' ')).toEqual(['where you get your alerts']);
+    expect(to(' inbox ')).toEqual(['your Inbox']);
+    expect(to('gone')).toEqual(['a service that you choose']);
+  });
+
   it('counts the workflows it runs, which can also run each other', () => {
     const send = chain(
       'send',

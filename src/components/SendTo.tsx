@@ -45,11 +45,13 @@ export function SendTo({
       >
         <option value="inbox">Only my Inbox in Orchevia</option>
         <option value="">My Inbox and every service I turned on</option>
-        {!known && services !== null && (
+        {!known && (
           <option value={value}>
-            {pairedBrowser()
-              ? 'A service on the computer'
-              : 'A service that is not set up here'}
+            {services === null
+              ? 'One of your services'
+              : pairedBrowser()
+                ? 'A service on the computer'
+                : 'A service that is not set up here'}
           </option>
         )}
         {(services ?? []).map((service) => (

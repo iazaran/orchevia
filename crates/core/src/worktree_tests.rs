@@ -826,6 +826,8 @@ async fn links_in_the_project_never_lead_a_file_out_of_the_copy(bench: &Bench) {
         ("tracked", whole("reports/new.md")),
         ("near", "reports/new.md".to_string()),
         ("around", "app/../reports/deep/new.md".to_string()),
+        // The first folder is not there yet.
+        ("unmade", "made/../reports/new.md".to_string()),
     ] {
         bench.run(&one("save", &path), run).await;
         let problem = bench.errors(run);

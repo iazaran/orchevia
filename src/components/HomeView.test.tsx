@@ -105,18 +105,24 @@ it('does a task once, right away, without adding a workflow', async () => {
     role: 'deepReview',
     workingDirMode: 'profile',
     workingDir: '/home/me/project',
+    permissionLevel: 'fullAccess',
   });
   fireEvent.click(now);
   const question = await screen.findByRole('dialog', {
     name: 'Which AI should do your tasks?',
   });
   expect(await backend.listRuns()).toHaveLength(0);
-  fireEvent.click(within(question).getByRole('button', { name: /My reader/ }));
+  expect(question).toHaveTextContent('Your task starts as soon as you choose.');
+  const reader = within(question).getByRole('button', { name: /My reader/ });
+  expect(reader).toHaveTextContent(
+    'Works in its folder /home/me/project and with full access to this computer.',
+  );
+  fireEvent.click(reader);
   await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
   // The answer is kept, and the box says who does it, and where.
   expect((await backend.roleMapDefault())['generalPurpose']).toBe(profile.id);
   expect(await screen.findByText(/does it now, in its folder/)).toHaveTextContent(
-    'My reader does it now, in its folder /home/me/project. Change',
+    'My reader does it now, in its folder /home/me/project and with full access to this computer. Change',
   );
   const [run] = await backend.listRuns();
   expect(run?.execution?.file).toEqual({ name: 'Answer this guest', path: '' });
@@ -127,6 +133,36 @@ it('does a task once, right away, without adding a workflow', async () => {
     prompt: 'Answer this guest.\nKeep \\{{their}} name.',
   });
   expect(await backend.listWorkflows()).toEqual(before);
+});
+
+it('starts only the AI that it names, as it names it', async () => {
+  localStorage.clear();
+  seed();
+  const backend = __setMockBackendForTests();
+  for (const one of await backend.listAgentProfiles())
+    await backend.deleteAgentProfile(one.id);
+  const first = await backend.saveAgentProfile({
+    ...createDefaultProfile('claude'),
+    permissionLevel: 'cliSettings',
+  });
+  await useAppStore.getState().refreshProfiles();
+  render(<HomeView />);
+  fireEvent.change(screen.getByLabelText('Describe what you want done'), {
+    target: { value: 'Answer this guest' },
+  });
+  const words = await screen.findByText(/does it now, in a new folder of the task/);
+  // Another device gave it more rights in the meantime.
+  await backend.saveAgentProfile({ ...first, permissionLevel: 'fullAccess' });
+  const now = screen.getByRole('button', { name: 'Do it now' });
+  fireEvent.click(now);
+  await waitFor(() =>
+    expect(words).toHaveTextContent('with full access to this computer'),
+  );
+  await waitFor(() => expect(now).toBeEnabled());
+  expect(await backend.listRuns()).toHaveLength(0);
+  fireEvent.click(now);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('runs'));
+  expect(await backend.listRuns()).toHaveLength(1);
 });
 
 it('shows what is already there for a goal before an AI drafts something new', () => {
@@ -327,14 +363,14 @@ it('shows a running run’s progress, what needs you, this month’s usage and w
 
   const month = screen.getByRole('region', { name: /Usage this month/ });
   await waitFor(() => {
-    expect(within(month).getByText('API value reported').parentElement).toHaveTextContent(
+    expect(within(month).getByText('API value').parentElement).toHaveTextContent(
       'USD 4.50',
     );
   });
   expect(within(month).getByText('1.5M')).toBeInTheDocument();
-  expect(
-    within(month).getByRole('list', { name: /most agent attempts/ }),
-  ).toHaveTextContent('Weekly report12');
+  expect(within(month).getByRole('list', { name: /used an AI most/ })).toHaveTextContent(
+    'Weekly report12',
+  );
   // The month so far, in whole UTC days.
   // A monthly plan's fee for the one day it was used, never the API value.
   const day = now.slice(0, 10);
@@ -465,8 +501,8 @@ it('keeps older waiting runs, says when opening fails, and marks overdue slots d
   expect(within(next).getByText('due now')).toBeInTheDocument();
   // A CLI that reports no tokens shows unknown, never a measured zero.
   const month = screen.getByRole('region', { name: /Usage this month/ });
-  expect(await within(month).findByText('Tokens not reported')).toBeInTheDocument();
-  expect(within(month).getByText('API value not reported')).toBeInTheDocument();
+  expect(await within(month).findByText('Tokens unknown')).toBeInTheDocument();
+  expect(within(month).getByText('API value unknown')).toBeInTheDocument();
 });
 
 it('opens all saved workflows before the first run and counts beyond the six previews', () => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -30,7 +30,6 @@ const stamps = ['Guest mails', 'Weekly report', 'Guest mails', 'A one-time task'
 );
 
 it('counts what the person says a run takes by hand', async () => {
-  await backend.setSetting(BY_HAND_SETTING, '{"deleted":60}');
   render(<TimeBack stamps={stamps} now={now} />);
   const tile = screen.getByRole('button', { name: /Time given back/ });
   expect(tile).toHaveTextContent('Say how long your work takes by hand');
@@ -82,6 +81,51 @@ it('keeps the answers that another device gave in the meantime', async () => {
       'Guest mails': 20,
     }),
   );
+});
+
+it('leaves out deleted workflows once the list is long, never one of another device', async () => {
+  const many = Object.fromEntries(
+    Array.from({ length: 200 }, (_, n) => [`gone-${String(n)}`, 5]),
+  );
+  // Another device made it. This page does not know it yet.
+  const made = await backend.saveWorkflow(createEmptyWorkflow('Made elsewhere'));
+  const mails = await backend.saveWorkflow({
+    ...createEmptyWorkflow('Guest mails'),
+    id: 'Guest mails',
+  });
+  await backend.setSetting(BY_HAND_SETTING, JSON.stringify({ ...many, [made.id]: 30 }));
+  render(<TimeBack stamps={stamps} now={now} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: /Time given back/ }));
+  const field = screen.getByLabelText('By hand: Guest mails');
+  await waitFor(() => expect(field).toBeEnabled());
+  await user.selectOptions(field, '20 min');
+  await waitFor(async () =>
+    expect(JSON.parse((await backend.getSetting(BY_HAND_SETTING)) ?? '')).toEqual({
+      [made.id]: 30,
+      [mails.id]: 20,
+    }),
+  );
+});
+
+it('keeps a newer answer when the one before could not be saved', async () => {
+  const save = backend.setSetting.bind(backend);
+  let refuse = true;
+  vi.spyOn(backend, 'setSetting').mockImplementation((key, value) => {
+    if (!refuse) return save(key, value);
+    refuse = false;
+    return Promise.reject(new Error('The disk is full.'));
+  });
+  render(<TimeBack stamps={stamps} now={now} />);
+  await userEvent.setup().click(screen.getByRole('button', { name: /Time given back/ }));
+  const field = screen.getByLabelText('By hand: Guest mails');
+  await waitFor(() => expect(field).toBeEnabled());
+  fireEvent.change(field, { target: { value: '20' } });
+  fireEvent.change(field, { target: { value: '45' } });
+  await waitFor(async () =>
+    expect(await backend.getSetting(BY_HAND_SETTING)).toBe('{"Guest mails":45}'),
+  );
+  expect(field).toHaveDisplayValue('45 min');
 });
 
 it('changes nothing before it knows the earlier answers', async () => {

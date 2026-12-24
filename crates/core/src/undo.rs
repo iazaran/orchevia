@@ -143,6 +143,11 @@ fn same(a: Option<&Entry>, b: Option<&Entry>) -> bool {
     }
 }
 
+/// They look the same, but nobody could tell for sure.
+fn is_unsure(a: Option<&Entry>, b: Option<&Entry>, times_tell: bool) -> bool {
+    matches!((a, b), (Some(a), Some(b)) if a.is_unsure(b, times_tell))
+}
+
 /// The files of a folder at one moment, by full path.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Look {
@@ -931,7 +936,9 @@ impl Record {
             }
             // Nobody looked there afterwards, so it may well be there.
             match now_at(path, &[Some(was)], &mut budget) {
-                Ok(now) if same(Some(was), now.as_ref()) => {}
+                Ok(now) if same(Some(was), now.as_ref()) => {
+                    self.partial |= is_unsure(Some(was), now.as_ref(), TIMES_TELL);
+                }
                 Ok(now) => {
                     self.change(path, None, Some(was), now.as_ref(), around, &mut budget);
                 }
@@ -1465,6 +1472,7 @@ fn state_of(store: &Store, change: &Change, now: Option<&Entry>) -> Option<FileS
 fn shown(store: &Store, record: &Record) -> RunChanges {
     let mut budget = Budget::new(MAX_TIME, u64::MAX);
     let mut problems = Vec::new();
+    let mut partial = record.partial;
     let files = record
         .changes
         .iter()
@@ -1492,8 +1500,12 @@ fn shown(store: &Store, record: &Record) -> RunChanges {
                     return None;
                 }
             };
+            let Some(state) = state_of(store, change, now.as_ref()) else {
+                partial |= is_unsure(change.before.as_ref(), now.as_ref(), TIMES_TELL);
+                return None;
+            };
             Some(FileChange {
-                state: state_of(store, change, now.as_ref())?,
+                state,
                 seen: seen(now.as_ref()),
                 path: path.clone(),
                 folder,
@@ -1508,7 +1520,7 @@ fn shown(store: &Store, record: &Record) -> RunChanges {
         .collect();
     RunChanges {
         files,
-        partial: record.partial,
+        partial,
         branch_moved: record.moved,
         kept_until: Some(record.at + chrono::Duration::days(KEEP_DAYS)),
         problems,

@@ -247,6 +247,10 @@ pub(crate) fn file_in_copy(worktree: &RunWorktree, path: &Path) -> Option<PathBu
         return None;
     }
     let inside = |at: &Path| {
+        // `C:` alone is the folder that Orchevia works in on this drive.
+        if !at.is_absolute() {
+            return None;
+        }
         let real = crate::paths::real(at).ok()?;
         real.strip_prefix(&worktree.repo).map(PathBuf::from).ok()
     };

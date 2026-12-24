@@ -1,21 +1,6 @@
-// A length of time with its unit, kept as whole seconds (v1.2.0).
+// A length of time with its unit, kept in seconds (v1.2.0).
 import { useId, useState } from 'react';
-
-const UNITS = [
-  { value: 'hours', seconds: 3600 },
-  { value: 'minutes', seconds: 60 },
-  { value: 'seconds', seconds: 1 },
-] as const;
-
-const unitOf = (secs: number): (typeof UNITS)[number] =>
-  UNITS.find((unit) => secs > 0 && secs % unit.seconds === 0) ?? UNITS[1];
-
-/** “3 minutes”, for the limits below and above a field. */
-function plain(secs: number): string {
-  const unit = unitOf(secs);
-  const count = secs / unit.seconds;
-  return `${String(count)} ${count === 1 ? unit.value.slice(0, -1) : unit.value}`;
-}
+import { durationText, unitOf, UNITS } from '../lib/duration';
 
 export function DurationField({
   label,
@@ -25,6 +10,7 @@ export function DurationField({
   max,
   usual,
   hint,
+  parts = 1,
 }: {
   label: string;
   /** `undefined` when nothing is chosen. */
@@ -35,6 +21,8 @@ export function DurationField({
   /** What counts while the field is empty. Without it a time is needed. */
   usual?: number;
   hint?: React.ReactNode;
+  /** How finely a second is kept: 1000 for thousandths. */
+  parts?: number;
 }): React.JSX.Element {
   const id = useId();
   const [unit, setUnit] = useState(() => unitOf(secs ?? usual ?? 60));
@@ -44,10 +32,10 @@ export function DurationField({
     typed ??
     (secs === undefined || secs === 0
       ? ''
-      : String(Number((secs / unit.seconds).toFixed(2))));
+      : String(Number((secs / unit.seconds).toFixed(parts === 1 ? 2 : 3))));
   const read = (text: string, per: number): number | null => {
     if (text.trim() === '') return null;
-    const value = Math.round(Number(text) * per);
+    const value = Math.round(Number(text) * per * parts) / parts;
     return Number.isFinite(value) && value >= min && value <= max ? value : null;
   };
   const wrong =
@@ -103,7 +91,7 @@ export function DurationField({
       </div>
       <span className="field-hint" id={`${id}-hint`} role={wrong ? 'alert' : undefined}>
         {wrong
-          ? `Choose a time from ${plain(min)} to ${plain(max)}. The one before is kept.`
+          ? `Choose a time from ${durationText(min)} to ${durationText(max)}. The one before is kept.`
           : hint}
       </span>
     </div>

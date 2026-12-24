@@ -306,6 +306,10 @@ fn only_the_person_chooses_the_folder() {
     );
     for (path, vars) in [
         ("{{node.own.output}}.md", vec![("node.own.output", " .. ")]),
+        (
+            "in/{{node.own.output}}/../../b.md",
+            vec![("node.own.output", "x")],
+        ),
         ("a\nb.md", vec![]),
         ("report.PDF", vec![]),
         ("{{input.where}}", vec![("input.where", "x.docx")]),
@@ -368,6 +372,19 @@ fn a_link_is_followed_only_when_the_person_named_it() {
         .unwrap()
         .text
         .ends_with("link (2).txt"));
+}
+
+#[test]
+fn a_step_up_never_waits_for_a_folder_that_is_made_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::paths::real(dir.path()).unwrap();
+    assert_eq!(straight(&root.join("new/../a/./b.md")), root.join("a/b.md"));
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(root.join("far/deep")).unwrap();
+        std::os::unix::fs::symlink(root.join("far/deep"), root.join("near")).unwrap();
+        assert_eq!(straight(&root.join("near/../b.md")), root.join("far/b.md"));
+    }
 }
 
 #[test]

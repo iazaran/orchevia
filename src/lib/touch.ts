@@ -17,7 +17,7 @@ import { connectionHost, staysHere } from './ai-services';
 import type { AlertChannel } from './alerts';
 import type { McpServerConfig } from './integrations';
 import { nestedSteps, type WorkflowLookup } from './nested';
-import { siteOf } from './plain-steps';
+import { messageTarget, siteOf } from './plain-steps';
 import { isSeenToRead } from './rehearsal';
 import {
   classifyEdgeLabel,
@@ -149,14 +149,14 @@ function stepTouches(
     case 'agent':
       return agentTouches(node, folder, names, add);
     case 'message': {
-      const to = config.sendTo;
+      const to = messageTarget(config);
       if (to === 'inbox') return add('changes', 'Writes to', 'your Inbox');
       const channel = names.channels?.find((one) => one.id === to)?.name;
       return add(
         'sends',
         'Sends messages to',
         channel ??
-          (to === undefined ? 'where you get your alerts' : 'a service that you choose'),
+          (to === '' ? 'where you get your alerts' : 'a service that you choose'),
       );
     }
     case 'file': {

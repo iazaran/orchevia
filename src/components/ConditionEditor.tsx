@@ -8,6 +8,7 @@ import {
 } from '../lib/conditions';
 import { errorMessage } from '../lib/errors';
 import {
+  comesLater,
   PLAIN_OPS,
   VERDICTS,
   conditionValues,
@@ -40,7 +41,12 @@ export function ConditionEditor({
   const updateActiveWorkflow = useAppStore((s) => s.updateActiveWorkflow);
   // “is exactly” with nothing typed yet is stored like “is empty”. Until the
   // person types, the form keeps the words that were chosen.
-  const [chosen, setChosen] = useState<{ index: number; op: PlainOp } | null>(null);
+  const [chosen, setChosen] = useState<{
+    index: number;
+    op: PlainOp;
+    /** How it is stored. Undo or another device can bring back another one. */
+    stored: ConditionClause['op'];
+  } | null>(null);
   const [text, setText] = useState<{
     condition: string;
     typed: string;
@@ -52,6 +58,9 @@ export function ConditionEditor({
   if (node === undefined) return <></>;
   const condition = node.config.condition ?? { logic: 'or' as const, clauses: [] };
   const groups = conditionValues(workflow, nodeId);
+  const comparesNumbers = condition.clauses.some((clause) =>
+    ['greater', 'greaterOrEqual', 'less', 'lessOrEqual'].includes(plainOp(clause)),
+  );
 
   const save = (next: ConditionConfig): void => {
     updateActiveWorkflow({
@@ -79,7 +88,9 @@ export function ConditionEditor({
         </span>
         {condition.clauses.map((clause, index) => {
           const op =
-            chosen?.index === index && clause.right === '' ? chosen.op : plainOp(clause);
+            chosen?.index === index && clause.right === '' && clause.op === chosen.stored
+              ? chosen.op
+              : plainOp(clause);
           const which = condition.clauses.length > 1 ? ` ${String(index + 1)}` : '';
           const answers = usualAnswers(clause.left);
           const known = groups.some((group) =>
@@ -144,8 +155,9 @@ export function ConditionEditor({
                 value={op}
                 onChange={(e) => {
                   const next = e.target.value as PlainOp;
-                  setChosen({ index, op: next });
-                  change(index, withPlainOp(clause, next));
+                  const changed = withPlainOp(clause, next);
+                  setChosen({ index, op: next, stored: changed.op });
+                  change(index, changed);
                 }}
               >
                 {PLAIN_OPS.map((one) => (
@@ -154,6 +166,11 @@ export function ConditionEditor({
                   </option>
                 ))}
               </select>
+              {comesLater(workflow, nodeId, clause.left) && (
+                <span className="field-hint" role="note">
+                  That step does not come before this one, so there may be no result yet.
+                </span>
+              )}
               {op === 'verdictIs' ? (
                 <>
                   <select
@@ -229,6 +246,8 @@ export function ConditionEditor({
         <span className="field-hint">
           Yes goes on along <strong>yes</strong>, everything else along{' '}
           <strong>no</strong>. Upper and lower case count.
+          {comparesNumbers &&
+            ' “More than” and “less than” need two numbers: with a text, this step fails.'}
         </span>
       </div>
       <details className="more-settings">

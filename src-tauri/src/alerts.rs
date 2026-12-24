@@ -466,6 +466,7 @@ impl Alerts {
     /// step only succeeds when the message arrived.
     async fn message(self: Arc<Self>, message: Message) -> Result<Delivered> {
         let mut channels = self.list()?;
+        let mut missed = Vec::new();
         if let Some(id) = &message.to {
             channels.retain(|channel| &channel.id == id);
             match channels.first() {
@@ -482,15 +483,25 @@ impl Alerts {
                 Some(_) => {}
             }
         }
+        let listed = channels.clone();
         channels.retain(|channel| channel.enabled);
         // Somebody that was added or changed since the engine looked gets
-        // nothing. `send` leaves out who was removed.
+        // nothing. `send` leaves out who is removed from now on.
         if let Some(only) = &message.only {
             let known = |channel: &Channel| {
                 (only.iter())
                     .any(|(id, address)| (id, address) == (&channel.id, &channel.address_id))
             };
             channels.retain(known);
+            for (id, _) in only {
+                if message.to.is_none() && !channels.iter().any(|channel| &channel.id == id) {
+                    let name = (listed.iter().find(|channel| &channel.id == id))
+                        .map_or("A service that is removed now", |channel| &channel.name);
+                    missed.push(format!(
+                        "{name} did not get it: it was changed or switched off at that moment."
+                    ));
+                }
+            }
             if message.to.is_some() && channels.is_empty() {
                 return Err(
                     "Who gets this message changed at that moment, so nothing was sent. Run the workflow again."
@@ -515,7 +526,10 @@ impl Alerts {
                 (channel.name, error)
             });
         }
-        let mut done = Delivered::default();
+        let mut done = Delivered {
+            to: Vec::new(),
+            missed,
+        };
         while let Some(sent) = sends.join_next().await {
             match sent.map_err(|_| "The message could not be sent.")? {
                 (name, None) => done.to.push(name),
@@ -1338,8 +1352,13 @@ mod tests {
                 only: only.clone(),
                 ..message(None)
             };
+            let expected: Vec<String> = (only.iter().flatten())
+                .map(|_| {
+                    "Team did not get it: it was changed or switched off at that moment.".into()
+                })
+                .collect();
             let sent = Arc::clone(&alerts).message(to_all).await.unwrap();
-            assert_eq!(sent, Delivered::default());
+            assert_eq!((sent.to, sent.missed), (vec![], expected));
             let to_one = Message {
                 only,
                 ..message(Some(&team.id))

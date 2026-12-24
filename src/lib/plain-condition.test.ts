@@ -3,6 +3,7 @@ import type { ConditionClause } from './conditions';
 import {
   PLAIN_OPS,
   clauseText,
+  comesLater,
   conditionText,
   conditionValues,
   plainOp,
@@ -31,6 +32,57 @@ const workflow: Workflow = {
     step('which', 'condition', 'Which way?'),
   ],
 };
+
+describe('what a condition can look at', () => {
+  const offered = (edges: [string, string][]): string[] =>
+    conditionValues(
+      {
+        ...workflow,
+        edges: edges.map(([source, target]) => ({
+          id: `${source}-${target}`,
+          source,
+          target,
+        })),
+      },
+      'which',
+    )
+      .flatMap((group) => group.values)
+      .map(({ value }) => value)
+      .filter((value) => value.endsWith('.output'));
+
+  it('is only what comes before it', () => {
+    const line: [string, string][] = [
+      ['start', 'look'],
+      ['look', 'which'],
+      ['which', 'review'],
+      ['review', 'build'],
+    ];
+    expect(offered(line)).toEqual(['node.look.output']);
+    // In a loop, the steps behind it come before it too.
+    expect(offered([...line, ['build', 'look']])).toHaveLength(3);
+    // Nothing leads to it yet: anything but the steps behind it.
+    expect(offered([['which', 'build']])).toEqual([
+      'node.look.output',
+      'node.review.output',
+    ]);
+    const joined = {
+      ...workflow,
+      edges: line.map(([source, target]) => ({
+        id: `${source}-${target}`,
+        source,
+        target,
+      })),
+    };
+    expect(comesLater(joined, 'which', 'node.build.output')).toBe(true);
+    for (const name of [
+      'node.look.output',
+      'node.which.visits',
+      'node.gone',
+      'input.site',
+    ])
+      expect(comesLater(joined, 'which', name)).toBe(false);
+  });
+});
 
 describe('a condition in plain words', () => {
   it('names what a condition looks at', () => {

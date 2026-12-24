@@ -73,7 +73,10 @@ export function RetryEditor({
             min={0}
             max={MAX_WAIT_SECS}
             usual={0}
-            onChange={(secs) => setRetry({ ...retry, delayMs: (secs ?? 0) * 1000 })}
+            parts={1000}
+            onChange={(secs) =>
+              setRetry({ ...retry, delayMs: Math.round((secs ?? 0) * 1000) })
+            }
           />
           <label className="check-row">
             <input

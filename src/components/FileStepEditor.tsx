@@ -14,6 +14,7 @@ import { originsOf } from '../lib/outside';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { BrowseButton, DirPicker } from './DirPicker';
 import { InsertValue } from './InsertValue';
+import { Notice } from './Notice';
 import { useSampleValues } from './PlainStepEditors';
 
 const ACTIONS: { value: FileAction; label: string }[] = [
@@ -59,6 +60,8 @@ export function FileStepEditor({
     save({ path: joinPlace(both.folder, both.name) });
   };
 
+  // Only a workflow from elsewhere has a folder just for this step.
+  const own = (node.config.workingDir ?? '').trim();
   const text = work.text ?? '';
   const writes = writesFile(work);
   let example = '';
@@ -94,6 +97,23 @@ export function FileStepEditor({
         <span className="field-hint">{HINTS[work.action]}</span>
       </div>
 
+      {own !== '' && (
+        <Notice inline variant="warn">
+          This step has a folder of its own: <code>{own}</code>. A name or folder without
+          a whole path is looked for there, not in the folder of the workflow.{' '}
+          <button
+            type="button"
+            className="btn btn-ghost btn-inline"
+            onClick={() => {
+              const { workingDir: _own, ...config } = node.config;
+              onChange(config);
+            }}
+          >
+            Use the folder of the workflow
+          </button>
+        </Notice>
+      )}
+
       {!writes && (
         <>
           <DirPicker
@@ -118,7 +138,7 @@ export function FileStepEditor({
           <DirPicker
             id={`${id}-folder`}
             label="Folder"
-            placeholder="The folder of this workflow"
+            placeholder={own === '' ? 'The folder of this workflow' : own}
             value={parts.folder}
             onChange={(folder) => place({ folder: folder.trim() })}
           />

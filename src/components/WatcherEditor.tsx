@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
+import { changeStored } from '../lib/stored-workflow';
 import { mailRefused, mailServiceAt, mailServiceOf } from '../lib/mail-services';
 import {
   automationTriggerInputs,
@@ -456,9 +457,9 @@ function ArrivalNotice({
   const add = (): void => {
     setBusy(true);
     setError(null);
-    getBackend()
-      .saveWorkflow(withArrival(workflow, form.kind))
-      .then(() => useAppStore.getState().refreshWorkflows())
+    changeStored(workflow.id, (stored) =>
+      usesArrival(stored, form.kind) ? null : withArrival(stored, form.kind),
+    )
       .then(() => setTold(workflow.id))
       .catch((err: unknown) => setError(errorMessage(err)))
       .finally(() => setBusy(false));
@@ -677,18 +678,22 @@ export function WatcherEditor({
   const save = (): void => {
     setSaving(true);
     setSaveError(null);
+    const move = (from: string, to: string): Promise<boolean> =>
+      changeStored(form.workflowId, (stored) =>
+        stored.defaults?.repoDir === from
+          ? setWorkflowDefaults(stored, to, stored.defaults.branch ?? '')
+          : null,
+      );
     void (async () => {
+      const folder = ready.repoDir.trim();
+      let moved = false;
       try {
-        const folder = ready.repoDir.trim();
-        if (sharesFolder && folder !== '' && folder !== begunIn) {
-          await getBackend().saveWorkflow(
-            setWorkflowDefaults(workflow, folder, workflow.defaults?.branch ?? ''),
-          );
-          setBegunIn(folder);
-          await useAppStore.getState().refreshWorkflows();
-        }
+        if (sharesFolder && folder !== '' && folder !== begunIn)
+          moved = await move(begunIn, folder);
         await onSave(withApproval(withOverrides(ready, workflow), nested.risks));
       } catch (err: unknown) {
+        // Without the watcher, the workflow keeps the folder that it had.
+        if (moved) await move(folder, begunIn).catch(() => setBegunIn(folder));
         setSaveError(errorMessage(err));
         setSaving(false);
       }

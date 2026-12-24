@@ -153,6 +153,17 @@ describe('what can be another one the next time', () => {
     expect(partsOf('Say hello.')).toEqual([]);
   });
 
+  it('offers only parts that it can ask for', () => {
+    expect(
+      partsOf(
+        'Read /in/2026-12-24.csv, then “see https://a.example/x now” on 2026-12-31',
+      ),
+    ).toEqual([
+      { kind: 'link', last: 'https://a.example/x' },
+      { kind: 'date', last: '2026-12-31' },
+    ]);
+  });
+
   it('asks for a part everywhere it stands, and only there', () => {
     const first = askEachTime('Write to Ana. Ana likes bananas, not Anas.', ' Ana ');
     expect(first).toEqual({
@@ -176,6 +187,15 @@ describe('what can be another one the next time', () => {
     // The name of a value that is there already stays as it is.
     expect(askEachTime('Open {{input.link}}, my link', 'link')?.prompt).toBe(
       'Open {{input.link}}, my {{input.text}}',
+    );
+    // A name in a path, an address or a longer word is something else.
+    expect(
+      askEachTime(
+        'Write to Ana, open /reports/Ana.pdf and Ana.md, mail Ana@example.org and hi@Ana.org, but not Ana-May. Ana’s are fine.',
+        'Ana',
+      )?.prompt,
+    ).toBe(
+      'Write to {{input.text}}, open /reports/Ana.pdf and Ana.md, mail Ana@example.org and hi@Ana.org, but not Ana-May. {{input.text}}’s are fine.',
     );
     for (const words of ['', '  ', 'missing', '{{input.text}}'])
       expect(askEachTime(first?.prompt ?? '', words)).toBeNull();

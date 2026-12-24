@@ -111,6 +111,13 @@ it('shows what is wrong also when no file is left in the list', async () => {
   expect(await screen.findByText('Its folder is somewhere else now.')).toBeVisible();
 });
 
+it('says that the list is not complete, also when it is empty', async () => {
+  vi.spyOn(backend, 'runChanges').mockResolvedValue({ ...NO_CHANGES, partial: true });
+  render(<UndoFiles run={run} onDone={vi.fn()} />);
+  expect(await screen.findByText(/Some files could not be looked at/)).toBeVisible();
+  expect(screen.queryByRole('button')).toBeNull();
+});
+
 it('says nothing about a run that changed no file', async () => {
   const { container } = render(<UndoFiles run={run} onDone={vi.fn()} />);
   await vi.waitFor(() => expect(container).toBeEmptyDOMElement());

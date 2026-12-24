@@ -1,6 +1,6 @@
 import { writesFile } from './file-step';
 import { renderPromptLenient, renderPromptStrict } from './agents';
-import { waitText } from './plain-steps';
+import { messageTarget, waitText } from './plain-steps';
 import { noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
 import { stepLabel } from './run-report';
 import { webRequestAddress, webRequestJson } from './web-request';
@@ -118,9 +118,9 @@ function would(
       const { title, body } = mockMessage(config, vars, workflow.name);
       // The preview has no such services, so none is set up.
       const place =
-        (config.sendTo ?? '') === ''
+        messageTarget(config) === ''
           ? 'your Inbox and every service that is on'
-          : config.sendTo === 'inbox'
+          : messageTarget(config) === 'inbox'
             ? 'your Inbox'
             : 'a service that is not set up';
       return { what: `Send “${title}” to ${place}`, text: body };

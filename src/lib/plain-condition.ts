@@ -9,7 +9,7 @@ import {
   type ConditionClause,
   type ConditionConfig,
 } from './conditions';
-import { NODE_KIND_META, type Workflow } from './workflow';
+import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
 
 /** What a clause asks. An empty text on the right has words of its own. */
 export type PlainOp = ClauseOp | 'isEmpty' | 'isNotEmpty';
@@ -90,10 +90,42 @@ export interface ValueGroup {
   values: { value: string; label: string }[];
 }
 
+/**
+ * The steps that can be done before this one. A step that nothing leads to yet
+ * can still come after any other, except the ones behind it.
+ */
+function stepsBefore(workflow: Workflow, nodeId: string): Set<string> {
+  const joined = workflow.edges.some((edge) => edge.target === nodeId);
+  const behind = reachableFrom(workflow, nodeId);
+  return new Set(
+    workflow.nodes
+      .map((node) => node.id)
+      .filter((id) =>
+        id === nodeId
+          ? false
+          : joined
+            ? reachableFrom(workflow, id).has(nodeId)
+            : !behind.has(id),
+      ),
+  );
+}
+
+/** Whether `node.a.output` is about a step that is never done before this one. */
+export function comesLater(workflow: Workflow, nodeId: string, name: string): boolean {
+  const [scope, id = ''] = name.split('.');
+  return (
+    scope === 'node' &&
+    id !== nodeId &&
+    workflow.nodes.some((node) => node.id === id) &&
+    !stepsBefore(workflow, nodeId).has(id)
+  );
+}
+
 /** What a condition can look at: results first, then what is known about a step. */
 export function conditionValues(workflow: Workflow, nodeId: string): ValueGroup[] {
+  const before = stepsBefore(workflow, nodeId);
   const steps = workflow.nodes.filter(
-    (node) => node.id !== nodeId && !['start', 'end', 'condition'].includes(node.type),
+    (node) => before.has(node.id) && !['start', 'end', 'condition'].includes(node.type),
   );
   const named = (name: string): { value: string; label: string } => ({
     value: name,
