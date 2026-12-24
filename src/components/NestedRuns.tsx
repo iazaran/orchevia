@@ -124,17 +124,17 @@ export function StartedBy({
       alive = false;
     };
   }, [parentRunId, nodeId]);
-  const item =
-    origin.item === undefined
-      ? ''
-      : ` · Item ${String(origin.index + 1)} of ${String(origin.total)}: “${origin.item}”`;
+  const { item, index, total } = origin;
   return (
     <p className="field-hint started-by">
       <span>
-        {parent === null
-          ? 'Started by a step of another run'
-          : `Started by “${parent.step}”`}
-        {item}
+        {item === undefined
+          ? parent === null
+            ? 'Started by a step of another run'
+            : `Started by “${parent.step}”`
+          : parent === null
+            ? `Started by a step of another run, item ${String(index + 1)} of ${String(total)}: ${item}`
+            : `Started by “${parent.step}”, item ${String(index + 1)} of ${String(total)}: ${item}`}
       </span>{' '}
       <button className="btn btn-ghost btn-inline" onClick={() => onOpen(parentRunId)}>
         Open {parent === null ? 'that run' : `the run of “${parent.name}”`}
