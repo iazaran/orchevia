@@ -78,7 +78,10 @@ impl Bench {
 
     /// An AI tool that writes down how it was called and what it was asked.
     fn ai(&self, adapter: &str) -> AgentProfile {
-        let cli = self.dir.path().join(adapter);
+        // `can_only_read` knows this name of a folder in tests.
+        let programs = self.dir.path().join("stand-in");
+        std::fs::create_dir_all(&programs).expect("programs");
+        let cli = programs.join(adapter);
         let folder = self.folder();
         let answer = json!({"type": "result", "is_error": false, "result": "An idea"});
         std::fs::write(
@@ -354,6 +357,38 @@ async fn a_step_that_is_only_shown_needs_nothing_and_leaves_nothing() {
     assert_eq!(bench.would("gemini")["reason"], "program");
     let folder = run.execution.workspace.expect("folder");
     assert!(!std::path::Path::new(&folder).exists());
+    // An empty folder that was there before is the person's.
+    std::fs::create_dir_all(&folder).expect("folder");
+    bench.db.delete_run("r").expect("deleted");
+    bench.rehearse(&workflow).await;
+    assert!(std::path::Path::new(&folder).exists());
+}
+
+#[tokio::test]
+async fn only_what_was_rehearsed_runs_for_real() {
+    let bench = Bench::new();
+    let say = |words: &str| {
+        json!({"id": "say", "type": "command",
+            "config": {"executable": "echo", "args": [words]}})
+    };
+    let below = bench.workflow("below", vec![say("hi")]);
+    bench.db.upsert_workflow(&below).expect("saved");
+    let step = json!({"id": "go", "type": "workflow", "config": {"workflowId": "below"}});
+    let top = bench.workflow("w", vec![step]);
+    bench.db.upsert_workflow(&top).expect("saved");
+    bench.rehearse(&top).await;
+    let engine = Engine::new(Arc::clone(&bench.db), CancellationRegistry::default());
+    engine.check_rehearsed("r", &top).expect("the same");
+    // Saved again without a change.
+    bench.db.upsert_workflow(&below).expect("saved");
+    engine.check_rehearsed("r", &top).expect("still the same");
+    let mut other = top.clone();
+    other.name = "Another".into();
+    assert!(engine.check_rehearsed("r", &other).is_err());
+    assert!(engine.check_rehearsed("gone", &top).is_err());
+    let changed = bench.workflow("below", vec![say("something else")]);
+    bench.db.upsert_workflow(&changed).expect("saved");
+    assert!(engine.check_rehearsed("r", &top).is_err());
 }
 
 #[tokio::test]

@@ -80,7 +80,7 @@ pub async fn search(query: &str) -> Result<Vec<RegistryApp>, String> {
         if !cursor.is_empty() {
             address.query_pairs_mut().append_pair("cursor", &cursor);
         }
-        let (text, _) = download(address.as_str(), MAX_PAGE_BYTES, None, false).await?;
+        let (text, _) = download(address.as_str(), MAX_PAGE_BYTES, None, None).await?;
         let page: Value =
             serde_json::from_str(&text).map_err(|_| "The app registry sent an unknown answer.")?;
         found.extend(read_page(&page, &words));

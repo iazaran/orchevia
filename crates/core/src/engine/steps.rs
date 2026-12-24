@@ -130,7 +130,11 @@ pub(super) async fn web_request(
             })
         },
         flag,
-        !task.origins.choose_host(&request.url),
+        crate::web_request::Reach {
+            typed: !task.origins.choose_host(&request.url),
+            only_reads: task.execution.options.rehearsal
+                && task.node.config.only_reads != Some(true),
+        },
     )
     .await;
     let (answer, problem) = match result {

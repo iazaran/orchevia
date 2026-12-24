@@ -737,6 +737,12 @@ async fn perform(
             let below = orchevia_core::nested::below(&state.db, &w);
             orchevia_core::browser_inputs::check(&w, &below, &inputs, &home, root.as_deref())?;
         }
+        if let Some(rehearsal) = args["rehearsed"].as_str() {
+            state
+                .engine
+                .check_rehearsed(rehearsal, &w)
+                .map_err(|e| e.to_string())?;
+        }
         let started = commands::start_saved(&state, w, inputs, options)?;
         if cmd == "start_form" {
             if let Some(c) = session.controls.as_mut() {

@@ -829,6 +829,7 @@ impl Engine {
         let above = self.worktrees_above(nested.as_ref())?;
         let mut execution = RunExecution {
             workspace,
+            workspace_is_new: false,
             worktree: None,
             // The same memory text: a recovery continues what the failed run
             // knew. Its own entry is added when it ends.
@@ -1293,6 +1294,28 @@ impl Engine {
         (merged, issues)
     }
 
+    /// "Run it for real" does what the rehearsal showed: this workflow and
+    /// those that it runs are still the ones that were rehearsed.
+    pub fn check_rehearsed(&self, rehearsal: &str, workflow: &Workflow) -> Result<(), EngineError> {
+        let run = self.db.get_run(rehearsal)?;
+        let known = run
+            .is_some_and(|run| run.execution.options.rehearsal && run.workflow_id == workflow.id);
+        let whole = known
+            && self
+                .db
+                .get_run_snapshot(rehearsal)?
+                .is_some_and(|then| then == *workflow);
+        let then = self.db.nested_definitions(rehearsal)?;
+        let now = crate::nested::below(&self.db, workflow);
+        if whole && then == now {
+            return Ok(());
+        }
+        Err(EngineError::Validation(
+            "This workflow, or one that it runs, changed after the rehearsal. Rehearse it again."
+                .into(),
+        ))
+    }
+
     /// Validate (structure + inputs + agent availability), persist the run
     /// with merged input values, and leave execution to [`Engine::execute`].
     pub fn start_run(
@@ -1609,6 +1632,10 @@ impl Engine {
                 worktree,
                 options: options.clone(),
                 resolved_limits,
+                workspace_is_new: options.rehearsal
+                    && workspace
+                        .as_ref()
+                        .is_some_and(|folder| !std::path::Path::new(folder).exists()),
                 workspace,
                 memory,
                 nested,

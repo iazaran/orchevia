@@ -1926,6 +1926,22 @@ it('aggregates usage over more than fifty runs with date boundaries', async () =
 }, 20000);
 
 describe('mock parity with the desktop backend', () => {
+  it('runs for real only what was rehearsed', async () => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const workflow = createEmptyWorkflow('Rehearsed');
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(workflow.id, {}, { rehearsal: true });
+    const again = (id: string): Promise<{ runId: string }> =>
+      backend.runWorkflow(workflow.id, {}, {}, undefined, id);
+    await expect(again('gone')).rejects.toThrow('Rehearse it again');
+    const { runId: real } = await again(runId);
+    // A real run is no rehearsal.
+    await expect(again(real)).rejects.toThrow('Rehearse it again');
+    await backend.saveWorkflow({ ...workflow, name: 'Another' });
+    await expect(again(runId)).rejects.toThrow('Rehearse it again');
+  });
+
   it('keeps schedules, notification choices and custom models across a reload', async () => {
     localStorage.clear();
     const backend = __setMockBackendForTests();

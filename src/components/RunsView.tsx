@@ -1260,6 +1260,7 @@ export function RunsView(): React.JSX.Element {
         run.inputs ?? {},
         forReal ? options : { ...options, ...(rehearsal && { rehearsal }) },
         saved?.updatedAt,
+        ...(forReal ? [run.id] : []),
       );
       await refreshRuns();
       await selectRun(started.runId);

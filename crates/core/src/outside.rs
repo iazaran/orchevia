@@ -155,13 +155,13 @@ impl Origins {
             // Whoever runs the service wrote its answer.
             NodeKind::Http => Some(Outside::Text),
             NodeKind::Agent => (read.is_some() || handed).then_some(Outside::Told),
-            NodeKind::Data | NodeKind::Command | NodeKind::Mcp | NodeKind::Workflow => {
-                read.map(|kind| match kind {
-                    Outside::Told => Outside::Told,
-                    _ => Outside::Text,
-                })
-            }
-            _ => None,
+            // They say nothing of their own.
+            NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Wait => None,
+            // The others give back what they got, or an answer to it.
+            _ => read.map(|kind| match kind {
+                Outside::Told => Outside::Told,
+                _ => Outside::Text,
+            }),
         }
     }
 

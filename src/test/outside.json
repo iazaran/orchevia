@@ -79,7 +79,8 @@
     ],
     "origins": {
       "node.clean": "text",
-      "node.low": "text"
+      "node.low": "text",
+      "node.ask": "text"
     },
     "problems": []
   },
@@ -393,5 +394,55 @@
     ],
     "origins": null,
     "problems": []
+  },
+  {
+    "name": "a message and an approval give back what they got",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "say",
+        "type": "message",
+        "label": "say",
+        "config": {
+          "message": "New: {{input.mailText}}"
+        }
+      },
+      {
+        "id": "ok",
+        "type": "approval",
+        "label": "ok",
+        "config": {
+          "message": "Send {{node.say.output}}?"
+        }
+      },
+      {
+        "id": "note",
+        "type": "github",
+        "label": "note",
+        "config": {
+          "githubOp": {
+            "op": "commentIssue",
+            "number": 1,
+            "body": "{{node.say.output}}"
+          }
+        }
+      },
+      {
+        "id": "sh",
+        "type": "command",
+        "label": "sh",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{node.say.output}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.say": "text",
+      "node.ok": "text",
+      "node.note": "text",
+      "node.sh": "text"
+    },
+    "problems": ["sh"]
   }
 ]

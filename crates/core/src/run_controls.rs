@@ -91,6 +91,10 @@ pub struct RunExecution {
     /// waiting, and its Files still look in the right place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// A rehearsal whose workspace folder was not there before (v1.2.0). It
+    /// goes again when nothing is in it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub workspace_is_new: bool,
     /// The run's own Git worktree (v1.1.0), when the workflow asks for one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::RunWorktree>,

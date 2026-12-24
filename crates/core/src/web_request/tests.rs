@@ -113,7 +113,10 @@ async fn go(request: &WebRequest, tries: u32) -> Result<Answer, Failed> {
         tries,
         |_| Duration::ZERO,
         &flag,
-        true,
+        Reach {
+            typed: true,
+            ..Reach::default()
+        },
     )
     .await
 }
@@ -358,9 +361,46 @@ async fn a_cancelled_run_stops_waiting_for_an_answer() {
     let started = std::time::Instant::now();
     let limit = Duration::from_secs(30);
     let vars = HashMap::new();
-    let failed = send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, true).await;
+    let reach = Reach {
+        typed: true,
+        ..Reach::default()
+    };
+    let failed = send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, reach).await;
     assert!(failed.unwrap_err().cancelled);
     assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn a_rehearsal_follows_no_address_that_acts() {
+    let on = |to: &str| answer("302 Found", &format!("Location: {to}\r\n"), "");
+    let (base, served) = serve(vec![
+        on("/list"),
+        answer("200 OK", "", "fine"),
+        on("/orders/%64elete?id=1"),
+    ]);
+    let flag = Arc::new(AtomicBool::new(false));
+    let read = |url: String| {
+        let flag = Arc::clone(&flag);
+        async move {
+            let request = WebRequest {
+                url,
+                ..Default::default()
+            };
+            let reach = Reach {
+                typed: true,
+                only_reads: true,
+            };
+            let limit = Duration::from_secs(10);
+            let vars = HashMap::new();
+            send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, reach).await
+        }
+    };
+    assert_eq!(read(format!("{base}/a")).await.unwrap().text, "fine");
+    let failed = read(format!("{base}/b")).await.unwrap_err();
+    assert!(failed.message.contains("only reads"), "{}", failed.message);
+    // Nothing is even asked at an address that acts.
+    assert!(read(format!("{base}/send")).await.is_err());
+    assert_eq!(served.join().unwrap().len(), 3);
 }
 
 #[tokio::test]

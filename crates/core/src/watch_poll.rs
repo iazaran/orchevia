@@ -61,7 +61,10 @@ pub(crate) const CHANGED: &str =
 #[derive(Debug, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Dispatch {
-    at: DateTime<Utc>,
+    /// The runs that were there before. A new one with these values is this
+    /// event's, also when an earlier event had the same words.
+    #[serde(default)]
+    known: Vec<String>,
     /// The state in which the event still waits.
     before: serde_json::Value,
     event: HashMap<String, String>,
@@ -200,8 +203,12 @@ impl Scheduler {
             );
         }
         let key = watcher_setting_key(watcher, "dispatch");
+        let known = self
+            .db
+            .list_workflow_runs(&watcher.workflow_id, 100)
+            .map_err(|e| e.to_string())?;
         let dispatch = Dispatch {
-            at: Utc::now(),
+            known: known.into_iter().map(|run| run.id).collect(),
             before: serde_json::to_value(before).map_err(|e| e.to_string())?,
             event: event.clone(),
         };
@@ -228,9 +235,8 @@ impl Scheduler {
                 .db
                 .list_workflow_runs(&watcher.workflow_id, 100)
                 .map_err(|e| e.to_string())?;
-            let slack = chrono::Duration::seconds(5);
             let began = runs.iter().any(|run| {
-                run.started_at >= dispatch.at - slack
+                !dispatch.known.contains(&run.id)
                     && dispatch
                         .event
                         .iter()

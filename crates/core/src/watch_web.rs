@@ -78,8 +78,9 @@ struct PageState {
     /// New text, in parts that each fit into one run.
     waiting: Vec<String>,
     read_at: Option<DateTime<Utc>>,
-    /// The last look found another page altogether, such as an error page.
-    odd: bool,
+    /// The lines of another page altogether, such as an error page, that the
+    /// last look found.
+    odd: Vec<String>,
     changes: u32,
 }
 
@@ -179,7 +180,10 @@ async fn read_web(address: &str, keep: Keep) -> Result<crate::web_request::Answe
         1,
         |_| Duration::ZERO,
         &flag,
-        true,
+        crate::web_request::Reach {
+            typed: true,
+            ..Default::default()
+        },
     )
     .await
     .map_err(|failed| failed.message)
@@ -391,8 +395,8 @@ impl Scheduler {
             // An error page or a question for people is not news. A page that
             // really is another one still is at the next look.
             let strange = !known.is_empty() && !marks.iter().any(|mark| known.contains(mark));
-            if strange && !state.odd {
-                state.odd = true;
+            if strange && !state.odd.iter().any(|mark| marks.contains(mark)) {
+                state.odd = marks;
                 self.save_watch_state(watcher, &state)?;
                 return quiet("the page looks completely different. If it stays so, that counts");
             }
@@ -417,7 +421,7 @@ impl Scheduler {
             state.changes = if news && !first { state.changes + 1 } else { 0 };
             let all = marks.len();
             state.lines = marks;
-            state.odd = false;
+            state.odd = Vec::new();
             self.save_watch_state(watcher, &state)?;
             if state.changes == RESTLESS {
                 self.notify(
@@ -732,10 +736,24 @@ impl Scheduler {
             let since = state.since?;
             Some((state, since))
         }) else {
-            let since = Utc::now() - slack;
+            // Whatever ended before now is not news, however many there are.
+            let mut since = Utc::now() - slack;
+            let mut handled: Vec<(String, DateTime<Utc>)> = Vec::new();
+            loop {
+                let page = ended(since)?;
+                let last = page.last().map(|(_, at)| *at);
+                handled.retain(|run| !page.contains(run));
+                let full = page.len() >= RUNS_PAGE;
+                handled.extend(page);
+                match last.filter(|at| full && *at > since) {
+                    Some(at) => since = at,
+                    None => break,
+                }
+            }
+            since = Utc::now() - slack;
             let state = RunState {
                 since: Some(since),
-                handled: ended(since)?,
+                handled,
                 waiting: Vec::new(),
             };
             self.save_watch_state(watcher, &state)?;

@@ -376,8 +376,8 @@ Orchevia decides with the values filled in, right before the step. A `git log` t
 
 The run is labeled **REHEARSAL**. **What it would have done** lists every held back step, and
 opens the exact text of a message or request. **Run it for real** starts the same workflow with
-the same answers. The AI is asked again, so its words can differ. If you changed the workflow in the
-meantime, the button is **Rehearse it again**.
+the same answers. The AI is asked again, so its words can differ. Only what you rehearsed can start
+this way: if this workflow or one that it runs changed in the meantime, rehearse it again.
 
 - AI steps count for your plan, credit and limits, like in a real run.
 - A step that was only shown needs no key, program or service, so you can rehearse before you

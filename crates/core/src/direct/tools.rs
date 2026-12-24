@@ -105,7 +105,7 @@ struct Files {
 pub struct Toolbox {
     stop: Arc<AtomicBool>,
     files: Option<Files>,
-    web: bool,
+    web: Option<crate::services::Pages>,
     apps: Vec<Arc<App>>,
     app_tools: Vec<AppTool>,
     pub list: Vec<Tool>,
@@ -124,7 +124,7 @@ impl Toolbox {
     pub fn new(
         folder: Option<PathBuf>,
         files: FileAccess,
-        web: bool,
+        web: Option<crate::services::Pages>,
         protocol: Protocol,
         stop: &Arc<AtomicBool>,
     ) -> Self {
@@ -223,7 +223,7 @@ impl Toolbox {
                 &["file_path", "old_string", "new_string"],
             ));
         }
-        if self.web {
+        if self.web.is_some() {
             list.push(tool(
                 "WebFetch",
                 "Read the text of a web page or of a file on the internet.",
@@ -275,7 +275,7 @@ impl Toolbox {
 
     pub async fn run(&self, name: &str, input: &Value) -> Output {
         let answer = match name {
-            "WebFetch" if self.web => self.page(input).await,
+            "WebFetch" if self.web.is_some() => self.page(input).await,
             _ => match self.app_tools.iter().find(|tool| tool.name == name) {
                 Some(tool) => self.app(tool, input).await,
                 None => self.file(name, input).await,
@@ -307,7 +307,7 @@ impl Toolbox {
 
     async fn page(&self, input: &Value) -> Answer {
         let address = wanted(input, "url")?;
-        let (raw, at) = crate::services::download(address, MAX_PAGE, None, true)
+        let (raw, at) = crate::services::download(address, MAX_PAGE, None, self.web)
             .await
             .map_err(|problem| match problem.contains("own network") {
                 true => "Pages on the own network of this computer are not read here.".into(),

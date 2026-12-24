@@ -433,11 +433,11 @@ async fn a_saved_step_never_reads_an_unknown_description_by_itself() {
 
 #[tokio::test]
 async fn a_page_cannot_lead_into_the_own_network() {
-    let error = download("https://nowhere.invalid/openapi.json", 10, None, false)
+    let error = download("https://nowhere.invalid/openapi.json", 10, None, None)
         .await
         .unwrap_err();
     assert!(error.contains("cannot be reached"), "{error}");
-    let error = download("http://127.0.0.1:9/openapi.json", 10, None, false)
+    let error = download("http://127.0.0.1:9/openapi.json", 10, None, None)
         .await
         .unwrap_err();
     assert!(error.contains("your own network"), "{error}");
@@ -445,7 +445,7 @@ async fn a_page_cannot_lead_into_the_own_network() {
         "http://127.0.0.1:9/openapi.json",
         10,
         Some("127.0.0.1"),
-        false,
+        None,
     )
     .await
     .unwrap_err();

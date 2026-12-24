@@ -33,17 +33,17 @@ fn a_model_gets_only_the_tools_it_may_use() {
             .map(|tool| tool.name.clone())
             .collect::<Vec<_>>()
     };
-    assert!(names(FileAccess::None, false).is_empty());
-    assert_eq!(names(FileAccess::Read, false), ["Read", "Glob", "Grep"]);
+    assert!(names(FileAccess::None, None).is_empty());
+    assert_eq!(names(FileAccess::Read, None), ["Read", "Glob", "Grep"]);
     assert_eq!(
-        names(FileAccess::Write, true),
+        names(FileAccess::Write, Some(crate::services::Pages::All)),
         ["Read", "Glob", "Grep", "Write", "Edit", "WebFetch"]
     );
     // Without a folder there are no files.
     let toolbox = Toolbox::new(
         None,
         FileAccess::Write,
-        false,
+        None,
         Protocol::Chat,
         &Arc::default(),
     );
@@ -325,7 +325,7 @@ async fn pages_of_the_own_network_are_not_read() {
     let toolbox = Toolbox::new(
         None,
         FileAccess::None,
-        true,
+        Some(crate::services::Pages::All),
         Protocol::Chat,
         &Arc::default(),
     );
@@ -337,10 +337,24 @@ async fn pages_of_the_own_network_are_not_read() {
         let answer = toolbox.run("WebFetch", &json!({ "url": url })).await;
         assert!(answer.failed, "{url}");
     }
+    let rehearses = Toolbox::new(
+        None,
+        FileAccess::None,
+        Some(crate::services::Pages::OnlyRead),
+        Protocol::Chat,
+        &Arc::default(),
+    );
+    let answer = rehearses
+        .run(
+            "WebFetch",
+            &json!({"url": "https://example.com/unsubscribe"}),
+        )
+        .await;
+    assert!(answer.failed && answer.text.contains("rehearsal"));
     let off = Toolbox::new(
         None,
         FileAccess::None,
-        false,
+        None,
         Protocol::Chat,
         &Arc::default(),
     );

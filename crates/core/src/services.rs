@@ -367,7 +367,7 @@ async fn directory(folder: &Path) -> Result<Vec<ServiceInfo>, String> {
             return Ok(kept);
         }
     }
-    let list = match download(DIRECTORY, MAX_DOWNLOAD, None, false).await {
+    let list = match download(DIRECTORY, MAX_DOWNLOAD, None, None).await {
         Ok((raw, _)) => slim(&raw)?,
         // An old list is better than none.
         Err(error) => return read().ok_or(error),
@@ -453,15 +453,23 @@ fn cached(folder: &Path, source: &str) -> PathBuf {
     folder.join(format!("{short}.json"))
 }
 
+/// Which pages an AI may open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pages {
+    All,
+    /// In a rehearsal: none whose address names an action.
+    OnlyRead,
+}
+
 /// Reads an address of the internet. Only a host that the person named, in
 /// `own`, may be on this computer or its network: a page or a redirect cannot
-/// lead there. `direct` leaves out a proxy, which would look up the host by
-/// itself: for addresses that no person has seen.
+/// lead there. `for_ai` leaves out a proxy, which would look up the host by
+/// itself: no person has seen such an address.
 pub(crate) async fn download(
     address: &str,
     most: usize,
     own: Option<&str>,
-    direct: bool,
+    for_ai: Option<Pages>,
 ) -> Result<(String, String), String> {
     let mut url = reqwest::Url::parse(address)
         .ok()
@@ -469,13 +477,18 @@ pub(crate) async fn download(
         .ok_or("Enter a full web address, starting with https://.")?;
     let mut hops = 0;
     let (host, mut response) = loop {
+        if for_ai == Some(Pages::OnlyRead) && crate::rehearsal::acts(url.as_str()) {
+            return Err(
+                "This address may do something, and this is a rehearsal that only reads.".into(),
+            );
+        }
         let host = url.host_str().unwrap_or_default().to_string();
         let mut client = reqwest::Client::builder()
             .timeout(Duration::from_secs(90))
             .connect_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("Orchevia/", env!("CARGO_PKG_VERSION")));
-        if direct {
+        if for_ai.is_some() {
             client = client.no_proxy();
         }
         if own != Some(host.as_str()) {
@@ -613,14 +626,14 @@ async fn description(source: &str) -> Result<(Value, String), String> {
         .ok()
         .filter(|_| !trusted(source));
     let own = named.as_ref().and_then(|url| url.host_str());
-    let (raw, address) = download(source, MAX_DOWNLOAD, own, false).await?;
+    let (raw, address) = download(source, MAX_DOWNLOAD, own, None).await?;
     if let Some(value) = parse(&raw) {
         return Ok((value, address));
     }
     const NONE: &str = "No service description was found at this address. Search the help pages of the service for “OpenAPI” or “Swagger” and paste that address.";
     let base = reqwest::Url::parse(&address).map_err(|_| NONE)?;
     for link in links(&raw, &base) {
-        if let Ok((raw, address)) = download(link.as_str(), MAX_DOWNLOAD, own, false).await {
+        if let Ok((raw, address)) = download(link.as_str(), MAX_DOWNLOAD, own, None).await {
             if let Some(value) = parse(&raw) {
                 return Ok((value, address));
             }

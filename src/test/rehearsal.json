@@ -350,7 +350,7 @@
       },
       "adapter": "codex",
       "executable": "/opt/codex/codex",
-      "shown": null
+      "shown": "program"
     }
   ],
   "commands": [
@@ -391,6 +391,9 @@
     ["https://a.example/how-to-send-mail", false],
     ["https://a.example/create-user", true],
     ["https://a.example/SEND", true],
+    ["https://a.example/%73end", true],
+    ["https://a.example/%2Fsend", false],
+    ["https://a.example/100%/%zz", false],
     ["https://a.example/x?action=delete", true],
     ["https://a.example/x?Method=photos.delete", true],
     ["https://a.example/x?name=delete", false],

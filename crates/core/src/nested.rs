@@ -1094,7 +1094,7 @@ impl SqliteDb {
     }
 
     /// All workflows that a first run kept for the steps below it.
-    fn nested_definitions(&self, first: &str) -> DbResult<Tree> {
+    pub(crate) fn nested_definitions(&self, first: &str) -> DbResult<Tree> {
         let kept: Option<String> = self
             .connection()?
             .query_row(

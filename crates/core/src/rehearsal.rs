@@ -168,10 +168,33 @@ fn first_word(name: &str) -> String {
     word
 }
 
+/// The letters that an address writes as numbers. Mirrors `decoded` in
+/// `src/lib/rehearsal.ts`.
+fn decoded(address: &str) -> String {
+    let mut bytes = Vec::with_capacity(address.len());
+    let mut rest = address.as_bytes();
+    while let Some((first, after)) = rest.split_first() {
+        let number = (*first == b'%')
+            .then(|| after.get(..2))
+            .flatten()
+            .and_then(|two| std::str::from_utf8(two).ok())
+            .filter(|two| two.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|two| u8::from_str_radix(two, 16).ok())
+            // The parts of an address stay the parts that they are.
+            .filter(u8::is_ascii_alphanumeric);
+        bytes.push(number.unwrap_or(*first));
+        rest = match number {
+            Some(_) => after.get(2..).unwrap_or_default(),
+            None => after,
+        };
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// Whether an address names an action, like `/bot/sendMessage` or
 /// `?action=delete`. A GET request should only read, and some services do
 /// something on one all the same.
-fn acts(address: &str) -> bool {
+pub(crate) fn acts(address: &str) -> bool {
     let rules = rules();
     let mut plain = String::new();
     // What a variable will hold is looked at once it is filled in.
@@ -181,7 +204,9 @@ fn acts(address: &str) -> bool {
         rest = after.split_once("}}").map_or("", |(_, after)| after);
     }
     plain.push_str(rest);
-    let plain = plain.split('#').next().unwrap_or("");
+    // `/%73end` is `/send`.
+    let plain = decoded(plain.split('#').next().unwrap_or(""));
+    let plain = plain.as_str();
     let (path, query) = plain.split_once('?').unwrap_or((plain, ""));
     let path = path.split_once("://").map_or(path, |(_, rest)| rest);
     let (host, path) = path.split_once('/').unwrap_or((path, ""));
@@ -313,7 +338,11 @@ pub fn can_only_read(profile: &AgentProfile) -> bool {
     match profile.adapter {
         AdapterKind::Direct => true,
         AdapterKind::Claude | AdapterKind::Codex => {
-            program_name(&profile.effective_executable()) == profile.adapter.default_executable()
+            // A path can lead to any program with that name.
+            let program = profile.effective_executable();
+            let stands_in = cfg!(test) && program.contains("/stand-in/");
+            (stands_in || !program.contains(['/', '\\']))
+                && program_name(&program) == profile.adapter.default_executable()
         }
         _ => false,
     }
@@ -334,6 +363,7 @@ pub fn reading_profile(profile: AgentProfile) -> Option<AgentProfile> {
                 let web = connection.web;
                 connection.only_reads();
                 connection.web = web;
+                connection.rehearses = true;
                 connection
             });
             &[]
@@ -699,7 +729,7 @@ mod tests {
         .connection
         .unwrap();
         assert_eq!(direct.files, crate::direct::FileAccess::Read);
-        assert!(direct.web && direct.apps.is_empty());
+        assert!(direct.web && direct.rehearses && direct.apps.is_empty());
         assert!(reading_profile(profile(serde_json::json!({"adapter": "gemini"}))).is_none());
     }
 

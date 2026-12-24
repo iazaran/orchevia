@@ -76,9 +76,18 @@ const firstWord = (name: string): string =>
     .replace(/(?<=\p{Ll})\p{Lu}[\s\S]*$/u, '')
     .toLowerCase();
 
+/** The letters that an address writes as numbers: `/%73end` is `/send`. */
+const decoded = (address: string): string =>
+  address.replace(/%([0-9a-f]{2})/gi, (number, code: string) => {
+    const letter = String.fromCharCode(Number.parseInt(code, 16));
+    return /[a-z0-9]/i.test(letter) ? letter : number;
+  });
+
 /** Whether an address names an action: `/sendMessage`, `?action=delete`. */
 export function addressActs(address: string): boolean {
-  const text = address.replace(/\{\{[\s\S]*?(?:\}\}|$)/g, '').split('#')[0] ?? '';
+  const text = decoded(
+    address.replace(/\{\{[\s\S]*?(?:\}\}|$)/g, '').split('#')[0] ?? '',
+  );
   const [before = '', ...after] = text.split('?');
   const [host = '', ...path] = before.replace(/^[\s\S]*?:\/\//, '').split('/');
   if (['hook', 'hooks', 'webhook', 'webhooks'].includes(firstWord(host))) return true;
@@ -123,6 +132,8 @@ type Program = Pick<AgentProfile, 'adapter' | 'executable'>;
 export const canOnlyRead = (profile: Program): boolean =>
   profile.adapter === 'direct' ||
   ((profile.adapter === 'claude' || profile.adapter === 'codex') &&
+    // A path can lead to any program with that name.
+    !/[/\\]/.test(profile.executable ?? '') &&
     programName(profile.executable?.trim() || profile.adapter) === profile.adapter);
 
 /** Whether it is up to the person to say that this step only reads. */

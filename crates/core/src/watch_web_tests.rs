@@ -209,9 +209,18 @@ async fn new_text_on_a_page_starts_a_run() {
     site.show(page(&["Rooms"]));
     bench.check().await;
     assert_eq!(bench.started().len(), 1);
-    // A new page that stays is.
-    site.show(page(&["Welcome to the new site"]));
+    // Two errors in a row are two errors, not one new page.
+    site.show(page(&["Out of order"]));
     bench.check().await;
+    site.show(page(&["Too many visitors"]));
+    assert!(bench.check().await.contains("completely different"));
+    site.show(page(&["Rooms"]));
+    bench.check().await;
+    assert_eq!(bench.started().len(), 1);
+    // A new page that stays is news.
+    site.show(page(&["Welcome to the new site", "Visitor 1"]));
+    bench.check().await;
+    site.show(page(&["Welcome to the new site", "Visitor 2"]));
     bench.check().await;
     assert_eq!(bench.started().len(), 2);
 }
@@ -406,11 +415,11 @@ async fn an_event_survives_the_end_of_the_app() {
     assert_eq!(before["waiting"].as_array().unwrap().len(), 1);
     let mut claimed = before.clone();
     claimed["waiting"] = serde_json::json!([]);
-    let dispatch = serde_json::json!({
-        "at": Utc::now(), "before": before,
-        "event": {"entryTitle": "Two", "entryUrl": "https://a.example/Two"}
-    });
-    let end = || {
+    let end = |known: &[&str]| {
+        let dispatch = serde_json::json!({
+            "known": known, "before": before,
+            "event": {"entryTitle": "Two", "entryUrl": "https://a.example/Two"}
+        });
         bench
             .db
             .set_setting(&key("state"), &claimed.to_string())
@@ -420,17 +429,21 @@ async fn an_event_survives_the_end_of_the_app() {
             .set_setting(&key("dispatch"), &dispatch.to_string())
             .unwrap();
     };
-    end();
+    end(&[]);
     bench.refuse(false);
     bench.check().await;
     assert_eq!(bench.values("entryTitle"), ["Two"]);
     assert_eq!(bench.db.get_setting(&key("dispatch")).unwrap(), None);
     // The same, but its run had begun.
-    end();
+    end(&[]);
     bench.db.finish_run("run-1", RunStatus::Succeeded).unwrap();
     bench.check().await;
     bench.check().await;
     assert_eq!(bench.started().len(), 1);
+    // The run that is there was for an earlier event with the same words.
+    end(&["run-1"]);
+    bench.check().await;
+    assert_eq!(bench.started().len(), 2);
 }
 
 #[tokio::test]
@@ -667,6 +680,20 @@ async fn more_failures_than_one_page_are_all_seen_once() {
     seen.sort();
     seen.dedup();
     assert_eq!((all, seen.len()), (RUNS_PAGE + 20, RUNS_PAGE + 20));
+}
+
+#[tokio::test]
+async fn many_failures_before_the_first_check_are_no_news() {
+    let bench = Bench::new(WatcherKind::WorkflowFailed, "endedRunId", |w| {
+        w.repo_dir.clear();
+    });
+    add_workflow(&bench, "a");
+    for number in 0..RUNS_PAGE + 20 {
+        add_run(&bench, &format!("r{number}"), "a", &[], RunStatus::Failed);
+    }
+    bench.check().await;
+    assert!(bench.check().await.contains("nothing new"));
+    assert!(bench.started().is_empty());
 }
 
 #[tokio::test]

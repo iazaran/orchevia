@@ -491,12 +491,16 @@ export interface Backend {
     resources: DraftResource[],
   ): Promise<ResourceState[]>;
   inspectAgentExecutable(adapter: AdapterKind, executable: string): Promise<ToolStatus>;
-  /** `updatedAt` names the version to run; another one is refused. */
+  /**
+   * `updatedAt` names the version to run; another one is refused. `rehearsed`
+   * names a rehearsal, and only what was rehearsed starts.
+   */
   runWorkflow(
     workflowId: string,
     inputs?: Record<string, string>,
     options?: RunOptions,
     updatedAt?: string,
+    rehearsed?: string,
   ): Promise<{ runId: string }>;
   previewRecovery(runId: string): Promise<RecoveryPlan>;
   /**
@@ -1034,12 +1038,15 @@ class TauriBackend implements Backend {
     inputs?: Record<string, string>,
     options?: RunOptions,
     updatedAt?: string,
+    rehearsed?: string,
   ): Promise<{ runId: string }> {
     return this.invoke('run_workflow', {
       workflowId,
       inputs: inputs ?? {},
       options: options ?? {},
       updatedAt: updatedAt ?? null,
+      // Only sent when it is used: a browser refuses names it does not know.
+      ...(rehearsed !== undefined && { rehearsed }),
     });
   }
   goOnWithRun(
@@ -1740,6 +1747,8 @@ class MockBackend implements Backend {
   private runFiles = new Map<string, MockRunFile[]>();
   /** Files that the person took back, by the run that made them. */
   private undoneFiles = new Map<string, MockRunFile[]>();
+  /** Runs whose copies are gone, or that never had any. */
+  private withoutCopies = new Set<string>();
   /** The workflows below a run as they were when it started, by its id. */
   private nestedDefinitions = new Map<string, Workflow[]>();
   private feedbackCounter = 1;
@@ -1747,8 +1756,6 @@ class MockBackend implements Backend {
     string,
     { source: string; choices: Record<string, RecoveryChoice>; runId: string }
   >();
-  /** Runs whose copies are gone, or that never had any. */
-  private withoutCopies = new Set<string>();
   private profiles = new Map<string, AgentProfile>();
   private mcpServers = new Map<string, McpServerConfig>();
   private schedules = new Map<string, Schedule>();
@@ -1876,6 +1883,7 @@ class MockBackend implements Backend {
         feedback?: [string, RunFeedback[]][];
         runFiles?: [string, MockRunFile[]][];
         undoneFiles?: [string, MockRunFile[]][];
+        withoutCopies?: string[];
         nestedDefinitions?: [string, Workflow[]][];
         feedbackCounter?: number;
         recoveryRequests?: [
@@ -1883,7 +1891,6 @@ class MockBackend implements Backend {
           { source: string; choices: Record<string, RecoveryChoice>; runId: string },
         ][];
         counter?: number;
-        withoutCopies?: string[];
         profiles?: AgentProfile[];
         settings?: [string, string][];
         mcpServers?: McpServerConfig[];
@@ -1910,6 +1917,7 @@ class MockBackend implements Backend {
       this.feedback = new Map(data.feedback ?? []);
       this.runFiles = new Map(data.runFiles ?? []);
       this.undoneFiles = new Map(data.undoneFiles ?? []);
+      this.withoutCopies = new Set(data.withoutCopies ?? []);
       this.nestedDefinitions = new Map(data.nestedDefinitions ?? []);
       this.feedbackCounter = data.feedbackCounter ?? 1;
       this.recoveryRequests = new Map(data.recoveryRequests ?? []);
@@ -1917,7 +1925,6 @@ class MockBackend implements Backend {
       const interrupted: string[] = [];
       for (const run of this.runs)
         if (run.status === 'running') {
-      this.withoutCopies = new Set(data.withoutCopies ?? []);
           interrupted.push(run.id);
           run.status = 'failed';
           run.finishedAt = new Date().toISOString();
@@ -1976,6 +1983,7 @@ class MockBackend implements Backend {
           feedback: [...this.feedback.entries()],
           runFiles: [...this.runFiles.entries()],
           undoneFiles: [...this.undoneFiles.entries()],
+          withoutCopies: [...this.withoutCopies],
           ...(this.nestedDefinitions.size === 0
             ? {}
             : { nestedDefinitions: [...this.nestedDefinitions.entries()] }),
@@ -1983,7 +1991,6 @@ class MockBackend implements Backend {
           recoveryRequests: [...this.recoveryRequests.entries()],
           counter: this.counter,
           preferences: [...this.preferences.values()],
-          withoutCopies: [...this.withoutCopies],
           observations: [...this.observations.entries()],
           templates: [...this.userTemplates.values()],
           workflows: [...this.workflows.values()],
@@ -2206,6 +2213,7 @@ class MockBackend implements Backend {
     inputs?: Record<string, string>,
     options?: RunOptions,
     updatedAt?: string,
+    rehearsed?: string,
   ): Promise<{ runId: string }> {
     const wf = this.workflows.get(workflowId);
     if (wf === undefined) throw new Error(`Unknown workflow '${workflowId}'.`);
@@ -2213,7 +2221,28 @@ class MockBackend implements Backend {
       throw new Error(
         'This workflow changed just before the start. Check it, then run it again.',
       );
+    if (rehearsed !== undefined) this.checkRehearsed(rehearsed, wf.definition);
     return { runId: this.startRun(wf, inputs, options ?? {}) };
+  }
+
+  /** Only what was rehearsed runs for real (`check_rehearsed`). */
+  private checkRehearsed(rehearsal: string, workflow: Workflow): void {
+    const run = this.runs.find((r) => r.id === rehearsal);
+    const then = this.runWorkflows.get(rehearsal);
+    const text = (w: Workflow): string => JSON.stringify({ ...w, updatedAt: '' });
+    const kept = run === undefined ? undefined : this.nestedDefinitions.get(run.id);
+    const below = this.workflowsBelow(workflow);
+    const same =
+      run?.execution?.options.rehearsal === true &&
+      run.workflowId === workflow.id &&
+      then !== undefined &&
+      text(then) === text(workflow) &&
+      (kept?.length ?? 0) === below.length &&
+      below.every((now) => kept?.some((before) => text(before) === text(now)));
+    if (!same)
+      throw new Error(
+        'This workflow, or one that it runs, changed after the rehearsal. Rehearse it again.',
+      );
   }
 
   /** What has to be right before a run starts. Gives the workflows below. */
@@ -5437,6 +5466,7 @@ class MockBackend implements Backend {
           path,
           folder,
           relPath,
+          seen: state === 'undone' ? '-' : modifiedAt,
           // The preview only simulates files that a step makes.
           kind: 'new',
           state,
@@ -5459,6 +5489,16 @@ class MockBackend implements Backend {
     const [from, to] = again
       ? [this.undoneFiles, this.runFiles]
       : [this.runFiles, this.undoneFiles];
+    const now = await this.runChanges(runId);
+    const isNow = ({ path, seen }: ChosenFile): boolean =>
+      now.files.some((file) => file.path === path && file.seen === seen);
+    const paths = chosen.filter(isNow).map((file) => file.path);
+    const problems = now.files
+      .filter((file) => chosen.some((c) => c.path === file.path && !isNow(c)))
+      .map(({ relPath }) => ({
+        relPath,
+        problem: 'It changed after this list was made. Look at it again first.',
+      }));
     for (const run of runs) {
       const files = from.get(run.id) ?? [];
       const moved = files.filter((file) => paths.includes(file.path));
@@ -5466,7 +5506,6 @@ class MockBackend implements Backend {
       from.set(
         run.id,
         files.filter((file) => !moved.includes(file)),
-          seen: state === 'undone' ? '-' : modifiedAt,
       );
       to.set(run.id, [...(to.get(run.id) ?? []), ...moved]);
     }
@@ -5491,16 +5530,6 @@ class MockBackend implements Backend {
     return file;
   }
 
-    const now = await this.runChanges(runId);
-    const isNow = ({ path, seen }: ChosenFile): boolean =>
-      now.files.some((file) => file.path === path && file.seen === seen);
-    const paths = chosen.filter(isNow).map((file) => file.path);
-    const problems = now.files
-      .filter((file) => chosen.some((c) => c.path === file.path && !isNow(c)))
-      .map(({ relPath }) => ({
-        relPath,
-        problem: 'It changed after this list was made. Look at it again first.',
-      }));
   async readRunFile(runId: string, path: string): Promise<RunFilePreview> {
     const file = this.mockRunFile(runId, path);
     const preview: RunFilePreview = {
@@ -6421,6 +6450,12 @@ class MockBackend implements Backend {
     }
     if (key === PERSONAL_SETTING) validatePersonalSetting(value);
     validateUsageSetting(key, value);
+    if (key === UNDO_SETTING && value !== (this.settings.get(key) ?? '1')) {
+      // Off deletes the copies, and runs without copies never get any.
+      for (const run of this.runs) this.withoutCopies.add(run.id);
+      this.undoneFiles.clear();
+      this.persist();
+    }
     this.settings.set(key, value);
     this.persist();
   }
@@ -6450,12 +6485,6 @@ class MockBackend implements Backend {
   async saveAlertChannel(
     _channel: AlertChannel,
     _address: AlertAddress | null,
-    if (key === UNDO_SETTING && value !== (this.settings.get(key) ?? '1')) {
-      // Off deletes the copies, and runs without copies never get any.
-      for (const run of this.runs) this.withoutCopies.add(run.id);
-      this.undoneFiles.clear();
-      this.persist();
-    }
   ): Promise<AlertChannel> {
     throw new Error('Alerts are available in the desktop app.');
   }

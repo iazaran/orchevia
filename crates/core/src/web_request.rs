@@ -650,22 +650,31 @@ pub(crate) fn base64(bytes: &[u8]) -> String {
 struct Guard {
     /// The host that the person entered; `None` when a text of others chose it.
     typed: Option<String>,
+    /// A rehearsal goes to no address that names an action.
+    only_reads: bool,
+    acted: AtomicBool,
     /// The person's host is in their own network itself.
     own: AtomicBool,
     stopped: AtomicBool,
 }
 
 impl Guard {
-    fn new(url: &reqwest::Url, typed: bool) -> Arc<Self> {
+    fn new(url: &reqwest::Url, reach: Reach) -> Arc<Self> {
         let host = url.host_str().unwrap_or_default().to_string();
         Arc::new(Self {
-            own: AtomicBool::new(typed && names_own_network(&host)),
-            typed: typed.then_some(host),
+            own: AtomicBool::new(reach.typed && names_own_network(&host)),
+            typed: reach.typed.then_some(host),
+            only_reads: reach.only_reads,
+            acted: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         })
     }
 
     fn allows(&self, url: &reqwest::Url) -> bool {
+        if self.only_reads && crate::rehearsal::acts(url.as_str()) {
+            self.acted.store(true, Ordering::SeqCst);
+            return false;
+        }
         let host = url.host_str().unwrap_or_default();
         let fine = self.typed.as_deref() == Some(host)
             || self.own.load(Ordering::SeqCst)
@@ -676,7 +685,10 @@ impl Guard {
         fine
     }
 
-    fn problem(host: &str) -> String {
+    fn problem(&self, host: &str) -> String {
+        if self.acted.load(Ordering::SeqCst) {
+            return format!("{host} led to an address that may do something. A rehearsal only reads, so it stopped there.");
+        }
         format!("{host} led into your own network, so nothing was read there. Enter that address yourself if you trust it.")
     }
 }
@@ -772,7 +784,7 @@ async fn once(
 ) -> Result<Answer, Failed> {
     let host = ready.url.host_str().unwrap_or_default().to_string();
     if !guard.allows(&ready.url) {
-        return Err(Guard::problem(&host).into());
+        return Err(guard.problem(&host).into());
     }
     let moved = Arc::new(AtomicBool::new(false));
     let client = reqwest::Client::builder()
@@ -804,8 +816,8 @@ async fn once(
         call = call.body(body.clone());
     }
     let mut response = call.send().await.map_err(|error| {
-        if guard.stopped.load(Ordering::SeqCst) {
-            return Failed::from(Guard::problem(&host));
+        if guard.stopped.load(Ordering::SeqCst) || guard.acted.load(Ordering::SeqCst) {
+            return Failed::from(guard.problem(&host));
         }
         Failed {
             // After a redirect the first service already has the request.
@@ -932,8 +944,16 @@ pub(crate) async fn unless_cancelled<T>(
     }
 }
 
+/// Where a request may lead.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Reach {
+    /// The person entered the host, not a text of others.
+    pub typed: bool,
+    /// It must not do anything there, as in a rehearsal.
+    pub only_reads: bool,
+}
+
 /// Send a request, with up to `tries` tries when another one can help.
-/// `typed` says that the person entered the host, not a text of others.
 pub async fn send(
     request: &WebRequest,
     vars: &HashMap<String, String>,
@@ -941,7 +961,7 @@ pub async fn send(
     tries: u32,
     wait: impl Fn(u32) -> Duration,
     flag: &Arc<AtomicBool>,
-    typed: bool,
+    reach: Reach,
 ) -> Result<Answer, Failed> {
     let cancelled = || Failed {
         cancelled: true,
@@ -957,7 +977,7 @@ pub async fn send(
             .map_err(|_| crate::keys::NO_ANSWER.to_string())?
             .map_err(|_| "The request could not be prepared.".to_string())??
     };
-    let guard = Guard::new(&ready.url, typed);
+    let guard = Guard::new(&ready.url, reach);
     let mut attempt = 1;
     let mut feed_found = false;
     loop {

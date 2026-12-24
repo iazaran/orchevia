@@ -92,7 +92,7 @@ pub(super) fn tidy(db: &SqliteDb, run_id: &str) {
                 .any(|other| other.workflow_id == run.workflow_id)
         })
     };
-    if let (true, Some(folder)) = (run.execution.options.rehearsal, &run.execution.workspace) {
+    if let (true, Some(folder)) = (run.execution.workspace_is_new, &run.execution.workspace) {
         if !others() {
             // Only an empty folder can be removed like this.
             let _ = std::fs::remove_dir(folder);

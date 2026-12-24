@@ -148,6 +148,9 @@ pub struct Connection {
     /// run. Never stored.
     #[serde(skip)]
     pub servers: Vec<McpServerConfig>,
+    /// A rehearsal: no page whose address names an action. Never stored.
+    #[serde(skip)]
+    pub rehearses: bool,
 }
 
 impl Connection {
@@ -184,6 +187,15 @@ impl Connection {
             }
         }
         Ok(address.trim_end_matches('/').to_string())
+    }
+
+    /// Which web pages the model may open.
+    fn pages(&self) -> Option<crate::services::Pages> {
+        self.web.then_some(if self.rehearses {
+            crate::services::Pages::OnlyRead
+        } else {
+            crate::services::Pages::All
+        })
     }
 
     /// Whether the model can only answer: no files, web pages or apps.
@@ -446,7 +458,7 @@ impl Step {
         let mut toolbox = Toolbox::new(
             folder,
             job.connection.files,
-            job.connection.web,
+            job.connection.pages(),
             line.service.protocol,
             stop,
         );

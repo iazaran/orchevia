@@ -108,7 +108,8 @@ function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
     const handed = node.config.contextRefs?.some((id) => origins.has(`node.${id}`));
     return read.length > 0 || handed === true ? 'told' : undefined;
   }
-  if (!['data', 'command', 'mcp', 'workflow'].includes(node.type) || read.length === 0)
+  // These say nothing of their own. The others give back what they got.
+  if (['start', 'end', 'condition', 'wait'].includes(node.type) || read.length === 0)
     return undefined;
   // Only what an AI wrote stays its own.
   return read.includes('text') || !read.includes('told') ? 'text' : 'told';

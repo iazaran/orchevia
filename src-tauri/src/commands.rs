@@ -426,6 +426,7 @@ pub async fn run_workflow(
     inputs: Option<std::collections::HashMap<String, String>>,
     options: Option<orchevia_core::run_controls::RunOptions>,
     updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    rehearsed: Option<String>,
 ) -> Result<RunStarted, String> {
     state
         .connector
@@ -436,9 +437,16 @@ pub async fn run_workflow(
         .get_workflow(&workflow_id)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("Unknown workflow '{workflow_id}'."))?;
+    let workflow = chosen_version(stored, updated_at)?;
+    if let Some(rehearsal) = rehearsed {
+        state
+            .engine
+            .check_rehearsed(&rehearsal, &workflow)
+            .map_err(|e| e.to_string())?;
+    }
     start_saved(
         &state,
-        chosen_version(stored, updated_at)?,
+        workflow,
         inputs.unwrap_or_default(),
         options.unwrap_or_default(),
     )
