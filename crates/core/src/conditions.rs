@@ -84,14 +84,7 @@ pub fn render_condition(config: &ConditionConfig) -> String {
     config
         .clauses
         .iter()
-        .map(|c| {
-            let right = if needs_quotes(&c.right) {
-                format!("\"{}\"", c.right.replace('\\', "\\\\").replace('"', "\\\""))
-            } else {
-                c.right.clone()
-            };
-            format!("{} {} {}", c.left, c.op.symbol(), right)
-        })
+        .map(|c| format!("{} {} {}", quoted(&c.left), c.op.symbol(), quoted(&c.right)))
         .collect::<Vec<_>>()
         .join(joiner)
 }
@@ -195,14 +188,15 @@ fn parse_clause(tokens: &[String]) -> Result<ConditionClause, String> {
 }
 
 fn is_reference(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 128
-        && s.split('.').all(|seg| {
-            !seg.is_empty()
-                && seg
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        })
+    !s.starts_with("item.") && crate::prompt::is_valid_name(s)
+}
+
+fn quoted(s: &str) -> String {
+    if needs_quotes(s) {
+        format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        s.to_string()
+    }
 }
 
 /// Quote what the parser would otherwise split or unescape, and a value that

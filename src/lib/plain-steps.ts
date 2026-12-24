@@ -88,12 +88,14 @@ const CHANGE_TEXT: Record<DataOp['op'], string> = {
   new: 'keeps only new items',
   total: 'counts or adds up',
   text: 'writes a text for each',
+  pick: 'picks values out of a text',
   check: 'checks the facts in a text',
 };
 
 /** One line about a list step: `Keeps only new items, sorts`. */
 export function dataChangeText(change: DataChange | undefined): string {
   const parts = (change?.changes ?? []).map((op) => CHANGE_TEXT[op.op]);
-  const text = parts.length === 0 ? 'works on a list' : parts.join(', ');
+  const none = change?.read === 'text' ? 'writes a text' : 'works on a list';
+  const text = parts.length === 0 ? none : parts.join(', ');
   return capital(text);
 }

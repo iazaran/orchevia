@@ -697,6 +697,11 @@ const MONTH_NAMES: [&str; 12] = [
 /// Words that a written date can have around its parts.
 const FILLERS: &str = "le den der of the de del am on monday tuesday wednesday thursday friday saturday sunday montag dienstag mittwoch donnerstag freitag samstag sonntag lundi mardi mercredi jeudi vendredi samedi dimanche maandag dinsdag woensdag donderdag vrijdag zaterdag zondag";
 
+/// Whether a word in small letters is a month in one of the languages above.
+pub(crate) fn is_month(word: &str) -> bool {
+    month(word).is_some()
+}
+
 fn month(word: &str) -> Option<u32> {
     let at = MONTHS
         .iter()

@@ -13,7 +13,7 @@ describe('texts of others in a run', () => {
     if (origins !== null)
       expect(
         Object.fromEntries(
-          [...found].filter(
+          [...found.kinds].filter(
             ([name]) => name.startsWith('node.') && !name.endsWith('.output'),
           ),
         ),

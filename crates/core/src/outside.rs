@@ -202,9 +202,8 @@ impl Origins {
             // Files that the person puts into a folder are theirs. A file
             // that came with a mail is not.
             .filter(|name| !matches!(name.as_str(), "input.filePath" | "input.filePaths"))
-            .filter_map(|name| self.found.get(&name))
-            .max()
-            .copied();
+            .filter_map(|name| self.get(&name))
+            .max();
         let handed = node
             .config
             .context_refs
@@ -225,7 +224,12 @@ impl Origins {
     }
 
     pub fn get(&self, name: &str) -> Option<Outside> {
-        self.found.get(name).copied()
+        // A field is made of the same as the result that it stands in.
+        let whole = || match crate::prompt::field_of(name) {
+            Some((step, _)) => self.found.get(&format!("node.{step}")),
+            None => None,
+        };
+        self.found.get(name).or_else(whole).copied()
     }
 
     /// Whether this value says where a file is, and nobody could make it
@@ -301,12 +305,9 @@ impl Origins {
     /// Mark the texts of others in the values of an AI prompt.
     /// [`outside_note`] adds what the mark means.
     pub fn mark(&self, vars: &mut HashMap<String, String>) {
-        for (name, kind) in &self.found {
-            if *kind == Outside::Told {
-                continue;
-            }
-            if let Some(value) = vars.get_mut(name).filter(|value| !value.is_empty()) {
-                *value = marked(value, *kind);
+        for (name, value) in vars.iter_mut().filter(|(_, value)| !value.is_empty()) {
+            if let Some(kind) = self.get(name).filter(|kind| *kind != Outside::Told) {
+                *value = marked(value, kind);
             }
         }
     }
@@ -314,10 +315,10 @@ impl Origins {
     /// Values for a command: a text of an event becomes one plain line. The
     /// result of a step keeps its form, it only cannot be an option.
     pub fn tame(&self, vars: &mut HashMap<String, String>) {
-        for (name, kind) in &self.found {
-            let Some(value) = vars.get_mut(name).filter(|_| *kind == Outside::Text) else {
+        for (name, value) in vars.iter_mut() {
+            if self.get(name) != Some(Outside::Text) {
                 continue;
-            };
+            }
             if name.starts_with("input.") {
                 *value = plain_line(value, 8_000);
             } else if value.starts_with('-') && value.trim().parse::<f64>().is_err() {
@@ -333,14 +334,16 @@ impl Origins {
         if node.kind != NodeKind::Command {
             return Ok(());
         }
-        for (name, _) in self
-            .found
-            .iter()
-            .filter(|(_, kind)| **kind != Outside::File)
-        {
-            let holds =
-                |text: &str| crate::prompt::referenced_variables(text).contains(&name.clone());
-            let program = node.config.executable.as_deref().unwrap_or("");
+        let program = node.config.executable.as_deref().unwrap_or("");
+        let used: BTreeSet<String> = std::iter::once(program)
+            .chain(node.config.args.iter().map(String::as_str))
+            .flat_map(crate::prompt::referenced_variables)
+            .collect();
+        for name in used {
+            if self.get(&name).is_none_or(|kind| kind == Outside::File) {
+                continue;
+            }
+            let holds = |text: &str| crate::prompt::referenced_variables(text).contains(&name);
             if holds(program)
                 || crate::workflow::shell_script_holds(node, holds).is_some()
                 || code_of(program, &node.config.args)

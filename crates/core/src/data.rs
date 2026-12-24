@@ -45,6 +45,8 @@ pub enum ReadAs {
     Json,
     Csv,
     Lines,
+    /// The whole text as it is.
+    Text,
 }
 
 impl ReadAs {
@@ -119,6 +121,9 @@ pub enum DataOp {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         by: String,
     },
+    /// Pick values out of a text, or out of the text of each item
+    /// (`pick.rs`).
+    Pick(crate::pick::Picks),
     /// Write each item with a text such as `- {{item.title}}`, one per line.
     Text {
         template: String,
@@ -399,6 +404,53 @@ pub fn look_up<'a>(value: &'a Value, path: &str) -> Result<Option<&'a Value>, St
     Ok(Some(at))
 }
 
+const MAX_FIELDS: usize = 100;
+const MAX_FIELD_TEXT: usize = 65_536;
+
+/// The single values of a result that is one JSON object, by their paths, for
+/// `{{node.step.output.path}}`. The first of two equal names counts. Mirrored
+/// by `resultFields`.
+pub(crate) fn fields_of(text: &str) -> Vec<(String, String)> {
+    let text = text.trim();
+    let text = match text.strip_prefix("```") {
+        Some(_) => fenced(text).unwrap_or_default().trim(),
+        None => text,
+    };
+    if !text.starts_with('{') || text.chars().count() > MAX_FIELD_TEXT {
+        return Vec::new();
+    }
+    let mut found: Vec<(String, String)> = Vec::new();
+    if let Ok(Value::Record(fields)) = serde_json::from_str(text) {
+        add_fields("", &fields, 1, &mut found);
+    }
+    found
+}
+
+fn add_fields(
+    above: &str,
+    fields: &[(String, Value)],
+    depth: u8,
+    found: &mut Vec<(String, String)>,
+) {
+    for (name, value) in fields {
+        let name = name.trim();
+        let name = match above {
+            "" => name.to_string(),
+            above => format!("{above}.{name}"),
+        };
+        let usable = !name.is_empty()
+            && !name.contains(['{', '}', '\n', '\r'])
+            && !found.iter().any(|(known, _)| *known == name);
+        if !usable || found.len() >= MAX_FIELDS {
+            continue;
+        }
+        found.push((name.clone(), value.text()));
+        if let (Value::Record(inner), true) = (value, depth < 3) {
+            add_fields(&name, inner, depth + 1, found);
+        }
+    }
+}
+
 /// Why a path cannot be used. An empty one is fine.
 pub fn path_problem(path: &str) -> Option<String> {
     (!path.trim().is_empty())
@@ -422,6 +474,7 @@ fn read(text: &str, how: ReadAs) -> Result<(Value, bool), String> {
     match how {
         ReadAs::Csv => Ok((read_csv(text), false)),
         ReadAs::Lines => Ok((read_lines(text), true)),
+        ReadAs::Text => Ok((Value::Text(text.to_string()), false)),
         ReadAs::Json | ReadAs::Auto => {
             if let Ok(value) = serde_json::from_str::<Value>(text) {
                 return Ok((value, false));
@@ -1200,6 +1253,14 @@ fn apply(
                     .map(Value::List),
             }
         }
+        DataOp::Pick(picks) => match value {
+            Value::List(items) => items
+                .iter()
+                .map(|item| crate::pick::of(item, picks, true))
+                .collect::<Result<_, _>>()
+                .map(Value::List),
+            one => crate::pick::of(&one, picks, false),
+        },
         DataOp::Keep { .. }
         | DataOp::Sort { .. }
         | DataOp::First { .. }
@@ -1359,7 +1420,9 @@ fn total(what: Total, field: &str, items: &[Value]) -> Result<Value, String> {
 /// `dataChangeProblems` in `data-change.ts`; the messages are the same.
 pub fn problems(change: &DataChange) -> Vec<String> {
     let mut found = Vec::new();
-    if change.changes.is_empty() && change.write == WriteAs::Auto {
+    // A text as it is can be the text that a step writes.
+    let writes = change.write != WriteAs::Auto || change.read == ReadAs::Text;
+    if change.changes.is_empty() && !writes {
         found.push("Add at least one change, or choose how to write the result.".to_string());
     }
     if change.changes.len() > MAX_CHANGES {
@@ -1405,6 +1468,12 @@ pub fn problems(change: &DataChange) -> Vec<String> {
             DataOp::Text { template } => {
                 if template.trim().is_empty() {
                     say("write the text for each item.".into());
+                }
+                vec![]
+            }
+            DataOp::Pick(picks) => {
+                for problem in crate::pick::problems(picks) {
+                    say(problem);
                 }
                 vec![]
             }

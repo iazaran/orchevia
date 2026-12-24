@@ -66,7 +66,7 @@ other reply, such as `Verdict: PASS`, fails the step, so an unclear answer never
 continues as a decision. Connect a failure edge to handle that case.
 
 Conditions can use `workflow.name`, `workflow.id`, `run.id`, `input.<name>` (declared workflow
-inputs), `node.<id>`, `node.<id>.output`, `node.<id>.status`,
+inputs), `node.<id>`, `node.<id>.output`, `node.<id>.output.<field>`, `node.<id>.status`,
 `node.<id>.exitCode`, `node.<id>.severity`, `node.<id>.visits`. Unknown names
 fail validation (`condition-unknown-ref` / `prompt-unknown-variable`) and, if
 somehow reached at runtime, fail the node instead of guessing a branch.

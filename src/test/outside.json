@@ -597,5 +597,54 @@
       "node.code": "text"
     },
     "problems": ["code"]
+  },
+  {
+    "name": "one value of a result is as unsafe as the whole result",
+    "kind": "newMail",
+    "nodes": [
+      {
+        "id": "read",
+        "type": "data",
+        "label": "read",
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "read": "text",
+            "changes": [
+              {
+                "op": "pick",
+                "values": [
+                  { "name": "First Name", "from": { "place": "after", "text": "Name" } }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "fine",
+        "type": "command",
+        "label": "fine",
+        "config": {
+          "executable": "bash",
+          "args": ["-c", "echo \"$1\"", "bash", "{{node.read.output.First Name}}"]
+        }
+      },
+      {
+        "id": "code",
+        "type": "command",
+        "label": "code",
+        "config": {
+          "executable": "bash",
+          "args": ["-c", "echo {{node.read.output.First Name}}"]
+        }
+      }
+    ],
+    "origins": {
+      "node.read": "text",
+      "node.fine": "text",
+      "node.code": "text"
+    },
+    "problems": ["code"]
   }
 ]

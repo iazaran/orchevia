@@ -3,6 +3,7 @@
  * `orchevia-core/src/conditions.rs`). Keep the grammar in sync:
  * `<variable> <operator> <literal> [and|or ...]` with double-quoted literals.
  */
+import { isVariableName } from './agents';
 import { trimLikeRust } from './trim';
 
 export type ConditionLogic = 'and' | 'or';
@@ -137,9 +138,6 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
-const REF_PART = '[A-Za-z0-9_-]+';
-const REF_PATTERN = new RegExp(`^${REF_PART}(\\.${REF_PART})*$`);
-
 function parseClause(tokens: Token[]): ConditionClause {
   // Allow two-word `not contains` operator.
   const normalized: string[] = [];
@@ -170,7 +168,7 @@ function parseClause(tokens: Token[]): ConditionClause {
     );
   }
   const [left = '', opText = '', right = ''] = normalized;
-  if (!REF_PATTERN.test(left) || left.length > 128) {
+  if (left.startsWith('item.') || !isVariableName(left)) {
     throw new Error(
       `Left side '${left}' must be a variable like node.review1.severity or input.branch.`,
     );
@@ -229,7 +227,10 @@ function quoteIfNeeded(s: string): string {
 export function renderCondition(config: ConditionConfig): string {
   const joiner = config.logic === 'and' ? ' and ' : ' or ';
   return config.clauses
-    .map((c) => `${c.left} ${opSymbol(clauseOp(c))} ${quoteIfNeeded(c.right)}`)
+    .map(
+      (c) =>
+        `${quoteIfNeeded(c.left)} ${opSymbol(clauseOp(c))} ${quoteIfNeeded(c.right)}`,
+    )
     .join(joiner);
 }
 

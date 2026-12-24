@@ -263,6 +263,57 @@ Generated workflows use it for new steps that compare a whole AI reply with `PAS
 Each item of `claims` has `kind`, `words`, `start` and `end` in UTF-16 units, `value`, `verdict`,
 `key`, and when there are any `why` and `passages` with `source`, `words` and `at`.
 
+### Picked values and fields (v1.2.0)
+
+`{{node.<id>.output.<field>}}` is one field of a step whose last result is a JSON object, also in
+a code block. Fields inside others have dots (`customer.name`). Names keep their letters, so
+`{{node.read.output.Prénom}}` works. Up to 100 fields, three levels deep, of a result of at most
+65,536 characters. A field of a result from outside is treated like the whole result: it cannot
+get into a script or a command.
+
+A Data step with the change `pick` makes such an object without AI:
+
+```json
+{
+  "data": {
+    "source": "{{input.text}}",
+    "read": "text",
+    "changes": [
+      {
+        "op": "pick",
+        "values": [
+          {
+            "name": "status",
+            "from": { "place": "part", "number": 1 },
+            "known": ["Confirmed"]
+          },
+          { "name": "guest", "from": { "place": "after", "text": "Name:" } },
+          {
+            "name": "total",
+            "from": { "place": "line", "number": -1 },
+            "shape": "number"
+          }
+        ],
+        "usual": ["Name"]
+      }
+    ]
+  }
+}
+```
+
+- `from`: `after` (`text`), `part` (`number`, `by`, `line`), `between` (`after`, `before`),
+  `word` (`number`, `line`), `line` (`number`), `field` (`path`) or `all`. Numbers count from 1,
+  and from the end below zero.
+- `shape`: `text` (default), `number`, `date` or `time`. `write`: `asIs` (default), `capital`,
+  `small`, `large` or `plain`.
+- `known` lists the only values that are right. `optional` allows a missing one.
+- `usual` lists the only other words that a text has. Everything else is a problem.
+- `decimals` and `dates` say how the texts write numbers and dates, as in
+  [records](#records-in-a-table-v120).
+
+The result has every value and `problems`, which is empty when nothing is wrong. With another
+`read`, each item of the list gets its values, its `text` and its own `problems`.
+
 ### Script files
 
 A Command step can run a script file instead of a long `bash -c '…'` argument:
@@ -390,6 +441,7 @@ Templates support `{{dotted.path}}` placeholders (no expressions, no eval):
 - `{{run.id}}` — the current run's unique ID, also available in Command arguments
 - `{{input.<name>}}` — declared workflow inputs (merged defaults + run values)
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
+- `{{node.<id>.output.<field>}}` — one field of a result that is a JSON object ([details](#picked-values-and-fields-v120))
 - `{{node.<id>.status}}`, `{{node.<id>.exitCode}}`, `{{node.<id>.severity}}`,
   `{{node.<id>.visits}}` (completed visit count, useful for loop exits)
 

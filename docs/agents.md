@@ -482,6 +482,7 @@ Agent prompts are small deterministic templates:
 - `{{run.date}}` — the day the run started, as `2026-12-24`
 - `{{run.id}}` — the current run's unique ID, useful for [run outputs](./workflow-schema.md#run-outputs)
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
+- `{{node.<id>.output.<field>}}` — one field of a result that is a JSON object ([details](./workflow-schema.md#picked-values-and-fields-v120))
 - `{{node.<id>.status}}`, `{{node.<id>.exitCode}}`
 - `\{{` escapes to a literal `{{`; missing variables fail the node listing the names
 

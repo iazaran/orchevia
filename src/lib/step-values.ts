@@ -5,9 +5,15 @@
 
 import { getBackend } from './backend';
 import { localDay } from './dashboard';
+import { givenFields, resultFields } from './data-change';
 import { factParts } from './fact-check';
 import { keepsRecords } from './file-step';
 import { checksFacts, NODE_KIND_META, type Workflow } from './workflow';
+
+const at = (workflowId: string, nodeId: string): string => `${workflowId}\n${nodeId}`;
+/** The fields of the last result that an editor read, for each step. */
+const seenFields = new Map<string, string[]>();
+const MOST_FIELDS = 12;
 
 /** What the values of a step can use, with a name people know. */
 export function stepValues(
@@ -26,6 +32,15 @@ export function stepValues(
         const name = n.label?.trim() || NODE_KIND_META[n.type].label;
         return [
           { value: `{{node.${n.id}.output}}`, label: `Result: ${name}` },
+          ...[
+            ...new Set([
+              ...givenFields(n.config.data),
+              ...(seenFields.get(at(workflow.id, n.id)) ?? []),
+            ]),
+          ].map((field) => ({
+            value: `{{node.${n.id}.output.${field}}}`,
+            label: `“${field}” of: ${name}`,
+          })),
           ...(keepsRecords(n)
             ? [{ value: `{{node.${n.id}.summary}}`, label: `In one sentence: ${name}` }]
             : []),
@@ -40,7 +55,6 @@ export function stepValues(
 /** Answers of **Try it**, until the app closes. They are never saved. */
 const tried = new Map<string, string>();
 const listeners = new Set<() => void>();
-const at = (workflowId: string, nodeId: string): string => `${workflowId}\n${nodeId}`;
 
 export function rememberTry(workflowId: string, nodeId: string, text: string): void {
   tried.set(at(workflowId, nodeId), text);
@@ -67,6 +81,8 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
   };
   for (const input of workflow.inputs ?? [])
     vars[`input.${input.name}`] = input.default ?? '';
+  // Only of the last result: an earlier one can have had other fields.
+  const last = new Map<string, string>();
   const backend = getBackend();
   try {
     const run = (await backend.listRuns(200)).find(
@@ -81,6 +97,7 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
           vars[`node.${row.nodeId}`] = row.stdout;
           vars[`node.${row.nodeId}.output`] = row.stdout;
           vars[`node.${row.nodeId}.status`] = row.status;
+          last.set(row.nodeId, row.stdout);
           for (const [part, text] of factParts(row.structuredJson))
             vars[`node.${row.nodeId}.${part}`] = text;
         }
@@ -94,6 +111,12 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
     vars[`node.${node.id}`] = text;
     vars[`node.${node.id}.output`] = text;
     vars[`node.${node.id}.status`] = 'succeeded';
+    last.set(node.id, text);
+  }
+  for (const [id, text] of last) {
+    const fields = resultFields(text);
+    for (const [field, value] of fields) vars[`node.${id}.output.${field}`] = value;
+    seenFields.set(at(workflow.id, id), [...fields.keys()].slice(0, MOST_FIELDS));
   }
   return vars;
 }

@@ -2044,6 +2044,13 @@ export function WorkflowsView(): React.JSX.Element {
           onSelect: () => openStartForm('rehearse'),
         },
         { id: 'new', label: 'New workflow', icon: 'plus', onSelect: createWorkflow },
+        {
+          id: 'teach',
+          label: 'Teach by example',
+          icon: 'wand',
+          title: 'Show two answers, and Orchevia finds the rule. It needs no AI.',
+          onSelect: () => useAppStore.getState().setTeachOpen(true),
+        },
         { id: 'generate', label: 'Generate', icon: 'sparkle', onSelect: generate },
         {
           id: 'refine',

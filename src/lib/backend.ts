@@ -248,6 +248,7 @@ import {
   effortArgs,
   speedArgs,
   speedIssue,
+  stepOfResult,
   PERMISSION_DEFAULT_SETTING,
   profileInstalled,
   resolveRoleDefaults,
@@ -345,6 +346,7 @@ import {
   factVerdict,
   HANDLED_SINCE,
   MAX_SEEN_ITEMS,
+  resultFields,
   runDataChange,
 } from './data-change';
 import {
@@ -3285,9 +3287,9 @@ class MockBackend implements Backend {
         }
         // A step that did not run made no list, not an empty one.
         const skipped = referencedVariables(node.config.forEach)
-          .map((name) => /^node\.(.+?)(?:\.output)?$/.exec(name)?.[1])
-          .find((id) => id !== undefined && vars[`node.${id}.status`] === 'skipped');
-        if (list.items.length === 0 && skipped !== undefined) {
+          .map(stepOfResult)
+          .find((id) => id !== null && vars[`node.${id}.status`] === 'skipped');
+        if (list.items.length === 0 && skipped != null) {
           const label = workflow.nodes.find((n) => n.id === skipped)?.label ?? skipped;
           fail(`There is no list: '${label}' was skipped in this run.`);
           return;
@@ -9676,6 +9678,7 @@ function mockVariables(
   }
   for (const [name, value] of Object.entries(inputs)) vars[`input.${name}`] = value;
   const visits = new Map<string, number>();
+  const last = new Map<string, string>();
   // A feedback check is a row about a step, not one of its results; nor are
   // the questions a step asked and their answers.
   for (const r of priorResults.filter(
@@ -9683,6 +9686,7 @@ function mockVariables(
   )) {
     vars[`node.${r.nodeId}`] = r.stdout;
     vars[`node.${r.nodeId}.output`] = r.stdout;
+    last.set(r.nodeId, r.stdout);
     vars[`node.${r.nodeId}.status`] = r.status;
     if (r.exitCode !== undefined) vars[`node.${r.nodeId}.exitCode`] = String(r.exitCode);
     for (const [part, text] of factParts(r.structuredJson))
@@ -9725,6 +9729,10 @@ function mockVariables(
     }
   }
   for (const [id, count] of visits) vars[`node.${id}.visits`] = String(count);
+  // Only of the last visit: an earlier one can have had other fields.
+  for (const [id, text] of last)
+    for (const [field, value] of resultFields(text))
+      vars[`node.${id}.output.${field}`] = value;
   return vars;
 }
 

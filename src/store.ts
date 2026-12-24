@@ -37,6 +37,7 @@ import type { ReplaceReason } from './lib/workflow-history';
 import { lacksInstaller, type UpdateCheck } from './lib/updates';
 import type { TemplateDomain } from './lib/template-domains';
 import type { LookoutTarget } from './lib/lookout';
+import { newTeachDraft, type TeachDraft } from './lib/taught';
 
 /** One CLI's detection: running, its result, or why it failed. */
 export type HostAbilitiesState =
@@ -209,6 +210,11 @@ interface AppState {
   /** The window that shows what is new in a folder or on a site. */
   lookout: LookoutTarget | null;
   setLookout: (target: LookoutTarget | null) => void;
+  /** The window that learns from examples, and what was written there. */
+  teachOpen: boolean;
+  setTeachOpen: (open: boolean) => void;
+  teachDraft: TeachDraft;
+  setTeachDraft: (draft: TeachDraft) => void;
   shortcutsOpen: boolean;
   setShortcutsOpen: (open: boolean) => void;
   /** A memory the Memory page shows when it opens (from Runs or a run's chip). */
@@ -480,6 +486,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
   lookout: null,
   setLookout: (lookout) => {
     set({ lookout: mayEdit() ? lookout : null });
+  },
+  teachOpen: false,
+  setTeachOpen: (open) => {
+    set({ teachOpen: open && mayEdit() });
+  },
+  teachDraft: newTeachDraft(),
+  setTeachDraft: (teachDraft) => {
+    set({ teachDraft });
   },
   shortcutsOpen: false,
   setShortcutsOpen: (shortcutsOpen) => {

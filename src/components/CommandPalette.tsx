@@ -128,6 +128,16 @@ export function CommandPalette({
         },
       },
       mayEdit() && {
+        id: 'action-teach',
+        label: 'Teach by example',
+        group: 'Action',
+        icon: 'wand' as const,
+        keywords: 'new workflow learn rule examples answers without ai',
+        run: () => {
+          store().setTeachOpen(true);
+        },
+      },
+      mayEdit() && {
         id: 'action-new-files',
         label: 'Show what is new in a folder',
         group: 'Action',

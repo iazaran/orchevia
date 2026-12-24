@@ -1523,10 +1523,7 @@ fn skipped_source(
 ) -> Result<Option<String>, EngineError> {
     let skipped = crate::prompt::referenced_variables(template)
         .into_iter()
-        .filter_map(|name| {
-            let id = name.strip_prefix("node.")?;
-            Some(id.strip_suffix(".output").unwrap_or(id).to_string())
-        })
+        .filter_map(|name| crate::prompt::step_of_result(&name).map(str::to_string))
         .find(|id| {
             let status = step.vars.get(&format!("node.{id}.status"));
             status.is_some_and(|status| status == "skipped")

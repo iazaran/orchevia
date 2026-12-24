@@ -1,0 +1,683 @@
+//! Picking values out of a text by fixed rules (v1.2.0): what stands after a
+//! word, between two signs, or in a part of a line. No script and no AI.
+//!
+//! Nothing is guessed. A value that is missing, that is there twice or that is
+//! not what it should be is named in `problems`, and a condition can stop
+//! there. `src/lib/pick.ts` is the TypeScript twin; `src/test/pick.json` pins
+//! both.
+
+use crate::claims::Shown;
+use crate::data::{look_up, Value};
+use crate::values::{self, DayOrder, Decimals, Style};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+pub const MAX_VALUES: usize = 30;
+/// Where a condition finds what is wrong. Empty when all values are clear.
+pub const PROBLEMS: &str = "problems";
+/// The text that an item of a list was.
+pub const TEXT: &str = "text";
+const MAX_VALUE: usize = 2_000;
+const MAX_MORE: usize = 14;
+
+/// The values that a step picks out of a text.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Picks {
+    pub values: Vec<Pick>,
+    /// How the texts write their amounts and dates, when somebody knows it.
+    #[serde(skip_serializing_if = "is_default")]
+    pub decimals: Decimals,
+    #[serde(skip_serializing_if = "is_default")]
+    pub dates: DayOrder,
+    /// The words that such a text has besides its values. With this list,
+    /// everything else in a text is a problem.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usual: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Pick {
+    pub name: String,
+    pub from: Place,
+    #[serde(skip_serializing_if = "is_default")]
+    pub shape: Shape,
+    #[serde(skip_serializing_if = "is_default")]
+    pub write: Writing,
+    /// Everything that it can be. Another value is a problem.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<String>,
+    /// It may be missing.
+    #[serde(skip_serializing_if = "is_default")]
+    pub optional: bool,
+}
+
+/// Where a value stands. Numbers count from 1, and from the end below zero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "place")]
+pub enum Place {
+    /// After a word or a label: `Check-in: 15:00`.
+    After {
+        text: String,
+    },
+    /// One of the parts between commas or other signs.
+    Part {
+        number: i32,
+        #[serde(default = "comma", skip_serializing_if = "is_comma")]
+        by: String,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        line: i32,
+    },
+    /// Between two texts of one line. An empty one is the end of the line.
+    Between {
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        after: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        before: String,
+    },
+    Word {
+        number: i32,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        line: i32,
+    },
+    Line {
+        number: i32,
+    },
+    /// A field of an item, such as `customer.name`.
+    Field {
+        path: String,
+    },
+    /// The whole text.
+    All,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self::After {
+            text: String::new(),
+        }
+    }
+}
+
+/// What a value has to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Shape {
+    #[default]
+    Text,
+    Number,
+    /// With or without a year.
+    Date,
+    Time,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Writing {
+    #[default]
+    AsIs,
+    /// The first letter large.
+    Capital,
+    Small,
+    Large,
+    /// `1250.50`, `2026-12-10` and `15:00`, whatever the text writes.
+    Plain,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+fn comma() -> String {
+    ",".into()
+}
+fn is_comma(text: &str) -> bool {
+    text == ","
+}
+fn one() -> i32 {
+    1
+}
+fn is_one(number: &i32) -> bool {
+    *number == 1
+}
+
+// -- Signs -----------------------------------------------------------------------
+
+/// Words with a point behind them that end no sentence.
+const SHORT: [&str; 24] = [
+    "dr", "mr", "mrs", "ms", "mme", "mlle", "prof", "st", "ste", "nr", "str", "tel", "inc", "ltd",
+    "jr", "sr", "ca", "bd", "av", "dhr", "mevr", "hr", "fr", "approx",
+];
+
+fn small(sign: char) -> String {
+    sign.to_lowercase().to_string()
+}
+
+/// The word that ends in front of a place.
+fn word_before(chars: &[char], at: usize) -> String {
+    let start = chars[..at]
+        .iter()
+        .rposition(|c| !c.is_alphabetic())
+        .map_or(0, |before| before + 1);
+    chars[start..at].iter().map(|c| small(*c)).collect()
+}
+
+/// The word that starts at a place.
+fn word_from(chars: &[char], at: usize) -> String {
+    let rest = chars.get(at..).unwrap_or(&[]);
+    let word = rest.iter().take_while(|c| c.is_alphabetic());
+    word.map(|c| small(*c)).collect()
+}
+
+fn is_digit(chars: &[char], at: Option<usize>) -> bool {
+    at.and_then(|at| chars.get(at))
+        .is_some_and(char::is_ascii_digit)
+}
+
+/// The first place from here on that is no space.
+fn after_spaces(chars: &[char], mut at: usize) -> usize {
+    while chars.get(at).is_some_and(|c| c.is_whitespace()) {
+        at += 1;
+    }
+    at
+}
+
+/// A comma that separates: not that of `1.250,50` or of `December 10, 2026`.
+fn separates(chars: &[char], at: usize) -> bool {
+    if is_digit(chars, at.checked_sub(1)) && is_digit(chars, Some(at + 1)) {
+        return false;
+    }
+    let next = after_spaces(chars, at + 1);
+    let year = (next..next + 4).all(|place| is_digit(chars, Some(place)))
+        && !is_digit(chars, Some(next + 4));
+    if !year || !is_digit(chars, at.checked_sub(1)) {
+        return true;
+    }
+    // Over the day and the space in front of it.
+    let day = chars[..at].iter().rposition(|c| !c.is_ascii_digit());
+    let month = day.map(|space| word_before(chars, space));
+    !month.is_some_and(|word| values::is_month(&word))
+}
+
+/// Whether a `.`, `!` or `?` ends a sentence.
+fn ends(chars: &[char], at: usize) -> bool {
+    if chars.get(at + 1).is_some_and(|c| !c.is_whitespace()) {
+        return false;
+    }
+    let next = after_spaces(chars, at + 1);
+    if chars.get(at) == Some(&'.') {
+        let before = word_before(chars, at);
+        let initial = before.chars().count() == 1;
+        if initial || SHORT.contains(&before.as_str()) {
+            return false;
+        }
+        // `8. Mai`
+        if is_digit(chars, at.checked_sub(1)) && values::is_month(&word_from(chars, next)) {
+            return false;
+        }
+    }
+    !chars.get(next).is_some_and(|c| c.is_lowercase())
+}
+
+/// Without spaces, quotes and the stars of Markdown around it.
+fn tidy(text: &str) -> String {
+    let around =
+        |c: char| c.is_whitespace() || matches!(c, '*' | '"' | '“' | '”' | '„' | '«' | '»');
+    text.trim_matches(around).to_string()
+}
+
+/// A value that stands in a sentence or a list goes as far as this.
+fn cut(chars: &[char]) -> String {
+    let stops = |at: usize| match chars.get(at) {
+        Some(';' | '|' | '\t') => true,
+        Some(',') => separates(chars, at),
+        Some('.' | '!' | '?') => ends(chars, at),
+        _ => false,
+    };
+    let end = (0..chars.len()).find(|at| stops(*at));
+    let end = end.unwrap_or(chars.len());
+    tidy(&chars[..end].iter().collect::<String>())
+}
+
+/// Lines with something in them.
+fn lines(text: &str) -> Vec<Vec<char>> {
+    let lines = text.lines().map(str::trim);
+    let full = lines.filter(|line| !line.is_empty());
+    full.map(|line| line.chars().collect()).collect()
+}
+
+/// `1` is the first one and `-1` the last one.
+fn at<T>(all: &[T], number: i32) -> Option<&T> {
+    let place = usize::try_from(number.unsigned_abs())
+        .ok()?
+        .checked_sub(1)?;
+    if number < 0 {
+        all.iter().rev().nth(place)
+    } else {
+        all.get(place)
+    }
+}
+
+// -- Finding ---------------------------------------------------------------------
+
+/// What stands after a label. One with a colon counts more than the same word
+/// in a sentence.
+fn after(text: &str, label: &str) -> Vec<String> {
+    let label: Vec<char> = label.trim().chars().collect();
+    let lines = lines(text);
+    let (mut signed, mut plain) = (Vec::new(), Vec::new());
+    if label.is_empty() {
+        return plain;
+    }
+    let joined = |a: Option<&char>, b: Option<&char>| {
+        a.is_some_and(|c| c.is_alphanumeric()) && b.is_some_and(|c| c.is_alphanumeric())
+    };
+    for (row, line) in lines.iter().enumerate() {
+        let mut from = 0;
+        while from + label.len() <= line.len() {
+            let end = from + label.len();
+            let same = (label.iter().zip(&line[from..end])).all(|(a, b)| small(*a) == small(*b));
+            let before = from.checked_sub(1).and_then(|at| line.get(at));
+            let inside = joined(before, line.get(from)) || joined(line.get(end - 1), line.get(end));
+            if !same || inside {
+                from += 1;
+                continue;
+            }
+            from = end;
+            let mut start = end;
+            while line
+                .get(start)
+                .is_some_and(|c| c.is_whitespace() || *c == '*')
+            {
+                start += 1;
+            }
+            let sign = matches!(line.get(start), Some(':' | '=' | '：'));
+            let dash = matches!(line.get(start), Some('-' | '–' | '—'))
+                && line.get(start + 1).is_some_and(|c| c.is_whitespace());
+            if sign || dash {
+                start += 1;
+            }
+            let rest = line.get(start..).unwrap_or(&[]);
+            let found = match lines.get(row + 1) {
+                // The value of `Check-in:` can stand in the next line.
+                Some(next) if rest.iter().all(|c| c.is_whitespace() || *c == '*') => cut(next),
+                _ => cut(rest),
+            };
+            if !found.is_empty() {
+                if sign { &mut signed } else { &mut plain }.push(found);
+            }
+        }
+    }
+    if signed.is_empty() {
+        plain
+    } else {
+        signed
+    }
+}
+
+/// The words of a line, without the signs around them. `15:00`, `1.250,50`
+/// and `ada@example.com` are one word each, and `fix(cart):` is two.
+fn words(line: &[char]) -> Vec<String> {
+    let near = |at: usize, is: &dyn Fn(char) -> bool| {
+        let before = at.checked_sub(1).and_then(|at| line.get(at));
+        let next = line.get(at + 1);
+        before.is_some_and(|c| is(*c)) && next.is_some_and(|c| is(*c))
+    };
+    let inside = |at: usize, sign: char| match sign {
+        '-' | '_' | '\'' | '’' | '@' | '&' | '+' | '%' | '€' | '$' | '£' => true,
+        '.' | '/' => near(at, &char::is_alphanumeric),
+        ':' | ',' => near(at, &|c| c.is_ascii_digit()),
+        sign => sign.is_alphanumeric(),
+    };
+    let mut found = Vec::new();
+    let mut word = String::new();
+    for (at, sign) in line.iter().enumerate() {
+        if inside(at, *sign) {
+            word.push(*sign);
+        } else {
+            found.push(std::mem::take(&mut word));
+        }
+    }
+    found.push(word);
+    found.retain(|word| word.contains(char::is_alphanumeric));
+    found
+}
+
+fn parts(line: &[char], by: &str) -> Vec<String> {
+    if by != "," {
+        let line: String = line.iter().collect();
+        return line.split(by).map(tidy).collect();
+    }
+    let mut found = Vec::new();
+    let mut start = 0;
+    for place in 0..line.len() {
+        if line[place] == ',' && separates(line, place) {
+            found.push(cut(&line[start..place]));
+            start = place + 1;
+        }
+    }
+    found.push(cut(&line[start..]));
+    found
+}
+
+/// In the first line that has both.
+fn between(text: &str, after: &str, before: &str) -> Option<String> {
+    text.lines().map(str::trim).find_map(|line| {
+        let start = line.find(after)? + after.len();
+        let rest = line.get(start..)?;
+        let end = if before.is_empty() {
+            rest.len()
+        } else {
+            rest.find(before)?
+        };
+        rest.get(..end).map(tidy)
+    })
+}
+
+/// Everything that can be the value.
+fn find(item: &Value, place: &Place) -> Result<Vec<String>, String> {
+    let text = item.text();
+    let found = match place {
+        Place::After { text: label } => return Ok(after(&text, label)),
+        Place::Part { number, by, line } => {
+            let lines = lines(&text);
+            at(&lines, *line).and_then(|line| at(&parts(line, by), *number).cloned())
+        }
+        Place::Between { after, before } => between(&text, after, before),
+        Place::Word { number, line } => {
+            let lines = lines(&text);
+            at(&lines, *line).and_then(|line| at(&words(line), *number).cloned())
+        }
+        Place::Line { number } => {
+            at(&lines(&text), *number).map(|line| tidy(&line.iter().collect::<String>()))
+        }
+        Place::Field { path } => look_up(item, path)?.map(|value| value.text().trim().to_string()),
+        Place::All => Some(text.trim().to_string()),
+    };
+    Ok(found.into_iter().filter(|text| !text.is_empty()).collect())
+}
+
+// -- Shapes ----------------------------------------------------------------------
+
+/// The value in one form. `Err`: it is something else, or nobody can tell what.
+fn plain(shape: Shape, text: &str, style: Style) -> Result<Option<String>, String> {
+    let shown = crate::claims::only_value(text);
+    match shape {
+        Shape::Text => Ok(None),
+        Shape::Number => match values::amount(text, style) {
+            Ok(Some(money)) => Ok(Some(money.amount.to_string())),
+            Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
+            _ => Err(String::new()),
+        },
+        Shape::Date => match values::date(text, style) {
+            Ok(Some(day)) => Ok(Some(day.to_string())),
+            Err(unclear) if !unclear.may.is_empty() => Err(unclear.why),
+            _ if matches!(shown, Some(Shown::Day)) => {
+                Err(format!("{} has no year.", values::quoted(text)))
+            }
+            _ => Err(String::new()),
+        },
+        Shape::Time => match shown {
+            Some(Shown::Time(clock)) => Ok(Some(clock)),
+            _ => Err(String::new()),
+        },
+    }
+}
+
+fn written(pick: &Pick, text: &str, style: Style) -> Result<String, String> {
+    let form = plain(pick.shape, text, style);
+    if pick.shape != Shape::Text && form.as_ref().is_err_and(String::is_empty) {
+        return Err(String::new());
+    }
+    let mut signs = text.chars();
+    Ok(match pick.write {
+        Writing::AsIs => text.to_string(),
+        Writing::Small => text.to_lowercase(),
+        Writing::Large => text.to_uppercase(),
+        Writing::Capital => match signs.next() {
+            Some(first) => first.to_uppercase().chain(signs).collect(),
+            None => String::new(),
+        },
+        Writing::Plain => form?.unwrap_or_else(|| text.to_string()),
+    })
+}
+
+/// The value, or what is wrong with it.
+fn settle(pick: &Pick, found: &[String], style: Style) -> Result<String, String> {
+    let name = values::quoted(&pick.name);
+    let mut fits: Vec<(String, String)> = Vec::new();
+    let mut odd: Option<String> = None;
+    for text in found {
+        match written(pick, text, style) {
+            Ok(value) => {
+                let key = values::alike(&value);
+                if !fits.iter().any(|(known, _)| *known == key) {
+                    fits.push((key, value));
+                }
+            }
+            Err(why) if why.is_empty() => {
+                odd.get_or_insert(format!("{name} is not clear: {}.", values::quoted(text)));
+            }
+            Err(why) => {
+                odd.get_or_insert(format!("{name} is not clear: {why}"));
+            }
+        }
+    }
+    match (fits.as_slice(), odd) {
+        ([], Some(problem)) => Err(problem),
+        ([], None) if pick.optional => Ok(String::new()),
+        ([], None) => Err(format!("{name} is missing.")),
+        ([(key, value)], _) => {
+            if pick.known.is_empty() {
+                return Ok(value.clone());
+            }
+            // As the settings write it: a condition compares every sign.
+            let same = |known: &&String| values::alike(known) == *key;
+            let known = pick.known.iter().find(same).cloned();
+            known.ok_or_else(|| format!("{name} has a new value: {}.", values::quoted(value)))
+        }
+        ([(_, a), (_, b), ..], _) => Err(format!(
+            "{name} is there more than once: {} and {}.",
+            values::quoted(a),
+            values::quoted(b)
+        )),
+    }
+}
+
+/// The values of one item, as the fields of a record.
+pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
+    let style = Style {
+        decimals: picks.decimals,
+        dates: picks.dates,
+    };
+    let mut fields = match item {
+        Value::Record(fields) => fields.clone(),
+        text if in_list => vec![(TEXT.to_string(), text.clone())],
+        _ => Vec::new(),
+    };
+    let mut put = |name: &str, value: String| {
+        let value = Value::Text(value);
+        match fields.iter_mut().find(|(key, _)| key == name) {
+            Some(field) => field.1 = value,
+            None => fields.push((name.to_string(), value)),
+        }
+    };
+    let mut problems = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
+    for pick in &picks.values {
+        let found = find(item, &pick.from)?;
+        for text in &found {
+            known.extend(words_of(text).iter().map(|word| values::alike(word)));
+        }
+        let value = settle(pick, &found, style).unwrap_or_else(|problem| {
+            problems.push(problem);
+            String::new()
+        });
+        put(pick.name.trim(), value.chars().take(MAX_VALUE).collect());
+    }
+    if let (Some(usual), false) = (&picks.usual, matches!(item, Value::Record(_))) {
+        known.extend(usual.iter().map(|word| values::alike(word)));
+        if let Some(more) = more_than(&item.text(), &known) {
+            problems.push(format!(
+                "There is more in the text: {}.",
+                values::quoted(&more)
+            ));
+        }
+    }
+    put(PROBLEMS, problems.join(" "));
+    Ok(Value::Record(fields))
+}
+
+fn words_of(text: &str) -> Vec<String> {
+    words(&text.chars().collect::<Vec<_>>())
+}
+
+/// The first words in a row that nobody expects.
+fn more_than(text: &str, known: &HashSet<String>) -> Option<String> {
+    let words = words_of(text);
+    let new = |word: &&String| !known.contains(&values::alike(word));
+    let more: Vec<&str> = words
+        .iter()
+        .skip_while(|word| !new(word))
+        .take_while(new)
+        .take(MAX_MORE)
+        .map(String::as_str)
+        .collect();
+    (!more.is_empty()).then(|| more.join(" "))
+}
+
+/// What is missing in the settings. Mirrored by `pickProblems`.
+pub fn problems(picks: &Picks) -> Vec<String> {
+    let mut found = Vec::new();
+    if picks.values.is_empty() {
+        found.push("add at least one value.".to_string());
+    }
+    if picks.values.len() > MAX_VALUES {
+        found.push(format!("pick at most {MAX_VALUES} values."));
+    }
+    let mut names: Vec<&str> = Vec::new();
+    for pick in &picks.values {
+        let name = pick.name.trim();
+        if name.is_empty() {
+            found.push("name each value.".into());
+            continue;
+        }
+        let shown = values::quoted(name);
+        if name == PROBLEMS || name == TEXT || names.contains(&name) {
+            found.push(format!("the name {shown} is taken."));
+        } else if name.contains(['.', '{', '}', '[', ']', '\n']) || name.chars().count() > 60 {
+            found.push(format!(
+                "{shown} cannot be a name. Use letters and numbers."
+            ));
+        }
+        names.push(name);
+        let nowhere = match &pick.from {
+            Place::After { text } | Place::Field { path: text } => text.trim().is_empty(),
+            Place::Part { number, by, line } => *number == 0 || *line == 0 || by.is_empty(),
+            Place::Between { after, before } => after.is_empty() && before.is_empty(),
+            Place::Word { number, line } => *number == 0 || *line == 0,
+            Place::Line { number } => *number == 0,
+            Place::All => false,
+        };
+        if nowhere {
+            found.push(format!("say where {shown} stands."));
+        }
+        if let Place::Field { path } = &pick.from {
+            found.extend(crate::data::path_problem(path));
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::{fields_of, run, DataChange, DataOp, ReadAs};
+    use std::collections::{BTreeMap, HashMap};
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        cases: Vec<Case>,
+        fields: Vec<Fields>,
+        problems: Vec<Wrong>,
+    }
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        text: String,
+        picks: Picks,
+        values: BTreeMap<String, String>,
+        problems: String,
+    }
+    #[derive(Deserialize)]
+    struct Fields {
+        name: String,
+        text: String,
+        found: BTreeMap<String, String>,
+    }
+    #[derive(Deserialize)]
+    struct Wrong {
+        name: String,
+        picks: Picks,
+        says: Vec<String>,
+    }
+
+    /// The same cases as in `src/lib/pick.test.ts`.
+    #[test]
+    fn both_sides_pick_the_same() {
+        let fixture: Fixture =
+            serde_json::from_str(include_str!("../../../src/test/pick.json")).unwrap();
+        for case in fixture.cases {
+            let Value::Record(found) =
+                of(&Value::Text(case.text), &case.picks, false).expect(&case.name)
+            else {
+                panic!("{}", case.name)
+            };
+            let found: BTreeMap<_, _> = (found.into_iter())
+                .map(|(name, value)| (name, value.text()))
+                .collect();
+            let mut wanted = case.values;
+            wanted.insert(PROBLEMS.into(), case.problems);
+            assert_eq!(found, wanted, "{}", case.name);
+        }
+        for case in fixture.fields {
+            let found: BTreeMap<_, _> = fields_of(&case.text).into_iter().collect();
+            assert_eq!(found, case.found, "{}", case.name);
+        }
+        for case in fixture.problems {
+            assert_eq!(problems(&case.picks), case.says, "{}", case.name);
+        }
+    }
+
+    #[test]
+    fn it_picks_out_of_each_item_of_a_list() {
+        let from = Place::Part {
+            number: 2,
+            by: ":".into(),
+            line: 1,
+        };
+        let pick = Pick {
+            name: "n".into(),
+            from,
+            ..Pick::default()
+        };
+        let change = DataChange {
+            source: "a: 1\nb: 2".into(),
+            read: ReadAs::Lines,
+            changes: vec![DataOp::Pick(Picks {
+                values: vec![pick],
+                ..Picks::default()
+            })],
+            ..DataChange::default()
+        };
+        let found = run(&change, &HashMap::new(), &|_| false).unwrap();
+        let found: serde_json::Value = serde_json::from_str(&found.text).unwrap();
+        assert_eq!(
+            found,
+            serde_json::json!([
+                {"text": "a: 1", "n": "1", "problems": ""},
+                {"text": "b: 2", "n": "2", "problems": ""},
+            ])
+        );
+    }
+}

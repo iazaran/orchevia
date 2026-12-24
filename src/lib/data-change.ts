@@ -14,8 +14,9 @@ import {
   type FactCheck,
   type ReadSource,
 } from './fact-check';
+import { ITEM_TEXT, pickProblems, PROBLEMS, pickValues, type Picks } from './pick';
 
-export type ReadAs = 'auto' | 'json' | 'csv' | 'lines';
+export type ReadAs = 'auto' | 'json' | 'csv' | 'lines' | 'text';
 export type WriteAs = 'auto' | 'csv' | 'table' | 'lines';
 export type DataTest =
   'is' | 'isNot' | 'contains' | 'notContains' | 'greater' | 'less' | 'empty' | 'notEmpty';
@@ -35,6 +36,7 @@ export type DataOp =
   | { op: 'unique'; field?: string }
   | { op: 'new'; field?: string }
   | { op: 'total'; what: Total; field?: string; by?: string }
+  | ({ op: 'pick' } & Picks)
   | { op: 'text'; template: string }
   | ({ op: 'check' } & FactCheck);
 
@@ -114,6 +116,52 @@ function textOf(value: Value): string {
   if (value === null) return '';
   if (typeof value === 'object') return toJson(value, null);
   return String(value);
+}
+
+/**
+ * The names that later steps can use of a step that picks values out of one
+ * text. A list gives none: each of its items has its own.
+ */
+export function givenFields(change: DataChange | undefined): string[] {
+  const [pick, ...more] = change?.changes ?? [];
+  if (
+    pick?.op !== 'pick' ||
+    more.length > 0 ||
+    !['text', 'json'].includes(change?.read ?? '')
+  )
+    return [];
+  return [...pick.values.map(({ name }) => name.trim()).filter(Boolean), PROBLEMS];
+}
+
+const MAX_FIELDS = 100;
+const MAX_FIELD_TEXT = 65_536;
+
+/**
+ * The single values of a result that is one JSON object, by their paths, for
+ * `{{node.step.output.path}}`. The first of two equal names counts. Mirrors
+ * Rust `fields_of`.
+ */
+export function resultFields(result: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const whole = result.trim();
+  const text = (/^```[^\n]*\n([\s\S]*?)```/.exec(whole)?.[1] ?? whole).trim();
+  if (!text.startsWith('{') || Array.from(text).length > MAX_FIELD_TEXT) return found;
+  const add = (above: string, row: Row, depth: number): void => {
+    for (const [own, value] of row.fields) {
+      const name = above === '' ? own.trim() : `${above}.${own.trim()}`;
+      if (name === '' || /[{}\n\r]/.test(name) || found.has(name)) continue;
+      if (found.size >= MAX_FIELDS) return;
+      found.set(name, textOf(value));
+      if (value instanceof Row && depth < 3) add(name, value, depth + 1);
+    }
+  };
+  try {
+    const value = fromJson(JSON.parse(text));
+    if (value instanceof Row) add('', value, 1);
+  } catch {
+    // Not data.
+  }
+  return found;
 }
 
 function isEmpty(value: Value): boolean {
@@ -264,6 +312,7 @@ function read(raw: string, how: ReadAs): { value: Value; lines: boolean } {
   const text = raw.replace(/^\uFEFF+/, '').trim();
   if (how === 'csv') return { value: readCsv(text), lines: false };
   if (how === 'lines') return { value: readLines(text), lines: true };
+  if (how === 'text') return { value: text, lines: false };
   const fence = /```[^\n]*\n([\s\S]*?)```/.exec(text);
   for (const candidate of [text, fence?.[1]]) {
     if (candidate === undefined) continue;
@@ -555,6 +604,27 @@ function pickItems(
   return picked.map((at) => items[at] ?? null);
 }
 
+/** The values of one item, as the fields of a record. */
+function pickedFrom(item: Value, picks: Picks, inList: boolean): Row {
+  const row = new Row();
+  if (item instanceof Row)
+    for (const [name, value] of item.fields) row.fields.set(name, value);
+  else if (inList) row.fields.set(ITEM_TEXT, item);
+  const fieldOf = (path: string): string | undefined => {
+    const found = lookUp(item, path);
+    return found === undefined ? undefined : textOf(found);
+  };
+  const isRecord = item instanceof Row;
+  const { values, problems } = pickValues(
+    textOf(item),
+    picks,
+    isRecord ? fieldOf : undefined,
+  );
+  for (const [name, text] of values) row.fields.set(name, text);
+  row.fields.set(PROBLEMS, problems.join(' '));
+  return row;
+}
+
 function apply(
   value: Value,
   op: DataOp,
@@ -580,6 +650,10 @@ function apply(
         );
       throw new Error(`there is no '${op.path}' in the data.`);
     }
+    case 'pick':
+      return Array.isArray(value)
+        ? value.map((item) => pickedFrom(item, op, true))
+        : pickedFrom(value, op, false);
     case 'keep':
     case 'sort':
     case 'first':
@@ -707,7 +781,9 @@ function total(what: Total, field: string, items: Value[]): Value {
 /** What is wrong with the settings. Mirrors Rust `data::problems`. */
 export function dataChangeProblems(change: DataChange): string[] {
   const found: string[] = [];
-  if (change.changes.length === 0 && (change.write ?? 'auto') === 'auto')
+  // A text as it is can be the text that a step writes.
+  const writes = (change.write ?? 'auto') !== 'auto' || change.read === 'text';
+  if (change.changes.length === 0 && !writes)
     found.push('Add at least one change, or choose how to write the result.');
   if (change.changes.length > MAX_CHANGES)
     found.push(`Use at most ${String(MAX_CHANGES)} changes in one step.`);
@@ -743,6 +819,9 @@ export function dataChangeProblems(change: DataChange): string[] {
         break;
       case 'text':
         if (op.template.trim() === '') say('write the text for each item.');
+        break;
+      case 'pick':
+        for (const problem of pickProblems(op, pathProblem)) say(problem);
         break;
       case 'check':
         for (const problem of factCheckProblems(op)) say(problem);

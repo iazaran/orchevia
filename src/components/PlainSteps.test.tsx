@@ -153,7 +153,10 @@ it('works on a list with a preview and no technical words to type', async () => 
   __setMockBackendForTests();
   const user = userEvent.setup();
   const stored = open('data', { data: { source: '', changes: [] } });
-  await user.selectOptions(screen.getByLabelText('Which list'), 'Write or paste it here');
+  await user.selectOptions(
+    screen.getByLabelText('Which list or text'),
+    'Write or paste it here',
+  );
   await user.click(screen.getByLabelText('The list'));
   await user.paste('title,price\nTea,3\nCake,12\nJam,7');
   expect(screen.getByLabelText('How to read it')).toHaveValue('csv');

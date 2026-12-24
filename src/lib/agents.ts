@@ -1515,11 +1515,35 @@ export function effectiveExecutable(profile: AgentProfile): string {
 // -- Prompt templating --------------------------------------------------------
 
 const PLACEHOLDER =
-  /\{\{\s*(item\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\}\}/g;
+  /\{\{\s*((?:item|node\.[A-Za-z0-9_-]+\.output)\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*\}\}/g;
 const ESCAPED_OPEN = /\\\{\{/g;
 
-// A field of an item has the name its table gives it: `item.First Name`.
-const VARIABLE_NAME = /^(?:item\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/;
+// A field has the name its table or its data gives it: `item.First Name`,
+// `node.read.output.Prénom`.
+const VARIABLE_NAME =
+  /^(?:(?:item|node\.[A-Za-z0-9_-]+\.output)\.[^{}\n\r]*[^{}\s]|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/;
+
+export const isVariableName = (name: string): boolean =>
+  name.length <= 128 && VARIABLE_NAME.test(name);
+
+/** `node.<step>.output.<field>`: the step and the name of the field. */
+export function fieldOf(name: string): { step: string; field: string } | null {
+  const [, step, field] = /^node\.([^.]+)\.output\.([\s\S]*)$/.exec(name) ?? [];
+  return step === undefined || field === undefined ? null : { step, field };
+}
+
+/**
+ * The step whose result a value is, or is a part of. `{{node.step}}` is short for
+ * `{{node.step.output}}`. Mirrors Rust `step_of_result`.
+ */
+export const stepOfResult = (name: string): string | null =>
+  fieldOf(name)?.step ?? /^node\.(.+?)(?:\.output)?$/.exec(name)?.[1] ?? null;
+
+/** Values in a text, to put something else in their place. */
+export const replaceVariables = (
+  text: string,
+  write: (name: string, whole: string) => string,
+): string => text.replace(PLACEHOLDER, (whole, name: string) => write(name, whole));
 
 /**
  * Placeholder names a template references, sorted and unique. Scans exactly
@@ -1544,7 +1568,7 @@ export function referencedVariables(template: string): string[] {
           .slice(i + 2, end)
           .join('')
           .trim();
-        if (name.length <= 128 && VARIABLE_NAME.test(name)) names.add(name);
+        if (isVariableName(name)) names.add(name);
         i = end + 2;
         continue;
       }

@@ -277,6 +277,25 @@ export const STEP_CHOICES: StepChoice[] = [
     }),
   },
   {
+    id: 'pick-values',
+    group: 'list',
+    title: 'Pick values out of a text',
+    help: 'Names, dates and numbers that stand at the same place each time.',
+    words:
+      'extract parse field customer amount number date mail booking order pattern regex rule',
+    kind: 'data',
+    label: 'Pick out the values',
+    config: ({ text }) => ({
+      data: {
+        source: text,
+        read: 'text',
+        changes: [
+          { op: 'pick', values: [{ name: '', from: { place: 'after', text: '' } }] },
+        ],
+      },
+    }),
+  },
+  {
     id: 'check-facts',
     group: 'list',
     title: 'Check the facts in a text',

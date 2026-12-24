@@ -5,7 +5,7 @@
  * words of `claims-words.json`, and `src/test/claims.json` pins both.
  */
 import { Reading, type Fact, type Person, type Sentence } from './claims-facts';
-import { plainText, type Base, type Hit, type Value } from './claims-read';
+import { plainText, Text, type Base, type Hit, type Value } from './claims-read';
 
 /** A text has at most this many facts that are looked at one by one. */
 const MOST_CLAIMS = 400;
@@ -1464,6 +1464,19 @@ function saysWords(reading: Reading, words: string): boolean {
       reading.text.signs.has(sentence.from, sentence.to, name),
     );
   });
+}
+
+/** What a short text is as a whole: `null` when something else is in it. */
+export function onlyValue(
+  text: string,
+): { kind: 'date' | 'other' } | { kind: 'time'; text: string } | null {
+  if (Array.from(text).length > 60) return null;
+  const read = new Text(text);
+  const [one, more] = read.values();
+  if (one === undefined || more !== undefined) return null;
+  if (one.from !== 0 || one.to + 1 !== read.tokens.length) return null;
+  if (one.base === 'time') return { kind: 'time', text: one.value.text };
+  return { kind: one.base === 'date' ? 'date' : 'other' };
 }
 
 /** The facts and promises in a text, without any source. */

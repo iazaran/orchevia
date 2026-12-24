@@ -2,6 +2,7 @@
  * Conditions in the words of the person who made them (v1.2.0):
  * “Result of “Only once a day” is not empty” for `node.<id>.output != ""`.
  */
+import { fieldOf, replaceVariables } from './agents';
 import {
   clauseOp,
   withClauseOp,
@@ -9,6 +10,7 @@ import {
   type ConditionClause,
   type ConditionConfig,
 } from './conditions';
+import { givenFields } from './data-change';
 import { keepsRecords } from './file-step';
 import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
 
@@ -73,6 +75,13 @@ export function valueName(workflow: Workflow, name: string): string {
   if (name === 'run.date') return 'Date of the run';
   if (name === 'run.id') return 'this run';
   if (name === 'workflow.name') return 'Name of the workflow';
+  const inside = fieldOf(name);
+  if (inside !== null) {
+    const step = workflow.nodes.find((node) => node.id === inside.step);
+    return step === undefined
+      ? name
+      : `“${inside.field}” of “${step.label?.trim() || NODE_KIND_META[step.type].label}”`;
+  }
   const [scope, id = '', ...rest] = name.split('.');
   if (scope === 'input' && rest.length === 0) {
     const input = (workflow.inputs ?? []).find((one) => one.name === id);
@@ -88,7 +97,7 @@ export function valueName(workflow: Workflow, name: string): string {
 
 /** `{{input.site}} is down` as “Your website” is down, to read and not to edit. */
 export const readableText = (workflow: Workflow, text: string): string =>
-  text.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (_, name: string) => {
+  replaceVariables(text, (name) => {
     const words = valueName(workflow, name);
     // `Result {{run.date}}.md`: brackets tell the value from the text around it.
     return words === name || words.includes('“')
@@ -154,7 +163,12 @@ export function conditionValues(workflow: Workflow, nodeId: string): ValueGroup[
   const groups = [
     {
       title: 'What a step gave',
-      values: steps.map((step) => named(`node.${step.id}.output`)),
+      values: steps.flatMap((step) => [
+        named(`node.${step.id}.output`),
+        ...givenFields(step.config.data).map((field) =>
+          named(`node.${step.id}.output.${field}`),
+        ),
+      ]),
     },
     {
       title: 'What was asked at the start',

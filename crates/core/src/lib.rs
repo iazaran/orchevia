@@ -52,6 +52,7 @@ pub mod outside;
 pub mod ownership;
 pub mod paths;
 pub mod permissions;
+pub mod pick;
 pub mod preflight;
 mod private_file;
 pub mod process;
@@ -133,5 +134,7 @@ mod run_control_tests;
 mod sending_tests;
 #[cfg(test)]
 mod standing_tests;
+#[cfg(test)]
+mod taught_tests;
 #[cfg(test)]
 mod unfinished_tests;

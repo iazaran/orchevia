@@ -1,4 +1,4 @@
-import { referencedVariables } from './agents';
+import { fieldOf, referencedVariables } from './agents';
 import { givesPlace, keepsRecords, writesFile } from './file-step';
 import type { WatcherKind } from './scheduler';
 import {
@@ -104,7 +104,12 @@ export function variablesIn(value: unknown): string[] {
 
 /** Which values of a run hold a text of somebody else, by the name that a
  * template uses. */
-export interface Origins extends ReadonlyMap<string, Outside> {
+export interface Origins {
+  /** Every value that is known, without the fields inside a result. */
+  readonly kinds: ReadonlyMap<string, Outside>;
+  /** The kind of a value. A field is made of the same as its whole result. */
+  get(name: string): Outside | undefined;
+  has(name: string): boolean;
   /** The steps whose result is the place of a file that they wrote. */
   readonly places: ReadonlySet<string>;
   /** Inputs that a step of the workflow above made up, not the person. */
@@ -175,27 +180,33 @@ export function originsOf(
       .filter((node) => node.type === 'file' && givesPlace(node.config.file))
       .map((node) => node.id),
   );
-  const found = Object.assign(new Map<string, Outside>(), {
+  const kinds = new Map<string, Outside>();
+  const kindOf = (name: string): Outside | undefined =>
+    kinds.get(name) ?? kinds.get(`node.${fieldOf(name)?.step ?? ''}`);
+  const found: Origins = {
+    kinds,
     places,
     made: new Set(made),
-  });
+    get: kindOf,
+    has: (name) => kindOf(name) !== undefined,
+  };
   for (const name of inputs) {
     const kind = OUTSIDE_INPUTS[name];
-    if (kind !== undefined) found.set(`input.${name}`, kind);
+    if (kind !== undefined) kinds.set(`input.${name}`, kind);
   }
   // They quote what was checked and what it was compared with.
   for (const node of workflow.nodes.filter(checksFacts))
-    for (const part of ['report', 'claims']) found.set(`node.${node.id}.${part}`, 'text');
+    for (const part of ['report', 'claims']) kinds.set(`node.${node.id}.${part}`, 'text');
   for (let changed = true; changed;) {
     changed = false;
     for (const node of workflow.nodes) {
       const kind = resultOf(node, found);
       if (kind === undefined) continue;
       for (const name of [`node.${node.id}`, `node.${node.id}.output`]) {
-        const known = found.get(name);
+        const known = kinds.get(name);
         if (known !== undefined && STRENGTH.indexOf(known) >= STRENGTH.indexOf(kind))
           continue;
-        found.set(name, kind);
+        kinds.set(name, kind);
         changed = true;
       }
     }
@@ -284,8 +295,11 @@ export function scriptProblem(node: WorkflowNode, origins: Origins): string | nu
   if (node.type !== 'command') return null;
   const program = node.config.executable ?? '';
   const code = [program, ...codeOf(program, node.config.args ?? [])];
-  for (const name of [...origins.keys()].sort()) {
-    if (origins.get(name) === 'file') continue;
+  const used = new Set(
+    [program, ...(node.config.args ?? [])].flatMap((text) => referencedVariables(text)),
+  );
+  for (const name of [...used].sort()) {
+    if ([undefined, 'file'].includes(origins.get(name))) continue;
     const holds = (text: string): boolean => referencedVariables(text).includes(name);
     if (code.some(holds) || shellScriptHolds(node, holds) !== null)
       return `The script of this step holds {{${name}}}, a text from somebody else that could run as a command there. Put it after the script as an argument of its own, and read it there, such as "$1" in a shell script.`;

@@ -8449,6 +8449,7 @@ fn vars_of_rows(
         vars.insert(format!("input.{key}"), value.clone());
     }
     let mut visits: HashMap<String, u32> = HashMap::new();
+    let mut last: HashMap<&str, &StoredNodeResult> = HashMap::new();
     // A feedback check is a row about a step, not one of its results: it
     // never becomes the step's output, status or severity. Nor do questions
     // a step asked and their answers.
@@ -8457,6 +8458,7 @@ fn vars_of_rows(
         .filter(|r| r.status != "checked" && !crate::questions::is_question_row(&r.status))
     {
         insert_row_vars(&mut vars, row);
+        last.insert(&row.node_id, row);
         if is_terminal_status(&row.status)
             && matches!(
                 row.status.as_str(),
@@ -8468,6 +8470,12 @@ fn vars_of_rows(
     }
     for (node_id, count) in visits {
         vars.insert(format!("node.{node_id}.visits"), count.to_string());
+    }
+    // Only of the last visit: an earlier one can have had other fields.
+    for (node_id, row) in last {
+        for (field, value) in crate::data::fields_of(&row.stdout) {
+            vars.insert(format!("node.{node_id}.output.{field}"), value);
+        }
     }
     insert_ticket_from_rows(&mut vars, rows);
     vars

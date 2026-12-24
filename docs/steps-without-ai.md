@@ -9,6 +9,7 @@ written.
 | ----------------------- | -------------------------------------------------------------------------- |
 | **Web page or service** | Reads a page, the newest entries of a site, or an online service. Can send |
 | **Work on a list**      | Keeps what matches, keeps only new items, sorts, counts, writes texts      |
+| **Pick values**         | Takes names, dates and numbers out of a text that always looks the same    |
 | **Check the facts**     | Compares the prices, dates and promises in a text with your sources        |
 | **Read or save a file** | Saves a text, keeps records in a table, reads a file or lists a folder     |
 | **Wait**                | Pauses for up to 12 hours                                                  |
@@ -128,6 +129,24 @@ forgets everything it remembers.
 
 In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one field and
 `{{itemIndex}}` its number.
+
+## Pick values out of a text
+
+Some texts always look the same: a booking line, a form that arrives by mail, the title of a
+change in a program. **Pick values out of a text** takes the name, the date or the number out of
+them. It is a change of **Work on a list**, and also a choice of its own in **Add a step**.
+
+For each value, say where it stands: after a word such as `Name:`, as a part between commas,
+between two texts, as a word or a line, or as a field of data. Say what it is, and it is checked:
+"unknown" is no time, and `1.250` can be two different amounts. **Only these are right** lists the
+values that you know, such as `Confirmed, Cancelled`.
+
+Later steps use each value by its name, for example `{{node.read.output.guest}}`. The value
+**problems** is empty when everything is there and clear. Ask for that in a condition, and send
+the text to yourself when it is not.
+
+You do not have to fill this in yourself: [show two examples](./teach-by-example.md) and Orchevia
+finds the places.
 
 ## Check the facts in a text
 

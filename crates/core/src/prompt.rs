@@ -110,22 +110,44 @@ fn find_close(chars: &[char], from: usize) -> Option<usize> {
     None
 }
 
-fn is_valid_name(name: &str) -> bool {
-    // A field of an item has the name its table gives it: item.First Name
-    if let Some(field) = name.strip_prefix("item.") {
-        return name.len() <= 128
-            && !field.trim().is_empty()
-            && !field.contains(['{', '}', '\n', '\r']);
+/// `node.<step>.output.<field>`: one value of the data that a step gave, with
+/// the step and the name of the field.
+pub fn field_of(name: &str) -> Option<(&str, &str)> {
+    let (step, rest) = name.strip_prefix("node.")?.split_once('.')?;
+    Some((step, rest.strip_prefix("output.")?))
+}
+
+/// The step whose result a value is, or is a part of. `{{node.step}}` is short
+/// for `{{node.step.output}}`.
+pub fn step_of_result(name: &str) -> Option<&str> {
+    let step = name.strip_prefix("node.")?;
+    Some(match field_of(name) {
+        Some((step, _)) => step,
+        None => step.strip_suffix(".output").unwrap_or(step),
+    })
+}
+
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    };
+    if name.encode_utf16().count() > 128 {
+        return false;
+    }
+    // A field has the name its table or its data gives it: item.First Name,
+    // node.read.output.Prénom
+    let field = match field_of(name) {
+        Some((step, field)) if plain(step) => Some(field),
+        _ => name.strip_prefix("item."),
+    };
+    if let Some(field) = field {
+        return !field.trim().is_empty() && !field.contains(['{', '}', '\n', '\r']);
     }
     // Dotted path of identifiers: ticket.title, node.cmd1.output, input.branch
-    !name.is_empty()
-        && name.len() <= 128
-        && name.split('.').all(|seg| {
-            !seg.is_empty()
-                && seg
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        })
+    !name.is_empty() && name.split('.').all(plain)
 }
 
 /// What a workflow's last AI step is asked to end with (v0.6.0): a short,

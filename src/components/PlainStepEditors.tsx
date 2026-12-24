@@ -41,6 +41,7 @@ import { ReplyDraftFields } from './ReplyDraft';
 import { SendTo } from './SendTo';
 import { DRAFT_ACCOUNT, DRAFT_MAIL } from '../lib/outlook';
 import { KeyPicker } from './KeyPicker';
+import { PickEditor } from './PickEditor';
 import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import { ServiceForm } from './ServiceForm';
@@ -759,6 +760,10 @@ const NEW_OPS: { label: string; op: DataOp }[] = [
   { label: 'Keep only some fields', op: { op: 'fields', fields: [{ from: '' }] } },
   { label: 'Count or add up', op: { op: 'total', what: 'count' } },
   { label: 'Write a text for each item', op: { op: 'text', template: '' } },
+  {
+    label: 'Pick values out of a text',
+    op: { op: 'pick', values: [{ name: '', from: { place: 'after', text: '' } }] },
+  },
   { label: 'Take one part of the data', op: { op: 'take', path: '' } },
 ];
 const OP_NAMES: Record<DataOp['op'], string> = {
@@ -771,11 +776,13 @@ const OP_NAMES: Record<DataOp['op'], string> = {
   total: 'Count or add up',
   text: 'Write a text for each item',
   take: 'Take one part of the data',
+  pick: 'Pick values out of a text',
   check: 'Check the facts in a text',
 };
 const READS: { value: ReadAs; label: string }[] = [
   { value: 'auto', label: 'As a list (one item for each line, or data)' },
   { value: 'csv', label: 'As a table, its first line names the fields' },
+  { value: 'text', label: 'As one text' },
 ];
 const WRITES: { value: WriteAs; label: string }[] = [
   { value: 'auto', label: 'As a list for the next step' },
@@ -854,14 +861,14 @@ function ChangesEditor({
   const set = (patch: Partial<DataChange>): void => {
     onChange({ ...node.config, data: { ...change, ...patch } });
   };
+  const sourceText = (template: string): string => {
+    const name = /^\{\{([^{}]+)\}\}$/.exec(template.trim())?.[1]?.trim();
+    return name === undefined ? template : (vars[name] ?? '');
+  };
   /** A new source is read as a table when it is one; the choice stays visible. */
   const setSource = (source: string): void => {
-    const textOf = (template: string): string => {
-      const name = /^\{\{([^{}]+)\}\}$/.exec(template.trim())?.[1]?.trim();
-      return name === undefined ? template : (vars[name] ?? '');
-    };
-    const byItself = change.read === 'csv' && looksLikeTable(textOf(change.source));
-    const text = textOf(source);
+    const byItself = change.read === 'csv' && looksLikeTable(sourceText(change.source));
+    const text = sourceText(source);
     const next: DataChange = { source, changes: change.changes };
     if (change.write !== undefined) next.write = change.write;
     // What a person or an import chose stays.
@@ -1176,6 +1183,13 @@ function ChangesEditor({
           key,
           'items',
         );
+      case 'pick':
+        return (
+          <PickEditor
+            op={op}
+            onChange={(picks) => setOp(index, { op: 'pick', ...picks })}
+          />
+        );
       // It has an editor of its own.
       case 'check':
         return null;
@@ -1186,7 +1200,7 @@ function ChangesEditor({
     <>
       <div className="field">
         <label className="field-label" htmlFor={`${id}-source`}>
-          Which list
+          Which list or text
         </label>
         <select
           id={`${id}-source`}
@@ -1291,8 +1305,15 @@ function ChangesEditor({
           value=""
           onChange={(e) => {
             const found = NEW_OPS[Number(e.target.value)];
-            if (e.target.value !== '' && found)
-              set({ changes: [...change.changes, structuredClone(found.op)] });
+            if (e.target.value === '' || !found) return;
+            const changes = [...change.changes, structuredClone(found.op)];
+            // Values are mostly picked out of one text, such as a mail.
+            const oneText =
+              found.op.op === 'pick' &&
+              changes.length === 1 &&
+              change.read === undefined &&
+              !/^\s*[[{]/.test(sourceText(change.source));
+            set({ changes, ...(oneText && { read: 'text' as const }) });
           }}
         >
           <option value="">Add a change…</option>

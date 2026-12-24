@@ -1107,6 +1107,14 @@ export function HomeView(): React.JSX.Element {
                   <button
                     type="button"
                     className="btn"
+                    title="Show two answers that you wrote, and Orchevia finds the rule. It needs no AI"
+                    onClick={() => useAppStore.getState().setTeachOpen(true)}
+                  >
+                    Teach by example
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
                     onClick={() => {
                       setTemplateQuery('');
                       setTemplateDomain('all');

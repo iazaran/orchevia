@@ -492,7 +492,8 @@ pub fn depends(node: &Node, unknown: &HashSet<String>) -> bool {
         Some(name) => {
             let (id, field) = name.split_once('.').unwrap_or((name, "output"));
             let told = crate::file_step::RECORD_VALUES.contains(&field);
-            (told || matches!(field, "output" | "severity")) && unknown.contains(id)
+            let result = field.starts_with("output.") || matches!(field, "output" | "severity");
+            (told || result) && unknown.contains(id)
         }
         None => name.starts_with(TICKET) && unknown.contains(TICKET),
     };

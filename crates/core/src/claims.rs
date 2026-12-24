@@ -1911,6 +1911,34 @@ pub fn mentions(text: &str, about: &str) -> bool {
     words.iter().any(|word| text.contains(word.as_str()))
 }
 
+/// What a short text is as a whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Shown {
+    /// A day, with or without its year.
+    Day,
+    /// `15:00`, also for `3 pm` and `15h`.
+    Time(String),
+    Other,
+}
+
+/// The one value that a text is, when nothing else is in it.
+pub(crate) fn only_value(text: &str) -> Option<Shown> {
+    if text.chars().count() > 60 {
+        return None;
+    }
+    let read = read::Text::read(text);
+    let values = read.values();
+    let [one] = values.as_slice() else {
+        return None;
+    };
+    let whole = one.from == 0 && one.to + 1 == read.tokens.len();
+    whole.then(|| match one.base {
+        Base::Date => Shown::Day,
+        Base::Time => Shown::Time(one.value.text.clone()),
+        _ => Shown::Other,
+    })
+}
+
 /// The facts and promises in a text, without any source.
 pub fn find(text: &str) -> Vec<Claim> {
     check(&Question {

@@ -26,6 +26,12 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   different instead of giving you wrong data. **Settings → Websites** has all of them.
 - **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
   counts, removes duplicates and writes a text for each item, with a live preview.
+- **Teach by example** ([guide](./docs/teach-by-example.md)). Show two texts with the answer that
+  you would write, and one that gets no answer. Orchevia finds the rule without any AI, shows it in
+  plain words, asks only what your examples leave open, and makes normal steps. When a new text
+  misses something or says more, it writes nothing and asks you.
+- **Pick values out of a text** takes names, dates and numbers out of texts that always look the
+  same, checks them, and gives each one a name for the later steps.
 - **Read or save a file** saves a result with the date in its name, adds a row to a table for
   Excel or Google Sheets, reads a text and lists what is in a folder. Nothing is overwritten
   unless you ask for it, and **Undo file changes** takes it back.

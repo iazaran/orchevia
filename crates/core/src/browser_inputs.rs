@@ -112,9 +112,7 @@ type Printed = HashMap<String, BTreeSet<String>>;
 fn reaching(text: &str, printed: &Printed) -> BTreeSet<String> {
     let mut found: BTreeSet<String> = inputs_of(text).collect();
     for name in referenced_variables(text) {
-        // `{{node.step}}` is short for `{{node.step.output}}`.
-        let step = name.strip_prefix("node.").unwrap_or("");
-        let step = step.strip_suffix(".output").unwrap_or(step);
+        let step = crate::prompt::step_of_result(&name).unwrap_or("");
         found.extend(printed.get(step).into_iter().flatten().cloned());
     }
     found
@@ -244,8 +242,7 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
                     // What a step found can lead to any file, unless it is the
                     // place of a file that a step wrote.
                     for name in referenced_variables(&work.path) {
-                        let step = name.strip_prefix("node.").unwrap_or("");
-                        let step = step.strip_suffix(".output").unwrap_or(step);
+                        let step = crate::prompt::step_of_result(&name).unwrap_or("");
                         if !wrote.contains(step) {
                             led.extend(printed.get(step).into_iter().flatten().cloned());
                         }

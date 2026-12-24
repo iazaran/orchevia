@@ -405,6 +405,9 @@ export function decimalsOf(text: string): Decimals {
   return (last === ',') === one.places > 0 ? 'comma' : 'point';
 }
 
+/** Whether a word in small letters is a month in one of the languages here. */
+export const isMonth = (word: string): boolean => monthOf(word) > 0;
+
 const MONTHS = [
   'january jan januar janvier januari enero ene gennaio gen janv',
   'february feb februar février fevrier février févr fevr februari febrero febbraio',

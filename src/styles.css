@@ -10138,6 +10138,22 @@ textarea.textarea,
 .list-change-head > strong {
   flex: 1;
 }
+.pick-values,
+.pick-value {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.pick-value {
+  margin: 0;
+  padding: 0 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+.pick-value .field,
+.pick-values > .field {
+  margin: 0;
+}
 
 /* Finding a service, and the form of its action. */
 .service-search {
