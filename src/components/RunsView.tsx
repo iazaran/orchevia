@@ -9,7 +9,15 @@ import { runFoldersLeaving } from '../lib/leaving-folders';
 import { RunWorktree } from './RunWorktree';
 import { RunFilters, RunSearchFooter, useRunSearch } from './RunSearch';
 import { RecoveryDialog, SpendContinueDialog, UsageContinueDialog } from './RunControls';
-import { resultMetadata, type SpendPause, type UsagePause } from '../lib/run-controls';
+import {
+  isPractice,
+  resultMetadata,
+  type SpendPause,
+  type UsagePause,
+} from '../lib/run-controls';
+import { rehearsed } from '../lib/rehearsal';
+import { RehearsalSummary, RehearsedStep } from './Rehearsal';
+import './Rehearsal.css';
 import { playbookField, successfulCommand } from '../lib/memory';
 import { NODE_KIND_META, type Workflow } from '../lib/workflow';
 import {
@@ -41,6 +49,7 @@ import {
 import {
   answersSentText,
   isBookkeeping,
+  practiceNote,
   reportFields,
   rawReport,
   reportMarkdown,
@@ -92,6 +101,16 @@ import type { StoredNodeResult, StoredRun } from '../lib/workflow';
 function utcDay(iso: string): string {
   const time = Date.parse(iso);
   return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : '';
+}
+
+/** Says that nothing of this run was real, or that nothing was sent. */
+function PracticePill({ run }: { run: StoredRun }): React.JSX.Element | null {
+  if (!isPractice(run)) return null;
+  return (
+    <span className="status-pill status-paused">
+      {run.execution?.options.dryRun === true ? 'DRY RUN' : 'REHEARSAL'}
+    </span>
+  );
 }
 
 /** This run's part of its day on the user's plans, once the run has finished. */
@@ -915,7 +934,7 @@ export function RunsView(): React.JSX.Element {
         backend.getRunWorkflow(runId),
         backend.getRunResults(runId),
       ]);
-      if (!workflow || run?.status !== 'succeeded' || run.execution?.options.dryRun)
+      if (!workflow || run?.status !== 'succeeded' || isPractice(run))
         throw new Error('Only commands from a successful run can be promoted.');
       const result = [...recorded].reverse().find((r) => r.nodeId === nodeId);
       if (result && resultMetadata(result).reusedFrom !== undefined)
@@ -1217,6 +1236,25 @@ export function RunsView(): React.JSX.Element {
 
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
+  const rehearsal = activeRun?.execution?.options.rehearsal === true;
+  const [startingForReal, setStartingForReal] = useState(false);
+  /** The same workflow with the same answers and limits, now for real. */
+  const runForReal = (run: StoredRun): void => {
+    setStartingForReal(true);
+    void (async () => {
+      const { rehearsal: _was, ...options } = run.execution?.options ?? {};
+      const started = await getBackend().runWorkflow(
+        run.workflowId,
+        run.inputs ?? {},
+        options,
+      );
+      await refreshRuns();
+      await selectRun(started.runId);
+    })()
+      .catch((error: unknown) => setMessage(errorMessage(error), 'error'))
+      .finally(() => setStartingForReal(false));
+  };
+
   // A run of a deleted workflow is named from the workflow saved with it,
   // looked up once per run.
   const [savedNames, setSavedNames] = useState<Record<string, string>>({});
@@ -1496,9 +1534,7 @@ export function RunsView(): React.JSX.Element {
                           {run.status}
                         </span>
                       )}
-                      {run.execution?.options.dryRun && (
-                        <span className="status-pill status-paused">DRY RUN</span>
-                      )}
+                      <PracticePill run={run} />
                       {runsCurrent &&
                         run.status === 'paused' &&
                         run.execution?.questionsPause !== undefined && (
@@ -1631,9 +1667,7 @@ export function RunsView(): React.JSX.Element {
                     {!unconfirmed &&
                       (activeRun.status === 'running' ||
                         activeRun.status === 'paused') && <LiveBadge />}
-                    {activeRun.execution?.options.dryRun && (
-                      <span className="status-pill status-paused">DRY RUN</span>
-                    )}
+                    <PracticePill run={activeRun} />
                     <RunMemoryChip run={activeRun} />
                   </div>
                   <RunFacts
@@ -1685,6 +1719,11 @@ export function RunsView(): React.JSX.Element {
                   {activeRun.execution?.options.dryRun && (
                     <p className="field-hint">
                       Simulated test — developer CLIs and integrations were not executed.
+                    </p>
+                  )}
+                  {rehearsal && (
+                    <p className="field-hint">
+                      A rehearsal: real data and real AI, but nothing was sent or changed.
                     </p>
                   )}
                   {activeRun.execution?.recoveredFrom && (
@@ -1879,12 +1918,25 @@ export function RunsView(): React.JSX.Element {
                       />
                     </div>
                   )}
+                {rehearsal && (
+                  <RehearsalSummary
+                    workflow={runWorkflow}
+                    results={results}
+                    finished={finished && !updatingFinalSteps}
+                    starting={startingForReal}
+                    {...(mayRun() &&
+                    !isNestedRun(activeRun) &&
+                    workflows.some((w) => w.id === activeRun.workflowId)
+                      ? { onRunForReal: () => runForReal(activeRun) }
+                      : {})}
+                  />
+                )}
                 {(() => {
                   if (!finished || updatingFinalSteps) return null;
-                  const dryRun = activeRun.execution?.options.dryRun === true;
+                  const note = practiceNote(activeRun.execution?.options);
                   const full = runReport(runWorkflow, results, {
                     succeeded: activeRun.status === 'succeeded',
-                    dryRun,
+                    note,
                   });
                   const report = full?.row;
                   const outcomes = full?.outcomes === true;
@@ -1930,7 +1982,7 @@ export function RunsView(): React.JSX.Element {
                   const shared =
                     report === undefined || report.stdout.trim() === ''
                       ? ''
-                      : sharedReportText(report.stdout, dryRun);
+                      : sharedReportText(report.stdout, note);
                   const copyReport = (): void => {
                     const runId = activeRun.id;
                     try {
@@ -2191,7 +2243,7 @@ export function RunsView(): React.JSX.Element {
                       node?.type === 'command' &&
                       suggestedField !== null &&
                       r.status === 'succeeded' &&
-                      !activeRun.execution?.options.dryRun &&
+                      !isPractice(activeRun) &&
                       resultMetadata(r).reusedFrom === undefined &&
                       lastResult.get(r.nodeId) === r.id;
                     // A paused approval row stays in the history after its
@@ -2258,8 +2310,9 @@ export function RunsView(): React.JSX.Element {
                     // before v0.2.0 (no digest) keep the old layout.
                     const shortOutput =
                       r.stdout.length <= 400 && r.stdout.split('\n').length <= 4;
+                    const practised = rehearsed(r);
                     const outputInView =
-                      askedRound !== null || r.status === ANSWERED
+                      askedRound !== null || r.status === ANSWERED || practised !== null
                         ? false
                         : node?.type === 'agent'
                           ? !running || digest === null
@@ -2275,7 +2328,7 @@ export function RunsView(): React.JSX.Element {
                       (context?.usageHints.length ?? 0) > 0 ||
                       textUsageHints.length > 0 ||
                       Boolean(context?.outputNote) ||
-                      (!outputInView && r.stdout !== '') ||
+                      (!outputInView && practised === null && r.stdout !== '') ||
                       showActivity ||
                       r.stderr !== '';
                     const detailsKey = `${String(r.id)}:details`;
@@ -2344,7 +2397,7 @@ export function RunsView(): React.JSX.Element {
                                 : undefined
                             }
                           >
-                            {shownStatus}
+                            {practised === null ? shownStatus : 'only shown'}
                           </span>
                           {denied !== null && (
                             <span
@@ -2392,7 +2445,7 @@ export function RunsView(): React.JSX.Element {
                           </div>
                         )}
                         <div className="run-step-body">
-                          {!r.nodeId.startsWith('__') && (
+                          {!r.nodeId.startsWith('__') && practised === null && (
                             <StepSummaryView
                               // The list below says which workflow it runs.
                               summary={
@@ -2400,6 +2453,7 @@ export function RunsView(): React.JSX.Element {
                               }
                             />
                           )}
+                          {practised !== null && <RehearsedStep about={practised} />}
                           {nested !== null && (
                             <NestedRuns
                               progress={nested}

@@ -404,12 +404,21 @@ pub fn running_runs(db: &SqliteDb) -> DbResult<usize> {
 }
 
 /// What this computer lacks to run the workflows below, one message each.
-pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree) -> DbResult<Vec<String>> {
+///
+/// A rehearsal needs nothing for the steps it only shows.
+pub(crate) fn unavailable(db: &SqliteDb, tree: &Tree, rehearsal: bool) -> DbResult<Vec<String>> {
     let mut messages = Vec::new();
     for workflow in tree.values() {
         let mut say = |problem: String| messages.push(format!("'{}': {problem}", workflow.name));
         for node in &workflow.nodes {
             let config = &node.config;
+            if rehearsal {
+                let id = config.agent_profile_id.as_deref().unwrap_or("");
+                let profile = db.get_effective_agent_profile(id)?;
+                if crate::rehearsal::shown(node, profile.as_ref()).is_some() {
+                    continue;
+                }
+            }
             match node.kind {
                 NodeKind::Agent => {
                     let id = config.agent_profile_id.as_deref().unwrap_or("");
@@ -1564,6 +1573,7 @@ async fn start_item(
     }
     let options = RunOptions {
         dry_run,
+        rehearsal: step.execution.options.rehearsal,
         fixtures: if dry_run {
             simulated(&target, decides(db, &origin)?)
         } else {
@@ -1595,7 +1605,7 @@ async fn start_item(
                 let waits = db.list_active_runs()?.into_iter().any(|run| {
                     run.workflow_id == target.id
                         && run.status == RunStatus::Paused
-                        && !run.execution.options.dry_run
+                        && !run.execution.options.practice()
                 });
                 if waits {
                     return Ok(Started::Failed(format!(

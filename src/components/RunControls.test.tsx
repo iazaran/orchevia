@@ -12,7 +12,7 @@ it('keeps the full workflow name in the title when switching run modes with no i
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow(name)}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -21,7 +21,7 @@ it('keeps the full workflow name in the title when switching run modes with no i
   const heading = screen.getByRole('heading', { name: 'Start run · ' + name });
   expect(screen.getByTitle(name)).toBeVisible();
   expect(heading).not.toHaveAccessibleDescription();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Dry run/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
   expect(dialog).toHaveAccessibleName('Dry run · ' + name);
   expect(screen.getByRole('heading', { name: 'Dry run · ' + name })).toBeVisible();
 });
@@ -39,7 +39,7 @@ it('submits dry-run fixtures and declared inputs without spend or attempt contro
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun
+      initialMode="dry"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -63,7 +63,7 @@ it('rejects malformed fixture JSON before submission', async () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Bad')}
-      initialDryRun
+      initialMode="dry"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -88,7 +88,7 @@ it('requires declared inputs and reports the saved attempt budget as the default
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -119,7 +119,7 @@ it('sends explicit limit overrides and can clear saved limits for one run', asyn
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -151,7 +151,7 @@ it('shows the most AI attempts a live run can make, with its limit', async () =>
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={vi.fn()}
     />,
@@ -167,7 +167,7 @@ it('shows the most AI attempts a live run can make, with its limit', async () =>
   });
   fireEvent.click(screen.getByText(/Run without saved limits/));
   expect(screen.queryByText(/pauses the run after/)).toBeNull();
-  fireEvent.click(screen.getByRole('checkbox', { name: /Dry run/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
   expect(screen.queryByText('Up to 8 AI attempts')).toBeNull();
 });
 
@@ -181,7 +181,7 @@ it('prevents duplicate starts while the first start is still busy', async () => 
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Duplicate')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={close}
     />,
@@ -213,7 +213,7 @@ it.each(['start', 'save', 'continue'] as const)(
       render(
         <StartRunDialog
           workflow={workflow}
-          initialDryRun={false}
+          initialMode="live"
           onStart={mutate}
           onClose={close}
         />,
@@ -257,7 +257,7 @@ it('rejects negative and non-numeric overrides without starting', async () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Negative')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -279,7 +279,7 @@ it('rejects out-of-range overrides without starting', async () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Range')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -302,7 +302,7 @@ it('cancel closes the form without starting or saving overrides', () => {
   render(
     <StartRunDialog
       workflow={createEmptyWorkflow('Cancel')}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={close}
     />,
@@ -393,7 +393,7 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
     <>
       <StartRunDialog
         workflow={workflow}
-        initialDryRun={false}
+        initialMode="live"
         onStart={vi.fn()}
         onClose={() => undefined}
       />
@@ -415,7 +415,7 @@ it('shows declared tools the profile lacks before a live run and adds them', asy
   const [saved] = await backend.listAgentProfiles();
   expect(saved?.allowedTools).toEqual(['mcp__jira', 'Bash(gh pr *)']);
   // Dry runs never call the CLI, so they show no permission notice.
-  fireEvent.click(screen.getByLabelText(/Dry run/));
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
   expect(screen.queryByText(/declares tools/)).not.toBeInTheDocument();
   useAppStore.setState({ agentPermissionDefault: null });
 });
@@ -445,7 +445,7 @@ it('asks once whether agents work without asking, then never again', async () =>
   const dialog = (): React.JSX.Element => (
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={() => undefined}
     />
@@ -493,7 +493,7 @@ it('keeps the CLI settings when chosen and then lists the missing tools', async 
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={() => undefined}
     />,
@@ -536,7 +536,7 @@ it('keeps the question and its error when a profile cannot be switched', async (
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={vi.fn()}
       onClose={() => undefined}
     />,
@@ -566,7 +566,7 @@ it('names unfinished steps when Start is pressed and links to each', async () =>
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
       onShowNode={show}
@@ -599,7 +599,7 @@ it('offers choices, long text and help text, and refuses values outside the choi
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -635,7 +635,7 @@ it('names the choices when a remembered value is no longer one of them', async (
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       initialInputs={{ size: 'Medium' }}
       onStart={start}
       onClose={() => undefined}
@@ -660,7 +660,7 @@ it('shows a padded default as its choice and lets an optional choice be cleared'
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -679,7 +679,7 @@ it('shows Choose… for a blank required choice instead of a choice it will not 
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       initialInputs={{ size: '  ' }}
       onStart={vi.fn()}
       onClose={() => undefined}
@@ -708,7 +708,7 @@ it('asks for a file with Browse and sends a pasted file URI as its path', async 
   const { unmount } = render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       onStart={start}
       onClose={() => undefined}
     />,
@@ -739,7 +739,7 @@ it('asks for a file with Browse and sends a pasted file URI as its path', async 
     render(
       <StartRunDialog
         workflow={workflow}
-        initialDryRun={false}
+        initialMode="live"
         onStart={start}
         onClose={() => undefined}
       />,
@@ -775,7 +775,7 @@ it.each([
       <StartRunDialog
         limited
         workflow={workflow}
-        initialDryRun={false}
+        initialMode="live"
         onStart={submit}
         onClose={close}
       />,
@@ -801,7 +801,7 @@ it('leaves out a remembered value of an input that no longer exists', async () =
   render(
     <StartRunDialog
       workflow={workflow}
-      initialDryRun={false}
+      initialMode="live"
       initialInputs={{ topic: 'News', removed: 'secret' }}
       onStart={start}
       onClose={() => undefined}

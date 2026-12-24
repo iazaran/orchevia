@@ -46,7 +46,7 @@ The whole section never exceeds the memory's **budget**: 2,000–32,000
 characters (about 500–8,000 tokens), 8,000 by default. To leave the memory out
 of one step, such as a quick check, clear **Include the run's memory** on that
 step (`includeMemory: false` in the workflow JSON). Dry runs never read or add
-to memory.
+to memory. A rehearsal reads it and adds nothing.
 
 ## What a run adds
 

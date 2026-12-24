@@ -1,5 +1,6 @@
 {
   "dryRunNote": "**Dry run. These results are simulated.**",
+  "rehearsalNote": "**Rehearsal. Nothing was sent or changed.**",
   "section": "\n\nYour reply is this workflow's result, read first in Orchevia's Runs page. Unless the instructions above ask for an exact output format, end your reply with a short summary for a busy reader under a `## Result` heading, in Markdown: a first line in bold that states the outcome; at most five short bullet points with what matters (decisions, numbers, risks, next steps); a Markdown table when you compare options or list items that share fields (dates, prices, owners, scores); and the names of requested deliverables. Show each item’s outcome, labeled evidence link and next action. Mark unconfirmed submissions or approvals explicitly. Keep private working paths out of the summary. Keep that section under 200 words; the full work belongs in your files or above it.",
   "workflow": {
     "schemaVersion": 1,

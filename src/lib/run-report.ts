@@ -1,6 +1,13 @@
 import { nestedProgress, readableOutput } from './nested';
+import { isRecord, resultMetadata, type RunOptions } from './run-controls';
 import { parseTestCounts } from './step-summary';
 import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
+
+/** A step that a rehearsal only showed, and whose answer nobody knows. */
+const hasNoAnswer = (row: StoredNodeResult): boolean => {
+  const shown = resultMetadata(row).rehearsed;
+  return isRecord(shown) && shown.unknown === true;
+};
 
 /** Kinds whose output is a routing decision ("true", an approval), never a report. */
 const ROUTING = new Set(['start', 'end', 'condition', 'approval']);
@@ -47,6 +54,7 @@ export function reportResult(
         printed(row, nodes.get(row.nodeId)?.type ?? '') &&
         row.status !== 'skipped' &&
         !isBookkeeping(row) &&
+        !hasNoAnswer(row) &&
         row.status !== 'asking' &&
         row.status !== 'answered' &&
         !ROUTING.has(nodes.get(row.nodeId)?.type ?? ''),
@@ -175,6 +183,16 @@ const VERDICT = /^(?:PASS|FAIL)$/i;
 /** Stands in every report of a dry run, in the app or outside it
  * (`DRY_RUN_NOTE` in `run_report.rs`; `src/test/final-result.json` pins both). */
 export const DRY_RUN_NOTE = '**Dry run. These results are simulated.**';
+/** The same for a rehearsal (`REHEARSAL_NOTE`). */
+export const REHEARSAL_NOTE = '**Rehearsal. Nothing was sent or changed.**';
+
+/** What a report of this run starts with, or null for a real run. */
+export const practiceNote = (options: RunOptions | undefined): string | null =>
+  options?.dryRun === true
+    ? DRY_RUN_NOTE
+    : options?.rehearsal === true
+      ? REHEARSAL_NOTE
+      : null;
 
 /** How the items of a list went, for a step that runs a workflow for each. */
 function itemCounts(row: StoredNodeResult): string | null {
@@ -200,7 +218,7 @@ function itemCounts(row: StoredNodeResult): string | null {
 export function stepOutcomeReport(
   workflow: Workflow,
   results: StoredNodeResult[],
-  dryRun: boolean,
+  note: string | null,
 ): string | null {
   const nodes = new Map(workflow.nodes.map((node) => [node.id, node]));
   const latest = new Map<string, StoredNodeResult>();
@@ -217,7 +235,8 @@ export function stepOutcomeReport(
       .replace(/\s+/g, ' ')
       .replaceAll('`', '’')
       .replaceAll('|', '\\|');
-    const ran = row.status !== 'skipped' && !dryRun;
+    const shown = isRecord(resultMetadata(row).rehearsed);
+    const ran = row.status !== 'skipped' && note !== DRY_RUN_NOTE && !shown;
     const tests =
       ran && node?.type === 'command'
         ? parseTestCounts(`${row.stdout}\n${row.stderr}`)
@@ -228,11 +247,11 @@ export function stepOutcomeReport(
       tests === null
         ? (items ?? said)
         : `${String(tests.passed)} passed, ${String(tests.failed)} failed, ${String(tests.skipped)} skipped`;
-    const outcome = stepStatusText(row.status);
+    const outcome = shown ? 'only shown' : stepStatusText(row.status);
     return `| \`${label}\` | ${detail === null ? outcome : `${outcome} · ${detail}`} |`;
   });
   return [
-    dryRun ? DRY_RUN_NOTE : '**How each step ended, from the run’s own records**',
+    note ?? '**How each step ended, from the run’s own records**',
     '',
     '| Step | Outcome |',
     '| --- | --- |',
@@ -303,7 +322,7 @@ const isTestLog = (row: StoredNodeResult, type: string | undefined): boolean =>
 export function runReport(
   workflow: Workflow | null,
   results: StoredNodeResult[],
-  run: { succeeded: boolean; dryRun: boolean },
+  run: { succeeded: boolean; note: string | null },
 ): RunReport | null {
   // Some test runners write everything to stderr.
   const row = reportResult(
@@ -319,12 +338,12 @@ export function runReport(
     run.succeeded && workflow !== null ? outcomePlace(output, workflow, results) : 'hide';
   const table =
     workflow !== null && place !== 'hide'
-      ? stepOutcomeReport(workflow, results, run.dryRun)
+      ? stepOutcomeReport(workflow, results, run.note)
       : null;
   const parts: ReportPart[] = [];
   if (table !== null) parts.push({ text: table, own: true });
-  else if (run.dryRun && output !== undefined)
-    parts.push({ text: DRY_RUN_NOTE, own: true });
+  else if (run.note !== null && output !== undefined)
+    parts.push({ text: run.note, own: true });
   if (output !== undefined) {
     const label = stepLabel(output.nodeId, node?.label);
     if (output.stdout.trim() !== '')
@@ -347,9 +366,10 @@ export const reportMarkdown = ({ parts }: RunReport): string =>
     )
     .join('\n\n');
 
-/** What a report link holds: what the step printed, marked after a dry run. */
-export const sharedReportText = (stdout: string, dryRun: boolean): string =>
-  dryRun && stdout.trim() !== '' ? `${DRY_RUN_NOTE}\n\n${stdout}` : stdout;
+/** What a report link holds: what the step printed, marked when nothing of it
+ * was real. */
+export const sharedReportText = (stdout: string, note: string | null): string =>
+  note !== null && stdout.trim() !== '' ? `${note}\n\n${stdout}` : stdout;
 
 export interface ReportField {
   key: string;

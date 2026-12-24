@@ -210,7 +210,7 @@ naming a helper you do not have (for example `"profileName": "Claude Code — An
 into **Edit as JSON** and save: it offers to create the helper, and the workflow saves
 either way.
 
-**Navigation and run forms (v0.8.0).** Open **Run** and **Dry run** for a
+**Navigation and run forms (v0.8.0).** Open **Run options…** and **Rehearse** for a
 workflow with no inputs. Check its name in the heading. Switch modes and
 repeat with a long name and enough inputs to scroll. The title and buttons
 stay in view. Delete a saved template partway down the library and again

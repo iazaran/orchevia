@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod rehearse;
 mod steps;
 pub(crate) use steps::{missing_setup, wait_text};
 
@@ -813,7 +814,7 @@ impl Engine {
         // A repeated request returns its run (create_recovery_run), so it is
         // never turned away by the run it already started.
         if (execution.workspace.is_some() || crate::motif::enabled(&workflow))
-            && !execution.options.dry_run
+            && !execution.options.practice()
             && !self.db.recovery_request_exists(request_id)?
         {
             self.ensure_workspace_free(&workflow)?;
@@ -856,13 +857,14 @@ impl Engine {
 
     /// Steps without a folder share the workflow's workspace folder: two open
     /// runs there would overwrite each other's files (a second run replacing
-    /// prompts the first is waiting to have approved). Dry runs do not count.
+    /// prompts the first is waiting to have approved). Dry runs and rehearsals
+    /// change nothing there and do not count.
     fn ensure_workspace_free(&self, workflow: &Workflow) -> Result<(), EngineError> {
         if self
             .db
             .list_active_runs()?
             .iter()
-            .any(|r| r.workflow_id == workflow.id && !r.execution.options.dry_run)
+            .any(|r| r.workflow_id == workflow.id && !r.execution.options.practice())
         {
             return Err(EngineError::Validation(format!(
                 "'{}' {WORKSPACE_BUSY}. Let it finish, or cancel it, before starting another, or give the workflow a project folder.",
@@ -1285,9 +1287,21 @@ impl Engine {
             crate::motif::validate(workflow, &merged).map_err(EngineError::Validation)?;
         }
         if !options.dry_run {
+            // A rehearsal needs nothing for the steps it only shows.
+            let done = |node: &Node| {
+                !options.rehearsal || {
+                    let id = node.config.agent_profile_id.as_deref().unwrap_or("");
+                    let profile = self.db.get_effective_agent_profile(id).ok().flatten();
+                    crate::rehearsal::shown(node, profile.as_ref()).is_none()
+                }
+            };
             // Availability checks that need the DB: every Agent node must
             // reference an existing profile whose CLI is installed.
-            for node in workflow.nodes.iter().filter(|n| n.kind == NodeKind::Agent) {
+            for node in workflow
+                .nodes
+                .iter()
+                .filter(|n| n.kind == NodeKind::Agent && done(n))
+            {
                 if node
                     .config
                     .agent_role
@@ -1367,8 +1381,14 @@ impl Engine {
                 }
             }
             // Integration availability: git/gh binaries and MCP servers.
-            let needs_git = workflow.nodes.iter().any(|n| n.kind == NodeKind::Git);
-            let needs_gh = workflow.nodes.iter().any(|n| n.kind == NodeKind::GitHub);
+            let needs_git = workflow
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::Git && done(n));
+            let needs_gh = workflow
+                .nodes
+                .iter()
+                .any(|n| n.kind == NodeKind::GitHub && done(n));
             if needs_git && !is_executable_available("git") {
                 issues.push(crate::workflow::ValidationIssue {
                     code: "git-cli-unavailable".to_string(),
@@ -1391,11 +1411,11 @@ impl Engine {
                     edge_id: None,
                 });
             }
-            issues.extend(steps::setup_issues(&self.db, workflow));
+            issues.extend(steps::setup_issues(&self.db, workflow, done));
             for node in workflow
                 .nodes
                 .iter()
-                .filter(|n| matches!(n.kind, NodeKind::Mcp | NodeKind::Ticket))
+                .filter(|n| matches!(n.kind, NodeKind::Mcp | NodeKind::Ticket) && done(n))
             {
                 let server_id = node.config.mcp_server_id.as_deref().unwrap_or("");
                 match self.db.get_mcp_server(server_id) {
@@ -1446,7 +1466,7 @@ impl Engine {
             return Err(EngineError::Validation(msgs.join("; ")));
         }
         if !options.dry_run {
-            let missing = crate::nested::unavailable(&self.db, &below)?;
+            let missing = crate::nested::unavailable(&self.db, &below, options.rehearsal)?;
             if !missing.is_empty() {
                 return Err(EngineError::Validation(missing.join("; ")));
             }
@@ -1458,7 +1478,7 @@ impl Engine {
         } else {
             run_workspace(&self.db, workflow)
         };
-        let worktree = if options.dry_run || motif {
+        let worktree = if options.practice() || motif {
             None
         } else {
             let above = self.worktrees_above(from.as_ref().map(|(origin, _)| origin))?;
@@ -1468,7 +1488,7 @@ impl Engine {
         // Checked and created together, so two starts at once cannot both pass.
         let _starting = WORKSPACE_STARTS.lock().unwrap_or_else(|e| e.into_inner());
         let _turn = self.turn_to_start()?;
-        if workspace.is_some() || (motif && !options.dry_run) {
+        if (workspace.is_some() && !options.rehearsal) || (motif && !options.dry_run) {
             self.ensure_workspace_free(workflow)?;
         }
         let _admitting = self.cancel.flags();
@@ -1477,6 +1497,9 @@ impl Engine {
         // memory. A dry run simulates steps: it neither reads nor adds to memory.
         let memory = if options.dry_run || motif {
             None
+        } else if options.rehearsal {
+            crate::run_memory::peek_for_run(&self.db, workflow, options.memory.as_deref(), &merged)
+                .map_err(EngineError::Validation)?
         } else {
             crate::run_memory::snapshot_for_run(
                 &self.db,
@@ -1541,7 +1564,11 @@ impl Engine {
         let awake = crate::awake::running();
         let run = self.db.get_run(&run_id).ok().flatten();
         let nested = run.as_ref().is_some_and(|r| r.execution.nested.is_some());
-        let simulated = run.map(|r| r.execution.options.dry_run).unwrap_or(true);
+        let options = run.map(|r| r.execution.options);
+        let simulated = options.as_ref().is_none_or(|options| options.dry_run);
+        // Nothing outside a rehearsal counts on it, and whoever started it is
+        // there to see how it ends.
+        let practice = options.as_ref().is_none_or(|options| options.practice());
         // It no longer waits: neither does the run that started it.
         if nested {
             self.resume_waiting_parents();
@@ -1584,7 +1611,7 @@ impl Engine {
                 Ok(RunOutcome::Finished(status)) => {
                     // Notes first: a run started once this one shows as
                     // finished already reads them.
-                    if !simulated && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
+                    if !practice && matches!(status, RunStatus::Succeeded | RunStatus::Failed) {
                         self.remember_ending_run(&run_id, *status);
                     }
                     let _ = self.db.finish_run(&run_id, *status);
@@ -1614,7 +1641,7 @@ impl Engine {
                 Err(e) => {
                     let _ =
                         self.record_simple(&run_id, "run", "failed", None, Some(&e.to_string()));
-                    if !simulated {
+                    if !practice {
                         self.remember_ending_run(&run_id, RunStatus::Failed);
                     }
                     let _ = self.db.finish_run(&run_id, RunStatus::Failed);
@@ -1647,7 +1674,7 @@ impl Engine {
         match result {
             Ok(RunOutcome::Finished(status)) => {
                 // The run that started it tells how it all ended.
-                if !simulated && !nested {
+                if !practice && !nested {
                     self.emit_terminal(&workflow, &run_id, &workflow_name, scheduled, status);
                 }
             }
@@ -1683,7 +1710,7 @@ impl Engine {
                 }
             }
             Err(_) => {
-                if !simulated && !nested {
+                if !practice && !nested {
                     crate::notify::emit_event(
                         &self.db,
                         &crate::notify::NotifyEvent::WorkflowFailed {
@@ -2175,6 +2202,27 @@ impl Engine {
                     let vars =
                         build_vars(&self.db, &workflow.id, &workflow.name, run_id, &run.inputs)?;
                     let message = approval_text(prompt.unwrap_or_default(), &vars);
+                    if run.execution.options.rehearsal {
+                        if let Some(node) = graph.nodes.get(approval) {
+                            rehearse::show_approval(&self.db, run_id, node, &message);
+                        }
+                        state.visits.insert(approval.clone(), approval_visit);
+                        state
+                            .terminal
+                            .insert(approval.clone(), NodeOutcome::Succeeded);
+                        self.apply_completion(
+                            &graph,
+                            &mut state,
+                            run_id,
+                            &Completion {
+                                node_id: approval,
+                                outcome: NodeOutcome::Succeeded,
+                                branch: None,
+                                record: true,
+                            },
+                        )?;
+                        continue 'schedule;
+                    }
                     self.record_simple(run_id, approval, "paused", None, Some(&message))?;
                     return Ok(RunOutcome::Paused);
                 }
@@ -2245,6 +2293,7 @@ impl Engine {
                     // Only a real dispatch publishes: a step recovery skips or
                     // reuses never opens the cutoff.
                     let publishing = crate::workflow::publishes(&node)
+                        && !run.execution.options.rehearsal
                         && !matches!(
                             choices.get(&id_owned),
                             Some(RecoveryChoice::Skip | RecoveryChoice::Reuse)
@@ -3789,7 +3838,7 @@ fn execute_reused_task(
                 metadata = serde_json::json!({});
             }
             metadata["reusedFrom"] = serde_json::json!({"runId":row.run_id,"resultId":row.id});
-            if task.node.kind == NodeKind::Data && !task.execution.options.dry_run {
+            if task.node.kind == NodeKind::Data && !task.execution.options.practice() {
                 let count = metadata["data"]["remembered"].as_u64().unwrap_or(0);
                 let (workflow, node) = (&task.workflow_id, &task.node.id);
                 match db.carry_items(workflow, node, &row.run_id, &task.run_id, count as usize) {
@@ -4110,6 +4159,9 @@ async fn execute_node_task(
         {
             return execute_fixture_task(&db, &task, &flag).await;
         }
+    }
+    if let Some(reason) = rehearse::reason(&db, &task) {
+        return rehearse::show(&db, &task, reason);
     }
     if let Err(error) =
         crate::worktree::check_step(&db, &task.execution, &task.node, command_working_dir(&task))
@@ -4491,6 +4543,13 @@ async fn execute_agent_task(
     if let Some(problem) = crate::direct::missing(db, &profile) {
         return agent_failure(db, task, node_id, &problem);
     }
+    let rehearsal = task.execution.options.rehearsal;
+    if rehearsal {
+        profile = match crate::rehearsal::reading_profile(profile) {
+            Some(reads) => reads,
+            None => return rehearse::show(db, task, crate::rehearsal::Reason::Program),
+        };
+    }
     let mut vars = match build_vars(
         db,
         &task.workflow_id,
@@ -4556,6 +4615,9 @@ async fn execute_agent_task(
     } else {
         None
     };
+    if rehearsal {
+        rendered.push_str(crate::rehearsal::NOTE);
+    }
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
@@ -4564,7 +4626,9 @@ async fn execute_agent_task(
     };
     let mut managed = None;
     let mut group_guard = None;
-    if let Some(template) = task.node.config.session_group.as_deref() {
+    // A shared session would go on with what a rehearsal may not do.
+    let session = task.node.config.session_group.as_deref();
+    if let Some(template) = session.filter(|_| !rehearsal) {
         let group = match crate::prompt::render_prompt_strict(template, &vars) {
             Ok(group)
                 if !group.trim().is_empty()

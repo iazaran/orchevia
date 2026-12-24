@@ -80,9 +80,9 @@ impl Reports {
                 };
                 let rows = db.list_node_results(&local).map_err(|_| FAILED)?;
                 let run = db.get_run(&local).map_err(|_| FAILED)?;
-                let dry_run = run.is_some_and(|run| run.execution.options.dry_run);
+                let note = run.and_then(|run| run.execution.options.note());
                 let body = report(&w, &rows)
-                    .map(|text| seal(key, &state.device_id, &id, &shared_text(text, dry_run)))
+                    .map(|text| seal(key, &state.device_id, &id, &shared_text(text, note)))
                     .transpose()?;
                 self.cache.insert(id.clone(), (finished, body));
             }

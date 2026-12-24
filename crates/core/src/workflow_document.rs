@@ -86,6 +86,7 @@ const CONFIG_KEYS: &[&str] = &[
     "subject",
     "sendTo",
     "publishes",
+    "onlyReads",
     "includeMemory",
     "askQuestions",
     "maxQuestionRounds",

@@ -100,5 +100,8 @@ that needs a missing key says so before the run starts.
 
 ## Rehearse first
 
+A [rehearsal](./execution.md#rehearse-a-workflow) really reads the pages and lists, and only shows
+the messages, requests and waits. Choose it next to **Run**.
+
 A [dry run](./execution.md#dry-run-workflow-tests) contacts nothing and sends nothing. List steps
 do work in it, with the answers you give for the other steps, and remember no items.

@@ -1,0 +1,131 @@
+{
+  "steps": [
+    { "type": "start", "config": {}, "shown": null },
+    { "type": "condition", "config": {}, "shown": null },
+    { "type": "data", "config": {}, "shown": null },
+    { "type": "workflow", "config": { "workflowId": "x" }, "shown": null },
+    { "type": "ticket", "config": {}, "shown": null },
+    { "type": "approval", "config": {}, "shown": "asks" },
+    { "type": "wait", "config": { "waitSecs": 5 }, "shown": "waits" },
+    { "type": "message", "config": { "message": "Hi" }, "shown": "sends" },
+    {
+      "type": "http",
+      "config": { "http": { "method": "get", "url": "https://a.example" } },
+      "shown": null
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": { "method": "get", "url": "https://a.example" },
+        "publishes": true
+      },
+      "shown": "sends"
+    },
+    {
+      "type": "http",
+      "config": { "http": { "method": "post", "url": "https://a.example" } },
+      "shown": "sends"
+    },
+    {
+      "type": "http",
+      "config": {
+        "http": { "method": "post", "url": "https://a.example" },
+        "onlyReads": true
+      },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": { "executable": "git", "args": ["diff", "main"] },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": { "executable": "/usr/bin/git", "args": ["log"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "git", "args": ["diff", "--output=x"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "git", "args": ["push"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "git", "args": ["-c", "a.b=c", "diff"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "gh", "args": ["pr", "view", "3"] },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": { "executable": "gh", "args": ["pr", "view", "--web"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "gh", "args": ["pr", "merge", "3"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "cat", "args": ["notes.txt"] },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": { "executable": "cat", "args": [], "scriptFile": "x.sh" },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "bash", "args": ["-c", "ls"] },
+      "shown": "changes"
+    },
+    {
+      "type": "command",
+      "config": { "executable": "bash", "args": ["-c", "ls"], "onlyReads": true },
+      "shown": null
+    },
+    {
+      "type": "command",
+      "config": { "executable": "npm", "args": ["test"] },
+      "shown": "changes"
+    },
+    { "type": "mcp", "config": { "mcpServerId": "a", "mcpTool": "b" }, "shown": "app" },
+    {
+      "type": "mcp",
+      "config": { "mcpServerId": "a", "mcpTool": "b", "onlyReads": true },
+      "shown": null
+    },
+    { "type": "git", "config": { "gitOp": { "op": "status" } }, "shown": null },
+    {
+      "type": "git",
+      "config": { "gitOp": { "op": "commit", "message": "x" } },
+      "shown": "changes"
+    },
+    { "type": "github", "config": { "githubOp": { "op": "prStatus" } }, "shown": null },
+    {
+      "type": "github",
+      "config": { "githubOp": { "op": "postComment", "number": 1, "body": "x" } },
+      "shown": "sends"
+    },
+    { "type": "agent", "config": { "prompt": "x" }, "shown": null },
+    { "type": "agent", "config": { "prompt": "x" }, "adapter": "claude", "shown": null },
+    { "type": "agent", "config": { "prompt": "x" }, "adapter": "codex", "shown": null },
+    { "type": "agent", "config": { "prompt": "x" }, "adapter": "direct", "shown": null },
+    {
+      "type": "agent",
+      "config": { "prompt": "x" },
+      "adapter": "gemini",
+      "shown": "program"
+    }
+  ]
+}

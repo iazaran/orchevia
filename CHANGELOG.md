@@ -46,6 +46,12 @@ All notable changes are recorded here, following
   only as one plain line of text.
 - AI drafts can use these steps, so simple jobs cost less.
 
+**Trust it before you let it work alone**
+
+- **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
+  and asks the real AI, but sends and changes nothing. You see every message, request and command
+  it would have done, with the exact text, and **Run it for real** does it.
+
 ### Changed
 
 - n8n import turns web requests, feeds, waits, simple list nodes and chat messages into these

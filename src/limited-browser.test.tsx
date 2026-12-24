@@ -25,7 +25,7 @@ const PAGES: View[] = [
   'settings',
   'usage',
 ];
-const START = /^(▶ Run|Run(?! time)|Dry run|Cancel run|Approve|Reject|Mark)\b/;
+const START = /^(▶ Run|Run(?! time)|Dry run|Rehearse|Cancel run|Approve|Reject|Mark)\b/;
 const CHANGE =
   /^(\+|New|Create|Save|Edit|Delete|Remove|Import|Generate|Refine|Remember|Clear finished|Personalize|Run setup|Draft|Browse templates|Set budget|Restore|Undo|Redo|Quit)\b/;
 

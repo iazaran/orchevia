@@ -73,3 +73,21 @@ version. Nothing starts before a person saves it and presses **Check server**.
 - `ended…` starts skip runs that this watcher led to, through any number of workflows between.
 - The form asks what happens first. It never shows a name such as `mailText`, except under **What
   a run gets**.
+
+## Rehearsal
+
+`rehearsal.rs` decides for each step whether a rehearsal does it or only shows it;
+`src/lib/rehearsal.ts` is its twin and `src/test/rehearsal.json` pins both.
+
+- **Doubt means shown.** A command is done only when its plain name and first words are on a short
+  list. A path to a program, a script file or `--output` is enough to only show it.
+- **An AI is held by its program, not by its words.** Claude Code gets only reading tools and no
+  apps, Codex its read-only sandbox without the user's settings, an AI service no writing tools.
+  Every other program is only shown. A note tells the AI that it is a rehearsal.
+- **An unknown answer stays unknown.** A step that reads the answer of a shown step is shown too,
+  instead of working with an invented value. Such an answer is never the report.
+- **Approvals go on as approved,** because the question is what happens after a yes.
+- **Nothing stays behind:** no memory entries, no remembered items, no worktree, no alerts, no
+  watchers, no lock on the workspace folder.
+- **Steps that are only shown need no setup,** so a person can rehearse before connecting apps.
+- The mark `onlyReads` never comes with a file of somebody else.

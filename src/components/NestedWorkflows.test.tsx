@@ -395,7 +395,7 @@ it('a dry run follows the workflow of a step instead of simulating it', async ()
   render(
     <StartRunDialog
       workflow={top}
-      initialDryRun
+      initialMode="dry"
       onClose={() => undefined}
       onStart={() => Promise.resolve()}
     />,

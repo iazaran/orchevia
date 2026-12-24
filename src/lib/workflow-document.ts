@@ -59,6 +59,7 @@ const configKeys = [
   'mcpTool',
   'mcpArgs',
   'publishes',
+  'onlyReads',
   'includeMemory',
   'askQuestions',
   'maxQuestionRounds',
@@ -152,6 +153,7 @@ function configShape(value: unknown, raw = false): void {
   uintField(config, 'maxVisits', false, 4294967295);
   boolField(config, 'extendOnOutput');
   boolField(config, 'publishes');
+  boolField(config, 'onlyReads');
   boolField(config, 'includeMemory');
   boolField(config, 'askQuestions');
   uintField(config, 'maxQuestionRounds', false, 4294967295);

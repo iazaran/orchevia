@@ -292,7 +292,7 @@ describe('start form memory', () => {
     render(
       <StartRunDialog
         workflow={{ ...workflow, defaults: { memory: 'Epic {{input.epic}}' } }}
-        initialDryRun={false}
+        initialMode="live"
         onStart={onStart}
         onClose={() => {}}
       />,

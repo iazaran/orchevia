@@ -1360,6 +1360,22 @@ pub fn snapshot_for_run(
     }))
 }
 
+/// The memory a rehearsal reads: one that is there already, never a new one.
+pub fn peek_for_run(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    requested: Option<&str>,
+    inputs: &HashMap<String, String>,
+) -> Result<Option<RunMemory>, String> {
+    let Some(name) = resolve_run_memory_name(workflow, requested, inputs)? else {
+        return Ok(None);
+    };
+    match db.find_memory_by_name(&name)? {
+        Some(_) => snapshot_for_run(db, workflow, requested, inputs),
+        None => Ok(None),
+    }
+}
+
 /// Add a finished run to a memory. `Ok(None)` when it is already there.
 pub fn remember_run(
     db: &SqliteDb,

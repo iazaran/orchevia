@@ -56,8 +56,8 @@ tool, the folder and what it may do. Nothing runs before you choose the button.
 1. In **Templates**, choose **First Workflow**, then **Create workflow**. It needs
    no AI account.
 2. Choose **Run** and check the workflow name at the top of the form.
-   Choose **Start run** to execute the local echo commands. To try the routing
-   first, choose **Dry run**.
+   Choose **Start run** to execute the local echo commands. To see first what a
+   workflow would do, choose **Rehearse**: nothing is sent or changed.
 3. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to
@@ -371,7 +371,7 @@ and tap **Done**.
 
 Use **Fit View** to see the whole workflow and **Focus step** to return to the
 selected step or Start. **Tools** holds the step types, Duplicate and Arrange.
-Open the menu beside **Run** for Dry run, New workflow, Generate and Refine.
+Open the menu beside **Run** for Rehearse, New workflow, Generate and Refine.
 
 ![The Steps list for a 41-step workflow on a phone](./images/workflow-steps-phone.jpg)
 

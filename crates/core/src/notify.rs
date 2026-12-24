@@ -351,6 +351,18 @@ pub fn has_service(db: &crate::db::SqliteDb, id: &str) -> bool {
     })
 }
 
+/// The name of a service that is set up, as the person knows it.
+pub(crate) fn service_name(db: &crate::db::SqliteDb, id: &str) -> Option<String> {
+    [SERVICES_SETTING, BROWSERS_SETTING]
+        .iter()
+        .find_map(|setting| {
+            let list = db.get_setting(setting).ok().flatten()?;
+            let all: Vec<serde_json::Value> = serde_json::from_str(&list).ok()?;
+            let service = all.into_iter().find(|service| service["id"] == id)?;
+            Some(service["name"].as_str()?.to_string())
+        })
+}
+
 /// Put a message in the Inbox, and on the screen when system notifications
 /// are on.
 pub(crate) fn show(

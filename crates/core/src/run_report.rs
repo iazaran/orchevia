@@ -7,12 +7,14 @@ use crate::workflow::Workflow;
 /// (`DRY_RUN_NOTE` in `run-report.ts`; `src/test/final-result.json` pins both).
 pub const DRY_RUN_NOTE: &str = "**Dry run. These results are simulated.**";
 
-/// The text of a report that leaves the app, marked after a dry run.
-pub fn shared_text(text: &str, dry_run: bool) -> String {
-    if dry_run && !text.trim().is_empty() {
-        format!("{DRY_RUN_NOTE}\n\n{text}")
-    } else {
-        text.to_string()
+/// The same for a rehearsal (`REHEARSAL_NOTE`).
+pub const REHEARSAL_NOTE: &str = "**Rehearsal. Nothing was sent or changed.**";
+
+/// The text of a report that leaves the app, marked with the note of its run.
+pub fn shared_text(text: &str, note: Option<&str>) -> String {
+    match note {
+        Some(note) if !text.trim().is_empty() => format!("{note}\n\n{text}"),
+        _ => text.to_string(),
     }
 }
 
@@ -25,6 +27,7 @@ pub fn report<'a>(w: &Workflow, rows: &'a [StoredNodeResult]) -> Option<&'a str>
         .find(|r| {
             r.status == "succeeded"
                 && !r.stdout.trim().is_empty()
+                && !crate::rehearsal::has_no_answer(r)
                 && finals.contains(r.node_id.as_str())
         })
         .map(|r| r.stdout.as_str())
@@ -41,12 +44,20 @@ mod tests {
         let fixture: serde_json::Value =
             serde_json::from_str(include_str!("../../../src/test/final-result.json")).unwrap();
         assert_eq!(fixture["dryRunNote"], DRY_RUN_NOTE);
-        assert_eq!(shared_text("Done.", false), "Done.");
+        assert_eq!(fixture["rehearsalNote"], REHEARSAL_NOTE);
+        let mut options = crate::run_controls::RunOptions::default();
+        assert_eq!(shared_text("Done.", options.note()), "Done.");
+        options.rehearsal = true;
         assert_eq!(
-            shared_text("Done.", true),
+            shared_text("Done.", options.note()),
+            format!("{REHEARSAL_NOTE}\n\nDone.")
+        );
+        options.dry_run = true;
+        assert_eq!(
+            shared_text("Done.", options.note()),
             format!("{DRY_RUN_NOTE}\n\nDone.")
         );
-        assert_eq!(shared_text(" \n", true), " \n");
+        assert_eq!(shared_text(" \n", options.note()), " \n");
     }
 
     #[test]

@@ -495,6 +495,53 @@ pub(crate) fn is_this_computer(url: &reqwest::Url) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
+/// The kind of a content, and its text with the values in it.
+fn content(body: &Body, vars: &HashMap<String, String>) -> Result<(&'static str, String), String> {
+    Ok(match body {
+        Body::Json { text } => ("application/json", json_body(text, vars)?),
+        Body::Text { text } => (
+            "text/plain; charset=utf-8",
+            render_prompt_strict(text, vars)?,
+        ),
+        Body::Form { fields } => {
+            let mut parts = Vec::new();
+            for field in fields {
+                let value = render_prompt_strict(&field.value, vars)?;
+                parts.push(format!(
+                    "{}={}",
+                    percent(field.name.trim()),
+                    percent(&value)
+                ));
+            }
+            ("application/x-www-form-urlencoded", parts.join("&"))
+        }
+    })
+}
+
+/// Where a request would go and what it would send, for a person to read. The
+/// key of the request is neither read nor shown.
+pub(crate) fn preview(
+    request: &WebRequest,
+    vars: &HashMap<String, String>,
+) -> Result<(String, String), String> {
+    if let Some((_, problem)) = problems(request).into_iter().find(|(warning, _)| !warning) {
+        return Err(problem);
+    }
+    let text = match &request.body {
+        None => String::new(),
+        Some(Body::Form { fields }) => {
+            let mut lines = Vec::new();
+            for field in fields {
+                let value = render_prompt_strict(&field.value, vars)?;
+                lines.push(format!("{}: {value}", field.name.trim()));
+            }
+            lines.join("\n")
+        }
+        Some(body) => content(body, vars)?.1,
+    };
+    Ok((address(request, vars)?, text))
+}
+
 fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready, String> {
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
     if let Some((_, problem)) = problems(request).into_iter().find(|(warning, _)| !warning) {
@@ -523,25 +570,7 @@ fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready
     let body = match &request.body {
         None => None,
         Some(body) => {
-            let (kind, text) = match body {
-                Body::Json { text } => ("application/json", json_body(text, vars)?),
-                Body::Text { text } => (
-                    "text/plain; charset=utf-8",
-                    render_prompt_strict(text, vars)?,
-                ),
-                Body::Form { fields } => {
-                    let mut parts = Vec::new();
-                    for field in fields {
-                        let value = render_prompt_strict(&field.value, vars)?;
-                        parts.push(format!(
-                            "{}={}",
-                            percent(field.name.trim()),
-                            percent(&value)
-                        ));
-                    }
-                    ("application/x-www-form-urlencoded", parts.join("&"))
-                }
-            };
+            let (kind, text) = content(body, vars)?;
             headers
                 .entry(CONTENT_TYPE)
                 .or_insert(HeaderValue::from_static(kind));

@@ -12,6 +12,7 @@ import type { ChildPause, NestedOrigin } from './nested';
 import { openQuestions } from './questions';
 import {
   classifyEdgeLabel,
+  isMotif,
   MAX_ATTEMPTS_LIMIT,
   MAX_SUBAGENT_LIMIT,
   MAX_TOOL_CALL_LIMIT,
@@ -28,6 +29,8 @@ export interface FixtureResult {
 }
 export interface RunOptions {
   dryRun?: boolean;
+  /** Real data and real AI, but nothing is sent or changed (`rehearsal.ts`). */
+  rehearsal?: boolean;
   fixtures?: Record<string, FixtureResult[]>;
   spendLimitUsd?: number | null;
   /** Per-run override for the saved Agent-attempt budget (None inherits). */
@@ -44,6 +47,10 @@ export interface RunOptions {
    */
   memory?: string;
 }
+/** A dry run or a rehearsal: nothing outside this run may count on it. */
+export const isPractice = (run: Pick<StoredRun, 'execution'>): boolean =>
+  run.execution?.options.dryRun === true || run.execution?.options.rehearsal === true;
+
 export type RecoveryChoice = 'reuse' | 'replay' | 'skip';
 export interface SpendPause {
   id: number;
@@ -163,6 +170,12 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
   if (!isRecord(raw)) throw new Error('Run options must be an object.');
   if (raw.dryRun !== undefined && typeof raw.dryRun !== 'boolean')
     throw new Error('dryRun must be a boolean.');
+  if (raw.rehearsal !== undefined && typeof raw.rehearsal !== 'boolean')
+    throw new Error('rehearsal must be a boolean.');
+  if (options.rehearsal && options.dryRun)
+    throw new Error('Choose a rehearsal or a dry run, not both.');
+  if (options.rehearsal && isMotif(workflow))
+    throw new Error('This workflow only reads. Run it instead of rehearsing it.');
   if (raw.fixtures !== undefined && !isRecord(raw.fixtures))
     throw new Error('Fixtures must be an object keyed by node id.');
   if (
@@ -206,6 +219,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
       (key) =>
         ![
           'dryRun',
+          'rehearsal',
           'fixtures',
           'spendLimitUsd',
           'maxAgentAttempts',
@@ -292,7 +306,7 @@ export function validateRunOptions(workflow: Workflow, options: RunOptions): voi
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 

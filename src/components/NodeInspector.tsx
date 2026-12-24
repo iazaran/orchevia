@@ -36,6 +36,7 @@ import {
   type Workflow,
   type WorkflowInput,
 } from '../lib/workflow';
+import { mayOnlyRead } from '../lib/rehearsal';
 import { profileGrants } from '../lib/permissions';
 import { DirPicker } from './DirPicker';
 import { BranchPicker } from './BranchPicker';
@@ -2450,6 +2451,28 @@ export function NodeInspector(): React.JSX.Element | null {
               comments or releases
               {node.type === 'workflow' ? ', or the workflow it runs does' : ''}. Feedback
               you send during a run is handled before the first publishing step starts.
+            </span>
+          </label>
+        </div>
+      )}
+
+      {mayOnlyRead(node) && (
+        <div className="field">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={node.config.onlyReads === true}
+              onChange={(e) => {
+                const { onlyReads: _was, ...config } = node.config;
+                patch(
+                  e.target.checked ? { ...config, onlyReads: true } : config,
+                  node.label,
+                );
+              }}
+            />
+            <span>
+              <strong>This step only reads</strong> — it changes and sends nothing, so a
+              rehearsal really does it.
             </span>
           </label>
         </div>

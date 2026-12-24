@@ -1905,7 +1905,7 @@ it('keeps the workflow picker, run controls and inspector accessible on narrow s
       'New workflow',
       'Generate',
       'Refine',
-      'Dry run',
+      'Rehearse',
       'Run options…',
     ]) {
       expect(screen.getByRole('menuitem', { name })).toBeEnabled();

@@ -192,7 +192,7 @@ pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOut
         task.node.id.clone(),
         task.run_id.clone(),
     );
-    let keeps = remembers && !task.execution.options.dry_run;
+    let keeps = remembers && !task.execution.options.practice();
     // A long list takes a moment, and other steps go on meanwhile.
     let work = tokio::task::spawn_blocking({
         let db = Arc::clone(db);
@@ -377,10 +377,12 @@ fn shorten(text: &str, most: usize) -> String {
 pub(super) fn setup_issues(
     db: &SqliteDb,
     workflow: &Workflow,
+    done: impl Fn(&Node) -> bool,
 ) -> Vec<crate::workflow::ValidationIssue> {
     workflow
         .nodes
         .iter()
+        .filter(|node| done(node))
         .filter_map(|node| {
             missing_setup(db, node).map(|(code, message)| crate::workflow::ValidationIssue {
                 code: code.to_string(),

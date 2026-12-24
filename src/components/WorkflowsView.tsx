@@ -4,7 +4,7 @@ import {
   GenerationTimings,
 } from './GenerationProgress';
 import { DraftChecks } from './DraftChecks';
-import { StartRunDialog, UsageLimitsDialog } from './RunControls';
+import { StartRunDialog, UsageLimitsDialog, type StartMode } from './RunControls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ADAPTER_LABELS,
@@ -360,7 +360,7 @@ export function WorkflowsView(): React.JSX.Element {
     return () => clearInterval(timer);
   }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
-  const [startMode, setStartMode] = useState<'dry' | 'live' | null>(() =>
+  const [startMode, setStartMode] = useState<StartMode | null>(() =>
     useAppStore.getState().pendingIntent?.kind === 'run' && active !== null
       ? 'live'
       : null,
@@ -898,7 +898,7 @@ export function WorkflowsView(): React.JSX.Element {
 
   // Workflows with inputs open the form. Run options is always available
   // for reviewing limits or choosing a memory before starting.
-  const openStartForm = (mode: 'dry' | 'live'): void => {
+  const openStartForm = (mode: StartMode): void => {
     // Read from the store: a palette request may have just selected another
     // workflow that this render has not seen yet.
     const active = selectActiveWorkflow(useAppStore.getState());
@@ -1892,11 +1892,12 @@ export function WorkflowsView(): React.JSX.Element {
           onSelect: redoWorkflow,
         },
         {
-          id: 'dry',
-          label: 'Dry run',
-          icon: 'flask',
+          id: 'rehearse',
+          label: 'Rehearse',
+          icon: 'eye',
+          title: 'Real data and real AI, but nothing is sent or changed',
           disabled: active === null || starting,
-          onSelect: () => openStartForm('dry'),
+          onSelect: () => openStartForm('rehearse'),
         },
         { id: 'new', label: 'New workflow', icon: 'plus', onSelect: createWorkflow },
         { id: 'generate', label: 'Generate', icon: 'sparkle', onSelect: generate },
@@ -2034,9 +2035,10 @@ export function WorkflowsView(): React.JSX.Element {
                 <button
                   className="btn"
                   disabled={active === null || starting}
-                  onClick={() => openStartForm('dry')}
+                  title="Real data and real AI, but nothing is sent or changed"
+                  onClick={() => openStartForm('rehearse')}
                 >
-                  Dry run
+                  Rehearse
                 </button>
               )}
               <button
@@ -2162,7 +2164,7 @@ export function WorkflowsView(): React.JSX.Element {
         <StartRunDialog
           key={`${active.id}-${startMode}`}
           workflow={active.definition}
-          initialDryRun={startMode === 'dry'}
+          initialMode={startMode}
           initialInputs={inputValues}
           onInputsChange={(values) => {
             setInputState({ workflowId: active.id, values });

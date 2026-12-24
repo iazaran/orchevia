@@ -412,6 +412,10 @@ pub struct NodeConfig {
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
+    /// The person says that this step only reads, so a rehearsal really does
+    /// it (v1.2.0). For commands, apps and web requests that send something.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_reads: Option<bool>,
     /// AI steps only: `false` leaves the run's memory out of this step's
     /// prompt (v0.5.0). Absent or `true` includes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

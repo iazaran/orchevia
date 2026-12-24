@@ -46,6 +46,7 @@ pub mod prompt;
 pub mod questions;
 #[cfg(windows)]
 mod registry;
+pub mod rehearsal;
 pub mod review;
 pub mod run_controls;
 pub mod run_memory;
@@ -91,5 +92,7 @@ mod feedback_engine_tests;
 mod plain_steps_tests;
 #[cfg(test)]
 mod questions_engine_tests;
+#[cfg(all(test, unix))]
+mod rehearsal_tests;
 #[cfg(test)]
 mod run_control_tests;

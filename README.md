@@ -322,8 +322,8 @@ The screenshots show the browser build with fictional projects and run data.
    setup items and any repairs. **Ask AI to fix it** sends blocking problems
    back for another round. Check the request size before retrying. The
    12,000-character limit includes inputs and repair notes.
-4. **Accept & edit** opens it on the canvas. Run it with **Dry run** fixtures first if you
-   want to test the routing without executing anything.
+4. **Accept & edit** opens it on the canvas. **Rehearse** it first: it works with real data
+   and real AI, and shows every message or change instead of doing it.
 
 Drafts start from what you already have: your apps and their tools, your other workflows,
 the programs on your computer and the kind of project in your folder. Clear matches are
@@ -407,6 +407,8 @@ Command nodes cover your own tools. Explicit instructions such as "CLI only" win
   character budget; finished runs add their notes (tokens scrubbed), and a summarizer
   profile can compact older runs automatically. Edit or delete any of it on the
   Memory page.
+- **Rehearsal.** See what a workflow would send or change, with real data and real AI,
+  before anything happens.
 - **Run controls.** Dry runs with fixtures, agent-attempt budgets, an optional guard on
   CLI-reported spend, and recovery of failed runs from their original inputs. A monthly
   budget for AI steps can hold schedules and watchers until the next month.

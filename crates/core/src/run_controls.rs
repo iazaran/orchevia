@@ -17,6 +17,10 @@ pub fn is_new_execution(row: &StoredNodeResult) -> bool {
 pub struct RunOptions {
     #[serde(default)]
     pub dry_run: bool,
+    /// Real data and real AI, but nothing is sent or changed (v1.2.0,
+    /// `rehearsal.rs`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rehearsal: bool,
     #[serde(default)]
     pub fixtures: HashMap<String, Vec<FixtureResult>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -342,7 +346,30 @@ pub fn carried(node: &Node) -> bool {
 }
 
 impl RunOptions {
+    /// A dry run or a rehearsal: nothing outside this run may count on it.
+    pub fn practice(&self) -> bool {
+        self.dry_run || self.rehearsal
+    }
+
+    /// What a report of this run starts with, so that nobody takes it for a
+    /// real one.
+    pub fn note(&self) -> Option<&'static str> {
+        if self.dry_run {
+            Some(crate::run_report::DRY_RUN_NOTE)
+        } else if self.rehearsal {
+            Some(crate::run_report::REHEARSAL_NOTE)
+        } else {
+            None
+        }
+    }
+
     pub fn validate(&self, workflow: &Workflow) -> Result<(), String> {
+        if self.rehearsal && self.dry_run {
+            return Err("Choose a rehearsal or a dry run, not both.".into());
+        }
+        if self.rehearsal && crate::motif::enabled(workflow) {
+            return Err("This workflow only reads. Run it instead of rehearsing it.".into());
+        }
         if self
             .spend_limit_usd
             .is_some_and(|n| !n.is_finite() || n <= 0.0)

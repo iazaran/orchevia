@@ -6,6 +6,9 @@ import { ToolGrantNotice } from './ToolGrantNotice';
 import { errorMessage } from '../lib/errors';
 import { getBackend } from '../lib/backend';
 import { nestedBelow, nestedSteps } from '../lib/nested';
+import { canRehearse, rehearsalPlan } from '../lib/rehearsal';
+import { RehearsalPlan } from './Rehearsal';
+import './Rehearsal.css';
 import {
   adapterCapabilities,
   isEffectful,
@@ -28,6 +31,7 @@ import {
   type Workflow,
   type WorkflowLimits,
 } from '../lib/workflow';
+import { Icon, type IconName } from './Icon';
 import { useAppStore } from '../store';
 import { JsonEditor } from './JsonEditor';
 import { WorkflowInputFields } from './WorkflowInputFields';
@@ -39,6 +43,7 @@ function memoryHint(
   value: string,
   inputs: Record<string, string>,
   memories: Memory[],
+  rehearsing: boolean,
 ): string {
   let name: string | null;
   try {
@@ -52,20 +57,59 @@ function memoryHint(
       : 'No memory for these inputs: the name needs a value that is still blank.';
   const key = memoryNameKey(name);
   const found = memories.find((m) => memoryNameKey(m.name) === key);
+  if (rehearsing)
+    return found === undefined
+      ? `A rehearsal starts no memory, so “${name}” is not made yet.`
+      : `The AI steps read “${found.name}”. A rehearsal adds nothing to it.`;
   if (found === undefined)
     return `Starts the memory “${name}”: later runs that continue it read what this one did.`;
   return `Continues “${found.name}” (${String(found.entryCount)} run${found.entryCount === 1 ? '' : 's'} so far): its AI steps read what they did, and this run’s notes are added when it ends.`;
 }
 
+export type StartMode = 'live' | 'rehearse' | 'dry';
+
+const MODES: readonly {
+  id: StartMode;
+  icon: IconName;
+  label: string;
+  hint: string;
+  title: string;
+  start: string;
+}[] = [
+  {
+    id: 'live',
+    icon: 'play',
+    label: 'Run for real',
+    hint: 'Every step does its work.',
+    title: 'Start run',
+    start: 'Start run',
+  },
+  {
+    id: 'rehearse',
+    icon: 'eye',
+    label: 'Rehearse',
+    hint: 'Real data and real AI. Nothing is sent or changed.',
+    title: 'Rehearse',
+    start: 'Start rehearsal',
+  },
+  {
+    id: 'dry',
+    icon: 'flask',
+    label: 'Dry run',
+    hint: 'Results you write yourself, to test the route.',
+    title: 'Dry run',
+    start: 'Start dry run',
+  },
+];
+
 /**
- * One floating start-run form for live and dry runs (v0.1.14). Inputs and
- * ordinary run options share a single explicit Start/Cancel flow. A live run
- * without declared inputs can also start directly with saved defaults. Overrides here apply to this run only; saved workflow
- * limits change through the Usage limits dialog instead.
+ * One start form for a real run, a rehearsal and a dry run. A real run without
+ * inputs can also start directly with the saved defaults. The limits here
+ * count for this run only; the saved ones change in the Usage limits dialog.
  */
 export function StartRunDialog({
   workflow,
-  initialDryRun,
+  initialMode = 'live',
   limited = false,
   initialInputs,
   onInputsChange,
@@ -74,7 +118,7 @@ export function StartRunDialog({
   onShowNode,
 }: {
   workflow: Workflow;
-  initialDryRun: boolean;
+  initialMode?: StartMode;
   limited?: boolean;
   initialInputs?: Record<string, string>;
   onInputsChange?: (values: Record<string, string>) => void;
@@ -97,7 +141,14 @@ export function StartRunDialog({
   });
   // Paths the system picker returned, sent exactly as picked.
   const [picked, setPicked] = useState<Record<string, string>>({});
-  const [dryRun, setDryRun] = useState(initialDryRun);
+  const modes = MODES.filter(
+    (item) => item.id !== 'rehearse' || (!limited && canRehearse(workflow)),
+  );
+  const [picksMode, setMode] = useState(initialMode);
+  const mode = modes.find((item) => item.id === picksMode) ?? MODES[0];
+  const dryRun = mode?.id === 'dry';
+  const rehearsing = mode?.id === 'rehearse';
+  const profiles = useAppStore((s) => s.profiles);
   // The AI steps of the workflows it runs need their tools as well.
   const workflows = useAppStore((s) => s.workflows);
   const everyStep = useMemo(() => {
@@ -110,7 +161,18 @@ export function StartRunDialog({
     return { ...workflow, nodes };
   }, [workflow, workflows]);
   const workflowName = workflow.name.trim() || 'Untitled workflow';
-  const title = `${dryRun ? 'Dry run' : 'Start run'} · ${workflowName}`;
+  const plan = useMemo(
+    () =>
+      rehearsing
+        ? rehearsalPlan(
+            workflow,
+            (id) => workflows.find((w) => w.id === id)?.definition,
+            profiles,
+          )
+        : [],
+    [rehearsing, workflow, workflows, profiles],
+  );
+  const title = `${mode?.title ?? 'Start run'} · ${workflowName}`;
   const [fixtures, setFixtures] = useState(() =>
     JSON.stringify(
       Object.fromEntries(
@@ -192,7 +254,7 @@ export function StartRunDialog({
           throw new Error('Fixture document must be an object keyed by node id.');
         options = { dryRun: true, fixtures: value as Record<string, FixtureResult[]> };
       } else {
-        const overrides: RunOptions = {};
+        const overrides: RunOptions = rehearsing ? { rehearsal: true } : {};
         if (attempts.trim() !== '') overrides.maxAgentAttempts = Number(attempts);
         if (tools.trim() !== '') overrides.maxToolCalls = Number(tools);
         if (subagents.trim() !== '') overrides.maxSubagents = Number(subagents);
@@ -216,18 +278,32 @@ export function StartRunDialog({
     value === undefined ? `${label}: no saved limit` : `${label}: saved ${String(value)}`;
   const fields = (
     <div className="modal-body">
-      <label className="field-hint" style={{ display: 'block', marginBottom: 12 }}>
-        <input
-          type="checkbox"
-          checked={dryRun}
-          disabled={busy}
-          onChange={(e) => setDryRun(e.target.checked)}
-        />{' '}
-        Dry run (simulated fixtures; never measures real usage)
-      </label>
+      <div className="start-mode" role="group" aria-label="How to run it">
+        {modes.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="choice-card"
+            aria-pressed={item === mode}
+            disabled={busy}
+            onClick={() => setMode(item.id)}
+          >
+            <span className="choice-card-icon">
+              <Icon name={item.icon} />
+            </span>
+            <span className="choice-card-text">
+              <strong>{item.label}</strong>
+              <span>{item.hint}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+      {rehearsing && <RehearsalPlan steps={plan} />}
       {!limited && !dryRun && (
         <>
-          <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
+          {!rehearsing && (
+            <ToolGrantNotice workflow={everyStep} style={{ marginBottom: 12 }} />
+          )}
           <AttemptEstimate
             workflow={workflow}
             inputs={inputs}
@@ -292,6 +368,7 @@ export function StartRunDialog({
               memory,
               cleanPathInputs(workflow, inputs, picked),
               memories,
+              rehearsing,
             )}
           </span>
         </div>
@@ -486,7 +563,7 @@ export function StartRunDialog({
           Cancel
         </button>
         <button className="btn btn-primary" onClick={submit} disabled={busy}>
-          {busy ? 'Starting…' : dryRun ? 'Start dry run' : 'Start run'}
+          {busy ? 'Starting…' : (mode?.start ?? 'Start run')}
         </button>
       </div>
     </Modal>

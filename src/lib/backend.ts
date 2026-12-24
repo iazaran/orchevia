@@ -44,6 +44,7 @@ import {
   downstreamClosure,
   isCarried,
   isEffectful,
+  isPractice,
   resultMetadata,
   replayGraph,
   reportedSpend,
@@ -127,6 +128,7 @@ import {
   FINAL_RESULT_SECTION,
   finalStepIds,
   resultStepIds,
+  practiceNote,
   sharedReportText,
 } from './run-report';
 import {
@@ -333,7 +335,14 @@ import { mockFindServices, mockOpenService, mockServiceAction } from './mock-ser
 import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
 import type { ActionForm, FoundActions, ServiceInfo } from './services';
+import { mockShownStep } from './mock-rehearsal';
 import { setupProblem, waitText } from './plain-steps';
+import {
+  dependsOnUnknown,
+  shownReason,
+  unknownAnswers,
+  type ShownReason,
+} from './rehearsal';
 import type { WebAnswer, WebRequest } from './web-request';
 import { version as appVersion } from '../../package.json';
 import { runReviewFindings } from './review';
@@ -2159,6 +2168,7 @@ class MockBackend implements Backend {
     if (structural.length) throw new Error(structural.map((i) => i.message).join(' '));
     if (runOptions.dryRun !== true)
       for (const node of [wf.definition, ...below].flatMap((w) => w.nodes)) {
+        if (runOptions.rehearsal === true && this.shownIn(node, []) !== null) continue;
         const problem = setupProblem(node, this.keys(), []) ?? this.missingForAgent(node);
         if (problem !== null) throw new Error(problem);
       }
@@ -2203,7 +2213,7 @@ class MockBackend implements Backend {
     // open run there at a time (mirrors the engine).
     const workspace =
       runOptions.dryRun === true ? null : this.mockWorkspaceOf(wf.definition);
-    if (workspace !== null || (motif && !runOptions.dryRun))
+    if ((workspace !== null && !runOptions.rehearsal) || (motif && !runOptions.dryRun))
       this.ensureMockWorkspaceFree(workflowId, wf.definition.name);
     // A dry run simulates steps, so it neither reads nor adds to memory.
     let memory: RunMemory | null = null;
@@ -2213,7 +2223,12 @@ class MockBackend implements Backend {
         runOptions.memory,
         effectiveInputs,
       );
-      if (name !== null) {
+      // A rehearsal reads a memory that exists, and never starts one.
+      const known = (wanted: string): boolean =>
+        [...this.memories.values()].some(
+          (item) => memoryNameKey(item.name) === memoryNameKey(wanted),
+        );
+      if (name !== null && (runOptions.rehearsal !== true || known(name))) {
         const found = this.ensureMockMemory(name);
         const entries = [...(this.memoryEntries.get(found.id) ?? [])].sort(
           (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id,
@@ -2227,7 +2242,7 @@ class MockBackend implements Backend {
     }
     const runId = `run-mock-${String(this.counter++)}`;
     const worktree =
-      runOptions.dryRun === true || motif
+      runOptions.dryRun === true || runOptions.rehearsal === true || motif
         ? undefined
         : wf.definition.defaults?.worktree !== true
           ? sharedWorktree(wf.definition, this.worktreesAbove(nested?.origin.parentRunId))
@@ -2608,7 +2623,7 @@ class MockBackend implements Backend {
         (r) =>
           r.workflowId === target.id &&
           (r.status === 'running' || r.status === 'paused') &&
-          r.execution?.options.dryRun !== true,
+          !isPractice(r),
       );
       // A folder in use by a run that goes on is waited for; one that waits
       // for the person is not.
@@ -2640,7 +2655,9 @@ class MockBackend implements Backend {
         inputs,
         dryRun
           ? { dryRun, fixtures: simulatedFixtures(target, this.decides(nested.origin)) }
-          : {},
+          : run.execution?.options.rehearsal === true
+            ? { rehearsal: true }
+            : {},
         nested,
       );
       return { runId, status: 'running' };
@@ -2957,6 +2974,7 @@ class MockBackend implements Backend {
       if (
         isPublicationStep(node) &&
         run.execution &&
+        run.execution.options.rehearsal !== true &&
         choice !== 'skip' &&
         choice !== 'reuse'
       ) {
@@ -2975,7 +2993,7 @@ class MockBackend implements Backend {
         graph.visits.get(nodeId) ?? 0
       ];
       const carried = !superseded && isCarried(node) && seed !== undefined;
-      if (carried && node.type === 'data' && execution?.options.dryRun !== true) {
+      if (carried && node.type === 'data' && !isPractice(run)) {
         const key = `${workflow.id}/${nodeId}`;
         const known = this.seen.get(key) ?? [];
         const own = known.filter((item) => item.runId === seed.runId);
@@ -2997,6 +3015,28 @@ class MockBackend implements Backend {
           ...metadata,
           reusedFrom: { runId: seed.runId, resultId: seed.id },
         });
+        continue;
+      }
+      const shown =
+        execution?.options.rehearsal === true ? this.shownIn(node, results) : null;
+      if (shown !== null) {
+        const inputs = run.inputs ?? {};
+        try {
+          const { answer, about } = mockShownStep(
+            workflow,
+            node,
+            shown,
+            mockVariables(workflow, runId, results, inputs),
+            node.type === 'command' ? mockStepCommand(workflow, runId, node, inputs) : '',
+          );
+          const status = node.type === 'approval' ? 'approved' : 'succeeded';
+          const row = this.pushResult(runId, nodeId, status, answer);
+          row.durationMs = 0;
+          row.structuredJson = JSON.stringify(about);
+        } catch (error) {
+          this.pushResult(runId, nodeId, 'failed', '').error = errorMessage(error);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
         continue;
       }
       // Without a result of its own, a step that runs a workflow goes through
@@ -4934,7 +4974,7 @@ class MockBackend implements Backend {
           this.workflows.get(run.workflowId)?.name ??
           this.runWorkflows.get(runId)?.name ??
           run.workflowId,
-        text: row && sharedReportText(row.stdout, run.execution?.options.dryRun === true),
+        text: row && sharedReportText(row.stdout, practiceNote(run.execution?.options)),
         finished: ['succeeded', 'failed', 'cancelled'].includes(run.status),
         finishedAt: run.finishedAt ?? null,
       },
@@ -5027,7 +5067,7 @@ class MockBackend implements Backend {
         (r) =>
           r.workflowId === workflowId &&
           (r.status === 'running' || r.status === 'paused') &&
-          r.execution?.options.dryRun !== true,
+          !isPractice(r),
       )
     )
       throw new Error(
@@ -6326,6 +6366,15 @@ class MockBackend implements Backend {
     );
   }
 
+  /** Why a rehearsal only shows this step after `rows`. */
+  private shownIn(node: WorkflowNode, rows: StoredNodeResult[]): ShownReason | null {
+    const profile = this.profiles.get(node.config.agentProfileId ?? '');
+    return (
+      shownReason(node, profile) ??
+      (dependsOnUnknown(node, unknownAnswers(rows)) ? 'depends' : null)
+    );
+  }
+
   /** The steps without a program, as the engine runs them. */
   private async mockPlainStep(
     workflow: Workflow,
@@ -6333,6 +6382,7 @@ class MockBackend implements Backend {
     node: WorkflowNode,
   ): Promise<void> {
     const dryRun = run.execution?.options.dryRun === true;
+    const practice = isPractice(run);
     const vars = mockVariables(
       workflow,
       run.id,
@@ -6355,11 +6405,11 @@ class MockBackend implements Backend {
         const change = node.config.data ?? { source: '', changes: [] };
         const seen = this.seenBefore(workflow.id, node.id, run.id);
         const changed = runDataChange(change, vars, (item) => seen.has(item));
-        if (!dryRun && changed.fresh.length > MAX_SEEN_ITEMS)
+        if (!practice && changed.fresh.length > MAX_SEEN_ITEMS)
           throw new Error(
             `This list has ${String(changed.fresh.length)} new items, and a step can remember ${String(MAX_SEEN_ITEMS)}. Add 'Keep the first few' after 'Keep only new items': the next runs get the rest.`,
           );
-        if (!dryRun && changed.fresh.length > 0) {
+        if (!practice && changed.fresh.length > 0) {
           const key = `${workflow.id}/${node.id}`;
           this.seen.set(key, [
             ...(this.seen.get(key) ?? []),
@@ -6369,7 +6419,7 @@ class MockBackend implements Backend {
         this.pushResult(run.id, node.id, 'succeeded', changed.text).structuredJson =
           JSON.stringify({
             data: {
-              remembered: dryRun ? 0 : changed.fresh.length,
+              remembered: practice ? 0 : changed.fresh.length,
               itemsIn: changed.itemsIn,
               itemsOut: changed.itemsOut,
             },

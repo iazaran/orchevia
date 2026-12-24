@@ -588,7 +588,7 @@ impl Scheduler {
         let mut runs = self.db.list_runs(500).map_err(|e| e.to_string())?;
         // By the time they ended: a long run can end after a later one.
         runs.sort_by_key(|run| run.finished_at);
-        let ended = |run: &&StoredRun| run.status == wanted && !run.execution.options.dry_run;
+        let ended = |run: &&StoredRun| run.status == wanted && !run.execution.options.practice();
         let Some(mut state) = self.watch_state::<RunState>(watcher)? else {
             let state = RunState {
                 handled: runs.iter().filter(ended).map(|r| r.id.clone()).collect(),

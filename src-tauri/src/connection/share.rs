@@ -105,7 +105,7 @@ impl Content {
             .map_err(failed)?
             .into_iter()
             .find(|row| row.id == result_id)
-            .map(|row| shared_text(&row.stdout, run.execution.options.dry_run))
+            .map(|row| shared_text(&row.stdout, run.execution.options.note()))
             .filter(|text| !text.trim().is_empty())
             .ok_or("This run has no report.")?;
         // The name shown in Runs: today's, or the saved one of a deleted workflow.

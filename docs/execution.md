@@ -352,9 +352,44 @@ summarizer profile may then fold older notes into its summary in the background.
 Neither ever changes the run's status. Dry runs skip memory, and a recovery
 reuses the failed run's text. Details: [run memory](run-memory.md).
 
+## Rehearse a workflow
+
+**Rehearse** shows what a workflow would do before it does anything. Choose it next to **Run**,
+or at the top of the start form. It reads real data and asks the real AI, but sends nothing and
+changes nothing. The form lists both groups before you start.
+
+| Really done                                                                                                                    | Only shown to you                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Pages and services that are only read, lists, conditions, tickets                                                              | Messages, and requests that send something                        |
+| AI steps with Claude Code, Codex or an [AI service](./agents.md#agents-without-a-program), held to reading                     | AI steps with another program: Orchevia cannot hold it to reading |
+| Commands known to only read: `ls`, `cat`, `head`, `tail`, `wc`, `git status`, `git diff`, `git log`, `gh pr view` and the like | Every other command                                               |
+| Reading Git and GitHub steps                                                                                                   | Branches, commits, pull requests and comments                     |
+| Steps you marked **This step only reads**                                                                                      | Apps (MCP), because an app could do anything                      |
+| Workflows that the workflow runs; the same rules count there                                                                   | Waits and approvals: the rehearsal goes on at once                |
+
+A step that needs the answer of a step that was only shown is only shown too: nobody knows that
+answer yet. An AI step gets a note instead, and writes as well as it can without it.
+
+The run is labeled **REHEARSAL**. **What it would have done** lists every held back step, and
+opens the exact text of a message or request. **Run it for real** starts the same workflow with
+the same answers. The AI is asked again, so its words can differ.
+
+- AI steps count for your plan, credit and limits, like in a real run.
+- A step that was only shown needs no key, program or service, so you can rehearse before you
+  connect everything.
+- A rehearsal reads a run memory that exists and adds nothing to it. "Only new items" lists keep
+  no item, so the real run gets the same ones. No watcher starts from it, and no alert is sent.
+- Reading is real: a website sees the visit, and a service may count the request.
+- The mark **This step only reads** is yours to give. It is left out when a workflow comes from a
+  shared file, and the form names the steps that have it. Do not set it on a step that changes
+  something.
+
 ## Dry-run workflow tests
 
-Select **Dry run** in Workflows, review the inputs and edit the fixture JSON.
+A dry run contacts nothing at all: you write the result of every step. It tests the route
+through conditions, loops and retries.
+
+Choose **Rehearse** and then **Dry run** in Workflows, review the inputs and edit the fixture JSON.
 Fixtures are keyed by node id; each array supplies successive attempts/visits:
 
 ```json

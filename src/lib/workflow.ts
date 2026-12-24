@@ -334,6 +334,11 @@ export interface NodeConfig {
    */
   publishes?: boolean;
   /**
+   * The person says that this step only reads, so a rehearsal really does it.
+   * Mirrors `only_reads`.
+   */
+  onlyReads?: boolean;
+  /**
    * AI steps only: `false` leaves the run's memory out of this step's prompt
    * (v0.5.0). Absent or `true` includes it. Mirrors `include_memory`.
    */
