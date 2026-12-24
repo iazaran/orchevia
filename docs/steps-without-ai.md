@@ -110,6 +110,27 @@ arrived is not sent a second time.
 These services belong to you. To write to a customer or a public channel, use an app (MCP) or a
 web step, with an approval before it.
 
+### Prepare a reply draft in Outlook
+
+Choose **Prepare a reply draft in Outlook** under **What it does**, or **Prepare a reply to a mail**
+when you add a step. The text becomes a draft in the same conversation. You read it in Outlook,
+change what you like and send it yourself. Orchevia never sends it.
+
+- **Mailbox**: the one that the mail came to, or a certain one. Connect it in
+  [Settings → Keys](./scheduling.md#outlook-and-microsoft-365).
+- **Which mail to answer**: normally the mail that started the run. The workflow then needs a
+  watcher **A mail arrives** with an Outlook mailbox. The two inputs for it are added by themselves.
+- The draft goes to the sender. Tick the box to address everyone who got the mail.
+- The text stays plain text. Signs such as `<b>` arrive as you see them.
+- The run shows the draft with **Open the draft in Outlook** and **Is it still there?**, which says
+  whether it waits, was changed, was sent or is gone.
+- When the answer of Microsoft gets lost, Orchevia looks for the draft in the conversation instead of
+  writing it again. If it cannot tell, the step fails and asks you to look into your drafts.
+- A rehearsal only shows the reply.
+
+Whether Outlook quotes the first mail below the draft is not known yet: this step was tested against
+a stand-in for Microsoft only.
+
 ## Keys
 
 A key is like a password that an online service gives you, so that a program can use the service

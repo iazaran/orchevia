@@ -50,8 +50,14 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   or two fields and press **Try it now** to see what it finds. Many watchers need only words
   such as `invoice, order` to stay quiet until something matters.
 - Mail works with Gmail, iCloud, Yahoo, GMX and most other providers that offer IMAP with a password.
-  Microsoft 365 and Outlook.com do not. Orchevia finds the server from your address, only reads, and
-  marks nothing as read.
+  Orchevia finds the server from your address, only reads, and marks nothing as read.
+- **Outlook and Microsoft 365** ([guide](./docs/scheduling.md#outlook-and-microsoft-365)). Sign in on
+  Microsoft's own page, choose a mailbox and a folder, and new mails start your workflow. **Prepare a
+  reply draft in Outlook** puts the answer into the same conversation, for you to read and send.
+  Orchevia never sends from your mailbox. This was tested against a stand-in for Microsoft only, not
+  with a real mailbox, and it needs a version of Orchevia that is
+  [registered at Microsoft](./docs/microsoft-sign-in.md). Without that, the app says so and names
+  what works instead.
 - What strangers wrote (mails, pages, titles, answers of web services) reaches an AI only as
   marked data, and a command only as one plain line of text, also after other steps changed it.
   Scripts and programs that would read it as code are refused.

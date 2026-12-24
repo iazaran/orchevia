@@ -42,10 +42,34 @@ depends only on nodes + edges.
 | `data`      | `data` (required: `source`, `changes[]`; `read?`, `write?`)                                                             | Change a list without AI (1.2.0)                                                                                |
 | `file`      | `file: {action, path, text?, replace?}`; `action` is `read`, `list`, `save` or `add`                                    | Read a file, list a folder, save a text or add to a file (1.2.0)                                                |
 | `wait`      | `waitSecs` (required, 1 to 43200)                                                                                       | Pause (1.2.0)                                                                                                   |
-| `message`   | `message` (required, templates ok), `subject?`, `sendTo?` (`inbox` or a service id)                                     | Write to the Inbox and the person's own services (1.2.0)                                                        |
+| `message`   | `message` (required, templates ok), `subject?`, `sendTo?` (`inbox` or a service id), or `draft?`                        | Write to the Inbox and the person's own services, or a [reply draft](#reply-drafts-120) in Outlook (1.2.0)      |
 | `end`       | —                                                                                                                       | Terminal node; at least one required                                                                            |
 
 A version refuses a workflow with a type it does not know. Full integration guide: [integrations.md](./integrations.md).
+
+### Reply drafts (1.2.0)
+
+With `draft`, a `message` step sends nothing. It writes its `message` as a draft into the
+conversation of a mail in Outlook:
+
+```json
+{
+  "message": "{{node.answer.output}}",
+  "draft": {
+    "account": "{{input.mailAccount}}",
+    "replyTo": "{{input.mailId}}",
+    "all": false
+  }
+}
+```
+
+- `account`: a connected mailbox (`outlook-` and 16 letters) or a `{{variable}}`. `replyTo`: the ID
+  of the mail or a `{{variable}}`. `all` addresses everyone who got the mail.
+- `subject` and `sendTo` do not go with it. Such mistakes have the code `draft-invalid`. A mailbox
+  that is not connected on this computer stops a run before it starts (`reply-mailbox-missing`).
+- The output is the text. The structured result has
+  `message.draft: { account, id, thread, link, subject, to }`. When nobody can tell whether the draft
+  was written, the step fails with `message.draftUnknown: { account, thread, notBefore }`.
 
 ### Where steps run
 

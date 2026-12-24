@@ -211,6 +211,9 @@ too. Each build uploads only its staged installers. A transient upload failure g
 one upload-only retry in the same job, without rebuilding. Release concurrency
 serializes attempts for the same tag without cancelling an active build.
 
+The variable `ORCHEVIA_MICROSOFT_CLIENT_ID` of the repository goes into every release build. Without
+it, the app cannot sign in to Outlook and says so. [How to get one](./microsoft-sign-in.md).
+
 Release builds keep no dependency caches: a tag run can restore only caches saved
 by the same tag or by `main`, so a cache saved by one release is never reused by
 the next. Validation restores `main`'s Rust cache read-only.

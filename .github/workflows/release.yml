@@ -114,6 +114,8 @@ jobs:
         shell: bash
         env:
           ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
+          # Public, and empty until the owner registers the app: docs/microsoft-sign-in.md
+          ORCHEVIA_MICROSOFT_CLIENT_ID: ${{ vars.ORCHEVIA_MICROSOFT_CLIENT_ID }}
           RELEASE_BUNDLES: ${{ matrix.bundles }}
           MACOS_NOTARIZE: ${{ needs.validate.outputs.macos_notarize }}
           RELEASE_TARGET: ${{ matrix.target }}
@@ -376,6 +378,8 @@ jobs:
       - name: Build the Windows installer
         env:
           ORCHEVIA_WORKSPACE_ORIGIN: https://orchevia.dev
+          # Public, and empty until the owner registers the app: docs/microsoft-sign-in.md
+          ORCHEVIA_MICROSOFT_CLIENT_ID: ${{ vars.ORCHEVIA_MICROSOFT_CLIENT_ID }}
         run: pnpm tauri build --ci --bundles nsis -- --locked
       - name: Install, start, use and uninstall it
         timeout-minutes: 10

@@ -16,7 +16,7 @@ export const PAGES = [
 export const SECTIONS = [
   ['AI agents', 'the job of each one, and what they may do'],
   ['Apps (MCP)', 'Apps your workflows read and act in'],
-  ['Keys', 'Keys of online services, kept safely'],
+  ['Keys', 'Keys of online services and your mailboxes, kept safely'],
   ['Tools & folders', 'media tools and where runs keep their files'],
   ['Playbooks', 'What Orchevia knows about each of your projects'],
   ['Memory', 'What a run remembers for the next one'],

@@ -55,6 +55,10 @@ registry release; provenance and removal criteria are in
    tokens into workflow fields — they would land in SQLite-backed run history
    and in the earlier versions of the workflow, where removing the field later
    does not delete them. If it happened, revoke the token.
+   A connected Outlook mailbox works the same way (1.2.0): the person signs in at Microsoft in
+   their own browser, and what Microsoft gives back is only in the OS credential store. It is not in
+   the database, logs, exports or backups, and the paired browser sees only the name and address
+   of the mailbox. See [how it works](./microsoft-sign-in.md#how-it-works).
 6. **Crash honesty.** Runs interrupted by an app restart are marked `failed`
    (“application restarted…”), never silently resumed mid-command. Closing the
    window or the tray's Quit while a run is running asks first (v0.5.0).
@@ -175,6 +179,12 @@ can read the configuration, including any embedded secrets.
   mail connection. Plain HTTP works only for this computer or your own network. The
   address and mail password stay in the operating system's credential store. They
   are not in the database, a backup or the paired browser.
+- A connected Outlook mailbox is read by the native process at `graph.microsoft.com`, only for a
+  watcher that uses it, a step that writes a draft, or a button that you press. The permission of
+  Microsoft (`Mail.ReadWrite`) would also allow changing and deleting mails, because there is no
+  smaller one for drafts. Orchevia has no code for that and does not ask for the permission to send
+  (`Mail.Send`). **Disconnect** deletes the sign-in here. Take the permission back at Microsoft too:
+  the app opens the page for it.
 - PDF previews are the only embedded documents. The content policy accepts them
   from `blob:` addresses, which only the app's own code can create, so text from
   a tool or a file cannot embed a document. Scripts stay limited to the app.

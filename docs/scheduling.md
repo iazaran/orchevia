@@ -214,7 +214,7 @@ choose what should start the workflow and fill in the few fields it needs:
 | ---------------------------------- | --------------------------------------------------------------------------------- |
 | A site has something new           | The address of a blog, news site, podcast or channel                              |
 | A page changes                     | The address of the page                                                           |
-| A mail arrives                     | Your email address and a password for programs                                    |
+| A mail arrives                     | Your Outlook mailbox, or your email address and a password for programs           |
 | A file arrives                     | A folder, such as Downloads                                                       |
 | Another workflow is done, or fails | Nothing more, or the workflow to follow                                           |
 | Something happens on GitHub        | A folder with a repository, and the `gh` program ([five kinds](#github-watchers)) |
@@ -230,12 +230,12 @@ the newest one**.
 
 The run gets these inputs:
 
-| Start when                         | Inputs                                                                                                   |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` when a step uses that |
-| A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                  |
-| A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files)                          |
-| Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                             |
+| Start when                         | Inputs                                                                                                                                                                                                                                      |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A site has something new           | `entryTitle`, `entryUrl`, `entryText` for each entry, or all together in `entries` when a step uses that                                                                                                                                    |
+| A page changes                     | `pageUrl`, `pageChanges` (the new text)                                                                                                                                                                                                     |
+| A mail arrives                     | `mailFrom`, `mailSubject`, `mailText`, `mailFiles` (a JSON list of saved files). With an Outlook mailbox also `mailId`, `mailThread` and `mailAccount`, which a [reply draft](./steps-without-ai.md#prepare-a-reply-draft-in-outlook) needs |
+| Another workflow is done, or fails | `endedWorkflow`, `endedRunId`, `endedResult`                                                                                                                                                                                                |
 
 - **Words** such as `invoice, order` keep everything else quiet. One of them is enough and letter
   case does not matter. For mails they count in the sender and the subject.
@@ -249,7 +249,8 @@ The run gets these inputs:
   page shows something completely different, Orchevia looks once more before it believes it, so an
   error page for a minute is not news. For a page that changes at every look, the Inbox suggests
   words. Pages that need a sign-in cannot be read.
-- **Mails** are read over IMAP with TLS (port 993). They stay unread, and nothing is moved or
+- **Mails** are read at Microsoft for an [Outlook mailbox](#outlook-and-microsoft-365), and over IMAP
+  with TLS (port 993) for every other one. They stay unread, and nothing is moved or
   deleted. Attached files are saved only when you choose a folder. Programs, scripts, installers
   and documents with macros are left out, and the Inbox names them. A mail that the workflow sent to
   yourself does not start it again. When ten runs in a row are each followed at once by the next
@@ -257,10 +258,34 @@ The run gets these inputs:
   probably causes these mails itself.
 - **Passwords**: most providers want an app password, a second password that is only for programs.
   It is saved like any [key](./steps-without-ai.md#keys) and goes only to your mail server.
-  Outlook, Hotmail and Microsoft 365 no longer accept passwords. Forward the mails you need to a
-  mailbox at another provider and watch that one.
+  Outlook, Hotmail and Microsoft 365 no longer accept passwords. Connect them as below.
 - **Other workflows**: a chain never goes in a circle, and dry runs and runs below other workflows
   start nothing.
+
+#### Outlook and Microsoft 365
+
+Connect the mailbox once, in **Settings → Keys → Outlook or Microsoft 365** or directly in the form
+of the watcher. You sign in on Microsoft's own page in your browser. Orchevia never sees your
+password.
+
+- Choose the mailbox and one of its folders. Without a folder it is the inbox.
+- Orchevia reads mails and writes drafts. It never sends from your mailbox, and never moves, deletes
+  or marks a mail. Microsoft has no permission for drafts alone, so its page says that the app could
+  also change and delete mails.
+- When Microsoft pauses the answers, Orchevia waits as long as it is asked to. A mail is not told
+  twice, also after you moved it, and mails that arrive while the computer is off are told later.
+- After a new password, or when you were away for three months, Microsoft asks you to sign in again.
+  The mailbox under **Keys** says so and has a button for it. The watcher goes on where it stopped.
+- **Disconnect** deletes the sign-in from this computer and opens the page where you also take the
+  permission back at Microsoft.
+- A mail that you move into a watched folder more than about a day after newer ones arrived there is
+  not told.
+- In a company, the administrator may have to agree first, or give you the numbers of an own
+  registration (**Advanced**). [More for administrators](./microsoft-sign-in.md).
+
+This part is new and was tested against a stand-in for Microsoft only, not with a real mailbox. A
+version of Orchevia without a registration at Microsoft says so. Then forward the mails you need to
+a mailbox at another provider, or let files arrive in a folder.
 
 #### Texts from strangers
 

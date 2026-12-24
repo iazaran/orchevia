@@ -79,7 +79,7 @@ version. Nothing starts before a person saves it and presses **Check server**.
   30 seconds while something waits, without asking the site again.
 - The mailbox reader (`mailbox.rs`) speaks only what it needs of IMAP: sign in, open a folder
   read-only, list numbers, read heads and one mail. TLS only, port 993. The password is a saved key
-  and goes only to the hosts of that key. OAuth (Microsoft) needs a registered app and is left out.
+  and goes only to the hosts of that key. Microsoft has its own way, below.
 - `watch.rs` knows three kinds of values from outside: names of files (refused when a shell could
   read them), addresses (rewritten so that no shell can) and words. Words reach an AI step marked
   as data and a command as one plain line. The mark goes on into nested workflows
@@ -89,6 +89,28 @@ version. Nothing starts before a person saves it and presses **Check server**.
 - `ended…` starts skip runs that this watcher led to, through any number of workflows between.
 - The form asks what happens first. It never shows a name such as `mailText`, except under **What
   a run gets**.
+
+## Outlook and reply drafts
+
+`outlook.rs` with `outlook/{sign_in,mails,drafts,watch}.rs`, `engine/reply_draft.rs`, and the twins
+`src/lib/outlook.ts` and `mock-outlook.ts`. `src/test/outlook.json` has the cases for both.
+
+- **The person signs in at Microsoft,** in the system browser: code flow with PKCE, `state` and
+  `nonce`, and a listener on `127.0.0.1` for one answer. There is no secret, because a program on the
+  computers of people cannot keep one. The ID comes from the build and is never invented; a company
+  can enter its own.
+- **A second way of “Send a message”, not a new kind of step.** Old versions, templates, rehearsals and
+  the list of what a workflow touches already know that step.
+- **Three answers, not two.** Refused, signed out, or unknown. After an unknown one nobody writes
+  again: the engine looks for a draft with exactly this text in the conversation, and otherwise says
+  that it cannot tell.
+- **One request writes the draft with its text.** Two requests could leave an empty draft behind.
+- **Arrival time and steady IDs instead of delta queries.** A delta link of a folder also tells about
+  every change, ends without notice, and does not say what is new after that. The watcher keeps the
+  time up to which it looked and the IDs since then.
+- Rejected: `Mail.Send`, and a scope without `ReadWrite`, which cannot write a draft.
+- Not verified: everything at Microsoft itself. The [guide](../docs/microsoft-sign-in.md#first-real-test)
+  lists what to try first.
 
 ## Everyday helpers and the form of a schedule
 
