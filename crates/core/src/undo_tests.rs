@@ -306,6 +306,12 @@ fn a_crash_in_the_middle_of_a_step_leaves_a_way_back() {
     // The process is gone: nobody ends the step.
     session.held = None;
     std::mem::forget(session);
+    // A program that another test starts right now holds the lock with us for a
+    // moment, until it is itself.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while b.list("r").is_empty() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     assert_eq!(b.list("r"), [is("text.txt", Changed, Later)]);
     assert!(Store::of(&b.db).unwrap().open_steps().unwrap().is_empty());
     b.back("r", &["text.txt"], false);
