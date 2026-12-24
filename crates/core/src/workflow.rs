@@ -414,6 +414,10 @@ pub struct NodeConfig {
     /// is `false`; any other step only when it is `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publishes: Option<bool>,
+    /// Approval steps only: show the exact texts and places of the steps after
+    /// it, and send only those (v1.2.0, `exact.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<bool>,
     /// The person says that this step only reads, so a rehearsal really does
     /// it (v1.2.0). For commands, apps and web requests that send something.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2212,6 +2216,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 NodeKind::Message,
                 node.config.send_to.is_some() || node.config.subject.is_some(),
             )
+            || own(NodeKind::Approval, node.config.exact.is_some())
         {
             push_error(
                 &mut issues,

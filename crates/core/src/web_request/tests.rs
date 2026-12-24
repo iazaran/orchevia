@@ -117,6 +117,7 @@ async fn go(request: &WebRequest, tries: u32) -> Result<Answer, Failed> {
             typed: true,
             ..Reach::default()
         },
+        None,
     )
     .await
 }
@@ -365,7 +366,17 @@ async fn a_cancelled_run_stops_waiting_for_an_answer() {
         typed: true,
         ..Reach::default()
     };
-    let failed = send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, reach).await;
+    let failed = send(
+        &request,
+        &vars,
+        limit,
+        1,
+        |_| Duration::ZERO,
+        &flag,
+        reach,
+        None,
+    )
+    .await;
     assert!(failed.unwrap_err().cancelled);
     assert!(started.elapsed() < Duration::from_secs(5));
 }
@@ -392,7 +403,17 @@ async fn a_rehearsal_follows_no_address_that_acts() {
             };
             let limit = Duration::from_secs(10);
             let vars = HashMap::new();
-            send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, reach).await
+            send(
+                &request,
+                &vars,
+                limit,
+                1,
+                |_| Duration::ZERO,
+                &flag,
+                reach,
+                None,
+            )
+            .await
         }
     };
     assert_eq!(read(format!("{base}/a")).await.unwrap().text, "fine");

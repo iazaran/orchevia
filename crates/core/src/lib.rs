@@ -5,6 +5,7 @@
 //! libraries installed.
 
 pub mod abilities;
+pub mod actions;
 mod agent_output;
 pub mod agent_speed;
 pub mod agents;
@@ -24,6 +25,7 @@ pub mod direct;
 pub mod draft_context;
 mod earlier;
 pub mod engine;
+pub mod exact;
 pub mod feedback;
 pub mod file_step;
 pub mod generation;
@@ -94,6 +96,8 @@ pub mod workflow_document;
 
 #[cfg(test)]
 mod cli_canary;
+#[cfg(all(test, unix))]
+mod exact_engine_tests;
 #[cfg(test)]
 mod feedback_engine_tests;
 #[cfg(test)]
@@ -104,5 +108,7 @@ mod questions_engine_tests;
 mod rehearsal_tests;
 #[cfg(test)]
 mod run_control_tests;
+#[cfg(test)]
+mod sending_tests;
 #[cfg(test)]
 mod standing_tests;

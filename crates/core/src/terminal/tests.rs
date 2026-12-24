@@ -291,7 +291,7 @@ async fn an_approval_pauses_the_run_and_the_app_can_continue_it() {
     let engine = Engine::new(Arc::clone(&app), CancellationRegistry::default());
     let workflow = app.get_run_workflow(&run_id).unwrap().unwrap();
     let workflow = engine
-        .claim_approval(&run_id, true, None, None, workflow)
+        .claim_approval(&run_id, true, None, None, None, workflow)
         .unwrap()
         .expect("approved here");
     engine.execute(workflow, run_id.clone()).await;

@@ -53,7 +53,7 @@ impl Method {
     }
 
     /// A second try cannot do the same thing twice.
-    fn repeatable(self) -> bool {
+    pub(crate) fn repeatable(self) -> bool {
         !matches!(self, Self::Post | Self::Patch)
     }
 }
@@ -461,8 +461,29 @@ pub struct Failed {
     pub message: String,
     pub answer: Option<Box<Answer>>,
     pub cancelled: bool,
+    /// Whether the service has the request all the same.
+    pub arrived: Arrived,
     again: bool,
     pause: Option<Duration>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Arrived {
+    /// It was not reached, or it refused.
+    #[default]
+    No,
+    Maybe,
+    /// It said yes, and something went wrong after that.
+    Yes,
+}
+
+/// A body that a person approved word for word, instead of the one that the
+/// step would fill in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    Text(String),
+    /// The values of a form, in its order.
+    Values(Vec<String>),
 }
 
 impl From<String> for Failed {
@@ -471,6 +492,7 @@ impl From<String> for Failed {
             message,
             answer: None,
             cancelled: false,
+            arrived: Arrived::No,
             again: false,
             pause: None,
         }
@@ -542,7 +564,11 @@ pub(crate) fn preview(
     Ok((address(request, vars)?, text))
 }
 
-fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready, String> {
+fn prepare(
+    request: &WebRequest,
+    vars: &HashMap<String, String>,
+    said: Option<&Said>,
+) -> Result<Ready, String> {
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION, CONTENT_TYPE};
     if let Some((_, problem)) = problems(request).into_iter().find(|(warning, _)| !warning) {
         return Err(problem);
@@ -570,7 +596,22 @@ fn prepare(request: &WebRequest, vars: &HashMap<String, String>) -> Result<Ready
     let body = match &request.body {
         None => None,
         Some(body) => {
-            let (kind, text) = content(body, vars)?;
+            let (kind, text) = match (body, said) {
+                (Body::Json { .. }, Some(Said::Text(text))) => ("application/json", text.clone()),
+                (Body::Text { .. }, Some(Said::Text(text))) => {
+                    ("text/plain; charset=utf-8", text.clone())
+                }
+                (Body::Form { fields }, Some(Said::Values(values))) => {
+                    let pairs = fields.iter().zip(values);
+                    let parts: Vec<String> = pairs
+                        .map(|(field, value)| {
+                            format!("{}={}", percent(field.name.trim()), percent(value))
+                        })
+                        .collect();
+                    ("application/x-www-form-urlencoded", parts.join("&"))
+                }
+                _ => content(body, vars)?,
+            };
             headers
                 .entry(CONTENT_TYPE)
                 .or_insert(HeaderValue::from_static(kind));
@@ -823,6 +864,11 @@ async fn once(
             // After a redirect the first service already has the request.
             again: (error.is_connect() && !moved.load(Ordering::SeqCst))
                 || (method.repeatable() && !error.is_redirect()),
+            arrived: if error.is_connect() && !moved.load(Ordering::SeqCst) {
+                Arrived::No
+            } else {
+                Arrived::Maybe
+            },
             ..Failed::from(explain(&error, &host))
         }
     })?;
@@ -836,10 +882,19 @@ async fn once(
     let pause = header(reqwest::header::RETRY_AFTER)
         .and_then(|text| text.trim().parse().ok())
         .map(Duration::from_secs);
+    // The service has it, and its answer says what became of it.
+    let arrived = if status.is_success() {
+        Arrived::Yes
+    } else if status.is_client_error() && status.as_u16() != 408 {
+        Arrived::No
+    } else {
+        Arrived::Maybe
+    };
     let mut bytes = Vec::new();
     let mut cut = false;
     while let Some(chunk) = response.chunk().await.map_err(|error| Failed {
         again: method.repeatable(),
+        arrived,
         ..Failed::from(explain(&error, &host))
     })? {
         let room = MAX_ANSWER - bytes.len();
@@ -850,14 +905,17 @@ async fn once(
         }
     }
     if bytes.contains(&0) {
-        return Err(Failed::from(format!(
-            "{host} answered with a file ({}), not with text.",
-            if content_type.is_empty() {
-                "unknown type"
-            } else {
-                &content_type
-            }
-        )));
+        return Err(Failed {
+            arrived,
+            ..Failed::from(format!(
+                "{host} answered with a file ({}), not with text.",
+                if content_type.is_empty() {
+                    "unknown type"
+                } else {
+                    &content_type
+                }
+            ))
+        });
     }
     let text = crate::web_text::decode(&bytes, &content_type);
     let answer = Answer {
@@ -890,6 +948,7 @@ async fn once(
         message,
         answer: Some(Box::new(answer)),
         cancelled: false,
+        arrived,
         // The page after a redirect says it only for itself.
         again: (status.as_u16() == 429 && !moved.load(Ordering::SeqCst))
             || (method.repeatable() && matches!(status.as_u16(), 500 | 502..=504)),
@@ -954,6 +1013,7 @@ pub struct Reach {
 }
 
 /// Send a request, with up to `tries` tries when another one can help.
+#[allow(clippy::too_many_arguments)]
 pub async fn send(
     request: &WebRequest,
     vars: &HashMap<String, String>,
@@ -962,6 +1022,7 @@ pub async fn send(
     wait: impl Fn(u32) -> Duration,
     flag: &Arc<AtomicBool>,
     reach: Reach,
+    said: Option<&Said>,
 ) -> Result<Answer, Failed> {
     let cancelled = || Failed {
         cancelled: true,
@@ -969,8 +1030,8 @@ pub async fn send(
     };
     // The credential store can wait for the person to unlock it.
     let mut ready = {
-        let (request, vars) = (request.clone(), vars.clone());
-        let work = tokio::task::spawn_blocking(move || prepare(&request, &vars));
+        let (request, vars, said) = (request.clone(), vars.clone(), said.cloned());
+        let work = tokio::task::spawn_blocking(move || prepare(&request, &vars, said.as_ref()));
         unless_cancelled(flag, tokio::time::timeout(UNLOCK_WAIT.max(timeout), work))
             .await
             .ok_or_else(cancelled)?
@@ -983,34 +1044,44 @@ pub async fn send(
     loop {
         let result = unless_cancelled(flag, once(&ready, &guard, request.method, timeout))
             .await
-            .ok_or_else(cancelled)?;
-        let mut failed = match result {
-            Ok(answer) => match shape(request.keep, answer) {
-                Ok(answer) => {
-                    return Ok(Answer {
-                        tries: attempt,
-                        // A page can write a key in a way that only shows now.
-                        text: crate::keys::hide(&answer.text, &ready.secrets),
-                        ..answer
-                    });
-                }
-                // The page itself was read, and a page that names itself as
-                // its feed would go around in circles.
-                Err(Ok(feed)) if !ready.signed && feed != ready.url && !feed_found => {
-                    feed_found = true;
-                    ready.url = feed;
-                    continue;
-                }
-                Err(Ok(_)) => {
-                    return Err(Failed::from(
-                        "The feed of this site cannot be read. Enter its address in the step."
-                            .to_string(),
-                    ))
-                }
-                Err(Err(problem)) => return Err(Failed::from(problem)),
-            },
-            Err(failed) => failed,
-        };
+            .ok_or_else(|| Failed {
+                arrived: Arrived::Maybe,
+                ..cancelled()
+            })?;
+        let mut failed =
+            match result {
+                Ok(answer) => match shape(request.keep, answer) {
+                    Ok(answer) => {
+                        return Ok(Answer {
+                            tries: attempt,
+                            // A page can write a key in a way that only shows now.
+                            text: crate::keys::hide(&answer.text, &ready.secrets),
+                            ..answer
+                        });
+                    }
+                    // The page itself was read, and a page that names itself as
+                    // its feed would go around in circles.
+                    Err(Ok(feed)) if !ready.signed && feed != ready.url && !feed_found => {
+                        feed_found = true;
+                        ready.url = feed;
+                        continue;
+                    }
+                    Err(Ok(_)) => return Err(Failed {
+                        arrived: Arrived::Yes,
+                        ..Failed::from(
+                            "The feed of this site cannot be read. Enter its address in the step."
+                                .to_string(),
+                        )
+                    }),
+                    Err(Err(problem)) => {
+                        return Err(Failed {
+                            arrived: Arrived::Yes,
+                            ..Failed::from(problem)
+                        })
+                    }
+                },
+                Err(failed) => failed,
+            };
         let pause = failed.pause.unwrap_or_default().max(wait(attempt));
         if !failed.again || attempt >= tries || pause > MAX_PAUSE {
             if let Some(answer) = &mut failed.answer {

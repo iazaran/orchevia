@@ -7,6 +7,11 @@ use std::sync::Arc;
 
 fn nobody(_: &Path) {}
 
+/// Nothing was written before.
+fn now(_: Text<'_>) -> Result<Go, String> {
+    Ok(Go::Now)
+}
+
 fn typed(path: &Path) -> Place {
     Place {
         path: path.to_path_buf(),
@@ -39,19 +44,19 @@ fn a_saved_file_never_takes_the_place_of_another_one() {
         ("week (2).md", "Two"),
         ("week (3).md", "Three"),
     ] {
-        let done = save(&typed(&file), words, false, false, nobody).unwrap();
+        let done = save(&typed(&file), words, false, false, now, nobody).unwrap();
         let wrote = dir.path().join("notes").join(name);
         assert_eq!(done.wrote.as_deref(), Some(wrote.as_path()));
         assert_eq!(text(&wrote), format!("{words}\n"));
     }
-    save(&typed(&file), "Four\n\n", true, false, nobody).unwrap();
+    save(&typed(&file), "Four\n\n", true, false, now, nobody).unwrap();
     assert_eq!(text(&file), "Four\n");
     // Nothing half written stays behind.
     assert_eq!(
         std::fs::read_dir(dir.path().join("notes")).unwrap().count(),
         3
     );
-    let folder = save(&typed(dir.path()), "x", true, false, nobody).unwrap_err();
+    let folder = save(&typed(dir.path()), "x", true, false, now, nobody).unwrap_err();
     assert!(folder.contains("is a folder"), "{folder}");
 }
 
@@ -60,7 +65,7 @@ fn rows_go_under_the_columns_that_a_table_has() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("invoices.csv");
     let first = r#"[{"Date":"2026-12-01","Shop":"Café, Paris","Total":12.5}]"#;
-    let done = add(&typed(&file), first, true, nobody).unwrap();
+    let done = add(&typed(&file), first, true, now, nobody).unwrap();
     assert_eq!(done.rows, Some(1));
     // Excel reads the accents with the sign in front.
     assert_eq!(
@@ -68,13 +73,13 @@ fn rows_go_under_the_columns_that_a_table_has() {
         "\u{feff}Date,Shop,Total\n2026-12-01,\"Café, Paris\",12.5\n"
     );
     let next = "```json\n{\"total\": -3, \"shop\": \"=HYPERLINK(1)\", \"tax\": 1}\n```";
-    let done = add(&typed(&file), next, true, nobody).unwrap();
+    let done = add(&typed(&file), next, true, now, nobody).unwrap();
     assert!(done.note.contains("tax"), "{}", done.note);
     assert!(text(&file).ends_with("\n,'=HYPERLINK(1),-3\n"));
-    let other = add(&typed(&file), r#"{"a":1}"#, true, nobody).unwrap_err();
+    let other = add(&typed(&file), r#"{"a":1}"#, true, now, nobody).unwrap_err();
     assert!(other.contains("Date, Shop, Total"), "{other}");
     // The person's own formula stays one.
-    add(&typed(&file), "x,y,=1+1", false, nobody).unwrap();
+    add(&typed(&file), "x,y,=1+1", false, now, nobody).unwrap();
     assert!(text(&file).ends_with("\nx,y,=1+1\n"));
 }
 
@@ -85,7 +90,7 @@ fn a_table_keeps_its_own_signs_and_its_last_line() {
     std::fs::write(&file, "Name;Price\r\nTea;1,20").unwrap();
     let again = "Name;Price\nMilk;0,90\nBread;2,10";
     assert_eq!(
-        add(&typed(&file), again, true, nobody).unwrap().rows,
+        add(&typed(&file), again, true, now, nobody).unwrap().rows,
         Some(2)
     );
     assert_eq!(
@@ -94,11 +99,11 @@ fn a_table_keeps_its_own_signs_and_its_last_line() {
     );
     let plain = dir.path().join("log.txt");
     for line in ["one", "two\n"] {
-        add(&typed(&plain), line, true, nobody).unwrap();
+        add(&typed(&plain), line, true, now, nobody).unwrap();
     }
     assert_eq!(text(&plain), "one\ntwo\n");
     std::fs::write(dir.path().join("b.csv"), [0xffu8, 0xfe, 65, 0]).unwrap();
-    assert!(add(&typed(&dir.path().join("b.csv")), "x", true, nobody).is_err());
+    assert!(add(&typed(&dir.path().join("b.csv")), "x", true, now, nobody).is_err());
 }
 
 #[test]
@@ -106,12 +111,12 @@ fn a_list_becomes_a_table_when_its_file_is_one() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("people.csv");
     let people = r#"[{"name":"Ana","phone":"+32 470 12 34"},{"name":"@SUM(1)"}]"#;
-    save(&typed(&file), people, false, true, nobody).unwrap();
+    save(&typed(&file), people, false, true, now, nobody).unwrap();
     assert_eq!(
         text(&file),
         "\u{feff}name,phone\nAna,+32 470 12 34\n'@SUM(1),\n"
     );
-    save(&typed(&file), "a,b\n1,=2+3", true, true, nobody).unwrap();
+    save(&typed(&file), "a,b\n1,=2+3", true, true, now, nobody).unwrap();
     assert_eq!(text(&file), "\u{feff}a,b\n1,'=2+3\n");
 }
 
@@ -330,9 +335,9 @@ fn a_link_is_followed_only_when_the_person_named_it() {
     std::fs::write(&real, "one\n").unwrap();
     let link = dir.path().join("link.txt");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    add(&typed(&link), "two", false, nobody).unwrap();
+    add(&typed(&link), "two", false, now, nobody).unwrap();
     assert_eq!(text(&real), "one\ntwo\n");
-    save(&typed(&link), "three", true, false, nobody).unwrap();
+    save(&typed(&link), "three", true, false, now, nobody).unwrap();
     assert_eq!(text(&real), "three\n");
     assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
     // The file behind the link is the one that is written.
@@ -340,8 +345,8 @@ fn a_link_is_followed_only_when_the_person_named_it() {
     std::fs::write(&report, "%PDF\n").unwrap();
     let other = dir.path().join("report.txt");
     std::os::unix::fs::symlink(&report, &other).unwrap();
-    add(&typed(&other), "two", false, nobody).unwrap_err();
-    save(&typed(&other), "three", true, false, nobody).unwrap_err();
+    add(&typed(&other), "two", false, now, nobody).unwrap_err();
+    save(&typed(&other), "three", true, false, now, nobody).unwrap_err();
     assert_eq!(text(&report), "%PDF\n");
     // Somebody else chose the name, so no link on the way counts.
     let folder = dir.path().join("folder");
@@ -370,8 +375,8 @@ fn a_link_is_followed_only_when_the_person_named_it() {
         copy: None,
     };
     assert!(read(&named).is_err());
-    assert!(add(&named, "x", false, nobody).is_err());
-    save(&named, "own", true, false, nobody).unwrap();
+    assert!(add(&named, "x", false, now, nobody).is_err());
+    save(&named, "own", true, false, now, nobody).unwrap();
     assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
     assert_eq!(text(&real), "three\n");
     std::fs::remove_file(&link).unwrap();
@@ -380,7 +385,7 @@ fn a_link_is_followed_only_when_the_person_named_it() {
     assert!(follows(&folder.join("new.txt"), "save", false).is_err());
     // A new file beside the link is fine.
     assert_eq!(follows(&link, "save", false), Ok(()));
-    assert!(save(&typed(&link), "x", false, false, nobody)
+    assert!(save(&typed(&link), "x", false, false, now, nobody)
         .unwrap()
         .text
         .ends_with("link (2).txt"));

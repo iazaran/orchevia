@@ -647,6 +647,11 @@ fn target(place: &Place) -> Result<PathBuf, String> {
     }
 }
 
+/// What a step says when an earlier try of it already wrote its text.
+const ALREADY: &str = "An earlier try already wrote this, so it was not written again.";
+/// The longest end of a file that is looked through for a text.
+const MAX_ADDED: u64 = 16 * 1024 * 1024;
+
 fn make_folder(path: &Path) -> Result<(), String> {
     let Some(folder) = path.parent() else {
         return Ok(());
@@ -685,13 +690,155 @@ fn numbered(path: &Path, number: u32) -> PathBuf {
     path.with_file_name(format!("{} ({number}){end}", stem.unwrap_or_default()))
 }
 
-/// Save a new file. `follow` hears which file is written next, and what it
-/// gives lives as long as that takes.
+/// What is about to be written.
+pub(crate) struct Text<'a> {
+    /// The file. A new one can still get a number in its name.
+    pub path: &'a Path,
+    /// How long the file is now, when something is added at its end.
+    pub before: Option<u64>,
+    /// The text of the step, before it becomes the rows of a table.
+    pub text: &'a str,
+}
+
+/// Whether it is written.
+pub(crate) enum Go {
+    Now,
+    /// It is there already, from an earlier try.
+    Already(PathBuf),
+}
+
+/// Where the text of a step that was to be written is now. `None`: nobody can
+/// tell. `before` is how long the file was when it was to be added at its end.
+pub(crate) fn is_there(path: &Path, before: Option<u64>, text: &str) -> Option<Option<PathBuf>> {
+    let Some(before) = before else {
+        // With and without the care for formulas.
+        let forms = [false, true].map(|guard| whole(path, text, guard).ok());
+        for number in 1..=MAX_SAME_NAME {
+            let one = numbered(path, number);
+            match std::fs::read(&one) {
+                Ok(found) if (forms.iter().flatten()).any(|text| found == text.as_bytes()) => {
+                    return Some(Some(one));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => return Some(None),
+                Err(_) => return None,
+            }
+        }
+        return Some(None);
+    };
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Some(None),
+        Err(_) => return None,
+    };
+    // Shorter than it was: somebody else worked on it.
+    if file.metadata().ok()?.len() < before {
+        return None;
+    }
+    // The beginning of the file is as it was, so the same rows come out.
+    let mut head = Vec::new();
+    (&mut file)
+        .take(before.min(MAX_HEAD))
+        .read_to_end(&mut head)
+        .ok()?;
+    let mut ends_in_line = true;
+    if before > 0 {
+        let mut last = [0];
+        file.seek(SeekFrom::Start(before - 1)).ok()?;
+        file.read_exact(&mut last).ok()?;
+        ends_in_line = last[0] == b'\n';
+    }
+    let mut rest = Vec::new();
+    file.take(MAX_ADDED).read_to_end(&mut rest).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let mut half = false;
+    for (is_new, guard) in [(true, false), (true, true), (false, false), (false, true)] {
+        if is_new && before > 0 {
+            continue;
+        }
+        let end = End {
+            head: &head,
+            ends_in_line,
+            is_new,
+        };
+        let Ok(rows) = rows_after(path, &end, text, guard) else {
+            continue;
+        };
+        let block = rows.block.as_bytes();
+        // There was nothing to add.
+        if block.is_empty() || rest.windows(block.len()).any(|part| part == block) {
+            return Some(Some(path.to_path_buf()));
+        }
+        // A write that broke off leaves its beginning.
+        half |= !rest.is_empty() && block.starts_with(&rest);
+    }
+    (!half).then_some(None)
+}
+
+/// What a new file holds.
+fn whole(path: &Path, text: &str, guard: bool) -> Result<String, String> {
+    let content = match table_sign(path) {
+        Some(sign) => crate::data::table_file(text, sign, guard)?,
+        None => text.trim_end().to_string(),
+    };
+    Ok(format!("{}{content}\n", start_of(path)))
+}
+
+/// The file that something is added to, as it was before.
+struct End<'a> {
+    head: &'a str,
+    ends_in_line: bool,
+    is_new: bool,
+}
+
+struct Rows {
+    /// Everything that is written; empty when there is nothing to add.
+    block: String,
+    count: Option<usize>,
+    note: String,
+}
+
+fn rows_after(path: &Path, end: &End<'_>, text: &str, guard: bool) -> Result<Rows, String> {
+    let mut rows = Rows {
+        block: String::new(),
+        count: None,
+        note: String::new(),
+    };
+    let new = match table_sign(path) {
+        Some(sign) => {
+            let new = crate::data::rows_for(end.head, text, sign, guard)?;
+            rows.count = Some(new.count);
+            if !new.left_out.is_empty() {
+                rows.note = format!(
+                    "Left out, because the table has no such column: {}.",
+                    new.left_out.join(", ")
+                );
+            }
+            new.lines
+        }
+        None => text.trim_end().to_string(),
+    };
+    if new.is_empty() {
+        rows.note = "There was nothing to add.".into();
+        return Ok(rows);
+    }
+    let start = if end.is_new {
+        start_of(path)
+    } else {
+        String::from(if end.ends_in_line { "" } else { "\n" })
+    };
+    rows.block = format!("{start}{new}\n");
+    Ok(rows)
+}
+
+/// Save a new file. `ask` hears what is about to be written. `follow` hears
+/// which file is written next, and what it gives lives as long as that takes.
 pub(crate) fn save<T>(
     place: &Place,
     text: &str,
     replace: bool,
     guard: bool,
+    ask: impl Fn(Text<'_>) -> Result<Go, String>,
     follow: impl Fn(&Path) -> T,
 ) -> Result<Done, String> {
     let _one = one_at_a_time();
@@ -701,12 +848,19 @@ pub(crate) fn save<T>(
         place.path.clone()
     };
     make_folder(&path)?;
-    let mut content = match table_sign(&path) {
-        Some(sign) => crate::data::table_file(text, sign, guard)?,
-        None => text.trim_end().to_string(),
-    };
-    content.push('\n');
-    let new = beside(&path, &(start_of(&path) + &content))?;
+    let content = whole(&path, text, guard)?;
+    if let Go::Already(there) = ask(Text {
+        path: &path,
+        before: None,
+        text,
+    })? {
+        return Ok(Done {
+            text: crate::paths::with_slashes(&there),
+            note: ALREADY.into(),
+            ..Done::default()
+        });
+    }
+    let new = beside(&path, &content)?;
     let moved = if replace {
         if let Ok(meta) = std::fs::metadata(&path) {
             let _ = std::fs::set_permissions(&new, meta.permissions());
@@ -771,6 +925,7 @@ pub(crate) fn add<T>(
     place: &Place,
     text: &str,
     guard: bool,
+    ask: impl Fn(Text<'_>) -> Result<Go, String>,
     follow: impl Fn(&Path) -> T,
 ) -> Result<Done, String> {
     let _one = one_at_a_time();
@@ -806,37 +961,31 @@ pub(crate) fn add<T>(
         ));
     }
     let head = String::from_utf8_lossy(&head);
+    let end = End {
+        head: &head,
+        ends_in_line,
+        is_new,
+    };
+    let Rows { block, count, note } = rows_after(&path, &end, text, guard)?;
     let mut done = Done {
         text: crate::paths::with_slashes(&path),
+        rows: count,
+        note,
         ..Done::default()
     };
-    let new = match table_sign(&path) {
-        Some(sign) => {
-            let new = crate::data::rows_for(&head, text, sign, guard)?;
-            done.rows = Some(new.count);
-            if !new.left_out.is_empty() {
-                done.note = format!(
-                    "Left out, because the table has no such column: {}.",
-                    new.left_out.join(", ")
-                );
-            }
-            new.lines
-        }
-        None => text.trim_end().to_string(),
-    };
-    if new.is_empty() {
-        done.note = "There was nothing to add.".into();
+    if block.is_empty() {
         return Ok(done);
     }
-    let mut block = if is_new {
-        start_of(&path)
-    } else {
-        String::from(if ends_in_line { "" } else { "\n" })
-    };
-    block.push_str(&new);
-    block.push('\n');
-    let _followed = follow(&path);
     let before = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+    if let Go::Already(_) = ask(Text {
+        path: &path,
+        before: Some(before),
+        text,
+    })? {
+        done.note = ALREADY.into();
+        return Ok(done);
+    }
+    let _followed = follow(&path);
     // One write, so that another program never sees half of it.
     let added = crate::paths::open_itself(OpenOptions::new().append(true).create(true), &path)
         .and_then(|mut file| {

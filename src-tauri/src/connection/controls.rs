@@ -330,7 +330,14 @@ impl Controls {
                     .map_err(|_| "Cannot read approval.")?;
                 let mut actions = vec!["cancel"];
                 if !link.conflict && gate.is_some() {
-                    actions.extend(["approve", "reject"]);
+                    // This view cannot show the exact words, so it offers no yes.
+                    if !db
+                        .waits_for_exact(&run.id)
+                        .map_err(|_| "Cannot read approval.")?
+                    {
+                        actions.push("approve");
+                    }
+                    actions.push("reject");
                 }
                 targets.push(Target {
                     id: target,
@@ -542,6 +549,7 @@ fn execute(
                     action == "approve",
                     None,
                     Some(approval.ok_or("No approval.")?),
+                    None,
                     w,
                 )
                 .map_err(|_| "Approval changed.")?

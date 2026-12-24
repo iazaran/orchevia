@@ -1,0 +1,462 @@
+//! Whole runs with an approval that shows the exact words, against a GitHub
+//! that these tests play themselves: the free shipping example with revision A
+//! (`> 100`) and revision B (`>= 100`).
+
+use crate::actions::{State, Which};
+use crate::db::{RunStatus, SqliteDb};
+use crate::engine::{CancellationRegistry, Engine, EngineError};
+use crate::exact::{exact_in, Edit, Exact, Reviewed};
+use crate::run_controls::RunOptions;
+use crate::workflow::Workflow;
+use std::collections::HashMap;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::{Arc, MutexGuard, PoisonError};
+
+const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const DRAFT: &str = "Orders of 100 do not get free shipping.";
+const EDITED: &str = "Free shipping should include orders of exactly 100.";
+
+/// A GitHub with one pull request. `withhold` keeps the answer to a comment
+/// back, `refuse` says no, and `down` does not answer at all.
+const GITHUB: &str = r#"#!/usr/bin/env python3
+import datetime, json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+def path(name): return os.path.join(here, name)
+def read(name, other=""):
+    return open(path(name)).read().strip() if os.path.exists(path(name)) else other
+args = sys.argv[1:]
+with open(path("calls"), "a") as log: log.write(json.dumps(args) + "\n")
+if os.path.exists(path("down")):
+    sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
+comments = json.loads(read("comments", "[]"))
+me = read("me", "reviewer")
+if args[:2] == ["auth", "status"]:
+    print(f"Logged in to github.com account {me} (keyring)")
+elif args[:2] == ["pr", "view"]:
+    print(json.dumps({
+        "number": int(args[2]), "title": "Free shipping", "state": read("state", "OPEN"),
+        "author": {"login": "ana"}, "headRefName": "shipping", "baseRefName": "main",
+        "headRefOid": read("head"), "url": "https://github.com/acme/shop/pull/" + args[2],
+        "isDraft": False, "reviewRequests": [], "labels": [],
+        "files": [{"path": "shipping.py", "additions": 1, "deletions": 1}],
+        "comments": comments}))
+elif args[:2] == ["pr", "comment"]:
+    if os.path.exists(path("refuse")):
+        sys.stderr.write("HTTP 403: Resource not accessible\n"); sys.exit(1)
+    number = len(comments) + 1
+    url = f"https://github.com/acme/shop/pull/{args[2]}#issuecomment-{number}"
+    comments.append({
+        "id": f"IC_{number}", "author": {"login": me}, "viewerDidAuthor": True, "url": url,
+        "body": args[args.index("--body") + 1],
+        "createdAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    with open(path("comments"), "w") as out: out.write(json.dumps(comments))
+    if os.path.exists(path("withhold")):
+        if read("withhold") == "down": open(path("down"), "w").close()
+        sys.stderr.write("Post: i/o timeout\n"); sys.exit(1)
+    print(url)
+else:
+    sys.stderr.write("HTTP 404: Not Found\n"); sys.exit(1)
+"#;
+
+struct Bench {
+    dir: tempfile::TempDir,
+    db: Arc<SqliteDb>,
+    workflow: Workflow,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        std::env::remove_var("ORCHEVIA_GH_BIN");
+    }
+}
+
+impl Bench {
+    fn new() -> Self {
+        let alone = crate::github::GH_BIN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("gh");
+        std::fs::write(&script, GITHUB).unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::env::set_var("ORCHEVIA_GH_BIN", &script);
+        let repo = dir.path().join("shop");
+        std::fs::create_dir(&repo).unwrap();
+        let git = |args: &[&str]| crate::git::git(repo.to_str().unwrap(), args, 10).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["remote", "add", "origin", "git@github.com:acme/shop.git"]);
+        let workflow = serde_json::from_value(serde_json::json!({
+            "schemaVersion": 6, "id": "review", "name": "Check a pull request",
+            "defaults": { "repoDir": repo },
+            "nodes": [
+                { "id": "start", "type": "start" },
+                { "id": "files", "type": "github", "config": {
+                    "githubOp": { "op": "prFiles", "number": 42 } } },
+                { "id": "review", "type": "command", "label": "Review", "config": {
+                    "executable": "echo", "args": [DRAFT] } },
+                { "id": "gate", "type": "approval", "config": {
+                    "message": "Post this?", "exact": true } },
+                { "id": "post", "type": "github", "label": "Post the comment", "config": {
+                    "githubOp": { "op": "postComment", "number": 42,
+                                  "body": "{{node.review.output}}" } } },
+                { "id": "end", "type": "end" }
+            ],
+            "edges": [
+                { "id": "1", "source": "start", "target": "files" },
+                { "id": "2", "source": "files", "target": "review" },
+                { "id": "3", "source": "review", "target": "gate" },
+                { "id": "4", "source": "gate", "target": "post" },
+                { "id": "5", "source": "post", "target": "end" }
+            ]
+        }))
+        .unwrap();
+        let db = Arc::new(SqliteDb::open_in_memory().unwrap());
+        db.upsert_workflow(&workflow).unwrap();
+        let bench = Self {
+            dir,
+            db,
+            workflow,
+            _alone: alone,
+        };
+        bench.say("head", A);
+        bench
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn say(&self, name: &str, text: &str) {
+        std::fs::write(self.file(name), text).unwrap();
+    }
+
+    fn unsay(&self, name: &str) {
+        std::fs::remove_file(self.file(name)).unwrap();
+    }
+
+    fn engine(&self) -> Engine {
+        Engine::new(Arc::clone(&self.db), CancellationRegistry::default())
+    }
+
+    async fn start(&self, run: &str) {
+        self.start_as(run, RunOptions::default()).await;
+    }
+
+    async fn start_as(&self, run: &str, options: RunOptions) {
+        let engine = self.engine();
+        engine
+            .start_run_with_options(&self.workflow, run, &HashMap::new(), &options)
+            .unwrap();
+        engine.execute(self.workflow.clone(), run.into()).await;
+    }
+
+    fn status(&self, run: &str) -> RunStatus {
+        self.db.get_run(run).unwrap().unwrap().status
+    }
+
+    fn asked(&self, run: &str) -> (i64, Exact) {
+        let rows = self.db.list_node_results(run).unwrap();
+        let row = rows.iter().rev().find(|row| row.status == "paused");
+        let row = row.expect("it asks");
+        (row.id, exact_in(&row.structured_json).expect("exactly"))
+    }
+
+    async fn decide(
+        &self,
+        run: &str,
+        approval: i64,
+        approved: bool,
+        reviewed: Option<Reviewed>,
+    ) -> Result<(), EngineError> {
+        let engine = self.engine();
+        let next = engine.claim_approval(
+            run,
+            approved,
+            None,
+            Some(approval),
+            reviewed.as_ref(),
+            self.workflow.clone(),
+        )?;
+        if let Some(workflow) = next {
+            engine.execute(workflow, run.into()).await;
+        }
+        Ok(())
+    }
+
+    async fn approve(&self, run: &str) {
+        let (id, exact) = self.asked(run);
+        let reviewed = Reviewed {
+            seen: exact.seen,
+            edits: Vec::new(),
+        };
+        self.decide(run, id, true, Some(reviewed)).await.unwrap();
+    }
+
+    fn comments(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(self.file("comments")).unwrap_or_else(|_| "[]".into());
+        let all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+        all.iter()
+            .map(|one| one["body"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    fn problem(&self, run: &str, node: &str) -> String {
+        let rows = self.db.list_node_results(run).unwrap();
+        let row = rows.into_iter().rev().find(|row| row.node_id == node);
+        row.and_then(|row| row.error).unwrap_or_default()
+    }
+
+    /// Go on with a failed run, as the button does.
+    async fn go_on(&self, from: &str, to: &str) {
+        let engine = self.engine();
+        engine.go_on(from, to, false, None, to).unwrap();
+        let workflow = self.db.get_run_workflow(to).unwrap().unwrap();
+        engine.execute(workflow, to.into()).await;
+    }
+}
+
+fn edit(content: &str) -> Vec<Edit> {
+    vec![Edit {
+        node_id: "post".into(),
+        content: Some(content.into()),
+        ..Edit::default()
+    }]
+}
+
+#[tokio::test]
+async fn only_the_words_that_the_person_approved_are_posted() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    let (id, exact) = bench.asked("one");
+    assert_eq!(exact.blocked, None);
+    let action = &exact.actions[0];
+    assert_eq!(action.does, "Comment on pull request 42");
+    assert_eq!(action.target, "Pull request 42 of acme/shop");
+    assert_eq!(action.account, "reviewer");
+    assert_eq!(action.content, DRAFT);
+    assert_eq!(action.revision, A);
+    assert_eq!(action.standing, "open");
+    assert_eq!(exact.sources.len(), 1);
+    assert!(!exact.sources[0].changed());
+
+    let rows = |node: &str| {
+        let rows = bench.db.list_node_results("one").unwrap();
+        rows.iter().filter(|row| row.node_id == node).count()
+    };
+    let asked_before = rows("review");
+    let reviewed = Reviewed {
+        seen: exact.seen,
+        edits: edit(EDITED),
+    };
+    bench.decide("one", id, true, Some(reviewed)).await.unwrap();
+    assert_eq!(bench.status("one"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [EDITED]);
+    // Nothing before the approval ran again for the other words.
+    assert_eq!(rows("review"), asked_before);
+
+    let lines = bench.db.list_outside_actions(&Which::default()).unwrap();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].state, State::Confirmed);
+    assert_eq!(lines[0].external_id, "1");
+    assert_eq!(lines[0].revision, A);
+    assert_eq!(lines[0].content, EDITED);
+    assert!(lines[0].approval_id.is_some());
+}
+
+#[tokio::test]
+async fn a_no_posts_nothing() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    let (id, _) = bench.asked("one");
+    bench.decide("one", id, false, None).await.unwrap();
+    assert_eq!(bench.status("one"), RunStatus::Failed);
+    assert!(bench.comments().is_empty());
+    assert!(bench
+        .db
+        .list_outside_actions(&Which::default())
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn a_new_commit_after_the_yes_stops_the_comment_and_is_checked_first() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    // The person looked at A, and B arrives before the yes.
+    bench.say("head", B);
+    bench.approve("one").await;
+    assert!(bench.comments().is_empty());
+    assert_eq!(bench.status("one"), RunStatus::Paused);
+    let (id, exact) = bench.asked("one");
+    let notice = exact.notice.clone().unwrap();
+    assert!(notice.contains("aaaaaaa is now bbbbbbb"), "{notice}");
+    assert!(exact.blocked.is_some());
+    // The older review cannot be posted any more.
+    let reviewed = Reviewed {
+        seen: exact.seen.clone(),
+        edits: Vec::new(),
+    };
+    let refused = bench.decide("one", id, true, Some(reviewed)).await;
+    assert!(refused.unwrap_err().to_string().contains("new commit"));
+
+    let again = exact.again.unwrap();
+    assert_eq!(again.steps, ["files", "Review"]);
+    let engine = bench.engine();
+    let workflow = engine.check_new_version("one", id).unwrap();
+    engine.execute(workflow, "one".into()).await;
+    let (_, exact) = bench.asked("one");
+    assert_eq!(exact.blocked, None);
+    assert_eq!(exact.actions[0].revision, B);
+    bench.approve("one").await;
+    assert_eq!(bench.status("one"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [DRAFT]);
+}
+
+#[tokio::test]
+async fn looking_again_sees_the_new_commit_before_the_yes() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    let (id, before) = bench.asked("one");
+    bench.say("head", B);
+    let now = bench.engine().look_again("one", id).unwrap();
+    assert!(now.blocked.unwrap().contains("new commit"));
+    // The page that still shows the first version cannot decide.
+    let reviewed = Reviewed {
+        seen: before.seen,
+        edits: Vec::new(),
+    };
+    let refused = bench.decide("one", id, true, Some(reviewed)).await;
+    assert!(refused.unwrap_err().to_string().contains("changed since"));
+    assert_eq!(bench.status("one"), RunStatus::Paused);
+    assert!(bench.comments().is_empty());
+}
+
+#[tokio::test]
+async fn a_lost_answer_never_makes_a_second_comment() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    // GitHub takes the comment, and its answer is lost. Orchevia finds it.
+    bench.say("withhold", "once");
+    bench.approve("one").await;
+    assert_eq!(bench.status("one"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [DRAFT]);
+    let line = &bench.db.list_outside_actions(&Which::default()).unwrap()[0];
+    assert_eq!(line.proof, crate::actions::Proof::Found);
+    assert_eq!(line.external_id, "1");
+}
+
+#[tokio::test]
+async fn a_run_that_goes_on_after_a_lost_answer_finds_the_comment() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    // The comment arrives, and from then on GitHub cannot be reached.
+    bench.say("withhold", "down");
+    let (id, exact) = bench.asked("one");
+    let reviewed = Reviewed {
+        seen: exact.seen,
+        edits: edit(EDITED),
+    };
+    bench.decide("one", id, true, Some(reviewed)).await.unwrap();
+    assert_eq!(bench.status("one"), RunStatus::Failed);
+    let open = Which {
+        uncertain: true,
+        ..Which::default()
+    };
+    assert_eq!(bench.db.list_outside_actions(&open).unwrap().len(), 1);
+
+    bench.unsay("down");
+    bench.unsay("withhold");
+    bench.go_on("one", "two").await;
+    // It shows the words of the first try, and posts nothing again.
+    let (_, exact) = bench.asked("two");
+    assert_eq!(exact.actions[0].content, EDITED);
+    bench.approve("two").await;
+    assert_eq!(bench.status("two"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [EDITED]);
+    assert!(bench.db.list_outside_actions(&open).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_no_of_github_is_no_doubt() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    bench.say("refuse", "");
+    bench.approve("one").await;
+    assert_eq!(bench.status("one"), RunStatus::Failed);
+    assert!(bench.problem("one", "post").contains("403"));
+    let line = &bench.db.list_outside_actions(&Which::default()).unwrap()[0];
+    assert_eq!(line.state, State::Failed);
+    bench.unsay("refuse");
+    bench.go_on("one", "two").await;
+    bench.approve("two").await;
+    assert_eq!(bench.comments(), [DRAFT]);
+}
+
+#[tokio::test]
+async fn two_devices_decide_once() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    let (id, exact) = bench.asked("one");
+    let phone = Reviewed {
+        seen: exact.seen.clone(),
+        edits: edit(EDITED),
+    };
+    let desk = Reviewed {
+        seen: exact.seen,
+        edits: Vec::new(),
+    };
+    let (first, second) = tokio::join!(
+        bench.decide("one", id, true, Some(phone)),
+        bench.decide("one", id, true, Some(desk))
+    );
+    assert!(first.is_ok() != second.is_ok(), "{first:?} {second:?}");
+    assert_eq!(bench.comments().len(), 1);
+    // The same answer once more changes nothing.
+    assert!(bench.decide("one", id, true, None).await.is_err());
+    assert_eq!(bench.comments().len(), 1);
+}
+
+#[tokio::test]
+async fn an_older_page_cannot_say_yes_to_words_that_it_does_not_show() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    let (id, _) = bench.asked("one");
+    let refused = bench.decide("one", id, true, None).await.unwrap_err();
+    assert!(refused.to_string().contains("Update Orchevia here"));
+    assert_eq!(bench.status("one"), RunStatus::Paused);
+    assert!(bench.comments().is_empty());
+}
+
+#[tokio::test]
+async fn another_account_or_a_closed_pull_request_asks_again() {
+    for (name, text, expected) in [
+        ("me", "somebody", "somebody"),
+        ("state", "MERGED", "merged"),
+    ] {
+        let bench = Bench::new();
+        bench.start("one").await;
+        bench.say(name, text);
+        bench.approve("one").await;
+        assert!(bench.comments().is_empty(), "{name}");
+        let notice = bench.asked("one").1.notice.unwrap();
+        assert!(notice.contains(expected), "{notice}");
+        // The person sees the new state, and their yes counts for that.
+        bench.approve("one").await;
+        assert_eq!(bench.comments(), [DRAFT], "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_rehearsal_still_goes_through_without_asking() {
+    let bench = Bench::new();
+    let options = RunOptions {
+        rehearsal: true,
+        ..RunOptions::default()
+    };
+    bench.start_as("one", options).await;
+    assert_eq!(bench.status("one"), RunStatus::Succeeded);
+    assert!(bench.comments().is_empty());
+}

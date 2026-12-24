@@ -2,12 +2,13 @@
 //! message and File.
 
 use super::*;
+use crate::actions::{Action, End, Intent, Kind, Look, Start};
 use crate::workflow::Workflow;
 use std::path::Path;
 use std::time::SystemTime;
 
 /// A step's text in a message. Chat services refuse longer ones.
-const MAX_MESSAGE_CHARS: usize = 3_500;
+pub(super) const MAX_MESSAGE_CHARS: usize = 3_500;
 const MAX_TITLE_CHARS: usize = 150;
 /// How often a run looks again when others take its new items.
 const MAX_CLAIMS: usize = 5;
@@ -82,6 +83,17 @@ impl<'a> Live<'a> {
         TaskOutcome::Succeeded
     }
 
+    /// An earlier try did it, so the step only says so.
+    fn repeat(self, action: &Action, said: &str) -> TaskOutcome {
+        self.finish(NewNodeResult {
+            stdout: said,
+            stderr: &sending::already(action),
+            structured_json: &serde_json::json!({ "doneBefore": action.id }).to_string(),
+            ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+        });
+        TaskOutcome::Succeeded
+    }
+
     fn fail(self, problem: &str) -> TaskOutcome {
         self.finish(NewNodeResult::simple("", "", "failed", None, Some(problem)));
         TaskOutcome::Failed
@@ -106,8 +118,44 @@ impl<'a> Live<'a> {
     }
 }
 
+/// Write down a web request that sends or changes something. `None`: it only
+/// reads.
+fn web_line(
+    sending: &sending::Sending,
+    task: &TaskInput,
+    request: &crate::web_request::WebRequest,
+) -> Result<Option<Start>, String> {
+    let Some(intent) = exact::the_intent(&sending.db, task)? else {
+        return Ok(None);
+    };
+    // The same change once more leaves everything as it is.
+    let look = |_: &Action| {
+        if request.method.repeatable() {
+            Look::Harmless
+        } else {
+            Look::Unknown
+        }
+    };
+    sending.begin(Kind::Web, intent, look).map(Some)
+}
+
+fn web_end(result: &Result<crate::web_request::Answer, crate::web_request::Failed>) -> End {
+    use crate::web_request::Arrived;
+    match result {
+        Ok(answer) => {
+            let (id, url) = sending::named(&answer.text);
+            End::answered(id, url)
+        }
+        Err(failed) => match failed.arrived {
+            Arrived::No => End::refused(&failed.message),
+            Arrived::Maybe => End::lost(&failed.message),
+            Arrived::Yes => End::answered("", ""),
+        },
+    }
+}
+
 pub(super) async fn web_request(
-    db: &SqliteDb,
+    db: &Arc<SqliteDb>,
     task: &TaskInput,
     flag: &Arc<AtomicBool>,
 ) -> TaskOutcome {
@@ -119,6 +167,28 @@ pub(super) async fn web_request(
     let Some(request) = &task.node.config.http else {
         return live.fail("This step has no address.");
     };
+    let approved = task.approved.as_ref().map(|one| &one.action);
+    let sending = sending::Sending::of(db, task);
+    let line = match web_line(&sending, task, request) {
+        Ok(line) => line,
+        Err(problem) => return live.fail(&problem),
+    };
+    let line = match line {
+        Some(Start::Done(action)) => {
+            return live.repeat(&action, &sending.said_then(&action));
+        }
+        Some(Start::Ask(problem)) => return live.fail(&problem),
+        Some(Start::Go(id)) => Some(id),
+        None => None,
+    };
+    let said = approved.map(|action| {
+        if action.fields.is_empty() {
+            crate::web_request::Said::Text(action.content.clone())
+        } else {
+            let values = action.fields.iter().map(|field| field.value.clone());
+            crate::web_request::Said::Values(values.collect())
+        }
+    });
     let retry = task.node.config.retry.as_ref();
     let result = crate::web_request::send(
         request,
@@ -136,8 +206,12 @@ pub(super) async fn web_request(
             only_reads: task.execution.options.rehearsal
                 && task.node.config.only_reads != Some(true),
         },
+        said.as_ref(),
     )
     .await;
+    if let Some(id) = line {
+        sending.end(id, &web_end(&result));
+    }
     let (answer, problem) = match result {
         Ok(answer) => (Some(answer), None),
         Err(failed) if failed.cancelled => return live.cancel(),
@@ -345,6 +419,17 @@ pub(super) fn file_plan(
     task: &TaskInput,
     vars: &HashMap<String, String>,
 ) -> Result<(String, String), String> {
+    let (does, path, text) = file_change(db, task, vars)?;
+    let path = crate::paths::with_slashes(&path);
+    Ok((format!("{does} {path}"), text))
+}
+
+/// What a File step does, with which file, and the text.
+pub(super) fn file_change(
+    db: &SqliteDb,
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<(String, std::path::PathBuf, String), String> {
     use crate::file_step::FileAction;
     let (place, text) = file_place(db, task, vars)?;
     let work = task.node.config.file.clone().unwrap_or_default();
@@ -355,8 +440,64 @@ pub(super) fn file_plan(
         FileAction::Save => "Save the file",
         FileAction::Add => "Add to",
     };
-    let path = crate::paths::with_slashes(&place.path);
-    Ok((format!("{does} {path}"), text))
+    Ok((does.into(), place.path, text))
+}
+
+/// Write down what is about to be written in a file, unless it is there from an
+/// earlier try.
+fn file_line(
+    sending: &sending::Sending,
+    write: &crate::file_step::Text<'_>,
+    line: &std::cell::Cell<Option<i64>>,
+) -> Result<crate::file_step::Go, String> {
+    use crate::file_step::Go;
+    let intent = Intent {
+        target: crate::paths::with_slashes(write.path),
+        content: write.text.to_string(),
+        revision: write.before.map_or_else(String::new, |at| at.to_string()),
+        ..Intent::default()
+    };
+    let found = std::cell::RefCell::new(None);
+    let look = |one: &Action| {
+        // A line keeps only the beginning of a very long text.
+        let text = if one.says(Kind::File, &intent) {
+            write.text
+        } else if one.whole() {
+            &one.content
+        } else {
+            return Look::Unknown;
+        };
+        let before = one.revision.parse().ok();
+        match crate::file_step::is_there(Path::new(&one.target), before, text) {
+            Some(Some(path)) => {
+                let url = crate::paths::with_slashes(&path);
+                *found.borrow_mut() = Some(path);
+                Look::There {
+                    id: String::new(),
+                    url,
+                }
+            }
+            Some(None) => Look::NotThere,
+            None => Look::Unknown,
+        }
+    };
+    match sending.begin(Kind::File, intent.clone(), look)? {
+        Start::Go(id) => {
+            line.set(Some(id));
+            Ok(Go::Now)
+        }
+        Start::Done(action) => {
+            let path = found.into_inner();
+            Ok(Go::Already(path.unwrap_or_else(|| {
+                std::path::PathBuf::from(if action.url.is_empty() {
+                    action.target
+                } else {
+                    action.url
+                })
+            })))
+        }
+        Start::Ask(problem) => Err(problem),
+    }
 }
 
 pub(super) async fn file(
@@ -373,12 +514,20 @@ pub(super) async fn file(
         Ok(found) => found,
         Err(problem) => return live.fail(&problem),
     };
+    let text = match &task.approved {
+        Some(approved) => approved.action.content.clone(),
+        None => text,
+    };
     let work = task.node.config.file.clone().unwrap_or_default();
     let guard = file_step::needs_care(&work, &task.origins);
     let (run, node) = (task.run_id.clone(), task.node.id.clone());
+    let sending = sending::Sending::of(db, task);
+    let keeps_source = !task.execution.options.practice();
     let done = tokio::task::spawn_blocking({
         let db = Arc::clone(db);
         move || {
+            let line = std::cell::Cell::new(None);
+            let ask = |write: file_step::Text<'_>| file_line(&sending, &write, &line);
             // The person can put the file back later (`undo.rs`).
             let follow = |file: &Path| crate::undo::begin_file(&db, &run, &node, file);
             if work.action.writes() && text.trim().is_empty() {
@@ -386,15 +535,33 @@ pub(super) async fn file(
             }
             // Another program can have put a link there since.
             place.no_links(&work)?;
-            match work.action {
-                FileAction::Read => file_step::read(&place),
-                FileAction::List => file_step::list(&place.path),
-                FileAction::Save => file_step::save(&place, &text, work.replace, guard, follow),
-                FileAction::Add => file_step::add(&place, &text, guard, follow),
+            let result = match work.action {
+                FileAction::Read => {
+                    // Looked at first: a change in between counts as one.
+                    let source =
+                        (keeps_source.then(|| crate::exact::file_source(&place.path))).flatten();
+                    return file_step::read(&place).map(|done| (done, source));
+                }
+                FileAction::List => return Ok((file_step::list(&place.path)?, None)),
+                FileAction::Save => {
+                    file_step::save(&place, &text, work.replace, guard, ask, follow)
+                }
+                FileAction::Add => file_step::add(&place, &text, guard, ask, follow),
+            };
+            if let Some(id) = line.get() {
+                let end = match &result {
+                    Ok(done) => {
+                        let wrote = done.wrote.as_deref().map(crate::paths::with_slashes);
+                        End::answered("", wrote.unwrap_or_default())
+                    }
+                    Err(problem) => wrote_after_all(&sending.db, id, problem),
+                };
+                sending.end(id, &end);
             }
+            result.map(|done| (done, None))
         }
     });
-    let done = match done.await {
+    let (done, source) = match done.await {
         Ok(Ok(done)) => done,
         Ok(Err(problem)) => return live.fail(&problem),
         Err(_) => return live.fail("The file could not be used."),
@@ -403,6 +570,9 @@ pub(super) async fn file(
         "wrote": done.wrote.as_deref().map(crate::paths::with_slashes),
         "rows": done.rows,
     }});
+    if let Some(source) = source {
+        about["sources"] = serde_json::json!([source]);
+    }
     let folder = done.wrote.as_deref().and_then(Path::parent);
     if let Some(folder) = folder.and_then(|folder| crate::paths::real(folder).ok()) {
         about["outputFolder"] = serde_json::json!(folder);
@@ -414,6 +584,51 @@ pub(super) async fn file(
         ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
     });
     TaskOutcome::Succeeded
+}
+
+/// What became of a file whose writing broke off.
+fn wrote_after_all(db: &SqliteDb, id: i64, problem: &str) -> End {
+    let Some(line) = db.outside_action(id).ok().flatten() else {
+        return End::lost(problem);
+    };
+    if !line.whole() {
+        return End::lost(problem);
+    }
+    let before = line.revision.parse().ok();
+    match crate::file_step::is_there(Path::new(&line.target), before, &line.content) {
+        Some(Some(path)) => End::answered("", crate::paths::with_slashes(&path)),
+        Some(None) => End::refused(problem),
+        None => End::lost(problem),
+    }
+}
+
+/// Somebody who gets a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Receiver {
+    pub id: String,
+    pub address: String,
+    pub name: String,
+}
+
+/// Who gets a message to `to` now, without the Inbox of this computer.
+pub(super) fn receivers(db: &SqliteDb, to: &str) -> Vec<Receiver> {
+    let found = crate::standing::addresses(db, to).unwrap_or_default();
+    let named = |(id, address): (String, String)| Receiver {
+        name: crate::notify::service_name(db, &id).unwrap_or_else(|| id.clone()),
+        id,
+        address,
+    };
+    found.into_iter().map(named).collect()
+}
+
+/// The names of everybody who gets it, for a person.
+pub(super) fn receiver_names(db: &SqliteDb, to: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if to.is_empty() || to == "inbox" {
+        names.push("your Inbox".to_string());
+    }
+    names.extend(receivers(db, to).into_iter().map(|one| one.name));
+    names
 }
 
 /// The title and the text of a message, as they are sent.
@@ -448,7 +663,14 @@ pub(super) async fn message(
     }
     let live = Live::start(db, task);
     let config = &task.node.config;
-    let (title, body) = match live.vars().and_then(|vars| composed(task, &vars)) {
+    let composed = match &task.approved {
+        Some(approved) => Ok((
+            approved.action.title.clone().unwrap_or_default(),
+            approved.action.content.clone(),
+        )),
+        None => live.vars().and_then(|vars| composed(task, &vars)),
+    };
+    let (title, body) = match composed {
         Ok(message) => message,
         Err(problem) => return live.fail(&problem),
     };
@@ -461,8 +683,40 @@ pub(super) async fn message(
         ),
         Err(error) => return live.fail(&error.to_string()),
     };
+    // Each one has its own line, so that a second try goes only to those that
+    // did not get it.
+    let sending = sending::Sending::of(db, task);
     let mut places = Vec::new();
     let mut missed = Vec::new();
+    let mut lines: Vec<(String, i64)> = Vec::new();
+    let mut now: Vec<(String, String)> = Vec::new();
+    let mut asks = None;
+    for one in receivers(db, &to) {
+        let allowed = |list: &Vec<(String, String)>| {
+            (list.iter()).any(|(id, address)| *id == one.id && *address == one.address)
+        };
+        if !only.as_ref().is_none_or(allowed) {
+            continue;
+        }
+        let intent = Intent {
+            part: one.id.clone(),
+            target: one.name.clone(),
+            title: title.clone(),
+            content: body.clone(),
+            ..Intent::default()
+        };
+        // Nobody can look whether a message arrived.
+        match sending.begin(Kind::Message, intent, |_| Look::Unknown) {
+            Ok(Start::Go(id)) => {
+                lines.push((one.id.clone(), id));
+                now.push((one.id, one.address));
+            }
+            Ok(Start::Done(_)) => places.push(one.name),
+            Ok(Start::Ask(problem)) => asks = Some(problem),
+            Err(problem) => return live.fail(&problem),
+        }
+    }
+    let had = places.len();
     if to.is_empty() || to == "inbox" {
         let shown = {
             let (db, title, body) = (Arc::clone(db), title.clone(), body.clone());
@@ -478,24 +732,48 @@ pub(super) async fn message(
             Err(_) => return live.fail("The message could not be shown."),
         }
     }
-    if to != "inbox" {
+    // Without any receiver the app itself says what is wrong with it.
+    let nobody = now.is_empty() && had == 0 && asks.is_none() && !to.is_empty();
+    if to != "inbox" && (!now.is_empty() || nobody) {
         let sent = crate::notify::deliver(crate::notify::Message {
             to: (!to.is_empty()).then(|| to.clone()),
-            only,
+            only: if nobody { only } else { Some(now) },
             title,
             body: body.clone(),
             run_id: task.run_id.clone(),
         });
         // Stopping the run stops the tries that are left too.
         match crate::web_request::unless_cancelled(flag, sent).await {
-            None => return live.cancel(),
+            None => {
+                for (_, id) in &lines {
+                    sending.end(
+                        *id,
+                        &End::lost("The run was stopped before the answer came."),
+                    );
+                }
+                return live.cancel();
+            }
             Some(Ok(sent)) => {
+                close_messages(&sending, &lines, &sent.receipts);
+                // The only one that this step names did not get it.
+                if !to.is_empty() && sent.to.is_empty() {
+                    return live.fail(&sent.missed.join(" "));
+                }
                 places.extend(sent.to);
                 missed = sent.missed;
             }
-            Some(Err(problem)) => return live.fail(&problem),
+            Some(Err(problem)) => {
+                for (_, id) in &lines {
+                    sending.end(*id, &End::refused(&problem));
+                }
+                return live.fail(&problem);
+            }
         }
     }
+    if let Some(problem) = asks {
+        return live.fail(&problem);
+    }
+    places.sort();
     let about = serde_json::json!({ "message": { "sentTo": places } });
     live.finish(NewNodeResult {
         stdout: &body,
@@ -504,6 +782,25 @@ pub(super) async fn message(
         ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
     });
     TaskOutcome::Succeeded
+}
+
+/// Close the line of everybody with what the app says about them.
+fn close_messages(
+    sending: &sending::Sending,
+    lines: &[(String, i64)],
+    receipts: &[crate::notify::Receipt],
+) {
+    use crate::notify::Received;
+    for (to, id) in lines {
+        let receipt = receipts.iter().find(|receipt| receipt.to == *to);
+        let end = match receipt.map(|receipt| &receipt.result) {
+            Some(Received::Yes) => End::answered("", ""),
+            Some(Received::No(problem)) => End::refused(problem),
+            Some(Received::Maybe(problem)) => End::lost(problem),
+            None => End::refused("It was switched off or removed at that moment."),
+        };
+        sending.end(*id, &end);
+    }
 }
 
 fn shorten(text: &str, most: usize) -> String {

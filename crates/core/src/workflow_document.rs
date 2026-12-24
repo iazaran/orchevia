@@ -87,6 +87,7 @@ const CONFIG_KEYS: &[&str] = &[
     "sendTo",
     "file",
     "publishes",
+    "exact",
     "onlyReads",
     "includeMemory",
     "askQuestions",

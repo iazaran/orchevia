@@ -38,8 +38,11 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::task::JoinSet;
 
+mod exact;
 mod rehearse;
+mod sending;
 mod steps;
+pub(crate) use sending::mark_exact;
 pub(crate) use steps::{missing_setup, wait_text};
 
 #[derive(Debug, Error)]
@@ -60,11 +63,17 @@ pub enum EngineError {
     StartsBusy,
     #[error("{}", UPDATE_INSTALLING)]
     Updating,
+    /// A sentence for the person.
+    #[error("{0}")]
+    Refused(String),
 }
 
 impl From<DbError> for EngineError {
     fn from(e: DbError) -> Self {
-        EngineError::Db(e.to_string())
+        match e {
+            DbError::Refused(problem) => EngineError::Refused(problem),
+            e => EngineError::Db(e.to_string()),
+        }
     }
 }
 
@@ -153,6 +162,7 @@ impl CancellationRegistry {
         approved: bool,
         note: &str,
         expected_approval_id: Option<i64>,
+        reviewed: Option<&crate::exact::Reviewed>,
     ) -> Result<bool, EngineError> {
         // Cancellation cannot miss the new flag between the database claim
         // and resumption. Failed or rejected decisions create no flag.
@@ -160,12 +170,30 @@ impl CancellationRegistry {
         if approved {
             self.admit()?;
         }
-        if !db.decide_paused_run(run_id, approved, note, expected_approval_id)? {
+        if !db.decide_exactly(run_id, approved, note, expected_approval_id, reviewed)? {
             return Ok(false);
         }
         if approved {
             map.insert(run_id.to_string(), Arc::new(AtomicBool::new(false)));
         }
+        Ok(true)
+    }
+
+    /// Let a paused run go on from an earlier step.
+    fn check_new_version(
+        &self,
+        db: &SqliteDb,
+        run_id: &str,
+        approval_id: i64,
+        plan: &crate::feedback::CorrectionPlan,
+        summary: &str,
+    ) -> Result<bool, EngineError> {
+        let mut map = self.flags();
+        self.admit()?;
+        if !db.check_new_version(run_id, approval_id, plan, summary)? {
+            return Ok(false);
+        }
+        map.insert(run_id.to_string(), Arc::new(AtomicBool::new(false)));
         Ok(true)
     }
 }
@@ -261,6 +289,12 @@ enum TaskOutcome {
     Asking,
     /// A step that runs a workflow for each item goes on with the next one.
     NextItem,
+    /// What a person approved is not what would be sent now, so the approval
+    /// asks again (v1.2.0). Nothing was sent.
+    AskAgain {
+        approval: String,
+        why: String,
+    },
 }
 
 /// Terminal row statuses: they complete a node visit. `retrying` and `paused`
@@ -2313,8 +2347,21 @@ impl Engine {
         let mut in_flight: HashSet<String> = HashSet::new();
         let mut set: JoinSet<(String, TaskOutcome)> = JoinSet::new();
         let mut fail_fast: Option<FailFast> = None;
+        // An approval whose yes does not count any more, with the reason. The
+        // steps that still run come to their end first.
+        let mut ask_again: Option<(String, String)> = None;
+        let mut asks_again = false;
 
         'schedule: loop {
+            if asks_again && in_flight.is_empty() && fail_fast.is_none() {
+                asks_again = false;
+                if let Some((approval, why)) = &ask_again {
+                    let plan =
+                        crate::feedback::correction_plan(workflow, std::slice::from_ref(approval));
+                    self.db.record_ask_again(run_id, why, &plan)?;
+                    self.reset_for_correction(&graph, &mut state, &plan);
+                }
+            }
             if flag.load(Ordering::SeqCst) && fail_fast.is_none() {
                 fail_fast = Some(FailFast::Cancelled);
             }
@@ -2341,6 +2388,9 @@ impl Engine {
                 .map(|n| n.id.clone())
                 .collect();
             ready.sort_by_key(|id| graph.def_order.get(id).copied().unwrap_or(usize::MAX));
+            if asks_again {
+                ready.clear();
+            }
 
             let tick_rows = self.db.list_node_results(run_id)?;
             let mut spend =
@@ -2501,9 +2551,15 @@ impl Engine {
                     .find(|id| graph.nodes.get(*id).map(|n| n.kind) == Some(NodeKind::Approval))
                 {
                     let approval_visit = state.visits.get(approval).copied().unwrap_or(0) + 1;
-                    let seed = if superseded.contains(approval) {
+                    let exactly = graph
+                        .nodes
+                        .get(approval)
+                        .is_some_and(crate::exact::is_exact)
+                        && !run.execution.options.practice();
+                    let seed = if superseded.contains(approval) || exactly {
                         // Asked again after a correction, never re-approved
-                        // from the recovered run's history.
+                        // from the recovered run's history. A yes to exact
+                        // words does not count for another run either.
                         None
                     } else {
                         self.db.recovery_result(run_id, approval, approval_visit)?
@@ -2593,6 +2649,55 @@ impl Engine {
                     if run.execution.options.rehearsal {
                         if let Some(node) = graph.nodes.get(approval) {
                             rehearse::show_approval(&self.db, run_id, node, &message);
+                        }
+                        state.visits.insert(approval.clone(), approval_visit);
+                        state
+                            .terminal
+                            .insert(approval.clone(), NodeOutcome::Succeeded);
+                        self.apply_completion(
+                            &graph,
+                            &mut state,
+                            run_id,
+                            &Completion {
+                                node_id: approval,
+                                outcome: NodeOutcome::Succeeded,
+                                branch: None,
+                                record: true,
+                            },
+                        )?;
+                        continue 'schedule;
+                    }
+                    if exactly {
+                        let task = exact::task_of(
+                            &self.db,
+                            &self.cancel,
+                            workflow,
+                            &run,
+                            &choices,
+                            approval,
+                        );
+                        let over: HashSet<String> = state.terminal.keys().cloned().collect();
+                        let notice = ask_again.take().map(|(_, why)| why);
+                        let shown = exact::ask(&self.db, workflow, task, over, notice).await;
+                        // All of it went out in an earlier try.
+                        let sent = shown.blocked.is_none()
+                            && shown.later.is_empty()
+                            && !shown.actions.is_empty()
+                            && shown.actions.iter().all(|action| action.done);
+                        let about = serde_json::json!({ "exact": shown, "sent": sent });
+                        let status = if sent { "approved" } else { "paused" };
+                        self.db.record_node_result(NewNodeResult {
+                            structured_json: &about.to_string(),
+                            ..NewNodeResult::simple(
+                                run_id,
+                                approval,
+                                status,
+                                sent.then_some(0),
+                                (!sent).then_some(message.as_str()),
+                            )
+                        })?;
+                        if !sent {
+                            return Ok(RunOutcome::Paused);
                         }
                         state.visits.insert(approval.clone(), approval_visit);
                         state
@@ -2756,6 +2861,7 @@ impl Engine {
                     );
                     let final_step = final_steps.contains(&node.id);
                     let owned = TaskInput {
+                        approved: None,
                         origins: Arc::clone(&origins),
                         cancel: self.cancel.clone(),
                         motif,
@@ -2908,6 +3014,11 @@ impl Engine {
                 state.asking.insert(node_id);
                 continue;
             }
+            if let TaskOutcome::AskAgain { approval, why } = task_outcome {
+                ask_again.get_or_insert((approval, why));
+                asks_again = true;
+                continue;
+            }
             if matches!(task_outcome, TaskOutcome::Incomplete) {
                 state.settle_gate(&node_id);
                 state.terminal.insert(node_id, NodeOutcome::Failed);
@@ -2926,6 +3037,7 @@ impl Engine {
                 TaskOutcome::Incomplete => continue,
                 TaskOutcome::Asking => continue,
                 TaskOutcome::NextItem => continue,
+                TaskOutcome::AskAgain { .. } => continue,
             };
             // Record the visit for real executions (tasks already wrote rows).
             if outcome == NodeOutcome::Succeeded || outcome == NodeOutcome::Failed {
@@ -3929,6 +4041,7 @@ impl Engine {
                 .unwrap_or_else(|| "(no result yet)".into())
         };
         let task = TaskInput {
+            approved: None,
             origins: Arc::new(crate::outside::Origins::of_run(
                 workflow,
                 &run.inputs,
@@ -4123,9 +4236,9 @@ impl Engine {
         expected_approval_id: Option<i64>,
         workflow: Workflow,
     ) -> Result<(), EngineError> {
-        if let Some(workflow) =
-            self.claim_approval(run_id, approved, note, expected_approval_id, workflow)?
-        {
+        let claimed =
+            self.claim_approval(run_id, approved, note, expected_approval_id, None, workflow)?;
+        if let Some(workflow) = claimed {
             self.execute(workflow, run_id.to_string()).await;
         }
         Ok(())
@@ -4141,6 +4254,7 @@ impl Engine {
         approved: bool,
         note: Option<&str>,
         expected_approval_id: Option<i64>,
+        reviewed: Option<&crate::exact::Reviewed>,
         workflow: Workflow,
     ) -> Result<Option<Workflow>, EngineError> {
         let workflow = self.db.get_run_workflow(run_id)?.unwrap_or(workflow);
@@ -4150,6 +4264,7 @@ impl Engine {
             approved,
             note.unwrap_or("").trim(),
             expected_approval_id,
+            reviewed,
         )? {
             return Err(EngineError::NotPaused(run_id.to_string()));
         }
@@ -4158,6 +4273,92 @@ impl Engine {
             self.resume_waiting_parents();
         }
         Ok(approved.then_some(workflow))
+    }
+
+    /// The exact approval that a run waits for: its run, the row and what it
+    /// shows.
+    fn waits_exactly(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+    ) -> Result<(crate::db::StoredRun, StoredNodeResult, crate::exact::Exact), EngineError> {
+        let gone = || {
+            EngineError::Refused(
+                "This was decided already, or the run goes on. Load it again to see it as it is now."
+                    .into(),
+            )
+        };
+        if self.db.pending_approval_id(run_id)? != Some(approval_id) {
+            return Err(gone());
+        }
+        let run = self.db.get_run(run_id)?.ok_or_else(gone)?;
+        let rows = self.db.list_node_results(run_id)?;
+        let row = rows.into_iter().find(|row| row.id == approval_id);
+        let row = row.ok_or_else(gone)?;
+        let exact = crate::exact::exact_in(&row.structured_json).ok_or_else(gone)?;
+        Ok((run, row, exact))
+    }
+
+    /// Prepare again what an approval shows: something changed meanwhile, or
+    /// could not be looked at. It asks GitHub, so it is not for a thread that
+    /// others wait for.
+    pub fn look_again(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+    ) -> Result<crate::exact::Exact, EngineError> {
+        let (run, row, before) = self.waits_exactly(run_id, approval_id)?;
+        let workflow = self
+            .db
+            .get_run_workflow(run_id)?
+            .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
+        let workflow = crate::worktree::bind(&workflow, run.execution.worktree.as_ref());
+        let superseded = run_controls::corrected_steps(&self.db.list_node_results(run_id)?);
+        let mut choices = run.execution.recovery_choices.clone();
+        choices.retain(|id, _| !superseded.contains(id));
+        let now = exact::look_again(
+            &self.db,
+            &self.cancel,
+            &workflow,
+            &run,
+            &choices,
+            &row,
+            &before,
+        );
+        self.db
+            .renew_exact(run_id, approval_id, &before.seen, &now)?
+            .then_some(now)
+            .ok_or_else(|| {
+                EngineError::Refused("This was decided meanwhile. Load it again.".into())
+            })
+    }
+
+    /// Let the steps that read an older version run again, and ask after that.
+    /// Returns the workflow to go on with.
+    pub fn check_new_version(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+    ) -> Result<Workflow, EngineError> {
+        let (_, _, exact) = self.waits_exactly(run_id, approval_id)?;
+        let again = exact.again.ok_or_else(|| {
+            EngineError::Refused("This run cannot check the new version. Start a new run.".into())
+        })?;
+        let workflow = self
+            .db
+            .get_run_workflow(run_id)?
+            .ok_or_else(|| EngineError::UnknownRun(run_id.to_string()))?;
+        let plan = crate::feedback::correction_plan(&workflow, &again.node_ids);
+        let summary = format!(
+            "Something changed since it was read, so it is checked again: {}.",
+            again.steps.join(", ")
+        );
+        let claimed =
+            self.cancel
+                .check_new_version(&self.db, run_id, approval_id, &plan, &summary)?;
+        claimed
+            .then_some(workflow)
+            .ok_or_else(|| EngineError::NotPaused(run_id.to_string()))
     }
 
     /// Steps that wait for the person: for answers, or in a run they started.
@@ -4219,6 +4420,7 @@ pub const WORKSPACE_BUSY: &str = "already has a run open in its workspace folder
 static WORKSPACE_STARTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Owned inputs for a spawned node task.
+#[derive(Clone)]
 struct TaskInput {
     cancel: CancellationRegistry,
     motif: bool,
@@ -4240,6 +4442,19 @@ struct TaskInput {
     corrected: bool,
     /// Which values of the run hold a text of somebody else.
     origins: Arc<crate::outside::Origins>,
+    /// The words that a person approved for this step (`exact.rs`).
+    approved: Option<Box<crate::exact::Approved>>,
+}
+
+impl TaskInput {
+    /// The same run with another step.
+    fn for_node(&self, node: &Node) -> Self {
+        Self {
+            node: node.clone(),
+            approved: None,
+            ..self.clone()
+        }
+    }
 }
 
 type SessionLocks = Arc<tokio::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>;
@@ -4624,8 +4839,38 @@ async fn execute_node_task(
         ));
         return TaskOutcome::Failed;
     }
+    let mut task = task;
+    if sending::kind_of(&task.node).is_some() && !task.execution.options.practice() {
+        match exact::compare(&db, &task).await {
+            Ok(approved) => task.approved = approved,
+            Err(exact::Refused::Ask { approval, why }) => {
+                return TaskOutcome::AskAgain { approval, why }
+            }
+            Err(exact::Refused::Failed(problem)) => {
+                let _ = db.record_node_result(NewNodeResult::simple(
+                    &task.run_id,
+                    &node_id,
+                    "failed",
+                    None,
+                    Some(&problem),
+                ));
+                return TaskOutcome::Failed;
+            }
+        }
+    }
     match task.node.kind {
-        NodeKind::Start | NodeKind::End => {
+        NodeKind::Start => {
+            let about = match exact::sources_at_start(&db, &task).await {
+                sources if sources.is_empty() => "{}".to_string(),
+                sources => serde_json::json!({ "sources": sources }).to_string(),
+            };
+            let _ = db.record_node_result(NewNodeResult {
+                structured_json: &about,
+                ..NewNodeResult::simple(&task.run_id, &node_id, "succeeded", Some(0), None)
+            });
+            TaskOutcome::Succeeded
+        }
+        NodeKind::End => {
             let _ = db.record_node_result(NewNodeResult::simple(
                 &task.run_id,
                 &node_id,
@@ -4703,7 +4948,20 @@ async fn execute_node_task(
             // (docker compose, test runners) run where the repo is, not in the
             // app's own directory. Explicit node dirs always win.
             let working_dir = command_working_dir(&task);
-            run_with_retries(RetryRequest {
+            let line = match sending::program(&db, &task, &command, &args) {
+                Ok(line) => line,
+                Err(problem) => {
+                    let _ = db.record_node_result(NewNodeResult::simple(
+                        &task.run_id,
+                        &node_id,
+                        "failed",
+                        None,
+                        Some(&problem),
+                    ));
+                    return TaskOutcome::Failed;
+                }
+            };
+            let outcome = run_with_retries(RetryRequest {
                 db: &db,
                 run_id: &task.run_id,
                 node_id: &node_id,
@@ -4727,9 +4985,20 @@ async fn execute_node_task(
                 check: None,
                 questions: None,
             })
-            .await
+            .await;
+            sending::program_ended(&db, &task, line, &outcome);
+            outcome
         }
-        NodeKind::Agent => execute_agent_task(&db, &task, &node_id, &flag).await,
+        NodeKind::Agent => {
+            let prompt = task.node.config.prompt.clone().unwrap_or_default();
+            let line = match sending::program(&db, &task, &prompt, &[]) {
+                Ok(line) => line,
+                Err(problem) => return agent_failure(&db, &task, &node_id, &problem),
+            };
+            let outcome = execute_agent_task(&db, &task, &node_id, &flag).await;
+            sending::program_ended(&db, &task, line, &outcome);
+            outcome
+        }
     }
 }
 
@@ -5836,7 +6105,12 @@ async fn execute_github_task(
         }
     };
     let op = match render_github_op(&op, &vars) {
-        Ok(op) => apply_github_branch_default(op, task),
+        Ok(op) => match &task.approved {
+            Some(approved) => {
+                sending::with_words(apply_github_branch_default(op, task), &approved.action)
+            }
+            None => apply_github_branch_default(op, task),
+        },
         Err(e) => {
             let _ = db.record_node_result(NewNodeResult::simple(
                 &task.run_id,
@@ -5863,20 +6137,42 @@ async fn execute_github_task(
         );
         let started = Instant::now();
         let waiting_flag = Arc::clone(flag);
-        let blocking =
-            tokio::task::spawn_blocking(move || wait_github_op(&op, &root, timeout, &waiting_flag))
-                .await;
+        let sending = sending::Sending::of(db, task);
+        let blocking = tokio::task::spawn_blocking(move || {
+            wait_github_op(&sending, &op, &root, timeout, &waiting_flag)
+        })
+        .await;
         let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
         return record_ci_outcome(db, &task.run_id, node_id, duration_ms, blocking);
     }
     let timeout = integration_timeout(task);
     let started = Instant::now();
-    let blocking = tokio::task::spawn_blocking(move || do_github_op(&op, &root, timeout)).await;
+    let writes = sending::kind_of(&task.node).is_some();
+    let sending = sending::Sending::of(db, task);
+    let blocking = tokio::task::spawn_blocking(move || {
+        if writes {
+            sending::github(&sending, &op, &root, timeout)
+        } else {
+            do_github_op(&op, &root, timeout).map(|(text, about)| (text, about, String::new()))
+        }
+    })
+    .await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     // The call cannot be interrupted, so it finished: record what it did even
     // when the run was cancelled or failed fast meanwhile.
     match blocking {
+        Ok(Ok((text, about, note))) if !note.is_empty() => {
+            let _ = db.record_node_result(NewNodeResult {
+                stdout: &truncate_chars(text),
+                stderr: &note,
+                duration_ms,
+                structured_json: &merge_provenance(&about, "gh"),
+                ..NewNodeResult::simple(&task.run_id, node_id, "succeeded", Some(0), None)
+            });
+            TaskOutcome::Succeeded
+        }
         Ok(outcome) => {
+            let outcome = outcome.map(|(text, about, _)| (text, about));
             record_integration_result(db, &task.run_id, node_id, duration_ms, outcome, "gh")
         }
         Err(_) => {
@@ -5937,6 +6233,7 @@ fn sleep_unless_cancelled(flag: &AtomicBool, total: Duration) -> bool {
 }
 
 fn wait_github_op(
+    sending: &sending::Sending,
     op: &crate::workflow::GitHubOp,
     root: &str,
     timeout: Duration,
@@ -5956,6 +6253,8 @@ fn wait_github_op(
             inputs,
             artifacts_dir,
         } => run_actions_workflow(
+            sending,
+            op,
             &runner,
             root,
             workflow,
@@ -6317,6 +6616,8 @@ fn ci_checks_outcome(
 
 #[allow(clippy::too_many_arguments)]
 fn run_actions_workflow(
+    sending: &sending::Sending,
+    op: &crate::workflow::GitHubOp,
     runner: &crate::github::GhRunner,
     root: &str,
     workflow: &str,
@@ -6326,8 +6627,20 @@ fn run_actions_workflow(
     deadline: Instant,
     flag: &AtomicBool,
 ) -> Result<CiOutcome, String> {
-    let since = chrono::Utc::now();
-    let printed = crate::github::dispatch_workflow(runner, root, workflow, git_ref, inputs)?;
+    let now = chrono::Utc::now();
+    let started = sending::on_github(sending, op, root, runner, || {
+        let id = crate::github::dispatch_workflow(runner, root, workflow, git_ref, inputs)?;
+        Ok((
+            id,
+            id.map_or_else(String::new, |id| id.to_string()),
+            String::new(),
+        ))
+    })?;
+    let (printed, since) = match started {
+        sending::OnGitHub::Done(id) => (id, now),
+        // An earlier try started it, so this one only waits for it.
+        sending::OnGitHub::There(action) => (action.external_id.parse().ok(), action.created_at),
+    };
     let stopped = |id: Option<u64>| CiOutcome::Cancelled {
         report: match id {
             Some(id) => format!(
@@ -6762,10 +7075,14 @@ fn do_github_op(
                 "#{} {} by {} ({} → {})\nSHA {}\n{}\n",
                 pr.number, pr.title, pr.author, pr.head_branch, pr.base_branch, pr.head_sha, pr.url
             );
-            Ok((display, serde_json::json!({"pr": pr}).to_string()))
+            let sources: Vec<_> = exact::pull_request(root, pr.number, &pr.head_sha)
+                .into_iter()
+                .collect();
+            let about = serde_json::json!({"pr": pr, "sources": sources});
+            Ok((display, about.to_string()))
         }
         Op::PrFiles { number } => {
-            let files = crate::github::pr_files(&runner, root, *number)?;
+            let (files, head) = crate::github::pr_files(&runner, root, *number)?;
             let mut display = String::new();
             for file in files.iter().take(100) {
                 display.push_str(&format!(
@@ -6773,7 +7090,11 @@ fn do_github_op(
                     file.path, file.additions, file.deletions
                 ));
             }
-            Ok((display, serde_json::json!({"files": files}).to_string()))
+            let sources: Vec<_> = exact::pull_request(root, *number, &head)
+                .into_iter()
+                .collect();
+            let about = serde_json::json!({"files": files, "sources": sources});
+            Ok((display, about.to_string()))
         }
         Op::PrChecks { number } => {
             let checks = crate::github::pr_checks(&runner, root, *number)?;
@@ -7070,6 +7391,32 @@ async fn execute_mcp_task(
             return TaskOutcome::Failed;
         }
     };
+    // What this step puts down before the app gets the call.
+    let sending = sending::Sending::of(db, task);
+    let line = match sending::app(&sending, task) {
+        Ok(None) => None,
+        Ok(Some(crate::actions::Start::Go(id))) => Some(id),
+        Ok(Some(crate::actions::Start::Done(action))) => {
+            let about = serde_json::json!({ "doneBefore": action.id }).to_string();
+            let _ = db.record_node_result(NewNodeResult {
+                stdout: &sending.said_then(&action),
+                stderr: &sending::already(&action),
+                structured_json: &about,
+                ..NewNodeResult::simple(&task.run_id, node_id, "succeeded", Some(0), None)
+            });
+            return TaskOutcome::Succeeded;
+        }
+        Ok(Some(crate::actions::Start::Ask(problem))) | Err(problem) => {
+            let _ = db.record_node_result(NewNodeResult::simple(
+                &task.run_id,
+                node_id,
+                "failed",
+                None,
+                Some(&problem),
+            ));
+            return TaskOutcome::Failed;
+        }
+    };
     // Render each argument value as a template; missing vars fail the node.
     let mut args_json = serde_json::Map::new();
     for (key, template) in task.node.config.mcp_args.clone().unwrap_or_default() {
@@ -7089,20 +7436,31 @@ async fn execute_mcp_task(
         }
         args_json.insert(key, serde_json::Value::String(rendered));
     }
+    for field in task.approved.iter().flat_map(|one| &one.action.fields) {
+        args_json.insert(field.name.clone(), field.value.clone().into());
+    }
+    let asked = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&asked);
     let timeout = integration_timeout(task);
     let flag_clone = Arc::clone(flag);
     let started = Instant::now();
     let blocking = tokio::task::spawn_blocking(move || {
-        crate::mcp::call_tool(
+        crate::mcp::call_tool_and_tell(
             &server,
             tool.trim(),
             &serde_json::Value::Object(args_json),
             timeout,
             &flag_clone,
+            &told,
         )
     })
     .await;
     let duration_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+    if let Some(id) = line {
+        let answer = blocking.as_ref().map_err(|error| error.to_string());
+        let answer = answer.and_then(|result| result.as_ref().map_err(Clone::clone));
+        sending.end(id, &sending::app_end(answer, asked.load(Ordering::SeqCst)));
+    }
     // A cancel interrupts the call; one that finished first keeps its result.
     if flag.load(Ordering::SeqCst) && !matches!(blocking, Ok(Ok(_))) {
         let _ = db.record_node_result(NewNodeResult::simple(
@@ -8713,6 +9071,7 @@ mod tests {
 
     fn task_with_defaults(node: Node, defaults: Option<WorkflowDefaults>) -> TaskInput {
         TaskInput {
+            approved: None,
             origins: Arc::default(),
             cancel: CancellationRegistry::default(),
             motif: false,
@@ -8882,7 +9241,7 @@ mod tests {
             .expect("start");
         engine.execute(wf.clone(), "held".to_string()).await;
         let hold = engine.cancel.hold_admission();
-        let refused = engine.claim_approval("held", true, None, None, wf.clone());
+        let refused = engine.claim_approval("held", true, None, None, None, wf.clone());
         assert!(matches!(refused, Err(EngineError::Updating)), "{refused:?}");
         assert_eq!(
             db.get_run("held").unwrap().unwrap().status,
@@ -8891,7 +9250,7 @@ mod tests {
         // Nothing was recorded, so the same decision works after the hold.
         drop(hold);
         let resumed = engine
-            .claim_approval("held", true, None, None, wf.clone())
+            .claim_approval("held", true, None, None, None, wf.clone())
             .expect("the approval is still open");
         assert!(resumed.is_some());
     }
@@ -9093,12 +9452,12 @@ mod tests {
                 RunStatus::Paused
             );
             let resumed = engine
-                .claim_approval(run_id, approved, Some("ok"), None, wf.clone())
+                .claim_approval(run_id, approved, Some("ok"), None, None, wf.clone())
                 .expect("claim");
             assert_eq!(resumed.is_some(), approved, "{run_id}");
             // A decision is recorded once.
             assert!(engine
-                .claim_approval(run_id, approved, None, None, wf.clone())
+                .claim_approval(run_id, approved, None, None, None, wf.clone())
                 .is_err());
             if let Some(workflow) = resumed {
                 engine.execute(workflow, run_id.to_string()).await;

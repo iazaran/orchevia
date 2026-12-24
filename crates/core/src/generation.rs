@@ -677,6 +677,8 @@ fn compile_proposal_inner(
             ));
         }
     }
+    // A new approval shows the exact words of what it lets out.
+    crate::engine::mark_exact(&mut workflow, |node| !saved.contains(&node.id));
     // 3. Role resolution (agent nodes carry roles, never raw profile ids).
     let (resolved, unmapped) = resolve_agent_roles(&workflow, role_map);
     workflow = resolved;
@@ -1548,6 +1550,9 @@ pub fn compile_assistance_proposal(
                 node.config.include_memory = old.config.include_memory;
                 if node.config.publishes.is_none() {
                     node.config.publishes = old.config.publishes;
+                }
+                if node.kind == NodeKind::Approval && old.kind == NodeKind::Approval {
+                    node.config.exact = old.config.exact;
                 }
                 if node.config.ask_questions != Some(true) {
                     node.config.max_question_rounds = None;

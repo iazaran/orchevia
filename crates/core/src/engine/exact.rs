@@ -1,0 +1,895 @@
+//! Prepares what an exact approval shows, and compares it again right before
+//! something is sent (`exact.rs` holds the rules).
+
+use super::*;
+use crate::actions::{Intent, Kind};
+use crate::exact::{
+    Again, Approved, Checked, Exact, Field, Later, Planned, Source, SourceKind, Standing,
+};
+use crate::github::GhRunner;
+use crate::workflow::{GitHubOp, Workflow};
+
+/// How long one look at GitHub may take.
+const LOOK_SECS: u64 = 30;
+
+fn runner() -> GhRunner {
+    GhRunner {
+        executable: crate::github::default_executable(),
+        timeout_secs: LOOK_SECS,
+    }
+}
+
+/// What the approval needs to know about its run.
+pub(super) struct Asking<'a> {
+    pub db: &'a Arc<SqliteDb>,
+    pub workflow: &'a Workflow,
+    pub run_id: &'a str,
+    pub approval: &'a str,
+    pub rows: &'a [StoredNodeResult],
+    /// Steps that are over in this round of the run.
+    pub over: &'a HashSet<String>,
+    /// Makes the task of a step, as the run would.
+    pub task: &'a dyn Fn(&Node) -> TaskInput,
+}
+
+/// A step after the approval, with the condition that leads to it.
+struct Ahead<'a> {
+    node: &'a Node,
+    only_if: Option<String>,
+}
+
+impl<'a> Asking<'a> {
+    /// The steps up to the next approval, in the order of the run.
+    fn ahead(&self) -> Vec<Ahead<'a>> {
+        let loops = crate::workflow::find_loop_edges(self.workflow);
+        let mut found: Vec<Ahead<'a>> = Vec::new();
+        let mut open: std::collections::VecDeque<(&str, Option<String>)> =
+            std::collections::VecDeque::from([(self.approval, None)]);
+        let mut known: HashSet<&str> = HashSet::new();
+        while let Some((from, only_if)) = open.pop_front() {
+            let source = self.workflow.nodes.iter().find(|node| node.id == from);
+            let out = self.workflow.edges.iter();
+            for edge in out.filter(|edge| edge.source == from && !loops.contains(&edge.id)) {
+                let Some(node) = (self.workflow.nodes.iter()).find(|node| node.id == edge.target)
+                else {
+                    continue;
+                };
+                // A no of the person does not lead to what they approve.
+                let failure = edge.label.as_deref() == Some("failure");
+                if (from == self.approval && failure)
+                    || matches!(node.kind, NodeKind::Approval | NodeKind::End)
+                    || !known.insert(&node.id)
+                {
+                    continue;
+                }
+                let only_if = match source {
+                    Some(source) if failure => {
+                        Some(format!("Only when “{}” fails.", sending::step_name(source)))
+                    }
+                    Some(source) if source.kind == NodeKind::Condition => Some(format!(
+                        "Only when “{}” leads there.",
+                        sending::step_name(source)
+                    )),
+                    _ => only_if.clone(),
+                };
+                if !self.over.contains(&node.id) {
+                    found.push(Ahead {
+                        node,
+                        only_if: only_if.clone(),
+                    });
+                }
+                open.push_back((&node.id, only_if));
+            }
+        }
+        found
+    }
+
+    /// Everything that the person decides about. It asks GitHub, so it is not
+    /// for a thread that others wait for. `before` is what it showed until now,
+    /// with its row.
+    pub fn prepare(&self, notice: Option<String>, before: Option<(&Exact, i64)>) -> Exact {
+        let mut exact = Exact {
+            notice,
+            ..Exact::default()
+        };
+        let mut unknown = HashSet::new();
+        for Ahead { node, only_if } in self.ahead() {
+            let task = (self.task)(node);
+            let step = sending::step_name(node);
+            let left = task.execution.recovery_choices.get(&node.id);
+            let reused = matches!(left, Some(RecoveryChoice::Skip | RecoveryChoice::Reuse));
+            let uses = crate::rehearsal::depends(node, &unknown);
+            unknown.insert(node.id.clone());
+            if reused {
+                continue;
+            }
+            let mut later = |why: &str| {
+                exact.later.push(Later {
+                    node_id: node.id.clone(),
+                    step: step.clone(),
+                    why: why.into(),
+                });
+            };
+            let Some(kind) = sending::kind_of(node) else {
+                if node.kind == NodeKind::Workflow {
+                    later("It runs another workflow. That one asks for itself.");
+                } else if let Some(why) = unseen(self.db, node) {
+                    later(why);
+                }
+                continue;
+            };
+            if node.kind == NodeKind::Agent {
+                later("An AI does this step, so its words exist only when it runs.");
+                continue;
+            }
+            if uses {
+                later("It uses the result of a step that runs only after your yes.");
+                continue;
+            }
+            match plan(self.db, &task) {
+                Ok(Some(mut planned)) => {
+                    let doing = crate::actions::Doing {
+                        run_id: self.run_id,
+                        node_id: &node.id,
+                        step: &step,
+                        kind,
+                    };
+                    self.carry(&mut planned);
+                    let intents = intents(self.db, &task, &planned);
+                    planned.done = self.db.all_done(doing, &intents).unwrap_or(false);
+                    planned.only_if = only_if;
+                    exact.actions.push(planned);
+                }
+                Ok(None) => {}
+                Err(problem) => {
+                    later("It could not be prepared.");
+                    exact
+                        .blocked
+                        .get_or_insert(format!("“{step}” cannot be prepared: {problem}"));
+                }
+            }
+        }
+        exact.sources = self.look(match before {
+            Some((exact, row)) => seen_in(&exact.sources, row),
+            None => {
+                let before = upstream(self.workflow, self.approval);
+                crate::exact::sources_of(self.workflow, self.rows, |id| before.contains(id))
+            }
+        });
+        self.block_old_sources(&mut exact);
+        exact.named()
+    }
+
+    /// When an earlier try sent the words of this step with the changes of the
+    /// person, those are the words.
+    fn carry(&self, planned: &mut Planned) {
+        let sent = self.db.sent_before(self.run_id, &planned.node_id);
+        for line in sent.unwrap_or_default() {
+            let row = line.approval_id.and_then(|id| {
+                let rows = self.db.list_node_results(&line.run_id).ok()?;
+                rows.into_iter().find(|row| row.id == id)
+            });
+            let then = row
+                .and_then(|row| crate::exact::exact_in(&row.structured_json))
+                .and_then(|then| {
+                    let mut all = then.actions.into_iter();
+                    all.find(|action| action.node_id == planned.node_id)
+                });
+            match then {
+                Some(then) if then.made() == planned.made() => {
+                    planned.was.clone_from(&then.was);
+                    planned.edited = then.edited;
+                    planned.title = then.title;
+                    planned.content = then.content;
+                    planned.fields = then.fields;
+                    return;
+                }
+                _ if line.state == crate::actions::State::Confirmed
+                    && !matches!(line.kind, Kind::File | Kind::Program)
+                    && (line.content != planned.words()) =>
+                {
+                    planned.limits.push(format!(
+                        "An earlier try already sent other words, so this would be a second one: {}",
+                        if line.url.is_empty() { &line.target } else { &line.url }
+                    ));
+                    return;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether the run itself may have changed such a thing after a row.
+    fn own_work_after(&self, row: i64) -> bool {
+        self.rows
+            .iter()
+            .filter(|one| one.id > row && matches!(one.status.as_str(), "succeeded" | "failed"))
+            .filter_map(|one| {
+                self.workflow
+                    .nodes
+                    .iter()
+                    .find(|node| node.id == one.node_id)
+            })
+            .any(|node| {
+                let own = matches!(
+                    node.kind,
+                    NodeKind::Command | NodeKind::Agent | NodeKind::Git | NodeKind::File
+                );
+                let id = node.config.agent_profile_id.as_deref().unwrap_or("");
+                let profile = || self.db.get_effective_agent_profile(id).ok().flatten();
+                node.kind == NodeKind::Workflow
+                    || (own && crate::rehearsal::shown(node, profile().as_ref()).is_some())
+            })
+    }
+
+    /// Everything that was read, with what it is now.
+    fn look(&self, mut seen: Vec<crate::exact::Seen>) -> Vec<Checked> {
+        seen.sort_by_key(|one| std::cmp::Reverse(one.row));
+        let mut looked: HashMap<String, Option<String>> = HashMap::new();
+        let mut found: Vec<Checked> = Vec::new();
+        for one in seen {
+            let mut source = one.source;
+            let now = looked
+                .entry(source.place.clone())
+                .or_insert_with(|| self.version_now(&one.node_id, &source))
+                .clone();
+            // What the run did itself is no news.
+            if let Some(now) = now.as_ref().filter(|now| **now != source.version) {
+                let own = self.own_work_after(one.row)
+                    && (source.kind == SourceKind::File
+                        || self.local_head(&one.node_id).as_ref() == Some(now));
+                if own {
+                    source.version.clone_from(now);
+                }
+            }
+            let known = |old: &Checked| {
+                old.source.place == source.place && old.source.version == source.version
+            };
+            if found.iter().any(known) {
+                continue;
+            }
+            let node = self.workflow.nodes.iter().find(|n| n.id == one.node_id);
+            found.push(Checked {
+                step: node.map_or_else(String::new, sending::step_name),
+                source,
+                node_id: one.node_id,
+                now,
+            });
+        }
+        found
+    }
+
+    fn local_head(&self, node_id: &str) -> Option<String> {
+        let node = self.workflow.nodes.iter().find(|n| n.id == node_id)?;
+        let root = resolve_repo_root(&(self.task)(node)).ok()?;
+        crate::git::head_sha(&root).ok()
+    }
+
+    fn block_old_sources(&self, exact: &mut Exact) {
+        let old: Vec<String> = (exact.sources.iter())
+            .filter(|source| source.changed())
+            .map(|source| source.node_id.clone())
+            .collect();
+        if let Some(source) = exact.changed_source() {
+            let why = crate::exact::why_changed(source);
+            exact.blocked = Some(format!("{why} Nothing is sent for the older version."));
+            exact.again = again(self.db, self.workflow, self.run_id, self.approval, &old);
+        } else if let Some(source) = exact.sources.iter().find(|one| one.now.is_none()) {
+            exact.blocked.get_or_insert(format!(
+                "Orchevia could not look whether {} is still the same. Check the connection, then look again.",
+                source.source.name
+            ));
+        }
+    }
+
+    fn version_now(&self, node_id: &str, source: &Source) -> Option<String> {
+        if source.kind == SourceKind::File {
+            return Some(crate::exact::fingerprint(std::path::Path::new(
+                &source.place,
+            )));
+        }
+        let node = self.workflow.nodes.iter().find(|n| n.id == node_id)?;
+        let root = resolve_repo_root(&(self.task)(node)).ok()?;
+        let (_, number) = source.place.rsplit_once('#')?;
+        let pr = crate::github::pr_details(&runner(), &root, number.parse().ok()?).ok()?;
+        (!pr.head_sha.is_empty()).then_some(pr.head_sha)
+    }
+}
+
+fn seen_in(sources: &[Checked], row: i64) -> Vec<crate::exact::Seen> {
+    let seen = sources.iter().map(|one| crate::exact::Seen {
+        node_id: one.node_id.clone(),
+        row,
+        source: one.source.clone(),
+    });
+    seen.collect()
+}
+
+/// What nobody can show about a step that may change something. `None` for a
+/// step that only reads or works inside the run.
+fn unseen(db: &SqliteDb, node: &Node) -> Option<&'static str> {
+    if !matches!(node.kind, NodeKind::Agent | NodeKind::Command) {
+        return None;
+    }
+    let id = node.config.agent_profile_id.as_deref().unwrap_or("");
+    let profile = db.get_effective_agent_profile(id).ok().flatten();
+    crate::rehearsal::shown(node, profile.as_ref())?;
+    Some(if node.kind == NodeKind::Agent {
+        "An AI does this step and may change things, so what it does exists only when it runs."
+    } else {
+        "A program does this step. Orchevia cannot see what it does before it runs."
+    })
+}
+
+/// Every step that leads to this one, without the ways back of loops.
+fn upstream(workflow: &Workflow, node_id: &str) -> HashSet<String> {
+    let loops = crate::workflow::find_loop_edges(workflow);
+    let pairs = crate::run_controls::dependency_pairs_except(workflow, &loops);
+    let mut found: HashSet<String> = HashSet::new();
+    let mut open = vec![node_id.to_string()];
+    while let Some(id) = open.pop() {
+        for (from, to) in &pairs {
+            if *to == id && found.insert(from.clone()) {
+                open.push(from.clone());
+            }
+        }
+    }
+    found
+}
+
+/// What runs again when the person wants the new version checked. `None` when
+/// this run cannot do that.
+pub(super) fn again(
+    db: &SqliteDb,
+    workflow: &Workflow,
+    run_id: &str,
+    approval: &str,
+    old: &[String],
+) -> Option<Again> {
+    let run = db.get_run(run_id).ok().flatten()?;
+    let start = |id: &String| {
+        (workflow.nodes.iter()).any(|node| node.id == *id && node.kind == NodeKind::Start)
+    };
+    // The watcher gave this run one commit, and it stays with that.
+    let fixed = ["prHeadSha", "headSha"];
+    if old.iter().any(start) && fixed.iter().any(|name| run.inputs.contains_key(*name)) {
+        return None;
+    }
+    let plan = crate::feedback::correction_plan(workflow, old);
+    let before = upstream(workflow, approval);
+    let runs = |id: &String| before.contains(id);
+    let again: Vec<&Node> = (workflow.nodes.iter())
+        .filter(|node| plan.roots.contains(&node.id) || plan.affected.contains(&node.id))
+        .filter(|node| runs(&node.id) && node.kind != NodeKind::Start)
+        .collect();
+    // What went out already stays as it is.
+    let lines = db
+        .list_outside_actions(&crate::actions::Which {
+            run_id: Some(run_id.into()),
+            limit: Some(500),
+            ..Default::default()
+        })
+        .ok()?;
+    if again.iter().any(|node| {
+        sending::kind_of(node).is_some_and(|kind| kind != Kind::File)
+            && lines.iter().any(|line| line.node_id == node.id)
+    }) {
+        return None;
+    }
+    Some(Again {
+        node_ids: old.to_vec(),
+        ai_steps: (again.iter())
+            .filter(|node| node.kind == NodeKind::Agent)
+            .count(),
+        steps: again.into_iter().map(sending::step_name).collect(),
+    })
+}
+
+/// The one thing that a step is about to do. `None` when it does nothing
+/// outside.
+pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, String> {
+    let Some(kind) = sending::kind_of(&task.node) else {
+        return Ok(None);
+    };
+    let mut vars = build_vars(
+        db,
+        &task.workflow_id,
+        &task.workflow_name,
+        &task.run_id,
+        &task.inputs,
+    )
+    .map_err(|error| error.to_string())?;
+    let config = &task.node.config;
+    let base = Planned::new(kind);
+    let planned = match task.node.kind {
+        NodeKind::GitHub => on_github(task, &vars)?,
+        NodeKind::Message => {
+            let (title, content) = steps::composed(task, &vars)?;
+            let to = config.send_to.as_deref().unwrap_or("").trim();
+            let names = steps::receiver_names(db, to);
+            if names.is_empty() {
+                return Err(
+                    "Nobody would get this message. Choose who gets it in the step.".into(),
+                );
+            }
+            Planned {
+                does: "Send a message".into(),
+                target: names.join(", "),
+                place: crate::standing::place_of(db, to).map_err(|error| error.to_string())?,
+                title: Some(title),
+                content,
+                most: Some(steps::MAX_MESSAGE_CHARS),
+                editable: true,
+                ..base
+            }
+        }
+        NodeKind::Http => {
+            let request = config.http.as_ref().ok_or("This step has no address.")?;
+            let (address, content) = crate::web_request::preview(request, &vars)?;
+            let fields = match &request.body {
+                Some(crate::web_request::Body::Form { fields }) => fields
+                    .iter()
+                    .map(|field| {
+                        Ok(Field {
+                            name: field.name.trim().to_string(),
+                            value: crate::prompt::render_prompt_strict(&field.value, &vars)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
+                _ => Vec::new(),
+            };
+            Planned {
+                does: format!("Send a {} request", request.method.name()),
+                place: format!("{} {address}", request.method.name()),
+                target: address,
+                account: (request.auth.as_ref())
+                    .map_or_else(String::new, |auth| format!("key “{}”", auth.key().trim())),
+                editable: request.body.is_some(),
+                json: matches!(request.body, Some(crate::web_request::Body::Json { .. })),
+                content: if fields.is_empty() {
+                    content
+                } else {
+                    String::new()
+                },
+                fields,
+                ..base
+            }
+        }
+        NodeKind::Mcp => {
+            let id = config.mcp_server_id.as_deref().unwrap_or("");
+            let server = db.get_mcp_server(id).ok().flatten();
+            let server = server
+                .filter(|one| one.enabled)
+                .ok_or("The app of this step is not set up or is switched off.")?;
+            let tool = config.mcp_tool.as_deref().unwrap_or("").trim();
+            Planned {
+                does: format!("Use “{tool}” of {}", server.name),
+                target: format!("“{tool}” of {}", server.name),
+                place: crate::actions::digest(&[
+                    tool,
+                    &serde_json::to_string(&server).unwrap_or_default(),
+                ]),
+                account: format!("the account that {} is connected with", server.name),
+                fields: app_values(task, &vars)?,
+                editable: true,
+                ..base
+            }
+        }
+        NodeKind::File => {
+            let work = config.file.clone().unwrap_or_default();
+            let (does, path, content) = steps::file_change(db, task, &vars)?;
+            let own = db
+                .list_outside_actions(&crate::actions::Which {
+                    run_id: Some(task.run_id.clone()),
+                    limit: Some(500),
+                    ..Default::default()
+                })
+                .unwrap_or_default();
+            let shown = crate::paths::with_slashes(&path);
+            // This run can have written it itself, in another step after the yes.
+            let ours = own.iter().any(|line| {
+                line.kind == Kind::File
+                    && line.target == shown
+                    && line.state == crate::actions::State::Confirmed
+            });
+            Planned {
+                does,
+                target: shown.clone(),
+                place: shown,
+                content,
+                editable: true,
+                // Rows are only added, so other rows may come meanwhile.
+                revision: if work.replace && !ours {
+                    crate::exact::fingerprint(&path)
+                } else {
+                    String::new()
+                },
+                ..base
+            }
+        }
+        NodeKind::Command => {
+            task.origins.check_script(&task.node)?;
+            task.origins.tame(&mut vars);
+            let (program, args) = command_invocation(task, &vars, true)?;
+            let folder = command_working_dir(task).unwrap_or("").to_string();
+            Planned {
+                does: "Run a program that publishes".into(),
+                target: if folder.is_empty() {
+                    "this computer".into()
+                } else {
+                    folder.clone()
+                },
+                content: command_preview(&program, &args),
+                revision: crate::git::head_sha(&folder).unwrap_or_default(),
+                place: folder,
+                editable: false,
+                limits: vec![
+                    "A program decides itself what it sends. Orchevia shows how it is started."
+                        .into(),
+                ],
+                ..base
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(Planned {
+        node_id: task.node.id.clone(),
+        step: sending::step_name(&task.node),
+        ..planned
+    }))
+}
+
+/// The values of an app's tool, filled in and in a fixed order.
+pub(super) fn app_values(
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<Vec<Field>, String> {
+    let mut fields = Vec::new();
+    for (name, template) in task.node.config.mcp_args.iter().flatten() {
+        fields.push(Field {
+            name: name.clone(),
+            value: crate::prompt::render_prompt_strict(template, vars)?,
+        });
+    }
+    fields.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(fields)
+}
+
+/// The operation of a GitHub step with everything filled in.
+pub(super) fn github_op(
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<GitHubOp, String> {
+    let op = (task.node.config.github_op.as_ref())
+        .ok_or("This step does not say what to do on GitHub.")?;
+    let op = render_github_op(&resolve_pr_number(op, &task.inputs)?, vars)?;
+    Ok(apply_github_branch_default(op, task))
+}
+
+fn on_github(task: &TaskInput, vars: &HashMap<String, String>) -> Result<Planned, String> {
+    let op = github_op(task, vars)?;
+    let root = resolve_repo_root(task)?;
+    let runner = runner();
+    let mut planned = sending::describe(&op, &crate::github::project_name(&root))
+        .ok_or("This GitHub step does not change anything.")?;
+    let who = crate::github::auth_status(&runner);
+    if !who.authenticated {
+        return Err("The GitHub program is not signed in, or it did not answer. Sign in with `gh auth login`.".into());
+    }
+    planned.account = who.user.unwrap_or_default();
+    match &op {
+        GitHubOp::PostComment { number, .. } => {
+            let pr = crate::github::pr_details(&runner, &root, *number)?;
+            planned.revision = pr.head_sha;
+            planned.standing = pr.state.to_ascii_lowercase();
+            planned.target_url = pr.url;
+        }
+        GitHubOp::CommentIssue { number, .. } => {
+            let (state, url) = crate::github::issue_state(&runner, &root, *number)?;
+            planned.standing = state;
+            planned.target_url = url;
+        }
+        GitHubOp::CreatePr { head, .. } => {
+            planned.revision = crate::git::commit_of(&root, head).unwrap_or_default();
+        }
+        _ => {}
+    }
+    Ok(planned)
+}
+
+/// The same action as the record knows it: one for each receiver.
+pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec<Intent> {
+    let one = Intent {
+        target: planned.target.clone(),
+        account: planned.account.clone(),
+        title: planned.title.clone().unwrap_or_default(),
+        content: planned.words(),
+        ..Intent::default()
+    };
+    match planned.kind {
+        Kind::Message => {
+            let to = task.node.config.send_to.as_deref().unwrap_or("").trim();
+            steps::receivers(db, to)
+                .into_iter()
+                .map(|receiver| Intent {
+                    part: receiver.id,
+                    target: receiver.name,
+                    ..one.clone()
+                })
+                .collect()
+        }
+        // A file gets its content only when it is written.
+        Kind::File | Kind::Program => Vec::new(),
+        _ => vec![one],
+    }
+}
+
+/// What a step that does one thing outside is about to do, with the words that
+/// the person approved. `None` for one that only reads or practises.
+pub(super) fn the_intent(db: &SqliteDb, task: &TaskInput) -> Result<Option<Intent>, String> {
+    if task.execution.options.practice() || sending::kind_of(&task.node).is_none() {
+        return Ok(None);
+    }
+    let planned = match &task.approved {
+        Some(approved) => Some(approved.action.clone()),
+        None => plan(db, task)?,
+    };
+    Ok(planned.and_then(|planned| intents(db, task, &planned).pop()))
+}
+
+/// Why a step does not send now what a person approved.
+pub(super) enum Refused {
+    /// The approval asks again.
+    Ask { approval: String, why: String },
+    /// It could not be looked at.
+    Failed(String),
+}
+
+/// Right before a step does something outside: whether an exact approval stands
+/// for it, and still for the same.
+pub(super) fn still(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+    workflow: &Workflow,
+) -> Result<Option<Box<Approved>>, Refused> {
+    let failed = |error: crate::db::DbError| Refused::Failed(error.to_string());
+    let rows = db.list_node_results(&task.run_id).map_err(failed)?;
+    let approved = match crate::exact::standing(&rows, &task.node.id) {
+        Standing::Free => return Ok(None),
+        Standing::Used(approval) => {
+            return Err(Refused::Ask {
+                approval,
+                why: "Your yes was for one time, and this step already used it.".into(),
+            })
+        }
+        // It went out before, so nothing is left to compare.
+        Standing::Approved(approved) if approved.action.done => return Ok(Some(approved)),
+        Standing::Approved(approved) => approved,
+    };
+    let ask = |why: String| Refused::Ask {
+        approval: approved.approval.clone(),
+        why,
+    };
+    let cannot = |problem: String| {
+        Refused::Failed(format!(
+            "Orchevia could not compare this with what you approved, so nothing was sent. {problem}"
+        ))
+    };
+    let now = match plan(db, task) {
+        Ok(Some(now)) => now,
+        Ok(None) => return Err(ask("This step was changed after your yes.".into())),
+        Err(problem) => return Err(cannot(problem)),
+    };
+    let asking = Asking {
+        db,
+        workflow,
+        run_id: &task.run_id,
+        approval: &approved.approval,
+        rows: &rows,
+        over: &HashSet::new(),
+        task: &|node| task.for_node(node),
+    };
+    let sources = asking.look(seen_in(&approved.sources, approved.row));
+    let mut then = (*approved).clone();
+    // The run itself can have pushed after the yes. That is no news.
+    if then.action.revision != now.revision
+        && asking.own_work_after(approved.row)
+        && asking.local_head(&task.node.id).as_ref() == Some(&now.revision)
+    {
+        then.action.revision.clone_from(&now.revision);
+    }
+    if let Some(one) = sources.iter().find(|one| one.now.is_none()) {
+        return Err(cannot(format!(
+            "{} could not be looked at.",
+            one.source.name
+        )));
+    }
+    match crate::exact::no_longer(&then, &now, &sources, chrono::Utc::now()) {
+        Some(why) => Err(ask(why)),
+        None => Ok(Some(approved)),
+    }
+}
+
+/// What a step read, for an approval that comes later.
+pub(super) fn pull_request(root: &str, number: u64, head: &str) -> Option<Source> {
+    (!head.is_empty()).then(|| Source {
+        kind: SourceKind::Commit,
+        name: format!("Pull request {number}"),
+        place: format!("{}#{number}", crate::github::project_name(root)),
+        version: head.into(),
+    })
+}
+
+/// What a run begins with: the pull request and the files of its inputs. Only
+/// looked at when an approval compares it later.
+pub(super) fn begun_with(task: &TaskInput, workflow: &Workflow) -> Vec<Source> {
+    if !crate::exact::has_exact(workflow) || task.execution.options.practice() {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for input in &workflow.inputs {
+        if input.kind.as_deref() != Some("file") {
+            continue;
+        }
+        let path = task.inputs.get(&input.name).map_or("", |path| path.trim());
+        if !path.is_empty() {
+            found.extend(crate::exact::file_source(std::path::Path::new(path)));
+        }
+    }
+    let number = (task.inputs.get("prNumber"))
+        .and_then(|text| text.trim().trim_start_matches('#').parse::<u64>().ok());
+    if let (Some(number), Ok(root)) = (number, resolve_repo_root(task)) {
+        // The commit that the watcher saw, or else the one of now.
+        let given = task.inputs.get("prHeadSha").filter(|sha| !sha.is_empty());
+        let head = given.cloned().or_else(|| {
+            let pr = crate::github::pr_details(&runner(), &root, number).ok()?;
+            Some(pr.head_sha)
+        });
+        found.extend(head.and_then(|head| pull_request(&root, number, &head)));
+    }
+    found
+}
+
+/// The approval itself as a task: it holds everything that the tasks of the
+/// steps after it need too.
+pub(super) fn task_of(
+    db: &SqliteDb,
+    cancel: &CancellationRegistry,
+    workflow: &Workflow,
+    run: &crate::db::StoredRun,
+    choices: &HashMap<String, RecoveryChoice>,
+    approval: &str,
+) -> Option<TaskInput> {
+    let node = workflow.nodes.iter().find(|node| node.id == approval)?;
+    // The folder of the steps that have none of their own.
+    let uses = workflow.nodes.iter();
+    let workspace_dir =
+        uses.filter_map(|node| task_workspace(db, workflow, node, &run.execution, false));
+    Some(TaskInput {
+        approved: None,
+        cancel: cancel.clone(),
+        motif: false,
+        session_locks: Arc::default(),
+        execution: RunExecution {
+            recovery_choices: choices.clone(),
+            ..run.execution.clone()
+        },
+        node: node.clone(),
+        workflow_id: workflow.id.clone(),
+        workflow_name: workflow.name.clone(),
+        workflow_defaults: workflow.defaults.clone(),
+        workspace_dir: workspace_dir.last(),
+        run_id: run.id.clone(),
+        inputs: run.inputs.clone(),
+        final_step: false,
+        corrected: false,
+        origins: Arc::new(crate::outside::Origins::of_run(
+            workflow,
+            &run.inputs,
+            run.execution.nested.as_ref(),
+        )),
+    })
+}
+
+/// What an approval shows that a run comes to now.
+pub(super) async fn ask(
+    db: &Arc<SqliteDb>,
+    workflow: &Workflow,
+    task: Option<TaskInput>,
+    over: HashSet<String>,
+    notice: Option<String>,
+) -> Exact {
+    let (db, workflow) = (Arc::clone(db), workflow.clone());
+    let work = tokio::task::spawn_blocking(move || {
+        let task = task?;
+        Some(prepared(&db, &workflow, &task, &over, notice, None))
+    });
+    work.await.ok().flatten().unwrap_or_else(not_prepared)
+}
+
+fn not_prepared() -> Exact {
+    Exact {
+        blocked: Some("What will be sent could not be prepared. Look again.".into()),
+        ..Exact::default()
+    }
+    .named()
+}
+
+fn prepared(
+    db: &Arc<SqliteDb>,
+    workflow: &Workflow,
+    task: &TaskInput,
+    over: &HashSet<String>,
+    notice: Option<String>,
+    before: Option<(&Exact, i64)>,
+) -> Exact {
+    let rows = db.list_node_results(&task.run_id).unwrap_or_default();
+    let asking = Asking {
+        db,
+        workflow,
+        run_id: &task.run_id,
+        approval: &task.node.id,
+        rows: &rows,
+        over,
+        task: &|node| task.for_node(node),
+    };
+    asking.prepare(notice, before)
+}
+
+/// [`still`], beside the other steps.
+pub(super) async fn compare(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+) -> Result<Option<Box<Approved>>, Refused> {
+    let (db, task) = (Arc::clone(db), task.clone());
+    let work = tokio::task::spawn_blocking(move || {
+        let rows = db
+            .list_node_results(&task.run_id)
+            .map_err(|error| Refused::Failed(error.to_string()))?;
+        // Most steps have no exact approval, and then nothing is looked at.
+        if crate::exact::standing(&rows, &task.node.id) == Standing::Free {
+            return Ok(None);
+        }
+        let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
+        let workflow = workflow
+            .ok_or_else(|| Refused::Failed("The workflow of this run is gone.".to_string()))?;
+        let workflow = crate::worktree::bind(&workflow, task.execution.worktree.as_ref());
+        still(&db, &task, &workflow)
+    });
+    work.await
+        .unwrap_or_else(|_| Err(Refused::Failed("The approval could not be read.".into())))
+}
+
+/// [`begun_with`], beside the other steps.
+pub(super) async fn sources_at_start(db: &Arc<SqliteDb>, task: &TaskInput) -> Vec<Source> {
+    let (db, task) = (Arc::clone(db), task.clone());
+    let work = tokio::task::spawn_blocking(move || {
+        let workflow = db.get_run_workflow(&task.run_id).ok().flatten();
+        workflow.map_or_else(Vec::new, |workflow| begun_with(&task, &workflow))
+    });
+    work.await.unwrap_or_default()
+}
+
+/// The same approval as it is now. What it was made from is compared with the
+/// first time that it asked.
+pub(super) fn look_again(
+    db: &Arc<SqliteDb>,
+    cancel: &CancellationRegistry,
+    workflow: &Workflow,
+    run: &crate::db::StoredRun,
+    choices: &HashMap<String, RecoveryChoice>,
+    row: &StoredNodeResult,
+    before: &Exact,
+) -> Exact {
+    let Some(task) = task_of(db, cancel, workflow, run, choices, &row.node_id) else {
+        return not_prepared();
+    };
+    let known = |id: &String| {
+        before.actions.iter().any(|one| one.node_id == *id)
+            || before.later.iter().any(|one| one.node_id == *id)
+    };
+    let all = workflow.nodes.iter().map(|node| node.id.clone());
+    let over: HashSet<String> = all.filter(|id| !known(id)).collect();
+    let sources = Some((before, row.id));
+    prepared(db, workflow, &task, &over, before.notice.clone(), sources)
+}

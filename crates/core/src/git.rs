@@ -99,6 +99,19 @@ pub fn head_sha(dir: &str) -> Result<String, String> {
     git(dir, &["rev-parse", "HEAD"], 10).map(|s| s.trim().to_string())
 }
 
+/// The commit that a branch or another name stands for.
+pub(crate) fn commit_of(dir: &str, name: &str) -> Result<String, String> {
+    let name = format!("{}^{{commit}}", name.trim());
+    let args = [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        &name,
+    ];
+    git(dir, &args, 10).map(|s| s.trim().to_string())
+}
+
 /// Whether a remote-tracking branch holds `sha`, that is, whether the commit
 /// was pushed (as far as this checkout knows).
 pub fn on_remote_branch(dir: &str, sha: &str) -> Result<bool, String> {

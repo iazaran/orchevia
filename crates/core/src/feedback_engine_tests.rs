@@ -359,7 +359,7 @@ async fn an_unclear_check_pauses_before_publishing_until_the_person_continues() 
     // An approval cannot clear it; continuing does, and the run publishes.
     assert!(h
         .engine
-        .claim_approval("fb-unclear", true, None, None, wf.clone())
+        .claim_approval("fb-unclear", true, None, None, None, wf.clone())
         .is_err());
     h.engine
         .continue_feedback_run("fb-unclear", pause.id)

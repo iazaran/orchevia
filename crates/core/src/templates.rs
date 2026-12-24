@@ -677,6 +677,9 @@ pub fn builtin_templates() -> Vec<Template> {
         quick_follow_up(),
     ];
     all.extend(everyday::all());
+    for template in &mut all {
+        crate::engine::mark_exact(&mut template.workflow, |_| true);
+    }
     all
 }
 
@@ -3332,8 +3335,9 @@ printf '{{"type":"result","subtype":"success","is_error":false,"session_id":"%s"
                 r#"#!/bin/sh
 case "$1 $2" in
   "api --hostname") echo '[{{"number":41,"title":"Handle retries","state":"open","updated_at":"2026-12-01"}}]' ;;
+  "auth status") echo 'Logged in to github.com account reviewer (keyring)' ;;
   "pr view")
-    if [ "$5" = files ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
+    if [ "$5" = files,headRefOid ]; then echo '{{"files":[{{"path":"src/cart.ts","additions":3,"deletions":1}}]}}'; exit 0; fi
     echo '{{"number":7,"title":"Fix cart","state":"open","author":{{"login":"bob"}},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc","url":"https://github.com/acme/shop/pull/7","isDraft":false,"reviewRequests":[],"labels":[],"reviews":[{{"author":{{"login":"alice"}},"body":"Please handle an empty cart.","submittedAt":"2026-10-01T00:00:00Z"}}],"comments":[]}}' ;;
   "pr diff") printf 'diff --git a/src/cart.ts b/src/cart.ts\n+export const total = 0;\n' ;;
   "pr checkout") echo "Switched to fix-cart" ;;
@@ -3586,10 +3590,27 @@ done
                         .submit_feedback(&run_id, "revA", None, "Also cover the empty cart.")
                         .unwrap();
                 }
-                engine
-                    .approve_run(&run_id, true, None, workflow.clone())
-                    .await
+                let rows = db.list_node_results(&run_id).unwrap();
+                let asked = rows.iter().rev().find(|row| row.status == "paused");
+                let exact = asked.and_then(|row| crate::exact::exact_in(&row.structured_json));
+                let reviewed = exact.map(|exact| {
+                    assert_eq!(exact.blocked, None, "{}", template.id);
+                    crate::exact::Reviewed {
+                        seen: exact.seen,
+                        edits: Vec::new(),
+                    }
+                });
+                let next = engine
+                    .claim_approval(
+                        &run_id,
+                        true,
+                        None,
+                        None,
+                        reviewed.as_ref(),
+                        workflow.clone(),
+                    )
                     .unwrap();
+                engine.execute(next.unwrap(), run_id.clone()).await;
             }
             let rows = db.list_node_results(&run_id).unwrap();
             let summary: Vec<String> = rows

@@ -322,9 +322,28 @@ pub struct Message {
 pub struct Delivered {
     pub to: Vec<String>,
     pub missed: Vec<String>,
+    /// What became of it at each service that it was sent to.
+    pub receipts: Vec<Receipt>,
 }
 
-/// An error says that nobody got the message.
+/// The answer of one service.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Receipt {
+    /// The id of the service.
+    pub to: String,
+    pub result: Received,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Received {
+    Yes,
+    /// It did not get it, with the reason.
+    No(String),
+    /// No answer came, so it may have it.
+    Maybe(String),
+}
+
+/// An error says that nobody was asked to take the message.
 pub type Delivery =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Delivered, String>> + Send>>;
 type Messenger = Box<dyn Fn(Message) -> Delivery + Send + Sync>;
@@ -335,7 +354,26 @@ pub fn set_messenger(send: impl Fn(Message) -> Delivery + Send + Sync + 'static)
     let _ = MESSENGER.set(Box::new(send));
 }
 
+#[cfg(test)]
+type Pretend = Box<dyn Fn(&Message) -> Delivered + Send + Sync>;
+/// What tests play for one receiver, by its id.
+#[cfg(test)]
+pub(crate) static PRETEND: std::sync::Mutex<Vec<(String, Pretend)>> =
+    std::sync::Mutex::new(Vec::new());
+
 pub(crate) fn deliver(message: Message) -> Delivery {
+    #[cfg(test)]
+    if let Ok(all) = PRETEND.lock() {
+        let to = message.only.iter().flatten().map(|(id, _)| id);
+        let found = to.into_iter().find_map(|id| {
+            let mut all = all.iter();
+            all.find(|(known, _)| known == id)
+        });
+        if let Some((_, answer)) = found {
+            let done = answer(&message);
+            return Box::pin(async { Ok(done) });
+        }
+    }
     match MESSENGER.get() {
         Some(send) => send(message),
         // A command in a terminal without the app's services.

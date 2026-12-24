@@ -104,9 +104,18 @@ pub async fn try_web_request(request: WebRequest, vars: HashMap<String, String>)
         typed: true,
         ..Default::default()
     };
-    web_request::send(&request, &vars, limit, 1, |_| Duration::ZERO, &flag, reach)
-        .await
-        .map_err(|failed| failed.message)
+    web_request::send(
+        &request,
+        &vars,
+        limit,
+        1,
+        |_| Duration::ZERO,
+        &flag,
+        reach,
+        None,
+    )
+    .await
+    .map_err(|failed| failed.message)
 }
 
 /// How many items a step with **Only new items** remembers.

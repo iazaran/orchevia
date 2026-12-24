@@ -31,6 +31,9 @@ pub enum DbError {
     NotFound(String),
     #[error("filesystem error: {0}")]
     Io(String),
+    /// A sentence for the person: what they asked for cannot be done now.
+    #[error("{0}")]
+    Refused(String),
 }
 
 pub type DbResult<T> = Result<T, DbError>;
@@ -520,6 +523,7 @@ impl SqliteDb {
         conn.execute_batch("CREATE TABLE IF NOT EXISTS recovery_requests (request_id TEXT PRIMARY KEY, source_run_id TEXT NOT NULL, run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, choices TEXT NOT NULL); CREATE TABLE IF NOT EXISTS recovery_results (run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE, node_id TEXT NOT NULL, visit INTEGER NOT NULL, definition TEXT NOT NULL, PRIMARY KEY(run_id,node_id,visit));")?;
         conn.execute_batch(crate::run_requests::TABLE)?;
         conn.execute_batch(crate::shared_reports::TABLE)?;
+        conn.execute_batch(crate::actions::TABLE)?;
         conn.execute_batch(crate::project_files::TABLES)?;
         conn.execute_batch(crate::browser_activity::TABLES)?;
         // Earlier workflow versions (v1.1.0). An older app ignores both.
@@ -861,6 +865,96 @@ impl SqliteDb {
         )?;
         tx.commit()?;
         Ok(id)
+    }
+
+    /// Mark that an approval and everything after it starts over, because what
+    /// the person approved is not what would be sent now.
+    pub(crate) fn record_ask_again(
+        &self,
+        run_id: &str,
+        why: &str,
+        plan: &feedback::CorrectionPlan,
+    ) -> DbResult<()> {
+        let rounds = self
+            .get_run(run_id)?
+            .map_or(0, |run| run.execution.feedback.rounds);
+        let about = serde_json::json!({"feedbackRound": {
+            "round": rounds,
+            "targets": plan.roots,
+            "roots": plan.roots,
+            "affected": plan.affected,
+            "refreshed": plan.refreshed,
+            "feedbackIds": [],
+            "reason": "askAgain",
+            "why": why,
+        }});
+        self.record_correction_round(run_id, rounds, why, &about.to_string())?;
+        // Nothing went out yet, so there is still time for feedback.
+        self.connection()?.execute(
+            "UPDATE runs SET execution_json = json_remove(execution_json, '$.feedback.publicationStarted')
+             WHERE id = ?1 AND NOT EXISTS (
+               SELECT 1 FROM outside_actions
+               WHERE run_id = ?1 AND state != 'failed' AND kind != 'file')",
+            [run_id],
+        )?;
+        Ok(())
+    }
+
+    /// Keep what an approval shows now, when nobody decided or looked again
+    /// meanwhile.
+    pub(crate) fn renew_exact(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+        seen: &str,
+        exact: &crate::exact::Exact,
+    ) -> DbResult<bool> {
+        let changed = self.connection()?.execute(
+            "UPDATE node_results SET structured_json = json_set(structured_json, '$.exact', json(?3))
+             WHERE id = ?2 AND run_id = ?1 AND status = 'paused'
+               AND json_extract(structured_json, '$.exact.seen') = ?4
+               AND NOT EXISTS (SELECT 1 FROM node_results later
+                 WHERE later.run_id = ?1 AND later.id > ?2)
+               AND EXISTS (SELECT 1 FROM runs WHERE id = ?1 AND status = 'paused')",
+            params![run_id, approval_id, serde_json::to_string(exact)?, seen],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Start over from the steps that read an older version. The run goes on
+    /// from there, as after an answer. `false`: it does not wait there any more.
+    pub(crate) fn check_new_version(
+        &self,
+        run_id: &str,
+        approval_id: i64,
+        plan: &feedback::CorrectionPlan,
+        summary: &str,
+    ) -> DbResult<bool> {
+        if self.pending_approval_id(run_id)? != Some(approval_id) {
+            return Ok(false);
+        }
+        let rounds = self
+            .get_run(run_id)?
+            .map_or(0, |run| run.execution.feedback.rounds);
+        let changed = self.connection()?.execute(
+            "UPDATE runs SET status = 'running', finished_at = NULL, owner = ?2, cancel_requested = 0
+             WHERE id = ?1 AND status = 'paused'",
+            params![run_id, self.owner()],
+        )?;
+        if changed == 0 {
+            return Ok(false);
+        }
+        let about = serde_json::json!({"feedbackRound": {
+            "round": rounds,
+            "targets": plan.roots,
+            "roots": plan.roots,
+            "affected": plan.affected,
+            "refreshed": plan.refreshed,
+            "feedbackIds": [],
+            "reason": "newVersion",
+        }});
+        self.record_correction_round(run_id, rounds, summary, &about.to_string())?;
+        Ok(true)
     }
 
     /// Merge one key into a result row's metadata (a feedback check's marker
@@ -1534,6 +1628,19 @@ impl SqliteDb {
         self.connection()?.query_row("SELECT n.id FROM node_results n JOIN runs r ON r.id=n.run_id WHERE n.run_id=?1 AND n.status='paused' AND r.status='paused' AND json_extract(r.execution_json,'$.spendPause') IS NULL AND json_extract(r.execution_json,'$.usagePause') IS NULL AND json_extract(r.execution_json,'$.feedback.pause') IS NULL AND json_extract(r.execution_json,'$.questionsPause') IS NULL AND json_extract(r.execution_json,'$.childPause') IS NULL ORDER BY n.id DESC LIMIT 1",[id],|r|r.get(0)).optional().map_err(DbError::from)
     }
 
+    /// Whether the approval that a run waits for shows exact words.
+    pub fn waits_for_exact(&self, run_id: &str) -> DbResult<bool> {
+        let Some(id) = self.pending_approval_id(run_id)? else {
+            return Ok(false);
+        };
+        Ok(self.connection()?.query_row(
+            "SELECT json_type(structured_json, '$.exact') IS NOT NULL
+             FROM node_results WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Claim a paused run and record its decision in one transaction. A second
     /// request cannot resume the same gate or alter a terminal run.
     pub fn decide_paused_run(
@@ -1542,6 +1649,19 @@ impl SqliteDb {
         approved: bool,
         note: &str,
         expected_approval_id: Option<i64>,
+    ) -> DbResult<bool> {
+        self.decide_exactly(id, approved, note, expected_approval_id, None)
+    }
+
+    /// The same, with what the person saw and changed when the approval shows
+    /// the exact words (`exact.rs`).
+    pub fn decide_exactly(
+        &self,
+        id: &str,
+        approved: bool,
+        note: &str,
+        expected_approval_id: Option<i64>,
+        reviewed: Option<&crate::exact::Reviewed>,
     ) -> DbResult<bool> {
         if self.get_run(id)?.is_some_and(|r| {
             r.execution.spend_pause.is_some()
@@ -1582,10 +1702,19 @@ impl SqliteDb {
             return Ok(false);
         }
         // What the yes stands for goes on with it (`standing.rs`).
-        let about = match crate::standing::asked_in(&question) {
-            Some(asked) => serde_json::json!({ "asked": asked }).to_string(),
-            None => "{}".into(),
-        };
+        let mut about = serde_json::json!({});
+        if let Some(asked) = crate::standing::asked_in(&question) {
+            about["asked"] = serde_json::json!(asked);
+        }
+        if let Some(exact) = crate::exact::exact_in(&question) {
+            let exact = if approved {
+                crate::exact::decide(exact, reviewed, Utc::now()).map_err(DbError::Refused)?
+            } else {
+                exact
+            };
+            about["exact"] = serde_json::json!(exact);
+        }
+        let about = about.to_string();
         tx.execute(
             "INSERT INTO node_results (run_id, node_id, status, exit_code, stdout, stderr, error, started_at, finished_at, attempt, duration_ms, structured_json)
              VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?7, 1, 0, ?8)",

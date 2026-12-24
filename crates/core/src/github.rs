@@ -378,17 +378,23 @@ pub fn pr_for_branch(runner: &GhRunner, cwd: &str) -> Result<Option<PullRequest>
 }
 
 /// Changed files with add/del counts.
-pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<ChangedFileMeta>, String> {
+/// The changed files, and the commit that they belong to when gh tells it.
+pub fn pr_files(
+    runner: &GhRunner,
+    cwd: &str,
+    number: u64,
+) -> Result<(Vec<ChangedFileMeta>, String), String> {
     let num = number.to_string();
     // `gh pr diff` has no per-file counts; `pr view --json files` does.
-    let out = runner.run(cwd, &["pr", "view", &num, "--json", "files"])?;
+    let out = runner.run(cwd, &["pr", "view", &num, "--json", "files,headRefOid"])?;
     let value: serde_json::Value = serde_json::from_str(&out)
         .map_err(|_| "Cannot parse `gh pr view --json files` output.".to_string())?;
     let files = value
         .get("files")
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| format!("PR #{number} returned no file list."))?;
-    Ok(files
+    let head = value["headRefOid"].as_str().unwrap_or("").to_string();
+    let files = files
         .iter()
         .filter_map(|file| {
             Some(ChangedFileMeta {
@@ -403,7 +409,8 @@ pub fn pr_files(runner: &GhRunner, cwd: &str, number: u64) -> Result<Vec<Changed
                     .unwrap_or(0),
             })
         })
-        .collect())
+        .collect();
+    Ok((files, head))
 }
 
 /// CI/check conclusions for a PR.
@@ -589,7 +596,27 @@ pub fn create_pr(
     let out = runner.run(cwd, &refs)?;
     // gh prints the new PR's URL: read that PR back by number.
     if let Some(number) = pr_number_from_url(&out) {
-        return pr_details(runner, cwd, number);
+        // It exists by now, also when it cannot be read back.
+        return Ok(
+            pr_details(runner, cwd, number).unwrap_or_else(|_| PullRequest {
+                number,
+                title: request.title.clone(),
+                state: "OPEN".into(),
+                author: String::new(),
+                head_branch: request.head.clone(),
+                base_branch: request.base.clone(),
+                head_sha: String::new(),
+                url: out
+                    .split_whitespace()
+                    .rev()
+                    .find(|word| word.contains("/pull/"))
+                    .unwrap_or("")
+                    .to_string(),
+                is_draft: request.draft,
+                review_requests: Vec::new(),
+                labels: Vec::new(),
+            }),
+        );
     }
     // Otherwise find it by its head branch. A fork head (`owner:branch`) is
     // listed by its branch alone; branch names cannot contain ':'.
@@ -621,6 +648,143 @@ pub fn post_comment(
     }
     let num = number.to_string();
     runner.run(cwd, &["pr", "comment", &num, "--body", body.trim()])
+}
+
+/// Whether an error says that GitHub did not do it: it refused, or it was never
+/// reached. Without such words it may have done it.
+pub(crate) fn refused(error: &str) -> bool {
+    let error = error.to_ascii_lowercase();
+    [
+        "http 4",
+        "graphql:",
+        "not found",
+        "could not resolve to",
+        "no pull requests found",
+        "gh auth login",
+        "not logged",
+        "authentication",
+        "could not resolve host",
+        "no such host",
+        "error connecting to",
+        "connection refused",
+        "failed to run",
+        "must not be empty",
+        "are required",
+        "already exists",
+        "must be on a branch",
+        "no commits between",
+        "not a git repository",
+        "directory does not exist",
+        "unknown flag",
+    ]
+    .iter()
+    .any(|sign| error.contains(sign))
+}
+
+/// How far before a request something may be dated that it made (clock skew
+/// between this computer and GitHub).
+const SKEW_SECS: i64 = 60;
+
+fn made_since(value: &serde_json::Value, since: &chrono::DateTime<chrono::Utc>) -> bool {
+    value["createdAt"]
+        .as_str()
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .is_some_and(|at| at >= *since - chrono::Duration::seconds(SKEW_SECS))
+}
+
+/// The person's own comment with exactly this text since a moment: its id and
+/// its address.
+pub(crate) fn find_own_comment(
+    runner: &GhRunner,
+    cwd: &str,
+    issue: bool,
+    number: u64,
+    body: &str,
+    since: &chrono::DateTime<chrono::Utc>,
+) -> Result<Option<(String, String)>, String> {
+    let what = if issue { "issue" } else { "pr" };
+    let number = number.to_string();
+    let out = runner.run(cwd, &[what, "view", &number, "--json", "comments"])?;
+    let value: serde_json::Value =
+        serde_json::from_str(out.trim()).map_err(|_| "Cannot parse the comments.".to_string())?;
+    let comments = value["comments"]
+        .as_array()
+        .ok_or("GitHub returned no list of comments.")?;
+    let plain = |text: &str| text.replace("\r\n", "\n").trim().to_string();
+    let wanted = plain(body);
+    let mut me = None;
+    for one in comments.iter().rev() {
+        if plain(one["body"].as_str().unwrap_or("")) != wanted || !made_since(one, since) {
+            continue;
+        }
+        let mine = match one["viewerDidAuthor"].as_bool() {
+            Some(mine) => mine,
+            // Older programs do not say it.
+            None => {
+                let me = me.get_or_insert_with(|| auth_status(runner).user);
+                me.is_some() && one["author"]["login"].as_str() == me.as_deref()
+            }
+        };
+        if mine {
+            let url = one["url"].as_str().unwrap_or("").to_string();
+            let id = comment_id(&url).unwrap_or_else(|| {
+                let id = one["id"].as_str().unwrap_or("");
+                id.to_string()
+            });
+            return Ok(Some((id, url)));
+        }
+    }
+    Ok(None)
+}
+
+/// The number in the address of a comment: `…#issuecomment-12`.
+pub(crate) fn comment_id(url: &str) -> Option<String> {
+    let (_, id) = url.trim().rsplit_once("#issuecomment-")?;
+    let known = !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
+    known.then(|| id.to_string())
+}
+
+/// A pull request from this branch since a moment: its number and its address.
+pub(crate) fn find_new_pr(
+    runner: &GhRunner,
+    cwd: &str,
+    head: &str,
+    since: &chrono::DateTime<chrono::Utc>,
+) -> Result<Option<(String, String)>, String> {
+    let branch = head
+        .rsplit_once(':')
+        .map_or(head, |(_, branch)| branch)
+        .trim();
+    let fields = "number,url,createdAt";
+    let out = runner.run(
+        cwd,
+        &[
+            "pr", "list", "--head", branch, "--state", "all", "--json", fields,
+        ],
+    )?;
+    let all: Vec<serde_json::Value> = serde_json::from_str(out.trim())
+        .map_err(|_| "Cannot parse `gh pr list` output.".to_string())?;
+    let found = all.iter().find(|one| made_since(one, since));
+    Ok(found.map(|one| {
+        let url = one["url"].as_str().unwrap_or("").to_string();
+        (one["number"].to_string(), url)
+    }))
+}
+
+/// `owner/name` of the project in a folder, as its remote says. Nothing is
+/// asked over the internet.
+pub(crate) fn project_name(root: &str) -> String {
+    let remotes = crate::git::remotes(root).unwrap_or_default();
+    let remote = remotes.iter().find(|one| one.name == "origin");
+    let url = remote.or(remotes.first()).map_or("", |one| one.url.trim());
+    let url = url.trim_end_matches('/').trim_end_matches(".git");
+    let parts: Vec<&str> = url.rsplit(['/', ':']).take(2).collect();
+    match parts.as_slice() {
+        [name, owner] if !name.is_empty() && !owner.is_empty() => format!("{owner}/{name}"),
+        _ => std::path::Path::new(root)
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+    }
 }
 
 /// Request reviewers (best-effort: some hosts forbid it via CLI).
@@ -667,8 +831,8 @@ if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
   echo '[{"number":7,"title":"Fix cart","state":"open","author":{"login":"bob"},"headRefName":"fix-cart","baseRefName":"main","headRefOid":"abc123","url":"https://github.com/acme/shop/pull/7","isDraft":true,"reviewRequests":[{"login":"alice"}],"labels":[{"name":"bug"}]}]'
   exit 0
 fi
-if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files" ]; then
-  echo '{"files":[{"path":"a.ts","additions":10,"deletions":2}]}'
+if [ "$1" = "pr" ] && [ "$2" = "view" ] && [ "$5" = "files,headRefOid" ]; then
+  echo '{"headRefOid":"abc123","files":[{"path":"a.ts","additions":10,"deletions":2}]}'
   exit 0
 fi
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
@@ -782,7 +946,8 @@ exit 1
     #[test]
     fn files_checks_comments_normalize() {
         let (dir, runner) = fixture_runner();
-        let files = pr_files(&runner, &cwd(&dir), 7).expect("files");
+        let (files, head) = pr_files(&runner, &cwd(&dir), 7).expect("files");
+        assert_eq!(head, "abc123");
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "a.ts");
         assert_eq!(files[0].additions, 10);
@@ -1322,6 +1487,20 @@ pub fn download_artifacts(
 
 /// A GitHub issue, shaped like a Ticket step's ticket so `{{ticket.*}}`
 /// variables work for issues too.
+/// Whether an issue is open or closed, and its address.
+pub(crate) fn issue_state(
+    runner: &GhRunner,
+    cwd: &str,
+    number: u64,
+) -> Result<(String, String), String> {
+    let number = number.to_string();
+    let out = runner.run(cwd, &["issue", "view", &number, "--json", "state,url"])?;
+    let value: serde_json::Value = serde_json::from_str(out.trim())
+        .map_err(|_| "Cannot parse `gh issue view`.".to_string())?;
+    let text = |name: &str| value[name].as_str().unwrap_or("").to_string();
+    Ok((text("state").to_ascii_lowercase(), text("url")))
+}
+
 pub fn issue_details(
     runner: &GhRunner,
     cwd: &str,

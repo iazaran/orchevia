@@ -236,7 +236,7 @@ pub(crate) fn acts(address: &str) -> bool {
 }
 
 /// Whether the name of a tool says that it only reads: `jira_get_issue`.
-fn reading_tool(name: &str) -> bool {
+pub(crate) fn reading_tool(name: &str) -> bool {
     let mut words = Vec::new();
     let mut rest = name.trim();
     while !rest.is_empty() {

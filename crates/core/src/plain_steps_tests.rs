@@ -79,7 +79,7 @@ impl Bench {
 }
 
 /// Answers each request with the next text and returns what it was sent.
-fn serve(answers: &[(&str, &str)]) -> (String, std::thread::JoinHandle<Vec<String>>) {
+pub(crate) fn serve(answers: &[(&str, &str)]) -> (String, std::thread::JoinHandle<Vec<String>>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let answers: Vec<(String, String)> = answers

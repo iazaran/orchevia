@@ -50,7 +50,7 @@ async fn a_run_that_waits_below_goes_on_only_in_the_app() {
     let low = only(&app, "low").id;
     let workflow = app.get_run_workflow(&low).unwrap().unwrap();
     let workflow = engine
-        .claim_approval(&low, true, None, None, workflow)
+        .claim_approval(&low, true, None, None, None, workflow)
         .unwrap()
         .expect("approved here");
     engine.execute(workflow, low).await;

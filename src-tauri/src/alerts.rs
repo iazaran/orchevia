@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use orchevia_core::db::SqliteDb;
-use orchevia_core::notify::{Delivered, Message, Outgoing};
+use orchevia_core::notify::{Delivered, Message, Outgoing, Receipt, Received};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -519,38 +519,54 @@ impl Alerts {
         for channel in channels {
             let (alerts, event) = (Arc::clone(&self), event.clone());
             sends.spawn(async move {
-                let error = alerts.post_message(&channel, &event).await;
+                let result = alerts.post_message(&channel, &event).await;
+                let error = match &result {
+                    Received::Yes => None,
+                    Received::No(problem) | Received::Maybe(problem) => Some(problem.clone()),
+                };
                 if channel.last_error != error {
                     alerts.record(&channel.id, error.as_ref());
                 }
-                (channel.name, error)
+                (channel, result)
             });
         }
         let mut done = Delivered {
-            to: Vec::new(),
             missed,
+            ..Delivered::default()
         };
         while let Some(sent) = sends.join_next().await {
-            match sent.map_err(|_| "The message could not be sent.")? {
-                (name, None) => done.to.push(name),
-                (name, Some(error)) => done.missed.push(format!("{name} did not get it: {error}")),
+            // One that broke off has no receipt, and then nobody can tell.
+            let Ok((channel, result)) = sent else {
+                continue;
+            };
+            let name = &channel.name;
+            match &result {
+                Received::Yes => done.to.push(name.clone()),
+                Received::No(problem) => {
+                    done.missed
+                        .push(format!("{name} did not get it: {problem}"));
+                }
+                Received::Maybe(problem) => done
+                    .missed
+                    .push(format!("{name} may not have got it: {problem}")),
             }
+            done.receipts.push(Receipt {
+                to: channel.id,
+                result,
+            });
         }
         done.to.sort();
         done.missed.sort();
-        if message.to.is_some() && done.to.is_empty() {
-            return Err(done.missed.join(" "));
-        }
         Ok(done)
     }
 
-    async fn post_message(&self, channel: &Channel, event: &Outgoing) -> Option<String> {
+    async fn post_message(&self, channel: &Channel, event: &Outgoing) -> Received {
         let mut waits = RETRIES.iter();
         loop {
             match self.send(channel, event).await {
-                Ok(true) => return None,
+                Ok(true) => return Received::Yes,
                 Ok(false) => {
-                    return Some("It was changed or switched off at that moment.".into());
+                    return Received::No("It was changed or switched off at that moment.".into());
                 }
                 // A missed alert is worse than a second one. A message can go
                 // to customers, so it is not sent again when it may be there.
@@ -558,7 +574,8 @@ impl Alerts {
                     Some(wait) if failure.passing && !failure.unsure => {
                         tokio::time::sleep(*wait).await;
                     }
-                    _ => return Some(failure.text),
+                    _ if failure.unsure => return Received::Maybe(failure.text),
+                    _ => return Received::No(failure.text),
                 },
             }
         }
@@ -1380,8 +1397,13 @@ mod tests {
         let (address, broken) = service(vec![503]).await;
         alerts.save(team.clone(), Some(url(&address))).unwrap();
         let only = message(Some(&team.id));
-        let error = Arc::clone(&alerts).message(only).await.unwrap_err();
-        assert!(error.contains("Team did not get it"), "{error}");
+        let told = Arc::clone(&alerts).message(only).await.unwrap();
+        assert!(told.to.is_empty());
+        assert!(
+            told.missed[0].starts_with("Team may not have got it"),
+            "{told:?}"
+        );
+        assert!(matches!(told.receipts[0].result, Received::Maybe(_)));
         assert_eq!(broken.await.unwrap().len(), 1);
 
         // It was switched off while the message was on its way.
@@ -1389,7 +1411,9 @@ mod tests {
         off.enabled = false;
         alerts.save(off, None).unwrap();
         let outgoing = event("message");
-        let problem = alerts.post_message(&team, &outgoing).await.unwrap();
+        let Received::No(problem) = alerts.post_message(&team, &outgoing).await else {
+            panic!("nobody was asked");
+        };
         assert!(problem.contains("switched off"), "{problem}");
     }
 

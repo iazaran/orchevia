@@ -155,9 +155,22 @@ pub(super) async fn dispatch(
                 arg!("approved"),
                 arg!("note"),
                 arg!("expectedApprovalId"),
+                arg!("reviewed"),
             )
             .await?,
         ),
+        "look_again" => {
+            encode(commands::look_again(state, arg!("runId"), arg!("approvalId")).await?)
+        }
+        "check_new_version" => {
+            encode(commands::check_new_version(state, arg!("runId"), arg!("approvalId")).await?)
+        }
+        "list_outside_actions" => encode(commands::list_outside_actions(state, arg!("which"))?),
+        "settle_outside_action" => encode(commands::settle_outside_action(
+            state,
+            arg!("id"),
+            arg!("happened"),
+        )?),
         "approval_habit" => encode(commands::approval_habit(state, arg!("runId"))?),
         "let_approval_pass" => encode(commands::let_approval_pass(
             state,

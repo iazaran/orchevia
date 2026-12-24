@@ -298,7 +298,8 @@
           "config": {
             "args": [],
             "message": "The reviews found P0/P1 problems. Approve to post them as one comment on the PR; reject to stop without posting.",
-            "extendOnOutput": false
+            "extendOnOutput": false,
+            "exact": true
           },
           "label": "Post findings?"
         },
@@ -1138,7 +1139,8 @@
           "config": {
             "args": [],
             "message": "Check the review. Approving pushes the branch and opens a draft pull request.",
-            "extendOnOutput": false
+            "extendOnOutput": false,
+            "exact": true
           },
           "label": "Open the PR?"
         },
@@ -1709,7 +1711,8 @@
           "config": {
             "args": [],
             "message": "Check the change and the review findings. Approving commits the change, pushes the branch and opens a draft pull request.",
-            "extendOnOutput": false
+            "extendOnOutput": false,
+            "exact": true
           },
           "label": "Human review"
         },
@@ -1964,8 +1967,8 @@
             "extendOnOutput": false,
             "mcpTool": "fetch",
             "mcpArgs": {
-              "max_length": "20000",
-              "url": "{{input.url}}"
+              "url": "{{input.url}}",
+              "max_length": "20000"
             }
           },
           "label": "Fetch the page"
@@ -2167,8 +2170,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "channel_id": "{{input.channel}}",
-              "limit": "{{input.period}}"
+              "limit": "{{input.period}}",
+              "channel_id": "{{input.channel}}"
             }
           },
           "label": "Read the channel"
@@ -6943,7 +6946,8 @@
           "config": {
             "args": [],
             "message": "The posts for “{{input.entryTitle}}” are ready. Keep them?\n\n{{node.posts.output}}",
-            "extendOnOutput": false
+            "extendOnOutput": false,
+            "exact": true
           },
           "label": "Are the posts right?"
         },
@@ -7116,7 +7120,8 @@
           "config": {
             "args": [],
             "message": "A welcome letter for “{{input.mailSubject}}” is ready. Keep it?\n\n{{node.letter.output}}",
-            "extendOnOutput": false
+            "extendOnOutput": false,
+            "exact": true
           },
           "label": "Is the letter right?"
         },

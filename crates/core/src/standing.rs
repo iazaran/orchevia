@@ -221,6 +221,12 @@ pub(crate) fn may_get(db: &SqliteDb, run_id: &str, to: &str) -> DbResult<MayGet>
     ))
 }
 
+/// A name for everybody that gets a message to `to` now. It changes when a
+/// service or an address does.
+pub(crate) fn place_of(db: &SqliteDb, to: &str) -> DbResult<String> {
+    Ok(digest(&receivers(db, to)?))
+}
+
 /// Who gets the messages of a step: the service that it names, or all that are
 /// switched on, also browsers. Not the name that the person gave a service, or
 /// whether the last message arrived.
@@ -251,6 +257,17 @@ fn receivers(db: &SqliteDb, to: &str) -> DbResult<serde_json::Value> {
         }
     }
     Ok(found.into())
+}
+
+/// The id and the address of everybody that gets a message to `to` now.
+pub(crate) fn addresses(db: &SqliteDb, to: &str) -> DbResult<Vec<(String, String)>> {
+    let found = receivers(db, to)?;
+    let text = |one: &serde_json::Value, name: &str| one[name].as_str().unwrap_or("").to_string();
+    let all = found.as_array().into_iter().flatten();
+    Ok(all
+        .map(|one| (text(one, "id"), text(one, "addressId")))
+        .filter(|(id, _)| !id.is_empty())
+        .collect())
 }
 
 /// In front of a `send_to` in the list of [`rights`].

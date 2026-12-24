@@ -157,6 +157,19 @@ pub fn call_tool(
     timeout: Duration,
     cancel: &Arc<AtomicBool>,
 ) -> Result<McpCallResult, String> {
+    call_tool_and_tell(config, tool, arguments, timeout, cancel, &Arc::default())
+}
+
+/// The same. `asked` turns true right before the app gets the call: from then
+/// on it may have done it, also when no answer comes.
+pub(crate) fn call_tool_and_tell(
+    config: &McpServerConfig,
+    tool: &str,
+    arguments: &serde_json::Value,
+    timeout: Duration,
+    cancel: &Arc<AtomicBool>,
+    asked: &Arc<AtomicBool>,
+) -> Result<McpCallResult, String> {
     if tool.trim().is_empty() {
         return Err("MCP tool name must not be empty.".to_string());
     }
@@ -172,6 +185,7 @@ pub fn call_tool(
     let tool_owned = tool.to_string();
     let tool_name = tool_owned.clone();
     let args_owned = arguments.clone();
+    let asked = Arc::clone(asked);
     let server_id = config.id.clone();
     let server_name = config.name.clone();
     let (result, _) = run_bounded(&mut child, &group, pipes, timeout, cancel, move |pipes| {
@@ -184,6 +198,7 @@ pub fn call_tool(
             .find(|t| t.name == tool_owned)
             .and_then(|t| t.input_schema.as_ref());
         let args = coerce_arguments(&args_owned, schema);
+        asked.store(true, Ordering::SeqCst);
         pipes.call_tool(&tool_owned, &args)
     });
     shutdown(child, group);

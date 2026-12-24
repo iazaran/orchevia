@@ -336,6 +336,11 @@ export interface NodeConfig {
    */
   publishes?: boolean;
   /**
+   * Approval steps only: show the exact texts and places of the steps after it,
+   * and send only those (v1.2.0). Mirrors `exact`.
+   */
+  exact?: boolean;
+  /**
    * The person says that this step only reads, so a rehearsal really does it.
    * Mirrors `only_reads`.
    */
@@ -2334,7 +2339,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       (node.type !== 'data' && config.data !== undefined) ||
       (node.type !== 'wait' && config.waitSecs !== undefined) ||
       (node.type !== 'file' && config.file !== undefined) ||
-      (node.type !== 'message' && (config.sendTo ?? config.subject) !== undefined)
+      (node.type !== 'message' && (config.sendTo ?? config.subject) !== undefined) ||
+      (node.type !== 'approval' && config.exact !== undefined)
     )
       error(
         'step-settings-misplaced',

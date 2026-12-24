@@ -298,6 +298,9 @@ fn prepare_candidate(next: &Path, source: &Path, version: &str) -> Result<Backup
         paused += 1;
     }
     State::default().save(&db)?;
+    // What was sent after this backup was made is not in it.
+    db.set_setting(crate::actions::RESTORED, &chrono::Utc::now().to_rfc3339())
+        .map_err(read)?;
     // An older version must not put this file in place.
     remember_version(&db, version);
     db.set_setting(crate::login_start::SHOW_WINDOW_ONCE, "1")

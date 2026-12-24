@@ -722,6 +722,7 @@ pub async fn approve_run(
     approved: bool,
     note: Option<String>,
     expected_approval_id: Option<i64>,
+    reviewed: Option<orchevia_core::exact::Reviewed>,
 ) -> Result<(), String> {
     // Resume the definition captured for this run, including after edits.
     let workflow = state
@@ -740,6 +741,7 @@ pub async fn approve_run(
             approved,
             note.as_deref(),
             expected_approval_id,
+            reviewed.as_ref(),
             workflow,
         )
         .map_err(|e| e.to_string())?;
@@ -749,6 +751,62 @@ pub async fn approve_run(
         });
     }
     Ok(())
+}
+
+/// Prepare again what an approval shows, as it is now.
+#[tauri::command]
+pub async fn look_again(
+    state: State<'_, AppState>,
+    run_id: String,
+    approval_id: i64,
+) -> Result<orchevia_core::exact::Exact, String> {
+    let engine = Engine::new(Arc::clone(&state.db), state.cancel.clone());
+    tokio::task::spawn_blocking(move || engine.look_again(&run_id, approval_id))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Check the newer version of what an approval was made from, then ask again.
+#[tauri::command]
+pub async fn check_new_version(
+    state: State<'_, AppState>,
+    run_id: String,
+    approval_id: i64,
+) -> Result<(), String> {
+    let engine = Engine::new(Arc::clone(&state.db), state.cancel.clone());
+    let workflow = engine
+        .check_new_version(&run_id, approval_id)
+        .map_err(|e| e.to_string())?;
+    tokio::spawn(async move {
+        engine.execute(workflow, run_id).await;
+    });
+    Ok(())
+}
+
+/// What steps sent or changed outside Orchevia, newest first.
+#[tauri::command]
+pub fn list_outside_actions(
+    state: State<AppState>,
+    which: orchevia_core::actions::Which,
+) -> Result<Vec<orchevia_core::actions::Action>, String> {
+    state
+        .db
+        .list_outside_actions(&which)
+        .map_err(|e| e.to_string())
+}
+
+/// The person looked, and says whether it is there.
+#[tauri::command]
+pub fn settle_outside_action(
+    state: State<AppState>,
+    id: i64,
+    happened: bool,
+) -> Result<orchevia_core::actions::Action, String> {
+    state
+        .db
+        .settle_outside_action(id, happened)
+        .map_err(|e| e.to_string())
 }
 
 /// What the person did before with the approval that a run waits for.

@@ -175,7 +175,7 @@ impl Bench {
         let engine = self.engine();
         let workflow = self.db.get_run_workflow(run).expect("read").expect("one");
         let next = engine
-            .claim_approval(run, approved, None, None, workflow)
+            .claim_approval(run, approved, None, None, None, workflow)
             .expect("decided");
         if let Some(workflow) = next {
             let run = run.to_string();
@@ -530,7 +530,7 @@ async fn an_approval_in_a_run_below_holds_the_run_above_until_it_is_given() {
     assert_eq!(bench.db.pending_approval_id("top").expect("read"), None);
     let engine = bench.engine();
     assert!(engine
-        .claim_approval("top", true, None, None, top.clone())
+        .claim_approval("top", true, None, None, None, top.clone())
         .is_err());
     let notes = bench.db.list_notifications(50, false).expect("inbox");
     let about: Vec<_> = notes.iter().filter_map(|n| n.run_id.as_deref()).collect();
@@ -1021,7 +1021,7 @@ async fn a_run_waiting_below_survives_a_restart_and_goes_on_after_it() {
         .expect("one");
     let engine = bench.engine();
     let next = engine
-        .claim_approval(&first, true, None, None, flow)
+        .claim_approval(&first, true, None, None, None, flow)
         .expect("ok");
     assert!(next.is_some());
     let closed = bench.db.close_runs_without_process(|_| false);
