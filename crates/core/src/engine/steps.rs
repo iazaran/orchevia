@@ -87,11 +87,17 @@ impl<'a> Live<'a> {
     }
 
     /// An earlier try did it, so the step only says so.
-    fn repeat(self, action: &Action, said: &str) -> TaskOutcome {
+    pub(super) fn repeat(
+        self,
+        action: &Action,
+        said: &str,
+        mut about: serde_json::Value,
+    ) -> TaskOutcome {
+        about["doneBefore"] = action.id.into();
         self.finish(NewNodeResult {
             stdout: said,
             stderr: &sending::already(action),
-            structured_json: &serde_json::json!({ "doneBefore": action.id }).to_string(),
+            structured_json: &about.to_string(),
             ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
         });
         TaskOutcome::Succeeded
@@ -178,7 +184,7 @@ pub(super) async fn web_request(
     };
     let line = match line {
         Some(Start::Done(action)) => {
-            return live.repeat(&action, &sending.said_then(&action));
+            return live.repeat(&action, &sending.said_then(&action), serde_json::json!({}));
         }
         Some(Start::Ask(problem)) => return live.fail(&problem),
         Some(Start::Go(id)) => Some(id),

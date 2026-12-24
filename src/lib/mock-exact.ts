@@ -1,3 +1,4 @@
+import type { OutlookAccount } from './outlook';
 import { draftProblem, type ExactApproval, type Reviewed } from './exact';
 import type { OutsideKind } from './actions';
 import type { ExactSource, PlannedAction } from './exact';
@@ -54,6 +55,7 @@ export function mockExact(
   vars: Record<string, string>,
   file: (node: WorkflowNode) => string,
   app: (node: WorkflowNode) => string | undefined,
+  mailboxes: readonly OutlookAccount[] = [],
   sources: ExactSource[] = [],
 ): ExactApproval {
   const exact: ExactApproval = { actions: [], seen: '' };
@@ -80,6 +82,7 @@ export function mockExact(
         const { what, text } = mockShownStep(workflow, node, 'sends', vars, {
           command: '',
           app: app(node),
+          mailboxes,
           file: file(node),
         }).about.rehearsed;
         exact.actions.push(planned(node, step, kind, what, text, onlyIf));
@@ -130,6 +133,14 @@ function planned(
       title: message[1] ?? '',
       content: text,
       most: 3500,
+    };
+  if (kind === 'draft')
+    return {
+      ...about,
+      does: 'Write a reply draft. Nothing is sent',
+      target: / into (.*)\. Nothing is sent$/.exec(what)?.[1] ?? what,
+      content: text,
+      most: 50_000,
     };
   if (kind === 'app' || (kind === 'web' && node.config.http?.body?.type === 'form'))
     return {

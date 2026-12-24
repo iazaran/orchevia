@@ -350,7 +350,8 @@ own.
 When an answer gets lost, because the line, the program or the power was gone, the line says
 **Please look**. Whoever goes on with the run, on any device, meets the same line:
 
-- When Orchevia can look there itself, as for a comment, a pull request or a file, it does. What it
+- When Orchevia can look there itself, as for a comment, a pull request, a reply draft in Outlook or a
+  file, it does. What it
   finds is not done again.
 - Otherwise the step stops and you say **It is there** or **It is not there**. It is never sent
   again on a guess.

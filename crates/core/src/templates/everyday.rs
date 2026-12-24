@@ -270,6 +270,19 @@ fn mail_replies() -> Template {
         Some(""),
         "Who you are, opening hours, prices, how you sign. For example: We are a small hotel in Porto. Check-in is from 3 pm. I sign with Ana.",
     ));
+    let from_outlook = "Orchevia fills this in for a mail in Outlook. Leave it empty.";
+    inputs.push(described(
+        "mailId",
+        "Mail in Outlook",
+        Some(""),
+        from_outlook,
+    ));
+    inputs.push(described(
+        "mailAccount",
+        "Mailbox in Outlook",
+        Some(""),
+        from_outlook,
+    ));
     let nodes = vec![
         start(),
         answer(
@@ -309,21 +322,52 @@ fn mail_replies() -> Template {
             "writer",
             &format!("Write a reply to the mail below, in the language of the mail: friendly, clear and as short as possible. Answer every question in it. Use only these facts about us, and never invent a price, a date or a promise: {{{{input.about}}}}\nWhere a fact is missing, write [please check: ...] in its place. Answer with the reply alone.\n\n{MAIL}"),
         ),
+        question(
+            "outlook",
+            row(6),
+            "Did it come from Outlook?",
+            "input.mailId",
+            ConditionOp::NotEquals,
+            "",
+        ),
+        node(
+            "into",
+            NodeKind::Message,
+            RIGHT,
+            row(7),
+            "Put the draft into Outlook",
+            NodeConfig {
+                message: Some("{{node.draft.output}}".into()),
+                draft: Some(crate::outlook::ReplyDraft {
+                    account: "{{input.mailAccount}}".into(),
+                    reply_to: "{{input.mailId}}".into(),
+                    all: false,
+                }),
+                ..NodeConfig::default()
+            },
+        ),
+        tell(
+            "ready",
+            (RIGHT, row(8)),
+            "Say that it waits there",
+            "Draft in Outlook: {{input.mailSubject}}",
+            "It waits in the conversation with {{input.mailFrom}}. Read it, then send it yourself.\n\n{{node.draft.output}}",
+        ),
         tell(
             "tell",
-            (MAIN, row(6)),
+            (MAIN, row(7)),
             "Send me the draft",
             "Draft for: {{input.mailSubject}}",
             "To: {{input.mailFrom}}\n\n{{node.draft.output}}",
         ),
-        end(row(7)),
+        end(row(9)),
     ];
     starts_with(
         template(
             "mail-replies",
             "A Draft Reply for Every Mail",
             "everyday",
-            "Each new mail that needs an answer gets a draft in your words, ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
+            "Each new mail that needs an answer gets a draft in your words, in Outlook right in the conversation, elsewhere ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
             inputs,
             nodes,
             edges(&[
@@ -334,7 +378,11 @@ fn mail_replies() -> Template {
                 ("urgent", "ring", Some("true")),
                 ("urgent", "draft", Some("false")),
                 ("ring", "draft", None),
-                ("draft", "tell", None),
+                ("draft", "outlook", None),
+                ("outlook", "into", Some("true")),
+                ("outlook", "tell", Some("false")),
+                ("into", "ready", None),
+                ("ready", "end", None),
                 ("tell", "end", None),
             ]),
         ),

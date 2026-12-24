@@ -450,12 +450,17 @@ describe('a step that prepares a reply', () => {
     expect(screen.queryByRole('button', { name: /Open the draft/ })).toBeNull();
   });
 
-  it('only shows the draft in a rehearsal, and refuses to start without a mailbox', async () => {
+  it('only shows the draft in a rehearsal, and needs the mailbox of the mail', async () => {
     const workflow = await backend.saveWorkflow(drafting(FROM_MAIL));
     const inputs = { mailId: 'AAMk1', mailAccount: 'outlook-00000000000000a1' };
-    await expect(backend.runWorkflow(workflow.id, inputs)).rejects.toThrow(
-      /No Outlook mailbox is connected/,
-    );
+    // A mail from somewhere else needs none, so only the step can say it.
+    const { runId: without } = await backend.runWorkflow(workflow.id, inputs);
+    await waitFor(async () => {
+      expect((await backend.getRun(without))?.status).toBe('failed');
+    }, SOON);
+    const rows = await backend.getRunResults(without);
+    const failed = rows.find((r) => r.nodeId === 'reply');
+    expect(failed?.error).toMatch(/not connected/);
     await connect();
     const { runId } = await backend.runWorkflow(workflow.id, inputs, {
       rehearsal: true,

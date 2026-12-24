@@ -403,6 +403,10 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
     let base = Planned::new(kind);
     let planned = match task.node.kind {
         NodeKind::GitHub => on_github(task, &vars)?,
+        NodeKind::Message if config.draft.is_some() => {
+            let draft = config.draft.as_ref().ok_or("This step has no mailbox.")?;
+            reply_draft::plan(db, config, draft, &vars)?
+        }
         NodeKind::Message => {
             let (title, content) = steps::composed(task, &vars)?;
             let to = config.send_to.as_deref().unwrap_or("").trim();
@@ -618,6 +622,10 @@ pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec
                 })
                 .collect()
         }
+        Kind::Draft => vec![Intent {
+            part: reply_draft::mail_in(&planned.place),
+            ..one
+        }],
         // A file gets its content only when it is written.
         Kind::File | Kind::Program => Vec::new(),
         _ => vec![one],

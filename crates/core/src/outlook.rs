@@ -19,7 +19,7 @@ mod mails;
 mod sign_in;
 mod watch;
 
-pub(crate) use drafts::{create_reply_draft, find_reply_draft, thread_of, MAX_TEXT};
+pub(crate) use drafts::{create_reply_draft, find_reply_draft, mail_to_answer, Answered, MAX_TEXT};
 pub use drafts::{draft_of_run, Draft, DraftNow, DraftState, Found, ReplyDraft};
 pub use mails::{folders, Folder};
 pub use sign_in::{begin, cancel, finish};

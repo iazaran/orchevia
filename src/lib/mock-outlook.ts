@@ -202,8 +202,9 @@ export class MockOutlook {
   }
 
   /** Writes the draft of a step once. */
-  write(config: NodeConfig, vars: Record<string, string>): Kept {
-    const { text, account, mail } = mockReply(config, vars);
+  write(config: NodeConfig, vars: Record<string, string>, approved?: string): Kept {
+    const { account, mail, ...made } = mockReply(config, vars);
+    const text = approved ?? made.text;
     if (mail === '')
       throw new Error(
         'There is no mail to answer. Start this workflow with an automation that waits for new mails in Outlook.',

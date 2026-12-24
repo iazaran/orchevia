@@ -129,11 +129,8 @@ export function replyDraftSetupProblem(
   accounts: readonly OutlookAccount[],
 ): string | null {
   const id = draft.account.trim();
-  // A value of the run says which one.
-  if (id.includes('{{'))
-    return accounts.length > 0
-      ? null
-      : 'No Outlook mailbox is connected on this computer. Connect one in Settings under Keys.';
+  // Only the mail that starts the run says which one.
+  if (id.includes('{{')) return null;
   const account = accounts.find((one) => one.id === id);
   if (account === undefined)
     return 'The mailbox for the draft is not connected on this computer. Connect it in Settings under Keys, or choose another one in the step.';

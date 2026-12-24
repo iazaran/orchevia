@@ -9,21 +9,21 @@ use crate::workflow::Workflow;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
-fn lines(bench: &Bench) -> Vec<crate::actions::Action> {
+pub(crate) fn lines(bench: &Bench) -> Vec<crate::actions::Action> {
     bench.db.list_outside_actions(&Which::default()).unwrap()
 }
 
-fn gate() -> Value {
+pub(crate) fn gate() -> Value {
     step("gate", "approval", json!({"message": "OK?", "exact": true}))
 }
 
-fn asked(bench: &Bench, run: &str) -> (i64, Exact) {
+pub(crate) fn asked(bench: &Bench, run: &str) -> (i64, Exact) {
     let row = bench.row(run, "gate");
     assert_eq!(row.status, "paused");
     (row.id, exact_in(&row.structured_json).unwrap())
 }
 
-async fn approve(bench: &Bench, wf: &Workflow, run: &str, edits: Vec<Edit>) {
+pub(crate) async fn approve(bench: &Bench, wf: &Workflow, run: &str, edits: Vec<Edit>) {
     let (id, exact) = asked(bench, run);
     let reviewed = Reviewed {
         seen: exact.seen,
@@ -37,7 +37,7 @@ async fn approve(bench: &Bench, wf: &Workflow, run: &str, edits: Vec<Edit>) {
     engine.execute(next, run.into()).await;
 }
 
-async fn go_on(bench: &Bench, from: &str, to: &str) -> RunStatus {
+pub(crate) async fn go_on(bench: &Bench, from: &str, to: &str) -> RunStatus {
     let engine = bench.engine();
     engine.go_on(from, to, false, None, to).unwrap();
     let workflow = bench.db.get_run_workflow(to).unwrap().unwrap();

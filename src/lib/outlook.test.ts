@@ -116,7 +116,8 @@ describe('a step that writes a reply draft', () => {
   it('says what this computer lacks', () => {
     const problem = (account: string, all: OutlookAccount[]): string | null =>
       replyDraftSetupProblem({ account, replyTo: DRAFT_MAIL }, all);
-    expect(problem(DRAFT_ACCOUNT, [])).toMatch(/No Outlook mailbox is connected/);
+    // Only the mail that starts the run says which one.
+    expect(problem(DRAFT_ACCOUNT, [])).toBeNull();
     expect(problem(DRAFT_ACCOUNT, [ADA])).toBeNull();
     expect(problem('outlook-2', [ADA])).toMatch(/choose another one in the step/);
     expect(problem(ADA.id, [{ ...ADA, problem: 'Sign in again.' }])).toBe(

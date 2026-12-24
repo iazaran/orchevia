@@ -2,9 +2,12 @@
 //! step. It puts a text into the thread of a mail as a draft that the person
 //! reads and sends. See `outlook/drafts.rs`.
 
+use super::sending::Sending;
 use super::steps::Live;
 use super::*;
-use crate::outlook::{self, Draft, Found, Problem, ReplyDraft};
+use crate::actions::{Action, End, Intent, Kind, Look, Proof, Start, State};
+use crate::exact::Planned;
+use crate::outlook::{self, Answered, Draft, Found, Problem, ReplyDraft};
 
 /// The pauses between two looks for a draft after a lost answer.
 const LOOKS: &[Duration] = if cfg!(test) {
@@ -22,14 +25,9 @@ const LOOKS: &[Duration] = if cfg!(test) {
 pub(super) fn missing(db: &SqliteDb, draft: &ReplyDraft) -> Option<(&'static str, String)> {
     let accounts = outlook::list(db).unwrap_or_default();
     let id = draft.account.trim();
-    // A value of the run says which one.
+    // Only the mail that starts the run says which one.
     if id.contains("{{") {
-        return accounts.is_empty().then(|| {
-            (
-                "reply-mailbox-missing",
-                "No Outlook mailbox is connected on this computer. Connect one in Settings under Keys.".into(),
-            )
-        });
+        return None;
     }
     match accounts.iter().find(|account| account.id == id) {
         None => Some((
@@ -95,6 +93,97 @@ pub(super) fn would(
     ))
 }
 
+/// The mailbox, the mail and its thread that a step writes into.
+struct Goal {
+    account: String,
+    mail: String,
+    answered: Answered,
+}
+
+async fn goal(db: &SqliteDb, account: String, mail: String) -> Result<Goal, Problem> {
+    if mail.is_empty() {
+        return Err(Problem::Refused("There is no mail to answer. Start this workflow with an automation that waits for new mails in Outlook.".into()));
+    }
+    let answered = outlook::mail_to_answer(db, &account, &mail).await?;
+    Ok(Goal {
+        account,
+        mail,
+        answered,
+    })
+}
+
+/// What an exact approval shows. It reads the mail that is answered.
+pub(super) fn plan(
+    db: &SqliteDb,
+    config: &crate::workflow::NodeConfig,
+    draft: &ReplyDraft,
+    vars: &HashMap<String, String>,
+) -> Result<Planned, String> {
+    let content = text_of(config, vars)?;
+    let (account, mail) = place_of(draft, vars)?;
+    let goal = wait_for(goal(db, account, mail)).map_err(|problem| problem.text().to_string())?;
+    Ok(Planned {
+        does: "Write a reply draft. Nothing is sent".into(),
+        target: goal.answered.target(draft.all),
+        place: format!("{}|{}|{}", goal.account, goal.mail, draft.all),
+        account: goal.answered.address,
+        content,
+        most: Some(outlook::MAX_TEXT),
+        ..Planned::new(Kind::Draft)
+    })
+}
+
+/// The mail that a planned draft answers, for its line in the record.
+pub(super) fn mail_in(place: &str) -> String {
+    place.split('|').nth(1).unwrap_or("").to_string()
+}
+
+/// Wait for an answer of the mailbox, from a thread that may wait.
+fn wait_for<T: Send>(
+    work: impl std::future::Future<Output = Result<T, Problem>> + Send,
+) -> Result<T, Problem> {
+    let broken = || Problem::Refused("The mailbox could not be asked. Try it again.".into());
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build();
+        return runtime.map_err(|_| broken())?.block_on(work);
+    };
+    std::thread::scope(|scope| scope.spawn(move || handle.block_on(work)).join())
+        .unwrap_or_else(|_| Err(broken()))
+}
+
+/// What earlier tries of this step left open, as the mailbox has it now.
+async fn looked_up(
+    db: &SqliteDb,
+    task: &TaskInput,
+    goal: &Goal,
+) -> Result<HashMap<i64, Look>, String> {
+    let lines = db
+        .sent_before(&task.run_id, &task.node.id)
+        .map_err(|error| error.to_string())?;
+    let mut found = HashMap::new();
+    for line in lines {
+        let open = matches!(line.state, State::Pending | State::Uncertain);
+        if !open || line.kind != Kind::Draft || line.part != goal.mail || !line.whole() {
+            continue;
+        }
+        let thread = &goal.answered.thread;
+        let seen =
+            outlook::find_reply_draft(db, &goal.account, thread, &line.content, line.created_at);
+        let look = match seen.await {
+            Ok(Found::Here(draft)) => Look::There {
+                id: draft.id,
+                url: draft.link,
+            },
+            Ok(Found::Nowhere) => Look::NotThere,
+            _ => Look::Unknown,
+        };
+        found.insert(line.id, look);
+    }
+    Ok(found)
+}
+
 pub(super) async fn write(
     db: &Arc<SqliteDb>,
     task: &TaskInput,
@@ -106,43 +195,87 @@ pub(super) async fn write(
     }
     let live = Live::start(db, task);
     let ready = live.vars().and_then(|vars| {
-        let text = text_of(&task.node.config, &vars)?;
+        let text = match &task.approved {
+            Some(approved) => approved.action.content.trim().to_string(),
+            None => text_of(&task.node.config, &vars)?,
+        };
         let (account, mail) = place_of(draft, &vars)?;
-        if mail.is_empty() {
-            return Err("There is no mail to answer. Start this workflow with an automation that waits for new mails in Outlook.".into());
-        }
         Ok((text, account, mail))
     });
     let (text, account, mail) = match ready {
         Ok(ready) => ready,
         Err(problem) => return live.fail(&problem),
     };
-    // Without it, nobody could look for a draft after a lost answer.
-    let thread =
-        crate::web_request::unless_cancelled(flag, outlook::thread_of(db, &account, &mail));
-    let thread = match thread.await {
+    // Without its thread, nobody could look for a draft after a lost answer.
+    let goal = match crate::web_request::unless_cancelled(flag, goal(db, account, mail)).await {
         None => return live.cancel(),
-        Some(Ok(thread)) => thread,
+        Some(Ok(goal)) => goal,
         Some(Err(problem)) => return live.fail(problem.text()),
+    };
+    let looked = match looked_up(db, task, &goal).await {
+        Ok(looked) => looked,
+        Err(problem) => return live.fail(&problem),
+    };
+    let sending = Sending::of(db, task);
+    let intent = Intent {
+        part: goal.mail.clone(),
+        target: goal.answered.target(draft.all),
+        account: goal.answered.address.clone(),
+        content: text.clone(),
+        ..Intent::default()
+    };
+    let look = |line: &Action| looked.get(&line.id).cloned().unwrap_or(Look::Unknown);
+    let line = match sending.begin(Kind::Draft, intent, look) {
+        Ok(Start::Go(line)) => line,
+        Ok(Start::Ask(problem)) | Err(problem) => return live.fail(&problem),
+        Ok(Start::Done(action)) => {
+            let done = Draft {
+                account: goal.account,
+                id: action.external_id.clone(),
+                thread: goal.answered.thread,
+                link: action.url.clone(),
+                subject: goal.answered.subject,
+                to: vec![goal.answered.from],
+            };
+            return live.repeat(
+                &action,
+                &text,
+                serde_json::json!({ "message": { "draft": done } }),
+            );
+        }
     };
     let began = chrono::Utc::now();
     // Not ended halfway: it would be unknown whether the draft is there.
-    let written = outlook::create_reply_draft(db, &account, &mail, &text, draft.all, flag).await;
+    let written =
+        outlook::create_reply_draft(db, &goal.account, &goal.mail, &text, draft.all, flag).await;
     let (done, note) = match written {
-        Ok(done) => (done, ""),
+        Ok(done) => {
+            sending.end(line, &End::answered(&done.id, &done.link));
+            (done, "")
+        }
         Err(Problem::Unknown(why)) => {
-            match look_for(db, &account, &thread, &text, began, flag).await {
-                Some(done) => (
-                    done,
-                    "The connection broke off, so Orchevia looked: the draft is there, once.",
-                ),
+            let thread = &goal.answered.thread;
+            match look_for(db, &goal.account, thread, &text, began, flag).await {
+                Some(done) => {
+                    let found = End::Confirmed {
+                        proof: Proof::Found,
+                        id: done.id.clone(),
+                        url: done.link.clone(),
+                    };
+                    sending.end(line, &found);
+                    (
+                        done,
+                        "The connection broke off, so Orchevia looked: the draft is there, once.",
+                    )
+                }
                 None => {
+                    sending.end(line, &End::lost(&why));
                     let about = serde_json::json!({ "message": { "draftUnknown": {
-                        "account": account,
+                        "account": goal.account,
                         "thread": thread,
                         "notBefore": began,
                     }}});
-                    let problem = format!("{why} It is not known whether the draft was written. Look for it in Outlook before you run this step again, or there can be two.");
+                    let problem = format!("{why} It is not known whether the draft was written. When this run goes on, Orchevia looks for it before it writes one.");
                     live.finish(NewNodeResult {
                         stdout: &text,
                         structured_json: &about.to_string(),
@@ -152,8 +285,13 @@ pub(super) async fn write(
                 }
             }
         }
-        Err(_) if flag.load(Ordering::SeqCst) => return live.cancel(),
-        Err(problem) => return live.fail(problem.text()),
+        Err(problem) => {
+            sending.end(line, &End::refused(problem.text()));
+            if flag.load(Ordering::SeqCst) {
+                return live.cancel();
+            }
+            return live.fail(problem.text());
+        }
     };
     let about = serde_json::json!({ "message": { "draft": done } });
     live.finish(NewNodeResult {

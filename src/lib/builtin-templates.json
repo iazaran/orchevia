@@ -2170,8 +2170,8 @@
             "extendOnOutput": false,
             "mcpTool": "conversations_history",
             "mcpArgs": {
-              "limit": "{{input.period}}",
-              "channel_id": "{{input.channel}}"
+              "channel_id": "{{input.channel}}",
+              "limit": "{{input.period}}"
             }
           },
           "label": "Read the channel"
@@ -6143,7 +6143,7 @@
     "id": "mail-replies",
     "version": 1,
     "name": "A Draft Reply for Every Mail",
-    "description": "Each new mail that needs an answer gets a draft in your words, ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
+    "description": "Each new mail that needs an answer gets a draft in your words, in Outlook right in the conversation, elsewhere ready to copy. You hear about urgent ones first, and newsletters stay quiet. Nothing is ever sent for you.",
     "category": "everyday",
     "workflow": {
       "schemaVersion": 6,
@@ -6256,11 +6256,68 @@
           "label": "Write a draft"
         },
         {
+          "id": "outlook",
+          "type": "condition",
+          "position": {
+            "x": 80.0,
+            "y": 720.0
+          },
+          "config": {
+            "args": [],
+            "extendOnOutput": false,
+            "condition": {
+              "logic": "and",
+              "clauses": [
+                {
+                  "left": "input.mailId",
+                  "op": "notEquals",
+                  "right": ""
+                }
+              ]
+            }
+          },
+          "label": "Did it come from Outlook?"
+        },
+        {
+          "id": "into",
+          "type": "message",
+          "position": {
+            "x": 360.0,
+            "y": 840.0
+          },
+          "config": {
+            "args": [],
+            "message": "{{node.draft.output}}",
+            "extendOnOutput": false,
+            "draft": {
+              "account": "{{input.mailAccount}}",
+              "replyTo": "{{input.mailId}}"
+            }
+          },
+          "label": "Put the draft into Outlook"
+        },
+        {
+          "id": "ready",
+          "type": "message",
+          "position": {
+            "x": 360.0,
+            "y": 960.0
+          },
+          "config": {
+            "args": [],
+            "message": "It waits in the conversation with {{input.mailFrom}}. Read it, then send it yourself.\n\n{{node.draft.output}}",
+            "extendOnOutput": false,
+            "subject": "Draft in Outlook: {{input.mailSubject}}",
+            "sendTo": "inbox"
+          },
+          "label": "Say that it waits there"
+        },
+        {
           "id": "tell",
           "type": "message",
           "position": {
             "x": 80.0,
-            "y": 720.0
+            "y": 840.0
           },
           "config": {
             "args": [],
@@ -6276,7 +6333,7 @@
           "type": "end",
           "position": {
             "x": 80.0,
-            "y": 840.0
+            "y": 1080.0
           },
           "config": {
             "args": [],
@@ -6328,10 +6385,32 @@
         {
           "id": "e7",
           "source": "draft",
-          "target": "tell"
+          "target": "outlook"
         },
         {
           "id": "e8",
+          "source": "outlook",
+          "target": "into",
+          "label": "true"
+        },
+        {
+          "id": "e9",
+          "source": "outlook",
+          "target": "tell",
+          "label": "false"
+        },
+        {
+          "id": "e10",
+          "source": "into",
+          "target": "ready"
+        },
+        {
+          "id": "e11",
+          "source": "ready",
+          "target": "end"
+        },
+        {
+          "id": "e12",
           "source": "tell",
           "target": "end"
         }
@@ -6360,6 +6439,20 @@
           "required": false,
           "description": "Who you are, opening hours, prices, how you sign. For example: We are a small hotel in Porto. Check-in is from 3 pm. I sign with Ana.",
           "multiline": true
+        },
+        {
+          "name": "mailId",
+          "label": "Mail in Outlook",
+          "default": "",
+          "required": false,
+          "description": "Orchevia fills this in for a mail in Outlook. Leave it empty."
+        },
+        {
+          "name": "mailAccount",
+          "label": "Mailbox in Outlook",
+          "default": "",
+          "required": false,
+          "description": "Orchevia fills this in for a mail in Outlook. Leave it empty."
         }
       ]
     },

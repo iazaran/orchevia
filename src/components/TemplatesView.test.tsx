@@ -951,7 +951,10 @@ it('keeps drafts and invoices for the person, unless they choose a service', asy
 it('ships no message that goes to a service nobody chose', async () => {
   const { builtin } = await templateSetup();
   const steps = builtin.flatMap(({ workflow }) => workflow.nodes);
-  const messages = steps.filter(({ type }) => type === 'message');
+  const all = steps.filter(({ type }) => type === 'message');
+  // A reply draft waits in the mailbox that the mail came to.
+  const messages = all.filter(({ config }) => config.draft === undefined);
+  expect(all.filter(({ config }) => config.draft !== undefined)).toHaveLength(1);
   expect(messages.length).toBeGreaterThan(5);
   expect(messages.every(({ config }) => config.sendTo === 'inbox')).toBe(true);
 });

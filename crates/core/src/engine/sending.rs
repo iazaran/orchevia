@@ -32,6 +32,7 @@ pub(crate) fn kind_of(node: &Node) -> Option<Kind> {
             Some(GitHubOp::RunWorkflow { .. }) => Some(Kind::Job),
             _ => None,
         },
+        NodeKind::Message if config.draft.is_some() => Some(Kind::Draft),
         NodeKind::Message => Some(Kind::Message),
         NodeKind::Http => crate::rehearsal::shown(node, None).map(|_| Kind::Web),
         NodeKind::Mcp => {

@@ -96,12 +96,62 @@ pub enum Found {
     CannotSay(String),
 }
 
-/// The thread of a mail, to know it before a draft is written there.
-pub(crate) async fn thread_of(db: &SqliteDb, account: &str, mail: &str) -> Result<String, Problem> {
+/// The mail that a draft answers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Answered {
+    pub thread: String,
+    pub subject: String,
+    /// Who wrote it.
+    pub from: String,
+    /// The mailbox that it is in.
+    pub address: String,
+}
+
+impl Answered {
+    /// Where the draft goes, for people.
+    pub(crate) fn target(&self, all: bool) -> String {
+        let subject = self.subject.trim();
+        let about = if subject.is_empty() {
+            "a mail without a title".to_string()
+        } else {
+            format!("“{subject}”")
+        };
+        let who = if all {
+            format!("{} and everyone else in the mail", self.from)
+        } else {
+            self.from.clone()
+        };
+        format!(
+            "Drafts of {}, as an answer to {who} on {about}",
+            self.address
+        )
+    }
+}
+
+/// Look at the mail before a draft is written there.
+pub(crate) async fn mail_to_answer(
+    db: &SqliteDb,
+    account: &str,
+    mail: &str,
+) -> Result<Answered, Problem> {
     let mailbox = Mailbox::open(db, account)?;
-    one(&mailbox, mail, "id,conversationId")
+    one(&mailbox, mail, "id,conversationId,subject,from")
         .await?
-        .and_then(|mail| id_in(&mail, "conversationId"))
+        .and_then(|mail| {
+            let sender = &mail["from"]["emailAddress"];
+            let text = |value: &Value| value.as_str().unwrap_or("").trim().to_string();
+            let (name, address) = (text(&sender["name"]), text(&sender["address"]));
+            Some(Answered {
+                thread: id_in(&mail, "conversationId")?,
+                subject: text(&mail["subject"]),
+                from: if name.is_empty() || name == address {
+                    address
+                } else {
+                    format!("{name} <{address}>")
+                },
+                address: mailbox.account.address.clone(),
+            })
+        })
         .ok_or_else(|| {
             here(format!(
                 "The mail to answer is not in the mailbox {} any more.",

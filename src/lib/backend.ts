@@ -5797,6 +5797,7 @@ class MockBackend implements Backend {
       (node) =>
         node.type === 'file' ? this.mockFilePlace(workflow, run, node, vars) : '',
       (node) => this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
+      this.outlook.accounts(),
     );
   }
 
@@ -7842,8 +7843,10 @@ class MockBackend implements Backend {
       run.inputs ?? {},
     );
     const words = this.approvedWords(run.id, node.id);
-    const { what, text } = mockShownStep(workflow, node, 'sends', vars, { command: '' })
-      .about.rehearsed;
+    const { what, text } = mockShownStep(workflow, node, 'sends', vars, {
+      command: '',
+      mailboxes: [],
+    }).about.rehearsed;
     this.wentOut(run, node, kind, {
       target: words?.target ?? what,
       content: words?.content ?? text,
@@ -8015,7 +8018,12 @@ class MockBackend implements Backend {
       } else if (node.type === 'file') {
         this.mockFileStep(workflow, run, node, vars);
       } else if (node.config.draft !== undefined) {
-        const { text, ...draft } = this.outlook.write(node.config, vars);
+        const words = this.approvedWords(run.id, node.id)?.content;
+        const { text, ...draft } = this.outlook.write(node.config, vars, words);
+        this.wentOut(run, node, 'draft', {
+          target: `Drafts, as an answer to ${draft.to[0] ?? ''}`,
+          content: text,
+        });
         this.pushResult(run.id, node.id, 'succeeded', text).structuredJson =
           JSON.stringify({ message: { draft } });
       } else {

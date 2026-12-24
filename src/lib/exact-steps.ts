@@ -7,7 +7,7 @@ export function outsideKind(node: WorkflowNode): OutsideKind | null {
   if (shownReason(node, undefined) === null) return null;
   switch (node.type) {
     case 'message':
-      return 'message';
+      return node.config.draft === undefined ? 'message' : 'draft';
     case 'file':
       return 'file';
     case 'http':

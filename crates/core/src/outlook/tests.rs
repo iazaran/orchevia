@@ -1185,7 +1185,7 @@ async fn a_draft_lands_in_the_thread_with_its_text_as_it_is() {
     let (there, db, account) = connected();
     there.mail("F-inbox=", "Other", 60);
     let id = there.mail("F-inbox=", "Question", 50);
-    let thread = thread_of(&db, &account, &id).await.unwrap();
+    let thread = mail_to_answer(&db, &account, &id).await.unwrap().thread;
     let draft = create_reply_draft(&db, &account, &id, TEXT, false, &GO)
         .await
         .unwrap();
@@ -1229,7 +1229,7 @@ async fn a_draft_lands_in_the_thread_with_its_text_as_it_is() {
 async fn a_lost_answer_is_unknown_and_the_draft_is_found_once() {
     let (there, db, account) = connected();
     let id = there.mail("F-inbox=", "Question", 50);
-    let thread = thread_of(&db, &account, &id).await.unwrap();
+    let thread = mail_to_answer(&db, &account, &id).await.unwrap().thread;
     let find = async |text: &str, since| {
         find_reply_draft(&db, &account, &thread, text, since)
             .await
@@ -1409,4 +1409,69 @@ async fn the_step_writes_a_draft_and_a_rehearsal_only_shows_it() {
     disconnect(&db, &account).await.unwrap();
     let refused = bench.engine().start_run(&wf, "r5", &HashMap::new());
     assert!(refused.unwrap_err().to_string().contains("not connected"));
+}
+
+#[tokio::test]
+async fn a_draft_waits_for_the_exact_yes_and_is_never_written_twice() {
+    use crate::actions::{Kind, Proof, State};
+    use crate::sending_tests::{approve, asked, gate, go_on, lines};
+    let (there, db, account) = connected();
+    there.mail("F-inbox=", "Late arrival", 50);
+    let bench = crate::plain_steps_tests::Bench {
+        db: Arc::clone(&db),
+        cancel: Default::default(),
+    };
+    let wf = flow("w", vec![gate(), reply_step(&account)]);
+    let status = bench.run(&wf, "r1", TEXT, json!({})).await;
+    assert_eq!(status, RunStatus::Paused);
+    let (_, exact) = asked(&bench, "r1");
+    let plan = &exact.actions[0];
+    assert_eq!(plan.kind, Kind::Draft);
+    assert_eq!(plan.content, TEXT);
+    assert_eq!(plan.account, "ada@example.com");
+    assert_eq!(
+        plan.target,
+        "Drafts of ada@example.com, as an answer to Ben <ben@example.org> on “Late arrival”"
+    );
+    assert!(plan.editable);
+    assert!(there.drafts().is_empty(), "nothing before the yes");
+
+    // The answer gets lost, and nobody can look afterwards either.
+    let no = || Trick::Answer(403, "", json!({}));
+    there.trick("createReply", Trick::DoAndHangUp);
+    there.trick("messages?$top", no());
+    there.trick("messages?$top", no());
+    let words = crate::exact::Edit {
+        node_id: "reply".into(),
+        title: None,
+        content: Some("Yes, until 22:00.".into()),
+        fields: None,
+    };
+    approve(&bench, &wf, "r1", vec![words]).await;
+    let row = bench.row("r1", "reply");
+    assert_eq!(row.status, "failed", "{row:?}");
+    assert_eq!(there.drafts().len(), 1);
+    assert_eq!(lines(&bench)[0].state, State::Uncertain);
+
+    // Going on finds it, and nothing is written again.
+    let status = go_on(&bench, "r1", "r2").await;
+    assert_eq!(status, RunStatus::Paused);
+    let (_, exact) = asked(&bench, "r2");
+    assert_eq!(exact.actions[0].content, "Yes, until 22:00.");
+    approve(&bench, &wf, "r2", Vec::new()).await;
+    let row = bench.row("r2", "reply");
+    assert_eq!(row.status, "succeeded", "{row:?}");
+    assert!(row.stderr.contains("already did this"), "{}", row.stderr);
+    assert_eq!(there.drafts().len(), 1);
+    let line = &lines(&bench)[0];
+    assert_eq!((line.state, line.proof), (State::Confirmed, Proof::Found));
+    assert!(line.url.starts_with("https://"));
+    let now = draft_of_run(&db, "r2", row.id).await.unwrap();
+    assert_eq!(now.state, DraftState::Waiting);
+
+    // The mail is gone before the yes: nothing to answer, so it cannot be prepared.
+    there.world().mails.retain(|mail| mail["isDraft"] == true);
+    bench.run(&wf, "r3", TEXT, json!({})).await;
+    let (_, exact) = asked(&bench, "r3");
+    assert!(exact.blocked.unwrap().contains("not in the mailbox"));
 }
