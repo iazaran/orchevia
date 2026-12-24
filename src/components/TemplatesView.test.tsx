@@ -357,6 +357,9 @@ it('filters templates by kind and search, and content needs no repository', asyn
     'placeholder',
     'Empty: a new folder in /home/me/Documents/Orchevia',
   );
+  // What it can touch is about the folder that is chosen here.
+  fireEvent.change(folder, { target: { value: '/home/me/blog' } });
+  await waitFor(() => expect(dialog).toHaveTextContent(/(?!Empty).*\/home\/me\/blog/));
 });
 
 it('lets each kind of step pick its profile, falling back to the Maker', async () => {

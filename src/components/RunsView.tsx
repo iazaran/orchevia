@@ -1759,14 +1759,15 @@ export function RunsView(): React.JSX.Element {
                   )}
                   {rehearsal && (
                     <p className="field-hint">
-                      A rehearsal: real data and real AI, but nothing was sent or changed.
+                      A rehearsal: real data and real AI. What would send or change
+                      something was held back.
                     </p>
                   )}
                   {activeRun.execution?.recoveredFrom && (
                     <p className="field-hint">
-                      This run goes on after {activeRun.execution.recoveredFrom}. It uses
-                      the results from there, except for steps that were chosen to be done
-                      again.
+                      This run goes on after {activeRun.execution.recoveredFrom}. It keeps
+                      the results from there, except of steps that were chosen to be done
+                      again or to be skipped.
                     </p>
                   )}
                 </header>

@@ -1982,7 +1982,7 @@ export function WorkflowsView(): React.JSX.Element {
           id: 'rehearse',
           label: 'Rehearse',
           icon: 'eye',
-          title: 'Real data and real AI, but nothing is sent or changed',
+          title: 'Real data and real AI, but messages and changes are held back',
           disabled: active === null || starting,
           onSelect: () => openStartForm('rehearse'),
         },
@@ -2122,7 +2122,7 @@ export function WorkflowsView(): React.JSX.Element {
                 <button
                   className="btn"
                   disabled={active === null || starting}
-                  title="Real data and real AI, but nothing is sent or changed"
+                  title="Real data and real AI, but messages and changes are held back"
                   onClick={() => openStartForm('rehearse')}
                 >
                   Rehearse

@@ -57,7 +57,7 @@ tool, the folder and what it may do. Nothing runs before you choose the button.
    no AI account.
 2. Choose **Run** and check the workflow name at the top of the form.
    Choose **Start run** to execute the local echo commands. To see first what a
-   workflow would do, choose **Rehearse**: nothing is sent or changed.
+   workflow would do, choose **Rehearse**: messages and changes are held back.
 3. Orchevia opens **Runs** at the new run. Open **Print a message** to see
    `Hello from Orchevia`, then choose **Approve & continue**. The run succeeds
    and **Finish the run** shows `Approval received`. Select **Show on canvas** to
@@ -308,7 +308,8 @@ your AIs may do**. **Allow everything, always** gives Claude Code and Codex full
 access to run commands, change files and use connected tools. **Only what
 is allowed in the program** leaves the CLI in control. If you skip the choice, the
 first run or template asks again. A step whose tool was refused fails, and for Claude Code the
-run then offers **Allow these** for just what it needed. See
+run then offers **Allow these** and shows the rules for what it needed. A rule can cover more,
+such as every use of one program or app. See
 [tool permissions](./agents.md#tool-permissions).
 
 More CLIs (GitHub Copilot CLI, Cursor CLI, Qwen Code, Amp, Aider, Goose, Kiro CLI,

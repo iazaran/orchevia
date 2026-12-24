@@ -21,7 +21,7 @@ const told = (rules: readonly string[]): string =>
 
 /**
  * What Claude refused on a step, each with what would admit it, and actions
- * (after confirmation) that allow the AI of the step just that, or give all
+ * (after confirmation) that allow the AI of the step these rules, or give all
  * agents full access. The run itself goes on separately.
  */
 export function PermissionDenials({
@@ -88,7 +88,7 @@ export function PermissionDenials({
         inherited.length > 0
           ? ` So does what all workflow steps may do: ${told(inherited)}.`
           : ''
-      } It counts in every workflow that uses this AI.`,
+      } It counts in every workflow that uses this AI, also for more than it asked for this time: ${pending.join(', ')}.`,
       confirmLabel: 'Allow these',
     }).then(async (ok) => {
       if (!ok) return;

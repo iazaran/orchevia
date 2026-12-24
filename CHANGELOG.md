@@ -49,8 +49,9 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   attached files), or another workflow that is done or failed. Choose what happens, fill in one
   or two fields and press **Try it now** to see what it finds. Many watchers need only words
   such as `invoice, order` to stay quiet until something matters.
-- Mail works with Gmail, iCloud, Yahoo, GMX and every other provider that offers IMAP. Orchevia
-  finds the server from your address, only reads, and marks nothing as read.
+- Mail works with Gmail, iCloud, Yahoo, GMX and most other providers that offer IMAP with a password.
+  Microsoft 365 and Outlook.com do not. Orchevia finds the server from your address, only reads, and
+  marks nothing as read.
 - What strangers wrote (mails, pages, titles, answers of web services) reaches an AI only as
   marked data, and a command only as one plain line of text, also after other steps changed it.
   Scripts and programs that would read it as code are refused.
@@ -81,14 +82,15 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 **Trust it before you let it work alone**
 
 - **Rehearse a workflow** ([guide](./docs/execution.md#rehearse-a-workflow)). It reads real data
-  and asks the real AI, but sends and changes nothing. You see every message, request and command
-  it would have done, with the exact text, and **Run it for real** does it. Commands are checked
-  with every option and value filled in, and Claude Code and Codex get no apps, plug-ins or hooks.
+  and asks the real AI, but holds back what would send or change something. You see every message,
+  request and command it would have done, with the exact text, and **Run it for real** does it. Only
+  commands that Orchevia knows to be reading run, checked with every option and value filled in, and
+  Claude Code and Codex get no apps, plug-ins or hooks.
 
 - **Undo what a run did to your files** ([guide](./docs/execution.md#undo-file-changes)). The run
-  page lists every file that an AI or a command changed, made or deleted. Put all of them back, or
-  only some, and bring the changes back if you change your mind. It works in every folder, without
-  Git.
+  page lists the files that an AI or a command changed, made or deleted. Put all of them back, or
+  only some, and bring the changes back if you change your mind. It works without Git. Files over
+  20 MB, very large folders and folders that tools make again are left out.
 
 - **A failed run says what went wrong and goes on** ([guide](./docs/execution.md#when-a-run-fails)).
   You read the cause in plain words, often with a fix for one click, such as **Give it 20 minutes and
@@ -121,8 +123,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **Plain words for the rest of the app too.** Runs, limits, permissions, notifications and the forms
   of an AI and of Git, GitHub, ticket and app steps say what they do. They said “CLI default”, “node”
   or `worktreeAdd`. The form of an AI starts with the few fields that matter.
-- When an AI may not use something, **Allow these** gives it only what it asked for, and is the first
-  choice.
+- When an AI may not use something, **Allow these** gives it the rules for what it asked for, shows
+  them, and is the first choice.
 - A condition offers only results that are there when it runs, and can have a third way for when it
   gets no answer.
 - Automations shows what starts by itself first, and the settings below.

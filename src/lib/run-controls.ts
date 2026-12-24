@@ -30,7 +30,7 @@ export interface FixtureResult {
 }
 export interface RunOptions {
   dryRun?: boolean;
-  /** Real data and real AI, but nothing is sent or changed (`rehearsal.ts`). */
+  /** Real data and real AI, but messages and changes are held back (`rehearsal.ts`). */
   rehearsal?: boolean;
   fixtures?: Record<string, FixtureResult[]>;
   spendLimitUsd?: number | null;

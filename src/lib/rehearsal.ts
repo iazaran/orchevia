@@ -19,7 +19,7 @@ import {
 } from './workflow';
 
 /**
- * A rehearsal reads real data and asks the real AI, but nothing is sent,
+ * A rehearsal reads real data and asks the real AI, but holds back what is sent,
  * published or changed: a step that would do so is only shown. Mirrors
  * `crates/core/src/rehearsal.rs`; `src/test/rehearsal.json` pins both.
  */

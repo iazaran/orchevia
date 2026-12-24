@@ -409,8 +409,8 @@ reuses the failed run's text. Details: [run memory](run-memory.md).
 ## Rehearse a workflow
 
 **Rehearse** shows what a workflow would do before it does anything. Choose it next to **Run**,
-or at the top of the start form. It reads real data and asks the real AI, but sends nothing and
-changes nothing. The form lists both groups before you start.
+or at the top of the start form. It reads real data and asks the real AI, but holds back what
+would send or change something. The form lists both groups before you start.
 
 | Really done                                                                                                                    | Only shown to you                                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |

@@ -89,7 +89,7 @@ const MODES: readonly {
     id: 'rehearse',
     icon: 'eye',
     label: 'Rehearse',
-    hint: 'Real data and real AI. Nothing is sent or changed.',
+    hint: 'Real data and real AI. Messages and changes are held back.',
     title: 'Rehearse',
     start: 'Start rehearsal',
   },
@@ -667,10 +667,11 @@ export function UsageLimitsDialog({
           placeholder="Optional"
         />
         <p className="field-hint">
-          What the same work would cost at the prices of the API. Orchevia knows it for
-          Claude and OpenRouter. Codex and many others do not tell it, so limit their AI
-          attempts instead. The run waits for you when it is reached; a step that is
-          running can go over it. It is not what your plan costs.
+          What the same work would cost at the prices of the API. Only what Orchevia knows
+          counts: most Claude models, and services that report it, such as OpenRouter.
+          Codex and many others do not, so limit the AI attempts too. The run waits for
+          you when it is reached; a step that is running can go over it. It is not what
+          your plan costs.
         </p>
       </div>
       <MoreSettings

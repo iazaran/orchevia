@@ -1139,8 +1139,8 @@ export function TemplatesView(): React.JSX.Element {
                     }}
                   />
                   <p className="field-hint">
-                    Choose one when your AI should work with the files in it. Else it gets
-                    a new folder.
+                    Choose one when your AI should work with the files in it. Else it
+                    works in a new folder. An AI with a folder of its own works there.
                   </p>
                 </details>
               )}
@@ -1161,7 +1161,11 @@ export function TemplatesView(): React.JSX.Element {
               )}
               <TouchDetails
                 workflow={sentTo(
-                  withRoles(useTarget.template.workflow, useRoleMap),
+                  setWorkflowDefaults(
+                    withRoles(useTarget.template.workflow, useRoleMap),
+                    useTarget.repoDir,
+                    useTarget.template.workflow.defaults?.branch ?? '',
+                  ),
                   sendTo,
                 )}
               />

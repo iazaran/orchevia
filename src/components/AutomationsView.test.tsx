@@ -52,6 +52,39 @@ describe('watcher status', () => {
   });
 });
 
+it.each([
+  ['deferred: run limit reached', 'It waits until another run is finished.'],
+  ['deferred: the monthly AI budget is used up', /The budget of this month is used up/],
+  ['deferred: an update is installing', 'It starts after the update.'],
+  ['deferred: something new', 'It waits for its turn.'],
+])('says why a start is held back: %s', async (lastStatus, says) => {
+  __setMockBackendForTests();
+  const at = '2026-10-05T08:00:00Z';
+  useAppStore.setState({
+    workflows: [],
+    watchers: [],
+    notifications: [],
+    notificationPrefs: null,
+    schedules: [
+      {
+        id: 'held',
+        name: 'Held',
+        workflowId: 'wf',
+        kind: { kind: 'oneTime', at },
+        missedPolicy: 'skip',
+        timezone: 'UTC',
+        trusted: true,
+        enabled: true,
+        nextRunAt: at,
+        deferredSlot: at,
+        lastStatus,
+      },
+    ],
+  });
+  render(<AutomationsView />);
+  expect(await screen.findByText(says)).toBeInTheDocument();
+});
+
 it('shows repository validation before allowing an enabled watcher save', async () => {
   const backend = __setMockBackendForTests();
   const workflow = createEmptyWorkflow('Review');

@@ -54,7 +54,7 @@ export const WHATS_NEW: { version: string; items: WhatsNewItem[] } = {
       id: 'rehearse-and-undo',
       icon: 'check',
       title: 'Rehearse first, undo later',
-      text: 'A rehearsal uses real data but sends and changes nothing. After a run, undo what it did to your files.',
+      text: 'A rehearsal reads real data and asks your AI, but holds back what would send or change something. After a run, put changed files back.',
       action: { label: 'Open Runs', view: 'runs' },
     },
     {
