@@ -2,6 +2,21 @@
  "'{0}' starts {1} on this computer, not {2}. Write '{3}' or '{4}' as the executable of this profile in Settings → AI agents, for the one you want.": [
   1
  ],
+ "<1>Go on in your browser.</1> The page of {0} is open there. Sign in, agree, and come back here.": [
+  0
+ ],
+ "<1>{0}</1> does it now, {1}.": [
+  0
+ ],
+ "<1>{0}</1> in “{1}”<2>{2} {3} in 30 days.</2>": [
+  0
+ ],
+ "<1>{0}</1> · Version {1}": [
+  0
+ ],
+ "<1>{0}</1>{1}{2} of {3}": [
+  0
+ ],
  "Add a step after {0}": [
   0
  ],

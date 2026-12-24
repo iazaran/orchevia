@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { collect, listed, listedNames, ROOT } from './languages/collect.mjs';
@@ -7,7 +7,8 @@ import { collectRust } from './languages/collect-rust.mjs';
 import { collectTs } from './languages/collect-ts.mjs';
 import { compile } from './languages/compile.mjs';
 import { ALSO, entries } from './languages/left-out.mjs';
-import { givesName } from './languages/words.mjs';
+import { AFTER, BEFORE } from './languages/shape.mjs';
+import { givesName, technical } from './languages/words.mjs';
 import {
   compare,
   inWorkingOrder,
@@ -150,6 +151,42 @@ test('four people get four shares that hold everything once', () => {
   const parts = [1, 2, 3, 4].flatMap((one) => share(all, `${one}/4`));
   assert.equal(parts.length, all.length);
   assert.equal(new Set(parts.map(([text]) => text)).size, all.length);
+});
+
+test('a sentence that begins with an element is a text', () => {
+  const seen = [];
+  const code = 'const a = <p><b>Stay in control.</b> Review each step.</p>;';
+  collectTs(code, 'src/x.tsx', { found: (text) => seen.push(text) });
+  assert.deepEqual(seen, ['<1>Stay in control.</1> Review each step.']);
+  assert.ok(technical('<div class="card">Hello there</div>'));
+});
+
+test('the list has every text with words that the build step takes from a page', () => {
+  const list = readList('messages');
+  const missing = [];
+  const pages = readdirSync(join(ROOT, 'src'), { recursive: true }).filter(
+    (file) => file.endsWith('.tsx') && !file.endsWith('.test.tsx'),
+  );
+  assert.ok(pages.length > 100);
+  for (const file of pages) {
+    const code = compile(readFileSync(join(ROOT, 'src', file), 'utf8'), file, {
+      runtime: './x',
+    });
+    for (const [, text] of (code ?? '').matchAll(/\b__t\(("(?:[^"\\]|\\.)*")/g)) {
+      const message = JSON.parse(text).replace(BEFORE, '').replace(AFTER, '');
+      if (
+        !Object.hasOwn(list, message) &&
+        /\p{L}{3}/u.test(message.replace(/\{\{.*?\}\}/g, ''))
+      )
+        missing.push(`${file}: ${message}`);
+    }
+  }
+  // Addresses, names of files and code in an empty field.
+  const example = /: (?:\S+|\[\{.*\}\])$/;
+  assert.deepEqual(
+    missing.filter((one) => !example.test(one)),
+    [],
+  );
 });
 
 test('a number that holds a name is known by the code that fills it', () => {

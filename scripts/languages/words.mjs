@@ -18,12 +18,14 @@ export function technical(text) {
       /^[a-z]+[A-Z]/.test(text)
     );
   return (
-    /^(?:https?:|www\.|\/|~\/|--?\w|\(prefers-|[.#][\w-]+[ {])/.test(text) ||
+    /^(?:https?:|www\.|\/|~\/|--?\w(?![^]* [^]*\.$)|\(prefers-|[.#][\w-]+[ {])/.test(
+      text,
+    ) ||
     /^(?:SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|PRAGMA|BEGIN|COMMIT|DROP|WITH|FROM|WHERE|ORDER BY|AND|ON CONFLICT)\b[^a-z]/.test(
       text,
     ) ||
     /\[\] \| \{|=>|&&|\|\||\d+px\b|^[\w-]+:\s*[\w#%.-]+;|^\w+\(/.test(text) ||
-    /^(?:git|gh|npm|npx|pnpm|yarn|bun|cargo|go|node|curl|echo|brew|sudo|cd|winget|irm|btn|pip|uv|docker) [\w.-]|^</.test(
+    /^(?:git|gh|npm|npx|pnpm|yarn|bun|cargo|go|node|curl|echo|brew|sudo|cd|winget|irm|btn|pip|uv|docker) [\w.-]|^<(?!\d+\/?>)/.test(
       text,
     )
   );
