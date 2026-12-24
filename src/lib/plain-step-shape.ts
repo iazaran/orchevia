@@ -1,8 +1,11 @@
 /**
- * The settings of a **Web page or service** or **Work on a list** step in a
- * file: refuses what the core refuses, and adds the parts a file may leave
- * out. Mirrors how serde reads `WebRequest` and `DataChange`.
+ * The settings of a **Web page or service**, **Work on a list** or **Read or
+ * save a file** step in a file: refuses what the core refuses, and adds the
+ * parts a file may leave out. Mirrors how serde reads `WebRequest`,
+ * `DataChange` and `FileWork`.
  */
+
+import { FILE_ACTIONS } from './file-step';
 
 type Fields = Record<string, unknown>;
 
@@ -132,12 +135,23 @@ function dataShape(data: Fields): void {
   }
 }
 
-/** Check and complete `http` and `data` of a step's settings, in place. */
+function fileShape(file: Fields): void {
+  choice(file, 'action', FILE_ACTIONS);
+  file.action ??= 'read';
+  text(file, 'path', '');
+  if (file.text === null) delete file.text;
+  if (file.text !== undefined) text(file, 'text');
+  if (file.replace !== undefined && typeof file.replace !== 'boolean')
+    throw new Error('Invalid replace: expected a boolean.');
+}
+
+/** Check and complete `http`, `data` and `file` of a step's settings, in place. */
 export function plainStepShape(config: Fields): void {
-  for (const name of ['http', 'data'])
+  for (const name of ['http', 'data', 'file'])
     if (config[name] === null) Reflect.deleteProperty(config, name);
   if (config.http !== undefined) httpShape(fields(config.http, 'http'));
   if (config.data !== undefined) dataShape(fields(config.data, 'data'));
+  if (config.file !== undefined) fileShape(fields(config.file, 'file'));
 }
 
 /** The same for every step of a file. */

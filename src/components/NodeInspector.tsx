@@ -1,3 +1,4 @@
+import { FileStepEditor } from './FileStepEditor';
 import { useEffect, useId, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import {
@@ -81,6 +82,7 @@ const PLAIN_EDITORS: Partial<Record<NodeKind, typeof WebStepEditor>> = {
   data: ListStepEditor,
   wait: WaitStepEditor,
   message: MessageStepEditor,
+  file: FileStepEditor,
 };
 
 function withoutPublishes(config: NodeConfig): NodeConfig {

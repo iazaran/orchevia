@@ -284,6 +284,9 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
         NodeKind::Approval => Some(Reason::Asks),
         NodeKind::Wait => Some(Reason::Waits),
         NodeKind::Message => Some(Reason::Sends),
+        NodeKind::File => (config.file.as_ref())
+            .is_some_and(crate::file_step::FileWork::writes)
+            .then_some(Reason::Changes),
         NodeKind::Ticket => {
             let tool = config.mcp_tool.as_deref().unwrap_or("").trim();
             (!marked && !tool.is_empty() && !reading_tool(tool)).then_some(Reason::App)

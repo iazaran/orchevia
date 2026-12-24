@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import shared from '../test/file-step.json';
+import {
+  asName,
+  filePath,
+  fileProblems,
+  joinPlace,
+  needsCare,
+  numberedPath,
+  splitPlace,
+  type FileWork,
+} from './file-step';
+import { originsOf } from './outside';
+import { rowsFor, tableFile } from './table-file';
+import type { Workflow, WorkflowNode } from './workflow';
+
+// `crates/core/src/file_step_tests.rs` reads the same file.
+describe('what the core and the interface share', () => {
+  it.each(shared.names)('makes a name of %j', (text, name) => {
+    expect(asName(text)).toBe(name);
+  });
+
+  it.each(shared.rows)('adds rows: $about', (row) => {
+    const add = (): unknown => rowsFor(row.head, row.text, ',', true);
+    if (row.error !== undefined) expect(add).toThrow(row.error);
+    else
+      expect(add()).toEqual({
+        lines: row.lines,
+        count: row.count,
+        leftOut: row.leftOut ?? [],
+      });
+  });
+
+  it.each(shared.tables)('makes a table of %j', (text, table) => {
+    expect(tableFile(text, ',', true)).toBe(table);
+  });
+});
+
+const step = (id: string, type: WorkflowNode['type'], file?: FileWork): WorkflowNode => ({
+  id,
+  type,
+  position: { x: 0, y: 0 },
+  config: file === undefined ? {} : { file },
+});
+const flow = (...nodes: WorkflowNode[]): Workflow => ({
+  id: 'w',
+  name: 'W',
+  schemaVersion: 6,
+  nodes,
+  edges: [],
+});
+
+describe('where a file goes', () => {
+  const saved: FileWork = { action: 'save', path: 'notes/a.md', text: 'x' };
+  const workflow = flow(step('ai', 'agent'), step('file', 'file', saved));
+  const vars = {
+    'node.ai.output': '../../.ssh/keys\nmore',
+    'node.file.output': '/work/notes/a (2).md',
+    'input.folder': '/work/My notes',
+    'input.mailSubject': '../Offer: 50%',
+    'run.date': '2026-12-24',
+  };
+  const place = (
+    action: FileWork['action'],
+    path: string,
+    outside: string[] = [],
+  ): string => filePath({ action, path, text: 'x' }, originsOf(workflow, outside), vars);
+
+  it('lets only the person choose the folder', () => {
+    expect(place('save', '{{input.folder}}/{{run.date}}.md')).toBe(
+      '/work/My notes/2026-12-24.md',
+    );
+    // What a step wrote is a name in that folder, never another place.
+    expect(place('save', 'out/{{node.ai.output}}.md')).toBe('out/ssh-keys.md');
+    expect(place('add', '{{node.file.output}}')).toBe('/work/notes/a (2).md');
+    // Reading may follow a path that a step found, unless others wrote it.
+    expect(place('read', '{{input.mailSubject}}', ['mailSubject'])).toBe('Offer- 50%');
+  });
+
+  it('says what is wrong with a path', () => {
+    expect(() => place('save', '{{node.ai.output}}.pdf')).toThrow('.pdf file');
+    expect(() => place('read', '{{node.ai.output}}')).toThrow('more than one line');
+    expect(() =>
+      filePath({ action: 'save', path: '{{node.ai}}.md' }, originsOf(workflow, []), {
+        'node.ai': '...',
+      }),
+    ).toThrow('The file has no name');
+  });
+
+  it('knows when a text is not all the person’s own', () => {
+    const care = (text: string, outside: string[] = []): boolean =>
+      needsCare({ action: 'add', path: 'a.csv', text }, originsOf(workflow, outside));
+    expect(care('{{input.folder}} {{run.date}}')).toBe(false);
+    expect(care('{{node.ai.output}}')).toBe(true);
+    expect(care('{{input.mailSubject}}', ['mailSubject'])).toBe(true);
+  });
+});
+
+describe('the settings of the step', () => {
+  it('names what is missing', () => {
+    expect(fileProblems({ action: 'list', path: ' ' })).toEqual([
+      'Choose the folder to list.',
+    ]);
+    expect(fileProblems({ action: 'save', path: '' })).toEqual([
+      'Choose the file.',
+      'Write what goes into the file.',
+    ]);
+    expect(fileProblems({ action: 'read', path: 'offer.pdf' })).toEqual([]);
+  });
+
+  it.each([
+    ['notes/a.md', 'notes', 'a.md'],
+    ['a.md', '', 'a.md'],
+    ['/a.md', '/', 'a.md'],
+    ['C:\\Work\\a.md', 'C:\\Work', 'a.md'],
+    ['C:\\a.md', 'C:\\', 'a.md'],
+    ['', '', ''],
+  ])('shows %j as a folder and a name', (path, folder, name) => {
+    expect(splitPlace(path)).toEqual({ folder, name });
+    expect(joinPlace(folder, name)).toBe(path);
+  });
+
+  it('counts files with the same name', () => {
+    expect(numberedPath('a/week.md', 1)).toBe('a/week.md');
+    expect(numberedPath('a.b/week.md', 2)).toBe('a.b/week (2).md');
+    expect(numberedPath('a.b/week', 3)).toBe('a.b/week (3)');
+  });
+});

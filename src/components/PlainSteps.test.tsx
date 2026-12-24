@@ -18,12 +18,14 @@ import {
   WaitStepEditor,
   WebStepEditor,
 } from './PlainStepEditors';
+import { FileStepEditor } from './FileStepEditor';
 
 const EDITORS = {
   http: WebStepEditor,
   data: ListStepEditor,
   wait: WaitStepEditor,
   message: MessageStepEditor,
+  file: FileStepEditor,
 };
 
 beforeEach(() => {
@@ -265,4 +267,57 @@ it('explains keys in Settings, says who uses one and warns before deleting', asy
   expect(dialog).toHaveTextContent('Forecast');
   await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
   expect(await screen.findByText(/No keys yet/)).toBeVisible();
+});
+
+it('saves a result as a file in the folder of the workflow, or in another one', async () => {
+  __setMockBackendForTests();
+  const user = userEvent.setup();
+  const stored = open('file', {
+    file: { action: 'save', path: 'Result {{run.date}}.md', text: '' },
+  });
+  expect(
+    await screen.findByText(/For example: Result \d{4}-\d\d-\d\d\.md/),
+  ).toBeVisible();
+  await user.selectOptions(
+    screen.getByLabelText('Insert a result or input…'),
+    'Result: Read the news',
+  );
+  // A folder can be typed with every sign of it, also the one between folders.
+  await user.type(screen.getByLabelText('Folder'), '~/Notes/');
+  expect(screen.getByLabelText('Folder')).toHaveValue('~/Notes/');
+  await user.type(screen.getByLabelText('Folder'), 'News');
+  const name = screen.getByLabelText('Name of the file');
+  expect(name).toHaveValue('Result {{run.date}}.md');
+  await user.selectOptions(
+    screen.getByLabelText('Put a date, result or input in the name…'),
+    'Result: Read the news',
+  );
+  expect(stored.now.file).toEqual({
+    action: 'save',
+    path: '~/Notes/News/Result {{run.date}} {{node.news.output}}.md',
+    text: '{{node.news.output}}',
+  });
+  // A name leads to no other folder.
+  await user.clear(name);
+  await user.type(name, 'a/b.csv');
+  expect(name).toHaveValue('a-b.csv');
+  expect(screen.getByText(/Ask the AI step before for JSON/)).toBeVisible();
+  await user.selectOptions(
+    screen.getByLabelText('If there is a file with this name'),
+    'Save over it',
+  );
+  expect(stored.now.file?.replace).toBe(true);
+  // Only a new file can be saved over an old one.
+  await user.selectOptions(
+    screen.getByLabelText('What to do'),
+    'Add to a file or a table',
+  );
+  expect(stored.now.file).toEqual({
+    action: 'add',
+    path: '~/Notes/News/a-b.csv',
+    text: '{{node.news.output}}',
+  });
+  await user.selectOptions(screen.getByLabelText('What to do'), 'Read a file');
+  expect(screen.getByLabelText('The file')).toHaveValue('~/Notes/News/a-b.csv');
+  expect(screen.queryByLabelText('What to add')).toBeNull();
 });

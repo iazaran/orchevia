@@ -1,7 +1,7 @@
-# Web pages, lists, waits, messages and keys
+# Web pages, lists, files, waits, messages and keys
 
 Many small jobs need no AI and no program: look at a website, keep what is new, tell me.
-Since 1.2.0 four steps do this by themselves. They cost nothing and give the same result
+Since 1.2.0 five steps do this by themselves. They cost nothing and give the same result
 every time. Put an AI step between them only where something has to be read, judged or
 written.
 
@@ -9,6 +9,7 @@ written.
 | ----------------------- | -------------------------------------------------------------------------- |
 | **Web page or service** | Reads a page, the newest entries of a site, or an online service. Can send |
 | **Work on a list**      | Keeps what matches, keeps only new items, sorts, counts, writes texts      |
+| **Read or save a file** | Saves a text, adds a row to a table, reads a file or lists a folder        |
 | **Wait**                | Pauses for up to 12 hours                                                  |
 | **Send a message**      | Writes to your Inbox, phone, Slack, Discord, Teams or email                |
 
@@ -70,6 +71,30 @@ forgets everything it remembers.
 In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one field and
 `{{itemIndex}}` its number.
 
+## Read or save a file
+
+| What to do                     | What you get                                                                                                                                  |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Save a text as a file**      | A new file. With a name that is used already, it gets a number: `News (2).md`                                                                 |
+| **Add to a file or a table**   | New lines at the end of a text, or new rows in a CSV table                                                                                    |
+| **Read a file**                | The text of a file of up to 2 MB                                                                                                              |
+| **List the files of a folder** | Name, path, date and size of each file, newest first. Combine it with **Work on a list** and **Keep only new items** to handle each file once |
+
+Without a folder, the file goes into the folder of the workflow, which the run page shows.
+`{{run.date}}` in the name is the day of the run, for example `2026-12-24`.
+
+**A table that grows by itself.** Ask an AI step for JSON with the names of your columns, such as
+`{"Date": "…", "Shop": "…", "Total": 0}`, and add it to `Invoices.csv`. Each field goes into its
+column, also when the name is written a little differently. If there is no table yet, it is made.
+Excel, Numbers, LibreOffice and Google Sheets open it.
+
+- **You choose the folder.** What an AI, a page or a mail says can only become a part of the name of
+  the file. It never leads to another folder.
+- A cell that a stranger wrote cannot be a formula. It gets a `'` in front.
+- **Undo file changes** on the run page takes back what this step wrote.
+- PDF, Word, Excel and picture files are more than a text. Let an AI step read or make them: write
+  the path of the file in its task.
+
 ## Send a message
 
 Without a choice, the message goes to your Inbox and to every service that is turned on in
@@ -101,7 +126,7 @@ that needs a missing key says so before the run starts.
 ## Rehearse first
 
 A [rehearsal](./execution.md#rehearse-a-workflow) really reads the pages and lists, and only shows
-the messages, requests and waits. Choose it next to **Run**.
+the messages, requests, saved files and waits. Choose it next to **Run**.
 
 A [dry run](./execution.md#dry-run-workflow-tests) contacts nothing and sends nothing. List steps
 do work in it, with the answers you give for the other steps, and remember no items.

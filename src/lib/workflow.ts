@@ -1,3 +1,4 @@
+import { fileProblems, fileReferences, type FileWork } from './file-step';
 import type { RunExecution } from './run-controls';
 /**
  * Workflow domain model (TypeScript mirror of `orchevia-core`).
@@ -39,6 +40,7 @@ export type NodeKind =
   | 'data'
   | 'wait'
   | 'message'
+  | 'file'
   | 'end';
 
 /** What a step that runs a workflow for each item does when an item fails. */
@@ -370,6 +372,8 @@ export interface NodeConfig {
   data?: DataChange;
   /** "Wait" steps only (v1.2.0): 1 second to 12 hours. */
   waitSecs?: number;
+  /** What a **Read or save a file** step does. */
+  file?: FileWork;
   /** "Send a message" steps only (v1.2.0): its title. The text is `message`. */
   subject?: string;
   /**
@@ -861,6 +865,7 @@ export const NODE_KINDS: readonly string[] = [
   'data',
   'wait',
   'message',
+  'file',
   'end',
 ];
 
@@ -1004,6 +1009,7 @@ const ROUTING_KINDS = new Set<NodeKind>([
   'approval',
   'data',
   'wait',
+  'file',
 ]);
 
 /** Whether a step publishes outside the machine. Mirrors `publishes` in the core. */
@@ -1179,6 +1185,7 @@ export const VALIDATION_CODES = [
   'http-invalid',
   'http-key-in-header',
   'data-invalid',
+  'file-invalid',
   'wait-time-invalid',
   'message-text-required',
   'step-variable-unknown',
@@ -1486,6 +1493,7 @@ const KIND_NAMES: Record<NodeKind, string> = {
   data: 'Data',
   wait: 'Wait',
   message: 'Message',
+  file: 'File',
   end: 'End',
 };
 
@@ -1513,7 +1521,7 @@ function variableRefProblem(
   name: string,
   nodeIds: ReadonlySet<string>,
 ): string | null {
-  if (name === 'run.id') return null;
+  if (name === 'run.id' || name === 'run.date') return null;
   const [head = '', second, third] = name.split('.');
   switch (head) {
     case 'workflow':
@@ -1614,6 +1622,10 @@ function plainStepIssues(
     for (const message of dataChangeProblems(change))
       issues.push(['data-invalid', message]);
     names = dataChangeReferences(change);
+  } else if (node.type === 'file') {
+    const work = config.file ?? { action: 'read', path: '' };
+    for (const message of fileProblems(work)) issues.push(['file-invalid', message]);
+    names = fileReferences(work);
   } else if (node.type === 'wait') {
     const secs = config.waitSecs ?? 0;
     if (!Number.isInteger(secs) || secs < 1 || secs > MAX_TIMEOUT_SECS)
@@ -2287,6 +2299,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       case 'data':
       case 'wait':
       case 'message':
+      case 'file':
         for (const [code, message, warn] of plainStepIssues(wf, node, nodeIds))
           (warn === undefined ? error : warning)(code, message, node.id);
         if (node.type === 'http') retry();
@@ -2311,6 +2324,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
       (node.type !== 'http' && config.http !== undefined) ||
       (node.type !== 'data' && config.data !== undefined) ||
       (node.type !== 'wait' && config.waitSecs !== undefined) ||
+      (node.type !== 'file' && config.file !== undefined) ||
       (node.type !== 'message' && (config.sendTo ?? config.subject) !== undefined)
     )
       error(
@@ -2650,6 +2664,11 @@ export const NODE_KIND_META: Record<
     label: 'Send a message',
     description: 'Tell yourself or your team, in the Inbox, a chat or by email.',
     accent: '#fb7185',
+  },
+  file: {
+    label: 'Read or save a file',
+    description: 'Read a file, list a folder, save a text or add a row to a table.',
+    accent: '#facc15',
   },
   end: {
     label: 'End',

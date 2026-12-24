@@ -159,6 +159,8 @@ pub struct ProposalNodeConfig {
     /// Where a message goes. A new draft does not know the services here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_to: Option<String>,
+    #[serde(default)]
+    pub file: Option<crate::file_step::FileWork>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -706,6 +708,7 @@ fn compile_proposal_inner(
                     | NodeKind::Workflow
                     | NodeKind::Http
                     | NodeKind::Message
+                    | NodeKind::File
             )
         })
         .map(|n| n.label.clone().unwrap_or_else(|| n.id.clone()))
@@ -908,11 +911,12 @@ fn parse_node_kind(kind: &str) -> Result<NodeKind, String> {
         "data" | "transform" | "changedata" => Ok(NodeKind::Data),
         "wait" | "delay" | "sleep" => Ok(NodeKind::Wait),
         "message" | "notify" | "notification" => Ok(NodeKind::Message),
+        "file" | "files" => Ok(NodeKind::File),
         "end" => Ok(NodeKind::End),
         // Reject everything else: the generator must not invent executable
         // node types (no shell, no scheduler, no triggers from generation).
         other => Err(format!(
-            "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, http, data, wait, message, end."
+            "Unknown node type '{other}'. Allowed: start, command, approval, agent, condition, git, github, ticket, mcp, workflow, http, data, wait, message, file, end."
         )),
     }
 }
@@ -1265,12 +1269,23 @@ fn compile_node_config(
                 ));
             }
         }
+        NodeKind::File => {
+            out.working_dir = config.working_dir.clone();
+            let writes = config.file.as_ref().filter(|work| work.writes());
+            if let Some(work) = writes.filter(|_| !saved) {
+                repairs.push(format!(
+                    "'{label}': writes to {}. Check that this is the right place.",
+                    work.path.trim()
+                ));
+            }
+        }
         NodeKind::Data | NodeKind::Wait | NodeKind::Start | NodeKind::End => {}
     }
     // Kept on every kind, never dropped: validation says which step has the
     // settings of another one.
     out.http = config.http.clone();
     out.data = config.data.clone();
+    out.file = config.file.clone();
     out.wait_secs = config.wait_secs;
     out.subject = config.subject.clone().filter(|v| !v.trim().is_empty());
     out.send_to = config.send_to.clone().filter(|to| saved || to == "inbox");
@@ -1894,6 +1909,7 @@ Rules (violations are rejected, be precise):
   - "http" (web page or service) reads a web page, a news feed or an API, or sends to an API. Config: "http" {{"keep":"text|links|entries|raw","method":"get|post|put|patch|delete","url":"https://...","query":[{{"name":"q","value":"{{{{input.topic}}}}"}}],"headers":[{{"name":"Accept","value":"application/json"}}],"body":{{"type":"json","text":"{{...}}"}} or {{"type":"form","fields":[{{"name":"","value":""}}]}} or {{"type":"text","text":""}},"auth":{{"type":"bearer","key":"<name of a saved key>"}} or {{"type":"header","key":"","name":"X-Api-Key"}} or {{"type":"query","key":"","name":"api_key"}} or {{"type":"basic","key":"","user":""}}}}. Variables are escaped by the step: inside JSON put them between quotes. "auth" takes the NAME of a key listed as saved below, never a value; when no saved key fits, name the key to add in "explanation". Only use addresses you are sure of from the goal or public documentation. Its result is the answer: with "keep":"text" (default) a page becomes the text a person reads and an RSS or Atom feed becomes a JSON list of title, link, date, author, summary and id; "links" adds the address of each link in a page; "entries" takes any site or channel address and returns its feed as that list; "raw" keeps the source. These addresses are free, need no key and are known to work; fill in the values, and use one of them when the goal needs such information:
 {free_services}  - "data" changes a list, table or JSON without AI. Config: "data" {{"source":"{{{{node.<key>.output}}}}","read":"auto|json|csv|lines","changes":[...],"write":"auto|csv|table|lines"}}. Changes run in order: {{"op":"take","path":"data.items"}}, {{"op":"keep","field":"price","test":"is|isNot|contains|notContains|greater|less|empty|notEmpty","value":"10"}}, {{"op":"fields","fields":[{{"from":"user.name","to":"name"}}]}}, {{"op":"sort","field":"date","descending":true}}, {{"op":"first","count":10}}, {{"op":"unique","field":"id"}}, {{"op":"new","field":"id"}} (only items that no earlier run let through; for scheduled runs that watch a list), {{"op":"total","what":"count|sum|average|smallest|largest","field":"price","by":"shop"}}, {{"op":"text","template":"- {{{{item.title}}}}: {{{{item.link}}}}"}}. Use it to shorten API answers before an Agent step reads them.
   - "wait" pauses the run. Config: "waitSecs" 1-43200.
+  - "file" works with files on this computer, without AI. Config: "file" {{"action":"read|list|save|add","path":"~/News/{{{{run.date}}}}.md","text":"{{{{node.<key>.output}}}}","replace":false}}. "read" gives the text of a text or CSV file (an Agent step reads PDF, Word and pictures); "list" gives the files of a folder, newest first, as a JSON list of name, path, changed and size; "save" writes a new text file (with "replace":false it picks a free name when that one is taken); "add" adds a line to the end of a text file, or rows to a .csv table: a JSON object or list whose fields have the names of its columns, which also starts the table. "path" starts with ~/ or is relative to the workflow's folder; {{{{run.date}}}} is the day of the run. The result of "save" and "add" is the path of the file. Prefer this to a Command, and to an Agent step that only writes a text it was given.
   - "message" sends a text to the person's Inbox and connected chat or email services. Config: "message" (required) and "subject". The person chooses where it goes after preview. Use an MCP Tool or a web request to write to other people.
 - Native Git nodes need config.gitOp with an existing tagged operation. Examples: {{"op":"status"}}, {{"op":"diffSummary"}}, {{"op":"branchCreate","name":"feature/x"}}, {{"op":"checkout","name":"feature/x"}}, {{"op":"stage","paths":["src/main.rs"]}}, {{"op":"commit","message":"Implement feature x"}}, {{"op":"worktreeAdd","path":"/tmp/feature-x","branch":"feature/x"}}, {{"op":"worktreeRemove","path":"/tmp/feature-x"}}, {{"op":"worktreeList"}}, {{"op":"remotes"}}. Never give a Git node an empty config or rely on its label as the operation.
 - Native GitHub nodes need config.githubOp with an existing tagged operation. Examples: {{"op":"prStatus"}}, {{"op":"listPrs","state":"open"}}, {{"op":"prDetails","number":12}}, {{"op":"prFiles","number":12}}, {{"op":"prChecks","number":12}}, {{"op":"createPr","title":"Feature x","base":"main","head":"feature/x","draft":true}}, {{"op":"postComment","number":12,"body":"Review note"}}, {{"op":"waitChecks","number":0}}, {{"op":"runWorkflow","workflow":"build.yml","ref":"main","inputs":{{"track":"internal"}},"artifactsDir":"artifacts"}}, {{"op":"issueDetails","number":0}}, {{"op":"listIssues","state":"open","label":"bug"}}, {{"op":"commentIssue","number":7,"body":"Fixed"}}. Include required branches, number, and title for the chosen operation.

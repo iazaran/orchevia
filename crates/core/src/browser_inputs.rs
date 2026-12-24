@@ -197,6 +197,11 @@ fn command_uses(node: &Node, printed: &Printed, found: &mut Uses) -> BTreeSet<St
     out
 }
 
+fn config_of_file(node: &Node) -> Option<&crate::file_step::FileWork> {
+    let work = node.config.file.as_ref();
+    work.filter(|_| node.kind == NodeKind::File)
+}
+
 /// The texts behind the result of a step without a program.
 fn written(node: &Node) -> Option<Vec<String>> {
     let config = &node.config;
@@ -224,6 +229,16 @@ fn uses(workflow: &Workflow, below: &HashMap<&str, Uses>) -> Uses {
         for node in &workflow.nodes {
             let out = if node.kind == NodeKind::Command {
                 command_uses(node, &printed, &mut found)
+            } else if let Some(work) = config_of_file(node) {
+                // A part of a path takes a name, and no path to another folder.
+                let path = reaching(&work.path, &printed);
+                let names = path.iter().filter(|input| !found.paths.contains(*input));
+                let names: Vec<_> = names.cloned().collect();
+                found.names.extend(names);
+                let text = work.text.as_deref().filter(|_| work.writes());
+                path.into_iter()
+                    .chain(reaching(text.unwrap_or(""), &printed))
+                    .collect()
             } else if let Some(texts) = written(node) {
                 // What it writes, or what a service answers to it.
                 texts.iter().flat_map(|t| reaching(t, &printed)).collect()

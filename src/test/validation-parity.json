@@ -82,6 +82,7 @@
     "http-invalid",
     "http-key-in-header",
     "data-invalid",
+    "file-invalid",
     "wait-time-invalid",
     "message-text-required",
     "step-variable-unknown",
@@ -4016,6 +4017,61 @@
       "issues": [
         { "code": "step-settings-misplaced", "severity": "error", "nodeId": "work" },
         { "code": "step-settings-misplaced", "severity": "error", "nodeId": "pause" }
+      ]
+    },
+    {
+      "name": "files: one that is right, and what is missing or cannot be saved",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "files",
+        "name": "Files",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "good",
+            "type": "file",
+            "config": {
+              "file": {
+                "action": "save",
+                "path": "News {{run.date}}.md",
+                "text": "{{node.none.output}}Hi"
+              }
+            }
+          },
+          { "id": "bare", "type": "file", "config": {} },
+          {
+            "id": "sheet",
+            "type": "file",
+            "config": { "file": { "action": "add", "path": "List.xlsx", "text": " " } }
+          },
+          {
+            "id": "read",
+            "type": "file",
+            "config": { "file": { "path": "{{input.gone}}", "text": "{{input.unused}}" } }
+          },
+          {
+            "id": "other",
+            "type": "wait",
+            "config": { "waitSecs": 5, "file": { "path": "a.md" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "good" },
+          { "id": "e2", "source": "good", "target": "bare" },
+          { "id": "e3", "source": "bare", "target": "sheet" },
+          { "id": "e4", "source": "sheet", "target": "read" },
+          { "id": "e5", "source": "read", "target": "other" },
+          { "id": "e6", "source": "other", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "good" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "bare" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "sheet" },
+        { "code": "file-invalid", "severity": "error", "nodeId": "sheet" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "read" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
       ]
     }
   ]

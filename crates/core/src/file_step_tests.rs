@@ -1,0 +1,500 @@
+use super::*;
+use crate::db::{RunStatus, SqliteDb};
+use crate::plain_steps_tests::{flow, step, Bench};
+use crate::workflow::Workflow;
+use serde_json::{json, Value as Json};
+use std::sync::Arc;
+
+fn nobody(_: &Path) {}
+
+fn typed(path: &Path) -> Place {
+    Place {
+        path: path.to_path_buf(),
+        free: false,
+    }
+}
+
+fn text(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// A workflow with one File step, and what its folder is.
+fn one(config: Json, folder: &Path, before: Vec<Json>) -> Workflow {
+    let mut steps = before;
+    steps.push(step(
+        "file",
+        "file",
+        json!({"file": config, "workingDir": folder}),
+    ));
+    flow("w", steps)
+}
+
+#[test]
+fn a_saved_file_never_takes_the_place_of_another_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("notes/week.md");
+    for (name, words) in [
+        ("week.md", "One"),
+        ("week (2).md", "Two"),
+        ("week (3).md", "Three"),
+    ] {
+        let done = save(&typed(&file), words, false, false, nobody).unwrap();
+        let wrote = dir.path().join("notes").join(name);
+        assert_eq!(done.wrote.as_deref(), Some(wrote.as_path()));
+        assert_eq!(text(&wrote), format!("{words}\n"));
+    }
+    save(&typed(&file), "Four\n\n", true, false, nobody).unwrap();
+    assert_eq!(text(&file), "Four\n");
+    // Nothing half written stays behind.
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("notes")).unwrap().count(),
+        3
+    );
+    let folder = save(&typed(dir.path()), "x", true, false, nobody).unwrap_err();
+    assert!(folder.contains("is a folder"), "{folder}");
+}
+
+#[test]
+fn rows_go_under_the_columns_that_a_table_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("invoices.csv");
+    let first = r#"[{"Date":"2026-12-01","Shop":"Café, Paris","Total":12.5}]"#;
+    let done = add(&typed(&file), first, true, nobody).unwrap();
+    assert_eq!(done.rows, Some(1));
+    // Excel reads the accents with the sign in front.
+    assert_eq!(
+        text(&file),
+        "\u{feff}Date,Shop,Total\n2026-12-01,\"Café, Paris\",12.5\n"
+    );
+    let next = "```json\n{\"total\": -3, \"shop\": \"=HYPERLINK(1)\", \"tax\": 1}\n```";
+    let done = add(&typed(&file), next, true, nobody).unwrap();
+    assert!(done.note.contains("tax"), "{}", done.note);
+    assert!(text(&file).ends_with("\n,'=HYPERLINK(1),-3\n"));
+    let other = add(&typed(&file), r#"{"a":1}"#, true, nobody).unwrap_err();
+    assert!(other.contains("Date, Shop, Total"), "{other}");
+    // The person's own formula stays one.
+    add(&typed(&file), "x,y,=1+1", false, nobody).unwrap();
+    assert!(text(&file).ends_with("\nx,y,=1+1\n"));
+}
+
+#[test]
+fn a_table_keeps_its_own_signs_and_its_last_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.csv");
+    std::fs::write(&file, "Name;Price\r\nTea;1,20").unwrap();
+    let again = "Name;Price\nMilk;0,90\nBread;2,10";
+    assert_eq!(
+        add(&typed(&file), again, true, nobody).unwrap().rows,
+        Some(2)
+    );
+    assert_eq!(
+        text(&file),
+        "Name;Price\r\nTea;1,20\nMilk;0,90\nBread;2,10\n"
+    );
+    let plain = dir.path().join("log.txt");
+    for line in ["one", "two\n"] {
+        add(&typed(&plain), line, true, nobody).unwrap();
+    }
+    assert_eq!(text(&plain), "one\ntwo\n");
+    std::fs::write(dir.path().join("b.csv"), [0xffu8, 0xfe, 65, 0]).unwrap();
+    assert!(add(&typed(&dir.path().join("b.csv")), "x", true, nobody).is_err());
+}
+
+#[test]
+fn a_list_becomes_a_table_when_its_file_is_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("people.csv");
+    let people = r#"[{"name":"Ana","phone":"+32 470 12 34"},{"name":"@SUM(1)"}]"#;
+    save(&typed(&file), people, false, true, nobody).unwrap();
+    assert_eq!(
+        text(&file),
+        "\u{feff}name,phone\nAna,+32 470 12 34\n'@SUM(1),\n"
+    );
+    save(&typed(&file), "a,b\n1,=2+3", true, true, nobody).unwrap();
+    assert_eq!(text(&file), "\u{feff}a,b\n1,'=2+3\n");
+}
+
+#[test]
+fn texts_of_other_programs_are_read_and_the_rest_is_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        read(&path)
+    };
+    let of = |done: Result<Done, String>| done.unwrap().text;
+    assert_eq!(of(file("a.txt", "\u{feff}é".as_bytes())), "é");
+    assert_eq!(of(file("b.txt", &[0xff, 0xfe, 0xe9, 0, 10, 0])), "é\n");
+    assert_eq!(of(file("c.csv", b"caf\xe9;1")), "café;1");
+    for (name, bytes) in [
+        ("d.pdf", &b"%PDF-1.7 text"[..]),
+        ("e.png", &[137, 80, 78, 71, 0, 1][..]),
+        ("f.bin", &[200, 1, 2, 3][..]),
+    ] {
+        let problem = file(name, bytes).unwrap_err();
+        assert!(problem.contains("Let an AI step read it"), "{problem}");
+    }
+    assert!(read(&dir.path().join("no.txt"))
+        .unwrap_err()
+        .contains("There is no 'no.txt'"));
+    assert!(read(dir.path()).unwrap_err().contains("is a folder"));
+}
+
+#[test]
+fn a_folder_is_listed_with_the_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = std::time::SystemTime::now();
+    for (name, age) in [
+        ("old.pdf", 300),
+        ("new.pdf", 10),
+        (".hidden", 1),
+        ("a$b.txt", 5),
+    ] {
+        let path = dir.path().join(name);
+        std::fs::write(&path, "x").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(now - std::time::Duration::from_secs(age))
+            .unwrap();
+    }
+    std::fs::create_dir(dir.path().join("folder")).unwrap();
+    let done = list(dir.path()).unwrap();
+    let files: Vec<Json> = serde_json::from_str(&done.text).unwrap();
+    let names: Vec<_> = files.iter().map(|f| f["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["new.pdf", "old.pdf"]);
+    assert_eq!(files[0]["size"], 1);
+    assert!(files[0]["path"].as_str().unwrap().ends_with("/new.pdf"));
+    assert!(done.note.contains("Left out 1 file"), "{}", done.note);
+    assert!(list(&dir.path().join("old.pdf"))
+        .unwrap_err()
+        .contains("is a file"));
+}
+
+#[test]
+fn a_name_is_one_plain_name() {
+    for (value, name) in [
+        ("Weekly news: 24/12\nmore", "Weekly news- 24-12"),
+        ("../../etc/passwd", "etc-passwd"),
+        ("..\\..\\x", "x"),
+        ("  .bashrc ", "bashrc"),
+        ("a?b*c|\"d\"", "a-b-c-’d’"),
+        ("..", ""),
+        ("Übung über Käse", "Übung über Käse"),
+    ] {
+        assert_eq!(as_name(value), name, "{value}");
+    }
+    assert!(as_name(&"é".repeat(500)).chars().count() <= MAX_NAME);
+}
+
+#[test]
+fn only_the_person_chooses_the_folder() {
+    let folder = if cfg!(windows) { "C:/work" } else { "/work" };
+    let here = |config: Json, watcher: &str, vars: &[(&str, &str)]| {
+        let before = vec![
+            step(
+                "ai",
+                "agent",
+                json!({"agentProfileId": "p", "prompt": "{{input.mailText}}"}),
+            ),
+            step(
+                "own",
+                "agent",
+                json!({"agentProfileId": "p", "prompt": "Pick a file"}),
+            ),
+            step(
+                "kept",
+                "file",
+                json!({"file": {"action": "save", "path": "a.md", "text": "x"}}),
+            ),
+        ];
+        let wf = one(config, Path::new(folder), before);
+        let mut inputs: HashMap<String, String> = vars
+            .iter()
+            .filter_map(|(name, value)| {
+                Some((name.strip_prefix("input.")?.into(), (*value).into()))
+            })
+            .collect();
+        inputs.insert("watcherKind".into(), watcher.into());
+        let origins = Origins::of_run(&wf, &inputs, None);
+        let vars = vars
+            .iter()
+            .map(|(n, v)| ((*n).to_string(), (*v).to_string()))
+            .collect();
+        let node = wf.nodes.iter().find(|n| n.id == "file").unwrap();
+        place(node, &origins, &vars, Some(folder)).map(|place| {
+            let path = crate::paths::with_slashes(&place.path);
+            (
+                path.strip_prefix(folder).unwrap_or(&path).to_string(),
+                place.free,
+            )
+        })
+    };
+    let save = |path: &str| json!({"action": "save", "path": path, "text": "x"});
+    let read = |path: &str| json!({"action": "read", "path": path});
+    // What a mail says is a name, also after an AI step worked on it.
+    let mail = [
+        ("input.mailSubject", "../../x"),
+        ("input.mailText", "Hello"),
+    ];
+    assert_eq!(
+        here(save("mails/{{input.mailSubject}}.md"), "NewMail", &mail),
+        Ok(("/mails/x.md".into(), true))
+    );
+    let told = [
+        ("input.mailText", "Hello"),
+        ("node.ai.output", "/etc/passwd"),
+    ];
+    for config in [save("{{node.ai.output}}"), read("{{node.ai.output}}")] {
+        assert_eq!(
+            here(config, "NewMail", &told),
+            Ok(("/etc-passwd".into(), true))
+        );
+    }
+    // An AI that read nothing of others may say which file to read, and not
+    // which one to write.
+    let own = [("node.own.output", "docs/a.md")];
+    assert_eq!(
+        here(read("{{node.own.output}}"), "", &own),
+        Ok(("/docs/a.md".into(), false))
+    );
+    assert_eq!(
+        here(save("{{node.own.output}}"), "", &own),
+        Ok(("/docs-a.md".into(), true))
+    );
+    // The person's own words lead anywhere, and so does the place of a file.
+    let kept = format!("{folder}/other/a (2).md");
+    assert_eq!(
+        here(
+            save("{{input.where}}/b.md"),
+            "",
+            &[("input.where", "docs/x")]
+        ),
+        Ok(("/docs/x/b.md".into(), false))
+    );
+    assert_eq!(
+        here(
+            read("{{node.kept.output}}"),
+            "",
+            &[("node.kept.output", &kept)]
+        ),
+        Ok(("/other/a (2).md".into(), false))
+    );
+    let names = [("input.filePath", kept.as_str())];
+    assert_eq!(
+        here(read("{{input.filePath}}"), "FolderChanged", &names),
+        Ok(("/other/a (2).md".into(), false))
+    );
+    for (path, vars) in [
+        ("{{node.own.output}}.md", vec![("node.own.output", " .. ")]),
+        ("a\nb.md", vec![]),
+        ("report.PDF", vec![]),
+        ("{{input.where}}", vec![("input.where", "x.docx")]),
+    ] {
+        assert!(here(save(path), "", &vars).is_err(), "{path}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_followed_only_when_the_person_named_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real.txt");
+    std::fs::write(&real, "one\n").unwrap();
+    let link = dir.path().join("link.txt");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    add(&typed(&link), "two", false, nobody).unwrap();
+    assert_eq!(text(&real), "one\ntwo\n");
+    save(&typed(&link), "three", true, false, nobody).unwrap();
+    assert_eq!(text(&real), "three\n");
+    assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+    let free = Place {
+        path: link,
+        free: true,
+    };
+    assert!(add(&free, "x", false, nobody)
+        .unwrap_err()
+        .contains("is a link"));
+    assert!(save(&free, "x", true, false, nobody).is_err());
+    // A new file beside it is fine.
+    assert!(save(&free, "x", false, false, nobody)
+        .unwrap()
+        .text
+        .ends_with("link (2).txt"));
+}
+
+#[tokio::test]
+async fn a_run_reads_lists_and_writes_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = crate::paths::real(dir.path()).unwrap();
+    std::fs::write(folder.join("in.txt"), "Two\nOne").unwrap();
+    let bench = Bench::new();
+    let wf = one(
+        json!({"action": "add", "path": "log.txt", "text": "{{run.date}} {{node.save.output}}"}),
+        &folder,
+        vec![
+            step(
+                "read",
+                "file",
+                json!({"workingDir": folder, "file": {"path": "in.txt"}}),
+            ),
+            step(
+                "list",
+                "file",
+                json!({"workingDir": folder, "file": {"action": "list", "path": "."}}),
+            ),
+            step(
+                "sort",
+                "data",
+                json!({"data": {"source": "{{node.read.output}}", "changes": [{"op": "sort"}]}}),
+            ),
+            step(
+                "save",
+                "file",
+                json!({"workingDir": folder, "file": {"action": "save", "path": "out/{{input.list}} {{run.date}}.txt", "text": "{{node.sort.output}}"}}),
+            ),
+        ],
+    );
+    let issues = crate::workflow::validate_workflow(&wf);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert_eq!(
+        bench.run(&wf, "r1", "Shop", json!({})).await,
+        RunStatus::Succeeded
+    );
+    let day = chrono::Local::now().format("%Y-%m-%d");
+    let saved = folder.join(format!("out/Shop {day}.txt"));
+    assert_eq!(text(&saved), "One\nTwo\n");
+    assert_eq!(
+        bench.row("r1", "save").stdout,
+        crate::paths::with_slashes(&saved)
+    );
+    assert_eq!(
+        text(&folder.join("log.txt")),
+        format!("{day} {}\n", crate::paths::with_slashes(&saved))
+    );
+    assert!(bench.row("r1", "list").stdout.contains("\"in.txt\""));
+    let files = crate::outputs::list_run_files(&bench.db, "r1").unwrap();
+    let mut names: Vec<_> = files.files.iter().map(|f| f.path.clone()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [&folder.join("log.txt"), &saved].map(|path| path.to_string_lossy().into_owned())
+    );
+}
+
+#[tokio::test]
+async fn a_rehearsal_writes_nothing_and_says_where() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("in.txt"), "Hello").unwrap();
+    let bench = Bench::new();
+    let before = step(
+        "read",
+        "file",
+        json!({"workingDir": dir.path(), "file": {"path": "in.txt"}}),
+    );
+    let config = json!({"action": "save", "path": "out.txt", "text": "{{node.read.output}}!"});
+    let wf = one(config, dir.path(), vec![before]);
+    let status = bench.run(&wf, "r1", "x", json!({"rehearsal": true})).await;
+    assert_eq!(status, RunStatus::Succeeded);
+    assert_eq!(bench.row("r1", "read").stdout, "Hello");
+    let about: Json = serde_json::from_str(&bench.row("r1", "file").structured_json).unwrap();
+    let what = about["rehearsed"]["what"].as_str().unwrap();
+    assert!(
+        what.starts_with("Save the file ") && what.ends_with("/out.txt"),
+        "{what}"
+    );
+    assert_eq!(about["rehearsed"]["text"], "Hello!");
+    assert!(!dir.path().join("out.txt").exists());
+}
+
+#[tokio::test]
+async fn a_written_file_can_be_put_back_and_its_neighbours_are_not_touched() {
+    let store = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = crate::paths::real(dir.path()).unwrap();
+    let table = folder.join("table.csv");
+    std::fs::write(&table, "a\n1\n").unwrap();
+    std::fs::write(folder.join("other.txt"), "mine").unwrap();
+    let bench = Bench {
+        db: Arc::new(SqliteDb::open(&store.path().join("orchevia.db")).unwrap()),
+        cancel: crate::engine::CancellationRegistry::default(),
+    };
+    let before = step(
+        "new",
+        "file",
+        json!({"workingDir": folder, "file": {"action": "save", "path": "new.txt", "text": "x"}}),
+    );
+    let wf = one(
+        json!({"action": "add", "path": "table.csv", "text": "2"}),
+        &folder,
+        vec![before],
+    );
+    assert_eq!(
+        bench.run(&wf, "r1", "x", json!({})).await,
+        RunStatus::Succeeded
+    );
+    let changes = crate::undo::changes(&bench.db, "r1").unwrap();
+    let mut names: Vec<_> = changes.files.iter().map(|f| f.rel_path.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["new.txt", "table.csv"]);
+    let chosen: Vec<crate::undo::ChosenFile> = changes
+        .files
+        .iter()
+        .map(|f| crate::undo::ChosenFile {
+            path: f.path.clone(),
+            seen: f.seen.clone(),
+        })
+        .collect();
+    crate::undo::put_back(&bench.db, "r1", &chosen, false).unwrap();
+    assert_eq!(text(&table), "a\n1\n");
+    assert!(!folder.join("new.txt").exists());
+    assert_eq!(text(&folder.join("other.txt")), "mine");
+}
+
+#[test]
+fn what_a_step_misses_is_said_before_it_runs() {
+    let codes = |config: Json| -> Vec<String> {
+        let wf = one(config, Path::new("/work"), Vec::new());
+        crate::workflow::validate_workflow(&wf)
+            .into_iter()
+            .map(|i| i.message)
+            .collect()
+    };
+    assert_eq!(codes(json!({"path": "a.txt"})), Vec::<String>::new());
+    assert_eq!(
+        codes(json!({"action": "list", "path": " "})),
+        ["Choose the folder to list."]
+    );
+    assert_eq!(
+        codes(json!({"action": "save", "path": ""})),
+        ["Choose the file.", "Write what goes into the file."]
+    );
+    assert!(codes(json!({"action": "add", "path": "a.xlsx", "text": "x"}))[0].contains(".xlsx"));
+    assert!(codes(json!({"path": "{{input.nothing}}"}))[0].contains("nothing"));
+    // A text that is not used asks for nothing.
+    assert!(codes(json!({"path": "a", "text": "{{input.nothing}}"})).is_empty());
+}
+
+/// `src/lib/file-step.test.ts` reads the same file.
+#[test]
+fn the_interface_shows_the_same_names_and_rows() {
+    let shared: Json =
+        serde_json::from_str(include_str!("../../../src/test/file-step.json")).unwrap();
+    for pair in shared["names"].as_array().unwrap() {
+        assert_eq!(as_name(pair[0].as_str().unwrap()), pair[1], "{pair}");
+    }
+    for case in shared["rows"].as_array().unwrap() {
+        let of = |name: &str| case[name].as_str().unwrap_or_default();
+        match crate::data::rows_for(of("head"), of("text"), ',', true) {
+            Ok(new) => {
+                assert_eq!(new.lines, of("lines"), "{}", of("about"));
+                assert_eq!(json!(new.count), case["count"], "{}", of("about"));
+                let left = case.get("leftOut").cloned().unwrap_or(json!([]));
+                assert_eq!(json!(new.left_out), left, "{}", of("about"));
+            }
+            Err(problem) => assert_eq!(problem, of("error"), "{}", of("about")),
+        }
+    }
+    for pair in shared["tables"].as_array().unwrap() {
+        let made = crate::data::table_file(pair[0].as_str().unwrap(), ',', true).unwrap();
+        assert_eq!(made, pair[1], "{pair}");
+    }
+}

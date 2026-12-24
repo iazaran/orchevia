@@ -862,11 +862,10 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         ) {
             continue;
         }
-        let Some(node) = workflow
-            .nodes
-            .iter()
-            .find(|n| n.id == row.node_id && matches!(n.kind, NodeKind::Agent | NodeKind::Command))
-        else {
+        let Some(node) = workflow.nodes.iter().find(|n| {
+            n.id == row.node_id
+                && matches!(n.kind, NodeKind::Agent | NodeKind::Command | NodeKind::File)
+        }) else {
             continue;
         };
         let metadata =
@@ -876,6 +875,11 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
             || metadata["notDispatched"] == true
             || metadata["simulated"] == true
         {
+            continue;
+        }
+        // It says itself which file it wrote, and it changes nothing else.
+        let wrote = metadata["file"]["wrote"].as_str();
+        if node.kind == NodeKind::File && wrote.is_none() {
             continue;
         }
         let Some(folder) = step_folder(node, &metadata, &workflow, &profiles, workspace.as_deref())
@@ -897,7 +901,9 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         }
         // A workflow edited since a pre-snapshot run must never be able to
         // add outputs retroactively. Honor only the old step's own reply.
-        let paths = if immutable {
+        let paths = if let Some(wrote) = wrote.filter(|_| node.kind == NodeKind::File) {
+            vec![wrote.to_string()]
+        } else if immutable {
             if node.kind == NodeKind::Agent {
                 let count = run
                     .inputs
@@ -923,7 +929,7 @@ fn collect(db: &SqliteDb, run_id: &str) -> Result<Collected, String> {
         }
         // Without a copy of the workflow as it ran, its folder today may be
         // another one: only a folder the step recorded is searched for changes.
-        if immutable || metadata.get("outputFolder").is_some() {
+        if node.kind != NodeKind::File && (immutable || metadata.get("outputFolder").is_some()) {
             steps.insert(canonical.clone());
         }
         roots.insert(canonical);

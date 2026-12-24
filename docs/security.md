@@ -259,6 +259,9 @@ can read the configuration, including any embedded secrets.
   content of the workflow and of those that it runs, and to the risks of its steps at that time. It is
   a setting of this computer: not part of a workflow, an export or a backup, so an imported workflow
   always asks.
+- **Files.** The step **Read or save a file** writes only where the person chose. A text of an AI, a
+  page or a mail can only be a part of the name, without `/`, `..` or signs that a shell reads, and a
+  link with such a name is not followed. Cells that others wrote cannot be formulas.
 - **Undo.** Copies of files that a run may change stay on this computer for 14 days, readable only by
   the person ([undo file changes](./execution.md#undo-file-changes)). They can hold private files of
   the folder, such as `.env`. They are not in backups and never sent. A restore never follows a link

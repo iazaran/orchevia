@@ -9,6 +9,7 @@
  * convert, so nothing disappears silently. Both directions are pure: the
  * result is checked by the normal workflow validation before it is saved.
  */
+import { fileText } from './file-step';
 import { serviceName } from './ai-services';
 import type { DataOp } from './data-change';
 import { dataChangeText } from './plain-steps';
@@ -106,6 +107,7 @@ const KIND_LABEL: Record<WorkflowNode['type'], string> = {
   data: 'Work on a list',
   wait: 'Wait',
   message: 'Send a message',
+  file: 'Read or save a file',
   end: 'End',
 };
 
@@ -646,6 +648,7 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
         break;
       case 'data':
       case 'message':
+      case 'file':
         nodes.push({
           id,
           name,
@@ -656,11 +659,13 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
           notes:
             node.type === 'data'
               ? `${dataChangeText(c.data)} of ${c.data?.source ?? ''}. Replace with the matching n8n list nodes.`
-              : `Sends: ${c.message ?? ''}. Replace with the node of your chat or email service.`,
+              : node.type === 'file'
+                ? `${fileText(c.file)} (${c.file?.path ?? ''}). Replace with Read/Write Files from Disk.`
+                : `Sends: ${c.message ?? ''}. Replace with the node of your chat or email service.`,
           notesInFlow: true,
         });
         notes.add(
-          'Steps that work on a list or send a message become placeholders that say what they do.',
+          'Steps that work on a list, use a file or send a message become placeholders that say what they do.',
         );
         break;
       case 'workflow':

@@ -154,6 +154,7 @@ export const isEffectful = (kind: NodeKind): boolean =>
     'workflow',
     'http',
     'message',
+    'file',
   ].includes(kind);
 
 /**

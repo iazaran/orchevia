@@ -1,4 +1,5 @@
 import { referencedVariables } from './agents';
+import { writesFile } from './file-step';
 import type { WatcherKind } from './scheduler';
 import {
   programName,
@@ -72,6 +73,8 @@ export function templatesOf(node: WorkflowNode): unknown {
       return config.http;
     case 'data':
       return config.data;
+    case 'file':
+      return [config.file?.path, writesFile(config.file) ? config.file?.text : ''];
     case 'workflow':
       return [config.workflowInputs, config.forEach];
     case 'git':
@@ -93,13 +96,24 @@ export function variablesIn(value: unknown): string[] {
 
 /** Which values of a run hold a text of somebody else, by the name that a
  * template uses. */
-export type Origins = ReadonlyMap<string, Outside>;
+export interface Origins extends ReadonlyMap<string, Outside> {
+  /** The steps whose result is the place of a file that they wrote. */
+  readonly places: ReadonlySet<string>;
+}
 
 const STRENGTH: readonly Outside[] = ['file', 'link', 'told', 'text'];
 
 /** What the result of a step is made of. Mirrors `Origins::result_of`. */
 function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
   if (node.type === 'http') return 'text';
+  if (node.type === 'file') {
+    const { file } = node.config;
+    // A file can hold words of anybody. Names in a folder are safe.
+    if (!writesFile(file)) return file?.action === 'list' ? undefined : 'text';
+    return referencedVariables(file?.path ?? '').some((name) => origins.has(name))
+      ? 'file'
+      : undefined;
+  }
   const read = variablesIn(templatesOf(node))
     // Files that the person puts into a folder are theirs.
     .filter((name) => name !== 'input.filePath' && name !== 'input.filePaths')
@@ -117,7 +131,12 @@ function resultOf(node: WorkflowNode, origins: Origins): Outside | undefined {
 
 /** Follow the texts from step to step. Mirrors `Origins::new`. */
 export function originsOf(workflow: Workflow, inputs: readonly string[]): Origins {
-  const found = new Map<string, Outside>();
+  const places = new Set(
+    workflow.nodes
+      .filter((node) => node.type === 'file' && writesFile(node.config.file))
+      .map((node) => node.id),
+  );
+  const found = Object.assign(new Map<string, Outside>(), { places });
   for (const name of inputs) {
     const kind = OUTSIDE_INPUTS[name];
     if (kind !== undefined) found.set(`input.${name}`, kind);

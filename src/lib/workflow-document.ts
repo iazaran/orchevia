@@ -71,6 +71,7 @@ const configKeys = [
   'http',
   'data',
   'waitSecs',
+  'file',
   'subject',
   'sendTo',
 ];

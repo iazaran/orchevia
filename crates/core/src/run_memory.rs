@@ -416,6 +416,7 @@ fn kind_label(kind: NodeKind) -> &'static str {
         NodeKind::Data => "list",
         NodeKind::Wait => "wait",
         NodeKind::Message => "message",
+        NodeKind::File => "file",
         NodeKind::Start => "start",
         NodeKind::End => "end",
     }

@@ -7,7 +7,7 @@ import { OUTSIDE_INPUTS } from './outside';
  */
 
 /** Control characters, line separators and the marks that reorder text. */
-const INVISIBLE =
+export const INVISIBLE =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffd]|[\u{e0000}-\u{e007f}]/u;
 

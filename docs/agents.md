@@ -480,6 +480,7 @@ own message said that the command failed. Orchevia does not guess from that text
 Agent prompts are small deterministic templates:
 
 - `{{workflow.name}}`, `{{workflow.id}}`
+- `{{run.date}}` — the day the run started, as `2026-12-24`
 - `{{run.id}}` — the current run's unique ID, useful for [run outputs](./workflow-schema.md#run-outputs)
 - `{{node.<id>}}` / `{{node.<id>.output}}` — stdout of a completed upstream node
 - `{{node.<id>.status}}`, `{{node.<id>.exitCode}}`

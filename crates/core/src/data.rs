@@ -447,9 +447,9 @@ fn read_lines(text: &str) -> Value {
     )
 }
 
-/// The first line names the columns. Commas, semicolons and tabs all work:
-/// spreadsheets in many countries write semicolons.
-fn read_csv(text: &str) -> Value {
+/// The sign between the cells of the first line. Commas, semicolons and tabs
+/// all work: spreadsheets in many countries write semicolons.
+fn cell_sign(text: &str) -> char {
     let mut inside = false;
     let head: String = text
         .chars()
@@ -467,6 +467,11 @@ fn read_csv(text: &str) -> Value {
             split = other;
         }
     }
+    split
+}
+
+/// The rows of a table that are not empty, the first line too.
+fn cells_of(text: &str, split: char) -> Vec<Vec<String>> {
     let mut rows: Vec<Vec<String>> = vec![Vec::new()];
     let mut cell = String::new();
     let mut quoted = false;
@@ -498,9 +503,13 @@ fn read_csv(text: &str) -> Value {
         }
     }
     end_cell(&mut rows, &mut cell);
-    let mut rows = rows
-        .into_iter()
-        .filter(|row| row.iter().any(|cell| !cell.trim().is_empty()));
+    rows.retain(|row| row.iter().any(|cell| !cell.trim().is_empty()));
+    rows
+}
+
+/// The first line names the columns.
+fn read_csv(text: &str) -> Value {
+    let mut rows = cells_of(text, cell_sign(text)).into_iter();
     let names: Vec<String> = rows
         .next()
         .unwrap_or_default()
@@ -592,16 +601,9 @@ fn write(value: &Value, how: WriteAs) -> Result<String, String> {
         },
         WriteAs::Csv => {
             let (names, rows) = table(value)?;
-            let cell = |text: &String| {
-                if text.contains([',', '"', '\n', '\r']) {
-                    format!("\"{}\"", text.replace('"', "\"\""))
-                } else {
-                    text.clone()
-                }
-            };
             std::iter::once(&names)
                 .chain(&rows)
-                .map(|row| row.iter().map(cell).collect::<Vec<_>>().join(","))
+                .map(|row| csv_line(row, ','))
                 .collect::<Vec<_>>()
                 .join("\n")
         }
@@ -626,6 +628,185 @@ fn write(value: &Value, how: WriteAs) -> Result<String, String> {
             lines.join("\n")
         }
     })
+}
+
+fn csv_line(row: &[String], sign: char) -> String {
+    let cell = |text: &String| {
+        if text.contains([sign, '"', '\n', '\r']) {
+            format!("\"{}\"", text.replace('"', "\"\""))
+        } else {
+            text.clone()
+        }
+    };
+    row.iter()
+        .map(cell)
+        .collect::<Vec<_>>()
+        .join(&sign.to_string())
+}
+
+// -- Tables in files -------------------------------------------------------------
+
+/// New lines for a table in a file.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct NewRows {
+    /// With the names of the columns first when the table has none yet.
+    pub lines: String,
+    pub count: usize,
+    /// Fields that no column of the table has.
+    pub left_out: Vec<String>,
+}
+
+/// A spreadsheet works out a cell that starts like a formula, so a text of
+/// others gets a sign in front that makes it a text. Numbers stay numbers.
+fn no_formula(cell: String) -> String {
+    let start = cell.trim_start().chars().next();
+    let formula = cell.starts_with(['\t', '\r'])
+        || matches!(start, Some('=' | '@'))
+        || (matches!(start, Some('+' | '-' | '＝' | '＋' | '－' | '＠'))
+            && cell
+                .chars()
+                .any(|c| !c.is_ascii_digit() && !" +-.,()/%€$£".contains(c)));
+    if formula {
+        format!("'{cell}")
+    } else {
+        cell
+    }
+}
+
+/// "Invoice number", `invoice_number` and `invoiceNumber` are one column.
+fn column_key(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// One row of a table.
+type Cells = Vec<String>;
+
+/// What a text holds as a table: the names of its columns, when it says them,
+/// and its rows.
+fn as_table(text: &str) -> Result<(Option<Cells>, Vec<Cells>), String> {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    let inner = fenced(text).map_or(text, str::trim);
+    let json = [text, inner]
+        .into_iter()
+        .find_map(|text| serde_json::from_str::<Value>(text).ok());
+    if let Some(value) = json.filter(|v| matches!(v, Value::List(_) | Value::Record(_))) {
+        let (names, rows) = table(&value)?;
+        return Ok((Some(names), rows));
+    }
+    if text.starts_with(['{', '[']) {
+        return Err("The data is not complete JSON. It may have been cut off.".into());
+    }
+    Ok((None, cells_of(inner, cell_sign(inner))))
+}
+
+/// Rows for the end of a table that starts with `head`. The text is JSON, or
+/// lines as in a CSV file. `guard`: it is not all the person's own.
+pub(crate) fn rows_for(head: &str, text: &str, sign: char, guard: bool) -> Result<NewRows, String> {
+    let head = head.trim_start_matches('\u{feff}');
+    let clean = |cell: String| if guard { no_formula(cell) } else { cell };
+    let (names, rows) = as_table(text)?;
+    if head.trim().is_empty() {
+        let rows: Vec<Vec<String>> = (names.into_iter().chain(rows))
+            .map(|row| row.into_iter().map(clean).collect())
+            .collect();
+        let lines: Vec<String> = rows.iter().map(|row| csv_line(row, sign)).collect();
+        return Ok(NewRows {
+            lines: lines.join("\n"),
+            // The first line names the columns.
+            count: rows.len().saturating_sub(1),
+            left_out: Vec::new(),
+        });
+    }
+    let sign = if sign == '\t' { sign } else { cell_sign(head) };
+    let columns = cells_of(head, sign).into_iter().next().unwrap_or_default();
+    let keys: Vec<String> = columns.iter().map(|name| column_key(name)).collect();
+    let mut left_out = Vec::new();
+    let rows: Vec<Vec<String>> = match names {
+        None => {
+            // The names again, as an AI often writes them.
+            let again = |row: &Vec<String>| {
+                row.len() > 1
+                    && row
+                        .iter()
+                        .map(|cell| column_key(cell))
+                        .eq(keys.iter().cloned())
+            };
+            let skip = usize::from(rows.first().is_some_and(again));
+            rows.into_iter().skip(skip).collect()
+        }
+        Some(names) => {
+            let mut places: Vec<Option<usize>> = names
+                .iter()
+                .map(|name| {
+                    let key = column_key(name);
+                    let same = columns
+                        .iter()
+                        .position(|column| column.trim() == name.trim());
+                    same.or_else(|| {
+                        keys.iter()
+                            .position(|known| *known == key && !key.is_empty())
+                    })
+                })
+                .collect();
+            // A plain list has no names of its own.
+            if names == ["value"] && places == [None] {
+                places = vec![Some(0)];
+            }
+            if !names.is_empty() && places.iter().all(Option::is_none) {
+                return Err(format!(
+                    "The table has none of these fields: {}. Its columns are {}.",
+                    names.join(", "),
+                    columns.join(", ")
+                ));
+            }
+            left_out.extend(
+                (names.iter().zip(&places))
+                    .filter(|(_, place)| place.is_none())
+                    .map(|(name, _)| name.clone()),
+            );
+            rows.into_iter()
+                .map(|row| {
+                    let mut cells = vec![String::new(); columns.len()];
+                    for (cell, place) in row.into_iter().zip(&places) {
+                        if let Some(at) = place {
+                            cells[*at] = cell;
+                        }
+                    }
+                    cells
+                })
+                .collect()
+        }
+    };
+    let lines: Vec<String> = rows
+        .into_iter()
+        .map(|row| csv_line(&row.into_iter().map(clean).collect::<Vec<_>>(), sign))
+        .collect();
+    Ok(NewRows {
+        count: lines.len(),
+        lines: lines.join("\n"),
+        left_out,
+    })
+}
+
+/// A text as the content of a new table file. JSON becomes a table.
+pub(crate) fn table_file(text: &str, sign: char, guard: bool) -> Result<String, String> {
+    let (names, rows) = as_table(text)?;
+    if names.is_some() {
+        return rows_for("", text, sign, guard).map(|new| new.lines);
+    }
+    let safe = |cell: &String| no_formula(cell.clone()) == *cell;
+    if !guard || rows.iter().flatten().all(safe) {
+        return Ok(text.trim().to_string());
+    }
+    let sign = cell_sign(text);
+    let lines: Vec<String> = rows
+        .into_iter()
+        .map(|row| csv_line(&row.into_iter().map(no_formula).collect::<Vec<_>>(), sign))
+        .collect();
+    Ok(lines.join("\n"))
 }
 
 // -- Changing --------------------------------------------------------------------

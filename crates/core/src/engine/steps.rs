@@ -1,8 +1,9 @@
-//! Steps without a program (v1.2.0): Web request, Change data, Wait and Send
-//! a message.
+//! Steps without a program (v1.2.0): Web request, Change data, Wait, Send a
+//! message and File.
 
 use super::*;
 use crate::workflow::Workflow;
+use std::path::Path;
 use std::time::SystemTime;
 
 /// A step's text in a message. Chat services refuse longer ones.
@@ -292,6 +293,101 @@ pub(super) async fn wait(db: &SqliteDb, task: &TaskInput, flag: &Arc<AtomicBool>
     }
     let text = format!("Waited {}.", wait_text(secs));
     live.succeed(&text, &serde_json::json!({ "waitUntil": shown }))
+}
+
+/// Where a File step works and what it writes there.
+fn file_place(
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<(crate::file_step::Place, String), String> {
+    let work = task.node.config.file.clone().unwrap_or_default();
+    let folder = command_working_dir(task);
+    let place = crate::file_step::place(&task.node, &task.origins, vars, folder)?;
+    let text = match work.text.filter(|_| work.action.writes()) {
+        Some(text) => crate::prompt::render_prompt_strict(&text, vars)?,
+        None => String::new(),
+    };
+    Ok((place, text))
+}
+
+/// What a rehearsal says about a file that it does not write.
+pub(super) fn file_plan(
+    task: &TaskInput,
+    vars: &HashMap<String, String>,
+) -> Result<(String, String), String> {
+    use crate::file_step::FileAction;
+    let (place, text) = file_place(task, vars)?;
+    let work = task.node.config.file.clone().unwrap_or_default();
+    let does = match work.action {
+        FileAction::Read => "Read",
+        FileAction::List => "List the files of",
+        FileAction::Save if work.replace => "Save, over the one before,",
+        FileAction::Save => "Save the file",
+        FileAction::Add => "Add to",
+    };
+    let path = crate::paths::with_slashes(&place.path);
+    Ok((format!("{does} {path}"), text))
+}
+
+pub(super) async fn file(
+    db: &Arc<SqliteDb>,
+    task: &TaskInput,
+    flag: &Arc<AtomicBool>,
+) -> TaskOutcome {
+    use crate::file_step::{self, FileAction};
+    if flag.load(Ordering::SeqCst) {
+        return TaskOutcome::Cancelled;
+    }
+    let live = Live::start(db, task);
+    let (place, text) = match live.vars().and_then(|vars| file_place(task, &vars)) {
+        Ok(found) => found,
+        Err(problem) => return live.fail(&problem),
+    };
+    let work = task.node.config.file.clone().unwrap_or_default();
+    let guard = file_step::needs_care(&work, &task.origins);
+    let (run, node) = (task.run_id.clone(), task.node.id.clone());
+    let done = tokio::task::spawn_blocking({
+        let db = Arc::clone(db);
+        move || {
+            // The person can put the file back later (`undo.rs`).
+            let follow = |file: &Path| crate::undo::begin_file(&db, &run, &node, file);
+            if work.action.writes() && text.trim().is_empty() {
+                return Err("The text is empty, so there is nothing to write.".into());
+            }
+            match work.action {
+                FileAction::Read => file_step::read(&place.path),
+                FileAction::List => file_step::list(&place.path),
+                FileAction::Save => file_step::save(&place, &text, work.replace, guard, follow),
+                FileAction::Add => file_step::add(&place, &text, guard, follow),
+            }
+        }
+    });
+    let done = match done.await {
+        Ok(Ok(done)) => done,
+        Ok(Err(problem)) => return live.fail(&problem),
+        Err(_) => return live.fail("The file could not be used."),
+    };
+    let mut about = serde_json::json!({ "file": {
+        "wrote": done.wrote.as_deref().map(crate::paths::with_slashes),
+        "rows": done.rows,
+    }});
+    let folder = done.wrote.as_deref().and_then(Path::parent);
+    if let Some(folder) = folder.and_then(|folder| crate::paths::real(folder).ok()) {
+        about["outputFolder"] = serde_json::json!(folder);
+    }
+    let cut = done.text.chars().count() > MAX_STREAM_CHARS;
+    let note = if cut {
+        "The file is too long for one step and is cut off. Let an AI step read it, or use a part of it."
+    } else {
+        &done.note
+    };
+    live.finish(NewNodeResult {
+        stdout: &truncate_chars(done.text),
+        stderr: note,
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+    });
+    TaskOutcome::Succeeded
 }
 
 /// The title and the text of a message, as they are sent.

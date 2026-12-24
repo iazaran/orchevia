@@ -337,6 +337,7 @@ pub fn effectful(kind: NodeKind) -> bool {
             | NodeKind::Workflow
             | NodeKind::Http
             | NodeKind::Message
+            | NodeKind::File
     )
 }
 

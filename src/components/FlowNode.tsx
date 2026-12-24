@@ -29,6 +29,7 @@ const KIND_ICONS: Record<NodeKind, string> = {
   data: '≡',
   wait: '◷',
   message: '✉',
+  file: '▥',
   end: '■',
 };
 

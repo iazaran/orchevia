@@ -1,3 +1,4 @@
+import { fileText } from '../lib/file-step';
 import {
   useCallback,
   useEffect,
@@ -69,6 +70,7 @@ function nodeDetail(n: WorkflowNode): string {
   if (n.type === 'http') return webRequestText(n.config.http);
   if (n.type === 'data') return dataChangeText(n.config.data);
   if (n.type === 'wait') return waitText(n.config.waitSecs ?? 0);
+  if (n.type === 'file') return fileText(n.config.file);
   if (n.type === 'message') return (n.config.message ?? '').split('\n')[0] ?? '';
   if (n.type === 'workflow') {
     const { workflows } = useAppStore.getState();
@@ -254,12 +256,14 @@ const NEW_STEP_CONFIG: Partial<Record<NodeKind, NodeConfig>> = {
   data: { data: { source: '', changes: [] } },
   wait: { waitSecs: 300 },
   message: { message: '' },
+  file: { file: { action: 'save', path: 'Result {{run.date}}.md', text: '' } },
 };
 
 const ADDABLE: NodeKind[] = [
   'agent',
   'http',
   'data',
+  'file',
   'message',
   'wait',
   'command',

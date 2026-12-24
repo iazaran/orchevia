@@ -84,6 +84,11 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
             NodeKind::Message => {
                 risks.insert(RiskCategory::SendMessages);
             }
+            NodeKind::File => {
+                if (node.config.file.as_ref()).is_some_and(crate::file_step::FileWork::writes) {
+                    risks.insert(RiskCategory::LocalWrite);
+                }
+            }
             NodeKind::Command => {
                 risks.insert(RiskCategory::LocalWrite);
                 let program = node.config.executable.as_deref().unwrap_or("");

@@ -1153,10 +1153,10 @@ fn how_long_a_look_takes() {
     store.make().unwrap();
     let folder = PathBuf::from(std::env::var("ORCHEVIA_LOOK").unwrap());
     let at = Instant::now();
-    let first = look(&folder, None, Some(&store));
+    let first = look(&folder, None, None, Some(&store));
     let took = at.elapsed();
     let at = Instant::now();
-    look(&folder, Some(&first), Some(&store));
+    look(&folder, None, Some(&first), Some(&store));
     println!(
         "{} files, whole {}: first {took:?}, later {:?}, {} bytes of notes",
         first.files.len(),

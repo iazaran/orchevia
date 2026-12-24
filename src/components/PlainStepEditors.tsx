@@ -53,7 +53,7 @@ const shortened = (text: string): string =>
   text.length > SHOWN ? `${text.slice(0, SHOWN)}\n…` : text;
 
 /** Values from the last run and from **Try it**, for previews. */
-function useSampleValues(workflow: Workflow): Record<string, string> {
+export function useSampleValues(workflow: Workflow): Record<string, string> {
   const [vars, setVars] = useState<Record<string, string>>({});
   // Text of every step changes while someone types; the sample depends only
   // on which steps and inputs there are.

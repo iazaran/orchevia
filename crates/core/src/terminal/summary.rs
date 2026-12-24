@@ -295,6 +295,17 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 crate::engine::wait_text(config.wait_secs.unwrap_or(0))
             ),
             NodeKind::Message => "sends a message".into(),
+            NodeKind::File => {
+                use crate::file_step::FileAction;
+                let work = config.file.clone().unwrap_or_default();
+                let does = match work.action {
+                    FileAction::Read => "reads",
+                    FileAction::List => "lists the files of",
+                    FileAction::Save => "saves",
+                    FileAction::Add => "adds to",
+                };
+                format!("{does} {}", work.path.trim())
+            }
         };
         let what = without_secrets(&what, &HashMap::new()).replace('\n', "\n      ");
         lines.push(format!("  {}: {what}", step_name(&run.workflow, &node.id)));

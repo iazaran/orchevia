@@ -295,6 +295,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   data: 'list',
   wait: 'wait',
   message: 'message',
+  file: 'file',
   start: 'start',
   end: 'end',
 };

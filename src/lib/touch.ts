@@ -131,6 +131,17 @@ function stepTouches(
           (to === undefined ? 'where you get your alerts' : 'a service that you choose'),
       );
     }
+    case 'file': {
+      const { action = 'read', path = '' } = config.file ?? {};
+      const where = path.trim() || 'a file that you choose';
+      if (action === 'list') return add('reads', 'Lists the files of', where);
+      if (action === 'read') return add('reads', 'Reads the file', where);
+      return add(
+        'changes',
+        action === 'add' ? 'Adds to the file' : 'Saves the file',
+        where,
+      );
+    }
     case 'http': {
       // The address itself, never the name of a service that a file can claim.
       const place = siteOf(config.http?.url ?? '');

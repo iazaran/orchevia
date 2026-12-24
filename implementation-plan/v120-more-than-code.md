@@ -9,6 +9,22 @@ workflow schema stays at version 6. The same cases run against Rust and TypeScri
 (`src/test/*.json`). Values of keys live only in the credential store; everything else has
 their names.
 
+## Files
+
+`file_step.rs`, with `src/lib/file-step.ts` and `src/lib/table-file.ts` as twins and
+`src/test/file-step.json` for both.
+
+- **A place comes from the person, a name can come from anybody.** `Origins` knows the inputs of
+  others and the results that hold their words. In the path of a file they become one plain name, so
+  `../` leads nowhere. What an own step wrote may be a whole path only for reading. When a part of
+  the name is not the person's, a link at the target is not followed.
+- **Never over a file, unless asked.** A new file is written beside its place and moved there whole.
+- **Rows, not text, for tables.** An AI gives JSON more reliably than CSV with the right columns, so
+  fields find their column by name. Fields without a column are told, not lost in silence.
+- **No formulas of strangers** (CSV injection): such a cell gets a `'`.
+- **CSV and not Excel files.** An `.xlsx` needs a library that can keep the formats, colours and
+  formulas of a file of the person. Refused with a hint, instead of a broken file.
+
 ## Online services by name
 
 `services.rs` reads OpenAPI 3 and Swagger 2 descriptions into short forms; `src/lib/services.ts`

@@ -4631,6 +4631,7 @@ async fn execute_node_task(
         NodeKind::Data => steps::change_data(&db, &task).await,
         NodeKind::Wait => steps::wait(&db, &task, &flag).await,
         NodeKind::Message => steps::message(&db, &task, &flag).await,
+        NodeKind::File => steps::file(&db, &task, &flag).await,
         NodeKind::Command => {
             let invocation = build_vars(
                 &db,
@@ -7888,6 +7889,10 @@ fn build_vars(
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
     vars.insert("workflow.id".to_string(), workflow_id.to_string());
     vars.insert("run.id".to_string(), run_id.to_string());
+    if let Some(run) = db.get_run(run_id)? {
+        let day = run.started_at.with_timezone(&chrono::Local);
+        vars.insert("run.date".to_string(), day.format("%Y-%m-%d").to_string());
+    }
     for (key, value) in inputs {
         vars.insert(format!("input.{key}"), value.clone());
     }

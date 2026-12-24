@@ -23,6 +23,7 @@ pub mod direct;
 pub mod draft_context;
 pub mod engine;
 pub mod feedback;
+pub mod file_step;
 pub mod generation;
 pub mod git;
 pub mod github;

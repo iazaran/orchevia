@@ -1,3 +1,4 @@
+import { writesFile } from './file-step';
 import { connectionOnlyAnswers } from './ai-services';
 import { siteOf } from './plain-steps';
 import {
@@ -328,6 +329,8 @@ export function reviewDraft(
           : `${step} contacts ${site}.`,
       );
     }
+    if (node.type === 'file' && writesFile(c.file))
+      details.add(`${step} writes to ${c.file?.path.trim() ?? 'a file'}.`);
     if (node.type === 'message')
       details.add(
         c.sendTo === 'inbox'

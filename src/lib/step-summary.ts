@@ -3,6 +3,7 @@
 // summaries printed by the runner, tool inputs and results the CLI reported
 // (`agentDigest`), finding blocks and stored decisions. Text the agent wrote
 // about itself is returned separately so the page can label it.
+import { fileText } from './file-step';
 import { standingOf } from './standing';
 import { dataChangeText, waitText, webRequestText } from './plain-steps';
 import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
@@ -414,6 +415,8 @@ export function stepPurpose(
       return webRequestText(config.http);
     case 'data':
       return dataChangeText(config.data);
+    case 'file':
+      return fileText(config.file);
     case 'wait':
       return `Waits ${waitText(config.waitSecs ?? 0)}`.trim();
     case 'message':

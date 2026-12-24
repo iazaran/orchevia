@@ -9,7 +9,7 @@
 use crate::watch::plain_line;
 use crate::workflow::{Node, NodeKind, Workflow};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// What somebody else chose, and what may be done with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -86,7 +86,11 @@ fn supplied(kind: &str) -> BTreeMap<String, Outside> {
 /// The values of a run that hold a text of somebody else, by the name that a
 /// template uses: `input.mailText`, `node.clean.output`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Origins(BTreeMap<String, Outside>);
+pub(crate) struct Origins {
+    found: BTreeMap<String, Outside>,
+    /// The steps whose result is the place of a file that they wrote.
+    places: BTreeSet<String>,
+}
 
 impl Origins {
     pub fn of_run(
@@ -105,12 +109,18 @@ impl Origins {
     /// Follow the texts from step to step. Mirrors `originsOf` in
     /// `src/lib/outside.ts`.
     fn new(workflow: &Workflow, inputs: &BTreeMap<String, Outside>) -> Self {
-        let mut found = Self(
-            inputs
+        let writes = |node: &&Node| {
+            node.kind == NodeKind::File && node.config.file.as_ref().is_some_and(|f| f.writes())
+        };
+        let mut found = Self {
+            found: inputs
                 .iter()
                 .map(|(name, kind)| (format!("input.{name}"), *kind))
                 .collect(),
-        );
+            places: (workflow.nodes.iter().filter(writes))
+                .map(|node| node.id.clone())
+                .collect(),
+        };
         // A loop can lead back to an earlier step. A kind only ever grows.
         loop {
             let mut changed = false;
@@ -122,9 +132,9 @@ impl Origins {
                     format!("node.{}", node.id),
                     format!("node.{}.output", node.id),
                 ] {
-                    let known = found.0.get(&name).copied();
+                    let known = found.found.get(&name).copied();
                     if known.is_none_or(|known| known < kind) {
-                        found.0.insert(name, kind);
+                        found.found.insert(name, kind);
                         changed = true;
                     }
                 }
@@ -137,20 +147,33 @@ impl Origins {
 
     /// What the result of a step is made of.
     fn result_of(&self, node: &Node) -> Option<Outside> {
+        if let (NodeKind::File, Some(work)) = (node.kind, &node.config.file) {
+            return match work.action {
+                // A file can hold words of anybody.
+                crate::file_step::FileAction::Read => Some(Outside::Text),
+                // Only names that are safe in a command, and the files in the
+                // person's folders are theirs.
+                crate::file_step::FileAction::List => None,
+                _ => crate::prompt::referenced_variables(&work.path)
+                    .iter()
+                    .any(|name| self.get(name).is_some())
+                    .then_some(Outside::File),
+            };
+        }
         let read = crate::workflow::templates_of(node)
             .iter()
             .flat_map(|template| crate::prompt::referenced_variables(template))
             // Files that the person puts into a folder are theirs. A file
             // that came with a mail is not.
             .filter(|name| !matches!(name.as_str(), "input.filePath" | "input.filePaths"))
-            .filter_map(|name| self.0.get(&name))
+            .filter_map(|name| self.found.get(&name))
             .max()
             .copied();
         let handed = node
             .config
             .context_refs
             .iter()
-            .any(|id| self.0.contains_key(&format!("node.{id}")));
+            .any(|id| self.found.contains_key(&format!("node.{id}")));
         match node.kind {
             // Whoever runs the service wrote its answer.
             NodeKind::Http => Some(Outside::Text),
@@ -166,7 +189,15 @@ impl Origins {
     }
 
     pub fn get(&self, name: &str) -> Option<Outside> {
-        self.0.get(name).copied()
+        self.found.get(name).copied()
+    }
+
+    /// Whether this value says where a file is, and nobody could make it
+    /// another place.
+    pub fn is_place(&self, name: &str) -> bool {
+        let step = name.strip_prefix("node.").unwrap_or("");
+        let step = step.strip_suffix(".output").unwrap_or(step);
+        self.get(name) == Some(Outside::File) || self.places.contains(step)
     }
 
     /// Whether the result of a step is a text of others.
@@ -211,7 +242,7 @@ impl Origins {
     /// Mark the texts of others in the values of an AI prompt.
     /// [`outside_note`] adds what the mark means.
     pub fn mark(&self, vars: &mut HashMap<String, String>) {
-        for (name, kind) in &self.0 {
+        for (name, kind) in &self.found {
             if *kind == Outside::Told {
                 continue;
             }
@@ -224,7 +255,7 @@ impl Origins {
     /// Values for a command: a text of an event becomes one plain line. The
     /// result of a step keeps its form, it only cannot be an option.
     pub fn tame(&self, vars: &mut HashMap<String, String>) {
-        for (name, kind) in &self.0 {
+        for (name, kind) in &self.found {
             let Some(value) = vars.get_mut(name).filter(|_| *kind == Outside::Text) else {
                 continue;
             };
@@ -243,7 +274,11 @@ impl Origins {
         if node.kind != NodeKind::Command {
             return Ok(());
         }
-        for (name, _) in self.0.iter().filter(|(_, kind)| **kind != Outside::File) {
+        for (name, _) in self
+            .found
+            .iter()
+            .filter(|(_, kind)| **kind != Outside::File)
+        {
             let holds =
                 |text: &str| crate::prompt::referenced_variables(text).contains(&name.clone());
             let program = node.config.executable.as_deref().unwrap_or("");

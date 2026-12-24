@@ -281,6 +281,10 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
             text: render_prompt(config.prompt.as_deref().unwrap_or(""), vars).0,
         },
         NodeKind::Data => plain("Work on a list"),
+        NodeKind::File => {
+            let (what, text) = steps::file_plan(task, vars)?;
+            Would { what, text }
+        }
         NodeKind::Ticket => plain(&format!("Read a ticket in {}", app())),
         NodeKind::Workflow => plain("Run another workflow"),
         NodeKind::Start | NodeKind::End | NodeKind::Condition | NodeKind::Approval => plain(""),

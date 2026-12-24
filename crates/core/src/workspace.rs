@@ -159,7 +159,10 @@ pub fn workflow_folder(root: &Path, workflow_name: &str, workflow_id: &str) -> P
 /// A Command or Agent step with no folder of its own in a workflow without a
 /// repository folder runs in the workspace.
 pub fn uses_workspace(node: &Node, defaults: Option<&WorkflowDefaults>) -> bool {
-    if !matches!(node.kind, NodeKind::Command | NodeKind::Agent) {
+    if !matches!(
+        node.kind,
+        NodeKind::Command | NodeKind::Agent | NodeKind::File
+    ) {
         return false;
     }
     let blank = |value: Option<&str>| value.map(str::trim).unwrap_or("").is_empty();
@@ -279,6 +282,7 @@ mod tests {
             &node(NodeKind::Command, Some(" ")),
             Some(&blank)
         ));
+        assert!(uses_workspace(&node(NodeKind::File, None), None));
         assert!(!uses_workspace(&node(NodeKind::Command, None), Some(&repo)));
         assert!(!uses_workspace(&node(NodeKind::Agent, Some("/x")), None));
         for kind in [

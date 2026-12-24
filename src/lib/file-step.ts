@@ -1,0 +1,206 @@
+/**
+ * The File step: read a file, list a folder, save a text as a file, or add to
+ * one. TypeScript twin of `crates/core/src/file_step.rs`;
+ * `src/test/file-step.json` pins what both share.
+ */
+
+import type { Origins } from './outside';
+import { referencedVariables, renderPromptStrict } from './agents';
+import { joinPath } from './paths';
+import { INVISIBLE } from './watch';
+
+export type FileAction = 'read' | 'list' | 'save' | 'add';
+
+export interface FileWork {
+  action: FileAction;
+  /** Starts with `~/`, is a full path, or goes on from the step's folder. */
+  path: string;
+  /** What `save` and `add` write. */
+  text?: string;
+  /** Save over a file that has this name already. */
+  replace?: boolean;
+}
+
+export const FILE_ACTIONS: readonly FileAction[] = ['read', 'list', 'save', 'add'];
+
+export const NEW_FILE_WORK: FileWork = { action: 'save', path: '', text: '' };
+
+export const writesFile = (work: FileWork | undefined): boolean =>
+  work?.action === 'save' || work?.action === 'add';
+
+/** Files that hold more than a text. */
+const NOT_TEXTS =
+  'pdf doc docx xls xlsx ppt pptx odt ods odp rtf pages numbers key epub png jpg jpeg gif webp heic mp3 m4a wav mp4 mov zip exe'.split(
+    ' ',
+  );
+
+function wrongEnding(path: string): string | null {
+  const name = path.split(/[/\\]/).at(-1) ?? '';
+  const dot = name.lastIndexOf('.');
+  const end =
+    dot < 0
+      ? ''
+      : name
+          .slice(dot + 1)
+          .trim()
+          .toLowerCase();
+  return NOT_TEXTS.includes(end)
+    ? `This step saves texts, and a .${end} file holds more than a text. Choose a name that ends in .txt, .md, .csv or .html, or let an AI step make the file.`
+    : null;
+}
+
+/** The settings that miss something or cannot work. */
+export function fileProblems(work: FileWork): string[] {
+  const path = work.path.trim();
+  const found: string[] = [];
+  if (path === '')
+    found.push(
+      work.action === 'list' ? 'Choose the folder to list.' : 'Choose the file.',
+    );
+  if (writesFile(work)) {
+    const ending = wrongEnding(path);
+    if (ending !== null) found.push(ending);
+    if ((work.text ?? '').trim() === '') found.push('Write what goes into the file.');
+  }
+  return found;
+}
+
+export const fileReferences = (work: FileWork): string[] =>
+  [
+    ...new Set([
+      ...referencedVariables(work.path),
+      ...(writesFile(work) ? referencedVariables(work.text ?? '') : []),
+    ]),
+  ].sort();
+
+const SIGNS: Readonly<Record<string, string>> = {
+  "'": '’',
+  '`': '’',
+  '"': '’',
+  $: '＄',
+  '&': '＆',
+  ';': '；',
+  '|': '-',
+  '*': '-',
+  '?': '-',
+  '<': '-',
+  '>': '-',
+  '{': '(',
+  '}': ')',
+};
+
+const MAX_NAME = 80;
+
+/** A text as a part of a file name (`as_name`). */
+export function asName(text: string): string {
+  const line =
+    text
+      .split(/\r?\n/)
+      .map((part) => part.trim())
+      .find((part) => part !== '') ?? '';
+  const words = Array.from(line)
+    .map((c) => (INVISIBLE.test(c) ? ' ' : (SIGNS[c] ?? c)))
+    .join('')
+    .split(/\s+/u)
+    .filter(Boolean)
+    .map((word) => (/^-./.test(word) ? `–${word.replace(/^-+/, '')}` : word))
+    .join(' ');
+  // The core counts bytes here.
+  let bytes = 0;
+  let short = '';
+  for (const c of words) {
+    bytes += new TextEncoder().encode(c).length;
+    if (bytes > MAX_NAME * 2) break;
+    short += c;
+  }
+  const name = short.replace(/[/\\:＊？｜‹›]/g, '-').replace(/^[\s.-]+|[\s.-]+$/gu, '');
+  return Array.from(name)
+    .slice(0, MAX_NAME)
+    .join('')
+    .replace(/[ .]+$/, '');
+}
+
+/** Whether a value in the path is only a part of a name (`only_a_name`). */
+export function onlyAName(work: FileWork, origins: Origins, name: string): boolean {
+  if (name.startsWith('run.') || isPlace(origins, name)) return false;
+  return origins.has(name) || (writesFile(work) && !name.startsWith('input.'));
+}
+
+/** The result of a step that wrote a file says where it is. */
+const isPlace = (origins: Origins, name: string): boolean =>
+  origins.get(name) === 'file' ||
+  origins.places.has(name.replace(/^node\./, '').replace(/\.output$/, ''));
+
+/** The path with its values filled in, relative to the step's folder or whole. */
+export function filePath(
+  work: FileWork,
+  origins: Origins,
+  vars: Readonly<Record<string, string>>,
+): string {
+  const filled = { ...vars };
+  for (const name of referencedVariables(work.path)) {
+    const value = vars[name];
+    if (value === undefined || !onlyAName(work, origins, name)) continue;
+    const part = asName(value);
+    if (part === '')
+      throw new Error(
+        `The file has no name: {{${name}}} is empty, or holds nothing that a file name can have.`,
+      );
+    filled[name] = part;
+  }
+  const result = renderPromptStrict(work.path.trim(), filled);
+  if ('error' in result) throw new Error(result.error);
+  const path = result.rendered.trim();
+  if (/[\n\r\0]/.test(path))
+    throw new Error('The path has more than one line. It must be the path of one file.');
+  const ending = writesFile(work) ? wrongEnding(path) : null;
+  if (ending !== null) throw new Error(ending);
+  if (path === '') throw new Error('Choose the file.');
+  return path;
+}
+
+/** Whether a value in the text is not all the person's own (`needs_care`). */
+export const needsCare = (work: FileWork, origins: Origins): boolean =>
+  referencedVariables(work.text ?? '').some(
+    (name) =>
+      origins.has(name) || !(name.startsWith('input.') || name.startsWith('run.')),
+  );
+
+export const isTableFile = (path: string): boolean => /\.(csv|tsv)$/i.test(path.trim());
+
+/** `week (2).md` (`numbered`). */
+export function numberedPath(path: string, number: number): string {
+  if (number < 2) return path;
+  const [, stem = path, end = ''] = /^(.*[^/\\])(\.[^./\\]+)$/.exec(path) ?? [];
+  return `${stem} (${String(number)})${end}`;
+}
+
+const DOES: Record<FileAction, string> = {
+  read: 'Reads',
+  list: 'Lists the files of',
+  save: 'Saves',
+  add: 'Adds to',
+};
+
+/** One line about a File step. */
+export function fileText(work: FileWork | undefined): string {
+  const path = work?.path.trim() ?? '';
+  if (work === undefined || path === '') return 'No file chosen';
+  return `${DOES[work.action]} ${path.split(/[/\\]/).filter(Boolean).at(-1) ?? path}`;
+}
+
+/** The folder and the name of a path, as two fields of a form. */
+export function splitPlace(path: string): { folder: string; name: string } {
+  const at = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  const whole = at === 0 || /^[A-Za-z]:$/.test(path.slice(0, at));
+  return {
+    folder: path.slice(0, whole ? at + 1 : Math.max(at, 0)),
+    name: path.slice(at + 1),
+  };
+}
+
+/** The other way round. Without a folder, the file goes into the step's own. */
+export function joinPlace(folder: string, name: string): string {
+  if (folder === '') return name;
+  return /[/\\]$/.test(folder) ? folder + name : joinPath(folder, name);
+}

@@ -41,7 +41,7 @@ fn texts_of_others_are_followed_from_step_to_step() {
         let found = Origins::of_watcher(&workflow, case.kind);
         if let Some(wanted) = case.origins {
             let steps: BTreeMap<String, Outside> = found
-                .0
+                .found
                 .iter()
                 .filter(|(name, _)| name.starts_with("node.") && !name.ends_with(".output"))
                 .map(|(name, kind)| (name.clone(), *kind))
@@ -154,12 +154,15 @@ fn what_an_ai_wrote_is_not_marked() {
 
 #[test]
 fn a_mark_goes_on_into_the_next_workflow() {
-    let above = Origins(BTreeMap::from([
-        ("input.mailFiles".to_string(), Outside::File),
-        ("input.mailText".to_string(), Outside::Text),
-        ("input.entryUrl".to_string(), Outside::Link),
-        ("node.sum.output".to_string(), Outside::Told),
-    ]));
+    let above = Origins {
+        found: BTreeMap::from([
+            ("input.mailFiles".to_string(), Outside::File),
+            ("input.mailText".to_string(), Outside::Text),
+            ("input.entryUrl".to_string(), Outside::Link),
+            ("node.sum.output".to_string(), Outside::Told),
+        ]),
+        ..Origins::default()
+    };
     for (template, item, wanted) in [
         ("{{input.mailFiles}}", None, Some(Outside::File)),
         (" {{ input.entryUrl }} ", None, Some(Outside::Link)),

@@ -293,6 +293,8 @@ pub enum NodeKind {
     Wait,
     /// Sends a message to the person or a chat (v1.2.0).
     Message,
+    /// Reads, lists or writes files (`file_step.rs`, v1.2.0).
+    File,
     End,
 }
 
@@ -461,6 +463,8 @@ pub struct NodeConfig {
     /// Inbox and every service that is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub send_to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<crate::file_step::FileWork>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -852,6 +856,11 @@ pub(crate) fn templates_of(node: &Node) -> Vec<String> {
         NodeKind::Message => serde_json::to_value((&config.message, &config.subject)),
         NodeKind::Http => serde_json::to_value(&config.http),
         NodeKind::Data => serde_json::to_value(&config.data),
+        NodeKind::File => {
+            let work = config.file.as_ref();
+            let text = work.filter(|work| work.writes()).map(|work| &work.text);
+            serde_json::to_value((work.map(|work| &work.path), text))
+        }
         NodeKind::Mcp => serde_json::to_value(&config.mcp_args),
         NodeKind::Ticket => serde_json::to_value(&config.ticket_key),
         NodeKind::Workflow => serde_json::to_value((&config.workflow_inputs, &config.for_each)),
@@ -1026,6 +1035,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "http-invalid",
     "http-key-in-header",
     "data-invalid",
+    "file-invalid",
     "wait-time-invalid",
     "message-text-required",
     "step-variable-unknown",
@@ -1061,6 +1071,7 @@ pub fn publishes(node: &Node) -> bool {
                         | NodeKind::Approval
                         | NodeKind::Data
                         | NodeKind::Wait
+                        | NodeKind::File
                 )
         }
         // Another workflow can publish anything, so feedback is handled first.
@@ -2159,7 +2170,11 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 validate_workflow_step(wf, node, &node_ids, &mut issues);
                 validate_max_visits(node, &mut issues);
             }
-            NodeKind::Http | NodeKind::Data | NodeKind::Wait | NodeKind::Message => {
+            NodeKind::Http
+            | NodeKind::Data
+            | NodeKind::Wait
+            | NodeKind::Message
+            | NodeKind::File => {
                 validate_plain_step(wf, node, &node_ids, &mut issues);
                 validate_max_visits(node, &mut issues);
                 if node.kind == NodeKind::Http {
@@ -2171,6 +2186,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
         if own(NodeKind::Http, node.config.http.is_some())
             || own(NodeKind::Data, node.config.data.is_some())
             || own(NodeKind::Wait, node.config.wait_secs.is_some())
+            || own(NodeKind::File, node.config.file.is_some())
             || own(
                 NodeKind::Message,
                 node.config.send_to.is_some() || node.config.subject.is_some(),
@@ -2234,6 +2250,7 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                     | NodeKind::Approval
                     | NodeKind::Data
                     | NodeKind::Wait
+                    | NodeKind::File
             )
         {
             push_error(
@@ -2833,6 +2850,13 @@ fn validate_plain_step(
             }
             names = crate::data::referenced(&change);
         }
+        NodeKind::File => {
+            let work = config.file.clone().unwrap_or_default();
+            for message in crate::file_step::problems(&work) {
+                push_error(issues, "file-invalid", message, Some(node.id.clone()));
+            }
+            names = crate::file_step::referenced(&work);
+        }
         NodeKind::Wait => {
             if !(1..=MAX_TIMEOUT_SECS).contains(&config.wait_secs.unwrap_or(0)) {
                 push_error(
@@ -2941,7 +2965,7 @@ fn check_variable_ref(
     name: &str,
     node_ids: &std::collections::HashSet<&str>,
 ) -> Result<(), String> {
-    if name == "run.id" {
+    if name == "run.id" || name == "run.date" {
         return Ok(());
     }
     let mut parts = name.split('.');

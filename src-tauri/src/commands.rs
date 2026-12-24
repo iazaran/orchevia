@@ -2795,6 +2795,7 @@ pub async fn generate_workflow(
                 "data",
                 "wait",
                 "message",
+                "file",
                 "end",
             ],
             repo.as_ref(),

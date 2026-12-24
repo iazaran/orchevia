@@ -3,6 +3,7 @@
  * generation/templates/memory).
  */
 
+import { fileText } from './file-step';
 import { dataChangeText, waitText } from './plain-steps';
 import {
   BUILTIN_ADAPTERS,
@@ -562,6 +563,12 @@ export function describeGeneratedStep(
     );
   }
   if (node.type === 'data') return dataChangeText(node.config.data);
+  if (node.type === 'file') {
+    const { file } = node.config;
+    return file === undefined
+      ? fileText(file)
+      : `${fileText(file)} (${file.path.trim()})`;
+  }
   if (node.type === 'wait') return `Waits ${waitText(node.config.waitSecs ?? 0)}`;
   if (node.type === 'message')
     return (

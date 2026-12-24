@@ -1,3 +1,4 @@
+import { writesFile } from './file-step';
 import type { AgentProfile } from './agents';
 import { referencedVariables } from './agents';
 import { nestedBelow, nestedProgress } from './nested';
@@ -161,6 +162,8 @@ export function shownReason(
       return 'waits';
     case 'message':
       return 'sends';
+    case 'file':
+      return writesFile(config.file) ? 'changes' : null;
     case 'http':
       return marked ||
         (config.publishes !== true &&

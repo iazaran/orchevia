@@ -1,0 +1,608 @@
+//! The File step (v1.2.0): read a file, list a folder, save a text as a file,
+//! or add to one. No program and no AI is needed.
+//!
+//! Where a file goes is the person's choice. What a step or somebody else
+//! wrote can only be a name in that folder, never another place.
+
+use crate::data::Value;
+use crate::outside::Origins;
+use crate::workflow::Node;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs::OpenOptions;
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// A text that a step reads.
+const MAX_READ: u64 = 2 * 1024 * 1024;
+/// A table to which rows are added is read for the names of its columns.
+const MAX_HEAD: u64 = 256 * 1024;
+const MAX_LISTED: usize = 1_000;
+const MAX_LOOKED_AT: usize = 50_000;
+/// `report (2).md` up to this number.
+const MAX_SAME_NAME: u32 = 999;
+const MAX_NAME: usize = 80;
+
+/// Steps of several runs can add to one file at the same time.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileAction {
+    /// The text of a file.
+    #[default]
+    Read,
+    /// The files of a folder, newest first.
+    List,
+    /// A new file.
+    Save,
+    /// A line at the end of a text, or rows at the end of a table.
+    Add,
+}
+
+/// What a File step does. Mirrored by `FileWork` in `src/lib/file-step.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileWork {
+    #[serde(default)]
+    pub action: FileAction,
+    #[serde(default)]
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Save over a file that has this name already. Otherwise the new one
+    /// gets a number.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replace: bool,
+}
+
+impl FileAction {
+    pub fn writes(self) -> bool {
+        matches!(self, Self::Save | Self::Add)
+    }
+}
+
+impl FileWork {
+    pub fn writes(&self) -> bool {
+        self.action.writes()
+    }
+}
+
+/// Files that hold more than a text. Mirrored by `NOT_TEXTS`.
+const NOT_TEXTS: &[&str] = &[
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "pages",
+    "numbers", "key", "epub", "png", "jpg", "jpeg", "gif", "webp", "heic", "mp3", "m4a", "wav",
+    "mp4", "mov", "zip", "exe",
+];
+
+/// Why a text cannot be saved under this name.
+fn wrong_ending(path: &str) -> Option<String> {
+    let name = path.rsplit(['/', '\\']).next()?;
+    let (_, end) = name.rsplit_once('.')?;
+    let end = end.trim().to_ascii_lowercase();
+    NOT_TEXTS.contains(&end.as_str()).then(|| {
+        format!(
+            "This step saves texts, and a .{end} file holds more than a text. Choose a name that ends in .txt, .md, .csv or .html, or let an AI step make the file."
+        )
+    })
+}
+
+/// The settings that miss something or cannot work. Mirrors `fileProblems`.
+pub fn problems(work: &FileWork) -> Vec<String> {
+    let mut found = Vec::new();
+    let path = work.path.trim();
+    if path.is_empty() {
+        found.push(match work.action {
+            FileAction::List => "Choose the folder to list.".into(),
+            _ => "Choose the file.".into(),
+        });
+    }
+    if work.writes() {
+        found.extend(wrong_ending(path));
+        if work.text.as_deref().unwrap_or("").trim().is_empty() {
+            found.push("Write what goes into the file.".into());
+        }
+    }
+    found
+}
+
+pub fn referenced(work: &FileWork) -> Vec<String> {
+    let mut names = crate::prompt::referenced_variables(&work.path);
+    if work.writes() {
+        names.extend(crate::prompt::referenced_variables(
+            work.text.as_deref().unwrap_or(""),
+        ));
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Whether a value in the path is only a part of a name. What the person typed
+/// or entered can lead to any folder, and so can the place of a file. A text
+/// of others never can, and what another step wrote only for reading.
+fn only_a_name(work: &FileWork, origins: &Origins, name: &str) -> bool {
+    if name.starts_with("run.") || origins.is_place(name) {
+        return false;
+    }
+    origins.get(name).is_some() || (work.writes() && !name.starts_with("input."))
+}
+
+/// Whether a value in the text is not all the person's own.
+pub(crate) fn needs_care(work: &FileWork, origins: &Origins) -> bool {
+    crate::prompt::referenced_variables(work.text.as_deref().unwrap_or(""))
+        .iter()
+        .any(|name| {
+            origins.get(name).is_some() || !(name.starts_with("input.") || name.starts_with("run."))
+        })
+}
+
+/// A text as a part of a file name: one line, without the characters that
+/// separate folders or that a disk refuses.
+pub(crate) fn as_name(text: &str) -> String {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty());
+    let name: String = crate::watch::plain_line(line.unwrap_or(""), MAX_NAME * 2)
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '＊' | '？' | '｜' | '‹' | '›' | '"' => '-',
+            c => c,
+        })
+        .collect();
+    let name = name.trim_matches(|c: char| c == '.' || c == '-' || c.is_whitespace());
+    let short: String = name.chars().take(MAX_NAME).collect();
+    short.trim_end_matches([' ', '.']).to_string()
+}
+
+/// Where the step works. `free`: a part of the name is not the person's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    pub path: PathBuf,
+    pub free: bool,
+}
+
+/// The place of the file, with its values filled in.
+pub(crate) fn place(
+    node: &Node,
+    origins: &Origins,
+    vars: &HashMap<String, String>,
+    folder: Option<&str>,
+) -> Result<Place, String> {
+    let work = node.config.file.clone().unwrap_or_default();
+    let mut names = crate::prompt::referenced_variables(&work.path);
+    names.retain(|name| only_a_name(&work, origins, name));
+    let mut vars = vars.clone();
+    for name in &names {
+        if let Some(value) = vars.get_mut(name) {
+            *value = as_name(value);
+            if value.is_empty() {
+                return Err(format!(
+                    "The file has no name: {{{{{name}}}}} is empty, or holds nothing that a file name can have."
+                ));
+            }
+        }
+    }
+    let path = crate::prompt::render_prompt_strict(work.path.trim(), &vars)?;
+    let path = path.trim();
+    if path.contains(['\n', '\r', '\0']) {
+        return Err("The path has more than one line. It must be the path of one file.".into());
+    }
+    if let Some(problem) = wrong_ending(path).filter(|_| work.writes()) {
+        return Err(problem);
+    }
+    let path = crate::workspace::clean_path_input(path);
+    if path.is_empty() {
+        return Err("Choose the file.".into());
+    }
+    let mut full = PathBuf::from(&path);
+    if crate::paths::is_relative(&full) {
+        let folder = folder.ok_or("This step has no folder. Write the whole path of the file.")?;
+        full = PathBuf::from(crate::workspace::clean_path_input(folder)).join(full);
+    }
+    if !full.is_absolute() {
+        return Err(format!("'{path}' is not the path of a file."));
+    }
+    if crate::paths::names_a_device(&full) {
+        return Err(format!("'{path}' is not a name that a file can have."));
+    }
+    Ok(Place {
+        path: full,
+        free: !names.is_empty(),
+    })
+}
+
+/// What a File step gives back.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Done {
+    pub text: String,
+    pub note: String,
+    /// The file that was written.
+    pub wrote: Option<PathBuf>,
+    pub rows: Option<usize>,
+}
+
+fn shown(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into(),
+    )
+}
+
+fn why(path: &Path, error: &std::io::Error) -> String {
+    let name = shown(path);
+    match error.kind() {
+        ErrorKind::NotFound => format!("There is no '{name}' in {}.", folder_of(path)),
+        ErrorKind::PermissionDenied => {
+            format!("Orchevia may not open '{name}' in {}.", folder_of(path))
+        }
+        _ => format!("'{name}' cannot be opened: {error}"),
+    }
+}
+
+fn folder_of(path: &Path) -> String {
+    path.parent().unwrap_or(path).display().to_string()
+}
+
+pub(crate) fn read(path: &Path) -> Result<Done, String> {
+    let meta = std::fs::metadata(path).map_err(|error| why(path, &error))?;
+    if meta.is_dir() {
+        return Err(format!(
+            "'{}' is a folder. Choose 'List the files of a folder' for it.",
+            shown(path)
+        ));
+    }
+    if !meta.is_file() {
+        return Err(format!("'{}' is not a file.", shown(path)));
+    }
+    if meta.len() > MAX_READ {
+        return Err(format!(
+            "'{}' is larger than 2 MB. Let an AI step read it, or use a smaller file.",
+            shown(path)
+        ));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_READ).read_to_end(&mut bytes))
+        .map_err(|error| why(path, &error))?;
+    let text = decoded(&bytes).ok_or_else(|| {
+        format!(
+            "'{}' is not a text, such as a PDF, a picture or a Word file. Let an AI step read it: write its path in the task.",
+            shown(path)
+        )
+    })?;
+    Ok(Done {
+        text,
+        ..Done::default()
+    })
+}
+
+/// UTF-8, the UTF-16 of Windows programs, or the older letters of Excel.
+fn decoded(bytes: &[u8]) -> Option<String> {
+    let wide = |bytes: &[u8], order: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| order(*pair))
+            .collect();
+        String::from_utf16(&units).ok()
+    };
+    match bytes {
+        [0xff, 0xfe, rest @ ..] => return wide(rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => return wide(rest, u16::from_be_bytes),
+        _ => {}
+    }
+    if bytes.contains(&0) || bytes.starts_with(b"%PDF") {
+        return None;
+    }
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Some(text.trim_start_matches('\u{feff}').to_string()),
+        Err(_) => {
+            let odd = |b: &&u8| **b < 0x20 && !matches!(**b, b'\t' | b'\n' | b'\r' | 0x0c);
+            (bytes.iter().filter(odd).count() == 0)
+                .then(|| encoding_rs::WINDOWS_1252.decode(bytes).0.into_owned())
+        }
+    }
+}
+
+/// The files of a folder, newest first, as a list with `name`, `path`, `size`
+/// and `changed`.
+pub(crate) fn list(folder: &Path) -> Result<Done, String> {
+    if folder.is_file() {
+        return Err(format!(
+            "'{}' is a file. Choose 'Read a file' for it.",
+            shown(folder)
+        ));
+    }
+    let entries = std::fs::read_dir(folder).map_err(|error| why(folder, &error))?;
+    let mut files = Vec::new();
+    let mut odd = 0;
+    for entry in entries.take(MAX_LOOKED_AT).flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        // Hidden files and those that a program is still writing.
+        if name.starts_with('.') || name.starts_with("~$") || name.ends_with(".crdownload") {
+            continue;
+        }
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let path = crate::paths::with_slashes(&path);
+        // A command could read such a name as more than a name.
+        if !crate::watch::safe_value(&path) {
+            odd += 1;
+            continue;
+        }
+        let changed = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        files.push((changed, name, path, meta.len()));
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    let more = files.len().saturating_sub(MAX_LISTED);
+    files.truncate(MAX_LISTED);
+    let items: Vec<Value> = files
+        .into_iter()
+        .map(|(changed, name, path, size)| {
+            let changed = chrono::DateTime::<chrono::Local>::from(changed);
+            Value::Record(vec![
+                ("name".into(), Value::Text(name)),
+                ("path".into(), Value::Text(path)),
+                (
+                    "changed".into(),
+                    Value::Text(changed.format("%Y-%m-%d %H:%M").to_string()),
+                ),
+                ("size".into(), Value::Number(size.into())),
+            ])
+        })
+        .collect();
+    let mut notes = Vec::new();
+    if more > 0 {
+        notes.push(format!(
+            "The folder has {more} more files. Only the newest {MAX_LISTED} are in the list."
+        ));
+    }
+    if odd > 0 {
+        notes.push(format!(
+            "Left out {odd} {} with signs in the name that a command could misread, such as $ or a quote.",
+            if odd == 1 { "file" } else { "files" }
+        ));
+    }
+    Ok(Done {
+        text: serde_json::to_string_pretty(&Value::List(items)).unwrap_or_default(),
+        note: notes.join("\n"),
+        ..Done::default()
+    })
+}
+
+/// A link that somebody else could have named is never followed.
+fn target(place: &Place) -> Result<PathBuf, String> {
+    match std::fs::symlink_metadata(&place.path) {
+        Ok(meta) if meta.is_dir() => Err(format!(
+            "'{}' is a folder. Add the name of the file.",
+            shown(&place.path)
+        )),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if place.free {
+                return Err(format!(
+                    "'{}' is a link to another place, so it stays as it is.",
+                    shown(&place.path)
+                ));
+            }
+            crate::paths::real(&place.path).map_err(|error| why(&place.path, &error))
+        }
+        _ => Ok(place.path.clone()),
+    }
+}
+
+fn make_folder(path: &Path) -> Result<(), String> {
+    let Some(folder) = path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(folder)
+        .map_err(|error| format!("The folder {} cannot be made: {error}", folder.display()))
+}
+
+/// Write the text into a new file beside `path`, whole or not at all.
+fn beside(path: &Path, text: &str) -> Result<PathBuf, String> {
+    let folder = path.parent().unwrap_or(Path::new("."));
+    let hidden = folder.join(format!(".orchevia-{}", uuid::Uuid::new_v4().simple()));
+    let written = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&hidden)
+        .and_then(|mut file| {
+            file.write_all(text.as_bytes())?;
+            file.sync_all()
+        });
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&hidden);
+        return Err(format!("'{}' cannot be saved: {error}", shown(path)));
+    }
+    Ok(hidden)
+}
+
+fn numbered(path: &Path, number: u32) -> PathBuf {
+    if number < 2 {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let end = path
+        .extension()
+        .map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+    path.with_file_name(format!("{} ({number}){end}", stem.unwrap_or_default()))
+}
+
+/// Save a new file. `follow` hears which file is written next, and what it
+/// gives lives as long as that takes.
+pub(crate) fn save<T>(
+    place: &Place,
+    text: &str,
+    replace: bool,
+    guard: bool,
+    follow: impl Fn(&Path) -> T,
+) -> Result<Done, String> {
+    let _one = one_at_a_time();
+    let path = if replace {
+        target(place)?
+    } else {
+        place.path.clone()
+    };
+    make_folder(&path)?;
+    let mut content = match table_sign(&path) {
+        Some(sign) => crate::data::table_file(text, sign, guard)?,
+        None => text.trim_end().to_string(),
+    };
+    content.push('\n');
+    let new = beside(&path, &(start_of(&path) + &content))?;
+    let moved = if replace {
+        if let Ok(meta) = std::fs::metadata(&path) {
+            let _ = std::fs::set_permissions(&new, meta.permissions());
+        }
+        let _followed = follow(&path);
+        std::fs::rename(&new, &path).map(|()| path.clone())
+    } else {
+        let mut number = 1;
+        loop {
+            let free = numbered(&path, number);
+            let taken = std::fs::symlink_metadata(&free).is_ok();
+            let done = if taken {
+                Err(ErrorKind::AlreadyExists.into())
+            } else {
+                let _followed = follow(&free);
+                crate::paths::move_to_free(&new, &free)
+            };
+            match done {
+                Ok(()) => break Ok(free),
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists && number < MAX_SAME_NAME =>
+                {
+                    number += 1;
+                }
+                Err(error) => break Err(error),
+            }
+        }
+    };
+    let saved = moved.map_err(|error| {
+        let _ = std::fs::remove_file(&new);
+        format!("'{}' cannot be saved: {error}", shown(&path))
+    })?;
+    Ok(Done {
+        text: crate::paths::with_slashes(&saved),
+        wrote: Some(saved),
+        ..Done::default()
+    })
+}
+
+/// Excel takes a CSV file for one with old letters unless it starts with this.
+fn start_of(path: &Path) -> String {
+    String::from(if table_sign(path) == Some(',') {
+        "\u{feff}"
+    } else {
+        ""
+    })
+}
+
+/// How the cells of a table are separated, when the file is one.
+fn table_sign(path: &Path) -> Option<char> {
+    let end = path.extension()?.to_string_lossy().to_ascii_lowercase();
+    match end.as_str() {
+        "csv" => Some(','),
+        "tsv" => Some('\t'),
+        _ => None,
+    }
+}
+
+/// Add to the end of a file, or start it. `guard`: the text is not all the
+/// person's own, so no cell of a table may be a formula.
+pub(crate) fn add<T>(
+    place: &Place,
+    text: &str,
+    guard: bool,
+    follow: impl Fn(&Path) -> T,
+) -> Result<Done, String> {
+    let _one = one_at_a_time();
+    let path = target(place)?;
+    let mut head = Vec::new();
+    let mut ends_in_line = true;
+    let mut is_new = false;
+    match std::fs::File::open(&path) {
+        Ok(mut file) => {
+            (&mut file)
+                .take(MAX_HEAD)
+                .read_to_end(&mut head)
+                .map_err(|error| why(&path, &error))?;
+            if !head.is_empty() {
+                let mut last = [0];
+                file.seek(SeekFrom::End(-1))
+                    .and_then(|_| file.read_exact(&mut last))
+                    .map_err(|error| why(&path, &error))?;
+                ends_in_line = last[0] == b'\n';
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            is_new = true;
+            make_folder(&path)?;
+        }
+        Err(error) => return Err(why(&path, &error)),
+    }
+    let wide = head.starts_with(&[0xff, 0xfe]) || head.starts_with(&[0xfe, 0xff]);
+    if wide || head.contains(&0) || head.starts_with(b"%PDF") {
+        return Err(format!(
+            "'{}' is not a plain text or CSV file, so nothing can be added to it.",
+            shown(&path)
+        ));
+    }
+    let head = String::from_utf8_lossy(&head);
+    let mut done = Done {
+        text: crate::paths::with_slashes(&path),
+        ..Done::default()
+    };
+    let new = match table_sign(&path) {
+        Some(sign) => {
+            let new = crate::data::rows_for(&head, text, sign, guard)?;
+            done.rows = Some(new.count);
+            if !new.left_out.is_empty() {
+                done.note = format!(
+                    "Left out, because the table has no such column: {}.",
+                    new.left_out.join(", ")
+                );
+            }
+            new.lines
+        }
+        None => text.trim_end().to_string(),
+    };
+    if new.is_empty() {
+        done.note = "There was nothing to add.".into();
+        return Ok(done);
+    }
+    let mut block = if is_new {
+        start_of(&path)
+    } else {
+        String::from(if ends_in_line { "" } else { "\n" })
+    };
+    block.push_str(&new);
+    block.push('\n');
+    let _followed = follow(&path);
+    // One write, so that another program never sees half of it.
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(&path)
+        .and_then(|mut file| {
+            file.write_all(block.as_bytes())?;
+            file.sync_all()
+        })
+        .map_err(|error| format!("Nothing was added to '{}': {error}", shown(&path)))?;
+    done.wrote = Some(path);
+    Ok(done)
+}
+
+#[cfg(test)]
+#[path = "file_step_tests.rs"]
+mod tests;

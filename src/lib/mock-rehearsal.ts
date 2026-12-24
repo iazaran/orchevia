@@ -1,3 +1,4 @@
+import { writesFile } from './file-step';
 import { renderPromptLenient, renderPromptStrict } from './agents';
 import { waitText } from './plain-steps';
 import { noAnswer, wayOn, type Rehearsed, type ShownReason } from './rehearsal';
@@ -12,6 +13,8 @@ interface Places {
   /** The command with its values. */
   command: string;
   app?: string | undefined;
+  /** The file or folder of a File step with its values. */
+  file?: string;
 }
 
 const strict = (text: string | undefined, vars: Vars): string => {
@@ -137,6 +140,19 @@ function would(
                   .join('\n');
       const method = (request.method ?? 'get').toUpperCase();
       return { what: `${method} ${webRequestAddress(request, vars)}`, text };
+    }
+    case 'file': {
+      const work = config.file ?? { action: 'read', path: '' };
+      const does = {
+        read: 'Read',
+        list: 'List the files of',
+        save: work.replace === true ? 'Save, over the one before,' : 'Save the file',
+        add: 'Add to',
+      }[work.action];
+      return {
+        what: `${does} ${places.file ?? ''}`,
+        text: writesFile(work) ? strict(work.text ?? '', vars) : '',
+      };
     }
     case 'command':
       return { what: 'Run a command', text: places.command };

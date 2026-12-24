@@ -166,12 +166,18 @@ function readLines(text: string): Value {
     .filter((line) => line !== '');
 }
 
-function readCsv(text: string): Value {
+/** The sign between the cells of the first line. */
+export function cellSign(text: string): string {
   // The first line, without what is in quotes: a name may hold any of them.
   const head = /^(?:"[^"]*"?|[^"\n])*/.exec(text)?.[0].replace(/"[^"]*"?/g, '') ?? '';
   const count = (c: string): number => head.split(c).length - 1;
   let split = ',';
   for (const other of [';', '\t']) if (count(other) > count(split)) split = other;
+  return split;
+}
+
+/** The rows of a table that are not empty, the first line too. */
+export function cellsOf(text: string, split: string): string[][] {
   const rows: string[][] = [[]];
   let cell = '';
   let quoted = false;
@@ -195,7 +201,11 @@ function readCsv(text: string): Value {
     } else if (c !== '\r') cell += c;
   }
   endCell();
-  const [first = [], ...rest] = rows.filter((row) => row.some((c) => c.trim() !== ''));
+  return rows.filter((row) => row.some((c) => c.trim() !== ''));
+}
+
+function readCsv(text: string): Value {
+  const [first = [], ...rest] = cellsOf(text, cellSign(text));
   const names = first.map((name, i) => name.trim() || `column${String(i + 1)}`);
   return rest.map((row) => {
     const item = new Row();
@@ -278,6 +288,25 @@ function table(value: Value): { names: string[]; rows: string[][] } {
     }),
   );
   return { names: [...names], rows };
+}
+
+/** What a text holds as a table: the names of its columns, when it says them,
+ * and its rows (`as_table`). */
+export function tableOf(raw: string): { names: string[] | null; rows: string[][] } {
+  const text = raw.replace(/^\uFEFF+/, '').trim();
+  const inner = /```[^\n]*\n([\s\S]*?)```/.exec(text)?.[1]?.trim() ?? text;
+  for (const candidate of [text, inner]) {
+    let value: Value;
+    try {
+      value = fromJson(JSON.parse(candidate));
+    } catch {
+      continue;
+    }
+    if (value !== null && typeof value === 'object') return table(value);
+  }
+  if (/^[{[]/.test(text))
+    throw new Error('The data is not complete JSON. It may have been cut off.');
+  return { names: null, rows: cellsOf(inner, cellSign(inner)) };
 }
 
 function write(value: Value, how: WriteAs): string {

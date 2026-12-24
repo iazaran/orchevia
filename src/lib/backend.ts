@@ -412,7 +412,10 @@ import {
   parseBudget,
   type BudgetStatus,
 } from './budget';
-import type { RunStamp } from './dashboard';
+import { localDay, type RunStamp } from './dashboard';
+import { filePath, isTableFile, needsCare, numberedPath } from './file-step';
+import { OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
+import { rowsFor, tableFile, type NewRows } from './table-file';
 import {
   MAX_PERSONAL_BYTES,
   PERSONAL_SETTING,
@@ -1698,6 +1701,7 @@ function mockStepCommand(
 ): string {
   const vars: Record<string, string> = {
     'run.id': runId,
+    'run.date': localDay(Date.now()),
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
   };
@@ -3319,6 +3323,15 @@ class MockBackend implements Backend {
                   ? mockStepCommand(workflow, runId, node, inputs)
                   : '',
               app: this.mcpServers.get(node.config.mcpServerId ?? '')?.name,
+              file:
+                node.type === 'file'
+                  ? this.mockFilePlace(
+                      workflow,
+                      run,
+                      node,
+                      mockVariables(workflow, runId, results, inputs),
+                    )
+                  : '',
             },
           );
           const status = node.type === 'approval' ? 'approved' : 'succeeded';
@@ -3449,7 +3462,8 @@ class MockBackend implements Backend {
         node.type === 'http' ||
         node.type === 'data' ||
         node.type === 'wait' ||
-        node.type === 'message'
+        node.type === 'message' ||
+        node.type === 'file'
       ) {
         await this.mockPlainStep(workflow, run, node);
         if (this.runs.find((r) => r.id === runId)?.status !== 'running') return;
@@ -5771,9 +5785,13 @@ class MockBackend implements Backend {
       )
         continue;
       const node = workflow.nodes.find((n) => n.id === row.nodeId);
-      if (node === undefined || (node.type !== 'agent' && node.type !== 'command'))
+      if (
+        node === undefined ||
+        (node.type !== 'agent' && node.type !== 'command' && node.type !== 'file')
+      )
         continue;
       const meta = resultMetadata(row);
+      if (node.type === 'file' && meta.outputFolder === undefined) continue;
       if (
         meta.reusedFrom !== undefined ||
         meta.feedbackCheck !== undefined ||
@@ -7123,6 +7141,109 @@ class MockBackend implements Backend {
     }
   }
 
+  /** The file or folder of a File step (`file_step::place`). */
+  private mockFilePlace(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    vars: Record<string, string>,
+  ): string {
+    const path = filePath(
+      node.config.file ?? { action: 'read', path: '' },
+      this.mockOrigins(workflow, run),
+      vars,
+    );
+    if (/^(?:~|\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) return path;
+    const folder = this.mockStepFolder(workflow, node, run.execution?.workspace);
+    if (folder === null)
+      throw new Error('This step has no folder. Write the whole path of the file.');
+    return `${folder.replace(/[\\/]+$/, '')}/${path}`;
+  }
+
+  /** The files that the simulated runs wrote stand for the disk. */
+  private mockFileStep(
+    workflow: Workflow,
+    run: StoredRun,
+    node: WorkflowNode,
+    vars: Record<string, string>,
+  ): void {
+    const work = node.config.file ?? { action: 'read', path: '' };
+    const path = this.mockFilePlace(workflow, run, node, vars);
+    const disk = [...this.runFiles.values()].flat();
+    const name = path.split(/[\\/]/).at(-1) ?? path;
+    if (work.action === 'read') {
+      const text = disk.filter((file) => file.path === path).at(-1)?.text;
+      this.pushResult(
+        run.id,
+        node.id,
+        'succeeded',
+        text ??
+          `The text of ${name}. The preview cannot read the files of this computer.`,
+      );
+      return;
+    }
+    if (work.action === 'list') {
+      const inside = disk.filter((file) => file.folder === path);
+      const items = inside.map(({ relPath, modifiedAt, size, path: whole }) => ({
+        name: relPath,
+        path: whole,
+        changed: `${localDay(Date.parse(modifiedAt))} ${modifiedAt.slice(11, 16)}`,
+        size,
+      }));
+      this.pushResult(run.id, node.id, 'succeeded', JSON.stringify(items, null, 2));
+      return;
+    }
+    const rendered = renderPromptStrict(work.text ?? '', vars);
+    if ('error' in rendered) throw new Error(rendered.error);
+    const text = rendered.rendered.trimEnd();
+    if (text.trim() === '')
+      throw new Error('The text is empty, so there is nothing to write.');
+    const guard = needsCare(work, this.mockOrigins(workflow, run));
+    const sign = /\.tsv$/i.test(name) ? '\t' : ',';
+    let target = path;
+    let content: string;
+    let rows: NewRows | null = null;
+    if (work.action === 'add') {
+      const before = disk.filter((file) => file.path === path).at(-1)?.text ?? '';
+      rows = isTableFile(name) ? rowsFor(before, text, sign, guard) : null;
+      content = before + (rows?.lines ?? text) + '\n';
+    } else {
+      content = `${isTableFile(name) ? tableFile(text, sign, guard) : text}\n`;
+      for (let n = 2; work.replace !== true && disk.some((f) => f.path === target); n++)
+        target = numberedPath(path, n);
+    }
+    const at = Math.max(target.lastIndexOf('/'), target.lastIndexOf('\\'));
+    const folder = target.slice(0, at);
+    const relPath = target.slice(at + 1);
+    this.runFiles.set(run.id, [
+      ...(this.runFiles.get(run.id) ?? []).filter((file) => file.path !== target),
+      {
+        path: target,
+        folder,
+        relPath,
+        size: new TextEncoder().encode(content).length,
+        modifiedAt: new Date().toISOString(),
+        kind: fileKindOf(relPath),
+        nodeId: node.id,
+        text: content,
+      },
+    ]);
+    const row = this.pushResult(run.id, node.id, 'succeeded', target);
+    if (rows !== null && rows.leftOut.length > 0)
+      row.stderr = `Left out, because the table has no such column: ${rows.leftOut.join(', ')}.`;
+    row.structuredJson = JSON.stringify({
+      file: { wrote: target, rows: rows?.count ?? null },
+      outputFolder: folder,
+    });
+  }
+
+  private mockOrigins(workflow: Workflow, run: StoredRun): Origins {
+    return originsOf(
+      workflow,
+      Object.keys(run.inputs ?? {}).filter((name) => name in OUTSIDE_INPUTS),
+    );
+  }
+
   /** The steps without a program, as the engine runs them. */
   private async mockPlainStep(
     workflow: Workflow,
@@ -7186,6 +7307,8 @@ class MockBackend implements Backend {
           'succeeded',
           dryRun ? `Dry run: this step waits ${time}.` : `Waited ${time}.`,
         );
+      } else if (node.type === 'file') {
+        this.mockFileStep(workflow, run, node, vars);
       } else {
         const { title, body } = mockMessage(node.config, vars, workflow.name);
         this.notifications = [
@@ -7917,6 +8040,7 @@ function mockVariables(
   const vars: Record<string, string> = {
     'workflow.name': workflow.name,
     'run.id': runId,
+    'run.date': localDay(Date.now()),
     'workflow.id': workflow.id,
   };
   for (const input of workflow.inputs ?? []) {

@@ -705,7 +705,8 @@ fn left_out(path: &Path) -> bool {
 
 /// Everything in `folder`, the upper folders first. `store` gets a copy of
 /// each file that `known` does not have.
-fn look(folder: &Path, known: Option<&Look>, store: Option<&Store>) -> Look {
+/// `file`: look at nothing else in this folder.
+fn look(folder: &Path, file: Option<&str>, known: Option<&Look>, store: Option<&Store>) -> Look {
     let mut budget = Budget::new(MAX_TIME, MAX_COPIED);
     let mut found = Look {
         folder: text(folder).unwrap_or_default(),
@@ -716,10 +717,16 @@ fn look(folder: &Path, known: Option<&Look>, store: Option<&Store>) -> Look {
     let (mut visited, mut copies, mut measured) = (0, 0, false);
     let mut next = VecDeque::from([folder.to_path_buf()]);
     while let Some(dir) = next.pop_front() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            found.unread = true;
-            found.skipped.extend(text(&dir));
-            continue;
+        let entries: Box<dyn Iterator<Item = std::io::Result<PathBuf>>> = match file {
+            Some(file) => Box::new(std::iter::once(Ok(PathBuf::from(file)))),
+            None => {
+                let Ok(entries) = std::fs::read_dir(&dir) else {
+                    found.unread = true;
+                    found.skipped.extend(text(&dir));
+                    continue;
+                };
+                Box::new(entries.map(|item| item.map(|item| item.path())))
+            }
         };
         for item in entries {
             visited += 1;
@@ -727,7 +734,7 @@ fn look(folder: &Path, known: Option<&Look>, store: Option<&Store>) -> Look {
                 found.whole = false;
                 return found;
             }
-            let Ok(path) = item.map(|item| item.path()) else {
+            let Ok(path) = item else {
                 found.whole = false;
                 continue;
             };
@@ -996,9 +1003,18 @@ impl Record {
 struct Open {
     run: String,
     folder: String,
+    /// The step writes only this file of the folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
     head: Option<String>,
     #[serde(default)]
     steps: Vec<RunStep>,
+}
+
+impl Open {
+    fn place(&self) -> &str {
+        self.file.as_deref().unwrap_or(&self.folder)
+    }
 }
 
 /// A step works in a folder until this ends.
@@ -1047,19 +1063,45 @@ fn first_run(db: &SqliteDb, run_id: &str) -> Option<First> {
 /// nothing to put back later, and also when looking fails: a step never
 /// fails because of it.
 pub(crate) fn begin(db: &SqliteDb, run_id: &str, node_id: &str, folder: &str) -> Option<Session> {
+    begin_in(db, (run_id, node_id), Path::new(folder), None)
+}
+
+/// The same for a step that writes this one file, so no other is looked at.
+/// Its folder is there already.
+pub(crate) fn begin_file(
+    db: &SqliteDb,
+    run_id: &str,
+    node_id: &str,
+    file: &Path,
+) -> Option<Session> {
+    let name = file.file_name()?.to_str()?;
+    begin_in(db, (run_id, node_id), file.parent()?, Some(name))
+}
+
+fn begin_in(
+    db: &SqliteDb,
+    (run_id, node_id): (&str, &str),
+    folder: &Path,
+    file: Option<&str>,
+) -> Option<Session> {
     if !enabled(db) {
         return None;
     }
     let store = Store::of(db)?;
     let folder = crate::paths::real(folder).ok()?;
     let name = text(&folder)?;
-    let too_much = folder.parent().is_none()
-        || crate::paths::home().is_some_and(|home| {
-            home.starts_with(&folder)
-                || crate::paths::real(home).is_ok_and(|home| home.starts_with(&folder))
-        })
-        || store.0.starts_with(&folder)
-        || folder.ancestors().any(git_storage);
+    let file = match file {
+        Some(file) => Some(text(&folder.join(file))?),
+        None => None,
+    };
+    let too_much = file.is_none()
+        && (folder.parent().is_none()
+            || crate::paths::home().is_some_and(|home| {
+                home.starts_with(&folder)
+                    || crate::paths::real(home).is_ok_and(|home| home.starts_with(&folder))
+            })
+            || store.0.starts_with(&folder));
+    let too_much = too_much || folder.starts_with(&store.0) || folder.ancestors().any(git_storage);
     let First {
         run,
         own,
@@ -1079,18 +1121,19 @@ pub(crate) fn begin(db: &SqliteDb, run_id: &str, node_id: &str, folder: &str) ->
     let about = Open {
         run: run.id,
         folder: name.clone(),
+        file,
         head: head(&folder),
         steps,
     };
     let held = {
         let _lock = store.lock(true).ok()?;
-        let _ = settle(&store, Some(&name));
+        let _ = settle(&store, Some(about.place()));
         let held =
             crate::ownership::lock_within(&store.open_path(&id, "lock"), Duration::ZERO).ok()??;
         store.write(&store.open_path(&id, "json"), &about).ok()?;
         for (other, step) in store.open_steps().ok()? {
             // Nobody can tell which of two runs changed a file.
-            if step.run != about.run && overlap(&step.folder, &name) {
+            if step.run != about.run && overlap(step.place(), about.place()) {
                 for id in [&other, &id] {
                     let _ = private(&store.open_path(id, "mixed"));
                 }
@@ -1108,12 +1151,15 @@ pub(crate) fn begin(db: &SqliteDb, run_id: &str, node_id: &str, folder: &str) ->
     let _lock = store.lock(false).ok()?;
     let place = store.look_path(&name);
     let known = Store::read::<Look>(&place).ok().flatten();
-    let mut look = look(&folder, known.as_ref(), Some(&store));
+    let file = session.about.file.as_deref();
+    let mut look = look(&folder, file, known.as_ref(), Some(&store));
     look.run.clone_from(&session.about.run);
     store
         .write(&store.open_path(&session.id, "look"), &look)
         .ok()?;
-    let _ = store.write(&place, &look);
+    if file.is_none() {
+        let _ = store.write(&place, &look);
+    }
     session.look = look;
     Some(session)
 }
@@ -1124,7 +1170,7 @@ impl Session {
         if !self.look.folder.is_empty() {
             let folder = Path::new(&self.about.folder);
             let moved = head(folder) != self.about.head;
-            let now = look(folder, Some(&self.look), None);
+            let now = look(folder, self.about.file.as_deref(), Some(&self.look), None);
             let _lock = self.store.lock(true)?;
             let mixed = moved || self.store.open_path(&self.id, "mixed").exists();
             let around = Around {
@@ -1209,12 +1255,13 @@ pub(crate) fn undone_steps(db: &SqliteDb, run_id: &str) -> Found<BTreeSet<String
 /// changed files since, so nothing is taken for the run's own work.
 fn settle(store: &Store, folder: Option<&str>) -> Found<()> {
     for (id, step) in store.open_steps()? {
-        if folder.is_some_and(|folder| !overlap(folder, &step.folder)) || store.is_alive(&id) {
+        if folder.is_some_and(|folder| !overlap(folder, step.place())) || store.is_alive(&id) {
             continue;
         }
         let noted = match Store::read::<Look>(&store.open_path(&id, "look")) {
             Ok(Some(before)) => {
-                let now = look(Path::new(&step.folder), Some(&before), None);
+                let folder = Path::new(&step.folder);
+                let now = look(folder, step.file.as_deref(), Some(&before), None);
                 let around = Around {
                     before: &before,
                     after: &now,

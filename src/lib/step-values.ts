@@ -4,6 +4,7 @@
  */
 
 import { getBackend } from './backend';
+import { localDay } from './dashboard';
 import { NODE_KIND_META, type Workflow } from './workflow';
 
 /** What the values of a step can use, with a name people know. */
@@ -16,6 +17,7 @@ export function stepValues(
       value: `{{input.${input.name}}}`,
       label: `Input: ${input.label?.trim() || input.name}`,
     })),
+    { value: '{{run.date}}', label: 'Date of the run' },
     ...workflow.nodes
       .filter((n) => n.id !== nodeId && !['start', 'end', 'condition'].includes(n.type))
       .map((n) => ({
@@ -51,6 +53,7 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
     'workflow.id': workflow.id,
     'workflow.name': workflow.name,
     'run.id': 'sample',
+    'run.date': localDay(Date.now()),
   };
   for (const input of workflow.inputs ?? [])
     vars[`input.${input.name}`] = input.default ?? '';

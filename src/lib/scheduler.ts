@@ -1,3 +1,4 @@
+import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
 import type { AgentProfile } from './agents';
@@ -376,6 +377,9 @@ export function workflowRisks(
         break;
       case 'message':
         risks.add('sendMessages');
+        break;
+      case 'file':
+        if (writesFile(config.file)) risks.add('localWrite');
         break;
       case 'git':
         if (

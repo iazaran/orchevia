@@ -1,0 +1,213 @@
+// The settings of a step that reads or writes a file (v1.2.0).
+import { useId, useState } from 'react';
+import {
+  filePath,
+  fileProblems,
+  isTableFile,
+  joinPlace,
+  splitPlace,
+  writesFile,
+  type FileAction,
+  type FileWork,
+} from '../lib/file-step';
+import { originsOf } from '../lib/outside';
+import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
+import { BrowseButton, DirPicker } from './DirPicker';
+import { InsertValue } from './InsertValue';
+import { useSampleValues } from './PlainStepEditors';
+
+const ACTIONS: { value: FileAction; label: string }[] = [
+  { value: 'save', label: 'Save a text as a file' },
+  { value: 'add', label: 'Add to a file or a table' },
+  { value: 'read', label: 'Read a file' },
+  { value: 'list', label: 'List the files of a folder' },
+];
+
+const HINTS: Record<FileAction, string> = {
+  read: 'For texts, notes, web pages and CSV tables of up to 2 MB. For a PDF, a Word file or a picture, use an AI step and write the path in its task.',
+  list: 'Gives a list with the name, path, size and date of each file, newest first. A next step can take only the new ones.',
+  save: 'The file is made in this folder. Leave the folder empty to use the folder of this workflow, which the run page shows.',
+  add: 'A text gets new lines at its end. A CSV table gets new rows: each field goes into the column with the same name. If there is no file yet, it is made.',
+};
+
+export function FileStepEditor({
+  workflow,
+  node,
+  onChange,
+}: {
+  workflow: Workflow;
+  node: WorkflowNode;
+  onChange: (config: NodeConfig) => void;
+}): React.JSX.Element {
+  const id = useId();
+  const work: FileWork = node.config.file ?? { action: 'read', path: '' };
+  const vars = useSampleValues(workflow);
+  // What is typed, as long as it still means the stored path: a `/` at the
+  // end of a folder would otherwise go away while someone types on.
+  const [typed, setTyped] = useState({ folder: '', name: '' });
+  const parts =
+    joinPlace(typed.folder, typed.name) === work.path ? typed : splitPlace(work.path);
+
+  const save = (patch: Partial<FileWork>): void => {
+    const next: FileWork = { ...work, ...patch };
+    if (next.replace !== true || next.action !== 'save') delete next.replace;
+    onChange({ ...node.config, file: next });
+  };
+  const place = (next: Partial<typeof typed>): void => {
+    const both = { ...parts, ...next };
+    setTyped(both);
+    save({ path: joinPlace(both.folder, both.name) });
+  };
+
+  const text = work.text ?? '';
+  const writes = writesFile(work);
+  let example = '';
+  if (
+    writes &&
+    work.path.includes('{{') &&
+    fileProblems({ ...work, text: 'x' }).length === 0
+  )
+    try {
+      example = filePath(work, originsOf(workflow, []), vars);
+    } catch {
+      // A value that no run has given yet.
+    }
+
+  return (
+    <>
+      <div className="field">
+        <label className="field-label" htmlFor={`${id}-action`}>
+          What to do
+        </label>
+        <select
+          id={`${id}-action`}
+          className="input"
+          value={work.action}
+          onChange={(e) => save({ action: e.target.value as FileAction })}
+        >
+          {ACTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <span className="field-hint">{HINTS[work.action]}</span>
+      </div>
+
+      {!writes && (
+        <>
+          <DirPicker
+            id={`${id}-path`}
+            label={work.action === 'list' ? 'The folder' : 'The file'}
+            pick={work.action === 'list' ? 'folder' : 'file'}
+            example={work.action === 'list' ? 'Downloads' : 'notes.txt'}
+            value={work.path}
+            onChange={(path) => save({ path: path.trim() })}
+          />
+          <InsertValue
+            workflow={workflow}
+            nodeId={node.id}
+            label="Use a file from a result or input…"
+            onPick={(value) => save({ path: value })}
+          />
+        </>
+      )}
+
+      {writes && (
+        <>
+          <DirPicker
+            id={`${id}-folder`}
+            label="Folder"
+            placeholder="The folder of this workflow"
+            value={parts.folder}
+            onChange={(folder) => place({ folder: folder.trim() })}
+          />
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-name`}>
+              Name of the file
+            </label>
+            <div className="step-row">
+              <input
+                id={`${id}-name`}
+                className="input"
+                placeholder={work.action === 'add' ? 'Invoices.csv' : 'Notes.md'}
+                value={parts.name}
+                onChange={(e) => place({ name: e.target.value.replace(/[/\\]/g, '-') })}
+              />
+              {work.action === 'add' && (
+                <BrowseButton
+                  pick="file"
+                  text="Choose…"
+                  label="Choose a file to add to"
+                  onPicked={(path) => place(splitPlace(path))}
+                />
+              )}
+            </div>
+            <InsertValue
+              workflow={workflow}
+              nodeId={node.id}
+              label="Put a date, result or input in the name…"
+              onPick={(value) => {
+                const dot = /\.[A-Za-z0-9]{1,5}$/.exec(parts.name)?.index;
+                const at = dot ?? parts.name.length;
+                const start = parts.name.slice(0, at);
+                place({
+                  name: `${start}${start === '' || start.endsWith(' ') ? '' : ' '}${value}${parts.name.slice(at)}`,
+                });
+              }}
+            />
+            {example !== '' && (
+              <span className="field-hint" style={{ overflowWrap: 'anywhere' }}>
+                For example: {example}
+              </span>
+            )}
+          </div>
+          {work.action === 'save' && (
+            <div className="field">
+              <label className="field-label" htmlFor={`${id}-same`}>
+                If there is a file with this name
+              </label>
+              <select
+                id={`${id}-same`}
+                className="input"
+                value={work.replace === true ? 'replace' : 'keep'}
+                onChange={(e) => save({ replace: e.target.value === 'replace' })}
+              >
+                <option value="keep">Keep it, and give the new one a number</option>
+                <option value="replace">Save over it</option>
+              </select>
+            </div>
+          )}
+          <div className="field">
+            <label className="field-label" htmlFor={`${id}-text`}>
+              {work.action === 'add' ? 'What to add' : 'What goes into the file'}
+            </label>
+            <textarea
+              id={`${id}-text`}
+              className="textarea"
+              rows={6}
+              value={text}
+              onChange={(e) => save({ text: e.target.value })}
+            />
+            <InsertValue
+              workflow={workflow}
+              nodeId={node.id}
+              onPick={(value) =>
+                save({
+                  text:
+                    text === '' || /\s$/.test(text) ? text + value : `${text} ${value}`,
+                })
+              }
+            />
+            {isTableFile(work.path) && (
+              <span className="field-hint">
+                For a table, give it a list. Ask the AI step before for JSON with the
+                names of your columns, or use the result of “Work on a list”.
+              </span>
+            )}
+          </div>
+        </>
+      )}
+    </>
+  );
+}

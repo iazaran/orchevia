@@ -18,6 +18,9 @@ All notable changes are recorded here, following
   address of any other service that describes itself (OpenAPI), also one of your company.
 - **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
   counts, removes duplicates and writes a text for each item, with a live preview.
+- **Read or save a file** saves a result with the date in its name, adds a row to a table for
+  Excel or Google Sheets, reads a text and lists what is in a folder. Nothing is overwritten
+  unless you ask for it, and **Undo file changes** takes it back.
 - **Wait** pauses for up to 12 hours.
 - **Send a message** writes to your Inbox, phone, Slack, Discord, Teams or email.
 - **Settings → Keys** keeps the keys of online services in the password store of your computer.
