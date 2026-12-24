@@ -281,6 +281,19 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 "uses the tool {}",
                 config.mcp_tool.as_deref().unwrap_or("of an MCP server")
             ),
+            NodeKind::Http if config.app_action.is_some() => {
+                let action = config.app_action.clone().unwrap_or_default();
+                let with = match action.account.trim() {
+                    "" => String::new(),
+                    name => format!(" with your connection '{name}'"),
+                };
+                let does = match (action.changes(), action.saves()) {
+                    (true, _) => "changes something",
+                    (_, true) => "saves a file",
+                    _ => "reads",
+                };
+                format!("{does}: {}{with}", action.title())
+            }
             NodeKind::Http if config.website.is_some() => {
                 let name = config.website.as_ref().map_or("", |w| w.name.trim());
                 format!("reads the website export {name}")

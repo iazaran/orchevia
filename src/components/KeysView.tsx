@@ -8,16 +8,23 @@ import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { KeyForm, useKeys } from './KeyPicker';
+import { AppConnections } from './AppConnections';
 import { MailboxSection } from './Mailboxes';
 import { Notice, useNoticeMessage } from './Notice';
 import { SettingsHeader } from './SettingsView';
+import { useAppConnections } from './useAppConnections';
 import { WorkspaceLoader } from './WorkspaceLoader';
 
 const usesKey = (workflow: Workflow, name: string): boolean =>
   workflow.nodes.some((node) => node.config.http?.auth?.key === name);
 
 export function KeysView(): React.JSX.Element {
-  const { keys, reload } = useKeys();
+  const { keys, reload: reloadKeys } = useKeys();
+  const { connections, reload: reloadApps } = useAppConnections();
+  // A connection has a key of its own.
+  const reload = async (): Promise<void> => {
+    await Promise.all([reloadKeys(), reloadApps()]);
+  };
   const workflows = useAppStore((s) => s.workflows);
   const servers = useAppStore((s) => s.mcpServers);
   const watchers = useAppStore((s) => s.watchers);
@@ -26,6 +33,9 @@ export function KeysView(): React.JSX.Element {
   const local = !pairedBrowser();
 
   const usedBy = (name: string): string[] => [
+    ...(connections ?? [])
+      .filter((one) => one.keyName === name)
+      .map((one) => `the connection “${one.name}”`),
     ...workflows.filter((w) => usesKey(w.definition, name)).map((w) => w.name),
     ...servers
       .filter((server) => Object.values(server.keys ?? {}).includes(name))
@@ -142,6 +152,7 @@ export function KeysView(): React.JSX.Element {
             </p>
           )}
         </section>
+        <AppConnections connections={connections} reload={reload} />
         <MailboxSection />
       </div>
       {editing !== null && (

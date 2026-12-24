@@ -383,6 +383,16 @@ import {
 import { mockFindServices, mockOpenService, mockServiceAction } from './mock-services';
 import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
+import { appAbout, MockBusiness, sampleAppValues } from './mock-business';
+import {
+  appResult,
+  appVars,
+  type AppAction,
+  type AppConnection,
+  type NewAppConnection,
+  type SavedAppConnection,
+  type TriedAppAction,
+} from './business-apps';
 import { MockWebsites, WEBSITES_SETTING, type StoredWebsite } from './mock-website';
 import {
   readingText,
@@ -1016,9 +1026,10 @@ export interface Backend {
   listOutlookAccounts(): Promise<OutlookAccount[]>;
   /**
    * Start a sign-in and give Microsoft's page to open. `account` signs in to
-   * the same mailbox again. Empty in the preview, which contacts nobody.
+   * the same mailbox again, `more` asks for more than mail. Empty in the
+   * preview, which contacts nobody.
    */
-  beginOutlookSignIn(account?: string): Promise<string>;
+  beginOutlookSignIn(account?: string, more?: string[]): Promise<string>;
   /** Wait for the person in the browser. Null when it was cancelled. */
   finishOutlookSignIn(): Promise<OutlookAccount | null>;
   cancelOutlookSignIn(): Promise<void>;
@@ -1028,6 +1039,25 @@ export interface Backend {
   listOutlookFolders(id: string): Promise<OutlookFolder[]>;
   /** Whether a draft that a step wrote still waits. */
   lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow>;
+  /** Connections to business apps, never with a key (v1.2.0). */
+  listAppConnections(): Promise<AppConnection[]>;
+  /** Look whether the key opens the app, and keep both. */
+  saveAppConnection(connection: NewAppConnection): Promise<SavedAppConnection>;
+  /** Look whether it still works, and which companies it opens. */
+  checkAppConnection(app: string, name: string): Promise<SavedAppConnection>;
+  chooseAppCompany(app: string, name: string, company: string): Promise<AppConnection>;
+  /** Forget a connection and its key. */
+  removeAppConnection(app: string, name: string): Promise<void>;
+  /**
+   * Start the sign-in of an app that has no key to paste, and give its page to
+   * open. Empty in the preview, which contacts nobody.
+   */
+  beginAppSignIn(connection: NewAppConnection): Promise<string>;
+  /** Wait for the person in the browser. Null when it was cancelled. */
+  finishAppSignIn(): Promise<SavedAppConnection | null>;
+  cancelAppSignIn(): Promise<void>;
+  /** Do a reading action once, to see what comes back. */
+  tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction>;
   /** Lists on websites that the person showed once (v1.2.0). */
   listWebsiteExports(): Promise<WebsiteExportInfo[]>;
   renameWebsiteExport(id: string, name: string): Promise<void>;
@@ -1981,8 +2011,11 @@ class TauriBackend implements Backend {
   listOutlookAccounts(): Promise<OutlookAccount[]> {
     return this.invoke('list_outlook_accounts');
   }
-  beginOutlookSignIn(account?: string): Promise<string> {
-    return this.invoke('begin_outlook_sign_in', { account: account ?? null });
+  beginOutlookSignIn(account?: string, more?: string[]): Promise<string> {
+    return this.invoke('begin_outlook_sign_in', {
+      account: account ?? null,
+      more: more ?? null,
+    });
   }
   finishOutlookSignIn(): Promise<OutlookAccount | null> {
     return this.invoke('finish_outlook_sign_in');
@@ -2001,6 +2034,33 @@ class TauriBackend implements Backend {
   }
   lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow> {
     return this.invoke('look_at_reply_draft', { runId, resultId });
+  }
+  listAppConnections(): Promise<AppConnection[]> {
+    return this.invoke('list_app_connections');
+  }
+  saveAppConnection(connection: NewAppConnection): Promise<SavedAppConnection> {
+    return this.invoke('save_app_connection', { connection });
+  }
+  checkAppConnection(app: string, name: string): Promise<SavedAppConnection> {
+    return this.invoke('check_app_connection', { app, name });
+  }
+  chooseAppCompany(app: string, name: string, company: string): Promise<AppConnection> {
+    return this.invoke('choose_app_company', { app, name, company });
+  }
+  removeAppConnection(app: string, name: string): Promise<void> {
+    return this.invoke('remove_app_connection', { app, name });
+  }
+  beginAppSignIn(connection: NewAppConnection): Promise<string> {
+    return this.invoke('begin_app_sign_in', { connection });
+  }
+  finishAppSignIn(): Promise<SavedAppConnection | null> {
+    return this.invoke('finish_app_sign_in');
+  }
+  cancelAppSignIn(): Promise<void> {
+    return this.invoke('cancel_app_sign_in');
+  }
+  tryAppAction(action: AppAction, vars: Record<string, string>): Promise<TriedAppAction> {
+    return this.invoke('try_app_action', { action, vars });
   }
   listWebsiteExports(): Promise<WebsiteExportInfo[]> {
     return this.invoke('list_website_exports');
@@ -3079,6 +3139,7 @@ class MockBackend implements Backend {
               [],
               this.outlook.accounts(),
               this.websites.list(),
+              this.apps.list(),
             ) ?? this.missingForAgent(node);
           if (problem !== null) throw new Error(problem);
         }
@@ -4221,6 +4282,12 @@ class MockBackend implements Backend {
             ...(judge === null ? {} : { checks: judge.mark(broken) }),
             ...(status === 'succeeded'
               ? { ...sampleKept(node, row.stdout), ...sampleChecked(node, row.stdout) }
+              : {}),
+            ...(status === 'succeeded' && node.config.appAction !== undefined
+              ? appAbout(
+                  node.config.appAction,
+                  sampleAppValues(node.config.appAction, row.stdout),
+                )
               : {}),
             ...this.correctionMeta(runId, nodeId),
           });
@@ -6430,6 +6497,7 @@ class MockBackend implements Backend {
         const place = this.mockFilePlace(workflow, run, node, vars);
         return this.records.preview(place, records ?? { fields: [] }, rendered.rendered);
       },
+      (node) => this.apps.plan(node.config, vars),
     );
   }
 
@@ -8312,6 +8380,7 @@ class MockBackend implements Backend {
           [],
           this.outlook.accounts(),
           this.websites.list(),
+          this.apps.list(),
         ) ?? this.missingForAgent(node),
       held: budget?.holdAutomations === true && spentUsd >= budget.monthlyUsd,
       hasMailbox: (workflowId) =>
@@ -8323,6 +8392,7 @@ class MockBackend implements Backend {
       privacy: this.privacy.of(workflow),
       forAll: this.privacy.forAll(),
       servers: [...this.mcpServers.values()],
+      apps: this.apps.list(),
       neverRan: !this.runs.some((run) => run.workflowId === workflow.id),
       previewOf: (nodeId, inputs) =>
         this.privacy.preview(workflow, nodeId, inputs, profiles).preview,
@@ -8680,6 +8750,10 @@ class MockBackend implements Backend {
 
   // The preview keeps the name and the addresses. The value is dropped here.
   async saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo> {
+    return this.keepKey(name, value, hosts);
+  }
+
+  private keepKey(name: string, value: string | null, hosts: string[]): KeyInfo {
     const problem = keyNameProblem(name.trim());
     if (problem !== null) throw new Error(problem);
     const clean = [...new Set(hosts.filter((host) => host.trim() !== ''))].map((host) => {
@@ -8719,6 +8793,10 @@ class MockBackend implements Backend {
   }
 
   async deleteKey(name: string): Promise<void> {
+    this.dropKey(name);
+  }
+
+  private dropKey(name: string): void {
     const left = this.keys().filter((key) => key.name !== name);
     this.settings.set(KEYS_SETTING, JSON.stringify(left));
     this.persist();
@@ -8819,6 +8897,62 @@ class MockBackend implements Backend {
     return this.trials.accept(trialId, exampleId);
   }
 
+  private readonly apps = new MockBusiness(
+    {
+      get: (key) => this.settings.get(key),
+      set: (key, value) => {
+        this.settings.set(key, value);
+        this.persist();
+      },
+      saveKey: (name, value, hosts) => void this.keepKey(name, value, hosts),
+      removeKey: (name) => this.dropKey(name),
+    },
+    () => this.outlook.accounts(),
+  );
+
+  async listAppConnections(): Promise<AppConnection[]> {
+    return this.apps.list();
+  }
+
+  async saveAppConnection(connection: NewAppConnection): Promise<SavedAppConnection> {
+    return this.apps.save(connection);
+  }
+
+  async checkAppConnection(app: string, name: string): Promise<SavedAppConnection> {
+    return this.apps.check(app, name);
+  }
+
+  async chooseAppCompany(
+    app: string,
+    name: string,
+    company: string,
+  ): Promise<AppConnection> {
+    return this.apps.choose(app, name, company);
+  }
+
+  async removeAppConnection(app: string, name: string): Promise<void> {
+    this.apps.remove(app, name);
+  }
+
+  async beginAppSignIn(connection: NewAppConnection): Promise<string> {
+    return this.apps.begin(connection);
+  }
+
+  finishAppSignIn(): Promise<SavedAppConnection | null> {
+    return this.apps.finish();
+  }
+
+  async cancelAppSignIn(): Promise<void> {
+    this.apps.cancel();
+  }
+
+  async tryAppAction(
+    action: AppAction,
+    vars: Record<string, string>,
+  ): Promise<TriedAppAction> {
+    return this.apps.try(action, vars);
+  }
+
   private readonly outlook = new MockOutlook({
     get: (key) => this.settings.get(key),
     set: (key, value) => {
@@ -8839,8 +8973,8 @@ class MockBackend implements Backend {
     return this.outlook.accounts();
   }
 
-  async beginOutlookSignIn(account?: string): Promise<string> {
-    return this.outlook.begin(account);
+  async beginOutlookSignIn(account?: string, more?: string[]): Promise<string> {
+    return this.outlook.begin(account, more);
   }
 
   finishOutlookSignIn(): Promise<OutlookAccount | null> {
@@ -9290,6 +9424,12 @@ class MockBackend implements Backend {
             pages: reading.pages,
           },
         });
+      } else if (node.type === 'http' && node.config.appAction !== undefined) {
+        const approved = this.approvedWords(run.id, node.id)?.fields;
+        const work = this.apps.run(node.config.appAction, vars, approved);
+        if (work.line !== null) this.wentOut(run, node, 'web', work.line);
+        this.pushResult(run.id, node.id, 'succeeded', work.output).structuredJson =
+          JSON.stringify(work.about);
       } else if (node.type === 'http') {
         const answer = mockWebAnswer(node.config.http ?? { url: '' }, vars);
         if (outsideKind(node) !== null) this.mockOutsideWork(workflow, run, node);
@@ -10141,6 +10281,7 @@ function mockVariables(
         recordsKept?: Record<string, unknown>;
         invoicesChecked?: Record<string, unknown>;
       };
+      Object.assign(vars, appVars(r.nodeId, appResult(r.structuredJson)?.values ?? {}));
       for (const [names, about] of [
         [RECORD_VALUES, data.recordsKept],
         [INVOICE_VALUES, data.invoicesChecked],

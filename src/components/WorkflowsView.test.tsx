@@ -1108,6 +1108,26 @@ it('starts the selected workflow when Home asks to run it', async () => {
   expect(useAppStore.getState().pendingIntent).toBeNull();
 });
 
+it('opens a rehearsal for a step that is not tried by itself', async () => {
+  localStorage.clear();
+  const backend = __setMockBackendForTests();
+  const stored = await backend.saveWorkflow(createEmptyWorkflow('Weekly'));
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    profiles: [],
+    overlayRunId: null,
+    overlayWorkflow: null,
+    validation: [],
+    pendingIntent: { kind: 'rehearse' },
+  });
+  render(<WorkflowsView />);
+  expect(
+    await screen.findByRole('dialog', { name: 'Rehearse · Weekly' }),
+  ).toBeInTheDocument();
+  expect(useAppStore.getState().pendingIntent).toBeNull();
+});
+
 it('names one thing to finish and opens its step when a run cannot start', async () => {
   localStorage.clear();
   const backend = __setMockBackendForTests();

@@ -121,7 +121,9 @@ pub(super) fn plan(
 ) -> Result<Planned, String> {
     let content = text_of(config, vars)?;
     let (account, mail) = place_of(draft, vars)?;
-    let goal = wait_for(goal(db, account, mail)).map_err(|problem| problem.text().to_string())?;
+    let broken = || Problem::Refused("The mailbox could not be asked. Try it again.".into());
+    let goal =
+        wait_for(goal(db, account, mail), broken).map_err(|problem| problem.text().to_string())?;
     Ok(Planned {
         does: "Write a reply draft. Nothing is sent".into(),
         target: goal.answered.target(draft.all),
@@ -138,19 +140,30 @@ pub(super) fn mail_in(place: &str) -> String {
     place.split('|').nth(1).unwrap_or("").to_string()
 }
 
-/// Wait for an answer of the mailbox, from a thread that may wait.
-fn wait_for<T: Send>(
-    work: impl std::future::Future<Output = Result<T, Problem>> + Send,
-) -> Result<T, Problem> {
-    let broken = || Problem::Refused("The mailbox could not be asked. Try it again.".into());
-    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+/// Wait for an answer of a mailbox or an app, from a thread that may wait.
+pub(super) fn wait_for<T: Send, E: Send>(
+    work: impl std::future::Future<Output = Result<T, E>> + Send,
+    broken: impl Fn() -> E + Sync,
+) -> Result<T, E> {
+    let own = |work| {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
-        return runtime.map_err(|_| broken())?.block_on(work);
+        runtime.map_err(|_| broken())?.block_on(work)
     };
-    std::thread::scope(|scope| scope.spawn(move || handle.block_on(work)).join())
-        .unwrap_or_else(|_| Err(broken()))
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return own(work);
+    };
+    // One that has only this thread cannot do anything while it waits here.
+    let alone = handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::CurrentThread;
+    let wait = move || {
+        if alone {
+            own(work)
+        } else {
+            handle.block_on(work)
+        }
+    };
+    std::thread::scope(|scope| scope.spawn(wait).join()).unwrap_or_else(|_| Err(broken()))
 }
 
 /// What earlier tries of this step left open, as the mailbox has it now.

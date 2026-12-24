@@ -140,7 +140,7 @@ pub fn normalize_path_input(value: &str) -> String {
 }
 
 /// `%XX` escapes as UTF-8; `None` for a bad escape or bytes that are not UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
+pub(crate) fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -463,6 +463,9 @@ pub struct NodeConfig {
     /// Instead of `http`: a website that the person showed (`web_export.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub website: Option<crate::web_export::WebsiteUse>,
+    /// Instead of `http`: a ready action of a business app (`business.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_action: Option<crate::business::AppAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<crate::data::DataChange>,
     /// How long a Wait step waits, 1 second to 12 hours.
@@ -880,7 +883,10 @@ pub(crate) fn templates_of(node: &Node) -> Vec<String> {
         NodeKind::Message => {
             serde_json::to_value((&config.message, &config.subject, &config.draft))
         }
-        NodeKind::Http => serde_json::to_value(&config.http),
+        NodeKind::Http => {
+            let action = config.app_action.as_ref().map(|action| &action.fields);
+            serde_json::to_value((&config.http, action))
+        }
         NodeKind::Data => serde_json::to_value(&config.data),
         NodeKind::File => {
             let work = config.file.as_ref();
@@ -1064,6 +1070,7 @@ pub const VALIDATION_CODES: &[&str] = &[
     "nested-settings-misplaced",
     "http-invalid",
     "http-key-in-header",
+    "app-connection-missing",
     "data-invalid",
     "file-invalid",
     "wait-time-invalid",
@@ -1110,11 +1117,11 @@ pub fn publishes(node: &Node) -> bool {
         }
         // Another workflow can publish anything, so feedback is handled first.
         None if node.kind == NodeKind::Workflow || node.kind == NodeKind::Message => true,
-        None if node.kind == NodeKind::Http => node
-            .config
-            .http
-            .as_ref()
-            .is_some_and(|http| http.method != crate::web_request::Method::Get),
+        None if node.kind == NodeKind::Http => {
+            let (http, action) = (&node.config.http, &node.config.app_action);
+            (http.as_ref()).is_some_and(|http| http.method != crate::web_request::Method::Get)
+                || (action.as_ref()).is_some_and(crate::business::AppAction::changes)
+        }
         None => {
             node.kind == NodeKind::GitHub
                 && matches!(
@@ -2266,7 +2273,9 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
         let own = |kind: NodeKind, set: bool| set && node.kind != kind;
         if own(
             NodeKind::Http,
-            node.config.http.is_some() || node.config.website.is_some(),
+            node.config.http.is_some()
+                || node.config.website.is_some()
+                || node.config.app_action.is_some(),
         ) || own(NodeKind::Data, node.config.data.is_some())
             || own(NodeKind::Wait, node.config.wait_secs.is_some())
             || own(NodeKind::File, node.config.file.is_some())
@@ -2936,6 +2945,32 @@ fn validate_plain_step(
     let config = &node.config;
     let mut names = Vec::new();
     match node.kind {
+        NodeKind::Http if config.app_action.is_some() => {
+            let action = config.app_action.clone().unwrap_or_default();
+            if config.http.is_some() || config.website.is_some() {
+                let message =
+                    "This step works with an app, so it cannot have an address or a website too.";
+                push_error(
+                    issues,
+                    "http-invalid",
+                    message.into(),
+                    Some(node.id.clone()),
+                );
+            }
+            for (hint, message) in crate::business::problems(&action) {
+                let id = Some(node.id.clone());
+                if hint {
+                    push_warning(issues, "app-connection-missing", message, id);
+                } else {
+                    push_error(issues, "http-invalid", message, id);
+                }
+            }
+            for text in action.templates() {
+                names.extend(crate::prompt::referenced_variables(text));
+            }
+            names.sort();
+            names.dedup();
+        }
         NodeKind::Http if config.website.is_some() => {
             let chosen = config.website.clone().unwrap_or_default();
             for message in crate::web_export::step_problems(&chosen, config.http.is_some()) {
@@ -3085,6 +3120,13 @@ fn validate_workflow_step(
     }
 }
 
+/// Whether an action of an app has this in its result.
+fn gives(node: &Node, field: &str) -> bool {
+    let action = node.config.app_action.as_ref();
+    node.kind == NodeKind::Http
+        && action.is_some_and(|action| action.gives().iter().any(|name| name == field))
+}
+
 /// Check a `dotted.path` variable reference against workflow inputs, node
 /// ids, and the `workflow.*` namespace. Returns `Ok(())` or a description.
 fn check_variable_ref(
@@ -3129,6 +3171,11 @@ fn check_variable_ref(
                         let change = node.config.data.as_ref();
                         node.id == id && change.is_some_and(|change| change.check().is_some())
                     }) =>
+                {
+                    Ok(())
+                }
+                Some(field)
+                    if (wf.nodes.iter()).any(|node| node.id == id && gives(node, field)) =>
                 {
                     Ok(())
                 }

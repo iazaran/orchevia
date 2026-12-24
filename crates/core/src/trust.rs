@@ -78,6 +78,14 @@ pub fn workflow_risks(workflow: &Workflow) -> BTreeSet<RiskCategory> {
             | NodeKind::Wait => {}
             NodeKind::Http => {
                 risks.insert(RiskCategory::WebAccess);
+                if let Some(action) = &node.config.app_action {
+                    if action.changes() {
+                        risks.insert(RiskCategory::RemoteWrite);
+                    }
+                    if action.saves() {
+                        risks.insert(RiskCategory::LocalWrite);
+                    }
+                }
                 // Whether feedback is asked before it changes nothing here.
                 if (node.config.http.as_ref())
                     .is_some_and(|http| http.method != crate::web_request::Method::Get)

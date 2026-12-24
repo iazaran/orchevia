@@ -1,6 +1,7 @@
 import { writesFile } from './file-step';
 import { ONLY_IN_APP } from './invoice-step';
 import { mockLetter, NO_DATA } from './mock-invoices';
+import { appAbout, mockAppWould, unknownAppValues } from './mock-business';
 import { keptAbout, type RecordPreview } from './mock-records';
 import type { RecordCounts } from './records';
 import { renderPromptLenient, renderPromptStrict } from './agents';
@@ -149,6 +150,7 @@ function would(
       return { what: `Send “${title}” to ${place}`, text: body };
     }
     case 'http': {
+      if (config.appAction !== undefined) return mockAppWould(config.appAction, vars);
       if (config.website !== undefined)
         return {
           what: `Read the website export “${config.website.name.trim()}”`,
@@ -249,6 +251,7 @@ interface Shown {
     notDispatched?: true;
     branch?: string;
     recordsKept?: ReturnType<typeof keptAbout>;
+    app?: ReturnType<typeof appAbout>['app'];
   };
 }
 
@@ -281,6 +284,14 @@ export function mockShownStep(
       notDispatched: true,
       // The table is known, so later steps read what a real run would tell.
       ...(counts !== undefined && { recordsKept: keptAbout(counts, '') }),
+      ...(node.config.appAction !== undefined &&
+        appAbout(
+          node.config.appAction,
+          unknownAppValues(
+            node.config.appAction,
+            noAnswer(stepLabel(node.id, node.label)),
+          ),
+        )),
     },
   };
 }

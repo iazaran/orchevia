@@ -259,6 +259,31 @@ describe('a rehearsal in the preview', () => {
   });
 });
 
+it('nobody says for an action of an app that it only reads', () => {
+  const step = (action: string, onlyReads?: true): Workflow =>
+    chain('App', [
+      [
+        'app',
+        'http',
+        {
+          appAction: { app: 'odoo', action, account: 'Shop', fields: {} },
+          ...(onlyReads && { onlyReads }),
+        },
+      ],
+      ['tidy', 'command', { executable: 'rm', args: ['x'] }],
+    ]);
+  const [make, tidy] = rehearsalPlan(
+    step('create-invoice-draft', true),
+    () => undefined,
+    [],
+  );
+  expect(make).toMatchObject({ shown: 'changes' });
+  expect(make).not.toHaveProperty('markable');
+  expect(tidy).toMatchObject({ shown: 'changes', markable: true });
+  const [list] = rehearsalPlan(step('list-orders'), () => undefined, []);
+  expect(list).not.toHaveProperty('shown');
+});
+
 it('a workflow of somebody else does not say which steps only read', () => {
   const shared = chain('Shared', [
     ['wipe', 'command', { executable: 'rm', args: ['-r', 'x'], onlyReads: true }],

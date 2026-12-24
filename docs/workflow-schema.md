@@ -38,7 +38,7 @@ depends only on nodes + edges.
 | `ticket`    | `ticketKey` (required, templates ok), `mcpServerId` (required)                                                                               | Load a Jira issue or Shortcut story via MCP → `ticket.*` vars                                                                                                    |
 | `mcp`       | `mcpServerId` + `mcpTool` (required), `mcpArgs` (templates ok)                                                                               | Call one MCP tool with provenance                                                                                                                                |
 | `workflow`  | `workflowId` (required), `workflowInputs?`, `forEach?`, `onItemFailure?` (`stop` or `continue`)                                              | Run another workflow, once or for each item of a list ([details](./execution.md#running-another-workflow-v110))                                                  |
-| `http`      | `http` (required: `url`; `method?`, `query?`, `headers?`, `body?`, `auth?`, `keep?`)                                                         | Read or send with a web address (1.2.0, [details](./steps-without-ai.md))                                                                                        |
+| `http`      | `http` (required: `url`; `method?`, `query?`, `headers?`, `body?`, `auth?`, `keep?`), or `appAction`                                         | Read or send with a web address (1.2.0, [details](./steps-without-ai.md)), or [act in an app](#app-actions-120)                                                  |
 | `data`      | `data` (required: `source`, `changes[]`; `read?`, `write?`)                                                                                  | Change a list without AI (1.2.0)                                                                                                                                 |
 | `file`      | `file: {action, path, text?, replace?, records?, invoice?}`; `action` is `read`, `list`, `save`, `add`, `record`, `invoice` or `makeInvoice` | Read a file, list a folder, save a text, add to a file, [keep records](#records-in-a-table-v120), or [read, check and make e-invoices](#e-invoices-v120) (1.2.0) |
 | `wait`      | `waitSecs` (required, 1 to 43200)                                                                                                            | Pause (1.2.0)                                                                                                                                                    |
@@ -70,6 +70,39 @@ conversation of a mail in Outlook:
 - The output is the text. The structured result has
   `message.draft: { account, id, thread, link, subject, to }`. When nobody can tell whether the draft
   was written, the step fails with `message.draftUnknown: { account, thread, notBefore }`.
+
+### App actions (1.2.0)
+
+With `appAction`, an `http` step does one ready action in a [business app](./business-apps.md). It
+has no `http` then:
+
+```json
+{
+  "appAction": {
+    "app": "odoo",
+    "action": "create-invoice-draft",
+    "account": "My company",
+    "fields": {
+      "customer": "{{node.find.id}}",
+      "due": "2027-01-31",
+      "lines": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\"}]"
+    }
+  }
+}
+```
+
+- `app` and `action` are ids of `src/lib/business-apps.json`. `account` is the name of a connection
+  on this computer, or the address of a Microsoft account. It is never a key.
+- Every value in `fields` is a text and can hold `{{variables}}`. `lines` takes a JSON list, or the
+  output of a step that gives one. `most` limits a list (1 to 1000, usually 100).
+- A missing field and an unknown action have the code `http-invalid`. A connection that is not on
+  this computer is a warning in the editor and stops a run before it starts
+  (`app-connection-missing`).
+- The output is JSON: a list, or one object. When exactly one thing was found or made,
+  `{{node.<id>.<value>}}` holds each value of it, such as `id`, `number`, `customer`, `total` or
+  `link`. A list also has `count`, and `text` is the result in lines that a person reads.
+- The structured result has `app: { app, action, account, company, values }`.
+- Version 1.1.1 and older refuse such a workflow, because they do not know the `http` step.
 
 ### Where steps run
 

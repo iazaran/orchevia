@@ -475,7 +475,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   pendingIntent: null,
   setPendingIntent: (pendingIntent) => {
     const { kind } = pendingIntent ?? {};
-    if (kind === 'run' ? !mayRun() : kind !== undefined && !mayEdit()) {
+    if (
+      kind === 'run' || kind === 'rehearse' ? !mayRun() : kind !== undefined && !mayEdit()
+    ) {
       get().pushUiNotice({ content: NOT_INCLUDED, variant: 'info' });
       return;
     }

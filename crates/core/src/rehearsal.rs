@@ -296,6 +296,10 @@ pub fn shown(node: &Node, profile: Option<&AgentProfile>) -> Option<Reason> {
             let tool = config.mcp_tool.as_deref().unwrap_or("").trim();
             (!marked && !tool.is_empty() && !reading_tool(tool)).then_some(Reason::App)
         }
+        NodeKind::Http if config.app_action.is_some() => {
+            let action = config.app_action.as_ref()?;
+            (action.changes() || action.saves()).then_some(Reason::Changes)
+        }
         NodeKind::Http => {
             let reads = marked
                 || (config.publishes != Some(true)
@@ -492,14 +496,8 @@ pub fn depends(node: &Node, unknown: &HashSet<String>) -> bool {
         // A step that was only shown counts as done, so its status is known.
         Some(name) => {
             let (id, field) = name.split_once('.').unwrap_or((name, "output"));
-            let told = [
-                crate::file_step::RECORD_VALUES,
-                crate::file_step::INVOICE_VALUES,
-            ]
-            .iter()
-            .any(|values| values.contains(&field));
-            let result = field.starts_with("output.") || matches!(field, "output" | "severity");
-            (told || result) && unknown.contains(id)
+            let known = matches!(field, "status" | "exitCode" | "visits");
+            !known && unknown.contains(id)
         }
         None => name.starts_with(TICKET) && unknown.contains(TICKET),
     };

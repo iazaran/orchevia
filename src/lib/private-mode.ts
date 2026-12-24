@@ -18,6 +18,7 @@ import {
   serviceName,
   staysHere,
 } from './ai-services';
+import { businessApp } from './business-apps';
 import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { kindOne, PRIVATE_KINDS, type PrivateKind } from './private-text';
@@ -317,6 +318,10 @@ export function conflictOf(
         : null;
     case 'http': {
       if (config.website !== undefined) return outside('This step reads a website.');
+      if (config.appAction !== undefined)
+        return outside(
+          `This step works with ${businessApp(config.appAction.app)?.name ?? config.appAction.app}, which is outside this computer.`,
+        );
       if (config.http === undefined) return null;
       const leads = leadsHere(config.http.url);
       if (leads === true) return null;

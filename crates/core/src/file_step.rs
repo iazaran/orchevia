@@ -868,8 +868,8 @@ pub(crate) fn make_folder(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("The folder {} cannot be made: {error}", folder.display()))
 }
 
-/// Write the text into a new file beside `path`, whole or not at all.
-fn beside(path: &Path, text: &str) -> Result<PathBuf, String> {
+/// Write this into a new file beside `path`, whole or not at all.
+fn beside(path: &Path, content: &[u8]) -> Result<PathBuf, String> {
     let folder = path.parent().unwrap_or(Path::new("."));
     let hidden = folder.join(format!(".orchevia-{}", uuid::Uuid::new_v4().simple()));
     let written = OpenOptions::new()
@@ -877,7 +877,7 @@ fn beside(path: &Path, text: &str) -> Result<PathBuf, String> {
         .create_new(true)
         .open(&hidden)
         .and_then(|mut file| {
-            file.write_all(text.as_bytes())?;
+            file.write_all(content)?;
             file.sync_all()
         });
     if let Err(error) = written {
@@ -1039,6 +1039,60 @@ fn rows_after(path: &Path, end: &End<'_>, text: &str, guard: bool) -> Result<Row
     Ok(rows)
 }
 
+/// Give a new file this name, or the next one that is free.
+fn to_a_free_name<T>(
+    new: &Path,
+    path: &Path,
+    follow: impl Fn(&Path) -> T,
+) -> std::io::Result<PathBuf> {
+    let mut number = 1;
+    loop {
+        let free = numbered(path, number);
+        let taken = std::fs::symlink_metadata(&free).is_ok();
+        let done = if taken {
+            Err(ErrorKind::AlreadyExists.into())
+        } else {
+            let _followed = follow(&free);
+            crate::paths::move_to_free(new, &free)
+        };
+        match done {
+            Ok(()) => return Ok(free),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists && number < MAX_SAME_NAME => {
+                number += 1;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Save a file that came from an app. It never replaces another one, and the
+/// same file is not saved twice.
+pub(crate) fn save_bytes<T>(
+    path: &Path,
+    bytes: &[u8],
+    follow: impl Fn(&Path) -> T,
+) -> Result<PathBuf, String> {
+    let _one = one_at_a_time();
+    make_folder(path)?;
+    if let Some(there) = has_bytes(path, &crate::actions::digest_bytes(bytes)) {
+        return Ok(there);
+    }
+    let new = beside(path, bytes)?;
+    to_a_free_name(&new, path, follow).map_err(|error| {
+        let _ = std::fs::remove_file(&new);
+        format!("'{}' cannot be saved: {error}", shown(path))
+    })
+}
+
+/// The file with this content under this name, or under one with a number.
+pub(crate) fn has_bytes(path: &Path, digest: &str) -> Option<PathBuf> {
+    (1..=MAX_SAME_NAME)
+        .map(|number| numbered(path, number))
+        .map_while(|one| std::fs::read(&one).ok().map(|bytes| (one, bytes)))
+        .find(|(_, bytes)| crate::actions::digest_bytes(bytes) == digest)
+        .map(|(one, _)| one)
+}
+
 /// Save a new file. `ask` hears what is about to be written. `follow` hears
 /// which file is written next, and what it gives lives as long as that takes.
 pub(crate) fn save<T>(
@@ -1068,7 +1122,7 @@ pub(crate) fn save<T>(
             ..Done::default()
         });
     }
-    let new = beside(&path, &content)?;
+    let new = beside(&path, content.as_bytes())?;
     let moved = if replace {
         if let Ok(meta) = std::fs::metadata(&path) {
             let _ = std::fs::set_permissions(&new, meta.permissions());
@@ -1076,26 +1130,7 @@ pub(crate) fn save<T>(
         let _followed = follow(&path);
         std::fs::rename(&new, &path).map(|()| path.clone())
     } else {
-        let mut number = 1;
-        loop {
-            let free = numbered(&path, number);
-            let taken = std::fs::symlink_metadata(&free).is_ok();
-            let done = if taken {
-                Err(ErrorKind::AlreadyExists.into())
-            } else {
-                let _followed = follow(&free);
-                crate::paths::move_to_free(&new, &free)
-            };
-            match done {
-                Ok(()) => break Ok(free),
-                Err(error)
-                    if error.kind() == ErrorKind::AlreadyExists && number < MAX_SAME_NAME =>
-                {
-                    number += 1;
-                }
-                Err(error) => break Err(error),
-            }
-        }
+        to_a_free_name(&new, &path, &follow)
     };
     let saved = moved.map_err(|error| {
         let _ = std::fs::remove_file(&new);

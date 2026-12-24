@@ -563,6 +563,23 @@ impl SqliteDb {
             .ok_or_else(|| DbError::NotFound(id.to_string()))
     }
 
+    /// A short name for what a step does at this time of its run, the same for
+    /// every try of it, also in a run that goes on from this one. A clear no of
+    /// the service begins a new one: some of them remember it with the name.
+    pub(crate) fn mark_for(&self, doing: Doing<'_>, parts: &[&str]) -> DbResult<String> {
+        let visit = self.visit_now(doing.run_id, doing.node_id)?;
+        let first = self.line_of_runs(doing.run_id)?.pop();
+        let refused = (self.earlier_actions(doing, visit, "")?.iter())
+            .filter(|one| one.state == State::Failed && one.proof == Proof::Answer)
+            .count();
+        let (visit, refused) = (visit.to_string(), refused.to_string());
+        let first = first.unwrap_or_else(|| doing.run_id.to_string());
+        let mut all = vec![first.as_str(), doing.node_id, &visit, &refused];
+        all.extend(parts);
+        let digest = digest(&all);
+        Ok(format!("ORC-{}", digest[..10].to_uppercase()))
+    }
+
     /// Which time the step does its work now, from 1. A correction starts over.
     pub(crate) fn visit_now(&self, run_id: &str, node_id: &str) -> DbResult<u32> {
         let rows = self.list_node_results(run_id)?;

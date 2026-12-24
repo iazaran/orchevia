@@ -35,6 +35,8 @@ export const CHOICE_GROUPS: { id: ChoiceGroup; title: string }[] = [
 export interface Material {
   /** `{{…}}` of the result, or of what the workflow is started with. */
   text: string;
+  /** The same for a person, when it is not `text`: an app gives lines to read. */
+  read?: string;
   /** The same as a name for a condition, such as `node.<id>.output`. */
   name: string;
   /** The step before answers with PASS or FAIL. */
@@ -55,6 +57,8 @@ export interface StepChoice {
   label: string;
   /** Opens the search for an online service first, with these words. */
   service?: string;
+  /** Shows the business apps first, and what can be read or changed there. */
+  apps?: 'reads' | 'changes';
   /** Asks first what the AI should do. */
   asks?: true;
   config: (material: Material) => NodeConfig;
@@ -102,6 +106,18 @@ export const STEP_CHOICES: StepChoice[] = [
     kind: 'http',
     label: 'Read a list on a website',
     config: () => ({ website: { exportId: '', name: '' } }),
+  },
+  {
+    id: 'business-get',
+    group: 'get',
+    title: 'Look something up in a business app',
+    help: 'Customers, invoices, orders or events in Odoo, Pennylane, Stripe and others.',
+    words:
+      'erp accounting crm invoice customer order contact calendar microsoft 365 onedrive sharepoint find list',
+    kind: 'http',
+    label: 'Look something up in an app',
+    apps: 'reads',
+    config: () => ({ http: { url: '' } }),
   },
   {
     id: 'service',
@@ -400,8 +416,8 @@ export const STEP_CHOICES: StepChoice[] = [
       'send message notify notification alert slack discord teams telegram mail email sms push',
     kind: 'message',
     label: 'Tell me',
-    config: ({ text, failed }) => ({
-      message: failed === null ? text : `“${failed}” did not work in {{workflow.name}}.`,
+    config: ({ text, read = text, failed }) => ({
+      message: failed === null ? read : `“${failed}” did not work in {{workflow.name}}.`,
     }),
   },
   {
@@ -480,6 +496,18 @@ export const STEP_CHOICES: StepChoice[] = [
     kind: 'http',
     label: 'Send an e-invoice',
     service: 'Peppol',
+    config: () => ({ http: { url: '' } }),
+  },
+  {
+    id: 'business-send',
+    group: 'send',
+    title: 'Create something in a business app',
+    help: 'A draft invoice, a customer, an event, a task or a row in a table.',
+    words:
+      'erp accounting crm invoice customer contact deal calendar microsoft 365 onedrive sharepoint add new',
+    kind: 'http',
+    label: 'Create something in an app',
+    apps: 'changes',
     config: () => ({ http: { url: '' } }),
   },
   {
@@ -566,17 +594,31 @@ const SMALL_WORDS = new Set(
   ),
 );
 
-/**
- * The choices for what was typed, the best first: those with the most of its
- * words. `known` says whether they have all of them.
- */
-export function findChoices(query: string): { choices: StepChoice[]; known: boolean } {
+/** The words of a question that say something about the outcome. */
+function wantedWords(query: string): string[] {
   const words = plain(query)
     .split(/[^\p{L}\p{N}]+/u)
     .filter((word) => word.length > 0);
   const said = words.filter((word) => !SMALL_WORDS.has(word));
-  const wanted = said.length > 0 ? said : words;
-  if (wanted.length === 0) return { choices: STEP_CHOICES, known: true };
+  return said.length > 0 ? said : words;
+}
+
+export interface Ranked<T> {
+  choices: T[];
+  /** How many of the words the best ones have. */
+  found: number;
+  /** They have all of them. */
+  known: boolean;
+}
+
+/** The best first: those with the most of the typed words. */
+export function rankByWords<T>(
+  query: string,
+  all: readonly T[],
+  about: (one: T) => { title: string; words: string; help: string },
+): Ranked<T> {
+  const wanted = wantedWords(query);
+  if (wanted.length === 0) return { choices: [...all], found: 0, known: true };
   // The beginning of a word is enough, and so is a word without its ending.
   const hit = (text: string, word: string): boolean =>
     plain(text)
@@ -586,32 +628,46 @@ export function findChoices(query: string): { choices: StepChoice[]; known: bool
           own.startsWith(word) ||
           (own.length > 3 && word.length - own.length <= 2 && word.startsWith(own)),
       );
-  const scored = STEP_CHOICES.map((choice, order) => {
-    const { label } = NODE_KIND_META[choice.kind];
-    let points = 0;
-    let found = 0;
-    for (const word of wanted) {
-      const here = hit(choice.title, word)
-        ? 3
-        : hit(choice.words, word)
-          ? 2
-          : hit(choice.help, word) || hit(label, word)
-            ? 1
-            : 0;
-      points += here;
-      if (here > 0) found += 1;
-    }
-    return { choice, order, points, found };
-  }).filter((row) => row.found > 0);
+  const scored = all
+    .map((one, order) => {
+      const { title, words, help } = about(one);
+      let points = 0;
+      let found = 0;
+      for (const word of wanted) {
+        const here = hit(title, word)
+          ? 3
+          : hit(words, word)
+            ? 2
+            : hit(help, word)
+              ? 1
+              : 0;
+        points += here;
+        if (here > 0) found += 1;
+      }
+      return { one, order, points, found };
+    })
+    .filter((row) => row.found > 0);
   const most = Math.max(0, ...scored.map((row) => row.found));
   return {
     choices: scored
       .filter((row) => row.found === most)
       .sort((a, b) => b.points - a.points || a.order - b.order)
-      .map((row) => row.choice),
+      .map((row) => row.one),
+    found: most,
     known: most === wanted.length,
   };
 }
+
+/**
+ * The choices for what was typed, the best first: those with the most of its
+ * words. `known` says whether they have all of them.
+ */
+export const findChoices = (query: string): Ranked<StepChoice> =>
+  rankByWords(query, STEP_CHOICES, ({ title, words, help, kind }) => ({
+    title,
+    words,
+    help: `${help} ${NODE_KIND_META[kind].label}`,
+  }));
 
 /** What a step at this place can work with. */
 export function materialAt(workflow: Workflow, place: StepPlace | null): Material {
@@ -636,6 +692,9 @@ export function materialAt(workflow: Workflow, place: StepPlace | null): Materia
                   `${input.label?.trim() || input.name}: {{input.${input.name}}}`,
               )
               .join('\n'),
+    ...(source?.config.appAction !== undefined && {
+      read: `{{node.${source.id}.text}}`,
+    }),
     name:
       nearest !== null
         ? `node.${nearest.id}.output`

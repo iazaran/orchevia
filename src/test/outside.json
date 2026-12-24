@@ -720,5 +720,61 @@
       "node.sh": "text"
     },
     "problems": ["sh"]
+  },
+  {
+    "name": "what an app gives is a text of others, and its file is only a place",
+    "kind": "prUpdated",
+    "nodes": [
+      {
+        "id": "find",
+        "type": "http",
+        "label": "find",
+        "config": {
+          "appAction": {
+            "app": "pennylane",
+            "action": "find-customer",
+            "account": "Shop",
+            "fields": {
+              "name": "a"
+            }
+          }
+        }
+      },
+      {
+        "id": "get",
+        "type": "http",
+        "label": "get",
+        "config": {
+          "appAction": {
+            "app": "pennylane",
+            "action": "get-invoice-file",
+            "account": "Shop",
+            "fields": {
+              "invoice": "{{node.find.id}}"
+            }
+          }
+        }
+      },
+      {
+        "id": "run",
+        "type": "command",
+        "label": "run",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{node.find.name}}"]
+        }
+      },
+      {
+        "id": "count",
+        "type": "command",
+        "label": "count",
+        "config": {
+          "executable": "sh",
+          "args": ["-c", "echo {{node.find.count}}"]
+        }
+      }
+    ],
+    "origins": null,
+    "problems": ["run"]
   }
 ]

@@ -1,0 +1,4359 @@
+{
+  "checked": "2026-12-24",
+  "values": [
+    { "name": "id", "label": "Its number in the app", "example": "4201" },
+    { "name": "number", "label": "Number", "example": "2026-0042" },
+    { "name": "title", "label": "Title", "example": "Order PO-1007" },
+    { "name": "name", "label": "Name", "example": "Bakery Janssens" },
+    { "name": "firstName", "label": "First name", "example": "Emma" },
+    { "name": "lastName", "label": "Last name", "example": "Janssens" },
+    { "name": "company", "label": "Company", "example": "Bakery Janssens" },
+    { "name": "kind", "label": "Kind", "example": "Customer" },
+    { "name": "customer", "label": "Customer", "example": "Bakery Janssens" },
+    {
+      "name": "customerId",
+      "label": "Number of the customer in the app",
+      "example": "4201"
+    },
+    { "name": "customerNumber", "label": "Customer number", "example": "1024" },
+    { "name": "supplier", "label": "Supplier", "example": "Paper and Co" },
+    { "name": "person", "label": "Person", "example": "Emma Janssens" },
+    { "name": "email", "label": "Email", "example": "info@example.com" },
+    { "name": "phone", "label": "Phone", "example": "+32 2 555 01 23" },
+    { "name": "vat", "label": "VAT number", "example": "BE0123456749" },
+    { "name": "city", "label": "City", "example": "Ghent" },
+    { "name": "place", "label": "Place", "example": "Market Street 1, Ghent" },
+    { "name": "date", "label": "Date", "type": "date", "example": "2026-11-03" },
+    { "name": "due", "label": "Due date", "type": "date", "example": "2026-12-03" },
+    { "name": "start", "label": "Start", "example": "2026-12-28 14:00" },
+    { "name": "end", "label": "End", "example": "2026-12-28 14:30" },
+    { "name": "total", "label": "Total", "type": "amount", "example": "1210.00" },
+    { "name": "open", "label": "Still to pay", "type": "amount", "example": "1210.00" },
+    { "name": "currency", "label": "Currency", "example": "EUR" },
+    { "name": "percent", "label": "Percent", "type": "amount", "example": "21" },
+    { "name": "reference", "label": "Reference", "example": "PO-1007" },
+    { "name": "state", "label": "Status", "example": "open" },
+    { "name": "stage", "label": "Stage", "example": "1" },
+    { "name": "importance", "label": "Importance", "example": "normal" },
+    { "name": "description", "label": "Notes", "example": "Came from the website." },
+    { "name": "size", "label": "Size in bytes", "example": "48213" },
+    { "name": "changed", "label": "Last changed", "example": "2026-12-20 09:15" },
+    { "name": "link", "label": "Link", "example": "https://example.com/4201" },
+    {
+      "name": "file",
+      "label": "File on this computer",
+      "example": "~/Invoices/2026-0042.pdf"
+    }
+  ],
+  "apps": [
+    {
+      "id": "odoo",
+      "name": "Odoo",
+      "about": "Customers, orders and invoices of your Odoo.",
+      "words": "erp accounting crm bills quotations sales",
+      "docs": "https://www.odoo.com/documentation/19.0/developer/reference/external_api.html",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "API key",
+        "steps": [
+          "Sign in to Odoo as the person this connection works for.",
+          "Open your picture at the top right, then Preferences or My Profile.",
+          "Open Account Security and choose New API Key. Give it a name such as Orchevia.",
+          "Copy the key at once. Odoo shows it only this time."
+        ],
+        "note": "Odoo gives this access only with its Custom plan or on your own server. A key lasts three months at most, then you make a new one."
+      },
+      "settings": [
+        {
+          "name": "address",
+          "label": "Address of your Odoo",
+          "help": "What you see in the browser when Odoo is open.",
+          "type": "host",
+          "required": true,
+          "example": "my-company.odoo.com"
+        },
+        {
+          "name": "version",
+          "label": "Version of Odoo",
+          "help": "You find it in Odoo at the bottom of Settings.",
+          "type": "choice",
+          "required": true,
+          "default": "new",
+          "choices": [
+            { "value": "new", "label": "19 or newer" },
+            { "value": "old", "label": "14 to 18" }
+          ]
+        },
+        {
+          "name": "database",
+          "label": "Database",
+          "help": "Needed for version 14 to 18. For 19 or newer only when your address has several databases.",
+          "example": "my-company"
+        },
+        {
+          "name": "user",
+          "label": "Email you sign in with",
+          "help": "Needed for version 14 to 18 only.",
+          "example": "me@example.com"
+        }
+      ],
+      "base": "https://{settings.address}",
+      "wire": "odoo",
+      "headers": { "X-Odoo-Database": "{settings.database}" },
+      "says": ["message", "error/data/message", "error/message"],
+      "who": {
+        "first": [
+          {
+            "name": "user",
+            "request": {
+              "method": "post",
+              "path": "/json/2/res.users/context_get",
+              "body": {}
+            },
+            "take": "uid"
+          }
+        ],
+        "request": {
+          "method": "post",
+          "path": "/json/2/res.users/search_read",
+          "body": {
+            "domain": [["id", "=", "{first.user}"]],
+            "fields": ["name", "company_id"],
+            "limit": 1
+          },
+          "positional": ["domain"]
+        },
+        "list": "",
+        "id": "company_id/0",
+        "name": "company_id/1"
+      },
+      "pages": {
+        "by": "offset",
+        "send": "offset",
+        "size": "limit",
+        "most": 200,
+        "in": "body"
+      },
+      "actions": [
+        {
+          "id": "find-customer",
+          "name": "Find a customer",
+          "help": "Contacts whose name or email matches.",
+          "words": "contact client partner company search look up",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "The name or a part of it.",
+              "example": "Bakery Janssens"
+            },
+            { "name": "email", "label": "Email", "example": "info@example.com" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/json/2/res.partner/search_read",
+            "body": {
+              "domain": [
+                { "$if": "name", "then": ["name", "ilike", "{name}"] },
+                { "$if": "email", "then": ["email", "=ilike", "{email}"] }
+              ],
+              "fields": ["name", "email", "phone", "vat", "city", "ref"],
+              "order": "name, id"
+            },
+            "positional": ["domain"]
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "name": "name",
+            "email": "email",
+            "phone": "phone",
+            "vat": "vat",
+            "city": "city"
+          },
+          "needs": "The person of the key can read contacts."
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new contact.",
+          "words": "contact client partner company create new",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "required": true,
+              "example": "Bakery Janssens"
+            },
+            {
+              "name": "company",
+              "label": "It is a company",
+              "type": "yesNo",
+              "default": "yes",
+              "example": "yes"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "phone", "label": "Phone", "example": "+32 2 555 01 23" },
+            { "name": "vat", "label": "VAT number", "example": "BE0123456749" },
+            { "name": "street", "label": "Street", "example": "Market Street 1" },
+            { "name": "zip", "label": "Postal code", "example": "9000" },
+            { "name": "city", "label": "City", "example": "Ghent" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/json/2/res.partner/create",
+            "body": {
+              "vals_list": [
+                {
+                  "name": "{name}",
+                  "is_company": "{company}",
+                  "email": "{email}",
+                  "phone": "{phone}",
+                  "vat": "{vat}",
+                  "street": "{street}",
+                  "zip": "{zip}",
+                  "city": "{city}",
+                  "ref": "{mark}"
+                }
+              ]
+            },
+            "positional": ["vals_list"]
+          },
+          "results": { "id": ["0", "."] },
+          "again": {
+            "by": "find",
+            "request": {
+              "method": "post",
+              "path": "/json/2/res.partner/search_read",
+              "body": {
+                "domain": [["ref", "=", "{mark}"]],
+                "fields": ["name", "ref"],
+                "limit": 2
+              },
+              "positional": ["domain"]
+            },
+            "list": "",
+            "id": "id",
+            "where": { "ref": "{mark}" },
+            "sure": true
+          },
+          "note": "Orchevia writes a short mark of its own into the field Reference, so that it can find the contact again.",
+          "needs": "The person of the key can create contacts."
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you sent that nobody has paid in full.",
+          "words": "open overdue reminder dunning receivable customer payment due",
+          "reads": true,
+          "fields": [
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/json/2/account.move/search_read",
+            "body": {
+              "domain": [
+                ["move_type", "=", "out_invoice"],
+                ["state", "=", "posted"],
+                ["payment_state", "in", ["not_paid", "partial"]],
+                { "$if": "overdue", "then": ["invoice_date_due", "<", "{today}"] }
+              ],
+              "fields": [
+                "name",
+                "partner_id",
+                "invoice_date",
+                "invoice_date_due",
+                "amount_total",
+                "amount_residual",
+                "currency_id",
+                "ref",
+                "payment_state"
+              ],
+              "order": "invoice_date_due, id"
+            },
+            "positional": ["domain"]
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "number": "name",
+            "customer": "partner_id/1",
+            "customerId": "partner_id/0",
+            "date": "invoice_date",
+            "due": "invoice_date_due",
+            "total": "amount_total",
+            "open": "amount_residual",
+            "currency": "currency_id/1",
+            "reference": "ref"
+          },
+          "needs": "The person of the key can read invoices."
+        },
+        {
+          "id": "list-bills",
+          "name": "List bills from suppliers",
+          "help": "Bills in your books since a day you choose.",
+          "words": "vendor purchase invoice supplier cost expense new incoming",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Dated from",
+              "type": "date",
+              "example": "2026-12-01"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/json/2/account.move/search_read",
+            "body": {
+              "domain": [
+                ["move_type", "=", "in_invoice"],
+                ["state", "!=", "cancel"],
+                { "$if": "since", "then": ["invoice_date", ">=", "{since}"] }
+              ],
+              "fields": [
+                "name",
+                "partner_id",
+                "invoice_date",
+                "invoice_date_due",
+                "amount_total",
+                "amount_residual",
+                "currency_id",
+                "ref",
+                "state"
+              ],
+              "order": "invoice_date desc, id desc"
+            },
+            "positional": ["domain"]
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "number": "name",
+            "reference": "ref",
+            "supplier": "partner_id/1",
+            "date": "invoice_date",
+            "due": "invoice_date_due",
+            "total": "amount_total",
+            "open": "amount_residual",
+            "currency": "currency_id/1",
+            "state": "state"
+          },
+          "needs": "The person of the key can read bills."
+        },
+        {
+          "id": "list-orders",
+          "name": "List orders",
+          "help": "Quotations and orders since a day you choose.",
+          "words": "sales order quotation offer new",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Ordered from",
+              "type": "date",
+              "example": "2026-12-01"
+            },
+            {
+              "name": "status",
+              "label": "Status",
+              "type": "choice",
+              "example": "sale",
+              "choices": [
+                { "value": "draft", "label": "Quotation" },
+                { "value": "sent", "label": "Quotation sent" },
+                { "value": "sale", "label": "Order" },
+                { "value": "cancel", "label": "Cancelled" }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/json/2/sale.order/search_read",
+            "body": {
+              "domain": [
+                { "$if": "since", "then": ["date_order", ">=", "{since}"] },
+                { "$if": "status", "then": ["state", "=", "{status}"] }
+              ],
+              "fields": [
+                "name",
+                "partner_id",
+                "date_order",
+                "amount_total",
+                "currency_id",
+                "client_order_ref",
+                "state",
+                "invoice_status"
+              ],
+              "order": "date_order desc, id desc"
+            },
+            "positional": ["domain"]
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "number": "name",
+            "customer": "partner_id/1",
+            "customerId": "partner_id/0",
+            "date": "date_order",
+            "total": "amount_total",
+            "currency": "currency_id/1",
+            "reference": "client_order_ref",
+            "state": "state"
+          },
+          "needs": "The app Sales is installed in Odoo, and the person of the key can read orders."
+        },
+        {
+          "id": "create-invoice-draft",
+          "name": "Create a draft invoice",
+          "help": "Stays a draft until you confirm it in Odoo. Nothing is sent.",
+          "words": "bill customer new write make sales",
+          "fields": [
+            {
+              "name": "customer",
+              "label": "Customer",
+              "help": "The name exactly as in Odoo, or the number from “Find a customer”.",
+              "required": true,
+              "example": "Bakery Janssens",
+              "finds": { "with": "find-customer", "by": "name", "ids": "number" }
+            },
+            {
+              "name": "date",
+              "label": "Invoice date",
+              "help": "Left empty, Odoo sets it when you confirm the invoice.",
+              "type": "date",
+              "example": "2026-12-24"
+            },
+            {
+              "name": "due",
+              "label": "Due date",
+              "help": "Left empty, Odoo uses the payment terms of the customer.",
+              "type": "date",
+              "example": "2027-01-23"
+            },
+            {
+              "name": "reference",
+              "label": "Reference of the customer",
+              "help": "Such as an order number. Left empty, Orchevia writes a short mark of its own there, to find the invoice again.",
+              "example": "PO-1007"
+            },
+            {
+              "name": "lines",
+              "label": "Lines",
+              "help": "Odoo sets the tax itself, so look at it before you confirm.",
+              "type": "lines",
+              "required": true,
+              "example": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\"}]",
+              "columns": [
+                {
+                  "name": "description",
+                  "label": "Description",
+                  "type": "text",
+                  "required": true,
+                  "example": "Consulting"
+                },
+                {
+                  "name": "quantity",
+                  "label": "Quantity",
+                  "type": "number",
+                  "default": "1",
+                  "example": "2"
+                },
+                {
+                  "name": "price",
+                  "label": "Price without tax, for one",
+                  "type": "amount",
+                  "required": true,
+                  "example": "90"
+                }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/json/2/account.move/create",
+            "body": {
+              "vals_list": [
+                {
+                  "move_type": "out_invoice",
+                  "partner_id": "{customer}",
+                  "invoice_date": "{date}",
+                  "invoice_date_due": "{due}",
+                  "ref": { "$or": ["{reference}", "{mark}"] },
+                  "invoice_line_ids": {
+                    "$each": "lines",
+                    "as": [
+                      0,
+                      0,
+                      {
+                        "name": "{line.description}",
+                        "quantity": "{line.quantity}",
+                        "price_unit": "{line.price}"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "positional": ["vals_list"]
+          },
+          "results": { "id": ["0", "."] },
+          "again": {
+            "by": "find",
+            "request": {
+              "method": "post",
+              "path": "/json/2/account.move/search_read",
+              "body": {
+                "domain": [
+                  ["move_type", "=", "out_invoice"],
+                  ["ref", "=", { "$or": ["{reference}", "{mark}"] }],
+                  ["partner_id", "=", "{customer}"]
+                ],
+                "fields": ["name", "ref", "create_date"],
+                "order": "id desc",
+                "limit": 5
+              },
+              "positional": ["domain"]
+            },
+            "list": "",
+            "id": "id",
+            "where": { "ref": { "$or": ["{reference}", "{mark}"] } },
+            "created": "create_date",
+            "sure": true
+          },
+          "needs": "The person of the key can create invoices."
+        }
+      ]
+    },
+    {
+      "id": "pennylane",
+      "name": "Pennylane",
+      "about": "Customers, invoices and supplier invoices.",
+      "words": "accounting comptabilité facture french books",
+      "docs": "https://pennylane.readme.io/docs/generating-my-api-token",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "API token",
+        "steps": [
+          "Sign in to Pennylane as an administrator of the company.",
+          "Open Management, then Settings, Connectivity and Developers.",
+          "Choose Generate an API Token. Tick only what your steps need: customers, customer invoices, supplier invoices. Choose Read only if nothing should be created.",
+          "Copy the token at once. Pennylane shows it only this time."
+        ],
+        "note": "Pennylane gives this access from its Essential plan on. A token can end on a date you choose."
+      },
+      "base": "https://app.pennylane.com/api/external/v2",
+      "hosts": ["app.pennylane.com"],
+      "says": ["message", "error", "details/*/message"],
+      "who": { "request": { "path": "/me" }, "id": "company/id", "name": "company/name" },
+      "pages": {
+        "by": "cursor",
+        "send": "cursor",
+        "next": "next_cursor",
+        "more": "has_more",
+        "size": "limit",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "find-customer",
+          "name": "Find a customer",
+          "help": "Customers whose name starts with your text, or with this email.",
+          "words": "contact client company search look up",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "The beginning of the name.",
+              "example": "Boulangerie"
+            },
+            { "name": "email", "label": "Email", "example": "info@example.com" }
+          ],
+          "request": {
+            "path": "/customers",
+            "query": {
+              "filter": {
+                "$json": [
+                  {
+                    "$if": "name",
+                    "then": {
+                      "field": "name",
+                      "operator": "start_with",
+                      "value": "{name}"
+                    }
+                  },
+                  {
+                    "$if": "email",
+                    "then": { "field": "emails", "operator": "in", "value": ["{email}"] }
+                  }
+                ]
+              }
+            }
+          },
+          "list": "items",
+          "results": {
+            "id": "id",
+            "name": "name",
+            "email": "emails/0",
+            "phone": "phone",
+            "vat": "vat_number",
+            "city": "billing_address/city"
+          },
+          "needs": "The token may read customers.",
+          "docs": "https://pennylane.readme.io/reference/getcustomers"
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new company in your list of customers.",
+          "words": "contact client company create new",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name of the company",
+              "required": true,
+              "example": "Boulangerie Martin"
+            },
+            {
+              "name": "street",
+              "label": "Street and number",
+              "required": true,
+              "example": "1 rue du Marché"
+            },
+            {
+              "name": "zip",
+              "label": "Postal code",
+              "required": true,
+              "example": "69001"
+            },
+            { "name": "city", "label": "City", "required": true, "example": "Lyon" },
+            {
+              "name": "country",
+              "label": "Country",
+              "help": "Two letters, such as FR.",
+              "type": "country",
+              "required": true,
+              "default": "FR",
+              "example": "FR"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "phone", "label": "Phone", "example": "+33 1 55 50 12 34" },
+            { "name": "vat", "label": "VAT number", "example": "FR32123456789" },
+            { "name": "companyNumber", "label": "SIREN or SIRET", "example": "123456789" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/company_customers",
+            "body": {
+              "name": "{name}",
+              "billing_address": {
+                "address": "{street}",
+                "postal_code": "{zip}",
+                "city": "{city}",
+                "country_alpha2": "{country}"
+              },
+              "emails": ["{email}"],
+              "phone": "{phone}",
+              "vat_number": "{vat}",
+              "reg_no": "{companyNumber}",
+              "external_reference": "{mark}"
+            }
+          },
+          "results": { "id": "id", "name": "name" },
+          "again": {
+            "by": "find",
+            "request": {
+              "path": "/customers",
+              "query": {
+                "filter": {
+                  "$json": [
+                    { "field": "external_reference", "operator": "eq", "value": "{mark}" }
+                  ]
+                }
+              }
+            },
+            "list": "items",
+            "id": "id",
+            "where": { "external_reference": "{mark}" },
+            "sure": true
+          },
+          "needs": "The token may read and write customers.",
+          "docs": "https://pennylane.readme.io/reference/postcompanycustomer"
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you sent that nobody has paid yet.",
+          "words": "open overdue reminder dunning receivable customer payment due",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Dated from",
+              "type": "date",
+              "example": "2026-01-01"
+            },
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "path": "/customer_invoices",
+            "query": {
+              "filter": {
+                "$json": [
+                  { "field": "draft", "operator": "eq", "value": false },
+                  {
+                    "$if": "since",
+                    "then": { "field": "date", "operator": "gteq", "value": "{since}" }
+                  }
+                ]
+              }
+            }
+          },
+          "list": "items",
+          "keep": [
+            { "path": "paid", "is": false },
+            { "path": "deadline", "before": "{today}", "if": "overdue" }
+          ],
+          "results": {
+            "id": "id",
+            "number": "invoice_number",
+            "title": "label",
+            "customerId": "customer/id",
+            "date": "date",
+            "due": "deadline",
+            "total": "amount",
+            "open": "remaining_amount_with_tax",
+            "currency": "currency",
+            "state": "status"
+          },
+          "needs": "The token may read customer invoices.",
+          "docs": "https://pennylane.readme.io/reference/getcustomerinvoices"
+        },
+        {
+          "id": "list-supplier-invoices",
+          "name": "List supplier invoices",
+          "help": "Invoices from your suppliers since a day you choose.",
+          "words": "vendor purchase bill cost expense new incoming",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Dated from",
+              "type": "date",
+              "example": "2026-12-01"
+            }
+          ],
+          "request": {
+            "path": "/supplier_invoices",
+            "query": {
+              "filter": {
+                "$json": [
+                  {
+                    "$if": "since",
+                    "then": { "field": "date", "operator": "gteq", "value": "{since}" }
+                  }
+                ]
+              }
+            }
+          },
+          "list": "items",
+          "results": {
+            "id": "id",
+            "number": "invoice_number",
+            "title": "label",
+            "date": "date",
+            "due": "deadline",
+            "total": "amount",
+            "currency": "currency",
+            "state": "payment_status"
+          },
+          "needs": "The token may read supplier invoices.",
+          "docs": "https://pennylane.readme.io/reference/getsupplierinvoices"
+        },
+        {
+          "id": "create-invoice-draft",
+          "name": "Create a draft invoice",
+          "help": "Stays a draft until you finish it in Pennylane. Nothing is sent.",
+          "words": "bill customer new write make sales facture",
+          "fields": [
+            {
+              "name": "customer",
+              "label": "Customer",
+              "help": "The name exactly as in Pennylane, or the number from “Find a customer”.",
+              "required": true,
+              "example": "Boulangerie Martin",
+              "finds": { "with": "find-customer", "by": "name", "ids": "number" }
+            },
+            {
+              "name": "date",
+              "label": "Invoice date",
+              "type": "date",
+              "required": true,
+              "default": "{today}",
+              "example": "2026-12-24"
+            },
+            {
+              "name": "due",
+              "label": "Due date",
+              "type": "date",
+              "required": true,
+              "example": "2027-01-23"
+            },
+            {
+              "name": "title",
+              "label": "Title on the invoice",
+              "example": "Order PO-1007"
+            },
+            {
+              "name": "text",
+              "label": "Text on the invoice",
+              "type": "long",
+              "example": "Thank you for your order."
+            },
+            {
+              "name": "lines",
+              "label": "Lines",
+              "type": "lines",
+              "required": true,
+              "example": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\",\"vat\":\"20\"}]",
+              "columns": [
+                {
+                  "name": "description",
+                  "label": "Description",
+                  "required": true,
+                  "example": "Consulting"
+                },
+                {
+                  "name": "quantity",
+                  "label": "Quantity",
+                  "type": "number",
+                  "default": "1",
+                  "example": "2"
+                },
+                {
+                  "name": "price",
+                  "label": "Price without tax, for one, in EUR",
+                  "type": "amount",
+                  "required": true,
+                  "example": "90"
+                },
+                {
+                  "name": "unit",
+                  "label": "Unit",
+                  "default": "piece",
+                  "example": "hour"
+                },
+                {
+                  "name": "vat",
+                  "label": "VAT",
+                  "type": "choice",
+                  "required": true,
+                  "example": "FR_200",
+                  "choices": [
+                    {
+                      "value": "FR_200",
+                      "label": "20 % (France)",
+                      "also": ["20", "20%", "20 %", "20.0"]
+                    },
+                    {
+                      "value": "FR_100",
+                      "label": "10 % (France)",
+                      "also": ["10", "10%", "10 %", "10.0"]
+                    },
+                    {
+                      "value": "FR_55",
+                      "label": "5.5 % (France)",
+                      "also": ["5.5", "5,5", "5.5%", "5,5 %"]
+                    },
+                    {
+                      "value": "FR_21",
+                      "label": "2.1 % (France)",
+                      "also": ["2.1", "2,1", "2.1%", "2,1 %"]
+                    },
+                    {
+                      "value": "BE_210",
+                      "label": "21 % (Belgium)",
+                      "also": ["21", "21%", "21 %", "21.0"]
+                    },
+                    {
+                      "value": "BE_120",
+                      "label": "12 % (Belgium)",
+                      "also": ["12", "12%", "12 %", "12.0"]
+                    },
+                    {
+                      "value": "BE_60",
+                      "label": "6 % (Belgium)",
+                      "also": ["6", "6%", "6 %", "6.0"]
+                    },
+                    {
+                      "value": "exempt",
+                      "label": "No VAT (exempt)",
+                      "also": ["0", "0%", "0 %"]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/customer_invoices",
+            "body": {
+              "draft": true,
+              "customer_id": "{customer}",
+              "date": "{date}",
+              "deadline": "{due}",
+              "pdf_invoice_subject": "{title}",
+              "pdf_invoice_free_text": "{text}",
+              "external_reference": "{mark}",
+              "invoice_lines": {
+                "$each": "lines",
+                "as": {
+                  "label": "{line.description}",
+                  "quantity": "{line.quantity}",
+                  "raw_currency_unit_price": "{line.price|text}",
+                  "unit": "{line.unit}",
+                  "vat_rate": "{line.vat}"
+                }
+              }
+            }
+          },
+          "results": {
+            "id": "id",
+            "number": "invoice_number",
+            "total": "amount",
+            "currency": "currency",
+            "state": "status"
+          },
+          "again": {
+            "by": "find",
+            "request": {
+              "path": "/customer_invoices",
+              "query": {
+                "filter": {
+                  "$json": [
+                    { "field": "external_reference", "operator": "eq", "value": "{mark}" }
+                  ]
+                }
+              }
+            },
+            "list": "items",
+            "id": "id",
+            "where": { "external_reference": "{mark}" },
+            "sure": true
+          },
+          "needs": "The token may read and write customer invoices.",
+          "docs": "https://pennylane.readme.io/reference/postcustomerinvoices"
+        },
+        {
+          "id": "get-invoice-file",
+          "name": "Save an invoice as a file",
+          "help": "Gets the PDF of an invoice into a folder on this computer.",
+          "words": "download pdf document fetch",
+          "reads": true,
+          "fields": [
+            {
+              "name": "invoice",
+              "label": "Invoice",
+              "help": "The number in Pennylane that “List unpaid invoices” gives.",
+              "required": true,
+              "example": "90210"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Invoices"
+            }
+          ],
+          "request": { "path": "/customer_invoices/{invoice}" },
+          "file": {
+            "save": "link",
+            "at": "public_file_url",
+            "name": ["filename", "invoice_number"],
+            "end": "pdf",
+            "none": "Pennylane has no file for this invoice yet. A draft has none, and a new invoice needs a moment."
+          },
+          "results": { "number": "invoice_number" },
+          "needs": "The token may read customer invoices.",
+          "docs": "https://pennylane.readme.io/reference/getcustomerinvoice"
+        }
+      ]
+    },
+    {
+      "id": "billit",
+      "name": "Billit",
+      "about": "Invoices, purchase invoices and contacts.",
+      "words": "accounting belgium facturatie factuur books invoicing",
+      "docs": "https://docs.billit.be/docs/authentication",
+      "signIn": {
+        "kind": "header",
+        "header": "ApiKey",
+        "keyLabel": "API key",
+        "steps": [
+          "Sign in to Billit.",
+          "Open your profile, then User & API.",
+          "Copy the API key that stands there."
+        ],
+        "note": "Billit gives this key for your own use only, not for selling a connection to others."
+      },
+      "base": "https://api.billit.be",
+      "hosts": ["api.billit.be"],
+      "headers": { "PartyID": "{connection.company}" },
+      "says": [
+        "errors/*/Description",
+        "Errors/*/Description",
+        "Message",
+        "errors/*/Code"
+      ],
+      "who": {
+        "request": { "path": "/v1/account/accountInformation" },
+        "list": "Companies",
+        "id": "PartyID",
+        "name": ["Name", "CommercialName", "DisplayName"]
+      },
+      "pages": { "by": "offset", "send": "$skip", "size": "$top", "most": 120 },
+      "actions": [
+        {
+          "id": "find-contact",
+          "name": "Find a customer or supplier",
+          "help": "Contacts that hold your text.",
+          "words": "customer client supplier vendor party company search look up",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "A part of the name, the VAT number or the email.",
+              "required": true,
+              "example": "Janssens"
+            }
+          ],
+          "request": { "path": "/v1/parties", "query": { "fullTextSearch": "{name}" } },
+          "list": "Items",
+          "results": {
+            "id": "PartyID",
+            "name": ["Name", "DisplayName", "CommercialName"],
+            "email": "Email",
+            "phone": "Phone",
+            "vat": "VATNumber",
+            "kind": "PartyType"
+          },
+          "needs": "The person of the key may see contacts of this company.",
+          "docs": "https://docs.billit.be/docs/data-model"
+        },
+        {
+          "id": "add-contact",
+          "name": "Add a customer or supplier",
+          "help": "Makes a new contact.",
+          "words": "customer client supplier vendor party company create new",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "required": true,
+              "example": "Bakery Janssens"
+            },
+            {
+              "name": "kind",
+              "label": "It is a",
+              "type": "choice",
+              "required": true,
+              "default": "Customer",
+              "example": "Customer",
+              "choices": [
+                { "value": "Customer", "label": "Customer" },
+                { "value": "Supplier", "label": "Supplier" }
+              ]
+            },
+            { "name": "vat", "label": "VAT number", "example": "BE0123456749" },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "phone", "label": "Phone", "example": "+32 2 555 01 23" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/v1/parties",
+            "body": {
+              "Name": "{name}",
+              "PartyType": "{kind}",
+              "VATNumber": "{vat}",
+              "Email": "{email}",
+              "Phone": "{phone}"
+            }
+          },
+          "results": { "id": ["PartyID", "."] },
+          "again": {
+            "by": "key",
+            "headers": { "Idempotency-Key": "{mark}", "Idempotency-Version": "2" },
+            "hours": 24
+          },
+          "needs": "The person of the key may add contacts to this company.",
+          "docs": "https://docs.billit.be/docs/data-model"
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you made that nobody has paid yet.",
+          "words": "open overdue reminder dunning receivable customer payment due",
+          "reads": true,
+          "fields": [
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "path": "/v1/orders",
+            "query": {
+              "$filter": {
+                "$join": " and ",
+                "of": [
+                  "OrderType eq 'Invoice'",
+                  "OrderDirection eq 'Income'",
+                  "Paid eq false",
+                  { "$if": "overdue", "then": "Overdue eq true" }
+                ]
+              }
+            }
+          },
+          "list": "Items",
+          "results": {
+            "id": "OrderID",
+            "number": "OrderNumber",
+            "customer": ["CounterParty/DisplayName", "CounterParty/Name"],
+            "customerId": "CounterParty/PartyID",
+            "email": "CounterParty/Email",
+            "date": "OrderDate",
+            "due": "ExpiryDate",
+            "total": "TotalIncl",
+            "open": "ToPay",
+            "currency": "Currency",
+            "reference": "Reference",
+            "state": "OrderStatus"
+          },
+          "needs": "The person of the key may see invoices of this company.",
+          "docs": "https://docs.billit.be/docs/retrieve-list-of-invoices"
+        },
+        {
+          "id": "list-purchase-invoices",
+          "name": "List purchase invoices",
+          "help": "Invoices from your suppliers since a day you choose.",
+          "words": "supplier vendor bill cost expense new incoming",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Dated from",
+              "type": "date",
+              "example": "2026-12-01"
+            }
+          ],
+          "request": {
+            "path": "/v1/orders",
+            "query": {
+              "$filter": {
+                "$join": " and ",
+                "of": [
+                  "OrderType eq 'Invoice'",
+                  "OrderDirection eq 'Cost'",
+                  { "$if": "since", "then": "OrderDate ge {since}" }
+                ]
+              }
+            }
+          },
+          "list": "Items",
+          "results": {
+            "id": "OrderID",
+            "number": "OrderNumber",
+            "supplier": ["CounterParty/DisplayName", "CounterParty/Name"],
+            "date": "OrderDate",
+            "due": "ExpiryDate",
+            "total": "TotalIncl",
+            "open": "ToPay",
+            "currency": "Currency",
+            "reference": "Reference",
+            "state": "OrderStatus"
+          },
+          "needs": "The person of the key may see invoices of this company.",
+          "docs": "https://docs.billit.be/docs/get-list-of-incoming-invoices"
+        },
+        {
+          "id": "create-invoice",
+          "name": "Create an invoice that is not sent",
+          "help": "Billit gets the invoice and sends nothing. You send it there yourself.",
+          "words": "bill customer new write make sales draft",
+          "careful": "Billit does not say that this is a draft. The invoice is in your books with its number, and only sending it is left to you.",
+          "fields": [
+            {
+              "name": "customer",
+              "label": "Customer",
+              "help": "The name exactly as in Billit, or the number from “Find a customer or supplier”.",
+              "required": true,
+              "example": "Bakery Janssens",
+              "finds": { "with": "find-contact", "by": "name", "ids": "number" }
+            },
+            {
+              "name": "number",
+              "label": "Invoice number",
+              "help": "The next number of your own row of invoices.",
+              "required": true,
+              "example": "2026-0042"
+            },
+            {
+              "name": "date",
+              "label": "Invoice date",
+              "type": "date",
+              "required": true,
+              "default": "{today}",
+              "example": "2026-12-24"
+            },
+            {
+              "name": "due",
+              "label": "Due date",
+              "type": "date",
+              "required": true,
+              "example": "2027-01-23"
+            },
+            {
+              "name": "reference",
+              "label": "Reference of the customer",
+              "example": "PO-1007"
+            },
+            {
+              "name": "lines",
+              "label": "Lines",
+              "type": "lines",
+              "required": true,
+              "example": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\",\"vat\":\"21\"}]",
+              "columns": [
+                {
+                  "name": "description",
+                  "label": "Description",
+                  "required": true,
+                  "example": "Consulting"
+                },
+                {
+                  "name": "quantity",
+                  "label": "Quantity",
+                  "type": "number",
+                  "default": "1",
+                  "example": "2"
+                },
+                {
+                  "name": "price",
+                  "label": "Price without VAT, for one",
+                  "type": "amount",
+                  "required": true,
+                  "example": "90"
+                },
+                {
+                  "name": "vat",
+                  "label": "VAT in percent",
+                  "type": "percent",
+                  "required": true,
+                  "example": "21"
+                }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/v1/orders",
+            "body": {
+              "OrderType": "Invoice",
+              "OrderDirection": "Income",
+              "CustomerID": "{customer}",
+              "OrderNumber": "{number}",
+              "OrderDate": "{date}",
+              "ExpiryDate": "{due}",
+              "Reference": "{reference}",
+              "OrderLines": {
+                "$each": "lines",
+                "as": {
+                  "Description": "{line.description}",
+                  "Quantity": "{line.quantity}",
+                  "UnitPriceExcl": "{line.price}",
+                  "VATPercentage": "{line.vat}"
+                }
+              }
+            }
+          },
+          "results": { "id": ["OrderID", "."] },
+          "again": {
+            "by": "key",
+            "headers": { "Idempotency-Key": "{mark}", "Idempotency-Version": "2" },
+            "hours": 24
+          },
+          "needs": "The person of the key may make invoices for this company.",
+          "docs": "https://docs.billit.be/docs/create-sales-invoice"
+        },
+        {
+          "id": "get-invoice-file",
+          "name": "Save an invoice as a file",
+          "help": "Gets the PDF of an invoice into a folder on this computer.",
+          "words": "download pdf document fetch purchase",
+          "reads": true,
+          "fields": [
+            {
+              "name": "invoice",
+              "label": "Invoice",
+              "help": "The number in Billit that the lists of invoices give.",
+              "required": true,
+              "example": "1200345"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Invoices"
+            }
+          ],
+          "first": [
+            {
+              "name": "file",
+              "request": { "path": "/v1/orders/{invoice}" },
+              "take": "OrderPDF/FileID",
+              "none": "Billit has no PDF for this invoice."
+            }
+          ],
+          "request": { "path": "/v1/files/{first.file}" },
+          "file": {
+            "save": "base64",
+            "at": "FileContent",
+            "name": ["FileName"],
+            "end": "pdf",
+            "none": "Billit gave no file for this invoice."
+          },
+          "results": {},
+          "needs": "The person of the key may see invoices of this company.",
+          "docs": "https://docs.billit.be/docs/get-files"
+        }
+      ]
+    },
+    {
+      "id": "lexware",
+      "name": "Lexware Office",
+      "about": "Contacts, invoices and receipts.",
+      "words": "lexoffice accounting buchhaltung rechnung german books",
+      "docs": "https://developers.lexware.io/docs/",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "API key",
+        "steps": [
+          "Sign in to Lexware Office as the owner of the account.",
+          "Open the page below. It is under Extensions, Public API.",
+          "Make a new key and copy it at once. Lexware shows it only this time."
+        ],
+        "link": "https://app.lexware.de/addons/public-api"
+      },
+      "base": "https://api.lexware.io",
+      "hosts": ["api.lexware.io"],
+      "pace": 600,
+      "says": ["message", "details/*/message", "IssueList/*/i18nKey", "error"],
+      "who": {
+        "request": { "path": "/v1/profile" },
+        "id": "organizationId",
+        "name": "companyName"
+      },
+      "pages": {
+        "by": "page",
+        "send": "page",
+        "from": 0,
+        "size": "size",
+        "most": 250,
+        "last": "last"
+      },
+      "actions": [
+        {
+          "id": "find-contact",
+          "name": "Find a customer or supplier",
+          "help": "Contacts whose name or email holds your text.",
+          "words": "customer client supplier vendor contact company search look up kunde",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "At least three letters of the name.",
+              "example": "Muster"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "help": "At least three letters of the email.",
+              "example": "info@example.com"
+            }
+          ],
+          "request": {
+            "path": "/v1/contacts",
+            "query": { "name": "{name}", "email": "{email}" }
+          },
+          "list": "content",
+          "results": {
+            "id": "id",
+            "name": ["company/name", "person/lastName"],
+            "customerNumber": "roles/customer/number",
+            "email": [
+              "emailAddresses/business/0",
+              "emailAddresses/office/0",
+              "emailAddresses/private/0",
+              "emailAddresses/other/0"
+            ],
+            "phone": ["phoneNumbers/business/0", "phoneNumbers/office/0"],
+            "vat": "company/vatRegistrationId",
+            "city": "addresses/billing/0/city"
+          },
+          "needs": "The key belongs to an account of Lexware Office with this access."
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new company in your contacts.",
+          "words": "client contact company create new kunde",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name of the company",
+              "required": true,
+              "example": "Muster GmbH"
+            },
+            { "name": "vat", "label": "VAT number", "example": "DE123456789" },
+            {
+              "name": "street",
+              "label": "Street and number",
+              "example": "Musterstraße 1"
+            },
+            { "name": "zip", "label": "Postal code", "example": "50667" },
+            { "name": "city", "label": "City", "example": "Cologne" },
+            {
+              "name": "country",
+              "label": "Country",
+              "help": "Two letters, such as DE.",
+              "type": "country",
+              "required": true,
+              "default": "DE",
+              "example": "DE"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "phone", "label": "Phone", "example": "+49 221 5550123" },
+            {
+              "name": "notes",
+              "label": "Notes",
+              "type": "long",
+              "example": "Came from the website."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/v1/contacts",
+            "body": {
+              "version": 0,
+              "roles": { "customer": {} },
+              "company": { "name": "{name}", "vatRegistrationId": "{vat}" },
+              "addresses": {
+                "billing": [
+                  {
+                    "$if": ["street", "zip", "city"],
+                    "then": {
+                      "street": "{street}",
+                      "zip": "{zip}",
+                      "city": "{city}",
+                      "countryCode": "{country}"
+                    }
+                  }
+                ]
+              },
+              "emailAddresses": { "business": ["{email}"] },
+              "phoneNumbers": { "business": ["{phone}"] },
+              "note": "{notes}"
+            }
+          },
+          "results": { "id": "id" },
+          "again": { "by": "ask", "where": "Contacts in Lexware Office" },
+          "needs": "The key belongs to an account of Lexware Office with this access."
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you sent that are open or too late.",
+          "words": "open overdue reminder dunning receivable customer payment due rechnung",
+          "reads": true,
+          "fields": [
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "path": "/v1/voucherlist",
+            "query": {
+              "voucherType": "invoice",
+              "voucherStatus": { "$if": "overdue", "then": "overdue", "else": "open" }
+            }
+          },
+          "list": "content",
+          "results": {
+            "id": "id",
+            "number": "voucherNumber",
+            "customer": "contactName",
+            "customerId": "contactId",
+            "date": "voucherDate",
+            "due": "dueDate",
+            "total": "totalAmount",
+            "open": "openAmount",
+            "currency": "currency",
+            "state": "voucherStatus"
+          },
+          "needs": "The key belongs to an account of Lexware Office with this access."
+        },
+        {
+          "id": "list-draft-invoices",
+          "name": "List draft invoices",
+          "help": "Invoices that nobody has finished yet.",
+          "words": "entwurf rechnung draft",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Dated from",
+              "type": "date",
+              "example": "2026-12-01"
+            }
+          ],
+          "request": {
+            "path": "/v1/voucherlist",
+            "query": {
+              "voucherType": "invoice",
+              "voucherStatus": "draft",
+              "voucherDateFrom": "{since}"
+            }
+          },
+          "list": "content",
+          "results": {
+            "id": "id",
+            "customer": "contactName",
+            "customerId": "contactId",
+            "date": "voucherDate",
+            "total": "totalAmount",
+            "currency": "currency",
+            "state": "voucherStatus"
+          },
+          "needs": "The key belongs to an account of Lexware Office with this access."
+        },
+        {
+          "id": "create-invoice-draft",
+          "name": "Create a draft invoice",
+          "help": "Stays a draft until you finish it in Lexware Office. Nothing is sent.",
+          "words": "bill customer new write make sales rechnung entwurf",
+          "fields": [
+            {
+              "name": "customer",
+              "label": "Customer",
+              "help": "The name exactly as in Lexware Office, or the number from “Find a customer or supplier”.",
+              "required": true,
+              "example": "Muster GmbH",
+              "finds": { "with": "find-contact", "by": "name", "ids": "uuid" }
+            },
+            {
+              "name": "date",
+              "label": "Invoice date",
+              "type": "date",
+              "required": true,
+              "default": "{today}",
+              "example": "2026-12-24"
+            },
+            { "name": "title", "label": "Title on the invoice", "example": "Invoice" },
+            {
+              "name": "text",
+              "label": "Text above the lines",
+              "type": "long",
+              "example": "Thank you for your order."
+            },
+            {
+              "name": "remark",
+              "label": "Text below the lines",
+              "type": "long",
+              "example": "Your order PO-1007."
+            },
+            {
+              "name": "lines",
+              "label": "Lines",
+              "type": "lines",
+              "required": true,
+              "example": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\",\"vat\":\"19\"}]",
+              "columns": [
+                {
+                  "name": "description",
+                  "label": "Description",
+                  "required": true,
+                  "example": "Consulting"
+                },
+                {
+                  "name": "quantity",
+                  "label": "Quantity",
+                  "type": "number",
+                  "default": "1",
+                  "example": "2"
+                },
+                {
+                  "name": "unit",
+                  "label": "Unit",
+                  "default": "Stück",
+                  "example": "Stunde"
+                },
+                {
+                  "name": "price",
+                  "label": "Price without VAT, for one, in EUR",
+                  "type": "amount",
+                  "required": true,
+                  "example": "90"
+                },
+                {
+                  "name": "vat",
+                  "label": "VAT in percent",
+                  "type": "percent",
+                  "required": true,
+                  "example": "19"
+                }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/v1/invoices",
+            "body": {
+              "voucherDate": "{date|stamp}",
+              "address": { "contactId": "{customer}" },
+              "lineItems": {
+                "$each": "lines",
+                "as": {
+                  "type": "custom",
+                  "name": "{line.description}",
+                  "quantity": "{line.quantity}",
+                  "unitName": "{line.unit}",
+                  "unitPrice": {
+                    "currency": "EUR",
+                    "netAmount": "{line.price}",
+                    "taxRatePercentage": "{line.vat}"
+                  }
+                }
+              },
+              "totalPrice": { "currency": "EUR" },
+              "taxConditions": { "taxType": "net" },
+              "shippingConditions": { "shippingType": "none" },
+              "title": "{title}",
+              "introduction": "{text}",
+              "remark": "{remark}"
+            }
+          },
+          "results": { "id": "id" },
+          "again": { "by": "ask", "where": "the drafts in Lexware Office" },
+          "needs": "The key belongs to an account of Lexware Office with this access."
+        },
+        {
+          "id": "get-invoice-file",
+          "name": "Save an invoice as a file",
+          "help": "Gets the PDF of a finished invoice into a folder on this computer.",
+          "words": "download pdf document fetch rechnung",
+          "reads": true,
+          "fields": [
+            {
+              "name": "invoice",
+              "label": "Invoice",
+              "help": "The number in Lexware Office that the lists of invoices give.",
+              "required": true,
+              "example": "e9066f04-8cc7-4616-93f8-ac9ecc8479c8"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Invoices"
+            }
+          ],
+          "request": {
+            "path": "/v1/invoices/{invoice}/file",
+            "headers": { "Accept": "*/*" }
+          },
+          "file": {
+            "save": "answer",
+            "name": ["{invoice}"],
+            "end": "pdf",
+            "none": "Lexware Office has no file for this invoice. A draft has none."
+          },
+          "results": {},
+          "needs": "The invoice is finished. A draft has no file."
+        }
+      ]
+    },
+    {
+      "id": "sevdesk",
+      "name": "sevdesk",
+      "about": "Contacts and invoices.",
+      "words": "sevdesk accounting buchhaltung rechnung german books",
+      "docs": "https://api.sevdesk.de/",
+      "signIn": {
+        "kind": "header",
+        "header": "Authorization",
+        "keyLabel": "API token",
+        "steps": [
+          "Sign in to sevdesk as an administrator.",
+          "Open Settings, then Users, and choose your own user.",
+          "Copy the API token that stands there. It has 32 letters and digits."
+        ]
+      },
+      "base": "https://my.sevdesk.de/api/v1",
+      "hosts": ["my.sevdesk.de"],
+      "says": ["error/message", "message", "objects/message"],
+      "pages": { "by": "offset", "send": "offset", "size": "limit", "most": 200 },
+      "actions": [
+        {
+          "id": "list-contacts",
+          "name": "Find a customer or supplier",
+          "help": "Contacts whose name holds your text.",
+          "words": "customer client supplier vendor contact company search look up kunde list",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "A part of the name. Left empty, all contacts.",
+              "example": "Muster"
+            },
+            { "name": "customerNumber", "label": "Customer number", "example": "1024" }
+          ],
+          "request": {
+            "path": "/Contact",
+            "query": { "depth": "1", "customerNumber": "{customerNumber}" }
+          },
+          "list": "objects",
+          "keep": [{ "path": ["name", "familyname", "surename"], "has": "{name}" }],
+          "results": {
+            "id": "id",
+            "name": ["name", "familyname"],
+            "customerNumber": "customerNumber",
+            "vat": "vatNumber",
+            "description": "description"
+          },
+          "needs": "The token is of an active sevdesk account."
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new company in your contacts.",
+          "words": "client contact company create new kunde",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name of the company",
+              "required": true,
+              "example": "Muster GmbH"
+            },
+            { "name": "customerNumber", "label": "Customer number", "example": "1024" },
+            {
+              "name": "description",
+              "label": "Notes",
+              "type": "long",
+              "example": "Came from the website."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/Contact",
+            "body": {
+              "name": "{name}",
+              "customerNumber": "{customerNumber}",
+              "description": "{description}",
+              "category": { "id": 3, "objectName": "Category" }
+            }
+          },
+          "results": { "id": ["objects/id", "id"] },
+          "again": { "by": "ask", "where": "the contacts in sevdesk" },
+          "needs": "The token is of an active sevdesk account."
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you sent that nobody has paid yet.",
+          "words": "open overdue reminder dunning receivable customer payment due rechnung",
+          "reads": true,
+          "fields": [],
+          "request": { "path": "/Invoice", "query": { "status": "200" } },
+          "list": "objects",
+          "results": {
+            "id": "id",
+            "number": "invoiceNumber",
+            "customerId": "contact/id",
+            "title": "header",
+            "date": "invoiceDate",
+            "total": "sumGross",
+            "currency": "currency",
+            "state": "status"
+          },
+          "needs": "The token is of an active sevdesk account."
+        },
+        {
+          "id": "get-invoice-file",
+          "name": "Save an invoice as a file",
+          "help": "Gets the PDF of an invoice into a folder on this computer.",
+          "words": "download pdf document fetch rechnung",
+          "reads": true,
+          "fields": [
+            {
+              "name": "invoice",
+              "label": "Invoice",
+              "help": "The number in sevdesk that “List unpaid invoices” gives.",
+              "required": true,
+              "example": "40211"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Invoices"
+            }
+          ],
+          "request": { "path": "/Invoice/{invoice}/getPdf" },
+          "file": {
+            "save": "base64",
+            "at": ["objects/content", "content"],
+            "name": ["objects/filename", "filename"],
+            "end": "pdf",
+            "none": "sevdesk gave no file for this invoice."
+          },
+          "results": {},
+          "needs": "The token is of an active sevdesk account."
+        }
+      ]
+    },
+    {
+      "id": "moneybird",
+      "name": "Moneybird",
+      "about": "Contacts and sales invoices.",
+      "words": "accounting boekhouden factuur dutch books",
+      "docs": "https://developer.moneybird.com/authentication",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "API token",
+        "steps": [
+          "Sign in to Moneybird, then open the page below.",
+          "Make an API token for personal use. Tick sales invoices, and settings when invoices should get a VAT rate.",
+          "Copy the token at once. Moneybird shows it only this time."
+        ],
+        "link": "https://moneybird.com/user/applications/new"
+      },
+      "base": "https://moneybird.com/api/v2",
+      "hosts": ["moneybird.com"],
+      "says": ["error", "error/message", "details/*"],
+      "who": {
+        "request": { "path": "/administrations.json" },
+        "list": "",
+        "id": "id",
+        "name": "name"
+      },
+      "pages": {
+        "by": "page",
+        "send": "page",
+        "from": 1,
+        "size": "per_page",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "find-contact",
+          "name": "Find a customer or supplier",
+          "help": "Contacts that hold your text.",
+          "words": "customer client supplier vendor contact company search look up klant",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "A part of the name.",
+              "example": "Bakkerij"
+            }
+          ],
+          "request": {
+            "path": "/{connection.company}/contacts.json",
+            "query": { "query": "{name}" }
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "name": ["company_name", "lastname"],
+            "customerNumber": "customer_id",
+            "email": "email",
+            "phone": "phone",
+            "vat": "tax_number",
+            "city": "city"
+          },
+          "needs": "The token may use sales invoices.",
+          "docs": "https://developer.moneybird.com/api/contacts"
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new company in your contacts.",
+          "words": "client contact company create new klant",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name of the company",
+              "required": true,
+              "example": "Bakkerij De Molen"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            {
+              "name": "street",
+              "label": "Street and number",
+              "example": "Marktstraat 1"
+            },
+            { "name": "zip", "label": "Postal code", "example": "1012 AB" },
+            { "name": "city", "label": "City", "example": "Amsterdam" },
+            {
+              "name": "country",
+              "label": "Country",
+              "help": "Two letters, such as NL.",
+              "type": "country",
+              "example": "NL"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/{connection.company}/contacts.json",
+            "body": {
+              "contact": {
+                "company_name": "{name}",
+                "email": "{email}",
+                "address1": "{street}",
+                "zipcode": "{zip}",
+                "city": "{city}",
+                "country": "{country}"
+              }
+            }
+          },
+          "results": {
+            "id": "id",
+            "name": "company_name",
+            "customerNumber": "customer_id"
+          },
+          "again": {
+            "by": "key",
+            "headers": { "Idempotency-Key": "{mark}" },
+            "hours": 24
+          },
+          "needs": "The token may use sales invoices.",
+          "docs": "https://developer.moneybird.com/api/contacts"
+        },
+        {
+          "id": "list-taxes",
+          "name": "List the VAT rates",
+          "help": "The rates that a line of an invoice can have.",
+          "words": "",
+          "reads": true,
+          "hidden": true,
+          "fields": [],
+          "request": {
+            "path": "/{connection.company}/tax_rates.json",
+            "query": { "filter": "tax_rate_type:sales_invoice" }
+          },
+          "list": "",
+          "keep": [{ "path": "active", "is": true }],
+          "results": { "id": "id", "name": "name", "percent": "percentage" },
+          "needs": "The token may use settings.",
+          "docs": "https://developer.moneybird.com/api/tax-rates"
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you sent that nobody has paid in full.",
+          "words": "open overdue reminder dunning receivable customer payment due factuur",
+          "reads": true,
+          "fields": [
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "path": "/{connection.company}/sales_invoices.json",
+            "query": { "filter": "state:open|pending_payment|reminded|late" }
+          },
+          "list": "",
+          "keep": [{ "path": "due_date", "before": "{today}", "if": "overdue" }],
+          "results": {
+            "id": "id",
+            "number": "invoice_id",
+            "customer": ["contact/company_name", "contact/lastname"],
+            "customerId": "contact/id",
+            "email": "contact/email",
+            "date": "invoice_date",
+            "due": "due_date",
+            "total": "total_price_incl_tax",
+            "open": "total_unpaid",
+            "currency": "currency",
+            "reference": "reference",
+            "state": "state",
+            "link": "url"
+          },
+          "needs": "The token may use sales invoices.",
+          "docs": "https://developer.moneybird.com/api/sales-invoices"
+        },
+        {
+          "id": "create-invoice-draft",
+          "name": "Create a draft invoice",
+          "help": "Stays a draft until you send it in Moneybird. Nothing is sent.",
+          "words": "bill customer new write make sales factuur concept",
+          "fields": [
+            {
+              "name": "customer",
+              "label": "Customer",
+              "help": "The name exactly as in Moneybird, or the number from “Find a customer or supplier”.",
+              "required": true,
+              "example": "Bakkerij De Molen",
+              "finds": { "with": "find-contact", "by": "name", "ids": "number" }
+            },
+            {
+              "name": "date",
+              "label": "Invoice date",
+              "type": "date",
+              "example": "2026-12-24"
+            },
+            { "name": "reference", "label": "Reference", "example": "PO-1007" },
+            {
+              "name": "lines",
+              "label": "Lines",
+              "type": "lines",
+              "required": true,
+              "example": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\",\"vat\":\"21\"}]",
+              "columns": [
+                {
+                  "name": "description",
+                  "label": "Description",
+                  "required": true,
+                  "example": "Consulting"
+                },
+                {
+                  "name": "quantity",
+                  "label": "Quantity",
+                  "type": "number",
+                  "default": "1",
+                  "example": "2"
+                },
+                {
+                  "name": "price",
+                  "label": "Price, for one",
+                  "help": "With or without VAT, as your invoices in Moneybird are set.",
+                  "type": "amount",
+                  "required": true,
+                  "example": "90"
+                },
+                {
+                  "name": "vat",
+                  "label": "VAT rate",
+                  "help": "Its name as in Moneybird, or the percentage when only one rate has it. Left empty, Moneybird chooses.",
+                  "example": "21",
+                  "finds": {
+                    "with": "list-taxes",
+                    "by": "",
+                    "ids": "long",
+                    "also": ["percent"]
+                  }
+                }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/{connection.company}/sales_invoices.json",
+            "body": {
+              "sales_invoice": {
+                "contact_id": "{customer}",
+                "invoice_date": "{date}",
+                "reference": "{reference}",
+                "details_attributes": {
+                  "$each": "lines",
+                  "as": {
+                    "description": "{line.description}",
+                    "amount": "{line.quantity|text}",
+                    "price": "{line.price}",
+                    "tax_rate_id": "{line.vat}"
+                  }
+                }
+              }
+            }
+          },
+          "results": {
+            "id": "id",
+            "total": "total_price_incl_tax",
+            "currency": "currency",
+            "state": "state",
+            "link": "url"
+          },
+          "expect": {
+            "path": "state",
+            "is": "draft",
+            "says": "Moneybird did not keep this invoice as a draft. Look at it in Moneybird."
+          },
+          "again": {
+            "by": "key",
+            "headers": { "Idempotency-Key": "{mark}" },
+            "hours": 24
+          },
+          "needs": "The token may use sales invoices, and settings when a line has a VAT rate.",
+          "docs": "https://developer.moneybird.com/api/sales-invoices"
+        },
+        {
+          "id": "get-invoice-file",
+          "name": "Save an invoice as a file",
+          "help": "Gets the PDF of an invoice into a folder on this computer.",
+          "words": "download pdf document fetch factuur",
+          "reads": true,
+          "fields": [
+            {
+              "name": "invoice",
+              "label": "Invoice",
+              "help": "The number in Moneybird that “List unpaid invoices” gives.",
+              "required": true,
+              "example": "397123456789012345"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Invoices"
+            }
+          ],
+          "request": {
+            "path": "/{connection.company}/sales_invoices/{invoice}/download_pdf"
+          },
+          "file": {
+            "save": "moved",
+            "name": ["{invoice}"],
+            "end": "pdf",
+            "none": "Moneybird gave no file for this invoice."
+          },
+          "results": {},
+          "needs": "The token may use sales invoices.",
+          "docs": "https://developer.moneybird.com/api/sales-invoices"
+        }
+      ]
+    },
+    {
+      "id": "sage",
+      "name": "Sage Accounting",
+      "about": "Customers and invoices in Sage Business Cloud Accounting.",
+      "words": "accounting books sage one uk ireland",
+      "docs": "https://developer.sage.com/accounting/docs/v1.0.0/guides/quick-start.md",
+      "signIn": {
+        "kind": "sage",
+        "keyLabel": "Client secret",
+        "steps": [
+          "Open developer.sage.com and sign in, or make a free Sage Developer account there.",
+          "Choose Create App and give it a name such as Orchevia.",
+          "Enter the callback address that Orchevia shows below, exactly as it stands there, and save.",
+          "Copy the Client ID and the Client Secret into the fields below, then choose Sign in."
+        ],
+        "link": "https://developer.sage.com/",
+        "note": "Sage names the United Kingdom, Ireland and Canada for this access. Other countries may not be able to use it."
+      },
+      "settings": [
+        {
+          "name": "client",
+          "label": "Client ID",
+          "required": true,
+          "example": "4b64axxxxxxxxxx"
+        }
+      ],
+      "base": "https://api.accounting.sage.com/v3.1",
+      "hosts": ["api.accounting.sage.com"],
+      "headers": { "X-Business": "{connection.company}" },
+      "says": ["*/$message", "$message", "error_description", "error", "message"],
+      "who": {
+        "request": { "path": "/businesses" },
+        "list": "$items",
+        "id": "id",
+        "name": ["displayed_as", "name"]
+      },
+      "pages": {
+        "by": "page",
+        "send": "page",
+        "from": 1,
+        "size": "items_per_page",
+        "most": 200,
+        "next": "$next"
+      },
+      "actions": [
+        {
+          "id": "find-contact",
+          "name": "Find a customer or supplier",
+          "help": "Contacts that hold your text.",
+          "words": "customer client supplier vendor company search look up",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "A part of the name or the reference.",
+              "example": "Baker"
+            },
+            { "name": "email", "label": "Email", "example": "info@example.com" }
+          ],
+          "request": {
+            "path": "/contacts",
+            "query": { "search": "{name}", "email": "{email}", "attributes": "all" }
+          },
+          "list": "$items",
+          "results": {
+            "id": "id",
+            "name": ["name", "displayed_as"],
+            "email": "email",
+            "reference": "reference",
+            "vat": "tax_number"
+          },
+          "needs": "Your user in Sage may see contacts.",
+          "docs": "https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/contacts.md"
+        },
+        {
+          "id": "add-contact",
+          "name": "Add a customer or supplier",
+          "help": "Makes a new contact.",
+          "words": "customer client supplier vendor company create new",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "required": true,
+              "example": "Baker and Sons"
+            },
+            {
+              "name": "kind",
+              "label": "It is a",
+              "type": "choice",
+              "required": true,
+              "default": "CUSTOMER",
+              "example": "CUSTOMER",
+              "choices": [
+                { "value": "CUSTOMER", "label": "Customer" },
+                { "value": "VENDOR", "label": "Supplier" }
+              ]
+            },
+            {
+              "name": "reference",
+              "label": "Reference",
+              "help": "Left empty, Orchevia writes a short mark of its own there, to find the contact again.",
+              "example": "BAK001"
+            },
+            { "name": "vat", "label": "VAT number", "example": "GB123456789" },
+            {
+              "name": "notes",
+              "label": "Notes",
+              "type": "long",
+              "example": "Pays by card."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/contacts",
+            "body": {
+              "contact": {
+                "name": "{name}",
+                "contact_type_ids": ["{kind}"],
+                "reference": { "$or": ["{reference}", "{mark}"] },
+                "tax_number": "{vat}",
+                "notes": "{notes}"
+              }
+            }
+          },
+          "results": { "id": "id", "name": ["name", "displayed_as"] },
+          "again": {
+            "by": "find",
+            "request": {
+              "path": "/contacts",
+              "query": {
+                "search": { "$or": ["{reference}", "{mark}"] },
+                "attributes": "all"
+              }
+            },
+            "list": "$items",
+            "id": "id",
+            "where": { "reference": { "$or": ["{reference}", "{mark}"] } },
+            "created": "created_at"
+          },
+          "needs": "Your user in Sage may add contacts.",
+          "docs": "https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/contacts.md"
+        },
+        {
+          "id": "list-accounts",
+          "name": "List the sales accounts",
+          "help": "The accounts that a line of an invoice can go to.",
+          "words": "",
+          "reads": true,
+          "hidden": true,
+          "fields": [{ "name": "name", "label": "Name", "example": "Sales" }],
+          "request": {
+            "path": "/ledger_accounts",
+            "query": { "visible_in": "sales", "search": "{name}", "attributes": "all" }
+          },
+          "list": "$items",
+          "results": {
+            "id": "id",
+            "name": ["displayed_as", "name"],
+            "number": "nominal_code"
+          },
+          "needs": "Your user in Sage may see the accounts.",
+          "docs": "https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/chart-of-accounts/tags/ledger-accounts/paths/getledgeraccounts.md"
+        },
+        {
+          "id": "list-taxes",
+          "name": "List the tax rates",
+          "help": "The rates that a line of an invoice can have.",
+          "words": "",
+          "reads": true,
+          "hidden": true,
+          "fields": [],
+          "request": {
+            "path": "/tax_rates",
+            "query": { "usage": "sales", "attributes": "all" }
+          },
+          "list": "$items",
+          "results": {
+            "id": "id",
+            "name": ["displayed_as", "name"],
+            "percent": "percentage"
+          },
+          "needs": "Your user in Sage may see the tax rates.",
+          "docs": "https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/taxes/tags/tax-rates/paths/gettaxrates.md"
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you made that are not paid in full.",
+          "words": "open overdue reminder dunning receivable customer payment due",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Dated from",
+              "type": "date",
+              "example": "2026-01-01"
+            },
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "path": "/sales_invoices",
+            "query": { "from_date": "{since}", "attributes": "all" }
+          },
+          "list": "$items",
+          "keep": [
+            { "path": "outstanding_amount", "above": 0 },
+            { "path": "status/id", "not": "DRAFT" },
+            { "path": "status/id", "not": "VOID" },
+            { "path": "due_date", "before": "{today}", "if": "overdue" }
+          ],
+          "results": {
+            "id": "id",
+            "number": ["invoice_number", "displayed_as"],
+            "customer": "contact_name",
+            "date": "date",
+            "due": "due_date",
+            "total": "total_amount",
+            "open": "outstanding_amount",
+            "reference": "reference",
+            "state": "status/displayed_as"
+          },
+          "needs": "Your user in Sage may see sales.",
+          "docs": "https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/sales-transactions/tags/sales-invoices.md"
+        },
+        {
+          "id": "create-invoice-draft",
+          "name": "Create a draft invoice",
+          "help": "Stays a draft until you finish it in Sage. Nothing is sent.",
+          "words": "bill customer new write make sales",
+          "fields": [
+            {
+              "name": "customer",
+              "label": "Customer",
+              "help": "The name exactly as in Sage, or the number from “Find a customer or supplier”.",
+              "required": true,
+              "example": "Baker and Sons",
+              "finds": { "with": "find-contact", "by": "name", "ids": "hex" }
+            },
+            {
+              "name": "date",
+              "label": "Invoice date",
+              "type": "date",
+              "required": true,
+              "default": "{today}",
+              "example": "2026-12-24"
+            },
+            {
+              "name": "due",
+              "label": "Due date",
+              "type": "date",
+              "example": "2027-01-23"
+            },
+            {
+              "name": "reference",
+              "label": "Reference",
+              "help": "Left empty, Orchevia writes a short mark of its own there, to find the invoice again.",
+              "example": "PO-1007"
+            },
+            {
+              "name": "notes",
+              "label": "Notes on the invoice",
+              "type": "long",
+              "example": "Thank you for your order."
+            },
+            {
+              "name": "account",
+              "label": "Sales account",
+              "help": "The account in your books, with its name or number as in Sage.",
+              "required": true,
+              "example": "Sales - Products (4000)",
+              "finds": {
+                "with": "list-accounts",
+                "by": "",
+                "ids": "hex",
+                "also": ["number"]
+              }
+            },
+            {
+              "name": "lines",
+              "label": "Lines",
+              "type": "lines",
+              "required": true,
+              "example": "[{\"description\":\"Consulting\",\"quantity\":\"2\",\"price\":\"90\",\"vat\":\"GB_STANDARD\"}]",
+              "columns": [
+                {
+                  "name": "description",
+                  "label": "Description",
+                  "required": true,
+                  "example": "Consulting"
+                },
+                {
+                  "name": "quantity",
+                  "label": "Quantity",
+                  "type": "number",
+                  "default": "1",
+                  "example": "2"
+                },
+                {
+                  "name": "price",
+                  "label": "Price without VAT, for one",
+                  "type": "amount",
+                  "required": true,
+                  "example": "90"
+                },
+                {
+                  "name": "vat",
+                  "label": "Tax rate",
+                  "help": "Its name as in Sage, or the percentage when only one rate has it.",
+                  "required": true,
+                  "example": "Standard 20.00%",
+                  "finds": {
+                    "with": "list-taxes",
+                    "by": "",
+                    "ids": "code",
+                    "also": ["percent"]
+                  }
+                }
+              ]
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/sales_invoices",
+            "body": {
+              "sales_invoice": {
+                "contact_id": "{customer}",
+                "date": "{date}",
+                "due_date": "{due}",
+                "reference": { "$or": ["{reference}", "{mark}"] },
+                "notes": "{notes}",
+                "status_id": "DRAFT",
+                "invoice_lines": {
+                  "$each": "lines",
+                  "as": {
+                    "description": "{line.description}",
+                    "ledger_account_id": "{account}",
+                    "quantity": "{line.quantity}",
+                    "unit_price": "{line.price}",
+                    "tax_rate_id": "{line.vat}"
+                  }
+                }
+              }
+            }
+          },
+          "results": {
+            "id": "id",
+            "number": ["invoice_number", "displayed_as"],
+            "total": "total_amount",
+            "state": ["status/id", "status/displayed_as"]
+          },
+          "expect": {
+            "path": "status/id",
+            "is": "DRAFT",
+            "says": "Sage did not keep this invoice as a draft. Look at it in Sage."
+          },
+          "again": {
+            "by": "find",
+            "request": {
+              "path": "/sales_invoices",
+              "query": {
+                "search": { "$or": ["{reference}", "{mark}"] },
+                "attributes": "all"
+              }
+            },
+            "list": "$items",
+            "id": "id",
+            "where": { "reference": { "$or": ["{reference}", "{mark}"] } },
+            "created": "created_at"
+          },
+          "needs": "Your user in Sage may make sales invoices.",
+          "docs": "https://developer.sage.com/accounting/apis/sagebusinesscloudaccounting/3.1.0/accounting/groups/sales-transactions/tags/sales-invoices.md"
+        }
+      ]
+    },
+    {
+      "id": "holded",
+      "name": "Holded",
+      "about": "Contacts and sales invoices.",
+      "words": "accounting erp contabilidad factura spanish books",
+      "docs": "https://www.holded.com/es/desarrolladores/autenticacion",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "API token",
+        "steps": [
+          "Sign in to Holded as an administrator.",
+          "Open Configuración, then Desarrolladores and Credenciales.",
+          "Choose Agregar API Token. Allow only what your steps need: contacts, and sales invoices to read.",
+          "Copy the token at once."
+        ]
+      },
+      "base": "https://api.holded.com/api/v2",
+      "hosts": ["api.holded.com"],
+      "says": ["detail", "title"],
+      "pages": {
+        "by": "cursor",
+        "send": "cursor",
+        "next": "cursor",
+        "more": "has_more",
+        "size": "limit",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "find-contact",
+          "name": "Find a customer or supplier",
+          "help": "Contacts whose name starts with your text.",
+          "words": "customer client supplier vendor contact company search look up cliente",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "help": "The beginning of the name.",
+              "required": true,
+              "example": "Panadería"
+            }
+          ],
+          "request": { "path": "/contacts/search", "query": { "name": "{name}" } },
+          "list": "items",
+          "results": {
+            "id": "id",
+            "name": "name",
+            "email": "email",
+            "phone": "phone",
+            "vat": "vat_number"
+          },
+          "needs": "The token may read contacts.",
+          "docs": "https://www.holded.com/es/desarrolladores/referencia-api/contactos/buscar-contactos-por-nombre"
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new company in your contacts.",
+          "words": "client contact company create new cliente",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name of the company",
+              "required": true,
+              "example": "Panadería Sol"
+            },
+            { "name": "vat", "label": "VAT number", "example": "ESB12345678" },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "phone", "label": "Phone", "example": "+34 91 555 01 23" },
+            {
+              "name": "street",
+              "label": "Street and number",
+              "example": "Calle Mayor 1"
+            },
+            { "name": "zip", "label": "Postal code", "example": "28013" },
+            { "name": "city", "label": "City", "example": "Madrid" },
+            {
+              "name": "country",
+              "label": "Country",
+              "help": "Two letters, such as ES.",
+              "type": "country",
+              "default": "ES",
+              "example": "ES"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/contacts",
+            "body": {
+              "name": "{name}",
+              "type": "client",
+              "is_person": false,
+              "vat_number": "{vat}",
+              "email": "{email}",
+              "phone": "{phone}",
+              "bill_address": {
+                "address": "{street}",
+                "city": "{city}",
+                "postal_code": "{zip}",
+                "country_code": "{country}"
+              }
+            }
+          },
+          "results": { "id": "id" },
+          "again": { "by": "ask", "where": "the contacts in Holded" },
+          "needs": "The token may add contacts.",
+          "docs": "https://www.holded.com/es/desarrolladores/referencia-api/contactos/crear-un-contacto"
+        },
+        {
+          "id": "list-unpaid-invoices",
+          "name": "List unpaid invoices",
+          "help": "Invoices you sent that nobody has paid in full.",
+          "words": "open overdue reminder dunning receivable customer payment due factura",
+          "reads": true,
+          "fields": [
+            {
+              "name": "overdue",
+              "label": "Only those that are too late",
+              "type": "yesNo",
+              "default": "no",
+              "example": "yes"
+            }
+          ],
+          "request": {
+            "path": "/invoices",
+            "query": {
+              "approval_status": "approved",
+              "status": { "$if": "overdue", "then": "overdue", "else": "outstanding" }
+            }
+          },
+          "list": "items",
+          "results": {
+            "id": "id",
+            "number": "document_number",
+            "customer": "contact_name",
+            "customerId": "contact_id",
+            "date": "date",
+            "due": "due_date",
+            "total": "total",
+            "open": "payments_pending",
+            "currency": "currency|upper",
+            "state": "status"
+          },
+          "needs": "The token may read sales invoices.",
+          "docs": "https://www.holded.com/es/desarrolladores/referencia-api/facturas/listar-facturas-de-venta-mis-facturas-facturas-emitidas-fact"
+        }
+      ]
+    },
+    {
+      "id": "excel",
+      "name": "Excel",
+      "about": "Tables in Excel files in your OneDrive.",
+      "words": "microsoft 365 office spreadsheet workbook onedrive",
+      "docs": "https://learn.microsoft.com/graph/api/resources/excel",
+      "signIn": {
+        "kind": "microsoft",
+        "scopes": ["Files.ReadWrite"],
+        "allows": "Read and change the files in your OneDrive",
+        "keyLabel": "",
+        "steps": []
+      },
+      "base": "https://graph.microsoft.com/v1.0",
+      "hosts": ["graph.microsoft.com"],
+      "says": ["error/message"],
+      "pages": { "by": "offset", "send": "$skip", "size": "$top", "most": 200 },
+      "actions": [
+        {
+          "id": "read-rows",
+          "name": "Read the rows of a table",
+          "help": "Every row of an Excel table, with the names of its columns.",
+          "words": "list get data cells",
+          "reads": true,
+          "fields": [
+            {
+              "name": "file",
+              "label": "File in OneDrive",
+              "help": "Its place in your OneDrive.",
+              "required": true,
+              "example": "Documents/Orders.xlsx"
+            },
+            {
+              "name": "table",
+              "label": "Name of the table",
+              "help": "In Excel, click into the table and look under Table Design. A table that nobody named is Table1.",
+              "required": true,
+              "default": "Table1",
+              "example": "Table1"
+            }
+          ],
+          "first": [
+            {
+              "name": "columns",
+              "request": {
+                "path": "/me/drive/root:/{file|path}:/workbook/tables/{table}/columns",
+                "query": { "$select": "name,index" }
+              },
+              "take": "value/*/name"
+            }
+          ],
+          "request": {
+            "path": "/me/drive/root:/{file|path}:/workbook/tables/{table}/rows"
+          },
+          "list": "value",
+          "rows": { "columns": "columns", "cells": "values/0" },
+          "results": {},
+          "needs": "The file is in the OneDrive of this account.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/table-list-rows"
+        },
+        {
+          "id": "add-row",
+          "name": "Add a row to a table",
+          "help": "Puts a new row at the end of an Excel table.",
+          "words": "write append insert save record line",
+          "work": true,
+          "fields": [
+            {
+              "name": "file",
+              "label": "File in OneDrive",
+              "help": "Its place in your OneDrive.",
+              "required": true,
+              "example": "Documents/Orders.xlsx"
+            },
+            {
+              "name": "table",
+              "label": "Name of the table",
+              "help": "In Excel, click into the table and look under Table Design. A table that nobody named is Table1.",
+              "required": true,
+              "default": "Table1",
+              "example": "Table1"
+            },
+            {
+              "name": "values",
+              "label": "Values",
+              "help": "One value for each column that should be filled.",
+              "type": "pairs",
+              "required": true,
+              "example": "{\"Customer\":\"Bakery Janssens\",\"Amount\":\"120.50\"}"
+            }
+          ],
+          "first": [
+            {
+              "name": "columns",
+              "request": {
+                "path": "/me/drive/root:/{file|path}:/workbook/tables/{table}/columns",
+                "query": { "$select": "name,index" }
+              },
+              "take": "value/*/name"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/me/drive/root:/{file|path}:/workbook/tables/{table}/rows",
+            "body": {
+              "index": null,
+              "values": { "$cells": "values", "columns": "columns" }
+            }
+          },
+          "results": { "number": "index" },
+          "again": { "by": "ask", "where": "the table in Excel" },
+          "needs": "A Microsoft 365 account of a company or school. Microsoft does not offer this for personal accounts.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/table-post-rows"
+        }
+      ]
+    },
+    {
+      "id": "onedrive",
+      "name": "OneDrive",
+      "about": "Files in your OneDrive.",
+      "words": "microsoft 365 office cloud storage drive documents",
+      "docs": "https://learn.microsoft.com/graph/api/resources/onedrive",
+      "signIn": {
+        "kind": "microsoft",
+        "scopes": ["Files.ReadWrite"],
+        "allows": "Read and change the files in your OneDrive",
+        "keyLabel": "",
+        "steps": []
+      },
+      "base": "https://graph.microsoft.com/v1.0",
+      "hosts": ["graph.microsoft.com"],
+      "says": ["error/message"],
+      "pages": { "by": "link", "next": "@odata.nextLink" },
+      "actions": [
+        {
+          "id": "list-files",
+          "name": "List the files in a folder",
+          "help": "Names, sizes and links.",
+          "words": "directory documents look see",
+          "reads": true,
+          "fields": [
+            {
+              "name": "folder",
+              "label": "Folder in OneDrive",
+              "help": "Left empty, the main folder.",
+              "example": "Documents/Invoices"
+            }
+          ],
+          "request": {
+            "path": {
+              "$if": "folder",
+              "then": "/me/drive/root:/{folder|path}:/children",
+              "else": "/me/drive/root/children"
+            }
+          },
+          "list": "value",
+          "results": {
+            "id": "id",
+            "name": "name",
+            "size": "size",
+            "changed": "lastModifiedDateTime|local",
+            "link": "webUrl"
+          },
+          "needs": "The folder is in the OneDrive of this account.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/driveitem-list-children"
+        },
+        {
+          "id": "get-file",
+          "name": "Get a file",
+          "help": "Saves a copy in a folder on this computer.",
+          "words": "download fetch document copy",
+          "reads": true,
+          "fields": [
+            {
+              "name": "file",
+              "label": "File in OneDrive",
+              "help": "Its place in your OneDrive.",
+              "required": true,
+              "example": "Documents/Orders.xlsx"
+            },
+            {
+              "name": "folder",
+              "label": "Folder on this computer",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Orders"
+            }
+          ],
+          "request": { "path": "/me/drive/root:/{file|path}" },
+          "file": {
+            "save": "link",
+            "at": "@microsoft.graph.downloadUrl",
+            "name": ["name"],
+            "none": "This is a folder, not a file."
+          },
+          "results": { "link": "webUrl" },
+          "needs": "The file is in the OneDrive of this account.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/driveitem-get-content"
+        },
+        {
+          "id": "save-file",
+          "name": "Save a file",
+          "help": "Puts a file of this computer into your OneDrive.",
+          "words": "upload store put document copy",
+          "fields": [
+            {
+              "name": "file",
+              "label": "File on this computer",
+              "type": "file",
+              "required": true,
+              "example": "~/Invoices/2026-0042.pdf"
+            },
+            {
+              "name": "folder",
+              "label": "Folder in OneDrive",
+              "help": "Left empty, the main folder.",
+              "example": "Documents/Invoices"
+            },
+            {
+              "name": "name",
+              "label": "Name in OneDrive",
+              "help": "Left empty, the name stays.",
+              "example": "2026-0042.pdf"
+            },
+            {
+              "name": "there",
+              "label": "When a file with this name is there",
+              "type": "choice",
+              "required": true,
+              "default": "fail",
+              "example": "fail",
+              "choices": [
+                { "value": "fail", "label": "Stop, and leave it as it is" },
+                { "value": "replace", "label": "Replace it" }
+              ]
+            }
+          ],
+          "request": {
+            "method": "put",
+            "path": "/me/drive/root:/{folder|folder}{name|path}:/content",
+            "query": { "@microsoft.graph.conflictBehavior": "{there}" },
+            "file": "file"
+          },
+          "results": { "id": "id", "name": "name", "size": "size", "link": "webUrl" },
+          "again": {
+            "by": "find",
+            "request": { "path": "/me/drive/root:/{folder|folder}{name|path}" },
+            "id": "id",
+            "link": "webUrl",
+            "where": { "size": "{file.size}" },
+            "created": "lastModifiedDateTime",
+            "sure": true
+          },
+          "needs": "There is room in the OneDrive of this account.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/driveitem-put-content"
+        }
+      ]
+    },
+    {
+      "id": "sharepoint",
+      "name": "SharePoint",
+      "about": "Files of a team in SharePoint or Teams.",
+      "words": "microsoft 365 office teams site documents library",
+      "docs": "https://learn.microsoft.com/graph/api/resources/sharepoint",
+      "signIn": {
+        "kind": "microsoft",
+        "scopes": ["Files.ReadWrite.All", "Sites.Read.All"],
+        "allows": "Read and change every file that you can open, also those of your teams",
+        "keyLabel": "",
+        "steps": []
+      },
+      "base": "https://graph.microsoft.com/v1.0",
+      "hosts": ["graph.microsoft.com"],
+      "says": ["error/message"],
+      "pages": { "by": "link", "next": "@odata.nextLink" },
+      "actions": [
+        {
+          "id": "list-files",
+          "name": "List the files in a folder",
+          "help": "Names, sizes and links from the documents of a site.",
+          "words": "directory documents look see",
+          "reads": true,
+          "work": true,
+          "fields": [
+            {
+              "name": "site",
+              "label": "Address of the site",
+              "help": "Copy it from the browser, up to the name of the site.",
+              "type": "site",
+              "required": true,
+              "example": "https://contoso.sharepoint.com/sites/finance"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the main folder of its documents.",
+              "example": "Invoices/2026"
+            }
+          ],
+          "first": [
+            { "name": "site", "request": { "path": "/sites/{site|site}" }, "take": "id" }
+          ],
+          "request": {
+            "path": {
+              "$if": "folder",
+              "then": "/sites/{first.site}/drive/root:/{folder|path}:/children",
+              "else": "/sites/{first.site}/drive/root/children"
+            }
+          },
+          "list": "value",
+          "results": {
+            "id": "id",
+            "name": "name",
+            "size": "size",
+            "changed": "lastModifiedDateTime|local",
+            "link": "webUrl"
+          },
+          "needs": "A Microsoft 365 account of a company or school that can open the site.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/driveitem-list-children"
+        },
+        {
+          "id": "get-file",
+          "name": "Get a file",
+          "help": "Saves a copy in a folder on this computer.",
+          "words": "download fetch document copy",
+          "reads": true,
+          "work": true,
+          "fields": [
+            {
+              "name": "site",
+              "label": "Address of the site",
+              "help": "Copy it from the browser, up to the name of the site.",
+              "type": "site",
+              "required": true,
+              "example": "https://contoso.sharepoint.com/sites/finance"
+            },
+            {
+              "name": "file",
+              "label": "File in its documents",
+              "required": true,
+              "example": "Invoices/2026/2026-0042.pdf"
+            },
+            {
+              "name": "folder",
+              "label": "Folder on this computer",
+              "help": "Left empty, the file goes into the folder of the workflow.",
+              "type": "folder",
+              "example": "~/Orders"
+            }
+          ],
+          "first": [
+            { "name": "site", "request": { "path": "/sites/{site|site}" }, "take": "id" }
+          ],
+          "request": { "path": "/sites/{first.site}/drive/root:/{file|path}" },
+          "file": {
+            "save": "link",
+            "at": "@microsoft.graph.downloadUrl",
+            "name": ["name"],
+            "none": "This is a folder, not a file."
+          },
+          "results": { "link": "webUrl" },
+          "needs": "A Microsoft 365 account of a company or school that can open the site.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/driveitem-get-content"
+        },
+        {
+          "id": "save-file",
+          "name": "Save a file",
+          "help": "Puts a file of this computer into the documents of a site.",
+          "words": "upload store put document copy",
+          "work": true,
+          "fields": [
+            {
+              "name": "site",
+              "label": "Address of the site",
+              "help": "Copy it from the browser, up to the name of the site.",
+              "type": "site",
+              "required": true,
+              "example": "https://contoso.sharepoint.com/sites/finance"
+            },
+            {
+              "name": "file",
+              "label": "File on this computer",
+              "type": "file",
+              "required": true,
+              "example": "~/Invoices/2026-0042.pdf"
+            },
+            {
+              "name": "folder",
+              "label": "Folder",
+              "help": "Left empty, the main folder of its documents.",
+              "example": "Invoices/2026"
+            },
+            {
+              "name": "name",
+              "label": "Name there",
+              "help": "Left empty, the name stays.",
+              "example": "2026-0042.pdf"
+            },
+            {
+              "name": "there",
+              "label": "When a file with this name is there",
+              "type": "choice",
+              "required": true,
+              "default": "fail",
+              "example": "fail",
+              "choices": [
+                { "value": "fail", "label": "Stop, and leave it as it is" },
+                { "value": "replace", "label": "Replace it" }
+              ]
+            }
+          ],
+          "first": [
+            { "name": "site", "request": { "path": "/sites/{site|site}" }, "take": "id" }
+          ],
+          "request": {
+            "method": "put",
+            "path": "/sites/{first.site}/drive/root:/{folder|folder}{name|path}:/content",
+            "query": { "@microsoft.graph.conflictBehavior": "{there}" },
+            "file": "file"
+          },
+          "results": { "id": "id", "name": "name", "size": "size", "link": "webUrl" },
+          "again": {
+            "by": "find",
+            "request": {
+              "path": "/sites/{first.site}/drive/root:/{folder|folder}{name|path}"
+            },
+            "id": "id",
+            "link": "webUrl",
+            "where": { "size": "{file.size}" },
+            "created": "lastModifiedDateTime",
+            "sure": true
+          },
+          "needs": "A Microsoft 365 account of a company or school that can change files of the site.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/driveitem-put-content"
+        }
+      ]
+    },
+    {
+      "id": "calendar",
+      "name": "Outlook calendar",
+      "about": "Appointments in your Outlook calendar.",
+      "words": "microsoft 365 office outlook agenda meeting booking",
+      "docs": "https://learn.microsoft.com/graph/api/resources/calendar",
+      "signIn": {
+        "kind": "microsoft",
+        "scopes": ["Calendars.ReadWrite"],
+        "allows": "Read and change your calendar",
+        "keyLabel": "",
+        "steps": []
+      },
+      "base": "https://graph.microsoft.com/v1.0",
+      "hosts": ["graph.microsoft.com"],
+      "headers": { "Prefer": "outlook.timezone=\"UTC\"" },
+      "says": ["error/message"],
+      "pages": { "by": "link", "next": "@odata.nextLink" },
+      "actions": [
+        {
+          "id": "list-events",
+          "name": "List appointments",
+          "help": "Everything between two days.",
+          "words": "meetings bookings events agenda schedule today week",
+          "reads": true,
+          "fields": [
+            {
+              "name": "from",
+              "label": "From",
+              "type": "date",
+              "required": true,
+              "default": "{today}",
+              "example": "2026-12-24"
+            },
+            {
+              "name": "until",
+              "label": "Until and with",
+              "type": "date",
+              "required": true,
+              "default": "{today}",
+              "example": "2026-12-31"
+            }
+          ],
+          "request": {
+            "path": "/me/calendar/calendarView",
+            "query": {
+              "startDateTime": "{from|dayStart}",
+              "endDateTime": "{until|dayEnd}"
+            }
+          },
+          "list": "value",
+          "results": {
+            "id": "id",
+            "title": "subject",
+            "start": "start/dateTime|local",
+            "end": "end/dateTime|local",
+            "place": "location/displayName",
+            "person": "organizer/emailAddress/name",
+            "link": "webLink"
+          },
+          "needs": "The account has an Outlook calendar.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/user-list-calendarview"
+        },
+        {
+          "id": "add-event",
+          "name": "Add an appointment",
+          "help": "Goes into your own calendar. Nobody is invited.",
+          "words": "meeting booking event agenda create new plan",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Title",
+              "required": true,
+              "example": "Call with Bakery Janssens"
+            },
+            {
+              "name": "start",
+              "label": "Start",
+              "help": "Day and time on the clock of this computer.",
+              "type": "time",
+              "required": true,
+              "example": "2026-12-28 14:00"
+            },
+            {
+              "name": "end",
+              "label": "End",
+              "type": "time",
+              "required": true,
+              "example": "2026-12-28 14:30"
+            },
+            { "name": "place", "label": "Place", "example": "Market Street 1, Ghent" },
+            {
+              "name": "text",
+              "label": "Notes",
+              "type": "long",
+              "example": "Talk about the new order."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/me/events",
+            "body": {
+              "subject": "{title}",
+              "body": {
+                "$if": "text",
+                "then": { "contentType": "text", "content": "{text}" }
+              },
+              "start": { "dateTime": "{start|utc}", "timeZone": "UTC" },
+              "end": { "dateTime": "{end|utc}", "timeZone": "UTC" },
+              "location": { "displayName": "{place}" },
+              "transactionId": "{mark}"
+            }
+          },
+          "results": { "id": "id", "title": "subject", "link": "webLink" },
+          "again": {
+            "by": "find",
+            "request": {
+              "path": "/me/calendar/calendarView",
+              "query": { "startDateTime": "{start|utc}Z", "endDateTime": "{end|utc}Z" }
+            },
+            "list": "value",
+            "id": "id",
+            "link": "webLink",
+            "where": { "transactionId": "{mark}" },
+            "sure": true
+          },
+          "needs": "The account has an Outlook calendar.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/user-post-events"
+        }
+      ]
+    },
+    {
+      "id": "todo",
+      "name": "Microsoft To Do",
+      "about": "Tasks in your lists of Microsoft To Do.",
+      "words": "microsoft 365 office outlook tasks reminders checklist",
+      "docs": "https://learn.microsoft.com/graph/api/resources/todo-overview",
+      "signIn": {
+        "kind": "microsoft",
+        "scopes": ["Tasks.ReadWrite"],
+        "allows": "Read and change your tasks",
+        "keyLabel": "",
+        "steps": []
+      },
+      "base": "https://graph.microsoft.com/v1.0",
+      "hosts": ["graph.microsoft.com"],
+      "says": ["error/message"],
+      "pages": { "by": "link", "next": "@odata.nextLink" },
+      "actions": [
+        {
+          "id": "list-lists",
+          "name": "List the lists",
+          "help": "The lists of tasks in this account.",
+          "words": "",
+          "reads": true,
+          "hidden": true,
+          "fields": [],
+          "request": { "path": "/me/todo/lists" },
+          "list": "value",
+          "results": { "id": "id", "name": "displayName" },
+          "needs": "The account uses Microsoft To Do.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/todo-list-lists"
+        },
+        {
+          "id": "list-tasks",
+          "name": "List tasks",
+          "help": "What is still to do in one list.",
+          "words": "todo open reminders checklist",
+          "reads": true,
+          "fields": [
+            {
+              "name": "list",
+              "label": "List",
+              "help": "Its name exactly as in Microsoft To Do.",
+              "required": true,
+              "default": "Tasks",
+              "example": "Tasks",
+              "finds": { "with": "list-lists", "by": "", "ids": "long" }
+            },
+            {
+              "name": "done",
+              "label": "Also those that are done",
+              "type": "yesNo",
+              "default": "no",
+              "example": "no"
+            }
+          ],
+          "request": { "path": "/me/todo/lists/{list}/tasks" },
+          "list": "value",
+          "keep": [{ "path": "status", "not": "completed", "unless": "done" }],
+          "results": {
+            "id": "id",
+            "title": "title",
+            "state": "status",
+            "due": "dueDateTime/dateTime",
+            "importance": "importance"
+          },
+          "needs": "The account uses Microsoft To Do.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/todotasklist-list-tasks"
+        },
+        {
+          "id": "add-task",
+          "name": "Add a task",
+          "help": "Puts a task into one of your lists.",
+          "words": "todo reminder checklist create new",
+          "fields": [
+            {
+              "name": "list",
+              "label": "List",
+              "help": "Its name exactly as in Microsoft To Do.",
+              "required": true,
+              "default": "Tasks",
+              "example": "Tasks",
+              "finds": { "with": "list-lists", "by": "", "ids": "long" }
+            },
+            {
+              "name": "title",
+              "label": "What is to do",
+              "required": true,
+              "example": "Call Bakery Janssens"
+            },
+            {
+              "name": "text",
+              "label": "Notes",
+              "type": "long",
+              "example": "About invoice 2026-0042."
+            },
+            {
+              "name": "due",
+              "label": "Due date",
+              "type": "date",
+              "example": "2026-12-31"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/me/todo/lists/{list}/tasks",
+            "body": {
+              "title": "{title}",
+              "body": {
+                "$if": "text",
+                "then": { "contentType": "text", "content": "{text}" }
+              },
+              "dueDateTime": {
+                "$if": "due",
+                "then": { "dateTime": "{due}T00:00:00", "timeZone": "UTC" }
+              }
+            }
+          },
+          "results": { "id": "id", "title": "title" },
+          "again": {
+            "by": "find",
+            "request": { "path": "/me/todo/lists/{list}/tasks" },
+            "list": "value",
+            "id": "id",
+            "where": { "title": "{title}" },
+            "created": "createdDateTime",
+            "sure": true
+          },
+          "needs": "The account uses Microsoft To Do.",
+          "docs": "https://learn.microsoft.com/en-us/graph/api/todotasklist-post-tasks"
+        }
+      ]
+    },
+    {
+      "id": "woocommerce",
+      "name": "WooCommerce",
+      "about": "Orders and customers of your web shop.",
+      "words": "shop store wordpress ecommerce webshop order",
+      "docs": "https://developer.woocommerce.com/docs/apis/rest-api/v3/orders/",
+      "signIn": {
+        "kind": "basic",
+        "user": "{settings.user}",
+        "keyLabel": "Consumer secret",
+        "steps": [
+          "Sign in to WordPress as the owner of the shop.",
+          "Open WooCommerce, Settings, Advanced, REST API and choose Add key.",
+          "Under Permissions choose Read, or Read/Write when a step should change orders.",
+          "Copy both texts at once. WooCommerce shows the secret only this time."
+        ]
+      },
+      "settings": [
+        {
+          "name": "address",
+          "label": "Address of your shop",
+          "type": "host",
+          "required": true,
+          "example": "shop.example.com"
+        },
+        {
+          "name": "user",
+          "label": "Consumer key",
+          "help": "It starts with ck_.",
+          "required": true,
+          "example": "ck_0123456789"
+        }
+      ],
+      "base": "https://{settings.address}/wp-json/wc/v3",
+      "says": ["message"],
+      "pages": {
+        "by": "page",
+        "send": "page",
+        "from": 1,
+        "size": "per_page",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "list-orders",
+          "name": "List orders",
+          "help": "Orders of your shop since a day you choose.",
+          "words": "sales new webshop purchase order",
+          "reads": true,
+          "fields": [
+            {
+              "name": "since",
+              "label": "Ordered from",
+              "type": "date",
+              "example": "2026-12-20"
+            },
+            {
+              "name": "status",
+              "label": "Status",
+              "type": "choice",
+              "example": "processing",
+              "choices": [
+                { "value": "pending", "label": "Waiting for payment" },
+                { "value": "processing", "label": "Paid, to be sent" },
+                { "value": "on-hold", "label": "On hold" },
+                { "value": "completed", "label": "Done" },
+                { "value": "cancelled", "label": "Cancelled" },
+                { "value": "refunded", "label": "Refunded" },
+                { "value": "failed", "label": "Failed" }
+              ]
+            }
+          ],
+          "request": {
+            "path": "/orders",
+            "query": { "after": "{since|start}", "status": "{status}" }
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "number": "number",
+            "customer": ["billing/company", "billing/last_name"],
+            "firstName": "billing/first_name",
+            "lastName": "billing/last_name",
+            "email": "billing/email",
+            "date": "date_created",
+            "total": "total",
+            "currency": "currency",
+            "state": "status"
+          },
+          "needs": "The key may read."
+        },
+        {
+          "id": "set-order-status",
+          "name": "Change the status of an order",
+          "help": "Such as Done after you sent the parcel.",
+          "words": "update complete order shipped",
+          "careful": "WooCommerce may send the customer an email about the new status.",
+          "fields": [
+            {
+              "name": "order",
+              "label": "Order",
+              "help": "The number in the app that “List orders” gives.",
+              "type": "whole",
+              "required": true,
+              "example": "727"
+            },
+            {
+              "name": "status",
+              "label": "New status",
+              "type": "choice",
+              "required": true,
+              "example": "completed",
+              "choices": [
+                { "value": "processing", "label": "Paid, to be sent" },
+                { "value": "on-hold", "label": "On hold" },
+                { "value": "completed", "label": "Done" },
+                { "value": "cancelled", "label": "Cancelled" }
+              ]
+            }
+          ],
+          "request": {
+            "method": "put",
+            "path": "/orders/{order}",
+            "body": { "status": "{status}" }
+          },
+          "results": { "id": "id", "number": "number", "state": "status" },
+          "again": { "by": "same" },
+          "needs": "The key may read and write."
+        },
+        {
+          "id": "add-order-note",
+          "name": "Add a note to an order",
+          "help": "Only people who work in the shop see it.",
+          "words": "comment remark order private",
+          "fields": [
+            {
+              "name": "order",
+              "label": "Order",
+              "help": "The number in the app that “List orders” gives.",
+              "type": "whole",
+              "required": true,
+              "example": "727"
+            },
+            {
+              "name": "text",
+              "label": "Note",
+              "type": "long",
+              "required": true,
+              "example": "Parcel is with the post office."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/orders/{order}/notes",
+            "body": { "note": "{text}", "customer_note": false }
+          },
+          "results": { "id": "id" },
+          "again": { "by": "ask", "where": "the notes of the order in WooCommerce" },
+          "needs": "The key may read and write."
+        },
+        {
+          "id": "find-customer",
+          "name": "Find a customer",
+          "help": "People who bought or signed up in your shop.",
+          "words": "client buyer contact search look up",
+          "reads": true,
+          "fields": [
+            { "name": "name", "label": "Name or a part of it", "example": "Janssens" },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            }
+          ],
+          "request": {
+            "path": "/customers",
+            "query": { "search": "{name}", "email": "{email}", "role": "all" }
+          },
+          "list": "",
+          "results": {
+            "id": "id",
+            "firstName": "first_name",
+            "lastName": "last_name",
+            "email": "email",
+            "company": "billing/company",
+            "city": "billing/city",
+            "phone": "billing/phone"
+          },
+          "needs": "The key may read."
+        }
+      ]
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "about": "Customers and invoices. Orchevia never takes or moves money.",
+      "words": "payments billing subscriptions",
+      "docs": "https://docs.stripe.com/keys/restricted-api-keys",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Restricted key",
+        "steps": [
+          "Sign in to Stripe and open the page below.",
+          "Choose Create restricted key, not a standard key.",
+          "Set Customers and Invoices to Read, or Customers to Write when a step should add one. Leave everything else at None.",
+          "Copy the key."
+        ],
+        "link": "https://dashboard.stripe.com/apikeys"
+      },
+      "base": "https://api.stripe.com",
+      "hosts": ["api.stripe.com"],
+      "says": ["error/message"],
+      "pages": {
+        "by": "after",
+        "send": "starting_after",
+        "field": "id",
+        "more": "has_more",
+        "size": "limit",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "list-invoices",
+          "name": "List invoices",
+          "help": "Invoices in Stripe, newest first.",
+          "words": "open unpaid overdue paid receivable customer payment due",
+          "reads": true,
+          "fields": [
+            {
+              "name": "status",
+              "label": "Status",
+              "type": "choice",
+              "example": "open",
+              "choices": [
+                { "value": "draft", "label": "Draft" },
+                { "value": "open", "label": "Open" },
+                { "value": "paid", "label": "Paid" },
+                { "value": "uncollectible", "label": "Will not be paid" },
+                { "value": "void", "label": "Not valid any more" }
+              ]
+            },
+            {
+              "name": "since",
+              "label": "Made from",
+              "type": "date",
+              "example": "2026-12-01"
+            }
+          ],
+          "request": {
+            "path": "/v1/invoices",
+            "query": { "status": "{status}", "created[gte]": "{since|unix}" }
+          },
+          "list": "data",
+          "results": {
+            "id": "id",
+            "number": "number",
+            "customer": "customer_name",
+            "customerId": "customer",
+            "email": "customer_email",
+            "date": "created|unixDay",
+            "due": "due_date|unixDay",
+            "total": "total|cents",
+            "open": "amount_remaining|cents",
+            "currency": "currency|upper",
+            "state": "status",
+            "link": "hosted_invoice_url"
+          },
+          "needs": "The key has Invoices set to Read.",
+          "docs": "https://docs.stripe.com/api/invoices/list"
+        },
+        {
+          "id": "find-customer",
+          "name": "Find a customer",
+          "help": "By the exact email.",
+          "words": "client buyer contact search look up",
+          "reads": true,
+          "fields": [
+            {
+              "name": "email",
+              "label": "Email",
+              "help": "Written exactly as in Stripe, with the same capital letters.",
+              "type": "email",
+              "required": true,
+              "example": "info@example.com"
+            }
+          ],
+          "request": { "path": "/v1/customers", "query": { "email": "{email}" } },
+          "list": "data",
+          "results": { "id": "id", "name": "name", "email": "email", "phone": "phone" },
+          "needs": "The key has Customers set to Read.",
+          "docs": "https://docs.stripe.com/api/customers/list"
+        },
+        {
+          "id": "add-customer",
+          "name": "Add a customer",
+          "help": "Makes a new customer. No payment is asked.",
+          "words": "client buyer contact create new",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "required": true,
+              "example": "Bakery Janssens"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/v1/customers",
+            "form": { "name": "{name}", "email": "{email}" }
+          },
+          "results": { "id": "id", "name": "name", "email": "email" },
+          "again": {
+            "by": "key",
+            "headers": { "Idempotency-Key": "{mark}" },
+            "hours": 23
+          },
+          "needs": "The key has Customers set to Write.",
+          "docs": "https://docs.stripe.com/api/customers/create"
+        }
+      ]
+    },
+    {
+      "id": "hubspot",
+      "name": "HubSpot",
+      "about": "Contacts, deals and notes.",
+      "words": "crm sales marketing lead",
+      "docs": "https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys",
+      "signIn": {
+        "kind": "bearer",
+        "keyLabel": "Service key",
+        "steps": [
+          "Sign in to HubSpot as a super admin.",
+          "Open Development, then Keys and Service keys, and choose Create service key.",
+          "Add the scopes for contacts and deals: read, and write when a step should add something.",
+          "Copy the key."
+        ]
+      },
+      "base": "https://api.hubapi.com",
+      "hosts": ["api.hubapi.com"],
+      "pace": 250,
+      "says": ["message"],
+      "pages": {
+        "by": "cursor",
+        "send": "after",
+        "next": "paging/next/after",
+        "size": "limit",
+        "most": 200,
+        "in": "body"
+      },
+      "actions": [
+        {
+          "id": "find-contact",
+          "name": "Find a contact",
+          "help": "By email, or by words in the name, email or company.",
+          "words": "customer client lead person search look up crm",
+          "reads": true,
+          "fields": [
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "name", "label": "Words to look for", "example": "Janssens" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/crm/objects/2026-09/contacts/search",
+            "body": {
+              "query": "{name}",
+              "filterGroups": [
+                {
+                  "$if": "email",
+                  "then": {
+                    "filters": [
+                      { "propertyName": "email", "operator": "EQ", "value": "{email}" }
+                    ]
+                  }
+                }
+              ],
+              "properties": ["email", "firstname", "lastname", "phone", "company"]
+            }
+          },
+          "list": "results",
+          "results": {
+            "id": "id",
+            "firstName": "properties/firstname",
+            "lastName": "properties/lastname",
+            "email": "properties/email",
+            "phone": "properties/phone",
+            "company": "properties/company"
+          },
+          "needs": "The key has the scope crm.objects.contacts.read.",
+          "docs": "https://developers.hubspot.com/docs/api-reference/latest/crm/search-the-crm"
+        },
+        {
+          "id": "add-contact",
+          "name": "Add a contact",
+          "help": "Makes a new person in your contacts.",
+          "words": "customer client lead person create new crm",
+          "fields": [
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "required": true,
+              "example": "info@example.com"
+            },
+            { "name": "firstName", "label": "First name", "example": "Emma" },
+            { "name": "lastName", "label": "Last name", "example": "Janssens" },
+            { "name": "phone", "label": "Phone", "example": "+32 2 555 01 23" },
+            { "name": "company", "label": "Company", "example": "Bakery Janssens" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/crm/objects/2026-09/contacts",
+            "body": {
+              "properties": {
+                "email": "{email}",
+                "firstname": "{firstName}",
+                "lastname": "{lastName}",
+                "phone": "{phone}",
+                "company": "{company}"
+              }
+            }
+          },
+          "results": { "id": "id" },
+          "again": {
+            "by": "find",
+            "request": {
+              "method": "post",
+              "path": "/crm/objects/2026-09/contacts/search",
+              "body": {
+                "filterGroups": [
+                  {
+                    "filters": [
+                      { "propertyName": "email", "operator": "EQ", "value": "{email}" }
+                    ]
+                  }
+                ],
+                "properties": ["email"],
+                "limit": 2
+              }
+            },
+            "list": "results",
+            "id": "id",
+            "where": { "properties/email": "{email|lower}" },
+            "created": "createdAt"
+          },
+          "needs": "The key has the scope crm.objects.contacts.write.",
+          "docs": "https://developers.hubspot.com/docs/api-reference/latest/crm/objects/contacts/guide"
+        },
+        {
+          "id": "list-deals",
+          "name": "Find deals",
+          "help": "Deals that hold your words, newest first.",
+          "words": "sales pipeline opportunity list crm",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Words to look for",
+              "help": "Left empty, all deals.",
+              "example": "Website"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/crm/objects/2026-09/deals/search",
+            "body": {
+              "query": "{name}",
+              "sorts": [{ "propertyName": "createdate", "direction": "DESCENDING" }],
+              "properties": ["dealname", "dealstage", "pipeline", "amount", "closedate"]
+            }
+          },
+          "list": "results",
+          "results": {
+            "id": "id",
+            "title": "properties/dealname",
+            "total": "properties/amount",
+            "stage": "properties/dealstage",
+            "due": "properties/closedate"
+          },
+          "needs": "The key has the scope crm.objects.deals.read.",
+          "docs": "https://developers.hubspot.com/docs/api-reference/latest/crm/search-the-crm"
+        },
+        {
+          "id": "add-deal",
+          "name": "Add a deal",
+          "help": "Makes a new deal in one of your pipelines.",
+          "words": "sales pipeline opportunity create new crm lead",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Name of the deal",
+              "required": true,
+              "example": "Website for Bakery Janssens"
+            },
+            {
+              "name": "stage",
+              "label": "Stage",
+              "help": "Its internal name. HubSpot shows it under Settings, Objects, Deals, Pipelines.",
+              "required": true,
+              "example": "appointmentscheduled"
+            },
+            {
+              "name": "pipeline",
+              "label": "Pipeline",
+              "help": "Its internal name. Only needed when you have more than one.",
+              "example": "default"
+            },
+            { "name": "amount", "label": "Amount", "type": "amount", "example": "1500" },
+            {
+              "name": "due",
+              "label": "Close date",
+              "type": "date",
+              "example": "2027-01-31"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/crm/objects/2026-09/deals",
+            "body": {
+              "properties": {
+                "dealname": "{title}",
+                "dealstage": "{stage}",
+                "pipeline": "{pipeline}",
+                "amount": "{amount|text}",
+                "closedate": "{due}"
+              }
+            }
+          },
+          "results": { "id": "id" },
+          "again": {
+            "by": "find",
+            "request": {
+              "method": "post",
+              "path": "/crm/objects/2026-09/deals/search",
+              "body": {
+                "filterGroups": [
+                  {
+                    "filters": [
+                      { "propertyName": "dealname", "operator": "EQ", "value": "{title}" }
+                    ]
+                  }
+                ],
+                "properties": ["dealname"],
+                "limit": 5
+              }
+            },
+            "list": "results",
+            "id": "id",
+            "where": { "properties/dealname": "{title}" },
+            "created": "createdAt"
+          },
+          "needs": "The key has the scope crm.objects.deals.write.",
+          "docs": "https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/guide"
+        },
+        {
+          "id": "move-deal",
+          "name": "Move a deal to another stage",
+          "help": "Changes only the stage.",
+          "words": "sales pipeline update status won lost crm",
+          "fields": [
+            {
+              "name": "deal",
+              "label": "Deal",
+              "help": "The number in the app that “Find deals” gives.",
+              "type": "whole",
+              "required": true,
+              "example": "512"
+            },
+            {
+              "name": "stage",
+              "label": "New stage",
+              "help": "Its internal name. HubSpot shows it under Settings, Objects, Deals, Pipelines.",
+              "required": true,
+              "example": "closedwon"
+            }
+          ],
+          "request": {
+            "method": "patch",
+            "path": "/crm/objects/2026-09/deals/{deal}",
+            "body": { "properties": { "dealstage": "{stage}" } }
+          },
+          "results": { "id": "id" },
+          "again": { "by": "same" },
+          "needs": "The key has the scope crm.objects.deals.write.",
+          "docs": "https://developers.hubspot.com/docs/api-reference/latest/crm/objects/deals/guide"
+        },
+        {
+          "id": "add-note",
+          "name": "Add a note to a contact",
+          "help": "Stands in the history of the person.",
+          "words": "comment remark activity log crm",
+          "fields": [
+            {
+              "name": "contact",
+              "label": "Contact",
+              "help": "The number in the app that “Find a contact” gives.",
+              "type": "whole",
+              "required": true,
+              "example": "33451"
+            },
+            {
+              "name": "text",
+              "label": "Note",
+              "type": "long",
+              "required": true,
+              "example": "Asked for an offer by phone."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/crm/objects/2026-09/notes",
+            "body": {
+              "properties": { "hs_timestamp": "{now}", "hs_note_body": "{text|html}" },
+              "associations": [
+                {
+                  "to": { "id": "{contact}" },
+                  "types": [
+                    { "associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 202 }
+                  ]
+                }
+              ]
+            }
+          },
+          "results": { "id": "id" },
+          "again": { "by": "ask", "where": "the history of the contact in HubSpot" },
+          "needs": "The key has the scope crm.objects.contacts.write.",
+          "docs": "https://developers.hubspot.com/docs/api-reference/latest/crm/activities/notes/guide"
+        }
+      ]
+    },
+    {
+      "id": "pipedrive",
+      "name": "Pipedrive",
+      "about": "Deals, people and notes.",
+      "words": "crm sales lead",
+      "docs": "https://pipedrive.readme.io/docs/how-to-find-the-api-token",
+      "signIn": {
+        "kind": "header",
+        "header": "x-api-token",
+        "keyLabel": "API token",
+        "steps": [
+          "Sign in to Pipedrive.",
+          "Open the menu at the top right, then Company settings, Personal preferences and API.",
+          "Copy your personal API token."
+        ],
+        "note": "An administrator can switch this page off for a user."
+      },
+      "settings": [
+        {
+          "name": "address",
+          "label": "Address of your Pipedrive",
+          "help": "What you see in the browser when Pipedrive is open.",
+          "type": "host",
+          "required": true,
+          "example": "my-company.pipedrive.com",
+          "under": "pipedrive.com"
+        }
+      ],
+      "base": "https://{settings.address}",
+      "says": ["error", "error_info"],
+      "pages": {
+        "by": "cursor",
+        "send": "cursor",
+        "next": "additional_data/next_cursor",
+        "size": "limit",
+        "most": 100
+      },
+      "actions": [
+        {
+          "id": "list-deals",
+          "name": "List deals",
+          "help": "Open, won or lost deals.",
+          "words": "sales pipeline opportunity crm find",
+          "reads": true,
+          "fields": [
+            {
+              "name": "status",
+              "label": "Status",
+              "type": "choice",
+              "default": "open",
+              "example": "open",
+              "choices": [
+                { "value": "open", "label": "Open" },
+                { "value": "won", "label": "Won" },
+                { "value": "lost", "label": "Lost" }
+              ]
+            }
+          ],
+          "request": { "path": "/api/v2/deals", "query": { "status": "{status}" } },
+          "list": "data",
+          "results": {
+            "id": "id",
+            "title": "title",
+            "total": "value",
+            "currency": "currency",
+            "state": "status",
+            "stage": "stage_id",
+            "customerId": "person_id",
+            "due": "expected_close_date",
+            "changed": "update_time"
+          },
+          "needs": "Your user in Pipedrive may see deals.",
+          "docs": "https://developers.pipedrive.com/docs/api/v1/Deals"
+        },
+        {
+          "id": "add-deal",
+          "name": "Add a deal",
+          "help": "Makes a new deal in your pipeline.",
+          "words": "sales pipeline opportunity create new crm lead",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Name of the deal",
+              "required": true,
+              "example": "Website for Bakery Janssens"
+            },
+            { "name": "amount", "label": "Value", "type": "amount", "example": "1500" },
+            {
+              "name": "currency",
+              "label": "Currency",
+              "type": "currency",
+              "example": "EUR"
+            },
+            {
+              "name": "person",
+              "label": "Person",
+              "help": "The number in the app that “Find a person” gives.",
+              "type": "whole",
+              "example": "87"
+            },
+            {
+              "name": "stage",
+              "label": "Stage",
+              "help": "The number of the stage. Left empty, the first one.",
+              "type": "whole",
+              "example": "1"
+            },
+            {
+              "name": "due",
+              "label": "Expected close date",
+              "type": "date",
+              "example": "2027-01-31"
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/api/v2/deals",
+            "body": {
+              "title": "{title}",
+              "value": "{amount}",
+              "currency": "{currency}",
+              "person_id": "{person}",
+              "stage_id": "{stage}",
+              "expected_close_date": "{due}"
+            }
+          },
+          "results": { "id": "data/id", "title": "data/title" },
+          "again": { "by": "ask", "where": "the deals in Pipedrive" },
+          "needs": "Your user in Pipedrive may add deals.",
+          "docs": "https://developers.pipedrive.com/docs/api/v1/Deals"
+        },
+        {
+          "id": "move-deal",
+          "name": "Change a deal",
+          "help": "Its stage, or won or lost.",
+          "words": "sales pipeline update status move crm",
+          "fields": [
+            {
+              "name": "deal",
+              "label": "Deal",
+              "help": "The number in the app that “List deals” gives.",
+              "type": "whole",
+              "required": true,
+              "example": "512"
+            },
+            {
+              "name": "stage",
+              "label": "New stage",
+              "help": "The number of the stage. Left empty, it stays.",
+              "type": "whole",
+              "example": "3"
+            },
+            {
+              "name": "status",
+              "label": "New status",
+              "help": "Left empty, it stays.",
+              "type": "choice",
+              "example": "won",
+              "choices": [
+                { "value": "open", "label": "Open" },
+                { "value": "won", "label": "Won" },
+                { "value": "lost", "label": "Lost" }
+              ]
+            }
+          ],
+          "oneOf": ["stage", "status"],
+          "request": {
+            "method": "patch",
+            "path": "/api/v2/deals/{deal}",
+            "body": { "stage_id": "{stage}", "status": "{status}" }
+          },
+          "results": { "id": "data/id", "title": "data/title", "state": "data/status" },
+          "again": { "by": "same" },
+          "needs": "Your user in Pipedrive may change deals.",
+          "docs": "https://developers.pipedrive.com/docs/api/v1/Deals"
+        },
+        {
+          "id": "find-person",
+          "name": "Find a person",
+          "help": "By name or email.",
+          "words": "customer client contact lead search look up crm",
+          "reads": true,
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name or email",
+              "help": "At least two letters.",
+              "required": true,
+              "example": "Janssens"
+            }
+          ],
+          "request": {
+            "path": "/api/v2/persons/search",
+            "query": { "term": "{name}", "fields": "name,email" }
+          },
+          "list": "data/items",
+          "results": {
+            "id": ["item/id", "id"],
+            "name": ["item/name", "name"],
+            "email": ["item/primary_email", "item/emails/0"],
+            "phone": "item/phones/0",
+            "company": "item/organization/name"
+          },
+          "needs": "Your user in Pipedrive may see people.",
+          "docs": "https://developers.pipedrive.com/docs/api/v1/Persons"
+        },
+        {
+          "id": "add-person",
+          "name": "Add a person",
+          "help": "Makes a new contact.",
+          "words": "customer client contact lead create new crm",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Name",
+              "required": true,
+              "example": "Emma Janssens"
+            },
+            {
+              "name": "email",
+              "label": "Email",
+              "type": "email",
+              "example": "info@example.com"
+            },
+            { "name": "phone", "label": "Phone", "example": "+32 2 555 01 23" }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/api/v2/persons",
+            "body": {
+              "name": "{name}",
+              "emails": [
+                {
+                  "$if": "email",
+                  "then": { "value": "{email}", "primary": true, "label": "work" }
+                }
+              ],
+              "phones": [
+                {
+                  "$if": "phone",
+                  "then": { "value": "{phone}", "primary": true, "label": "work" }
+                }
+              ]
+            }
+          },
+          "results": { "id": "data/id", "name": "data/name" },
+          "again": { "by": "ask", "where": "the people in Pipedrive" },
+          "needs": "Your user in Pipedrive may add people.",
+          "docs": "https://developers.pipedrive.com/docs/api/v1/Persons"
+        },
+        {
+          "id": "add-note",
+          "name": "Add a note to a deal",
+          "help": "Stands in the history of the deal.",
+          "words": "comment remark activity log crm",
+          "fields": [
+            {
+              "name": "deal",
+              "label": "Deal",
+              "help": "The number in the app that “List deals” gives.",
+              "type": "whole",
+              "required": true,
+              "example": "512"
+            },
+            {
+              "name": "text",
+              "label": "Note",
+              "type": "long",
+              "required": true,
+              "example": "Asked for an offer by phone."
+            }
+          ],
+          "request": {
+            "method": "post",
+            "path": "/api/v1/notes",
+            "body": { "content": "{text|html}", "deal_id": "{deal}" }
+          },
+          "results": { "id": "data/id" },
+          "again": { "by": "ask", "where": "the history of the deal in Pipedrive" },
+          "needs": "Your user in Pipedrive may add notes.",
+          "docs": "https://developers.pipedrive.com/docs/api/v1/Notes"
+        }
+      ]
+    }
+  ]
+}

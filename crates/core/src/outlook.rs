@@ -16,14 +16,14 @@
 /// and `open_draft`.
 pub(crate) mod drafts;
 mod mails;
-mod sign_in;
+pub(crate) mod sign_in;
 mod watch;
 
 pub(crate) use drafts::{create_reply_draft, find_reply_draft, mail_to_answer, Answered, MAX_TEXT};
 pub use drafts::{draft_of_run, Draft, DraftNow, DraftState, Found, ReplyDraft};
 pub(crate) use mails::Reading;
 pub use mails::{folders, Folder};
-pub use sign_in::{begin, cancel, finish};
+pub use sign_in::{begin, begin_with, cancel, finish};
 pub(crate) use watch::{look, HOST};
 
 use crate::db::SqliteDb;
@@ -43,6 +43,15 @@ const MAX_ACCOUNTS: usize = 10;
 /// What the person agrees to. `Mail.ReadWrite` is the least that lets a program
 /// write a draft; there is none for drafts alone.
 const SCOPES: &str = "openid profile offline_access https://graph.microsoft.com/User.Read https://graph.microsoft.com/Mail.ReadWrite";
+/// The same with what a step in another app of Microsoft needs.
+fn scopes(more: &[String]) -> String {
+    let mut all = SCOPES.to_string();
+    for one in more {
+        all.push_str(" https://graph.microsoft.com/");
+        all.push_str(one);
+    }
+    all
+}
 /// Ids that stay the same when a mail is moved to another folder.
 const STEADY_IDS: &str = "IdType=\"ImmutableId\"";
 const AS_TEXT: &str = "IdType=\"ImmutableId\", outlook.body-content-type=\"text\"";
@@ -239,6 +248,9 @@ pub struct Account {
     /// What the person has to do before it works again.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub problem: String,
+    /// What the person allowed besides mail, such as `Files.ReadWrite`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<String>,
     #[serde(default)]
     app: App,
 }
@@ -254,6 +266,8 @@ pub struct AccountInfo {
     pub personal: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub problem: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<String>,
 }
 
 impl From<Account> for AccountInfo {
@@ -265,6 +279,7 @@ impl From<Account> for AccountInfo {
             connected_at: account.connected_at,
             personal: account.personal,
             problem: account.problem,
+            more: account.more,
         }
     }
 }
@@ -359,7 +374,7 @@ pub fn set_vault(vault: Arc<dyn Vault>) {
     *VAULT.write().unwrap_or_else(PoisonError::into_inner) = Some(vault);
 }
 
-fn vault() -> Result<Arc<dyn Vault>, String> {
+pub(crate) fn vault() -> Result<Arc<dyn Vault>, String> {
     #[cfg(test)]
     tests::use_memory();
     VAULT
@@ -370,7 +385,7 @@ fn vault() -> Result<Arc<dyn Vault>, String> {
 }
 
 /// The store can wait for the person to unlock it.
-async fn apart<T: Send + 'static>(
+pub(crate) async fn apart<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     match tokio::time::timeout(Duration::from_secs(60), tokio::task::spawn_blocking(work)).await {
@@ -423,11 +438,12 @@ async fn pass(db: &SqliteDb, account: &Account, refused: Option<&str>) -> Result
                     .ok_or_else(|| Problem::SignedOut(SIGN_IN_AGAIN.into()))?
             }
         };
+        let scopes = scopes(&one.more);
         let form = [
             ("client_id", one.app.client_id.as_str()),
             ("grant_type", "refresh_token"),
             ("refresh_token", renewal.as_str()),
-            ("scope", SCOPES),
+            ("scope", &scopes),
         ];
         let granted = ask_for_pass(&one.app, &form).await?;
         let changed = granted.renewal.as_ref().is_some_and(|new| *new != renewal);
@@ -456,6 +472,26 @@ async fn pass(db: &SqliteDb, account: &Account, refused: Option<&str>) -> Result
         Err(_) => {}
     }
     renewed
+}
+
+/// What opens the files, the calendar and the tasks of a connected account.
+pub(crate) struct WayIn {
+    pub base: String,
+    pub pass: String,
+}
+
+/// The way in for an app of Microsoft. `refused` is the pass that Microsoft
+/// just did not take.
+pub(crate) async fn way_in(
+    db: &SqliteDb,
+    id: &str,
+    refused: Option<&str>,
+) -> Result<WayIn, Problem> {
+    let account = find(db, id)?;
+    Ok(WayIn {
+        base: service(&account.app.client_id).mail,
+        pass: pass(db, &account, refused).await?,
+    })
 }
 
 async fn keep(id: &str, renewal: &str) -> Result<(), String> {

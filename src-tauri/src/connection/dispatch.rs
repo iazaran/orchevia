@@ -303,6 +303,13 @@ pub(super) async fn dispatch(
         "look_at_reply_draft" => encode(
             crate::outlook::look_at_reply_draft(state, arg!("runId"), arg!("resultId")).await?,
         ),
+        "list_app_connections" => encode(crate::business::list_app_connections(state)?),
+        "check_app_connection" => {
+            encode(crate::business::check_app_connection(state, arg!("app"), arg!("name")).await?)
+        }
+        "try_app_action" => {
+            encode(crate::business::try_app_action(state, arg!("action"), arg!("vars")).await?)
+        }
         "list_mcp_servers" => encode(commands::list_mcp_servers(state)?),
         "save_mcp_server" => encode(commands::save_mcp_server(state, arg!("server"))?),
         "delete_mcp_server" => encode(commands::delete_mcp_server(state, arg!("id"))?),

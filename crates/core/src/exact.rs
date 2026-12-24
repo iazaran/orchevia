@@ -536,6 +536,13 @@ pub(crate) fn change(action: &mut Planned, edit: &Edit) -> Result<bool, String> 
         if let Some(problem) = too_long(&field.value) {
             return Err(problem);
         }
+        if field.value != old.value {
+            let place = &before.place;
+            let wrong = crate::business::changed_problem(place, &field.name, &field.value);
+            if let Some(problem) = wrong {
+                return Err(format!("“{}”: {problem}", before.step));
+            }
+        }
         old.value.clone_from(&field.value);
     }
     if *action != before {

@@ -1,0 +1,515 @@
+{
+  "about": "Shared by business-apps.ts and business.rs: what an action is called and gives, what its check says ([hint, message]), and how its fields are read ([label, text]) or why not.",
+  "actions": [
+    {
+      "action": {
+        "app": "odoo",
+        "action": "create-invoice-draft",
+        "account": "Shop",
+        "fields": {}
+      },
+      "title": "Create a draft invoice in Odoo",
+      "changes": true,
+      "saves": false,
+      "gives": ["id", "text"]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "list-orders",
+        "account": "Shop",
+        "fields": {}
+      },
+      "title": "List orders in Odoo",
+      "changes": false,
+      "saves": false,
+      "gives": [
+        "id",
+        "number",
+        "customer",
+        "customerId",
+        "date",
+        "total",
+        "currency",
+        "reference",
+        "state",
+        "count",
+        "text"
+      ]
+    },
+    {
+      "action": {
+        "app": "pennylane",
+        "action": "get-invoice-file",
+        "account": "Shop",
+        "fields": {}
+      },
+      "title": "Save an invoice as a file in Pennylane",
+      "changes": false,
+      "saves": true,
+      "gives": ["number", "file", "text"]
+    },
+    {
+      "action": {
+        "app": "onedrive",
+        "action": "save-file",
+        "account": "Shop",
+        "fields": {}
+      },
+      "title": "Save a file in OneDrive",
+      "changes": true,
+      "saves": false,
+      "gives": ["id", "name", "size", "link", "text"]
+    },
+    {
+      "action": {
+        "app": "moneybird",
+        "action": "list-taxes",
+        "account": "Shop",
+        "fields": {}
+      },
+      "title": "An action in an app",
+      "changes": true,
+      "saves": false,
+      "gives": []
+    },
+    {
+      "action": {
+        "app": "someday",
+        "action": "x",
+        "account": "Shop",
+        "fields": {}
+      },
+      "title": "An action in an app",
+      "changes": true,
+      "saves": false,
+      "gives": []
+    }
+  ],
+  "problems": [
+    {
+      "action": {
+        "app": "someday",
+        "action": "x",
+        "account": "Shop",
+        "fields": {}
+      },
+      "says": [
+        [
+          false,
+          "Choose an app. If this workflow comes from a newer Orchevia, update Orchevia first."
+        ]
+      ]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "x",
+        "account": "Shop",
+        "fields": {}
+      },
+      "says": [
+        [
+          false,
+          "Choose what to do in Odoo. If this workflow comes from a newer Orchevia, update Orchevia first."
+        ]
+      ]
+    },
+    {
+      "action": {
+        "app": "moneybird",
+        "action": "list-taxes",
+        "account": "Shop",
+        "fields": {}
+      },
+      "says": [
+        [
+          false,
+          "Choose what to do in Moneybird. If this workflow comes from a newer Orchevia, update Orchevia first."
+        ]
+      ]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "add-customer",
+        "account": "",
+        "fields": {}
+      },
+      "says": [
+        [true, "Choose the connection to Odoo before you run this."],
+        [false, "Fill in “Name”."]
+      ]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "find-customer",
+        "account": "Shop",
+        "fields": {
+          "most": "3",
+          "size": "2"
+        }
+      },
+      "says": [[false, "“Find a customer” has no field “size”. Remove it."]]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "create-invoice-draft",
+        "account": "{{input.shop}}",
+        "fields": {
+          "customer": "Bakery",
+          "date": "24 December 2026",
+          "lines": "[{\"description\": \"Bread\", \"price\": \"90,50\"}, {\"Description\": \"Cake\", \"Price without tax, for one\": \"4\"}]"
+        }
+      },
+      "says": [
+        [
+          false,
+          "The connection must be chosen in the step. It cannot come from another step."
+        ]
+      ]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "create-invoice-draft",
+        "account": "Shop",
+        "fields": {
+          "customer": "7",
+          "date": "03/04/2026",
+          "lines": "[]"
+        }
+      },
+      "says": [
+        [false, "Invoice date: “03/04/2026” can mean 3 April 2026 or 4 March 2026."],
+        [false, "Lines: at least one line is needed."]
+      ]
+    },
+    {
+      "action": {
+        "app": "odoo",
+        "action": "create-invoice-draft",
+        "account": "Shop",
+        "fields": {
+          "customer": "{{input.who}}",
+          "lines": "{{node.a.output}}"
+        }
+      },
+      "says": []
+    },
+    {
+      "action": {
+        "app": "hubspot",
+        "action": "find-contact",
+        "account": "Shop",
+        "fields": {}
+      },
+      "says": []
+    },
+    {
+      "action": {
+        "app": "stripe",
+        "action": "find-customer",
+        "account": "Shop",
+        "fields": {
+          "email": "a@b.be, c@d.be"
+        }
+      },
+      "says": [[false, "Email: “a@b.be, c@d.be” is not one email address."]]
+    },
+    {
+      "action": {
+        "app": "excel",
+        "action": "add-row",
+        "account": "Shop",
+        "fields": {
+          "file": "Hours.xlsx",
+          "table": "Hours",
+          "values": "[{\"Day\":[\"a\"]}]"
+        }
+      },
+      "says": [[false, "Values: “Day” holds a list, not one value."]]
+    }
+  ],
+  "fields": [
+    {
+      "app": "odoo",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "Bakery",
+        "date": "24 December 2026",
+        "lines": "[{\"description\": \"Bread\", \"price\": \"90,50\"}, {\"Description\": \"Cake\", \"Price without tax, for one\": \"4\"}]"
+      },
+      "shown": [
+        ["Customer", "Bakery"],
+        ["Invoice date", "2026-12-24"],
+        ["Line 1, Description", "Bread"],
+        ["Line 1, Quantity", "1"],
+        ["Line 1, Price without tax, for one", "90.5"],
+        ["Line 2, Description", "Cake"],
+        ["Line 2, Quantity", "1"],
+        ["Line 2, Price without tax, for one", "4"]
+      ]
+    },
+    {
+      "app": "odoo",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "7",
+        "lines": "[{\"description\": \"A\", \"price\": \"$ 3\"}]"
+      },
+      "problem": "Lines, line 1: Price without tax, for one: write the amount without a currency. The app uses its own."
+    },
+    {
+      "app": "odoo",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "7",
+        "lines": "[{\"description\": \"A\", \"price\": \"1.234\"}]"
+      },
+      "problem": "Lines, line 1: Price without tax, for one: “1.234” can mean 1234 or 1.2340."
+    },
+    {
+      "app": "odoo",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "7",
+        "lines": "three hours"
+      },
+      "problem": "Lines: this is not a list that can be read. Use the output of a list or table step."
+    },
+    {
+      "app": "odoo",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "7",
+        "lines": "[3]"
+      },
+      "problem": "Lines: every line needs values with names."
+    },
+    {
+      "app": "odoo",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": " ",
+        "lines": "[]"
+      },
+      "problem": "Customer: this field is empty."
+    },
+    {
+      "app": "odoo",
+      "action": "list-orders",
+      "fields": {
+        "since": "2026-13-01"
+      },
+      "problem": "Ordered from: “2026-13-01” is not a date that Orchevia can read. Write it such as 2026-12-31."
+    },
+    {
+      "app": "odoo",
+      "action": "list-orders",
+      "fields": {
+        "since": "1 May 2026",
+        "most": "5000"
+      },
+      "problem": "How many at most: write a number from 1 to 1000."
+    },
+    {
+      "app": "pennylane",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "Bakery",
+        "date": "2026-12-24",
+        "due": "2027-01-23",
+        "lines": "[{\"description\": \"Pain\", \"quantity\": \"1,5\", \"price\": \"€ 90\", \"vat\": \"20 %\"}]"
+      },
+      "shown": [
+        ["Customer", "Bakery"],
+        ["Invoice date", "2026-12-24"],
+        ["Due date", "2027-01-23"],
+        ["Line 1, Description", "Pain"],
+        ["Line 1, Quantity", "1.5"],
+        ["Line 1, Price without tax, for one, in EUR", "90"],
+        ["Line 1, Unit", "piece"],
+        ["Line 1, VAT", "20 % (France)"]
+      ]
+    },
+    {
+      "app": "pennylane",
+      "action": "create-invoice-draft",
+      "fields": {
+        "customer": "Bakery",
+        "date": "2026-12-24",
+        "due": "2027-01-23",
+        "lines": "[{\"description\": \"Pain\", \"price\": \"90\", \"vat\": \"19\"}]"
+      },
+      "problem": "Lines, line 1: VAT: “19” is not one of these: 20 % (France), 10 % (France), 5.5 % (France), 2.1 % (France), 21 % (Belgium), 12 % (Belgium), 6 % (Belgium), No VAT (exempt)."
+    },
+    {
+      "app": "pennylane",
+      "action": "add-customer",
+      "fields": {
+        "name": "A",
+        "street": "B",
+        "zip": "1",
+        "city": "C",
+        "country": "France"
+      },
+      "problem": "Country: write two letters, such as BE, not “France”."
+    },
+    {
+      "app": "pennylane",
+      "action": "add-customer",
+      "fields": {
+        "name": "A",
+        "street": "B",
+        "zip": "1",
+        "city": "C",
+        "country": "fr",
+        "email": "nobody"
+      },
+      "problem": "Email: “nobody” is not one email address."
+    },
+    {
+      "app": "calendar",
+      "action": "add-event",
+      "fields": {
+        "title": "Call",
+        "start": "2026-12-28 14:00",
+        "end": "28 December 2026 14:30"
+      },
+      "shown": [
+        ["Title", "Call"],
+        ["Start", "2026-12-28 14:00"],
+        ["End", "2026-12-28 14:30"]
+      ]
+    },
+    {
+      "app": "calendar",
+      "action": "add-event",
+      "fields": {
+        "title": "Call",
+        "start": "2026-12-28",
+        "end": "2026-12-28"
+      },
+      "problem": "Start: write the day and the time, such as 2026-12-28 14:00."
+    },
+    {
+      "app": "calendar",
+      "action": "add-event",
+      "fields": {
+        "title": "Call\nus",
+        "start": "2026-12-28 14:00",
+        "end": "2026-12-28 15:00"
+      },
+      "problem": "Title: write it on one line."
+    },
+    {
+      "app": "calendar",
+      "action": "add-event",
+      "fields": {
+        "title": "Call",
+        "start": "2026-12-28 25:00",
+        "end": "2026-12-28 15:00"
+      },
+      "problem": "Start: “25:00” is not a time such as 14:00."
+    },
+    {
+      "app": "excel",
+      "action": "add-row",
+      "fields": {
+        "file": "Hours.xlsx",
+        "table": "Hours",
+        "values": "{\"Hours\":2,\"Day\":\"Monday\",\"Note\":\"\"}"
+      },
+      "shown": [
+        ["File in OneDrive", "Hours.xlsx"],
+        ["Name of the table", "Hours"],
+        ["Day", "Monday"],
+        ["Hours", "2"]
+      ]
+    },
+    {
+      "app": "excel",
+      "action": "add-row",
+      "fields": {
+        "file": "Hours.xlsx",
+        "table": "Hours",
+        "values": "[{\"Day\":\"Monday\"},{\"Day\":\"Tuesday\"}]"
+      },
+      "shown": [
+        ["File in OneDrive", "Hours.xlsx"],
+        ["Name of the table", "Hours"],
+        ["Row 1, Day", "Monday"],
+        ["Row 2, Day", "Tuesday"]
+      ]
+    },
+    {
+      "app": "sharepoint",
+      "action": "list-files",
+      "fields": {
+        "site": "https://contoso.sharepoint.com/sites/Sales"
+      },
+      "shown": [["Address of the site", "https://contoso.sharepoint.com/sites/Sales"]]
+    },
+    {
+      "app": "sharepoint",
+      "action": "list-files",
+      "fields": {
+        "site": "sales"
+      },
+      "problem": "Address of the site: “sales” is not the address of a site."
+    },
+    {
+      "app": "pipedrive",
+      "action": "add-deal",
+      "fields": {
+        "title": "A",
+        "currency": "$"
+      },
+      "problem": "Currency: “$” can mean several currencies. Write the short name, such as USD."
+    },
+    {
+      "app": "pipedrive",
+      "action": "add-deal",
+      "fields": {
+        "title": "A",
+        "amount": "12.50",
+        "currency": "euro",
+        "stage": "2.5"
+      },
+      "problem": "Stage: “2.5” is not a whole number."
+    },
+    {
+      "app": "pipedrive",
+      "action": "add-note",
+      "fields": {
+        "deal": "12",
+        "text": "Line one\nLine two"
+      },
+      "shown": [
+        ["Deal", "12"],
+        ["Note", "Line one\nLine two"]
+      ]
+    },
+    {
+      "app": "hubspot",
+      "action": "find-contact",
+      "fields": {},
+      "shown": []
+    },
+    {
+      "app": "todo",
+      "action": "add-task",
+      "fields": {
+        "list": "Tasks",
+        "title": "Call"
+      },
+      "shown": [
+        ["List", "Tasks"],
+        ["What is to do", "Call"]
+      ]
+    }
+  ]
+}

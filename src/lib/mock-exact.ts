@@ -5,6 +5,7 @@ import type { OutsideKind } from './actions';
 import type { ExactEdit, ExactSource, PlannedAction } from './exact';
 import { outsideKind } from './exact-steps';
 import { makesInvoice } from './file-step';
+import type { MockBusiness } from './mock-business';
 import type { RecordPreview } from './mock-records';
 import {
   compareText,
@@ -138,6 +139,7 @@ export function mockExact(
   sources: ExactSource[] = [],
   known: readonly MockKnown[] = [],
   records?: (node: WorkflowNode) => RecordPreview | undefined,
+  inApp?: (node: WorkflowNode) => ReturnType<MockBusiness['plan']>,
 ): ExactApproval {
   const exact: ExactApproval = { actions: [], seen: '' };
   const later: NonNullable<ExactApproval['later']> = [];
@@ -162,6 +164,16 @@ export function mockExact(
       say('It uses the result of a step that runs only after your yes.');
     else if (kind !== null) {
       try {
+        if (node.config.appAction !== undefined && inApp !== undefined) {
+          exact.actions.push({
+            nodeId: node.id,
+            step,
+            kind,
+            ...inApp(node),
+            ...(onlyIf !== undefined && { onlyIf }),
+          });
+          continue;
+        }
         const found = records?.(node);
         if (found !== undefined) {
           exact.actions.push(plannedRows(node, step, file(node), found, onlyIf));

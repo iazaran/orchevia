@@ -362,6 +362,55 @@
       "adapter": "codex",
       "executable": "/opt/codex/codex",
       "shown": "program"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "find-customer",
+          "account": "Shop",
+          "fields": { "name": "a" }
+        }
+      },
+      "shown": null
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "create-invoice-draft",
+          "account": "Shop",
+          "fields": {}
+        },
+        "onlyReads": true
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "pennylane",
+          "action": "get-invoice-file",
+          "account": "Shop",
+          "fields": {}
+        }
+      },
+      "shown": "changes"
+    },
+    {
+      "type": "http",
+      "config": {
+        "appAction": {
+          "app": "odoo",
+          "action": "from-the-future",
+          "account": "Shop",
+          "fields": {}
+        }
+      },
+      "shown": "changes"
     }
   ],
   "commands": [

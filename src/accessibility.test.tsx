@@ -418,9 +418,10 @@ describe('Workflows view', () => {
       await expectNoAxeViolations();
 
       const kinds = new Map(
-        STEP_CHOICES.filter((c) => c.service === undefined && c.asks !== true).map(
-          (c) => [c.kind, c.title],
-        ),
+        // The others open another window first.
+        STEP_CHOICES.filter(
+          (c) => c.service === undefined && c.asks !== true && c.apps === undefined,
+        ).map((c) => [c.kind, c.title]),
       );
       expect(kinds.size).toBeGreaterThan(12);
       for (const title of kinds.values()) await addStep(user, title);

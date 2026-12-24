@@ -457,6 +457,10 @@ pub(super) fn plan(db: &SqliteDb, task: &TaskInput) -> Result<Option<Planned>, S
                 ..base
             }
         }
+        NodeKind::Http if config.app_action.is_some() => {
+            let action = config.app_action.as_ref().ok_or("This step has no app.")?;
+            business_step::plan(db, task, action, &vars)?
+        }
         NodeKind::Http => {
             let request = config.http.as_ref().ok_or("This step has no address.")?;
             let letter = invoicing::letter(db, task, &mut vars)?;
@@ -686,6 +690,9 @@ pub(super) fn intents(db: &SqliteDb, task: &TaskInput, planned: &Planned) -> Vec
             part: reply_draft::mail_in(&planned.place),
             ..one
         }],
+        Kind::Web if task.node.config.app_action.is_some() => {
+            vec![business_step::intent(planned)]
+        }
         // Another run finds the same e-invoice by it.
         Kind::Web => vec![Intent {
             revision: planned.revision.clone(),

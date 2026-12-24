@@ -8,6 +8,7 @@
  * `n8n-import.ts`. Both directions are pure: the result is checked by the
  * normal workflow validation before it is saved.
  */
+import { appActionTitle } from './business-apps';
 import { fileText } from './file-step';
 import { serviceName } from './ai-services';
 import { websiteText } from './web-export';
@@ -581,6 +582,24 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
         );
         break;
       case 'http': {
+        if (c.appAction !== undefined) {
+          const { fields } = c.appAction;
+          const filled = Object.entries(fields).map(([key, text]) => `${key}: ${text}`);
+          nodes.push({
+            id,
+            name,
+            type: 'n8n-nodes-base.noOp',
+            typeVersion: 1,
+            position: position(node),
+            parameters: {},
+            notes: [`${appActionTitle(c.appAction)}.`, ...filled].join('\n'),
+            notesInFlow: true,
+          });
+          notes.add(
+            'Ready actions of business apps have other names in n8n, so those steps become placeholders with what was filled in.',
+          );
+          break;
+        }
         if (c.website !== undefined) {
           nodes.push({
             id,

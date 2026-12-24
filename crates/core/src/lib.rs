@@ -15,6 +15,7 @@ pub mod backup;
 pub mod browser_activity;
 pub mod browser_inputs;
 pub mod budget;
+pub mod business;
 pub mod by_hand;
 pub mod checks;
 pub mod claims;
@@ -119,6 +120,8 @@ pub mod workflow_document;
 
 #[cfg(all(test, unix))]
 mod checks_engine_tests;
+#[cfg(test)]
+mod business_engine_tests;
 #[cfg(test)]
 mod cli_canary;
 #[cfg(all(test, unix))]

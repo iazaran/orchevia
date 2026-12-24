@@ -190,6 +190,31 @@ export function failureHelp(
       ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
       outside: true,
     };
+  if (type === 'http' && node?.config.appAction !== undefined) {
+    if (has(/It is not known whether/))
+      return {
+        title: 'It is not known whether this was done.',
+        advice:
+          'The answer of the app got lost. Read below where to look. Then say under “Sent and changed” whether it is there, and go on from this step.',
+        outside: true,
+      };
+    if (has(/does not accept the (?:key|sign-in)|Settings under Keys/))
+      return {
+        title: 'The app did not let Orchevia in.',
+        advice:
+          'Read below what it said. Connect the app again in Settings under Keys, then go on from this step.',
+        open: { label: 'Open Keys', view: 'keys' },
+        outside: true,
+      };
+    if (has(/is not allowed to do this/))
+      return {
+        title: 'The key may not do this in the app.',
+        advice:
+          'Read below what it has to be allowed to do. Change it in the app or make another key there, then go on from this step.',
+        open: { label: 'Open Keys', view: 'keys' },
+        outside: true,
+      };
+  }
   if (type === 'http' && node?.config.website !== undefined)
     return {
       ...(has(/“Sign in again”/)
@@ -308,7 +333,7 @@ export function failureHelp(
     };
   if (
     has(
-      /cannot be reached|did not answer in time|broke off\.|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|could not resolve host|network is unreachable|connection (refused|reset|timed out)|a problem of its own right now/i,
+      /cannot be reached|did not answer in time|broke off\.|ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|could not resolve host|network is unreachable|connection (refused|reset|timed out)|a problem (?:of its own )?right now/i,
     ) ||
     (type === 'http' && has(/ answered 5\d\d\b/))
   ) {

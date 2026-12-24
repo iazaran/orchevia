@@ -375,9 +375,9 @@ export function WorkflowsView(): React.JSX.Element {
   }, [overlayRunId, overlayEnded, refreshRunOverlay, setRunMessage]);
   const [starting, setStarting] = useState(false);
   const [startMode, setStartMode] = useState<StartMode | null>(() => {
-    const kind = useAppStore.getState().pendingIntent?.kind;
+    const asked = useAppStore.getState().pendingIntent?.kind;
     if (active === null) return null;
-    return kind === 'run' ? 'live' : kind === 'rehearse' ? 'rehearse' : null;
+    return asked === 'run' ? 'live' : asked === 'rehearse' ? 'rehearse' : null;
   });
   const [limitsOpen, setLimitsOpen] = useState(false);
   const [touchOpen, setTouchOpen] = useState(false);

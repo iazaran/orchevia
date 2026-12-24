@@ -3,6 +3,7 @@
  * generation/templates/memory).
  */
 
+import { appActionTitle } from './business-apps';
 import { fileText } from './file-step';
 import { gitText, githubText } from './git-words';
 import { dataChangeText, messageTarget, waitText } from './plain-steps';
@@ -534,6 +535,11 @@ export function describeGeneratedStep(
         ...args.map((arg) => (/\s|["']/.test(arg) || !arg ? JSON.stringify(arg) : arg)),
       ].join(' ')
     );
+  }
+  if (node.type === 'http' && node.config.appAction !== undefined) {
+    const { appAction } = node.config;
+    const account = appAction.account.trim();
+    return `${appActionTitle(appAction)}${account === '' ? '' : ` · with the connection ${account}`}`;
   }
   if (node.type === 'http' && node.config.website !== undefined)
     return websiteText(node.config.website);

@@ -114,13 +114,14 @@ pub fn list_outlook_accounts(state: State<'_, AppState>) -> Result<Vec<AccountIn
 }
 
 /// Start a sign-in and return Microsoft's page. The interface opens it in the
-/// browser of the person.
+/// browser of the person. `more`: what a step needs next to mail.
 #[tauri::command]
 pub async fn begin_outlook_sign_in(
     state: State<'_, AppState>,
     account: Option<String>,
+    more: Option<Vec<String>>,
 ) -> Result<String> {
-    outlook::begin(&state.db, account.as_deref()).await
+    outlook::begin_with(&state.db, account.as_deref(), &more.unwrap_or_default()).await
 }
 
 /// Wait until the person is done in the browser. `None`: it was cancelled.

@@ -40,6 +40,7 @@ use tokio::task::JoinSet;
 
 mod asking;
 mod checking;
+mod business_step;
 mod exact;
 mod facts;
 mod invoicing;
@@ -4699,6 +4700,7 @@ async fn execute_fixture_task(
         metadata["simulated"] = serde_json::json!(true);
         recording::note_sample(&task.node, &fixture.stdout, &mut metadata);
         invoicing::note_sample(&task.node, &fixture.stdout, &mut metadata);
+        business_step::note_sample(&task.node, &fixture.stdout, &mut metadata);
         if let Some(command) = &planned {
             metadata["command"] = serde_json::json!(command);
         }
@@ -5106,6 +5108,10 @@ async fn execute_node_task(
         NodeKind::Ticket => execute_ticket_task(&db, &task, &node_id, &flag).await,
         NodeKind::Mcp => execute_mcp_task(&db, &task, &node_id, &flag).await,
         NodeKind::Workflow => execute_workflow_task(&db, &task, &flag).await,
+        NodeKind::Http if task.node.config.app_action.is_some() => {
+            let action = task.node.config.app_action.clone().unwrap_or_default();
+            business_step::run(&db, &task, &action, &flag).await
+        }
         NodeKind::Http if task.node.config.website.is_some() => {
             steps::website(&db, &task, &flag).await
         }
@@ -8700,6 +8706,7 @@ pub(crate) fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNo
     for (part, text) in facts::parts_of(row) {
         vars.insert(format!("node.{}.{part}", row.node_id), text);
     }
+    business_step::insert_vars(vars, &row.node_id, &row.structured_json);
 }
 
 /// What a person reads before they decide: the approval's text with the run's

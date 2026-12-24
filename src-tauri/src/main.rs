@@ -4,6 +4,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod alerts;
+mod business;
 mod commands;
 mod connection;
 mod keys;
@@ -632,6 +633,15 @@ fn open_app() {
             outlook::disconnect_outlook_account,
             outlook::list_outlook_folders,
             outlook::look_at_reply_draft,
+            business::list_app_connections,
+            business::save_app_connection,
+            business::check_app_connection,
+            business::choose_app_company,
+            business::remove_app_connection,
+            business::begin_app_sign_in,
+            business::finish_app_sign_in,
+            business::cancel_app_sign_in,
+            business::try_app_action,
             commands::diagnostics_bundle,
             commands::role_map_default,
             commands::list_templates,

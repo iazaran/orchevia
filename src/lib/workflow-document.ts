@@ -75,6 +75,7 @@ const configKeys = [
   'onItemFailure',
   'http',
   'website',
+  'appAction',
   'data',
   'waitSecs',
   'file',

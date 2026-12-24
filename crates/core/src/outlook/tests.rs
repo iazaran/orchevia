@@ -67,6 +67,33 @@ pub(super) fn service_of(client_id: &str) -> Option<Service> {
     })
 }
 
+/// A connected account whose Microsoft is at `port`, for the tests of the apps.
+pub(crate) fn connect_for_apps(db: &SqliteDb, port: u16, address: &str, more: &[&str]) {
+    let client = uuid::Uuid::new_v4().to_string();
+    (SERVICES.lock().unwrap())
+        .get_or_insert_with(HashMap::new)
+        .insert(client.clone(), port);
+    use_memory();
+    let id = format!("outlook-{client}");
+    vault().unwrap().write(&id, "renewal-0").unwrap();
+    change(db, |all| {
+        all.push(Account {
+            id,
+            name: "Emma".into(),
+            address: address.into(),
+            connected_at: Utc::now(),
+            personal: false,
+            problem: String::new(),
+            more: more.iter().map(|one| one.to_string()).collect(),
+            app: App {
+                client_id: client,
+                tenant: String::new(),
+            },
+        });
+    })
+    .unwrap();
+}
+
 #[derive(Clone, Debug)]
 struct Asked {
     method: String,
@@ -203,6 +230,7 @@ impl Microsoft {
             connected_at: Utc::now(),
             personal: false,
             problem: String::new(),
+            more: Vec::new(),
             app: App {
                 client_id: self.client.clone(),
                 tenant: String::new(),

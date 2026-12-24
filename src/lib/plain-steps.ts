@@ -5,10 +5,11 @@
 
 import { capital } from './capital';
 import type { AlertChannel } from './alerts';
+import { appActionTitle, appSetupProblem, type AppConnection } from './business-apps';
 import type { DataChange, DataOp } from './data-change';
 import type { KeyInfo } from './keys';
 import { replyDraftSetupProblem, type OutlookAccount } from './outlook';
-import { websiteMissing, type WebsiteExportInfo } from './web-export';
+import { websiteMissing, websiteText, type WebsiteExportInfo } from './web-export';
 import type { WebRequest } from './web-request';
 import type { NodeConfig, WorkflowNode } from './workflow';
 
@@ -23,7 +24,10 @@ export function setupProblem(
   services: readonly AlertChannel[],
   mailboxes: readonly OutlookAccount[] = [],
   websites: readonly WebsiteExportInfo[] = [],
+  apps: readonly AppConnection[] = [],
 ): string | null {
+  if (node.type === 'http' && node.config.appAction !== undefined)
+    return appSetupProblem(node.config.appAction, apps);
   if (node.type === 'http' && node.config.website !== undefined) {
     const { exportId, name } = node.config.website;
     // Without a choice, the check of the workflow says so.
@@ -76,6 +80,16 @@ export function webRequestText(request: WebRequest | undefined): string {
   return request?.keep === 'entries'
     ? `Reads the newest entries of ${site}`
     : `Reads ${site}`;
+}
+
+/** The same for every kind of web step. */
+export function webStepText({
+  http,
+  website,
+  appAction,
+}: Pick<NodeConfig, 'http' | 'website' | 'appAction'>): string {
+  if (appAction !== undefined) return appActionTitle(appAction);
+  return website === undefined ? webRequestText(http) : websiteText(website);
 }
 
 const CHANGE_TEXT: Record<DataOp['op'], string> = {

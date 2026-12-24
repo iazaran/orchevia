@@ -156,6 +156,15 @@ pub(crate) fn conflict(
             "This step reads a website.",
             TAKE_OUT,
         )),
+        NodeKind::Http if config.app_action.is_some() => {
+            let action = config.app_action.as_ref()?;
+            let name = action.known().map_or(action.app.as_str(), |(app, _)| &app.name);
+            Some(Conflict::new(
+                "local-step-outside",
+                format!("This step works with {name}, which is outside this computer."),
+                TAKE_OUT,
+            ))
+        }
         NodeKind::Http => match leads_here(&config.http.as_ref()?.url) {
             Some(true) => None,
             Some(false) => Some(Conflict::new(

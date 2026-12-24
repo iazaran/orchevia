@@ -90,7 +90,11 @@ export function mockReply(
 export class MockOutlook {
   /** Whether this build has the application ID of Orchevia. */
   builtIn = true;
-  private waiting: { again: string | null; done: (by: boolean) => void } | null = null;
+  private waiting: {
+    again: string | null;
+    more: readonly string[];
+    done: (by: boolean) => void;
+  } | null = null;
   private ended: Promise<boolean> | null = null;
 
   constructor(
@@ -133,7 +137,7 @@ export class MockOutlook {
   }
 
   /** Empty in place of Microsoft's page: the preview contacts nobody. */
-  begin(again?: string): string {
+  begin(again?: string, more: readonly string[] = []): string {
     if (!this.setup().canSignIn)
       throw new Error('This version of Orchevia cannot sign in to Microsoft yet.');
     if (again !== undefined && !this.accounts().some((one) => one.id === again))
@@ -143,6 +147,7 @@ export class MockOutlook {
       const timer = setTimeout(() => resolve(true), this.takes);
       this.waiting = {
         again: again ?? null,
+        more,
         done: (by) => {
           clearTimeout(timer);
           resolve(by);
@@ -164,7 +169,14 @@ export class MockOutlook {
       PEOPLE.find(({ id }) =>
         mine.again === null ? !all.some((one) => one.id === id) : id === mine.again,
       ) ?? PEOPLE[0];
-    const account = { ...person, connectedAt: new Date().toISOString() };
+    // What it allowed before stays allowed.
+    const before = all.find((one) => one.id === person.id)?.more ?? [];
+    const allowed = [...new Set([...before, ...mine.more])].sort();
+    const account: OutlookAccount = {
+      ...person,
+      connectedAt: new Date().toISOString(),
+      ...(allowed.length > 0 && { more: allowed }),
+    };
     this.store.set(
       ACCOUNTS,
       JSON.stringify([...all.filter((one) => one.id !== account.id), account]),

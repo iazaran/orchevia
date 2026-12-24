@@ -503,7 +503,7 @@ pub struct Failed {
     pub cancelled: bool,
     /// Whether the service has the request all the same.
     pub arrived: Arrived,
-    again: bool,
+    pub(crate) again: bool,
     pause: Option<Duration>,
 }
 
@@ -544,7 +544,51 @@ struct Ready {
     headers: reqwest::header::HeaderMap,
     body: Option<Vec<u8>>,
     signed: bool,
+    /// Go on to the address that the service names instead.
+    follow: bool,
     secrets: Vec<String>,
+}
+
+/// A request that another part of Orchevia made ready, such as an action of an
+/// app. Its secrets never show up in an answer or a message.
+pub(crate) struct Prepared {
+    pub method: Method,
+    pub url: reqwest::Url,
+    pub headers: reqwest::header::HeaderMap,
+    pub body: Option<Vec<u8>>,
+    /// It carries what opens an account, so it goes to no other address.
+    pub signed: bool,
+    pub follow: bool,
+    pub typed: bool,
+}
+
+/// Send it once. Any status is an answer.
+pub(crate) async fn send_prepared(
+    request: Prepared,
+    timeout: Duration,
+    most: usize,
+) -> Result<Fetched, Failed> {
+    if request.signed && request.url.scheme() != "https" && !is_this_computer(&request.url) {
+        return Err(
+            "A key is only sent to an address that starts with https://."
+                .to_string()
+                .into(),
+        );
+    }
+    let reach = Reach {
+        typed: request.typed,
+        only_reads: false,
+    };
+    let guard = Guard::new(&request.url, reach);
+    let ready = Ready {
+        url: request.url,
+        headers: request.headers,
+        body: request.body,
+        signed: request.signed,
+        follow: request.follow,
+        secrets: Vec::new(),
+    };
+    fetch(&ready, &guard, request.method, timeout, most).await
 }
 
 pub(crate) fn is_this_computer(url: &reqwest::Url) -> bool {
@@ -701,6 +745,7 @@ fn prepare(
         headers,
         body,
         signed: request.auth.is_some(),
+        follow: true,
         secrets,
     })
 }
@@ -893,17 +938,53 @@ fn explain(error: &reqwest::Error, host: &str) -> String {
     format!("The connection to {host} broke off.")
 }
 
-async fn once(
+/// What a service sent back, before anybody reads it.
+pub(crate) struct Fetched {
+    pub status: reqwest::StatusCode,
+    pub headers: reqwest::header::HeaderMap,
+    pub bytes: Vec<u8>,
+    /// There was more than anybody asked for.
+    pub cut: bool,
+    address: reqwest::Url,
+    pub arrived: Arrived,
+    moved: bool,
+}
+
+impl Fetched {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name)?.to_str().ok()
+    }
+
+    /// How long the service asks to wait.
+    pub fn pause(&self) -> Option<Duration> {
+        let text = self.header("retry-after")?;
+        text.trim().parse().ok().map(Duration::from_secs)
+    }
+}
+
+/// One request and everything that comes back, up to `most` bytes.
+async fn fetch(
     ready: &Ready,
     guard: &Arc<Guard>,
     method: Method,
     timeout: Duration,
-) -> Result<Answer, Failed> {
+    most: usize,
+) -> Result<Fetched, Failed> {
     let host = ready.url.host_str().unwrap_or_default().to_string();
     if !guard.allows(&ready.url) {
         return Err(guard.problem(&host).into());
     }
     let moved = Arc::new(AtomicBool::new(false));
+    let follow = if ready.follow {
+        redirects(
+            &ready.url,
+            ready.signed,
+            Arc::clone(&moved),
+            Arc::clone(guard),
+        )
+    } else {
+        reqwest::redirect::Policy::none()
+    };
     let mut client = reqwest::Client::builder();
     if guard.only_here {
         // A proxy would be another computer.
@@ -912,12 +993,7 @@ async fn once(
     let client = client
         .timeout(timeout)
         .connect_timeout(Duration::from_secs(20).min(timeout))
-        .redirect(redirects(
-            &ready.url,
-            ready.signed,
-            Arc::clone(&moved),
-            Arc::clone(guard),
-        ))
+        .redirect(follow)
         .dns_resolver(Arc::new(Finder(Arc::clone(guard))))
         // The address of a request can hold a key.
         .referer(false)
@@ -955,15 +1031,6 @@ async fn once(
         }
     })?;
     let status = response.status();
-    let header = |name| {
-        let value = response.headers().get(name);
-        value.and_then(|v| v.to_str().ok()).map(str::to_string)
-    };
-    let content_type = header(reqwest::header::CONTENT_TYPE).unwrap_or_default();
-    let content_type = crate::keys::hide(&content_type, &ready.secrets);
-    let pause = header(reqwest::header::RETRY_AFTER)
-        .and_then(|text| text.trim().parse().ok())
-        .map(Duration::from_secs);
     // The service has it, and its answer says what became of it.
     let arrived = if status.is_success() {
         Arrived::Yes
@@ -972,6 +1039,8 @@ async fn once(
     } else {
         Arrived::Maybe
     };
+    let headers = response.headers().clone();
+    let address = response.url().clone();
     let mut bytes = Vec::new();
     let mut cut = false;
     while let Some(chunk) = response.chunk().await.map_err(|error| Failed {
@@ -979,13 +1048,44 @@ async fn once(
         arrived,
         ..Failed::from(explain(&error, &host))
     })? {
-        let room = MAX_ANSWER - bytes.len();
+        let room = most - bytes.len();
         bytes.extend_from_slice(chunk.get(..room.min(chunk.len())).unwrap_or(&chunk));
         if chunk.len() > room {
             cut = true;
             break;
         }
     }
+    Ok(Fetched {
+        status,
+        headers,
+        bytes,
+        cut,
+        address,
+        arrived,
+        moved: moved.load(Ordering::SeqCst),
+    })
+}
+
+async fn once(
+    ready: &Ready,
+    guard: &Arc<Guard>,
+    method: Method,
+    timeout: Duration,
+) -> Result<Answer, Failed> {
+    let host = ready.url.host_str().unwrap_or_default().to_string();
+    let fetched = fetch(ready, guard, method, timeout, MAX_ANSWER).await?;
+    let content_type = fetched.header("content-type").unwrap_or_default();
+    let content_type = crate::keys::hide(content_type, &ready.secrets);
+    let pause = fetched.pause();
+    let Fetched {
+        status,
+        bytes,
+        cut,
+        address,
+        arrived,
+        moved,
+        ..
+    } = fetched;
     if bytes.contains(&0) {
         return Err(Failed {
             arrived,
@@ -1006,7 +1106,7 @@ async fn once(
         text: crate::keys::hide(&text, &ready.secrets),
         cut,
         note: None,
-        address: without_secrets(response.url(), &ready.secrets),
+        address: without_secrets(&address, &ready.secrets),
         tries: 1,
     };
     if status.is_success() {
@@ -1032,7 +1132,7 @@ async fn once(
         cancelled: false,
         arrived,
         // The page after a redirect says it only for itself.
-        again: (status.as_u16() == 429 && !moved.load(Ordering::SeqCst))
+        again: (status.as_u16() == 429 && !moved)
             || (method.repeatable() && matches!(status.as_u16(), 500 | 502..=504)),
         pause: pause.filter(|_| busy),
     })

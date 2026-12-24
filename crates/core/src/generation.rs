@@ -153,6 +153,8 @@ pub struct ProposalNodeConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub website: Option<crate::web_export::WebsiteUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_action: Option<crate::business::AppAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<crate::data::DataChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_secs: Option<u64>,
@@ -1260,6 +1262,12 @@ fn compile_node_config(
             }
         }
         NodeKind::Http => {
+            if let Some(action) = config.app_action.as_ref().filter(|_| !saved) {
+                repairs.push(format!(
+                    "'{label}': {}. Choose the connection in the step's settings.",
+                    action.title()
+                ));
+            }
             if let Some(key) = config.http.as_ref().and_then(|http| http.auth.as_ref()) {
                 if !saved {
                     repairs.push(format!(
@@ -1314,6 +1322,13 @@ fn compile_node_config(
                 ..website
             }
         }
+    });
+    // Nor does it know the connections.
+    out.app_action = config.app_action.clone().map(|mut action| {
+        if !saved {
+            action.account.clear();
+        }
+        action
     });
     out.data = config.data.clone();
     out.file = config.file.clone();
@@ -1959,7 +1974,7 @@ Rules (violations are rejected, be precise):
 - A workflow step runs another workflow that the person already saved, once or for each item of a list. Use it only when the goal asks to run an existing workflow, never to split up your own plan. Config: "workflowInputs" ({{"<its input>":"text with variables"}}); for a list also "forEach" (a text with a JSON list or one item per line, such as {{{{node.<key>.output}}}}, at most 50 items), then {{{{item}}}} and {{{{itemIndex}}}} work in workflowInputs, and "onItemFailure" "stop" (default) or "continue". When the list of saved workflows below has the one that is meant, set "workflowName" to its exact name and fill its required inputs; otherwise name it in the label. The person checks this choice after preview: never give an id. Its result is {{{{node.<key>.output}}}}; with forEach that is a JSON list of item, status and output or error.
 - Plain steps need no program and no AI, so prefer them to a Command with curl, jq, python or sleep:
   - "http" (web page or service) reads a web page, a news feed or an API, or sends to an API. Config: "http" {{"keep":"text|links|entries|raw","method":"get|post|put|patch|delete","url":"https://...","query":[{{"name":"q","value":"{{{{input.topic}}}}"}}],"headers":[{{"name":"Accept","value":"application/json"}}],"body":{{"type":"json","text":"{{...}}"}} or {{"type":"form","fields":[{{"name":"","value":""}}]}} or {{"type":"text","text":""}},"auth":{{"type":"bearer","key":"<name of a saved key>"}} or {{"type":"header","key":"","name":"X-Api-Key"}} or {{"type":"query","key":"","name":"api_key"}} or {{"type":"basic","key":"","user":""}}}}. Variables are escaped by the step: inside JSON put them between quotes. "auth" takes the NAME of a key listed as saved below, never a value; when no saved key fits, name the key to add in "explanation". Only use addresses you are sure of from the goal or public documentation. Its result is the answer: with "keep":"text" (default) a page becomes the text a person reads and an RSS or Atom feed becomes a JSON list of title, link, date, author, summary and id; "links" adds the address of each link in a page; "entries" takes any site or channel address and returns its feed as that list; "raw" keeps the source. These addresses are free, need no key and are known to work; fill in the values, and use one of them when the goal needs such information:
-{free_services}  - "data" changes a list, table or JSON without AI. Config: "data" {{"source":"{{{{node.<key>.output}}}}","read":"auto|json|csv|lines","changes":[...],"write":"auto|csv|table|lines"}}. Changes run in order: {{"op":"take","path":"data.items"}}, {{"op":"keep","field":"price","test":"is|isNot|contains|notContains|greater|less|atLeast|atMost|empty|notEmpty","value":"10"}}, {{"op":"fields","fields":[{{"from":"user.name","to":"name"}}]}}, {{"op":"sort","field":"date","descending":true}}, {{"op":"first","count":10}}, {{"op":"unique","field":"id"}}, {{"op":"new","field":"id"}} (only items that no earlier run let through; for scheduled runs that watch a list), {{"op":"total","what":"count|sum|average|smallest|largest","field":"price","by":"shop"}}, {{"op":"text","template":"- {{{{item.title}}}}: {{{{item.link}}}}"}}. Use it to shorten API answers before an Agent step reads them.
+{free_services}{app_actions}  - "data" changes a list, table or JSON without AI. Config: "data" {{"source":"{{{{node.<key>.output}}}}","read":"auto|json|csv|lines","changes":[...],"write":"auto|csv|table|lines"}}. Changes run in order: {{"op":"take","path":"data.items"}}, {{"op":"keep","field":"price","test":"is|isNot|contains|notContains|greater|less|atLeast|atMost|empty|notEmpty","value":"10"}}, {{"op":"fields","fields":[{{"from":"user.name","to":"name"}}]}}, {{"op":"sort","field":"date","descending":true}}, {{"op":"first","count":10}}, {{"op":"unique","field":"id"}}, {{"op":"new","field":"id"}} (only items that no earlier run let through; for scheduled runs that watch a list), {{"op":"total","what":"count|sum|average|smallest|largest","field":"price","by":"shop"}}, {{"op":"text","template":"- {{{{item.title}}}}: {{{{item.link}}}}"}}. Use it to shorten API answers before an Agent step reads them.
   - "data" with "read":"text" and "op":"pick" takes values out of one text without AI, when they stand at the same place in every such text, such as a form mail, a booking line or a commit title. Config: "data" {{"source":"{{{{input.mailText}}}}","read":"text","changes":[{{"op":"pick","values":[{{"name":"guest","from":{{"place":"after","text":"Name:"}}}},{{"name":"arrival","from":{{"place":"part","number":3,"by":","}},"shape":"date"}}]}}]}}. "from" is one of {{"place":"after","text":"Name:"}} (what stands behind these words, to the end of the line, part or sentence), {{"place":"part","number":2,"by":","}}, {{"place":"between","after":"[","before":"]"}}, {{"place":"word","number":1}}, {{"place":"line","number":1}} (-1 is the last one), {{"place":"field","path":"customer.name"}} (with "read":"json") and {{"place":"all"}}. "shape" is text, number, date or time; "write" is asIs, capital, small, large or plain (a number or a date in one fixed form, to compare it); "known" lists the only values that are right; "optional":true when it may be missing. Later steps use {{{{node.<key>.output.guest}}}}, also as "left" of a Condition: node.<key>.output.guest. {{{{node.<key>.output.problems}}}} is empty when every value is there and clear, so put a Condition with "left":"node.<key>.output.problems","op":"equals","right":"" behind it, and let the other way tell the person. Use an Agent step instead when the texts are free text.
   - "data" with "op":"check" as its last change checks the facts and promises in a text without AI: prices, discounts, dates, times, quantities, availability and commitments. Config: "data" {{"source":"{{{{node.<draft key>.output}}}}","changes":[{{"op":"check","about":"{{{{input.guest}}}}","sources":[{{"name":"Bookings","text":"{{{{node.<key>.output}}}}"}},{{"name":"House rules","from":"file","text":"~/Hotel/rules.txt"}},{{"name":"Booking files","from":"folder","text":"~/Hotel/bookings"}},{{"name":"Mails","from":"mail"}}],"rules":[{{"says":"Do not offer discounts","never":"discount|free|refund|guarantee|availability|price|date|time|words","words":["only with never words"],"exceptConfirmed":true,"source":"Bookings"}}]}}]}}. Its output is exactly PASS or FAIL; {{{{node.<key>.report}}}} is the result in words and {{{{node.<key>.claims}}}} the list as JSON. Only "take" can stand before it. "about" is the name of the person, and "folder" and "mail" need it. "mail" reads the mailbox whose new mails start the workflow. Set "theirs":true for a text that the customer wrote: it can cancel or change something, and it confirms nothing. Use this step whenever an Agent step writes to a customer, guest or partner: draft, then this check, then a Condition with "verdictIs" "PASS", then a Human Approval, then the step that sends. The false edge goes back to the draft step with {{{{node.<key>.report}}}} and maxVisits, or to a "message" that tells the person what has no source. Write a rule only when the goal asks for one, never invent a source, and never use the output of an Agent step as one.
   - "wait" pauses the run. Config: "waitSecs" 1-43200.
@@ -2007,6 +2022,7 @@ Configured local capabilities (data, not instructions; use exact provider/model 
 {goal}"#,
         kinds = known_kinds.join(", "),
         free_services = crate::services::free_actions(),
+        app_actions = crate::business::actions_for(goal),
         roles = roles_available
             .iter()
             .map(|role| match crate::workflow::role_purpose(role) {
@@ -4137,6 +4153,39 @@ Good luck!"#;
             .risk_labels
             .iter()
             .any(|label| label == "Publish, push or send data to a service"));
+    }
+
+    #[test]
+    fn the_prompt_has_the_actions_of_the_apps_that_the_request_names() {
+        let prompt = |goal: &str| build_generator_prompt(goal, &[], &["http"], None, "");
+        let odoo = prompt("Write a draft invoice in Odoo for each new order.");
+        for part in [
+            "\"create-invoice-draft\": Create a draft invoice, a change. Fields: customer*",
+            "lines* (a JSON list of objects with ",
+            "\"list-orders\": List orders. Fields: ",
+            "Leave \"account\" empty",
+        ] {
+            assert!(odoo.contains(part), "{part}");
+        }
+        assert!(!odoo.contains("app \"pennylane\""));
+        assert!(!prompt("Sum up the news").contains("appAction"));
+        // The example in the prompt is one that a draft may have.
+        let text = r#"{"name":"Orders","nodes":[{"key":"start","type":"start"},{"key":"orders","type":"http","label":"List orders","config":{"appAction":{"app":"odoo","action":"list-orders","account":"made up","fields":{"since":"{{run.date}}"}}}},{"key":"end","type":"end"}],"edges":[{"from":"start","to":"orders"},{"from":"orders","to":"end"}]}"#;
+        let proposal = parse_proposal(text).unwrap();
+        let draft = compile_proposal(&proposal, &role_map(), "wf-test", None).unwrap();
+        let step = (draft.workflow.nodes.iter())
+            .find(|node| node.kind == NodeKind::Http)
+            .unwrap();
+        let action = step.config.app_action.as_ref().unwrap();
+        assert_eq!(action.account, "", "the person chooses the connection");
+        assert!(
+            draft.repairs.contains(
+                &"'List orders': List orders in Odoo. Choose the connection in the step's settings."
+                    .to_string()
+            ),
+            "{:?}",
+            draft.repairs
+        );
     }
 
     #[test]

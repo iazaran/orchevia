@@ -21,6 +21,13 @@ import {
   factCheckOf,
   type DataChange,
 } from './data-change';
+import {
+  appActionChanges,
+  appActionProblems,
+  appActionReferences,
+  givesAppValue,
+  type AppAction,
+} from './business-apps';
 import type { NotReady } from './fact-check';
 import { websiteStepProblems, type WebsiteUse } from './web-export';
 import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
@@ -391,6 +398,8 @@ export interface NodeConfig {
   http?: WebRequest;
   /** Instead of `http`: a website that the person showed (v1.2.0). */
   website?: WebsiteUse;
+  /** Instead of `http`: a ready action of a business app (v1.2.0). */
+  appAction?: AppAction;
   /** "Work on a list" steps only (v1.2.0). */
   data?: DataChange;
   /** "Wait" steps only (v1.2.0): 1 second to 12 hours. */
@@ -1070,7 +1079,13 @@ export function isPublicationStep(node: WorkflowNode): boolean {
   if (explicit !== undefined) return explicit && !ROUTING_KINDS.has(node.type);
   // Another workflow can publish anything, so feedback is handled first.
   if (node.type === 'workflow' || node.type === 'message') return true;
-  if (node.type === 'http') return (node.config.http?.method ?? 'get') !== 'get';
+  if (node.type === 'http') {
+    const { http, appAction } = node.config;
+    return (
+      (http?.method ?? 'get') !== 'get' ||
+      (appAction !== undefined && appActionChanges(appAction))
+    );
+  }
   const op = node.config.githubOp?.op;
   return (
     node.type === 'github' &&
@@ -1237,6 +1252,7 @@ export const VALIDATION_CODES = [
   'nested-settings-misplaced',
   'http-invalid',
   'http-key-in-header',
+  'app-connection-missing',
   'data-invalid',
   'file-invalid',
   'wait-time-invalid',
@@ -1611,7 +1627,11 @@ function variableRefProblem(
       if (!nodeIds.has(second)) return `'${name}': there is no step '${second}'.`;
       return third === undefined ||
         NODE_FIELDS.includes(third) ||
-        wf.nodes.some((node) => node.id === second && valuesOf(node).includes(third)) ||
+        wf.nodes.some(
+          (node) =>
+            node.id === second &&
+            (valuesOf(node).includes(third) || givesAppValue(node, third)),
+        ) ||
         (CHECK_FIELDS.includes(third) &&
           wf.nodes.some((node) => node.id === second && checksFacts(node)))
         ? null
@@ -1680,7 +1700,18 @@ function plainStepIssues(
   const { config } = node;
   const issues: [ValidationCode, string, 'warning'?][] = [];
   let names: string[] = [];
-  if (node.type === 'http' && config.website !== undefined) {
+  if (node.type === 'http' && config.appAction !== undefined) {
+    if ((config.http ?? config.website) !== undefined)
+      issues.push([
+        'http-invalid',
+        'This step works with an app, so it cannot have an address or a website too.',
+      ]);
+    for (const [hint, message] of appActionProblems(config.appAction))
+      issues.push(
+        hint ? ['app-connection-missing', message, 'warning'] : ['http-invalid', message],
+      );
+    names = appActionReferences(config.appAction);
+  } else if (node.type === 'http' && config.website !== undefined) {
     for (const message of websiteStepProblems(config.website, config.http !== undefined))
       issues.push(['http-invalid', message]);
   } else if (node.type === 'http') {
@@ -2407,7 +2438,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         break;
     }
     if (
-      (node.type !== 'http' && (config.http ?? config.website) !== undefined) ||
+      (node.type !== 'http' &&
+        (config.http ?? config.website ?? config.appAction) !== undefined) ||
       (node.type !== 'data' && config.data !== undefined) ||
       (node.type !== 'wait' && config.waitSecs !== undefined) ||
       (node.type !== 'file' && config.file !== undefined) ||

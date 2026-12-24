@@ -1,3 +1,4 @@
+import { appActionChanges, appActionSaves } from './business-apps';
 import { writesFile } from './file-step';
 import { projectScope } from './memory';
 import { hasFullAccess, usesBrowser } from './agents';
@@ -383,6 +384,10 @@ export function workflowRisks(
         risks.add('webAccess');
         // Whether feedback is asked before it changes nothing here.
         if ((config.http?.method ?? 'get') !== 'get') risks.add('remoteWrite');
+        if (config.appAction !== undefined) {
+          if (appActionChanges(config.appAction)) risks.add('remoteWrite');
+          if (appActionSaves(config.appAction)) risks.add('localWrite');
+        }
         break;
       case 'message':
         // A draft stays in the person's own mailbox at Microsoft.

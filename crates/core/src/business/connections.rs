@@ -1,0 +1,648 @@
+//! The connections to business apps: which app, which account or company, and
+//! the name of the key that opens it. The key itself stays in the credential
+//! store of the computer (`keys.rs`). The apps of Microsoft use the accounts
+//! that are connected for mail (`outlook.rs`).
+
+use super::calls::{Door, Trouble, Way};
+use super::catalog::{app, App, SignInKind, Wire, MICROSOFT};
+use super::fields;
+use super::fill::Scope;
+use crate::db::SqliteDb;
+use crate::outlook;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+const CONNECTIONS: &str = "apps.connections";
+const MAX_CONNECTIONS: usize = 40;
+
+/// The company or the organisation in the app.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Company {
+    pub id: String,
+    pub name: String,
+}
+
+/// A connection as it is kept. Nothing here opens anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Connection {
+    pub app: String,
+    pub name: String,
+    #[serde(default)]
+    pub settings: BTreeMap<String, String>,
+    /// The name of its key.
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub company: Option<Company>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<DateTime<Utc>>,
+    /// What the person has to do before it works again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub problem: String,
+    /// The stand-in for the app. Only tests have one.
+    #[cfg(test)]
+    #[serde(default)]
+    pub base: String,
+}
+
+/// What the interface shows of a connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionInfo {
+    /// `microsoft` for all apps of Microsoft.
+    pub app: String,
+    pub name: String,
+    pub settings: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub company: Option<Company>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub problem: String,
+    /// The name of its key among the saved ones. Never the key.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key_name: String,
+    /// The mailbox behind an account of Microsoft, and what it allows.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mailbox: String,
+    pub personal: bool,
+    pub allowed: Vec<String>,
+}
+
+/// A connection that was saved. With several companies the person still has to
+/// choose one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Saved {
+    pub connection: ConnectionInfo,
+    pub companies: Vec<Company>,
+}
+
+/// What the person fills in.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NewConnection {
+    pub app: String,
+    pub name: String,
+    pub settings: BTreeMap<String, String>,
+    /// Absent: the key that is saved stays.
+    pub key: Option<String>,
+}
+
+impl From<Connection> for ConnectionInfo {
+    fn from(one: Connection) -> Self {
+        Self {
+            app: one.app,
+            name: one.name,
+            settings: one.settings,
+            company: one.company,
+            checked_at: one.checked_at,
+            problem: one.problem,
+            key_name: one.key,
+            mailbox: String::new(),
+            personal: false,
+            allowed: Vec::new(),
+        }
+    }
+}
+
+fn parse(text: Option<&str>) -> Vec<Connection> {
+    text.and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_default()
+}
+
+fn all(db: &SqliteDb) -> Result<Vec<Connection>, String> {
+    let text = db.get_setting(CONNECTIONS).map_err(|e| e.to_string())?;
+    Ok(parse(text.as_deref()))
+}
+
+fn change<R>(db: &SqliteDb, by: impl FnOnce(&mut Vec<Connection>) -> R) -> Result<R, String> {
+    db.change_setting(CONNECTIONS, |text| {
+        let mut all = parse(text);
+        let result = by(&mut all);
+        (serde_json::to_string(&all).unwrap_or_default(), result)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Every connection, the accounts of Microsoft too.
+pub fn list(db: &SqliteDb) -> Result<Vec<ConnectionInfo>, String> {
+    let mut found: Vec<ConnectionInfo> = all(db)?.into_iter().map(Into::into).collect();
+    for account in outlook::list(db)? {
+        found.push(ConnectionInfo {
+            app: MICROSOFT.into(),
+            name: account.address,
+            settings: BTreeMap::new(),
+            company: None,
+            checked_at: Some(account.connected_at),
+            problem: account.problem,
+            key_name: String::new(),
+            mailbox: account.id,
+            personal: account.personal,
+            allowed: account.more,
+        });
+    }
+    Ok(found)
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
+}
+
+/// The connection that a step names.
+pub fn find(db: &SqliteDb, app: &App, name: &str) -> Result<ConnectionInfo, String> {
+    let family = app.family();
+    list(db)?
+        .into_iter()
+        .find(|one| one.app == family && same(&one.name, name))
+        .ok_or_else(|| {
+            format!(
+                "The connection “{}” to {} is not on this computer. Choose another one in the step, or connect it again.",
+                name.trim(),
+                app.name
+            )
+        })
+}
+
+/// Which connections there are, for an approval that goes on by itself: with
+/// other ones it asks again.
+pub(crate) fn rights(db: &SqliteDb) -> serde_json::Value {
+    let all = list(db).unwrap_or_default();
+    all.iter()
+        .map(|one| serde_json::json!([one.app, one.name, one.settings, one.company, one.allowed]))
+        .collect()
+}
+
+/// The saved key behind a connection.
+pub(crate) fn key_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
+    kept(db, app, name).ok().map(|one| one.key)
+}
+
+/// Why a step with this connection cannot start, if it cannot.
+pub fn missing(db: &SqliteDb, app: &App, name: &str, scopes: bool) -> Option<String> {
+    let found = match find(db, app, name) {
+        Ok(found) => found,
+        Err(problem) => return Some(problem),
+    };
+    if !found.problem.is_empty() {
+        return Some(format!("{}: {}", found.name, found.problem));
+    }
+    let lacks = (app.sign_in.scopes.iter()).any(|one| !found.allowed.contains(one));
+    if scopes && lacks {
+        return Some(format!(
+            "{} may not use {} yet. Open the step and choose “Sign in to allow it”.",
+            found.name, app.name
+        ));
+    }
+    if app.who.as_ref().is_some_and(|who| who.list.is_some()) && found.company.is_none() {
+        return Some(format!(
+            "Choose the company of the connection “{}” to {} in Settings under Keys.",
+            found.name, app.name
+        ));
+    }
+    None
+}
+
+fn name_problem(name: &str) -> Option<&'static str> {
+    if name.is_empty() {
+        return Some("Give the connection a name.");
+    }
+    let odd = name.chars().any(char::is_control) || name.contains(['{', '}']);
+    (name.chars().count() > 60 || odd)
+        .then_some("The name of a connection has up to 60 letters on one line.")
+}
+
+/// A name for the key that says what it is for, and that no other key has.
+fn key_name(db: &SqliteDb, app: &App, name: &str) -> Result<String, String> {
+    let word: String = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let word: Vec<&str> = word.split('-').filter(|part| !part.is_empty()).collect();
+    let mut wanted = format!("{}-{}", app.id, word.join("-"));
+    if word.join("-") == app.id || word.is_empty() {
+        wanted.clone_from(&app.id);
+    }
+    wanted.truncate(34);
+    let wanted = wanted.trim_end_matches('-').to_string();
+    let taken: Vec<String> = (crate::keys::list(db)?.into_iter())
+        .map(|key| key.name.to_lowercase())
+        .collect();
+    let free = |name: &String| !taken.contains(name);
+    Ok(std::iter::once(wanted.clone())
+        .chain((2..1000).map(|count| format!("{wanted}-{count}")))
+        .find(free)
+        .unwrap_or(wanted))
+}
+
+/// Check the settings of an app as the person typed them.
+fn settings_of(
+    app: &App,
+    typed: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut clean = BTreeMap::new();
+    for field in &app.settings {
+        let text = typed.get(&field.name).map_or("", |text| text.trim());
+        let text = if text.is_empty() {
+            &field.default
+        } else {
+            text
+        };
+        if let Some(value) = fields::one(field, text)? {
+            clean.insert(field.name.clone(), super::fill::text_of(&value));
+        }
+    }
+    let old = app.wire == Some(Wire::Odoo) && clean.get("version").is_some_and(|v| v == "old");
+    let lacks = |name: &str| !clean.contains_key(name);
+    if old && (lacks("database") || lacks("user")) {
+        return Err("Odoo 14 to 18 needs the database and the email that you sign in with.".into());
+    }
+    Ok(clean)
+}
+
+/// Where the key of a connection may go.
+fn hosts(app: &App, settings: &BTreeMap<String, String>) -> Vec<String> {
+    if app.hosts.is_empty() {
+        settings.get("address").cloned().into_iter().collect()
+    } else {
+        app.hosts.clone()
+    }
+}
+
+/// The host that a saved connection leads to.
+pub(crate) fn host_of(db: &SqliteDb, app: &App, name: &str) -> Option<String> {
+    let found = find(db, app, name).ok()?;
+    hosts(app, &found.settings).into_iter().next()
+}
+
+/// Check a connection, with its key, and keep both. An existing one with the
+/// same name is changed.
+pub async fn save(db: &SqliteDb, new: NewConnection) -> Result<Saved, String> {
+    let app = app(&new.app).ok_or("Orchevia does not know this app.")?;
+    if matches!(app.sign_in.kind, SignInKind::Microsoft | SignInKind::Sage) {
+        return Err(format!("{} is connected by signing in.", app.name));
+    }
+    let (connection, secret) = prepare(db, app, &new)?;
+    keep_checked(db, app, connection, &secret).await
+}
+
+/// Read what the person typed, without a request.
+pub(super) fn prepare(
+    db: &SqliteDb,
+    app: &'static App,
+    new: &NewConnection,
+) -> Result<(Connection, String), String> {
+    let name = new.name.trim().to_string();
+    if let Some(problem) = name_problem(&name) {
+        return Err(problem.into());
+    }
+    let known = all(db)?;
+    let old = known
+        .iter()
+        .find(|one| one.app == app.id && same(&one.name, &name));
+    if old.is_none() && known.len() >= MAX_CONNECTIONS {
+        return Err(format!("Up to {MAX_CONNECTIONS} connections can be saved."));
+    }
+    let settings = settings_of(app, &new.settings)?;
+    let typed = new
+        .key
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty());
+    let secret = match (typed, old) {
+        (Some(key), _) => key.to_string(),
+        (None, Some(old)) => {
+            // A key that is saved goes on only to where it went before.
+            if hosts(app, &old.settings) != hosts(app, &settings) {
+                return Err(format!(
+                    "With another address, paste the {} again.",
+                    app.sign_in.key_label
+                ));
+            }
+            crate::keys::read(&old.key)?.value
+        }
+        (None, None) => return Err(format!("Paste the {}.", app.sign_in.key_label)),
+    };
+    let key = match old {
+        Some(old) => old.key.clone(),
+        None => key_name(db, app, &name)?,
+    };
+    let company = old
+        .filter(|old| old.settings == settings && typed.is_none())
+        .and_then(|old| old.company.clone());
+    Ok((
+        Connection {
+            app: app.id.clone(),
+            name: old.map_or(name, |old| old.name.clone()),
+            settings,
+            key,
+            company,
+            checked_at: None,
+            problem: String::new(),
+            #[cfg(test)]
+            base: old.map_or(String::new(), |old| old.base.clone()),
+        },
+        secret,
+    ))
+}
+
+/// Look whether it opens the app, then keep it.
+pub(super) async fn keep_checked(
+    db: &SqliteDb,
+    app: &'static App,
+    mut connection: Connection,
+    secret: &str,
+) -> Result<Saved, String> {
+    let mut door = Door::with(db, app, &connection, secret)?;
+    door.typed = true;
+    let companies = door.check().await.map_err(|trouble| trouble.message)?;
+    choose(&mut connection, &companies);
+    connection.checked_at = Some(Utc::now());
+    crate::keys::save(
+        db,
+        &connection.key,
+        Some(secret),
+        &hosts(app, &connection.settings),
+    )?;
+    forget_companies();
+    put(db, connection.clone())?;
+    Ok(saved(connection, companies))
+}
+
+fn saved(connection: Connection, companies: Vec<Company>) -> Saved {
+    let chosen = connection.company.is_some();
+    Saved {
+        connection: connection.into(),
+        companies: if chosen { Vec::new() } else { companies },
+    }
+}
+
+/// The company that was chosen before, or the only one.
+fn choose(connection: &mut Connection, companies: &[Company]) {
+    let before = connection.company.take();
+    let same = before.and_then(|before| companies.iter().find(|one| one.id == before.id));
+    let only = match companies {
+        [only] => Some(only),
+        _ => None,
+    };
+    connection.company = same.or(only).cloned();
+}
+
+fn put(db: &SqliteDb, new: Connection) -> Result<(), String> {
+    change(db, |all| {
+        match (all.iter_mut()).find(|one| one.app == new.app && same(&one.name, &new.name)) {
+            Some(old) => *old = new,
+            None => all.push(new),
+        }
+    })
+}
+
+fn kept(db: &SqliteDb, app: &App, name: &str) -> Result<Connection, String> {
+    all(db)?
+        .into_iter()
+        .find(|one| one.app == app.id && same(&one.name, name))
+        .ok_or_else(|| format!("The connection “{}” is not on this computer.", name.trim()))
+}
+
+/// Look whether a connection still works, and which company it opens now.
+pub async fn check(db: &SqliteDb, app_id: &str, name: &str) -> Result<Saved, String> {
+    let app = app(app_id).ok_or("Orchevia does not know this app.")?;
+    let mut connection = kept(db, app, name)?;
+    let looked = match Door::of(db, app, &connection) {
+        Ok(door) => door.check().await,
+        Err(problem) => Err(Trouble::here(problem)),
+    };
+    forget_companies();
+    match looked {
+        Ok(companies) => {
+            // The person asked for this look, so what it opens now counts.
+            choose(&mut connection, &companies);
+            connection.checked_at = Some(Utc::now());
+            connection.problem = String::new();
+            put(db, connection.clone())?;
+            Ok(saved(connection, companies))
+        }
+        Err(trouble) => {
+            if matches!(trouble.status, 401) {
+                note(db, app, name, &trouble.message);
+            }
+            Err(trouble.message)
+        }
+    }
+}
+
+/// Choose one of several companies.
+pub async fn choose_company(
+    db: &SqliteDb,
+    app_id: &str,
+    name: &str,
+    company: &str,
+) -> Result<ConnectionInfo, String> {
+    let app = app(app_id).ok_or("Orchevia does not know this app.")?;
+    let mut connection = kept(db, app, name)?;
+    let door = Door::of(db, app, &connection)?;
+    let companies = door.check().await.map_err(|trouble| trouble.message)?;
+    let chosen = companies.into_iter().find(|one| one.id == company);
+    connection.company = Some(chosen.ok_or("The key does not open this company any more.")?);
+    connection.checked_at = Some(Utc::now());
+    connection.problem = String::new();
+    forget_companies();
+    put(db, connection.clone())?;
+    Ok(connection.into())
+}
+
+/// Forget a connection and its key. The key goes first: it must not stay
+/// behind unseen.
+pub async fn remove(db: &SqliteDb, app_id: &str, name: &str) -> Result<(), String> {
+    let app = app(app_id).ok_or("Orchevia does not know this app.")?;
+    let connection = kept(db, app, name)?;
+    if app.sign_in.kind == SignInKind::Sage {
+        super::sage::forget(&connection.key).await?;
+    }
+    crate::keys::remove(db, &connection.key)?;
+    forget_companies();
+    change(db, |all| {
+        all.retain(|one| !(one.app == connection.app && one.name == connection.name));
+    })
+}
+
+/// Note what the person has to do, or that all is well again.
+pub(super) fn note(db: &SqliteDb, app: &App, name: &str, problem: &str) {
+    let known = all(db).unwrap_or_default();
+    let differs =
+        |one: &Connection| one.app == app.id && same(&one.name, name) && one.problem != problem;
+    if known.iter().any(differs) {
+        let _ = change(db, |all| {
+            for one in all.iter_mut().filter(|one| differs(one)) {
+                one.problem = problem.to_string();
+            }
+        });
+    }
+}
+
+// -- Opening the door -------------------------------------------------------------
+
+impl<'a> Door<'a> {
+    /// The way into an app with the connection that a step names.
+    pub fn open(db: &'a SqliteDb, app: &'static App, name: &str) -> Result<Self, String> {
+        if app.sign_in.kind == SignInKind::Microsoft {
+            let account = find(db, app, name)?;
+            if let Some(problem) = missing(db, app, name, true) {
+                return Err(problem);
+            }
+            return Ok(Self::new(
+                db,
+                app,
+                account.name,
+                Scope::default(),
+                String::new(),
+                Way::Microsoft {
+                    mailbox: account.mailbox,
+                },
+            ));
+        }
+        if let Some(problem) = missing(db, app, name, true) {
+            return Err(problem);
+        }
+        Self::of(db, app, &kept(db, app, name)?)
+    }
+
+    pub(super) fn of(
+        db: &'a SqliteDb,
+        app: &'static App,
+        connection: &Connection,
+    ) -> Result<Self, String> {
+        let key = crate::keys::read(&connection.key)?;
+        // What the credential store allows counts, not the list.
+        for host in hosts(app, &connection.settings) {
+            if !crate::keys::may_go_to(&key.hosts, &host) {
+                return Err(format!(
+                    "The key '{}' may not go to {host}. Add this address to the key in Settings under Keys if you trust it.",
+                    connection.key
+                ));
+            }
+        }
+        Self::with(db, app, connection, &key.value)
+    }
+
+    /// With a key that may not be saved yet.
+    pub(super) fn with(
+        db: &'a SqliteDb,
+        app: &'static App,
+        connection: &Connection,
+        secret: &str,
+    ) -> Result<Self, String> {
+        let mut scope = Scope::default();
+        for (name, value) in &connection.settings {
+            scope.set(format!("settings.{name}"), value.clone().into());
+        }
+        if let Some(company) = &connection.company {
+            // Odoo and Billit want a number.
+            let id = &company.id;
+            let id = id
+                .parse::<i64>()
+                .map_or_else(|_| id.clone().into(), Into::into);
+            scope.set("connection.company", id);
+        }
+        let base = super::fill::fill_path(&app.base.clone().into(), &scope)?;
+        #[cfg(test)]
+        let base = if connection.base.is_empty() {
+            base
+        } else {
+            connection.base.clone()
+        };
+        let way = Way::of(app, connection, &scope, secret)?;
+        let mut door = Self::new(db, app, connection.name.clone(), scope, base, way);
+        door.company.clone_from(&connection.company);
+        Ok(door)
+    }
+
+    /// Before something is changed: the key still opens the company that the
+    /// person connected.
+    pub async fn same_company(&self) -> Result<(), Trouble> {
+        let Some(company) = self.company.as_ref().filter(|_| self.app.who.is_some()) else {
+            return Ok(());
+        };
+        let place = format!("{}\0{}\0{}", self.app.id, self.name, company.id);
+        if seen_lately(&place) {
+            return Ok(());
+        }
+        let companies = self.check().await?;
+        if companies.iter().any(|one| one.id == company.id) {
+            see(place);
+            return Ok(());
+        }
+        let now: Vec<&str> = companies.iter().map(|one| one.name.as_str()).collect();
+        Err(Trouble::here(format!(
+            "The connection “{}” was made for {}, but its key now opens {}. Nothing was changed. Choose “Check” in Settings under Keys if this is right.",
+            self.name,
+            company.name,
+            if now.is_empty() { "no company".into() } else { now.join(", ") }
+        )))
+    }
+}
+
+/// Which connections were looked at a moment ago.
+static LOOKED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+const LATELY: Duration = Duration::from_secs(120);
+
+fn seen_lately(place: &str) -> bool {
+    let looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner);
+    (looked.as_ref().and_then(|all| all.get(place))).is_some_and(|at| at.elapsed() < LATELY)
+}
+
+fn see(place: String) {
+    let mut looked = LOOKED.lock().unwrap_or_else(PoisonError::into_inner);
+    looked
+        .get_or_insert_with(HashMap::new)
+        .insert(place, Instant::now());
+}
+
+fn forget_companies() {
+    *LOOKED.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+/// For work that goes on after the caller is gone.
+pub(super) type Db = Arc<SqliteDb>;
+
+/// Tests connect without a request.
+#[cfg(test)]
+pub(crate) fn connect(
+    db: &SqliteDb,
+    app_id: &str,
+    name: &str,
+    base: &str,
+    settings: &[(&str, &str)],
+    company: Option<(&str, &str)>,
+    secret: &str,
+) {
+    let app = app(app_id).unwrap();
+    let settings: BTreeMap<String, String> = (settings.iter())
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect();
+    let key = key_name(db, app, name).unwrap();
+    crate::keys::save(db, &key, Some(secret), &hosts(app, &settings)).unwrap();
+    forget_companies();
+    put(
+        db,
+        Connection {
+            app: app.id.clone(),
+            name: name.into(),
+            settings,
+            key,
+            company: company.map(|(id, name)| Company {
+                id: id.into(),
+                name: name.into(),
+            }),
+            checked_at: None,
+            problem: String::new(),
+            base: base.into(),
+        },
+    )
+    .unwrap();
+}

@@ -46,7 +46,7 @@ export function RehearsalPlan({
       <p className="field-hint">
         AI steps are really asked, so they use your plan or credit. They can read, and
         cannot change anything.
-        {shown.some((step) => step.shown === 'changes' || step.shown === 'app') &&
+        {shown.some((step) => step.markable === true) &&
           ' If a step above only reads, open it and tick “This step only reads”: then a rehearsal really does it.'}
       </p>
     </section>

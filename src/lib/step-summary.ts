@@ -6,9 +6,8 @@
 import { exactIn } from './exact';
 import { fileText } from './file-step';
 import { standingOf } from './standing';
-import { dataChangeText, waitText, webRequestText } from './plain-steps';
+import { dataChangeText, waitText, webStepText } from './plain-steps';
 import { missingIn } from './unfinished';
-import { websiteText } from './web-export';
 import { programName, type StoredNodeResult, type WorkflowNode } from './workflow';
 import { answersOf, isSkippedAnswer, roundOf } from './questions';
 
@@ -416,9 +415,7 @@ export function stepPurpose(
         ? 'Runs another workflow'
         : 'Runs another workflow for each item of a list';
     case 'http':
-      return config.website === undefined
-        ? webRequestText(config.http)
-        : websiteText(config.website);
+      return webStepText(config);
     case 'data':
       return dataChangeText(config.data);
     case 'file':

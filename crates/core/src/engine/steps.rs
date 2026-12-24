@@ -16,6 +16,9 @@ const MAX_CLAIMS: usize = 5;
 /// What this computer lacks for a step, before a run starts.
 pub(crate) fn missing_setup(db: &SqliteDb, node: &Node) -> Option<(&'static str, String)> {
     match node.kind {
+        NodeKind::Http if node.config.app_action.is_some() => {
+            super::business_step::missing(db, node.config.app_action.as_ref()?)
+        }
         NodeKind::Http if node.config.website.is_some() => {
             let chosen = node.config.website.as_ref()?;
             let id = chosen.export_id.trim();

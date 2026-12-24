@@ -2,6 +2,7 @@
 // folder in an automation or a step (v1.2.0).
 import { useCallback, useEffect, useId, useState } from 'react';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
+import { BUSINESS_APPS, isMicrosoftApp } from '../lib/business-apps';
 import { errorMessage } from '../lib/errors';
 import {
   outlookAccessPage,
@@ -285,6 +286,13 @@ export function MailboxFolder({
   );
 }
 
+const MICROSOFT_APPS = BUSINESS_APPS.filter(isMicrosoftApp);
+/** The apps that the person allowed besides mail. */
+const allowedApps = ({ more = [] }: OutlookAccount): string[] =>
+  MICROSOFT_APPS.filter(({ signIn }) =>
+    (signIn.scopes ?? []).every((scope) => more.includes(scope)),
+  ).map((app) => app.name);
+
 /** Settings › Keys › Mailboxes. */
 export function MailboxSection(): React.JSX.Element {
   const { mailboxes, reload } = useMailboxes();
@@ -299,9 +307,17 @@ export function MailboxSection(): React.JSX.Element {
   const local = !pairedBrowser();
   const [firstWorkflow] = workflows;
 
-  const usedBy = (id: string): string[] => [
+  const usedBy = ({ id, address }: OutlookAccount): string[] => [
     ...workflows
-      .filter((w) => w.definition.nodes.some((n) => n.config.draft?.account === id))
+      .filter((w) =>
+        w.definition.nodes.some(
+          ({ config: { draft, appAction } }) =>
+            draft?.account === id ||
+            (appAction !== undefined &&
+              MICROSOFT_APPS.some((app) => app.id === appAction.app) &&
+              appAction.account.trim().toLowerCase() === address.toLowerCase()),
+        ),
+      )
       .map((w) => w.name),
     ...watchers
       .filter((watcher) => watcher.mailbox?.account === id)
@@ -322,7 +338,7 @@ export function MailboxSection(): React.JSX.Element {
   };
 
   const disconnect = async (account: OutlookAccount): Promise<void> => {
-    const users = usedBy(account.id);
+    const users = usedBy(account);
     const ok = await confirmDialog({
       title: `Disconnect ${account.address}?`,
       message: `Orchevia forgets how to open this mailbox. Your mails and drafts stay in Outlook.${
@@ -402,7 +418,7 @@ export function MailboxSection(): React.JSX.Element {
         mailboxes.length > 0 && (
           <ul className="alert-channels">
             {mailboxes.map((account) => {
-              const users = usedBy(account.id);
+              const users = usedBy(account);
               return (
                 <li key={account.id}>
                   <div className="alert-channel-name">
@@ -414,6 +430,11 @@ export function MailboxSection(): React.JSX.Element {
                     <span className="field-hint">
                       Reads mail and writes drafts. Orchevia never sends.
                     </span>
+                    {allowedApps(account).length > 0 && (
+                      <span className="field-hint">
+                        Your steps may also use {allowedApps(account).join(', ')}.
+                      </span>
+                    )}
                     <span className="field-hint">
                       {users.length === 0
                         ? 'Not used yet'

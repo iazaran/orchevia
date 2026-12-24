@@ -20,6 +20,10 @@ const LOOKS: [Duration; 2] = [Duration::ZERO, Duration::from_millis(20)];
 /// What a step does outside Orchevia. `None`: nothing, or only reading.
 pub(crate) fn kind_of(node: &Node) -> Option<Kind> {
     let config = &node.config;
+    // What an action of an app does is known, whatever the step says.
+    if let (NodeKind::Http, Some(action)) = (node.kind, &config.app_action) {
+        return business_step::kind_of(action);
+    }
     if config.only_reads == Some(true) {
         return None;
     }

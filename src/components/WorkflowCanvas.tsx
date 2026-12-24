@@ -27,10 +27,9 @@ import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
 import { conditionText, readableText } from '../lib/plain-condition';
 import { gitText, githubText } from '../lib/git-words';
-import { dataChangeText, waitText, webRequestText } from '../lib/plain-steps';
+import { dataChangeText, waitText, webStepText } from '../lib/plain-steps';
 import { withDraftInputs } from '../lib/outlook';
 import { missingIn } from '../lib/unfinished';
-import { websiteText } from '../lib/web-export';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
   NODE_KIND_META,
@@ -81,10 +80,7 @@ function detailOf(workflow: Workflow, n: WorkflowNode): string {
   if (n.type === 'github') return githubText(n.config.githubOp);
   if (n.type === 'ticket') return (n.config.ticketKey ?? '').split('\n')[0] ?? '';
   if (n.type === 'mcp') return (n.config.mcpTool ?? '').split('\n')[0] ?? '';
-  if (n.type === 'http')
-    return n.config.website === undefined
-      ? webRequestText(n.config.http)
-      : websiteText(n.config.website);
+  if (n.type === 'http') return webStepText(n.config);
   if (n.type === 'data') return dataChangeText(n.config.data);
   if (n.type === 'wait') return waitText(n.config.waitSecs ?? 0);
   if (n.type === 'file') return fileText(n.config.file);

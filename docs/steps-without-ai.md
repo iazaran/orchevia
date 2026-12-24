@@ -40,6 +40,13 @@ everything else, use a browser app (MCP).
 A busy service gets another try for a read, after the time it asks for. Something sent is
 sent again by itself only when the service says that it did not look at it.
 
+### Use a business app
+
+Odoo, Pennylane, Billit, Lexware Office, sevdesk, Moneybird, Sage, Holded, Excel, OneDrive,
+SharePoint, Outlook calendar, Microsoft To Do, WooCommerce, Stripe, HubSpot and Pipedrive have ready
+actions, such as **Create a draft invoice** or **List unpaid invoices**. You connect the app once
+and fill in a small form. See [Business apps](./business-apps.md).
+
 ### Find a service by name
 
 Press **Find a service by name** in the step and type what you look for: `weather`,
@@ -337,6 +344,9 @@ for you. Add it once in **Settings → Keys**, then choose it by name.
 - If a service repeats the key in its answer, the result shows `•••` instead.
 - An app (MCP) can get a key too: choose it under **Keys and details this app needs**. The app
   receives it only while it runs, and then decides itself where to send it.
+
+The connections to [business apps](./business-apps.md#connect-an-app) are in **Settings → Keys** too.
+Each has a key of its own in the list, which goes only to that app.
 
 When you import a workflow or restore a backup on another computer, add its keys there. A step
 that needs a missing key says so before the run starts.

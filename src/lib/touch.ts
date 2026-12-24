@@ -15,6 +15,7 @@ import {
 } from './agents';
 import { connectionHost } from './ai-services';
 import type { AlertChannel } from './alerts';
+import { knownAction } from './business-apps';
 import { factCheckOf } from './data-change';
 import type { McpServerConfig } from './integrations';
 import { draftPlace, type OutlookAccount } from './outlook';
@@ -236,6 +237,19 @@ function stepTouches(
       return;
     }
     case 'http': {
+      if (config.appAction !== undefined) {
+        const known = knownAction(config.appAction);
+        const app = known?.app.name ?? 'an app that you choose';
+        if (known?.deed.file !== undefined)
+          add(
+            'changes',
+            'Saves files into',
+            config.appAction.fields.folder?.trim() || folder,
+          );
+        return known?.deed.reads === true
+          ? add('reads', 'Reads from', app)
+          : add('sends', 'Creates or changes something in', app);
+      }
       if (config.website !== undefined) {
         const name = config.website.name.trim();
         const which = name === '' ? 'an export that you choose' : `“${name}”`;

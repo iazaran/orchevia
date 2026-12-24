@@ -37,18 +37,26 @@ pub(super) fn only_shown(
     steps.map(|node| node.id.clone()).collect()
 }
 
+/// The steps of this run whose answer only a real run knows.
+fn unknown_now(db: &SqliteDb, task: &TaskInput) -> HashSet<String> {
+    db.get_run_workflow(&task.run_id)
+        .ok()
+        .flatten()
+        .zip(db.list_node_results(&task.run_id).ok())
+        .map(|(workflow, rows)| crate::rehearsal::unknown_answers(&workflow, &rows))
+        .unwrap_or_default()
+}
+
+fn uses_unknown(db: &SqliteDb, task: &TaskInput) -> bool {
+    crate::rehearsal::depends(&task.node, &unknown_now(db, task))
+}
+
 /// Why this step is only shown in this run. `None`: do it.
 pub(super) fn reason(db: &SqliteDb, task: &TaskInput) -> Option<Reason> {
     if !task.execution.options.rehearsal {
         return None;
     }
-    let unknown = db
-        .get_run_workflow(&task.run_id)
-        .ok()
-        .flatten()
-        .zip(db.list_node_results(&task.run_id).ok())
-        .map(|(workflow, rows)| crate::rehearsal::unknown_answers(&workflow, &rows))
-        .unwrap_or_default();
+    let unknown = unknown_now(db, task);
     if let found @ Some(_) = reason_now(db, &task.node, &unknown) {
         return found;
     }
@@ -152,6 +160,12 @@ pub(super) fn show_with(
             let (what, text) = found.words();
             kept = Some(found.kept);
             return Ok(Would { what, text });
+        }
+        // A name that the app does not know stops a real run too.
+        let action = task.node.config.app_action.as_ref();
+        let known = then.is_none() && !uses_unknown(db, task);
+        if let Some(action) = action.filter(|_| known && task.node.kind == NodeKind::Http) {
+            business_step::plan(db, task, action, &vars)?;
         }
         would(db, task, &vars)
     });
@@ -307,6 +321,9 @@ fn record(
         // No AI was asked, so it uses up none of the allowed attempts.
         "notDispatched": true,
     });
+    if unknown {
+        business_step::note_unknown(node, &answer, &mut about);
+    }
     if let Some((_, asked)) = then {
         about["asked"] = serde_json::json!(asked);
         about["stored"] = serde_json::json!(true);
@@ -371,6 +388,11 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
                 what: format!("Send “{title}” to {place}"),
                 text,
             }
+        }
+        NodeKind::Http if config.app_action.is_some() => {
+            let action = config.app_action.clone().unwrap_or_default();
+            let (what, text) = business_step::would(&action, vars)?;
+            Would { what, text }
         }
         NodeKind::Http if config.website.is_some() => Would {
             what: format!(

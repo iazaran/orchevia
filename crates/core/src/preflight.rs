@@ -1291,12 +1291,12 @@ impl<'a> Look<'a> {
                     continue;
                 }
             };
-            self.reads_too(here, node, known, action, &source.text);
+            self.like_file(here, node, known, action, &source.text);
         }
     }
 
     /// A file or a folder that another kind of step reads.
-    fn reads_too(
+    fn like_file(
         &mut self,
         here: Here<'_>,
         node: &Node,
@@ -1619,6 +1619,10 @@ impl<'a> Look<'a> {
     }
 
     fn http(&mut self, here: Here<'_>, node: &Node, known: &Known, ready: bool) {
+        if let Some(action) = &node.config.app_action {
+            self.business_app(here, node, known, action, ready);
+            return;
+        }
         if let Some(website) = &node.config.website {
             if ready && !website.export_id.trim().is_empty() {
                 let finding = self.finding(here, "website-missing", Kind::Website, Place::Websites);
@@ -1631,7 +1635,7 @@ impl<'a> Look<'a> {
             return;
         };
         if let Some(invoice) = &request.invoice {
-            self.reads_too(here, node, known, FileAction::Read, invoice);
+            self.like_file(here, node, known, FileAction::Read, invoice);
         }
         let Some(url) = host_of(&request.url, &known.vars) else {
             return;
@@ -1654,6 +1658,49 @@ impl<'a> Look<'a> {
         }
         let finding = self.finding(here, "site-unreachable", Kind::Website, Place::Step);
         self.site(finding, url.as_str());
+    }
+
+    /// An action in a business app: the connection, and the file it sends or
+    /// saves.
+    fn business_app(
+        &mut self,
+        here: Here<'_>,
+        node: &Node,
+        known: &Known,
+        action: &crate::business::AppAction,
+        ready: bool,
+    ) {
+        let Some((app, deed)) = action.known() else {
+            return;
+        };
+        for field in &deed.fields {
+            let Some(text) = action.fields.get(&field.name).map(|text| text.trim()) else {
+                continue;
+            };
+            match field.kind {
+                _ if text.is_empty() => {}
+                crate::business::Kind::File => {
+                    self.like_file(here, node, known, FileAction::Read, text);
+                }
+                crate::business::Kind::Folder if deed.saves() => {
+                    let path = format!("{}/file", text.trim_end_matches(['/', '\\']));
+                    self.like_file(here, node, known, FileAction::Save, &path);
+                }
+                _ => {}
+            }
+        }
+        if !ready {
+            return;
+        }
+        let account = action.account.trim();
+        let finding = self.finding(here, "app-connection-missing", Kind::App, Place::Step);
+        self.fine(
+            finding.clone(),
+            format!("The connection “{account}” to {} is on this computer.", app.name),
+        );
+        if let Some(host) = crate::business::host_of(self.db, app, account) {
+            self.site(finding, &format!("https://{host}/"));
+        }
     }
 
     /// Whether the key is saved and may go to the host. Its value is not read.
@@ -2007,6 +2054,12 @@ fn about(code: &str, step: bool) -> (&'static str, Kind, Place, &'static str) {
             Kind::Website,
             Place::Websites,
             "Show the website again in Settings → Websites.",
+        ),
+        "app-connection-missing" => (
+            "app-connection-missing",
+            Kind::App,
+            Place::Step,
+            "Open the step and connect the app there.",
         ),
         "message-service-missing" => (
             "message-service-missing",

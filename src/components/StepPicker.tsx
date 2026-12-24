@@ -8,6 +8,7 @@ import {
   type NewStep,
   type StepPlace,
 } from '../lib/add-step';
+import { appStep, findAppChoices, type AppChoice } from '../lib/app-choices';
 import { KIND_ICONS } from '../lib/node-icons';
 import { newRequest } from '../lib/services';
 import {
@@ -20,9 +21,15 @@ import {
   type StepChoice,
 } from '../lib/step-choices';
 import { NODE_KIND_META, type Workflow } from '../lib/workflow';
+import { AppPicker } from './AppPicker';
+import { BrandIcon } from './BrandIcon';
 import { Modal } from './Modal';
 import { ServicePicker } from './ServicePicker';
+import { useAppConnections } from './useAppConnections';
 import './StepPicker.css';
+
+/** How many actions of apps the search shows at first. */
+const FEW = 6;
 
 /** What the picker opens for: a step, a connection, or neither. */
 export interface StepPickerStart {
@@ -58,7 +65,10 @@ export function StepPicker({
 }): React.JSX.Element {
   const id = useId();
   const [query, setQuery] = useState('');
-  const [view, setView] = useState<'all' | 'words' | 'service'>('all');
+  const [view, setView] = useState<'all' | 'words' | 'service' | 'apps'>('all');
+  const [only, setOnly] = useState<'reads' | 'changes'>('reads');
+  const [allApps, setAllApps] = useState(false);
+  const { connections } = useAppConnections();
   const [wish, setWish] = useState('');
   const [service, setService] = useState<StepChoice | null>(null);
   const [searched, setSearched] = useState('');
@@ -79,10 +89,23 @@ export function StepPicker({
   const sourceName =
     source === null ? null : source.label?.trim() || NODE_KIND_META[source.type].label;
 
-  const { choices, known } = findChoices(query);
   const typed = query.trim();
+  const usualSteps = findChoices(query);
+  const inApps = findAppChoices(query, connections ?? []);
+  // “draft invoice odoo” fits an action of an app better than any other step.
+  const best = Math.max(usualSteps.found, inApps.found);
+  const choices = usualSteps.found === best ? usualSteps.choices : [];
+  const appChoices = typed !== '' && inApps.found === best ? inApps.choices : [];
+  const shownApps =
+    allApps || appChoices.length <= FEW + 1 ? appChoices : appChoices.slice(0, FEW);
+  const known = usualSteps.known || inApps.known;
+  const addApp = (choice: AppChoice): void =>
+    onAdd(appStep(choice, connections ?? []), place);
   const pick = (choice: StepChoice): void => {
-    if (choice.service !== undefined) {
+    if (choice.apps !== undefined) {
+      setOnly(choice.apps);
+      setView('apps');
+    } else if (choice.service !== undefined) {
       setSearched(choice.service);
       setService(choice);
       setView('service');
@@ -115,6 +138,16 @@ export function StepPicker({
       />
     );
 
+  if (view === 'apps')
+    return (
+      <AppPicker
+        connections={connections ?? []}
+        only={only}
+        onClose={() => setView('all')}
+        onPick={addApp}
+      />
+    );
+
   const tile = (choice: StepChoice): React.JSX.Element => (
     <li key={choice.id}>
       <button type="button" className="step-choice" onClick={() => pick(choice)}>
@@ -122,6 +155,17 @@ export function StepPicker({
         <span>
           <strong>{choice.title}</strong>
           <span>{choice.help}</span>
+        </span>
+      </button>
+    </li>
+  );
+  const appTile = (choice: AppChoice): React.JSX.Element => (
+    <li key={choice.id}>
+      <button type="button" className="step-choice" onClick={() => addApp(choice)}>
+        <BrandIcon kind="mcp" id={choice.app.id} name={choice.app.name} size={26} />
+        <span>
+          <strong>{choice.title}</strong>
+          <span>{choice.deed.help}</span>
         </span>
       </button>
     </li>
@@ -155,8 +199,10 @@ export function StepPicker({
           onSubmit={(event) => {
             event.preventDefault();
             if (typed === '') return;
-            const first = choices[0];
+            const [first] = choices;
+            const [inApp] = appChoices;
             if (known && first !== undefined) pick(first);
+            else if (known && inApp !== undefined) addApp(inApp);
             else sayIt(typed);
           }}
         >
@@ -170,7 +216,10 @@ export function StepPicker({
             autoFocus
             placeholder="Send an email, translate, save as a file… or say it in your own words"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setAllApps(false);
+            }}
           />
           <label htmlFor={`${id}-where`}>Where?</label>
           <select
@@ -251,6 +300,24 @@ export function StepPicker({
             <ul className="step-choices" aria-label="Steps that fit">
               {!known && own}
               {choices.map(tile)}
+              {shownApps.map(appTile)}
+              {shownApps.length < appChoices.length && (
+                <li>
+                  <button
+                    type="button"
+                    className="step-choice"
+                    onClick={() => setAllApps(true)}
+                  >
+                    <Sign kind="http" />
+                    <span>
+                      <strong>
+                        Show {appChoices.length - shownApps.length} more in business apps
+                      </strong>
+                      <span>Odoo, Excel, Stripe and others.</span>
+                    </span>
+                  </button>
+                </li>
+              )}
               {known && own}
               {typed.split(/\s+/).length <= 3 && (
                 <li>

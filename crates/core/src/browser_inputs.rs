@@ -216,6 +216,10 @@ fn written(node: &Node) -> Option<Vec<String>> {
     let config = &node.config;
     let names = match node.kind {
         NodeKind::Data => crate::data::referenced(config.data.as_ref()?),
+        NodeKind::Http if config.app_action.is_some() => {
+            let texts = config.app_action.as_ref()?.templates();
+            return Some(texts.map(String::from).collect());
+        }
         NodeKind::Http => crate::web_request::referenced(config.http.as_ref()?),
         NodeKind::Message => return config.message.clone().map(|text| vec![text]),
         _ => return None,

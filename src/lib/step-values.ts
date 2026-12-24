@@ -5,15 +5,32 @@
 
 import { getBackend } from './backend';
 import { localDay } from './dashboard';
+import { appActionGives, appResult, appVars, knownAction } from './business-apps';
 import { givenFields, resultFields } from './data-change';
 import { factParts } from './fact-check';
 import { readsInvoices, valuesOf } from './file-step';
-import { checksFacts, NODE_KIND_META, type Workflow } from './workflow';
+import {
+  checksFacts,
+  NODE_KIND_META,
+  type Workflow,
+  type WorkflowNode,
+} from './workflow';
 
 const at = (workflowId: string, nodeId: string): string => `${workflowId}\n${nodeId}`;
 /** The fields of the last result that an editor read, for each step. */
 const seenFields = new Map<string, string[]>();
 const MOST_FIELDS = 12;
+
+/** What an app gives by name. A list has these only when it found one thing. */
+function appValues(node: WorkflowNode): { name: string; label: string }[] {
+  const action = node.config.appAction;
+  if (node.type !== 'http' || action === undefined) return [];
+  const list = knownAction(action)?.deed.list !== undefined;
+  return appActionGives(action).map(({ name, label }) => ({
+    name,
+    label: list && !['count', 'text'].includes(name) ? `${label}, when it is one` : label,
+  }));
+}
 
 /** What the values of a step can use, with a name people know. */
 export function stepValues(
@@ -50,17 +67,27 @@ export function stepValues(
           ...(checksFacts(n)
             ? [{ value: `{{node.${n.id}.report}}`, label: `What it found: ${name}` }]
             : []),
+          ...appValues(n).map((one) => ({
+            value: `{{node.${n.id}.${one.name}}}`,
+            label: `${one.label}: ${name}`,
+          })),
         ];
       }),
   ];
 }
 
 /** Answers of **Try it**, until the app closes. They are never saved. */
-const tried = new Map<string, string>();
+const tried = new Map<string, { text: string; values: Record<string, unknown> }>();
 const listeners = new Set<() => void>();
 
-export function rememberTry(workflowId: string, nodeId: string, text: string): void {
-  tried.set(at(workflowId, nodeId), text);
+export function rememberTry(
+  workflowId: string,
+  nodeId: string,
+  text: string,
+  /** What an app gave by name. */
+  values: Record<string, unknown> = {},
+): void {
+  tried.set(at(workflowId, nodeId), { text, values });
   for (const listener of listeners) listener();
 }
 
@@ -103,14 +130,22 @@ export async function sampleValues(workflow: Workflow): Promise<Record<string, s
           last.set(row.nodeId, row.stdout);
           for (const [part, text] of factParts(row.structuredJson))
             vars[`node.${row.nodeId}.${part}`] = text;
+          const inApp = appResult(row.structuredJson);
+          if (inApp !== null) Object.assign(vars, appVars(row.nodeId, inApp.values));
         }
     }
   } catch {
     // Without a readable run the editor still works with what was tried.
   }
   for (const node of workflow.nodes) {
-    const text = tried.get(at(workflow.id, node.id));
-    if (text === undefined) continue;
+    const known = tried.get(at(workflow.id, node.id));
+    if (known === undefined) continue;
+    const { text, values } = known;
+    // What an earlier run found is no result of this try.
+    if (node.config.appAction !== undefined)
+      for (const { name } of appActionGives(node.config.appAction))
+        Reflect.deleteProperty(vars, `node.${node.id}.${name}`);
+    Object.assign(vars, appVars(node.id, values));
     vars[`node.${node.id}`] = text;
     vars[`node.${node.id}.output`] = text;
     vars[`node.${node.id}.status`] = 'succeeded';

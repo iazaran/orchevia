@@ -30,6 +30,8 @@ export interface OutlookAccount {
   personal: boolean;
   /** What the person has to do before it works again. */
   problem?: string;
+  /** What it allows besides mail, for steps in Excel, OneDrive and others. */
+  more?: string[];
 }
 
 export interface OutlookFolder {

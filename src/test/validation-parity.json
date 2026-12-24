@@ -82,6 +82,7 @@
     "dead-end-node",
     "http-invalid",
     "http-key-in-header",
+    "app-connection-missing",
     "data-invalid",
     "file-invalid",
     "wait-time-invalid",
@@ -4008,6 +4009,120 @@
         { "code": "http-invalid", "severity": "error", "nodeId": "open" },
         { "code": "http-invalid", "severity": "error", "nodeId": "both" },
         { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
+      ]
+    },
+    {
+      "name": "a ready action of an app",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "app-actions",
+        "name": "Apps",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "find",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "pennylane",
+                "action": "find-customer",
+                "account": "",
+                "fields": { "name": "Bakery", "most": "20" }
+              }
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "{{node.find.name}} {{node.find.count}} {{node.find.text}} {{node.find.due}}"
+            }
+          },
+          {
+            "id": "both",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "find-customer",
+                "account": "Shop",
+                "fields": { "name": "{{node.find.id}}" }
+              },
+              "http": { "url": "https://example.com" }
+            }
+          },
+          {
+            "id": "empty",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "add-customer",
+                "account": "Shop",
+                "fields": { "colour": "red" }
+              }
+            }
+          },
+          {
+            "id": "later",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "from-the-future",
+                "account": "Shop",
+                "fields": {}
+              }
+            }
+          },
+          {
+            "id": "other",
+            "type": "data",
+            "config": {
+              "data": { "source": "[]", "changes": [{ "op": "sort" }] },
+              "appAction": {
+                "app": "odoo",
+                "action": "find-customer",
+                "account": "Shop",
+                "fields": { "name": "a" }
+              }
+            }
+          },
+          {
+            "id": "unknown",
+            "type": "http",
+            "config": {
+              "appAction": {
+                "app": "odoo",
+                "action": "find-customer",
+                "account": "{{node.find.name}}",
+                "fields": { "name": "{{node.gone.output}}" }
+              }
+            }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "find" },
+          { "id": "e2", "source": "find", "target": "tell" },
+          { "id": "e3", "source": "tell", "target": "both" },
+          { "id": "e4", "source": "both", "target": "empty" },
+          { "id": "e5", "source": "empty", "target": "later" },
+          { "id": "e6", "source": "later", "target": "other" },
+          { "id": "e7", "source": "other", "target": "unknown" },
+          { "id": "e8", "source": "unknown", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "app-connection-missing", "severity": "warning", "nodeId": "find" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "tell" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "both" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "empty" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "empty" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "later" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "unknown" },
+        { "code": "step-variable-unknown", "severity": "error", "nodeId": "unknown" }
       ]
     },
     {

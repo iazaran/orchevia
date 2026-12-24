@@ -10,6 +10,7 @@ import {
   type ConditionClause,
   type ConditionConfig,
 } from './conditions';
+import { APP_VALUES, appActionGives } from './business-apps';
 import { givenFields } from './data-change';
 import { keepsRecords, readsInvoices } from './file-step';
 import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
@@ -93,9 +94,15 @@ export function valueName(workflow: Workflow, name: string): string {
   if (scope === 'ticket' && id !== '')
     return `Ticket: ${id.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)}`;
   const step = workflow.nodes.find((node) => node.id === id);
-  const words = STEP_PARTS[rest.length === 0 ? 'output' : rest.join('.')];
-  if (scope !== 'node' || step === undefined || words === undefined) return name;
-  return words(`“${step.label?.trim() || NODE_KIND_META[step.type].label}”`);
+  const part = rest.length === 0 ? 'output' : rest.join('.');
+  if (scope !== 'node' || step === undefined) return name;
+  const label = `“${step.label?.trim() || NODE_KIND_META[step.type].label}”`;
+  const inApp =
+    step.type === 'http' && step.config.appAction !== undefined
+      ? APP_VALUES.find((value) => value.name === part)
+      : undefined;
+  if (inApp !== undefined) return `${inApp.label}, from ${label}`;
+  return STEP_PARTS[part]?.(label) ?? name;
 }
 
 /** `{{input.site}} is down` as “Your website” is down, to read and not to edit. */
@@ -162,6 +169,11 @@ export function conditionValues(workflow: Workflow, nodeId: string): ValueGroup[
       ? ['added', 'toReview'].map((part) => named(`node.${step.id}.${part}`))
       : []),
     ...(readsInvoices(step) ? [named(`node.${step.id}.problems`)] : []),
+    ...(step.type === 'http' && step.config.appAction !== undefined
+      ? appActionGives(step.config.appAction).map(({ name }) =>
+          named(`node.${step.id}.${name}`),
+        )
+      : []),
     ...((step.config.maxVisits ?? 1) > 1 ? [named(`node.${step.id}.visits`)] : []),
   ]);
   const groups = [

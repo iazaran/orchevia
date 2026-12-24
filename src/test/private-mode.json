@@ -512,6 +512,26 @@
       }
     },
     {
+      "name": "act in a business app",
+      "step": {
+        "id": "s",
+        "type": "http",
+        "config": {
+          "appAction": {
+            "app": "odoo",
+            "action": "find-customer",
+            "account": "Shop",
+            "fields": { "name": "Ann" }
+          }
+        }
+      },
+      "local": {
+        "code": "local-step-outside",
+        "problem": "This step works with Odoo, which is outside this computer.",
+        "fix": "Take this step out, or change “What may leave this computer” for this workflow."
+      }
+    },
+    {
       "name": "ask an address outside",
       "step": {
         "id": "s",

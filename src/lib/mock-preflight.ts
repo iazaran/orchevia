@@ -3,6 +3,12 @@
  * browser sees no folders and no programs, so it says nothing about them.
  */
 import type { AgentProfile } from './agents';
+import {
+  businessApp,
+  findConnection,
+  type AppAction,
+  type AppConnection,
+} from './business-apps';
 import { factCheckOf } from './data-change';
 import { errorMessage } from './errors';
 import { keyMayGoTo, type KeyInfo } from './keys';
@@ -52,6 +58,8 @@ export interface PreflightHost {
   privacy: Privacy;
   forAll: Privacy;
   servers: McpServerConfig[];
+  /** Connections to business apps. */
+  apps: AppConnection[];
   /** No run of it sent anything yet. */
   neverRan: boolean;
   previewOf: (nodeId: string, inputs: Record<string, string>) => AiPreview;
@@ -85,6 +93,8 @@ function hostOf(address: string): URL | null {
 
 function setupPlace(node: WorkflowNode): [string, Finding['kind'], FixPlace] {
   if (node.type === 'agent') return ['ai-service-not-ready', 'ai', 'agents'];
+  if (node.type === 'http' && node.config.appAction !== undefined)
+    return ['app-connection-missing', 'app', 'step'];
   if (node.type === 'http')
     return node.config.website === undefined
       ? ['key-missing', 'key', 'keys']
@@ -205,6 +215,10 @@ export function mockPreflight(
       }
       if (node.type === 'agent') agent(node, here);
       if (node.type === 'mcp' || node.type === 'ticket') app(node, here);
+      if (node.type === 'http' && node.config.appAction !== undefined) {
+        appStep(node.config.appAction, here);
+        continue;
+      }
       if (node.type === 'http' && node.config.http !== undefined) {
         const url = hostOf(node.config.http.url);
         if (url === null) continue;
@@ -225,6 +239,24 @@ export function mockPreflight(
         if (!contacts.includes(url.hostname)) contacts.push(url.hostname);
       }
     }
+  }
+
+  /** What it lacks was said before. */
+  function appStep(action: AppAction, here: Partial<Finding>): void {
+    const app = businessApp(action.app);
+    if (app === undefined) return;
+    const account = action.account.trim();
+    add({
+      code: 'app-connection-missing',
+      kind: 'app',
+      severity: 'fine',
+      problem: `The connection “${account}” to ${app.name} is on this computer.`,
+      place: 'step',
+      ...here,
+    });
+    const { settings } = findConnection(host.apps, app, account) ?? {};
+    const leads = app.hosts?.[0] ?? settings?.address;
+    if (leads !== undefined && !contacts.includes(leads)) contacts.push(leads);
   }
 
   function agent(node: WorkflowNode, here: Partial<Finding>): void {

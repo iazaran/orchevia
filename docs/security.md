@@ -185,6 +185,8 @@ can read the configuration, including any embedded secrets.
   smaller one for drafts. Orchevia has no code for that and does not ask for the permission to send
   (`Mail.Send`). **Disconnect** deletes the sign-in here. Take the permission back at Microsoft too:
   the app opens the page for it.
+- A [business app](./business-apps.md) is asked only when a step for it runs, or when you press
+  **Connect**, **Check** or **Try it now**. It gets what is in the fields of the step.
 - A [list on a website](./steps-without-ai.md#a-list-on-a-website-where-you-sign-in) opens in a
   window of its own, only after a person showed it and only over HTTPS (`http` works for this
   computer alone). What that window can and cannot do:
@@ -369,6 +371,12 @@ got, and none sees the words behind the stand-ins.
   workflow cannot add a host to a key. A web step can reach your local network, as any program
   you start can; the risks shown before an automation starts name it as **Contact web
   addresses**, and a step that sends as **Publish, push or send data to a service**.
+- **Business apps (1.2.0).** A step names a [connection](./business-apps.md), never its key. The key
+  is only in the credential store and goes only to the addresses of that app, which a workflow
+  cannot change. A connection belongs to one company, and where the app tells which one, Orchevia
+  looks again before it changes something. What an action does comes from the list inside Orchevia
+  and not from the workflow, so an imported workflow cannot call a changing action a reading one.
+  Answers of an app are data for later steps, like a web page. No action moves money.
 - **Prompt injection from ticket/PR text.** Ticket descriptions, PR bodies, and
   review comments are **untrusted input**. They are passed to AI agents as data
   and rendered into `ticket.*`/prompt variables with explicit bounds — never

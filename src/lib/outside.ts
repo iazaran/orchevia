@@ -1,4 +1,5 @@
 import { fieldOf, referencedVariables } from './agents';
+import { appActionGives } from './business-apps';
 import {
   fileTemplates,
   givesPlace,
@@ -85,7 +86,7 @@ export function templatesOf(node: WorkflowNode): unknown {
     case 'message':
       return [config.message, config.subject, config.draft];
     case 'http':
-      return config.http;
+      return [config.http, config.appAction?.fields];
     case 'data':
       return config.data;
     case 'file':
@@ -222,14 +223,19 @@ export function originsOf(
     for (const node of workflow.nodes) {
       const result = resultOf(node, found);
       const told = toldBy(node, found);
-      for (const [end, kind] of [
-        ['', result],
-        ['.output', result],
-        ['.summary', told],
-        ['.details', told],
-      ] as const) {
+      const names: [string, Outside | undefined][] = [
+        [`node.${node.id}`, result],
+        [`node.${node.id}.output`, result],
+        [`node.${node.id}.summary`, told],
+        [`node.${node.id}.details`, told],
+      ];
+      // The values of an app, and the place where its file is now.
+      if (node.config.appAction !== undefined && result !== undefined)
+        for (const { name } of appActionGives(node.config.appAction))
+          if (name !== 'count')
+            names.push([`node.${node.id}.${name}`, name === 'file' ? 'file' : result]);
+      for (const [name, kind] of names) {
         if (kind === undefined) continue;
-        const name = `node.${node.id}${end}`;
         const known = kinds.get(name);
         if (known !== undefined && STRENGTH.indexOf(known) >= STRENGTH.indexOf(kind))
           continue;

@@ -130,13 +130,25 @@ function NotYet(): React.JSX.Element {
   );
 }
 
+/** What a step in Excel, OneDrive or the calendar needs besides mail. */
+export interface MorePermission {
+  /** The name of the app, such as Excel. */
+  app: string;
+  scopes: string[];
+  /** The same in plain words. */
+  allows: string;
+}
+
 export function OutlookSignIn({
   account,
+  more,
   onClose,
   onConnected,
 }: {
   /** Sign in to this mailbox again; leave out to connect another one. */
-  account?: OutlookAccount;
+  account?: Pick<OutlookAccount, 'id' | 'address'>;
+  /** Asks Microsoft for this too. Without it, only for mail. */
+  more?: MorePermission;
   onClose: () => void;
   onConnected: (account: OutlookAccount) => void;
 }): React.JSX.Element {
@@ -147,7 +159,9 @@ export function OutlookSignIn({
   const title =
     account === undefined
       ? 'Connect Outlook or Microsoft 365'
-      : `Sign in again to ${account.address}`;
+      : more === undefined
+        ? `Sign in again to ${account.address}`
+        : `Allow ${more.app} for ${account.address}`;
   /** Counts up with each try, so an earlier one cannot answer for it. */
   const tries = useRef(0);
   const going = useRef(false);
@@ -189,7 +203,9 @@ export function OutlookSignIn({
     setStep('opening');
     going.current = true;
     try {
-      const page = await getBackend().beginOutlookSignIn(account?.id);
+      const page = await (more === undefined
+        ? getBackend().beginOutlookSignIn(account?.id)
+        : getBackend().beginOutlookSignIn(account?.id, more.scopes));
       if (!current()) return;
       setLink(page);
       setStep('waiting');
@@ -235,6 +251,16 @@ export function OutlookSignIn({
               You sign in on Microsoft’s own page, in your browser. Orchevia never sees
               your password.
             </p>
+            {more !== undefined && (
+              <>
+                <p>
+                  Your step works in {more.app}. So Microsoft’s page asks for one more
+                  permission: <strong>{more.allows}</strong>. Orchevia uses it only in the
+                  steps that you make.
+                </p>
+                <p>The connection also has what mailboxes need:</p>
+              </>
+            )}
             <Rights />
           </>
         ) : (
@@ -249,9 +275,11 @@ export function OutlookSignIn({
           <details className="mailbox-advanced">
             <summary>Microsoft says that an administrator has to approve it?</summary>
             <p className="field-hint">
-              Your company decides which apps may read its mail. Ask its administrator to
-              allow Orchevia with the permission “Mail.ReadWrite”, then sign in here once
-              more.
+              Your company decides which apps may read its{' '}
+              {more === undefined ? 'mail' : 'data'}. Ask its administrator to allow
+              Orchevia with the permission “
+              {['Mail.ReadWrite', ...(more?.scopes ?? [])].join('” and “')}”, then sign in
+              here once more.
             </p>
           </details>
         )}

@@ -5,6 +5,7 @@
  */
 import type { OutsideKind } from './actions';
 import type { Allow, NotReady, TextCheck } from './fact-check';
+import { changedAppValueProblem } from './business-fields';
 import type { StoredNodeResult } from './workflow';
 
 /** How long a yes counts (`VALID_HOURS`). */
@@ -170,6 +171,11 @@ export function draftProblem(action: PlannedAction, draft: ExactDraft): string |
   }
   if (now.title !== action.title && (now.title ?? '').trim() === '')
     return `The title for “${action.step}” is empty.`;
+  for (const [at, { name, value }] of (now.fields ?? []).entries()) {
+    if (value === action.fields?.[at]?.value) continue;
+    const problem = changedAppValueProblem(action.place, name, value);
+    if (problem !== null) return `“${action.step}”: ${problem}`;
+  }
   return null;
 }
 

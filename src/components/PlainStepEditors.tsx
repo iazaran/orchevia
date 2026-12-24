@@ -34,7 +34,9 @@ import {
   type WebMethod,
   type WebRequest,
 } from '../lib/web-request';
+import type { AppAction } from '../lib/business-apps';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
+import { AppStepEditor, BusinessAppButton } from './AppStepEditor';
 import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
 import { FactCheckEditor } from './FactCheckEditor';
@@ -194,12 +196,27 @@ export function WebStepEditor({
   onChange,
 }: EditorProps): React.JSX.Element {
   /** What the other side was, so that looking at one does not cost the other. */
-  const other = useRef<Pick<NodeConfig, 'http' | 'website'>>({});
-  const { http, website, ...rest } = node.config;
-  const turn = (next: Pick<NodeConfig, 'http' | 'website'>): void => {
-    other.current = { ...(http && { http }), ...(website && { website }) };
+  const other = useRef<Pick<NodeConfig, 'http' | 'website' | 'appAction'>>({});
+  const { http, website, appAction, ...rest } = node.config;
+  const turn = (next: Pick<NodeConfig, 'http' | 'website' | 'appAction'>): void => {
+    other.current = {
+      ...other.current,
+      ...(http && { http }),
+      ...(website && { website }),
+      ...(appAction && { appAction }),
+    };
     onChange({ ...rest, ...next });
   };
+  if (appAction !== undefined)
+    return (
+      <AppStepEditor
+        workflow={workflow}
+        nodeId={node.id}
+        action={appAction}
+        onChange={(chosen) => onChange({ ...rest, appAction: chosen })}
+        onOther={() => turn({ http: other.current.http ?? { url: '' } })}
+      />
+    );
   if (website === undefined)
     return (
       <RequestEditor
@@ -209,6 +226,7 @@ export function WebStepEditor({
         onWebsite={() =>
           turn({ website: other.current.website ?? { exportId: '', name: '' } })
         }
+        onApp={(chosen) => turn({ appAction: chosen })}
       />
     );
   return (
@@ -248,7 +266,11 @@ function RequestEditor({
   node,
   onChange,
   onWebsite,
-}: EditorProps & { onWebsite: () => void }): React.JSX.Element {
+  onApp,
+}: EditorProps & {
+  onWebsite: () => void;
+  onApp: (action: AppAction) => void;
+}): React.JSX.Element {
   const id = useId();
   const request: WebRequest = node.config.http ?? { url: '' };
   const method = request.method ?? 'get';
@@ -398,6 +420,7 @@ function RequestEditor({
             Weather, holidays, WordPress, Notion and many more, as a simple form. Or enter
             a web address below.
           </span>
+          <BusinessAppButton onPick={onApp} />
         </div>
       ) : (
         <div className="field">

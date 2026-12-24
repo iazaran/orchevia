@@ -37,6 +37,16 @@ the registration belongs to it.
    | `User.Read`                           | Name and address of the mailbox. It is there already          |
    | `offline_access`, `openid`, `profile` | Stay signed in, and check that the answer is for this sign-in |
 
+   The [business apps](./business-apps.md) of Microsoft ask for one more when a person first uses
+   them, and never before. Add these too, so that administrators see and can allow them:
+
+   | Permission                              | Why                                                 |
+   | --------------------------------------- | --------------------------------------------------- |
+   | `Files.ReadWrite`                       | Excel and OneDrive: the files of the person         |
+   | `Files.ReadWrite.All`, `Sites.Read.All` | SharePoint: files of sites that the person can open |
+   | `Calendars.ReadWrite`                   | Outlook calendar: list and add appointments         |
+   | `Tasks.ReadWrite`                       | Microsoft To Do: list and add tasks                 |
+
    Do **not** add `Mail.Send`. Orchevia never sends from a mailbox, and never asks for it.
 
 8. Create **no** secret and **no** certificate. A program on the computers of people cannot keep
@@ -115,7 +125,10 @@ account:
    look instead of finding the draft itself. `same_words` in `outlook/drafts.rs` is the place for it.
 5. Press **Is it still there?**, change the draft in Outlook, and press it again. Send it, and press
    it once more.
-6. Remove the access at Microsoft (the page opens after **Disconnect**). Orchevia must ask you to
+6. Add a step for Excel, OneDrive, the calendar and To Do, one after the other. The step must ask you
+   to sign in once more for each new permission and keep the ones from before. Try the reading
+   actions, then add a row, a file, an appointment and a task that you can delete.
+7. Remove the access at Microsoft (the page opens after **Disconnect**). Orchevia must ask you to
    sign in again, and go on where it stopped after that.
 
 ## How it works

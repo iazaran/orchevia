@@ -1,0 +1,189 @@
+/* Business apps: connections, ready actions and their forms (v1.2.0). */
+.modal-title.app-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.app-head {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.app-head > div {
+  flex: 1;
+}
+
+.app-key-help {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-l);
+  background: color-mix(in srgb, var(--bg-2) 45%, var(--bg-1));
+}
+
+.app-key-help summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.app-key-help ol {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  padding-inline-start: 20px;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.app-key-help p {
+  margin: 8px 0 0;
+}
+
+.app-callback code {
+  overflow-wrap: anywhere;
+}
+
+.app-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-companies {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.app-companies legend {
+  margin-bottom: 10px;
+  padding: 0;
+}
+
+.app-companies label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+
+.app-lines {
+  min-width: 0;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+
+.app-line {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-l);
+}
+
+.app-cell {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.app-cell > label {
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.app-line-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.app-line-buttons > .input {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+}
+
+.app-gives {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+  padding-inline-start: 18px;
+  font-size: 13px;
+}
+
+.app-gives span {
+  color: var(--text-2);
+}
+
+.app-answer {
+  max-height: 320px;
+  margin-block: 6px 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-l);
+  font-size: 13px;
+}
+
+.app-answer table {
+  min-width: 0;
+}
+
+.app-one {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  overflow: auto;
+}
+
+.app-one dt {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.app-one dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-more {
+  align-self: flex-start;
+  margin-top: 8px;
+}
+
+.settings-card > .app-more {
+  margin-top: 0;
+}
+
+.app-ways {
+  margin-bottom: 18px;
+}
+
+@media (max-width: 640px) {
+  .app-companies label,
+  .app-key-help summary,
+  .app-step summary {
+    min-height: 44px;
+  }
+
+  .app-key-help summary,
+  .app-step summary {
+    padding-block: 12px;
+  }
+
+  .app-links .btn,
+  .app-callback .btn,
+  .app-step .btn,
+  .btn.app-more {
+    min-height: 44px;
+  }
+}

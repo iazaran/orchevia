@@ -296,6 +296,11 @@ fn rights<'a>(
         if let Some(auth) = config.http.as_ref().and_then(|http| http.auth.as_ref()) {
             keys.insert(auth.key().trim().to_string());
         }
+        if let Some(action) = &config.app_action {
+            found.insert("business".into(), crate::business::rights(db));
+            let key = action.known().map(|(app, _)| app);
+            keys.extend(key.and_then(|app| crate::business::key_of(db, app, &action.account)));
+        }
         if node.kind == NodeKind::Message && config.draft.is_some() {
             found.insert("mailboxes".into(), crate::outlook::rights(db));
         } else if node.kind == NodeKind::Message {

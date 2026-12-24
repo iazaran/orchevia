@@ -154,13 +154,28 @@ impl Origins {
         loop {
             let mut changed = false;
             for node in &workflow.nodes {
-                let result = ["", ".output"].map(|end| (end, found.result_of(node)));
-                let told = [".summary", ".details"].map(|end| (end, found.told_by(node)));
-                for (end, kind) in result.into_iter().chain(told) {
+                let result = found.result_of(node);
+                let told = found.told_by(node);
+                let mut names = vec![
+                    (format!("node.{}", node.id), result),
+                    (format!("node.{}.output", node.id), result),
+                    (format!("node.{}.summary", node.id), told),
+                    (format!("node.{}.details", node.id), told),
+                ];
+                // The values of an app, and the place where its file is now.
+                let action = node.config.app_action.as_ref();
+                for name in action.iter().flat_map(|action| action.gives()) {
+                    let kind = match name.as_str() {
+                        "count" => continue,
+                        "file" => result.map(|_| Outside::File),
+                        _ => result,
+                    };
+                    names.push((format!("node.{}.{name}", node.id), kind));
+                }
+                for (name, kind) in names {
                     let Some(kind) = kind else {
                         continue;
                     };
-                    let name = format!("node.{}{end}", node.id);
                     let known = found.found.get(&name).copied();
                     if known.is_none_or(|known| known < kind) {
                         found.found.insert(name, kind);
