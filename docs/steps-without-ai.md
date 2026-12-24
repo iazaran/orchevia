@@ -319,7 +319,7 @@ when you add a step. The text becomes a draft in the same conversation. You read
 change what you like and send it yourself. Orchevia never sends it.
 
 - **Mailbox**: the one that the mail came to, or a certain one. Connect it in
-  [Settings → Keys](./scheduling.md#outlook-and-microsoft-365).
+  [Settings → Apps](./scheduling.md#outlook-and-microsoft-365).
 - **Which mail to answer**: normally the mail that started the run. The workflow then needs a
   watcher **A mail arrives** with an Outlook mailbox. The two inputs for it are added by themselves.
 - The draft goes to the sender. Tick the box to address everyone who got the mail.
@@ -347,7 +347,7 @@ for you. Add it once in **Settings → Keys**, then choose it by name.
 - An app (MCP) can get a key too: choose it under **Keys and details this app needs**. The app
   receives it only while it runs, and then decides itself where to send it.
 
-The connections to [business apps](./business-apps.md#connect-an-app) are in **Settings → Keys** too.
+The connections to [business apps](./business-apps.md#connect-an-app) are in **Settings → Apps**.
 Each has a key of its own in the list, which goes only to that app.
 
 When you import a workflow or restore a backup on another computer, add its keys there. A step

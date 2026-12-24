@@ -43,6 +43,8 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
   unless you ask for it, and **Undo file changes** takes it back.
 - **Wait** pauses for up to 12 hours.
 - **Send a message** writes to your Inbox, phone, Slack, Discord, Teams or email.
+- **Settings → Apps** is one page for everything that you connect: business apps, mailboxes and
+  apps for your AI.
 - **Settings → Keys** keeps the keys of online services in the password store of your computer.
   Each key goes only to the websites you allow. Workflows, exports and backups hold only its
   name.

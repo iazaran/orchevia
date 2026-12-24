@@ -146,7 +146,7 @@ feedback after the push started and check that it reads _Arrived after publishin
 Quit Orchevia during a feedback check, reopen it, and check that the run failed, the
 feedback reads _Not processed_, and **Go on from this step** carries it over.
 
-**MCP server check (v0.2.0).** In **Settings → Apps (MCP)**, **Check this app** on a working server
+**MCP server check (v0.2.0).** In **Settings → Apps**, **Check this app** on a working server
 lists its tools; on a server whose command is wrong it fails at _Program found_ or
 _Starts and completes the MCP handshake_ with the server's error output. Check that
 no MCP process is left afterwards (`ps -ef | grep <server>`).
@@ -184,7 +184,7 @@ example through `npx`) and cancel it; then let a node time out; then quit the ap
 during a run. Each time, `ps ax | grep -E 'claude|codex|npx|node'` shows nothing
 left from that run.
 
-**MCP setups and templates (v0.3.1).** In **Settings → Apps (MCP) → + Add an app**, set up
+**MCP setups and templates (v0.3.1).** In **Settings → Apps → + Add an app**, set up
 Fetch web pages (no account), save it and choose **Check this app**: it starts and
 lists `fetch`. In **Templates → Summarize a Web Page**, confirm that no app
 is preselected. Check Fetch, choose it for **Fetch the page** and choose a
@@ -211,7 +211,7 @@ repository (its `PWD` matches the step's folder).
 
 **Settings, shortcuts and shared workflows (v0.6.1).** Open **Settings → General →
 Guide**: the repository page opens in your browser. Walk every Settings tab and check
-that each shows the Settings header with its tabs under it, that Apps (MCP), the AI CLI
+that each shows the Settings header with its tabs under it, that Apps, the AI CLI
 cards and Tools & folders show logos, and that a Popular apps tile opens a filled-in
 server form. Press Ctrl/⌘ + 2, Ctrl/⌘ + , and ? outside a text field. Paste a workflow
 naming a helper you do not have (for example `"profileName": "Claude Code — Analyst"`)

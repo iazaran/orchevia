@@ -8341,6 +8341,9 @@ details[open] > .gen-summary::after {
     padding-inline: 8px;
   }
 }
+.apps-view > .settings-card {
+  margin-bottom: 16px;
+}
 .settings-view {
   display: flex;
   flex-direction: column;

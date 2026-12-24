@@ -20,9 +20,9 @@ const APP = 'outlook.app';
 const DRAFTS = 'outlook.drafts';
 
 export const MOCK_NOT_CONNECTED =
-  'This mailbox is not connected on this computer. Connect it in Settings under Keys, or choose another one.';
+  'This mailbox is not connected on this computer. Connect it in Settings under Apps, or choose another one.';
 const MOCK_SIGN_IN_AGAIN =
-  'Microsoft asks you to sign in again. Open Settings under Keys and choose “Sign in again”.';
+  'Microsoft asks you to sign in again. Open Settings under Apps and choose “Sign in again”.';
 
 /** Who signs in here, one after the other. */
 const PEOPLE = [

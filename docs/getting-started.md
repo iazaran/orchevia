@@ -294,7 +294,7 @@ jump to it.
 
 Settings (the gear at the bottom of the sidebar) holds the full pages: **General**
 (version, updates, appearance), **AI agents** (profiles, permissions, abilities),
-**Apps (MCP)**, **Tools & folders**, Playbooks, Memory and Usage & costs. Install
+**Apps**, **Tools & folders**, Playbooks, Memory and Usage & costs. Install
 and authenticate each CLI yourself, then check it in setup or in **Settings → AI
 agents**. Orchevia reads your login shell's `PATH`, so CLIs
 installed with nvm, fnm, Homebrew or into `~/.local/bin` are found even when the
@@ -333,7 +333,7 @@ Build, Letta Code, Pi, Hermes, Devin, OpenClaw and more) are available in **Sett
 the work they do (Maker, Writer, Researcher, Analyst, Designer, Planner, reviewers),
 and any step can use any of them.
 
-Open **Settings → Apps (MCP) → + Add an app** and pick one of 123 setups, such as Google
+Open **Settings → Apps → + Add an app** and pick one of 123 setups, such as Google
 Workspace (Gmail, Drive, Docs, Calendar and Sheets), Microsoft 365, Slack, Notion,
 Jira, GitHub, Trello, ClickUp, Attio, Square, Strava or Kiwi.com flights. Each one shows how to sign in and which variables
 to export, and checks that Orchevia can see them. Follow

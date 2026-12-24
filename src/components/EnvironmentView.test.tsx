@@ -329,7 +329,7 @@ it('keeps page actions in the Settings header and the setup guide in the hint', 
   const newServer = screen.getByRole('button', { name: '+ Add an app' });
   expect(newServer.parentElement).toHaveClass('topbar-actions');
   const tabs = screen.getByRole('navigation', { name: 'Settings sections' });
-  expect(within(tabs).getByRole('button', { name: /Apps \(MCP\)/ })).toHaveAttribute(
+  expect(within(tabs).getByRole('button', { name: 'Apps' })).toHaveAttribute(
     'aria-current',
     'page',
   );
@@ -338,14 +338,20 @@ it('keeps page actions in the Settings header and the setup guide in the hint', 
   );
   expect(
     screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
-  ).toEqual(['Apps (MCP)', 'Your apps (0)', 'Popular apps']);
+  ).toEqual([
+    'Apps',
+    'Business apps',
+    'Mailboxes',
+    'Apps for your AI (0)',
+    'Popular apps for your AI',
+  ]);
 });
 
 it('offers popular apps as one-click tiles until they are set up', () => {
   __setMockBackendForTests();
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   const { unmount } = render(<AppsView />);
-  const popular = screen.getByRole('region', { name: 'Popular apps' });
+  const popular = screen.getByRole('region', { name: 'Popular apps for your AI' });
   expect(within(popular).getAllByRole('button')).toHaveLength(9);
   fireEvent.click(within(popular).getByRole('button', { name: 'Add GitHub' }));
   const editor = screen.getByRole('dialog', { name: 'App' });
@@ -413,7 +419,7 @@ it('places the tab heading and actions together after Settings navigation', () =
   useAppStore.setState({ mcpServers: [], tools: [], adapters: [], profiles: [] });
   render(<AppsView />);
   const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-  const section = screen.getByRole('heading', { name: 'Apps (MCP)', level: 2 });
+  const section = screen.getByRole('heading', { name: 'Apps', level: 2 });
   const action = screen.getByRole('button', { name: '+ Add an app' });
   expect(
     nav.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,

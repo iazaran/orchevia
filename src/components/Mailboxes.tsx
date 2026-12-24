@@ -176,7 +176,7 @@ export function MailboxPicker({
         <Notice inline variant="warn">
           Microsoft asks you to sign in to {chosen.address} again.{' '}
           {paired ? (
-            'Do it on the computer, in Settings under Keys.'
+            'Do it on the computer, in Settings under Apps.'
           ) : (
             <button
               type="button"
@@ -299,7 +299,7 @@ const allowedApps = ({ more = [] }: OutlookAccount): string[] =>
     (signIn.scopes ?? []).every((scope) => more.includes(scope)),
   ).map((app) => app.name);
 
-/** Settings › Keys › Mailboxes. */
+/** Settings › Apps › Mailboxes. */
 export function MailboxSection(): React.JSX.Element {
   const { mailboxes, reload } = useMailboxes();
   const workflows = useAppStore((s) => s.workflows);

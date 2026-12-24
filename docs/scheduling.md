@@ -319,7 +319,7 @@ The run gets these inputs:
 
 #### Outlook and Microsoft 365
 
-Connect the mailbox once, in **Settings → Keys → Outlook or Microsoft 365** or directly in the form
+Connect the mailbox once, in **Settings → Apps → Outlook or Microsoft 365** or directly in the form
 of the watcher. You sign in on Microsoft's own page in your browser. Orchevia never sees your
 password.
 

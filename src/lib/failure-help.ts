@@ -22,7 +22,7 @@ export interface FailureHelp {
   /** A change of the step that solves it, ready for one click. */
   fix?: { label: string; config: Partial<NodeConfig> };
   /** The page where the cause can be solved. */
-  open?: { label: string; view: 'keys' | 'agents' | 'tools' | 'websites' };
+  open?: { label: string; view: 'apps' | 'keys' | 'agents' | 'tools' | 'websites' };
   /**
    * The cause is not in the workflow: a changed step cannot solve it, so no AI
    * is asked for a repair.
@@ -198,12 +198,19 @@ export function failureHelp(
           'The answer of the app got lost. Read below where to look. Then say under “Sent and changed” whether it is there, and go on from this step.',
         outside: true,
       };
-    if (has(/does not accept the (?:key|sign-in)|Settings under Keys/))
+    if (has(/does not accept the (?:key|sign-in)|Settings under (?:Apps|Keys)/))
       return {
         title: 'The app did not let Orchevia in.',
-        advice:
-          'Read below what it said. Connect the app again in Settings under Keys, then go on from this step.',
-        open: { label: 'Open Keys', view: 'keys' },
+        ...(has(/Settings under Keys/)
+          ? {
+              advice: 'Read below what the key needs, then go on from this step.',
+              open: { label: 'Open Keys', view: 'keys' },
+            }
+          : {
+              advice:
+                'Read below what it said. Connect the app again in Settings under Apps, then go on from this step.',
+              open: { label: 'Open Apps', view: 'apps' },
+            }),
         outside: true,
       };
     if (has(/is not allowed to do this/))
@@ -211,7 +218,7 @@ export function failureHelp(
         title: 'The key may not do this in the app.',
         advice:
           'Read below what it has to be allowed to do. Change it in the app or make another key there, then go on from this step.',
-        open: { label: 'Open Keys', view: 'keys' },
+        open: { label: 'Open Apps', view: 'apps' },
         outside: true,
       };
   }

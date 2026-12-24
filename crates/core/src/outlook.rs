@@ -70,8 +70,8 @@ const MAX_JSON: usize = 16 * 1024 * 1024;
 
 /// The person signs in again and everything goes on. Shown with the mailbox.
 const SIGN_IN_AGAIN: &str =
-    "Microsoft asks you to sign in again. Open Settings under Keys and choose “Sign in again”.";
-const NOT_CONNECTED: &str = "This mailbox is not connected on this computer. Connect it in Settings under Keys, or choose another one.";
+    "Microsoft asks you to sign in again. Open Settings under Apps and choose “Sign in again”.";
+const NOT_CONNECTED: &str = "This mailbox is not connected on this computer. Connect it in Settings under Apps, or choose another one.";
 const NO_APP: &str = "This version of Orchevia cannot sign in to Microsoft yet.";
 
 // -- What can go wrong ---------------------------------------------------------------

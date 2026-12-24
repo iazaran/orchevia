@@ -317,13 +317,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   expect(screen.queryByText('Sign in & sync')).toBeNull();
   for (const name of ['Home', 'Workflows', 'Templates', 'Runs', 'Automations'])
     expect(within(sidebar).getByRole('button', { name })).toBeInTheDocument();
-  for (const name of [
-    'Agents',
-    'Apps (MCP)',
-    'Tools & folders',
-    'Playbooks',
-    'Usage & costs',
-  ])
+  for (const name of ['Agents', 'Apps', 'Tools & folders', 'Playbooks', 'Usage & costs'])
     expect(within(sidebar).queryByRole('button', { name })).toBeNull();
   const user = userEvent.setup();
   await user.click(within(sidebar).getByRole('button', { name: 'Settings' }));
@@ -337,7 +331,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   ).toEqual([
     'General',
     'AI agents',
-    'Apps (MCP)',
+    'Apps',
     'Keys',
     'Websites',
     'Tools & folders',
@@ -366,11 +360,9 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
   );
   // A section change remounts the whole view. Move into that section so
   // Tab reaches the first action, and Escape restores its opener.
-  within(tabs).getByRole('button', { name: 'Apps (MCP)' }).focus();
+  within(tabs).getByRole('button', { name: 'Apps' }).focus();
   await user.keyboard('{Enter}');
-  expect(
-    await screen.findByRole('heading', { level: 2, name: 'Apps (MCP)' }),
-  ).toHaveFocus();
+  expect(await screen.findByRole('heading', { level: 2, name: 'Apps' })).toHaveFocus();
   await user.tab();
   const add = screen.getByRole('button', { name: '+ Add an app' });
   expect(add).toHaveFocus();

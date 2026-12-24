@@ -1,5 +1,4 @@
-// Settings › Keys: what online services gave the person to sign in with, and
-// the mailboxes that they connected.
+// Settings › Keys: what online services gave the person to sign in with.
 import { useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
@@ -8,8 +7,6 @@ import type { Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { confirmDialog } from './ConfirmDialog';
 import { KeyForm, useKeys } from './KeyPicker';
-import { AppConnections } from './AppConnections';
-import { MailboxSection } from './Mailboxes';
 import { Notice, useNoticeMessage } from './Notice';
 import { SettingsHeader } from './SettingsView';
 import { useAppConnections } from './useAppConnections';
@@ -19,12 +16,8 @@ const usesKey = (workflow: Workflow, name: string): boolean =>
   workflow.nodes.some((node) => node.config.http?.auth?.key === name);
 
 export function KeysView(): React.JSX.Element {
-  const { keys, reload: reloadKeys } = useKeys();
-  const { connections, reload: reloadApps } = useAppConnections();
-  // A connection has a key of its own.
-  const reload = async (): Promise<void> => {
-    await Promise.all([reloadKeys(), reloadApps()]);
-  };
+  const { keys, reload } = useKeys();
+  const { connections } = useAppConnections();
   const workflows = useAppStore((s) => s.workflows);
   const servers = useAppStore((s) => s.mcpServers);
   const watchers = useAppStore((s) => s.watchers);
@@ -152,8 +145,6 @@ export function KeysView(): React.JSX.Element {
             </p>
           )}
         </section>
-        <AppConnections connections={connections} reload={reload} />
-        <MailboxSection />
       </div>
       {editing !== null && (
         <KeyForm

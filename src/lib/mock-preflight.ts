@@ -333,7 +333,7 @@ export function mockPreflight(
       fix:
         server === undefined
           ? 'Choose another app in the step.'
-          : 'Turn it on in Settings → Apps (MCP).',
+          : 'Turn it on in Settings → Apps.',
       place: server === undefined ? 'step' : 'apps',
       ...here,
     });

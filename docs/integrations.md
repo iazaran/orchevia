@@ -134,7 +134,7 @@ Nothing pushes or comments unless the workflow explicitly contains that node.
 
 ## Tickets (`ticket` node, Jira or Shortcut over MCP)
 
-Register an MCP server in **Settings → Apps (MCP)** (choose a saved key there when it
+Register an MCP server in **Settings → Apps** (choose a saved key there when it
 needs one), then reference it with a key like `{{input.ticket}}`. The ticket is
 normalized (`key`, `title`, `description`, `acceptanceCriteria`, `status`,
 `url`, `labels`) into `ticket.*` prompt variables with a bounded context
@@ -162,7 +162,7 @@ variables are `JIRA_URL`, `JIRA_USERNAME`, and `JIRA_API_TOKEN`, as documented
 by [mcp-atlassian](https://github.com/sooperset/mcp-atlassian/blob/main/docs/configuration.mdx).
 `JIRA_BASE_URL` and `JIRA_EMAIL` may be used by a custom shell script, but
 `mcp-atlassian` does not read them. A generated raw Command using those names
-is a separate integration path. If Settings → Apps (MCP) → **List tools** shows Jira
+is a separate integration path. If Settings → Apps → **List tools** shows Jira
 tools, use Ticket/MCP nodes and keep the working MCP configuration.
 
 ## Generic MCP (`mcp` node)
@@ -179,7 +179,7 @@ schema asks for when it reads as one: `5` for a number, `true` for true/false,
 `["a","b"]` or a single value for a list, `{"key": 1}` for an object. Properties the
 schema allows as text, and values that do not read as the asked type, stay text.
 
-**Settings → Apps (MCP) → Check this app** checks one app when you click it: the
+**Settings → Apps → Check this app** checks one app when you click it: the
 program is found, it starts and completes the MCP handshake, it lists its tools, and
 the tools your saved workflows use on it are there (MCP steps' tools and the
 `jira_get_issue` or `stories-get-by-id` lookup Ticket steps call, of which one is
@@ -192,7 +192,7 @@ data or credentials.
 ## Choose an app in a draft
 
 In setup, choose **Apps → + Connect an app**. You can also use
-**Settings → Apps (MCP) → + Add an app**. Review the program and its
+**Settings → Apps → + Add an app**. Review the program and its
 access before connecting. Follow the preset’s sign-in instructions and
 check the tools the server offers.
 
@@ -222,7 +222,7 @@ setup on the canvas before running.
 
 ## Connection recipes
 
-Open **Settings → Apps (MCP) → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
+Open **Settings → Apps → + Add an app** and pick a setup, or choose **Another app** for one that is not in the list. A setup fills in the command and arguments, lists how to sign in, writes
 the `export` lines for your shell profile, checks which of those variables the
 running app can see (names only, never values), and lists tools you can call.
 Save the server, choose **Check this app**, then select the server and one of its
@@ -426,7 +426,7 @@ docs,drive,gmail` still works with **Another app**.
 Use the provider's own setup for agent-managed MCP, such as the [Slack MCP
 server for coding agents](https://docs.slack.dev/ai/slack-mcp-server/connect-to-harnesses/)
 or [Google Workspace remote MCP](https://developers.google.com/workspace/guides/configure-mcp-servers).
-Settings → Apps (MCP) registers the local servers used by workflow nodes.
+Settings → Apps registers the local servers used by workflow nodes.
 
 ### Apps, releases and app stores
 

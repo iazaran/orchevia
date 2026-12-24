@@ -149,9 +149,7 @@ export function draftSources(
     parts.length === 0
       ? 'The draft can use the programs on this computer.'
       : `The draft can use your ${parts.join(' and ')}, and the programs on this computer.`;
-  return apps > 0
-    ? uses
-    : `${uses} Apps you connect in Settings → Apps (MCP) are used too.`;
+  return apps > 0 ? uses : `${uses} Apps you connect in Settings → Apps are used too.`;
 }
 
 /** The saved workflows with this name. Same comparison as in `draft_context.rs`. */

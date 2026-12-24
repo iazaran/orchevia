@@ -159,8 +159,9 @@ First turn off **Start when you sign in** in the app, if it is on. Then:
 **Your data stays**, so you can install Orchevia again later. To delete it too, save a backup if you
 may want it back, then delete the [data folder](#where-your-data-is). This cannot be undone. On
 Windows you can choose **Delete the application data** while you remove the app. The keys are in the
-password store of your computer, with names that start with `dev.orchevia.app`: delete them in the
-app under **Settings → Keys** before you remove it.
+password store of your computer, with names that start with `dev.orchevia.app`: before you remove
+the app, delete them under **Settings → Keys** and disconnect your accounts under
+**Settings → Apps**.
 
 ## Where your data is
 

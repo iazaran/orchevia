@@ -1,4 +1,4 @@
-// Settings › Keys: the business apps that are connected, and which workflows
+// Settings › Apps: the business apps that are connected, and which workflows
 // use them. The accounts of Microsoft are listed with the mailboxes (v1.2.0).
 import { useState } from 'react';
 import { getBackend, pairedBrowser } from '../lib/backend';
@@ -110,8 +110,9 @@ export function AppConnections({
       </h2>
       <p className="field-hint">
         Connect an app once. Your workflows can then look something up in it or prepare
-        something there, such as a draft invoice, without AI. Excel, OneDrive, SharePoint,
-        the calendar and To Do use your Microsoft account below.
+        something there, such as a draft invoice, without AI. You can connect{' '}
+        {OWN_APPS.map((app) => app.name).join(', ')}. Excel, OneDrive, SharePoint, the
+        calendar and To Do use your Microsoft account under Mailboxes.
       </p>
       {message !== null && (
         <Notice variant={variant} eventId={event} onDismiss={() => setMessage(null)}>

@@ -10,6 +10,7 @@ import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 import { ConfirmHost } from './ConfirmDialog';
 import { McpEditor } from './EnvironmentView';
+import { AppsView } from './EnvironmentView';
 import { KeysView } from './KeysView';
 import { WebStepEditor } from './PlainStepEditors';
 import { StepPicker } from './StepPicker';
@@ -125,7 +126,7 @@ describe('connecting a business app in the settings', () => {
   const show = (): HTMLElement =>
     render(
       <>
-        <KeysView />
+        <AppsView />
         <ConfirmHost />
       </>,
     ).container;
@@ -165,10 +166,12 @@ describe('connecting a business app in the settings', () => {
     expect(
       await within(section).findByText(/^Pennylane · Sample Company/, undefined, SOON),
     ).toBeVisible();
-    // The key is listed by the name of the connection, and never shown.
-    expect(await screen.findByText('Used by the connection “Shop”')).toBeVisible();
     expect(document.body.innerHTML).not.toContain('made-up-key');
     await expectNoAxeViolations(container);
+    // The page of the keys lists it by the name of the connection.
+    render(<KeysView />);
+    expect(await screen.findByText('Used by the connection “Shop”')).toBeVisible();
+    expect(document.body.innerHTML).not.toContain('made-up-key');
   });
 
   it('asks which company when a key opens several', async () => {

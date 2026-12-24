@@ -643,13 +643,13 @@ impl<'a> Look<'a> {
                     finding,
                     Severity::Stops,
                     "The mailbox that this watcher reads is not connected on this computer.",
-                    "Connect it in Settings → Keys, or choose another one in the watcher.",
+                    "Connect it in Settings → Apps, or choose another one in the watcher.",
                 ),
                 Some(account) if !account.problem.is_empty() => self.say(
                     finding,
                     Severity::Stops,
                     format!("{}: {}", account.address, account.problem),
-                    "Connect the mailbox again in Settings → Keys.",
+                    "Connect the mailbox again in Settings → Apps.",
                 ),
                 Some(account) => {
                     self.fine(
@@ -1799,7 +1799,7 @@ impl<'a> Look<'a> {
                         server.name
                     ),
                 },
-                "Choose the tool again in the step, or check the app in Settings → Apps (MCP).",
+                "Choose the tool again in the step, or check the app in Settings → Apps.",
             );
             return;
         }
@@ -2035,13 +2035,13 @@ fn about(code: &str, step: bool) -> (&'static str, Kind, Place, &'static str) {
             "app-off",
             Kind::App,
             Place::Apps,
-            "Turn it on in Settings → Apps (MCP).",
+            "Turn it on in Settings → Apps.",
         ),
         "mcp-server-unavailable" => (
             "app-program-missing",
             Kind::App,
             Place::Apps,
-            "Install the program, or set up the app again in Settings → Apps (MCP).",
+            "Install the program, or set up the app again in Settings → Apps.",
         ),
         "mcp-server-missing" => (
             "app-missing",
@@ -2077,7 +2077,7 @@ fn about(code: &str, step: bool) -> (&'static str, Kind, Place, &'static str) {
             "mailbox-missing",
             Kind::Mailbox,
             Place::Mailboxes,
-            "Connect the mailbox again in Settings → Keys.",
+            "Connect the mailbox again in Settings → Apps.",
         ),
         _ if step => ("step-incomplete", Kind::Step, Place::Step, COMPLETE),
         _ => (

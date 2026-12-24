@@ -50,15 +50,15 @@ export const SETTINGS_SECTIONS: {
   },
   {
     id: 'apps',
-    label: 'Apps (MCP)',
+    label: 'Apps',
     icon: 'plug',
-    hint: 'Apps your workflows read and act in: Google, GitHub, Slack, Jira and more',
+    hint: 'What your workflows can open: business apps, mailboxes, and apps for your AI',
   },
   {
     id: 'keys',
     label: 'Keys',
     icon: 'key',
-    hint: 'Keys of online services and your mailboxes, kept safely on this computer',
+    hint: 'Keys of online services, kept safely on this computer',
   },
   {
     id: 'websites',

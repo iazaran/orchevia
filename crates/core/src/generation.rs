@@ -1230,7 +1230,7 @@ fn compile_node_config(
                 .unwrap_or(tool);
             if stripped != tool {
                 repairs.push(format!(
-                    "'{label}': stripped Claude-style prefix to MCP tool '{stripped}' — verify it in Settings → Apps (MCP) → List tools."
+                    "'{label}': stripped Claude-style prefix to MCP tool '{stripped}' — verify it in Settings → Apps → List tools."
                 ));
             }
             if !stripped.is_empty() {

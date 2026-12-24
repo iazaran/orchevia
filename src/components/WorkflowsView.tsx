@@ -133,7 +133,7 @@ function explainGenerationError(raw: string): string {
     return (
       'The draft reads a ticket, but does not say which one. Name the ticket in your ' +
       'text, or write it without tickets. For Jira or Shortcut, add the app in ' +
-      `Settings → Apps (MCP) first. Details: ${raw}`
+      `Settings → Apps first. Details: ${raw}`
     );
   }
   if (raw.includes('was not found on PATH')) {

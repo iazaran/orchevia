@@ -32,7 +32,7 @@ pub(super) fn missing(db: &SqliteDb, draft: &ReplyDraft) -> Option<(&'static str
     match accounts.iter().find(|account| account.id == id) {
         None => Some((
             "reply-mailbox-missing",
-            "The mailbox for the draft is not connected on this computer. Connect it in Settings under Keys, or choose another one in the step.".into(),
+            "The mailbox for the draft is not connected on this computer. Connect it in Settings under Apps, or choose another one in the step.".into(),
         )),
         Some(account) if !account.problem.is_empty() => Some((
             "reply-mailbox-missing",

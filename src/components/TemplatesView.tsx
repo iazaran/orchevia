@@ -1052,14 +1052,14 @@ export function TemplatesView(): React.JSX.Element {
                     </>
                   ) : (
                     <p className="field-hint">
-                      Connect an app in Settings → Apps (MCP) or choose it on the canvas
-                      before running.
+                      Connect an app in Settings → Apps or choose it on the canvas before
+                      running.
                     </p>
                   )}
                   {expectedSetups.length > 0 && (
                     <p className="field-hint">
                       Expects the <strong>{expectedSetups.join(' or ')}</strong> setup
-                      from Settings → Apps (MCP) → + Add an app.
+                      from Settings → Apps → + Add an app.
                     </p>
                   )}
                 </div>

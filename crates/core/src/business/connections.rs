@@ -200,7 +200,7 @@ pub fn missing(db: &SqliteDb, app: &App, name: &str, scopes: bool) -> Option<Str
     }
     if app.who.as_ref().is_some_and(|who| who.list.is_some()) && found.company.is_none() {
         return Some(format!(
-            "Choose the company of the connection “{}” to {} in Settings under Keys.",
+            "Choose the company of the connection “{}” to {} in Settings under Apps.",
             found.name, app.name
         ));
     }
@@ -579,7 +579,7 @@ impl<'a> Door<'a> {
         }
         let now: Vec<&str> = companies.iter().map(|one| one.name.as_str()).collect();
         Err(Trouble::here(format!(
-            "The connection “{}” was made for {}, but its key now opens {}. Nothing was changed. Choose “Check” in Settings under Keys if this is right.",
+            "The connection “{}” was made for {}, but its key now opens {}. Nothing was changed. Choose “Check” in Settings under Apps if this is right.",
             self.name,
             company.name,
             if now.is_empty() { "no company".into() } else { now.join(", ") }

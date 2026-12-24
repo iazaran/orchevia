@@ -39,6 +39,7 @@ import { confirmDialog } from './ConfirmDialog';
 import { UndoSetting } from './UndoFiles';
 import { useAppStore } from '../store';
 import { CloseButton } from './CloseButton';
+import { MailboxSection } from './Mailboxes';
 import { Modal } from './Modal';
 import { Notice, useNoticeMessage } from './Notice';
 import { FormError, useSubmitValidation } from './FormValidation';
@@ -49,6 +50,7 @@ import { CopyButton } from './CopyButton';
 import { RegistryGuide, RegistrySearch } from './RegistryApps';
 import { Segmented } from './Segmented';
 import { AppConnect } from './AppConnect';
+import { AppConnections } from './AppConnections';
 import { AppKeys } from './AppKeys';
 import { AppTiles } from './AppPicker';
 import { BrandIcon } from './BrandIcon';
@@ -240,12 +242,14 @@ const POPULAR_APPS = [
 ];
 
 /**
- * Settings → Apps (MCP): the MCP servers App tool and Ticket steps call, each
- * with its brand, and popular setups one click away.
+ * Settings → Apps: everything a workflow can open. Business apps and mailboxes
+ * that steps use without AI, then the MCP servers that AI, App tool and Ticket
+ * steps call, each with its brand, and popular setups one click away.
  */
 export function AppsView(): React.JSX.Element {
   const mcpServers = useAppStore((s) => s.mcpServers);
   const refreshIntegrations = useAppStore((s) => s.refreshIntegrations);
+  const { connections, reload } = useAppConnections();
   const [editing, setEditing] = useState<McpServerConfig | null>(null);
   const [message, setMessage, messageVariant, messageEvent] = useNoticeMessage();
 
@@ -342,22 +346,28 @@ export function AppsView(): React.JSX.Element {
           </Notice>
         )}
         <p className="field-hint section-hint">
-          Apps that your workflows can read and use. There are{' '}
-          {String(MCP_PRESETS.length)} ready setups, such as Google Workspace, GitHub,
-          Slack, Jira, Notion and Microsoft 365. Your sign-ins stay on this computer. An
-          AI step can also use the apps that you connected in Claude Code or Codex.{' '}
-          <button
-            className="btn btn-ghost btn-inline"
-            onClick={() => openGuide(MCP_SETUP_GUIDE)}
-          >
-            Guide
-          </button>
+          Connect what your workflows should open for you. Your sign-ins and keys stay on
+          this computer.
         </p>
+        <AppConnections connections={connections} reload={reload} />
+        <MailboxSection />
 
         <section id="apps-yours" aria-labelledby="apps-yours-title" tabIndex={-1}>
           <h2 id="apps-yours-title" className="section-title">
-            Your apps ({mcpServers.length})
+            Apps for your AI ({mcpServers.length})
           </h2>
+          <p className="field-hint section-hint">
+            An AI step can read and work in these. There are {String(MCP_PRESETS.length)}{' '}
+            ready setups, such as Google Workspace, GitHub, Slack, Jira, Notion and
+            Microsoft 365. It can also use the apps that you connected in Claude Code or
+            Codex.{' '}
+            <button
+              className="btn btn-ghost btn-inline"
+              onClick={() => openGuide(MCP_SETUP_GUIDE)}
+            >
+              Guide
+            </button>
+          </p>
           {mcpServers.length === 0 ? (
             <div className="empty-inline">
               No apps yet. Choose one below, or <strong>+ Add an app</strong> to search
@@ -386,7 +396,7 @@ export function AppsView(): React.JSX.Element {
         {popular.length > 0 && (
           <section aria-labelledby="apps-popular-title">
             <h2 id="apps-popular-title" className="section-title">
-              Popular apps
+              Popular apps for your AI
             </h2>
             <div className="app-suggestions">
               {popular.map((preset) => (
@@ -440,6 +450,8 @@ export function AppsView(): React.JSX.Element {
               servers={mcpServers}
               onCancel={() => {
                 setEditing(null);
+                // A business app can have been connected in this window.
+                void reload();
               }}
               onSave={saveServer}
             />
@@ -1216,7 +1228,7 @@ function BusinessAppSetup({
           <Notice inline>
             “{ready.name}” is connected. Open a workflow, choose “Add a step” and type
             what it should do, such as “{appDeeds(app)[0]?.name ?? app.name}”. You find
-            the connection in Settings under Keys.
+            the connection in Settings under Apps.
           </Notice>
         )}
         <h4 className="field-label">What a step can do there</h4>

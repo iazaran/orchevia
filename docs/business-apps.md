@@ -28,7 +28,7 @@ You choose the connection yourself.
 
 ## Connect an app
 
-Press **Connect** in a step, or open **Settings → Keys → Business apps**. The window says where the
+Press **Connect** in a step, or open **Settings → Apps → Business apps**. The window says where the
 app shows its key. Paste it and press **Connect**: Orchevia asks the app whether the key works before it keeps
 it.
 

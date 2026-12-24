@@ -181,7 +181,7 @@ export function templateNeeds(
     needs.push({
       label: 'MCP server',
       ready: null,
-      hint: 'Connect the server in Settings → Apps (MCP).',
+      hint: 'Connect the server in Settings → Apps.',
     });
   if (template.workflow.nodes.some((n) => n.type === 'git' || n.type === 'github'))
     needs.push({

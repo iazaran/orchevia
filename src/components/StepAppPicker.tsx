@@ -76,7 +76,7 @@ export function StepAppPicker({
           {node.type === 'ticket'
             ? 'Jira or Shortcut ticket lookup'
             : node.config.mcpTool}
-          . Add or check connections in Settings → Apps (MCP).{' '}
+          . Add or check connections in Settings → Apps.{' '}
           <button
             type="button"
             className="btn btn-ghost btn-inline"

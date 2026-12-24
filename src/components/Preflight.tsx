@@ -535,7 +535,7 @@ function TrySafely({
 function openPlace(finding: Finding, workflow: Workflow, by: Starter): void {
   const store = useAppStore.getState();
   const { place, nodeId, workflowId = workflow.id } = finding;
-  const section = (id: string, view: 'keys' | 'usage'): void => {
+  const section = (id: string, view: 'apps' | 'usage'): void => {
     store.setPendingSettingsSection(id);
     store.setView(view);
   };
@@ -560,7 +560,7 @@ function openPlace(finding: Finding, workflow: Workflow, by: Starter): void {
       store.setView('automations');
       return;
     case 'mailboxes':
-      section('settings-mailboxes-title', 'keys');
+      section('settings-mailboxes-title', 'apps');
       return;
     case 'usage':
       section('budget-amount', 'usage');

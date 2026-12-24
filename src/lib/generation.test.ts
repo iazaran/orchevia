@@ -821,6 +821,6 @@ describe('suggestedPicks', () => {
     expect(draftSources([app('a'), app('b')], [stored('One')])).toBe(
       'The draft can use your 2 connected apps and 1 saved workflow, and the programs on this computer.',
     );
-    expect(draftSources([], [])).toContain('Settings → Apps (MCP)');
+    expect(draftSources([], [])).toContain('Settings → Apps');
   });
 });

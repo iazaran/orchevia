@@ -555,7 +555,7 @@ would send or change something. The form lists both groups before you start.
 | AI steps with Claude Code, Codex or an [AI service](./agents.md#agents-without-a-program), held to reading                     | AI steps with another program: Orchevia cannot hold it to reading                                |
 | Commands known to only read: `ls`, `cat`, `head`, `tail`, `wc`, `git status`, `git diff`, `git log`, `gh pr view` and the like | Every other command                                                                              |
 | Reading Git and GitHub steps                                                                                                   | Branches, commits, pull requests and comments                                                    |
-| Steps you marked **This step only reads**                                                                                      | Apps (MCP), because an app could do anything                                                     |
+| Steps you marked **This step only reads**                                                                                      | Apps, because an app could do anything                                                           |
 | Workflows that the workflow runs; the same rules count there                                                                   | Waits and approvals: the rehearsal goes on at once                                               |
 
 A step that needs the answer of a step that was only shown is only shown too: nobody knows that

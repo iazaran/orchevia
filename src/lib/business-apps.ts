@@ -404,7 +404,7 @@ export function connectionProblem(
   if (lacksPermission(app, found).length > 0)
     return `${found.name} may not use ${app.name} yet. Open the step and choose “Sign in to allow it”.`;
   if (app.who?.list !== undefined && found.company === undefined)
-    return `Choose the company of the connection “${found.name}” to ${app.name} in Settings under Keys.`;
+    return `Choose the company of the connection “${found.name}” to ${app.name} in Settings under Apps.`;
   return null;
 }
 

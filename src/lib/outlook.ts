@@ -135,7 +135,7 @@ export function replyDraftSetupProblem(
   if (id.includes('{{')) return null;
   const account = accounts.find((one) => one.id === id);
   if (account === undefined)
-    return 'The mailbox for the draft is not connected on this computer. Connect it in Settings under Keys, or choose another one in the step.';
+    return 'The mailbox for the draft is not connected on this computer. Connect it in Settings under Apps, or choose another one in the step.';
   return account.problem === undefined ? null : `${account.address}: ${account.problem}`;
 }
 

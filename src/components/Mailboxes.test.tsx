@@ -10,7 +10,7 @@ import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 import { AutomationsView } from './AutomationsView';
 import { ConfirmHost } from './ConfirmDialog';
-import { KeysView } from './KeysView';
+import { AppsView } from './EnvironmentView';
 import { MessageStepEditor } from './PlainStepEditors';
 import { WrittenReplyDraft } from './ReplyDraft';
 
@@ -68,7 +68,7 @@ describe('mailboxes in the settings', () => {
   const show = (): HTMLElement =>
     render(
       <>
-        <KeysView />
+        <AppsView />
         <ConfirmHost />
       </>,
     ).container;

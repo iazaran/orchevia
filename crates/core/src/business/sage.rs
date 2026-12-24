@@ -87,7 +87,7 @@ pub(super) struct Pass {
 }
 
 const AGAIN: &str =
-    "Sage asks you to sign in again. Open Settings under Keys and choose “Sign in again”.";
+    "Sage asks you to sign in again. Open Settings under Apps and choose “Sign in again”.";
 
 impl Pass {
     pub fn of(connection: &Connection, secret: &str) -> Result<Self, String> {

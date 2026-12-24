@@ -95,7 +95,7 @@ the privacy statement and the terms on the same page.
 ## Use the registration of your own company
 
 An administrator can register Orchevia in the directory of the company, with the steps above and
-**Single tenant only**. People then open **Settings → Keys → Outlook or Microsoft 365 → Advanced**
+**Single tenant only**. People then open **Settings → Apps → Outlook or Microsoft 365 → Advanced**
 and enter the two numbers:
 
 - **Application ID**: from **Overview**.
@@ -112,7 +112,7 @@ Do this with an account that holds nothing important, once with a private and on
 account:
 
 1. Connect the mailbox. The browser ends on a page of Orchevia that says you can close the tab, and
-   the address appears under **Settings → Keys**.
+   the address appears under **Settings → Apps**.
 2. Start again and press **Stop waiting**. Start once more and choose **Cancel** on the page of
    Microsoft. Nothing must be connected.
 3. Make a watcher **A mail arrives** with that mailbox. Send two mails to it and check that each

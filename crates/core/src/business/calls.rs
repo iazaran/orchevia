@@ -701,7 +701,7 @@ impl<'a> Door<'a> {
             .map_or(String::new(), |step| format!(" In {name}: {step}"));
         let message = match status {
             401 if signs_in => format!(
-                "{name} does not accept the sign-in of “{}” any more. Sign in again in Settings under Keys.{quote}",
+                "{name} does not accept the sign-in of “{}” any more. Sign in again in Settings under Apps.{quote}",
                 self.name
             ),
             401 if self.typed => format!(
@@ -709,7 +709,7 @@ impl<'a> Door<'a> {
                 small(&self.app.sign_in.key_label)
             ),
             401 => format!(
-                "{name} does not accept the key of the connection “{}”. It may have ended, or it was removed.{place} Then save the new one in Settings under Keys.{quote}",
+                "{name} does not accept the key of the connection “{}”. It may have ended, or it was removed.{place} Then save the new one in Settings under Apps.{quote}",
                 self.name
             ),
             403 => match deed {
