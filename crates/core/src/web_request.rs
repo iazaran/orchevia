@@ -587,6 +587,7 @@ pub(crate) async fn send_prepared(
     let reach = Reach {
         typed: request.typed,
         only_reads: false,
+        only_here: false,
     };
     let guard = Guard::new(&request.url, reach);
     let ready = Ready {

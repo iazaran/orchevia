@@ -137,7 +137,7 @@ pub(crate) fn paths_of<'a>(node: &'a Node) -> Vec<(&'a str, bool)> {
             add(http.and_then(|http| http.invoice.as_deref()), false);
             let action = config.app_action.as_ref();
             let known = action.and_then(|action| Some((action, action.known()?.1)));
-            for (action, deed) in known {
+            if let Some((action, deed)) = known {
                 for field in &deed.fields {
                     let folder = field.kind == Kind::Folder;
                     if folder || field.kind == Kind::File {

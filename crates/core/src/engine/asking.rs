@@ -217,7 +217,8 @@ pub fn preview(
         }
     }
     let names = (&*workflow.id, &*workflow.name, "run");
-    let mut vars = vars_of_rows(names, Some(chrono::Utc::now()), &values, rows);
+    let today = crate::examples::day_in(chrono::Utc::now(), None);
+    let mut vars = vars_of_rows(names, Some(today), &values, rows);
     let template = node.config.prompt.as_deref().unwrap_or("");
     for used in crate::prompt::referenced_variables(template) {
         if vars.contains_key(&used) {
