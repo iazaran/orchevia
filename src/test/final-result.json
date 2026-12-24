@@ -462,6 +462,18 @@
       "result": null
     },
     {
+      "text": "Zeven mails gelezen.\n\n## Resultaat\nEr wachten twee vragen op u.",
+      "result": "Er wachten twee vragen op u."
+    },
+    {
+      "text": "## Résultat :\nDeux réponses sont prêtes.",
+      "result": "Deux réponses sont prêtes."
+    },
+    {
+      "text": "## Results of the week\nThis is a heading of the text.",
+      "result": null
+    },
+    {
       "text": "Body\n## Result\n   \n",
       "result": null
     },

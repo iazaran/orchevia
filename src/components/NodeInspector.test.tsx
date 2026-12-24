@@ -146,6 +146,7 @@ it('offers a separate worktree once a workflow has a project folder', async () =
     expect((await backend.getWorkflow(stored.id))?.definition.defaults).toEqual({
       repoDir: '/code/app',
       worktree: true,
+      language: 'automatic',
     }),
   );
 });

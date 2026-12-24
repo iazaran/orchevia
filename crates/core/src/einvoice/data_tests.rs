@@ -51,6 +51,43 @@ fn an_invoice_that_fits_its_order_says_nothing() {
 }
 
 #[test]
+fn an_order_can_have_its_columns_in_the_languages_of_the_app() {
+    for names in [
+        "N° de commande;Fournisseur;Article;Quantité;Prix unitaire",
+        "Bestelnummer;Leverancier;Artikel;Aantal;Eenheidsprijs",
+        "Bestellnummer;Lieferant;Artikel;Menge;Einzelpreis",
+        "N.º de pedido;Proveedor;Artículo;Cantidad;Precio unitario",
+    ] {
+        let table = |price: &str| {
+            format!(
+                "{names}\n\
+                 PO-2026-88;Molenbos Print BV;Flyers A5;1000;{price}\n\
+                 PO-2026-88;Molenbos Print BV;Posters A2;20;12,50\n\
+                 PO-2026-88;Molenbos Print BV;Printed handbooks;10;18,00\n"
+            )
+        };
+        assert_eq!(against(&table("0,45")), Vec::<String>::new(), "{names}");
+        assert_eq!(
+            against(&table("0,40")),
+            ["Line 1, Flyers A5: You expected a price of 0.40 EUR for one “Flyers A5”, and the invoice says 0.45."],
+            "{names}"
+        );
+    }
+    // Two names of the same thing with different values are still asked about.
+    let twice = r#"{"Bestelnummer": "PO-2026-88", "order": "PO-2026-89", "net": 836.25}"#;
+    let found = check_all(
+        [(Source::from("a.xml"), Ok(UBL.as_bytes().to_vec()))],
+        &Task {
+            rules: Rules::Auto,
+            expected: twice,
+            before: None,
+        },
+    );
+    let problem = format!("{:?}", found.err());
+    assert!(problem.contains("Give only one of them"), "{problem}");
+}
+
+#[test]
 fn every_difference_is_told_with_both_values() {
     let expected = changed(
         ORDER,
@@ -554,6 +591,17 @@ fn a_table_with_lines_makes_the_same_invoice() {
     assert_eq!(value(&one.totals.gross), "837.95");
     assert_eq!(one.vat.len(), 2);
     assert_eq!(one.date.as_ref().unwrap().text, "2027-01-04");
+    let english = made.xml;
+    for names in [
+        "N° de facture;Date de facture;Échéance;N° de commande;Client;TVA du client;Client Peppol;Pays du client;Désignation;Quantité;Prix unitaire;TVA",
+        "Factuurnummer;Factuurdatum;Vervaldatum;Bestelnummer;Klant;Klant btw;Klant Peppol;Klant land;Omschrijving;Aantal;Prijs;Btw",
+        "Rechnungsnummer;Rechnungsdatum;Fällig;Bestellnummer;Kunde;Kunden-USt-IdNr.;Kunde Peppol;Kunde Land;Bezeichnung;Menge;Einzelpreis;MwSt.",
+        "N.º de factura;Fecha;Vencimiento;Pedido;Cliente;IVA del cliente;Cliente Peppol;País del cliente;Descripción;Cantidad;Precio unitario;IVA",
+    ] {
+        let (_, lines) = table.split_once('\n').unwrap();
+        let made = make(Form::Peppol, &format!("{names}\n{lines}"), &own()).unwrap();
+        assert_eq!(made.xml, english, "{names}");
+    }
     // A blank rate is not taken from the line above.
     let blank = changed(table, &[(";6%", ";")]);
     assert_eq!(

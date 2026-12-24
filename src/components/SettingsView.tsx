@@ -393,7 +393,7 @@ export function GeneralSettings({
           />
           <p className="field-hint">
             {pairedBrowser() === null
-              ? 'Alerts on your phone and in other apps use it too. An AI answers in the language of its task.'
+              ? 'Alerts on your phone and in other apps use it too, and what an AI writes for you. Each workflow can have another language for its results.'
               : 'Only for this browser. The computer keeps its own language.'}
           </p>
         </section>

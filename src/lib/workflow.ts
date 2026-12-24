@@ -37,6 +37,7 @@ import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
 import { checksProblems, type Check } from './checks';
 import { opinionProblems, type SecondOpinion } from './second-opinion';
+import { answerLanguageProblems, AUTOMATIC } from './answer-language';
 import { canBeUnfinished, unfinishedProblem } from './unfinished';
 
 export const CURRENT_SCHEMA_VERSION = 6;
@@ -481,6 +482,11 @@ export interface NodeConfig {
    * `second_opinion`.
    */
   secondOpinion?: SecondOpinion;
+  /**
+   * This AI step writes in another language than its workflow says (v1.2.0):
+   * `automatic`, or the code of a language of the app. Mirrors `language`.
+   */
+  language?: string;
 }
 
 export interface WorkflowNode {
@@ -594,6 +600,11 @@ export interface WorkflowDefaults {
    * (v1.1.0). Absent means off.
    */
   worktree?: boolean;
+  /**
+   * The language of what its AI steps write (v1.2.0): `automatic`, or the code
+   * of a language of the app. Absent: a question says nothing about it.
+   */
+  language?: string;
 }
 
 export type ValidationSeverity = 'error' | 'warning';
@@ -886,6 +897,9 @@ export function setWorkflowDefaults(
       ? {}
       : { memory: workflow.defaults.memory }),
     ...(workflow.defaults?.worktree === true ? { worktree: true } : {}),
+    ...(workflow.defaults?.language === undefined
+      ? {}
+      : { language: workflow.defaults.language }),
   });
 }
 
@@ -1022,6 +1036,7 @@ export function createEmptyWorkflow(name: string): Workflow {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     id: newId('wf'),
     name,
+    defaults: { language: AUTOMATIC },
     nodes: [
       {
         id: startId,
@@ -1323,6 +1338,8 @@ export const VALIDATION_CODES = [
   'step-unfinished-invalid',
   'step-checks-invalid',
   'step-second-opinion-invalid',
+  'answer-language-invalid',
+  'answer-language-misplaced',
   'retry-unbounded',
   'retry-delay-invalid',
   'loop-limit-invalid',
@@ -2163,6 +2180,8 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
   const hasDefaultDir = (wf.defaults?.repoDir ?? '').trim() !== '';
   const needsDir = (node: WorkflowNode): boolean =>
     (node.config.workingDir ?? '').trim() === '' && !hasDefaultDir;
+
+  for (const [code, message, id] of answerLanguageProblems(wf)) error(code, message, id);
 
   for (const node of wf.nodes) {
     const config = node.config;

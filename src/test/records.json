@@ -50,6 +50,15 @@
     ]
   },
   "today": "2026-12-24",
+  "todayWords": [
+    "today",
+    "Today",
+    "Aujourd’hui",
+    "aujourd'hui",
+    "vandaag",
+    "heute",
+    "Hoy"
+  ],
   "cases": [
     {
       "about": "new, copied, of another supplier, missing, in German format and revised",

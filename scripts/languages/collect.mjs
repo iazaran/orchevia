@@ -7,13 +7,14 @@ import { compile } from './compile.mjs';
 import { collectRust } from './collect-rust.mjs';
 import { collectTs, shownBy } from './collect-ts.mjs';
 import { ALSO, leftOut, namesIn } from './left-out.mjs';
-import { givesName, technical } from './words.mjs';
+import { givesName, inAStep, technical } from './words.mjs';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** Files that hold texts next to data: which properties are for people. */
 const DATA = {
   'src/lib/agent-effort.json': /./,
+  'src/lib/assistants.json': /^(?:name|label|about|hint|never|says|subject)$/,
   'src/lib/business-apps.json':
     /^(?:label|name|about|keyLabel|steps|note|help|needs|none|careful|where|allows|list|says)$/,
   'src/lib/cli-presets.json': /^(?:notes|setup)$/,
@@ -117,7 +118,9 @@ export function collect({ left = () => {} } = {}) {
       if (typeof value === 'string') {
         // The name of an action is a text, the name of a field is not.
         const fits =
-          name === 'name' ? inside === 'actions' : name !== 'says' || /\.$/.test(value);
+          name === 'name'
+            ? /^(?:actions|assistants|jobs|sources)$/.test(inside)
+            : name !== 'says' || /\.$/.test(value);
         if (fits && wanted.test(name) && !technical(value) && !/^\p{Ll}+$/u.test(value))
           take(file)(value, { where: name, parts: [], tags: [] });
       } else if (Array.isArray(value)) value.forEach((one) => look(one, name, inside));
@@ -142,11 +145,25 @@ export function collect({ left = () => {} } = {}) {
       say(label, 'step');
       say(config.message, 'message');
       if (!/^\{\{[^{}]*\}\}$/.test(config.subject ?? '')) say(config.subject, 'title');
+      // What `your-words.ts` writes into a new workflow in the language of the person.
+      const write = (text, where) => inAStep(text ?? '') && say(text.trim(), where);
+      write(config.file?.text, 'file');
+      for (const { says } of config.checks ?? []) write(says, 'check');
+      for (const change of config.data?.changes ?? []) {
+        write(change.template, 'text');
+        write(change.empty, 'text');
+        for (const { lead } of change.op === 'pick' ? change.values : [])
+          write(lead?.replace(/^[\s,.;]+/, ''), 'before a value');
+        for (const { name } of change.op === 'check' ? change.sources : [])
+          write(name, 'source');
+      }
     }
     for (const input of template.workflow.inputs ?? []) {
       say(input.label, 'question');
       say(input.description, 'help');
       (input.options ?? []).forEach((one) => say(one, 'choice'));
+      if (!input.options && /\s|^\p{Lu}/u.test(input.default ?? ''))
+        say(input.default, 'usual answer');
     }
   }
   return all;

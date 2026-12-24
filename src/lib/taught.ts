@@ -4,9 +4,12 @@
  * that were found; with one, the lessons stand in its task and its answer is
  * compared with the text. Nothing is sent: the answer goes to the Inbox.
  */
+import { AUTOMATIC } from './answer-language';
+import { languagesIn } from './answer-language-prompt';
 import type { DataChange } from './data-change';
 import type { Act, Example, Outcome } from './examples';
 import { jsonFields, reasonText, wordForms, type Learned, type Lesson } from './learn';
+import type { Language } from './language';
 import { PROBLEMS } from './pick';
 import type { WatcherKind } from './scheduler';
 import {
@@ -63,6 +66,7 @@ class Draft {
       schemaVersion: CURRENT_SCHEMA_VERSION,
       id: newId('wf'),
       name: name.trim(),
+      defaults: { language: AUTOMATIC },
       inputs: [
         {
           name: this.input,
@@ -232,6 +236,27 @@ const NOTHING = 'NOTHING-TO-DO';
 const LOOK = 'PLEASE-LOOK:';
 const NOTHING_TEXT = 'Nothing to do.';
 
+/**
+ * The one language of all answers, when a text in another language got an answer
+ * in it too. Without that, the examples do not say what happens with a text in
+ * another language, and the rule in the task decides.
+ */
+export function taughtLanguage(lessons: readonly Lesson[]): Language | undefined {
+  const spoken = lessons.flatMap(({ input, output }) => {
+    const [answer, ...more] = output === null ? [] : languagesIn(output);
+    return answer === undefined || more.length > 0
+      ? []
+      : [{ answer, text: languagesIn(input) }];
+  });
+  const [first] = spoken;
+  if (first === undefined || spoken.some(({ answer }) => answer !== first.answer))
+    return undefined;
+  const translates = spoken.some(
+    ({ text }) => text.length > 0 && !text.includes(first.answer),
+  );
+  return translates ? first.answer : undefined;
+}
+
 /** The task of an AI that works like the lessons. */
 export function taughtTask(
   lessons: readonly Lesson[],
@@ -252,6 +277,7 @@ export function taughtTask(
     [
       '### Rules',
       '- Reply with the answer only, without an introduction.',
+      '- Write in the language that the examples show. When each answer is in the language of its text, do the same. When all answers are in one language, use that one.',
       '- Use only facts that stand in the text. Never add a price, a date, a time or a promise.',
       `- When there is nothing to do, as in the examples, reply only ${NOTHING}`,
       `- When a fact that the answer needs is missing or not clear, or the text asks for something that no example shows, reply only ${LOOK} and what is missing.`,
@@ -269,6 +295,7 @@ export function taughtByAi(
 ): Workflow {
   const draft = new Draft(input);
   const TEXT = written(`input.${input}`);
+  const language = taughtLanguage(lessons);
   const has = (word: string): NonNullable<NodeConfig['condition']> => ({
     logic: 'or',
     clauses: [{ left: valueOf('answer'), op: 'contains', right: word }],
@@ -277,6 +304,7 @@ export function taughtByAi(
   draft.step('answer', 'agent', 'Write the answer', {
     prompt: taughtTask(lessons, input),
     agentProfileId: agentId,
+    ...(language !== undefined && { language }),
   });
   draft.step('nothing', 'condition', 'Is nothing to do?', { condition: has(NOTHING) });
   draft.step('none', 'data', 'Say that nothing is to do', says(NOTHING_TEXT));

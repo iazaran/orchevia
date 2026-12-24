@@ -97,6 +97,9 @@ pub struct Sample {
     pub name: String,
     /// The day that it takes for today, such as `2026-12-24`.
     pub day: String,
+    /// The language of the app that it was made with, such as `nl`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

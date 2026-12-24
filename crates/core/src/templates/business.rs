@@ -198,9 +198,15 @@ fn sort(field: &str, descending: bool) -> DataOp {
 }
 
 fn lines(template: &str, empty: &str) -> DataOp {
+    lines_with(template, empty, &[])
+}
+
+/// `local`: the fields with a date or an amount, for people.
+fn lines_with(template: &str, empty: &str, local: &[&str]) -> DataOp {
     DataOp::Text {
         template: template.into(),
         empty: empty.into(),
+        local: local.iter().map(|field| (*field).to_string()).collect(),
     }
 }
 
@@ -382,9 +388,10 @@ fn payment_reminders() -> Template {
             row(5),
             "Write the reminders",
             "due",
-            vec![lines(
+            vec![lines_with(
                 "{{item.email}}\nInvoice {{item.invoice}}, {{item.late}} days late\n\n{{input.greeting}} {{item.customer}},\n\n{{input.words}}\n\n{{item.invoice}}: {{item.amount}}, {{item.due}}\n\n{{input.sign}}\n\n---\n",
                 "No invoice is late.",
+                &["amount", "due"],
             )],
         ),
         unclear(row(6), "rows", "{{item.invoice}} {{item.customer}}"),
@@ -435,10 +442,13 @@ fn payments_match() -> Template {
             y,
             label,
             "pairs",
-            vec![keep("match", DataTest::Is, what), lines(template, "None.")],
+            vec![
+                keep("match", DataTest::Is, what),
+                lines_with(template, "None.", &["day", "sum"]),
+            ],
         )
     };
-    let odd = |id: &str, y: f64, source: &str, who: &str| {
+    let odd = |id: &str, y: f64, source: &str, who: &str, local: &[&str]| {
         table(
             id,
             y,
@@ -446,7 +456,7 @@ fn payments_match() -> Template {
             source,
             vec![
                 keep("problems", DataTest::NotEmpty, ""),
-                lines(&format!("- {who}: {{{{item.problems}}}}"), "None."),
+                lines_with(&format!("- {who}: {{{{item.problems}}}}"), "None.", local),
             ],
         )
     };
@@ -541,9 +551,10 @@ fn payments_match() -> Template {
                     take: Vec::new(),
                 }),
                 keep("match", DataTest::Is, "none"),
-                lines(
+                lines_with(
                     "- {{item.invoice}}{{item.customer}}: {{item.amount}}",
                     "None.",
+                    &["amount"],
                 ),
             ],
         ),
@@ -552,12 +563,14 @@ fn payments_match() -> Template {
             row(10),
             "rows",
             "{{item.invoice}}{{item.customer}}",
+            &[],
         ),
         odd(
             "odd",
             row(11),
             "money",
             "{{item.day}} {{item.sum}} {{item.says}}",
+            &["day", "sum"],
         ),
         keep_list(row(12), "Payments", TEXT),
         tell(
@@ -595,7 +608,7 @@ fn ends_soon() -> Template {
                 keep("left", DataTest::AtLeast, "0"),
                 keep("left", DataTest::AtMost, "{{input.days}}"),
                 sort("left", false),
-                lines(text, "Nothing."),
+                lines_with(text, "Nothing.", &["decide", "end"]),
             ],
         )
     };
@@ -836,9 +849,10 @@ fn late_deliveries() -> Template {
                 keep("problems", DataTest::Empty, ""),
                 keep("late", DataTest::Greater, "0"),
                 sort("late", true),
-                lines(
+                lines_with(
                     "- {{item.order}}{{item.who}}: expected on {{item.day}}, {{item.late}} days late{{item.note}}",
                     "Nothing.",
+                    &["day"],
                 ),
             ],
         ),
@@ -913,9 +927,10 @@ fn low_stock() -> Template {
                 },
                 keep("missing", DataTest::Greater, "0"),
                 sort("item", false),
-                lines(
+                lines_with(
                     "- {{item.item}}: {{item.stock}} there, {{item.minimum}} is the minimum, {{item.missing}} missing{{item.supplier}}",
                     "Nothing.",
+                    &["stock", "minimum", "missing"],
                 ),
             ],
         ),
@@ -1400,9 +1415,10 @@ fn delivery_notes() -> Template {
                 DataOp::Take {
                     path: "records".into(),
                 },
-                lines(
+                lines_with(
                     "- {{item.Supplier}} {{item.Number}}: {{item.Quantity}} {{item.Unit}} {{item.Item}}",
                     "Nothing new.",
+                    &["Quantity"],
                 ),
             ],
         ),
@@ -1521,9 +1537,10 @@ fn price_quote() -> Template {
             "{{node.sums.output}}",
             vec![
                 keep("sum", DataTest::NotEmpty, ""),
-                lines(
+                lines_with(
                     "- {{item.quantity}}{{item.unit}} {{item.product}}: {{item.sum}} ({{item.price}} each)",
                     "Nothing yet.",
+                    &["quantity", "sum", "price"],
                 ),
             ],
         ),
@@ -1540,6 +1557,7 @@ fn price_quote() -> Template {
                     by: String::new(),
                     places: Some(2),
                 },
+                lines_with("{{item}}", "", &["item"]),
             ],
         ),
         list(

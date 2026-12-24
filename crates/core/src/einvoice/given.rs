@@ -29,7 +29,7 @@ pub(super) struct Row {
 impl Row {
     fn put(&mut self, before: &str, name: &str, value: Json) {
         // `customer.address.city` is the city of the customer.
-        let own = column_key(name);
+        let own = super::names::english(column_key(name));
         let key = if own == "address" {
             before.to_string()
         } else {

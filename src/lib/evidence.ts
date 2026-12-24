@@ -2,6 +2,8 @@
  * What is certain about a run (mirror of `orchevia-core` `evidence.rs`), and
  * the sentences for it. The page and the copy to share use the same ones.
  */
+import { AUTOMATIC, nameOfLanguage, type AskedLanguage } from './answer-language';
+import { andList } from './language';
 import { didInstead, type Why } from './no-answer';
 import { opinionLine, opinionNotes, pointState, quoteState } from './opinion-words';
 import { checkerName, saidNow, type OpinionPoint, type Opinions } from './second-opinion';
@@ -220,6 +222,12 @@ export interface DoneInstead {
   by: string;
 }
 
+/** The language that an AI step was asked for. Nobody tests its answer for it. */
+export interface AskedFor extends AskedLanguage {
+  step: string;
+  at: string;
+}
+
 export interface Evidence {
   runId: string;
   workflowName: string;
@@ -243,6 +251,8 @@ export interface Evidence {
   opinions?: CheckedAnswer[];
   /** Not there when every AI answered. */
   instead?: DoneInstead[];
+  /** Not there when no step had a text to answer or a language of its own. */
+  languages?: AskedFor[];
   decisions: Decision[];
   outside: SentOutside[];
   open: OpenThing[];
@@ -366,6 +376,7 @@ export type ProofGroupId =
   | 'disagreements'
   | 'statements'
   | 'instead'
+  | 'languages'
   | 'decisions'
   | 'outside'
   | 'about';
@@ -973,6 +984,26 @@ const insteadLine = (one: DoneInstead, index: number): ProofLine => ({
   notes: [],
 });
 
+function languageWords({ wanted, app, found = [] }: AskedLanguage): string {
+  if (wanted !== AUTOMATIC)
+    return `The AI was asked to write everything in ${nameOfLanguage(wanted)}.`;
+  const names = found.map(nameOfLanguage);
+  if (names.length === 1)
+    return `The text is in ${names[0] ?? ''}, so the AI was asked to reply in this language.`;
+  return names.length > 1
+    ? `The texts are in ${andList(names)}, so the AI was asked to reply to each in its language.`
+    : `Orchevia did not recognize the language of the text. The AI was asked to go by the text, and to reply in ${nameOfLanguage(app)} when it is not clear.`;
+}
+
+const languageLine = (one: AskedFor, index: number): ProofLine => ({
+  key: `language ${String(index)}`,
+  ours: true,
+  title: languageWords(one),
+  about: [one.step],
+  at: one.at,
+  notes: [],
+});
+
 /** What the page shows, without empty groups. The open things come first. */
 export function proofGroups(evidence: Evidence): ProofGroup[] {
   const checks = new Map(evidence.checks.map((check) => [check.key, check]));
@@ -1004,6 +1035,12 @@ export function proofGroups(evidence: Evidence): ProofGroup[] {
       id: 'instead',
       title: 'Where another AI did the step',
       lines: (evidence.instead ?? []).map(insteadLine),
+    },
+    {
+      id: 'languages',
+      title: 'In which language an AI was asked to write',
+      hint: 'Orchevia did not test the language of the answers.',
+      lines: (evidence.languages ?? []).map(languageLine),
     },
     {
       id: 'decisions',

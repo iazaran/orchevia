@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, getBackend, type Backend } from './backend';
 import type { Trial } from './examples';
 import { learn, type Answers, type Learned, type Lesson } from './learn';
-import { lessonExamples, taughtByAi, taughtTask, taughtWorkflow } from './taught';
+import {
+  lessonExamples,
+  taughtByAi,
+  taughtLanguage,
+  taughtTask,
+  taughtWorkflow,
+} from './taught';
 import type { Workflow } from './workflow';
 
 const BOOKING: Lesson[] = [
@@ -177,5 +183,34 @@ describe('with an AI', () => {
     expect(workflow.nodes.find(({ id }) => id === 'facts')?.config.data?.changes).toEqual(
       [{ op: 'check', sources: [{ name: 'The text', text: '{{input.text}}' }] }],
     );
+  });
+
+  it('writes in the language that the examples show', () => {
+    const french = 'Bonjour, je voudrais une chambre pour deux personnes le 3 mars.';
+    const dutch = 'Goedemorgen, is er morgen nog plaats voor vier personen?';
+    const inDutch = 'Een gast vraagt een kamer voor twee personen op 3 maart.';
+    const each = [
+      {
+        input: french,
+        output: 'Bonjour, merci pour votre message. La chambre est libre.',
+      },
+      { input: dutch, output: 'Goedemorgen, dank u wel. Er is nog plaats voor vier.' },
+    ];
+    const notes = [
+      { input: french, output: inDutch },
+      { input: dutch, output: 'Een gast wil morgen met vier personen komen.' },
+    ];
+    expect(taughtLanguage(each)).toBeUndefined();
+    expect(taughtLanguage(notes)).toBe('nl');
+    // Dutch from Dutch does not say what happens with a text in French.
+    expect(taughtLanguage(notes.slice(1))).toBeUndefined();
+    expect(taughtLanguage([{ input: french, output: null }])).toBeUndefined();
+    const answer = (lessons: Lesson[]): unknown =>
+      taughtByAi('Notes', lessons, 'someone').nodes.find(({ id }) => id === 'answer')
+        ?.config.language;
+    expect(answer(notes)).toBe('nl');
+    expect(answer(each)).toBeUndefined();
+    expect(taughtByAi('Notes', each, 'someone').defaults?.language).toBe('automatic');
+    expect(taughtTask(each)).toContain('Write in the language that the examples show.');
   });
 });

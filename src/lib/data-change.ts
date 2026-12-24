@@ -14,6 +14,10 @@ import {
   type FactCheck,
   type ReadSource,
 } from './fact-check';
+import { inResults } from './answer-language';
+import { isSameColumn } from './column-names';
+import type { Language } from './language';
+import { localForm } from './local-form';
 import { ITEM_TEXT, pickProblems, PROBLEMS, pickValues, type Picks } from './pick';
 import {
   calculated,
@@ -80,7 +84,13 @@ export type DataOp =
   | ({ op: 'match' } & Match)
   | ({ op: 'pick' } & Picks)
   /** `empty`: what to write when there is no item. */
-  | { op: 'text'; template: string; empty?: string }
+  | {
+      op: 'text';
+      template: string;
+      empty?: string;
+      /** Fields with a date or a number that the text shows as people write them. */
+      local?: string[];
+    }
   | ({ op: 'check' } & FactCheck);
 
 export interface DataChange {
@@ -524,6 +534,8 @@ export function runDataChange(
   change: DataChange,
   vars: Record<string, string>,
   seen: (key: string) => boolean = () => false,
+  /** Of the results. Without one, what Orchevia writes is plain English. */
+  language?: Language,
 ): Changed {
   if (factCheckOf(change) !== undefined)
     return {
@@ -539,7 +551,7 @@ export function runDataChange(
     throw new Error(`A step can change up to ${String(MAX_ITEMS)} items at once.`);
   let itemsIn = count(value);
   let itemsOut = itemsIn;
-  const handled: Handled = { seen, keys: null, done: [] };
+  const handled: Handled = { seen, keys: null, done: [], language };
   change.changes.forEach((op, index) => {
     try {
       value = apply(value, op, vars, handled);
@@ -593,6 +605,7 @@ interface Handled {
   /** For each item its own and those of its duplicates. */
   keys: string[][] | null;
   done: string[];
+  language: Language | undefined;
 }
 
 function settle(handled: Handled): void {
@@ -668,24 +681,34 @@ function pickItems(
 }
 
 /** The values of one item, as the fields of a record. */
-function pickedFrom(item: Value, picks: Picks, inList: boolean): Row {
+function pickedFrom(
+  item: Value,
+  picks: Picks,
+  inList: boolean,
+  language: Language | undefined,
+): Row {
   const row = new Row();
   if (item instanceof Row)
     for (const [name, value] of item.fields) row.fields.set(name, value);
   else if (inList) row.fields.set(ITEM_TEXT, item);
-  const fieldOf = (path: string): string | undefined => {
-    const found = lookUp(item, path);
-    return found === undefined ? undefined : textOf(found);
-  };
-  const isRecord = item instanceof Row;
+  // The column `Klant` for `Customer`. Two that differ are not clear.
+  const inOtherWords = (record: Row, wanted: string): string[] =>
+    [...record.fields].flatMap(([name, value]) =>
+      isSameColumn(wanted, name) ? [textOf(value)] : [],
+    );
   const { values, problems } = pickValues(
     textOf(item),
     picks,
-    isRecord ? fieldOf : undefined,
+    item instanceof Row
+      ? (path) => {
+          const found = lookUp(item, path);
+          return found === undefined ? inOtherWords(item, path) : textOf(found);
+        }
+      : undefined,
   );
   if (picks.strict === true && problems.length > 0) throw new Error(problems.join(' '));
   for (const [name, text] of values) row.fields.set(name, text);
-  row.fields.set(PROBLEMS, problems.join(' '));
+  row.fields.set(PROBLEMS, inResults(problems.join(' '), language));
   return row;
 }
 
@@ -706,7 +729,12 @@ const fieldText = (item: Value, path: string): string =>
 const each = (value: Value, change: (item: Value) => Value): Value =>
   value instanceof Row ? change(value) : list(value).map(change);
 
-function withEntries(items: Value[], op: Match, vars: Record<string, string>): Value[] {
+function withEntries(
+  items: Value[],
+  op: Match,
+  vars: Record<string, string>,
+  language: Language | undefined,
+): Value[] {
   const others = list(read(strict(op.with, vars), op.read ?? 'auto').value);
   if (others.length > MAX_ITEMS)
     throw new Error(`a list can have up to ${String(MAX_ITEMS)} items.`);
@@ -724,7 +752,7 @@ function withEntries(items: Value[], op: Match, vars: Record<string, string>): V
         (entry === null ? undefined : lookUp(others[entry] ?? null, from)) ?? '',
       ]),
       [MATCH, one?.match ?? 'none'],
-      [WHY, one?.why ?? ''],
+      [WHY, inResults(one?.why ?? '', language)],
     ]);
   });
 }
@@ -756,8 +784,8 @@ function apply(
     }
     case 'pick':
       return Array.isArray(value)
-        ? value.map((item) => pickedFrom(item, op, true))
-        : pickedFrom(value, op, false);
+        ? value.map((item) => pickedFrom(item, op, true, handled.language))
+        : pickedFrom(value, op, false, handled.language);
     case 'keep':
     case 'sort':
     case 'first':
@@ -788,7 +816,7 @@ function apply(
         return withFields(item, [[op.to, calculated(left, op.how, right, op.places)]]);
       });
     case 'match':
-      return withEntries(list(value), op, vars);
+      return withEntries(list(value), op, vars, handled.language);
     case 'total': {
       const items = list(value);
       const by = (op.by ?? '').trim();
@@ -823,19 +851,27 @@ function apply(
       const names = referencedVariables(op.template).filter(isItemReference);
       const own = { ...vars };
       let length = 0;
+      // `item` is the whole one, in a list of plain values.
+      const local = new Set(op.local?.map((field) => field.trim()));
+      const part = (item: Value, path: string): string => {
+        const text = textOf(lookUp(item, path) ?? null);
+        return handled.language !== undefined && local.has(path || 'item')
+          ? localForm(text, handled.language)
+          : text;
+      };
       const line = (item: Value, index = 0): string => {
         for (const name of names)
           own[name] =
             name === ITEM_NUMBER
               ? String(index + 1)
-              : textOf(lookUp(item, name.replace(/^item\.?/, '')) ?? null);
+              : part(item, name.replace(/^item\.?/, ''));
         const text = strict(op.template, own);
         length += Array.from(text).length + 1;
         // The last line has no line break after it.
         if (length > MAX_RESULT + 1) throw new Error(TOO_LONG);
         return text;
       };
-      return value instanceof Row
+      return value instanceof Row || ['string', 'number'].includes(typeof value)
         ? line(value)
         : list(value)
             .map((item, index) => line(item, index))
@@ -845,7 +881,7 @@ function apply(
 }
 
 /** Counts the items: 1, 2, 3… */
-const ITEM_NUMBER = 'itemIndex';
+export const ITEM_NUMBER = 'itemIndex';
 
 /** `{{item}}`, `{{item.title}}` or `{{itemIndex}}` in the text of a change. */
 export const isItemReference = (name: string): boolean =>
@@ -980,6 +1016,7 @@ export function dataChangeProblems(change: DataChange): string[] {
         break;
       case 'text':
         if (op.template.trim() === '') say('write the text for each item.');
+        paths = op.local ?? [];
         break;
       case 'pick':
         for (const problem of pickProblems(op, pathProblem)) say(problem);

@@ -324,6 +324,13 @@
       ]
     },
     {
+      "text": "Hola, Lucía:\nBuenos días, Mateo Ruiz: gracias. Hola, buenos días: Hola, equipo.",
+      "found": [
+        ["person", "Lucía"],
+        ["person", "Mateo Ruiz"]
+      ]
+    },
+    {
       "text": "Hola Mateo, buenos días a todos. Estimados señores: Gracias, equipo.",
       "found": [["person", "Mateo"]]
     },

@@ -859,6 +859,8 @@ pub(crate) struct Parts {
     pub rules: String,
     /// The first AI could look at more than these texts.
     pub saw_more: bool,
+    /// The language that the workflow chose for the answer.
+    pub language: Option<crate::answer_language::Spoken>,
 }
 
 /// A question in two halves: what was found, and what to do with it.
@@ -994,6 +996,14 @@ const SAW_MORE: &str = "\
 \nThe other AI could also open files, pages or an earlier conversation that you do not see. When \
 nothing here shows whether something from there is right, it is \"unclear\".\n";
 
+/// The task does not say it, so another AI could take it for a mistake.
+const LANGUAGE: &str = "\
+\nOrchevia told the other AI in which language to write. That it is another one than that of the \
+task or of the texts is no mistake.\n";
+/// In the prompts above.
+const OF_THE_ANSWER: &str = "in the language of the answer";
+const INSTEAD: &str = "what the answer should say in the place of \"words\"";
+
 /// The question of an AI that checks an answer, or of the one that wrote it.
 pub(crate) fn prompt(parts: Parts) -> Prompt {
     let Parts {
@@ -1003,7 +1013,16 @@ pub(crate) fn prompt(parts: Parts) -> Prompt {
         ask,
         rules,
         saw_more,
+        language,
     } = parts;
+    let person = language.and_then(crate::answer_language::Spoken::to_person);
+    // Reasons are for the person, also when the answer is for somebody else.
+    let spoken = |text: &str| match person {
+        Some(name) => text
+            .replace(OF_THE_ANSWER, &format!("in {name}"))
+            .replace(INSTEAD, &format!("{INSTEAD}, {OF_THE_ANSWER}")),
+        None => text.to_string(),
+    };
     let cut = {
         let mut all: Vec<&mut String> = vec![&mut task, &mut answer];
         all.extend(texts.iter_mut().map(|one| &mut one.text));
@@ -1031,6 +1050,9 @@ pub(crate) fn prompt(parts: Parts) -> Prompt {
     if saw_more && !to_first {
         found.push_str(SAW_MORE);
     }
+    if language.is_some() && !to_first {
+        found.push_str(LANGUAGE);
+    }
     found.push_str(&format!("\n## {whose} answer\n\n{}\n", mark(&answer)));
     if cut {
         found.push_str("\nSome of this is too long, so you see only a part of it.\n");
@@ -1040,17 +1062,17 @@ pub(crate) fn prompt(parts: Parts) -> Prompt {
     let form = match &ask {
         Ask::First => {
             does.push_str(GO_THROUGH);
-            does.push_str(FIELDS);
+            does.push_str(&spoken(FIELDS));
             r#"{"points": [{"says": "disagrees", "words": "…", "why": "…", "quote": "…", "instead": "…"}]}"#
         }
         Ask::Again(points) => {
             does.push_str(LOOK_AGAIN);
             does.push_str(&listed(points, false));
-            does.push_str(FIELDS);
+            does.push_str(&spoken(FIELDS));
             r#"{"points": [{"point": 1, "says": "agrees", "words": "…", "why": "…", "quote": "…", "instead": ""}]}"#
         }
         Ask::Reply(points) => {
-            does.push_str(CORRECT_OR_DEFEND);
+            does.push_str(&spoken(CORRECT_OR_DEFEND));
             does.push_str(&listed(points, true));
             does.push_str(&rules);
             r#"{"points": [{"point": 1, "does": "corrects", "why": "…", "quote": "…"}]}"#

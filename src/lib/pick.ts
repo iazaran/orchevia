@@ -252,8 +252,9 @@ function between(text: string, before: string, behind: string): string | undefin
   return undefined;
 }
 
-/** Reads a field of an item: the text of it, or nothing. */
-export type FieldOf = (path: string) => string | undefined;
+/** Reads a field of an item: the text of it, or nothing. A column can have
+ * another name, and more than one column can fit. */
+export type FieldOf = (path: string) => string | readonly string[] | undefined;
 
 /** Everything that can be the value. */
 export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] {
@@ -261,6 +262,7 @@ export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] 
   const one = (): string | undefined => {
     switch (from.place) {
       case 'after':
+      case 'field':
         return undefined;
       case 'part': {
         const own = line(from.line);
@@ -272,13 +274,16 @@ export function placesIn(text: string, from: Place, fieldOf: FieldOf): string[] 
         return nth(wordsOf(line(from.line)), from.number);
       case 'line':
         return tidy(line(from.number));
-      case 'field':
-        return fieldOf(from.path)?.trim();
       case 'all':
         return text.trim();
     }
   };
   if (from.place === 'after') return after(text, from.text);
+  if (from.place === 'field')
+    return [fieldOf(from.path) ?? []]
+      .flat()
+      .map((value) => value.trim())
+      .filter((value) => value !== '');
   const found = one();
   return found === undefined || found === '' ? [] : [found];
 }

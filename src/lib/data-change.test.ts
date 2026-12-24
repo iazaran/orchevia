@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../test/data-change.json';
+import type { Language } from './language';
 import {
   looksLikeTable,
   dataChangeProblems,
@@ -18,6 +19,8 @@ interface Case {
   error?: string;
   fresh?: string[];
   items?: [number | null, number | null];
+  /** Of the results. */
+  language?: Language;
   /** JSON.parse itself moves number-like names, so the preview differs there. */
   rustOnly?: boolean;
 }
@@ -35,7 +38,12 @@ describe('Change data', () => {
         'input.mailText': 'Booking confirmed, Noor, 20 % off',
       };
       const run = (): ReturnType<typeof runDataChange> =>
-        runDataChange(change, vars, (key) => (test.seen ?? []).includes(key));
+        runDataChange(
+          change,
+          vars,
+          (key) => (test.seen ?? []).includes(key),
+          test.language,
+        );
       expect(dataChangeProblems(change)).toEqual([]);
       if (test.error !== undefined) {
         expect(run).toThrow(new Error(test.error));

@@ -17,6 +17,7 @@ const EMPTY: Evidence = {
   checks: [],
   statements: [],
   disagreements: [],
+  languages: [],
   instead: [],
   decisions: [],
   outside: [],
@@ -63,6 +64,19 @@ it('says that nothing was checked, without empty groups', async () => {
     await screen.findByText('No step of this run checked anything. Nothing is open.'),
   ).toBeVisible();
   expect(document.querySelector('details')).toBeNull();
+});
+
+it('says in which language an AI was asked to write', async () => {
+  open({ ...EMPTY, languages: evidence.languages ?? [] });
+  const languages = await waitFor(() => group(/^In which language an AI was asked/));
+  expect(languages).not.toHaveAttribute('open');
+  expect(languages).toHaveTextContent(
+    'Orchevia did not test the language of the answers',
+  );
+  expect(languages).toHaveTextContent(
+    'The text is in French, so the AI was asked to reply in this language.',
+  );
+  expect(languages).toHaveTextContent('Second reviewer');
 });
 
 it('says that all is fine when it is', async () => {

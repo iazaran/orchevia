@@ -4,6 +4,7 @@
  * devices, and its files never change, so none of that is claimed here.
  */
 import type { OutsideAction } from './actions';
+import { askedLanguage, AUTOMATIC } from './answer-language';
 import { checksIn, type BrokenCheck } from './checks';
 import { renderCondition } from './conditions';
 import { exactIn } from './exact';
@@ -12,6 +13,7 @@ import type {
   CheckedAnswer,
   Decision,
   Disagreement,
+  AskedFor,
   DoneInstead,
   Evidence,
   OpenThing,
@@ -467,6 +469,19 @@ function insteadOf({ workflow, rows }: SimulatedRun, name: Name): DoneInstead[] 
   });
 }
 
+/** Each step once, when it had a text to answer or a language of its own. */
+function languagesOf({ workflow, rows }: SimulatedRun, name: Name): AskedFor[] {
+  return workflow.nodes.flatMap(({ id }): AskedFor[] => {
+    const row = rows
+      .filter((one) => one.nodeId === id && one.status === 'succeeded')
+      .at(-1);
+    const asked = row === undefined ? null : askedLanguage(resultMetadata(row));
+    if (row === undefined || asked === null) return [];
+    if (asked.wanted === AUTOMATIC && !asked.found && !asked.unclear) return [];
+    return [{ step: name(id), at: row.finishedAt ?? row.startedAt, ...asked }];
+  });
+}
+
 function openOpinions(opinions: readonly CheckedAnswer[]): OpenThing[] {
   return opinions
     .filter((one) => one.waits !== true)
@@ -594,6 +609,7 @@ export function simulatedEvidence(from: SimulatedRun): Evidence {
   const disagreements = disagreementOf(statements);
   const opinions = opinionsOf(from, name);
   const instead = insteadOf(from, name);
+  const languages = languagesOf(from, name);
   const open = [
     ...openOf(from, checks, statements, disagreements, name),
     ...openOpinions(opinions),
@@ -636,6 +652,7 @@ export function simulatedEvidence(from: SimulatedRun): Evidence {
     disagreements,
     ...(opinions.length > 0 && { opinions }),
     ...(instead.length > 0 && { instead }),
+    ...(languages.length > 0 && { languages }),
     decisions: decisionsOf(from, name),
     outside: outside.map((one) => ({
       id: one.id,

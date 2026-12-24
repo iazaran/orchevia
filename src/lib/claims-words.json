@@ -6,7 +6,7 @@
       "fr": "arrivee*, arriver*, arrivez, arrivons, enregistrement",
       "nl": "aankomst*, aankomen, aankomt, aan te komen, incheck*",
       "de": "anreise*, anzureisen, ankunft*, ankommen, anzukommen, eincheck*, einzuchecken",
-      "es": "llegada*, llegar, llegas, llega, llegan, llegamos, llegue, lleguen, registro de entrada, entrada"
+      "es": "llegada*, llegar, llegas, llega, llegan, llegamos, llegue, lleguen, registro de entrada, entrada, entrar"
     },
     "seeing": {
       "en": "see you, seeing you, welcome you, welcoming you, meet you, meeting you, greet you",
@@ -95,8 +95,8 @@
     "refund": {
       "en": "refund*, reimburs*, money back",
       "fr": "rembours*",
-      "nl": "terugbetal*, terugbetaal*, restitutie*, geld terug, terugstort*",
-      "de": "erstatt*, ruckerstatt*, zuruckerstatt*, geld zuruck, ruckzahlung*",
+      "nl": "terugbetal*, terugbetaal*, restitutie*, geld terug, bedrag terug, euro terug, eur terug, terugstort*",
+      "de": "erstatt*, ruckerstatt*, zuruckerstatt*, geld zuruck, betrag zuruck, euro zuruck, eur zuruck, ruckzahlung*",
       "es": "reembols*, devolucion*, devolver*, devolveremos"
     },
     "shipping": {

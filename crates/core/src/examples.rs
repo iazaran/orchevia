@@ -109,6 +109,10 @@ pub struct Example {
     /// same day on a computer in another one. Without it, the one here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<i32>,
+    /// The language of the app then, such as `nl`: a trial writes in this one,
+    /// so that it compares. Without it, the one of now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<Answer>,
     /// The steps with an answer, for lists without the answers themselves.
@@ -384,6 +388,8 @@ pub struct TrialRun {
     pub at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// The run that the example comes from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_run: Option<String>,
@@ -397,6 +403,11 @@ impl TrialRun {
     /// The day that it takes for today.
     pub(crate) fn day(&self) -> String {
         day_in(self.at, self.zone)
+    }
+
+    /// The language that it takes for the one of the app.
+    pub(crate) fn language(&self) -> Option<crate::language::Language> {
+        crate::language::Language::parse(self.language.as_deref()?).ok()
     }
 }
 

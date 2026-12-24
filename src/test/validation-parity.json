@@ -93,7 +93,9 @@
     "step-unfinished",
     "step-unfinished-invalid",
     "step-checks-invalid",
-    "step-second-opinion-invalid"
+    "step-second-opinion-invalid",
+    "answer-language-invalid",
+    "answer-language-misplaced"
   ],
   "setupCodes": [
     "git-dir-required",
@@ -4628,6 +4630,179 @@
         { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "twice" },
         { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "twice" },
         { "code": "step-second-opinion-invalid", "severity": "error", "nodeId": "tell" }
+      ]
+    },
+    {
+      "name": "a language for the results, and an AI step with another one",
+      "workflow": {
+        "defaults": {
+          "language": "automatic"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "plain",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write."
+            }
+          },
+          {
+            "id": "french",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "fr"
+            }
+          },
+          {
+            "id": "own",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "automatic"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "plain"
+          },
+          {
+            "id": "e2",
+            "source": "plain",
+            "target": "french"
+          },
+          {
+            "id": "e3",
+            "source": "french",
+            "target": "own"
+          },
+          {
+            "id": "e4",
+            "source": "own",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": []
+    },
+    {
+      "name": "a language that the app does not speak, and one on a step without AI",
+      "workflow": {
+        "defaults": {
+          "language": "it"
+        },
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start"
+          },
+          {
+            "id": "capital",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "FR"
+            }
+          },
+          {
+            "id": "computer",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": "system:de"
+            }
+          },
+          {
+            "id": "empty",
+            "type": "agent",
+            "config": {
+              "agentProfileId": "p",
+              "prompt": "Write.",
+              "language": ""
+            }
+          },
+          {
+            "id": "tell",
+            "type": "message",
+            "config": {
+              "message": "Done",
+              "language": "fr"
+            }
+          },
+          {
+            "id": "end",
+            "type": "end"
+          }
+        ],
+        "edges": [
+          {
+            "id": "e1",
+            "source": "start",
+            "target": "capital"
+          },
+          {
+            "id": "e2",
+            "source": "capital",
+            "target": "computer"
+          },
+          {
+            "id": "e3",
+            "source": "computer",
+            "target": "empty"
+          },
+          {
+            "id": "e4",
+            "source": "empty",
+            "target": "tell"
+          },
+          {
+            "id": "e5",
+            "source": "tell",
+            "target": "end"
+          }
+        ]
+      },
+      "issues": [
+        {
+          "code": "answer-language-invalid",
+          "severity": "error"
+        },
+        {
+          "code": "answer-language-invalid",
+          "severity": "error",
+          "nodeId": "capital"
+        },
+        {
+          "code": "answer-language-invalid",
+          "severity": "error",
+          "nodeId": "computer"
+        },
+        {
+          "code": "answer-language-invalid",
+          "severity": "error",
+          "nodeId": "empty"
+        },
+        {
+          "code": "answer-language-misplaced",
+          "severity": "error",
+          "nodeId": "tell"
+        }
       ]
     }
   ]

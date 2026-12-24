@@ -158,7 +158,10 @@
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -414,7 +417,10 @@
           "label": "Pull request number (e.g. 128)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": [
       "Two reviewers disagree about orders of exactly 100",
@@ -560,7 +566,10 @@
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -702,7 +711,10 @@
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -847,7 +859,10 @@
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -1058,7 +1073,10 @@
           "default": "main",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -1265,7 +1283,10 @@
           "default": "main",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -1503,7 +1524,10 @@
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -1932,7 +1956,8 @@
         }
       ],
       "defaults": {
-        "worktree": true
+        "worktree": true,
+        "language": "automatic"
       }
     }
   },
@@ -2038,7 +2063,10 @@
           "default": "key points, decisions, breaking changes and action items",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -2136,7 +2164,10 @@
           "label": "Your AWS question (e.g. How do I rotate an S3 access key?)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -2241,7 +2272,10 @@
           "default": "1d",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -2503,7 +2537,10 @@
           "description": "Optional: key points, product facts, quotes or links. The writer uses only what you give here and in the outline.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -2727,7 +2764,10 @@
           "required": false,
           "description": "What readers should do next."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -2905,7 +2945,10 @@
           "required": false,
           "description": "Who reads the report."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -3042,7 +3085,10 @@
           "description": "Optional: product names to keep, a glossary, formal or informal address.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -3182,7 +3228,10 @@
           "description": "For a blog header, a post or a story.",
           "options": ["Landscape 16:9", "Square 1:1", "Portrait 9:16"]
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -3402,7 +3451,10 @@
           "description": "A few sentences: the topic, who speaks, the main point. Used for captions.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -3532,7 +3584,10 @@
           "description": "One or more questions about the data.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -3649,7 +3704,10 @@
           "required": false,
           "description": "Used as the title."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": ["Two tasks with a name and a day", "A task that nobody took"]
   },
@@ -3780,7 +3838,10 @@
           "description": "Optional: your angle, stories, facts or links to use.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -3915,7 +3976,10 @@
           "description": "Optional: promotions, launches, holidays, prices or news to feature.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4051,7 +4115,10 @@
           "description": "Optional: must-sees, food, mobility, a group's interests, what to avoid.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4168,7 +4235,10 @@
           "required": false,
           "description": "The briefing is written for them."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": ["A week with numbers", "A number that the notes do not give"]
   },
@@ -4307,7 +4377,10 @@
           "description": "Optional: facts, data, deadlines, budget or anything already decided.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4400,7 +4473,10 @@
           "description": "How the replies should sound.",
           "options": ["Warm", "Professional", "Brief"]
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4550,7 +4626,10 @@
           "description": "Optional: injuries, equipment, available days and times, other sports.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4654,7 +4733,10 @@
           "source": "done",
           "target": "end"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4721,7 +4803,10 @@
           "source": "explain",
           "target": "end"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4857,7 +4942,10 @@
           "source": "report",
           "target": "end"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -4997,7 +5085,10 @@
           "source": "report",
           "target": "end"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5107,7 +5198,10 @@
           "required": false,
           "description": "Optional: the name of a skill, plugin or slash command your AI CLI has installed. Leave blank to let the AI choose."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5281,7 +5375,10 @@
           "description": "Optional: facts, links or points to use. The writer asks you for anything else it needs.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5444,7 +5541,10 @@
           "label": "Test command (e.g. npm test, cargo test, make test)",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5528,7 +5628,10 @@
           "required": false,
           "description": "Enter owner/repository to read 20 recently updated pull requests using gh. Leave blank for no GitHub access."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5680,6 +5783,9 @@
           "options": ["0", "1", "2", "4", "8", "12", "24"]
         }
       ],
+      "defaults": {
+        "language": "automatic"
+      },
       "limits": {
         "maxAgentAttempts": 1
       }
@@ -5778,7 +5884,10 @@
           "source": "notes",
           "target": "end"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5854,7 +5963,10 @@
           "description": "Remove credentials and private paths first. Use a restricted profile for untrusted logs.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     }
   },
   {
@@ -5930,7 +6042,10 @@
           "description": "Paste notes you can share with this AI. For example, Alex will confirm the venue by Friday. We still need someone to book lunch.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": ["A talk with two open points", "Notes with almost nothing in them"]
   },
@@ -6049,7 +6164,7 @@
           "config": {
             "args": [],
             "agentRole": "writer",
-            "prompt": "Write a news brief for a person who has two minutes. What matters to them: {{input.focus}}. Choose at most five entries from the list below, the most important one first. For each one write what happened and why it matters in one or two sentences, then its link. Use only what the list says and write in its language. End with one line that says how many other entries there were.\n\n{{node.fresh.output}}",
+            "prompt": "Write a news brief for a person who has two minutes. What matters to them: {{input.focus}}. Choose at most five entries from the list below, the most important one first. For each one write what happened and why it matters in one or two sentences, then its link. Use only what the list says. End with one line that says how many other entries there were.\n\n{{node.fresh.output}}",
             "extendOnOutput": false
           },
           "label": "Write the brief"
@@ -6137,7 +6252,10 @@
           "required": false,
           "description": "For example: travel in Europe, tools for small shops, football."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -6572,7 +6690,10 @@
           "required": false,
           "description": "Orchevia fills this in for a mail in Outlook. Leave it empty."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -6725,7 +6846,8 @@
                 },
                 {
                   "op": "text",
-                  "template": "{{item.Supplier}} {{item.Number}}: {{item.Amount}} {{item.Currency}}"
+                  "template": "{{item.Supplier}} {{item.Number}}: {{item.Amount}} {{item.Currency}}",
+                  "local": ["Amount"]
                 }
               ]
             }
@@ -6824,7 +6946,10 @@
           "default": "[]",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -6977,7 +7102,10 @@
           "required": true,
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -7035,7 +7163,7 @@
           "config": {
             "args": [],
             "agentRole": "writer",
-            "prompt": "Write notes about the article, episode or video below for a person who has no time for all of it: what it is about in two sentences, the key points as a short list with the names and numbers, and what one could do with it. Use only what is written below, and say so when it is only a short description. Write in its language. Answer with the notes alone.\n\nTitle: {{input.entryTitle}}\nAddress: {{input.entryUrl}}\nShort text: {{input.entryText}}\n\nThe page:\n{{node.page.output}}",
+            "prompt": "Write notes about the article, episode or video below for a person who has no time for all of it: what it is about in two sentences, the key points as a short list with the names and numbers, and what one could do with it. Use only what is written below, and say so when it is only a short description. Answer with the notes alone.\n\nTitle: {{input.entryTitle}}\nAddress: {{input.entryUrl}}\nShort text: {{input.entryText}}\n\nThe page:\n{{node.page.output}}",
             "extendOnOutput": false
           },
           "label": "Write the notes"
@@ -7139,7 +7267,10 @@
           "required": false,
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -7307,7 +7438,10 @@
           "required": false,
           "description": "For example: playful with one emoji, calm and professional."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -7481,7 +7615,10 @@
           "description": "The address, how to get in, check-in and check-out times, breakfast, parking and your best tips. Every letter uses these facts.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -7592,7 +7729,10 @@
           "label": "Document",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -7765,7 +7905,10 @@
           "required": true,
           "description": "For example https://www.example.com"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -7951,7 +8094,10 @@
           "required": true,
           "description": "The whole path of an e-invoice, or of a folder with e-invoices."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -8035,7 +8181,10 @@
           "description": "Orchevia fills this in when files arrive.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -8117,7 +8266,10 @@
           "description": "Orchevia fills this in when there is something new.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -8370,7 +8522,8 @@
                 {
                   "op": "text",
                   "template": "{{item.email}}\nInvoice {{item.invoice}}, {{item.late}} days late\n\n{{input.greeting}} {{item.customer}},\n\n{{input.words}}\n\n{{item.invoice}}: {{item.amount}}, {{item.due}}\n\n{{input.sign}}\n\n---\n",
-                  "empty": "No invoice is late."
+                  "empty": "No invoice is late.",
+                  "local": ["amount", "due"]
                 }
               ]
             }
@@ -8538,7 +8691,10 @@
           "required": false,
           "description": "For example: Kind regards, Ana from Harbor House"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -8858,7 +9014,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.day}}, {{item.sum}}: {{item.invoice}}{{item.customer}}",
-                  "empty": "None."
+                  "empty": "None.",
+                  "local": ["day", "sum"]
                 }
               ]
             }
@@ -8888,7 +9045,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.day}}, {{item.sum}}, “{{item.says}}”. {{item.why}}",
-                  "empty": "None."
+                  "empty": "None.",
+                  "local": ["day", "sum"]
                 }
               ]
             }
@@ -8918,7 +9076,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.day}}, {{item.sum}}, “{{item.says}}”",
-                  "empty": "None."
+                  "empty": "None.",
+                  "local": ["day", "sum"]
                 }
               ]
             }
@@ -8970,7 +9129,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.invoice}}{{item.customer}}: {{item.amount}}",
-                  "empty": "None."
+                  "empty": "None.",
+                  "local": ["amount"]
                 }
               ]
             }
@@ -9028,7 +9188,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.day}} {{item.sum}} {{item.says}}: {{item.problems}}",
-                  "empty": "None."
+                  "empty": "None.",
+                  "local": ["day", "sum"]
                 }
               ]
             }
@@ -9170,7 +9331,10 @@
           "description": "The export of your account, with the day, the amount and what the payment says. Save it from your spreadsheet or program as CSV. Browse, or paste its full path.",
           "kind": "file"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": [
       "One sure pair, one without a number, one that nobody knows",
@@ -9341,7 +9505,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.name}}: cancel or change it by {{item.decide}}, in {{item.left}} days{{item.who}}",
-                  "empty": "Nothing."
+                  "empty": "Nothing.",
+                  "local": ["decide", "end"]
                 }
               ]
             }
@@ -9391,7 +9556,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.name}}: ends on {{item.end}}, in {{item.left}} days{{item.who}}",
-                  "empty": "Nothing."
+                  "empty": "Nothing.",
+                  "local": ["decide", "end"]
                 }
               ]
             }
@@ -9532,7 +9698,10 @@
           "required": false,
           "description": "What ends later than that is not named yet."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -9925,7 +10094,10 @@
           "required": false,
           "description": "1 is tomorrow, 0 is today."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -10167,7 +10339,10 @@
           "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
           "kind": "folder"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": [
       "A kind review with one wish",
@@ -10534,7 +10709,10 @@
           "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
           "kind": "folder"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -10758,7 +10936,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.quantity}}{{item.unit}} {{item.product}}: {{item.sum}} ({{item.price}} each)",
-                  "empty": "Nothing yet."
+                  "empty": "Nothing yet.",
+                  "local": ["quantity", "sum", "price"]
                 }
               ]
             }
@@ -10788,6 +10967,11 @@
                   "what": "sum",
                   "field": "sum",
                   "places": 2
+                },
+                {
+                  "op": "text",
+                  "template": "{{item}}",
+                  "local": ["item"]
                 }
               ]
             }
@@ -10973,7 +11157,10 @@
           "required": false,
           "description": "For example: Kind regards, Ben from Oak & Pine"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": [
       "Three shelves and oil, with exact sums",
@@ -11311,7 +11498,10 @@
           "required": false,
           "description": "Newer requests are not named yet."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -11567,7 +11757,10 @@
           "required": false,
           "description": "With commas between them. Each request gets one of these, or “other”."
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -11863,7 +12056,10 @@
           "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
           "kind": "folder"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -12024,7 +12220,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.Supplier}} {{item.Number}}: {{item.Quantity}} {{item.Unit}} {{item.Item}}",
-                  "empty": "Nothing new."
+                  "empty": "Nothing new.",
+                  "local": ["Quantity"]
                 }
               ]
             }
@@ -12106,7 +12303,10 @@
           "label": "Delivery note",
           "required": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -12314,7 +12514,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.order}}{{item.who}}: expected on {{item.day}}, {{item.late}} days late{{item.note}}",
-                  "empty": "Nothing."
+                  "empty": "Nothing.",
+                  "local": ["day"]
                 }
               ]
             }
@@ -12483,7 +12684,10 @@
           "description": "A table with the order, the expected day and whether it arrived. Save it from your spreadsheet or program as CSV. Browse, or paste its full path.",
           "kind": "file"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -12656,7 +12860,8 @@
                 {
                   "op": "text",
                   "template": "- {{item.item}}: {{item.stock}} there, {{item.minimum}} is the minimum, {{item.missing}} missing{{item.supplier}}",
-                  "empty": "Nothing."
+                  "empty": "Nothing.",
+                  "local": ["stock", "minimum", "missing"]
                 }
               ]
             }
@@ -12785,7 +12990,10 @@
           "description": "A table with the article, how many there are and the minimum. Save it from your spreadsheet or program as CSV. Browse, or paste its full path.",
           "kind": "file"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "time",
@@ -13044,7 +13252,10 @@
           "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
           "kind": "folder"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": ["A new day is known", "Nobody knows the new day, and the draft names one"]
   },
@@ -13344,7 +13555,10 @@
           "default": "[]",
           "required": false
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "start": {
       "by": "event",
@@ -13527,7 +13741,10 @@
           "description": "Paste the letter or the CV. Leave out what the interview does not need.",
           "multiline": true
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": [
       "An application with a gap in what it says",
@@ -13818,7 +14035,10 @@
           "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
           "kind": "folder"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": [
       "An invitation with the day that you name",
@@ -14084,7 +14304,10 @@
           "description": "Optional. The files in it that name the customer are used for the draft and to check it.",
           "kind": "folder"
         }
-      ]
+      ],
+      "defaults": {
+        "language": "automatic"
+      }
     },
     "samples": ["A clear ad", "An ad with words that leave people out"]
   }

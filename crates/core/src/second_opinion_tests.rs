@@ -224,6 +224,7 @@ fn a_question_marks_every_text_as_data() {
         ask,
         rules: "Keep it short.".into(),
         saw_more: true,
+        language: None,
     };
     let first = prompt(parts(Ask::First));
     assert!(!first.cut);
@@ -273,6 +274,7 @@ fn a_long_text_is_cut_and_says_so() {
         ask: Ask::First,
         rules: String::new(),
         saw_more: false,
+        language: None,
     };
     assert!(!prompt(parts(100_000)).cut);
     let cut = prompt(parts(200_000));

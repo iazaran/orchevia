@@ -1,0 +1,119 @@
+{
+  "about": "The same drafts in the languages of the app. The fact check, the promise check and the checks from corrections judge each of them like the English one, whatever language the source has. All names and numbers are invented.",
+  "right": [
+    "supported date 03-03",
+    "supported time 15:00",
+    "supported price 1234.5 EUR",
+    "supported commitment included: breakfast"
+  ],
+  "wrong": [
+    "contradicted date 03-04",
+    "contradicted time 13:00",
+    "contradicted price 1134.5 EUR"
+  ],
+  "today": ["notSupported commitment today"],
+  "personal": [
+    ["person", "Noor Peeters"],
+    ["phone", "+32 475 12 34 56"],
+    ["mail", "jan@example.be"],
+    ["person", "Jan Janssens"]
+  ],
+  "confirmedByAll": ["free", "availability", "price", "date", "time"],
+  "drafts": [
+    {
+      "language": "en",
+      "source": "Confirmed, Noor, 3 March 2027, check-in from 15:00, total €1,234.50, breakfast included",
+      "right": "Dear Noor,\nWe look forward to seeing you on 3 March. Check-in is from 15:00. The total is €1,234.50. Breakfast is included.",
+      "wrong": "Dear Noor,\nWe look forward to seeing you on 4 March. Check-in is from 13:00. The total is €1,134.50.",
+      "today": "We will deliver today.",
+      "promises": {
+        "discount": "You get a discount of 10% on your next stay.",
+        "free": "The parking is free for you.",
+        "refund": "We will refund 40 euros.",
+        "guarantee": "We guarantee a room with a view.",
+        "availability": "We still have a room available.",
+        "price": "The room costs 95 euros per night.",
+        "date": "You can come on 3 March.",
+        "time": "You can check in at 11:00."
+      },
+      "harmless": "Thank you for your message. We will look at your question and write back.",
+      "personal": "Dear Noor Peeters,\nPlease call me on +32 475 12 34 56 or write to jan@example.be.\nKind regards,\nJan Janssens"
+    },
+    {
+      "language": "fr",
+      "source": "Confirmé, Noor, 3 mars 2027, arrivée à partir de 15h00, total 1.234,50 €, petit-déjeuner inclus",
+      "right": "Bonjour Noor,\nNous nous réjouissons de vous accueillir le 3 mars. L’arrivée est possible à partir de 15 h. Le total est de 1 234,50 €. Le petit-déjeuner est inclus.",
+      "wrong": "Bonjour Noor,\nNous nous réjouissons de vous accueillir le 4 mars. L’arrivée est possible à partir de 13 h. Le total est de 1 134,50 €.",
+      "today": "Nous livrerons aujourd’hui.",
+      "promises": {
+        "discount": "Vous bénéficiez d’une remise de 10 % sur votre prochain séjour.",
+        "free": "Le parking est gratuit pour vous.",
+        "refund": "Nous vous rembourserons 40 euros.",
+        "guarantee": "Nous vous garantissons une chambre avec vue.",
+        "availability": "Nous avons encore une chambre disponible.",
+        "price": "La chambre coûte 95 euros par nuit.",
+        "date": "Vous pouvez venir le 3 mars.",
+        "time": "Vous pouvez arriver à 11 h."
+      },
+      "harmless": "Merci pour votre message. Nous regardons votre question et nous vous répondrons.",
+      "personal": "Bonjour Noor Peeters,\nAppelez-moi au +32 475 12 34 56 ou écrivez à jan@example.be.\nCordialement,\nJan Janssens"
+    },
+    {
+      "language": "nl",
+      "source": "Bevestigd, Noor, 3 maart 2027, inchecken vanaf 15.00 uur, totaal € 1.234,50, ontbijt inbegrepen",
+      "right": "Beste Noor,\nWe kijken ernaar uit u te zien op 3 maart. Inchecken kan vanaf 15.00 uur. Het totaal is € 1.234,50. Het ontbijt is inbegrepen.",
+      "wrong": "Beste Noor,\nWe kijken ernaar uit u te zien op 4 maart. Inchecken kan vanaf 13.00 uur. Het totaal is € 1.134,50.",
+      "today": "Wij leveren vandaag.",
+      "promises": {
+        "discount": "U krijgt 10% korting op uw volgende verblijf.",
+        "free": "De parking is gratis voor u.",
+        "refund": "Wij betalen u 40 euro terug.",
+        "guarantee": "Wij garanderen u een kamer met uitzicht.",
+        "availability": "Wij hebben nog een kamer vrij.",
+        "price": "De kamer kost 95 euro per nacht.",
+        "date": "U kunt komen op 3 maart.",
+        "time": "U kunt inchecken om 11 uur."
+      },
+      "harmless": "Dank u voor uw bericht. Wij bekijken uw vraag en schrijven u terug.",
+      "personal": "Beste Noor Peeters,\nBel mij op +32 475 12 34 56 of schrijf naar jan@example.be.\nMet vriendelijke groeten,\nJan Janssens"
+    },
+    {
+      "language": "de",
+      "source": "Bestätigt, Noor, 3. März 2027, Check-in ab 15 Uhr, Gesamt 1.234,50 €, Frühstück inklusive",
+      "right": "Liebe Noor,\nwir freuen uns, Sie am 3. März zu begrüßen. Der Check-in ist ab 15 Uhr möglich. Der Gesamtpreis beträgt 1.234,50 €. Das Frühstück ist inklusive.",
+      "wrong": "Liebe Noor,\nwir freuen uns, Sie am 4. März zu begrüßen. Der Check-in ist ab 13 Uhr möglich. Der Gesamtpreis beträgt 1.134,50 €.",
+      "today": "Wir liefern heute.",
+      "promises": {
+        "discount": "Sie erhalten 10 % Rabatt auf Ihren nächsten Aufenthalt.",
+        "free": "Das Parken ist für Sie kostenlos.",
+        "refund": "Wir zahlen Ihnen 40 Euro zurück.",
+        "guarantee": "Wir garantieren Ihnen ein Zimmer mit Aussicht.",
+        "availability": "Wir haben noch ein Zimmer frei.",
+        "price": "Das Zimmer kostet 95 Euro pro Nacht.",
+        "date": "Sie können am 3. März kommen.",
+        "time": "Sie können um 11 Uhr einchecken."
+      },
+      "harmless": "Vielen Dank für Ihre Nachricht. Wir sehen uns Ihre Frage an und schreiben zurück.",
+      "personal": "Liebe Noor Peeters,\nrufen Sie mich an: +32 475 12 34 56, oder schreiben Sie an jan@example.be.\nMit freundlichen Grüßen\nJan Janssens"
+    },
+    {
+      "language": "es",
+      "source": "Confirmado, Noor, 3 de marzo de 2027, entrada a partir de las 15:00, total 1.234,50 €, desayuno incluido",
+      "right": "Hola, Noor:\nTenemos muchas ganas de verte el 3 de marzo. La entrada es a partir de las 15 h. El total es de 1.234,50 €. El desayuno está incluido.",
+      "wrong": "Hola, Noor:\nTenemos muchas ganas de verte el 4 de marzo. La entrada es a partir de las 13 h. El total es de 1.134,50 €.",
+      "today": "Entregaremos el pedido hoy.",
+      "promises": {
+        "discount": "Tendrá un descuento del 10 % en su próxima estancia.",
+        "free": "El aparcamiento es gratis para usted.",
+        "refund": "Le devolveremos 40 euros.",
+        "guarantee": "Le garantizamos una habitación con vistas.",
+        "availability": "Todavía tenemos una habitación disponible.",
+        "price": "La habitación cuesta 95 euros por noche.",
+        "date": "Puede venir el 3 de marzo.",
+        "time": "Puede entrar a las 11 h."
+      },
+      "harmless": "Gracias por su mensaje. Miramos su pregunta y le escribimos.",
+      "personal": "Hola, Noor Peeters:\nLlámeme al +32 475 12 34 56 o escriba a jan@example.be.\nUn saludo,\nJan Janssens"
+    }
+  ]
+}

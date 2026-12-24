@@ -289,6 +289,15 @@
       "by": "Ollama"
     }
   ],
+  "languages": [
+    {
+      "step": "Second reviewer",
+      "at": "2026-11-03T09:13:00+00:00",
+      "wanted": "automatic",
+      "app": "nl",
+      "found": ["fr"]
+    }
+  ],
   "decisions": [
     {
       "kind": "answered",

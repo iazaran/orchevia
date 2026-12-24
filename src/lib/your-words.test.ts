@@ -88,3 +88,72 @@ it('knows the workflow of an example in English and in the language of now', () 
     expect(madeFrom(template, [mine, { name }])).toEqual({ name });
   expect(madeFrom(template, [mine])).toBeUndefined();
 });
+
+it('writes the texts that a step makes in the language of the person', () => {
+  setWordsForTests('nl', {
+    'No invoice is late.': 'Geen factuur is te laat.',
+    'Late: {{node.count.output}}': 'Te laat: {{node.count.output}}',
+    'Name a price.': 'Noem een prijs.',
+    room: 'kamer',
+    'Your task': 'Uw opdracht',
+    'Kind regards': 'Met vriendelijke groet',
+    NOTHING: 'NIETS',
+  });
+  const step = {
+    config: {
+      checks: [{ says: 'Name a price.', test: { kind: 'told' as const } }],
+      file: {
+        action: 'save' as const,
+        path: 'Late {{run.date}}.md',
+        text: 'Late: {{node.count.output}}\n',
+      },
+      data: {
+        source: '{{node.a.output}}',
+        changes: [
+          {
+            op: 'pick' as const,
+            values: [
+              {
+                name: 'room',
+                from: { place: 'field' as const, path: 'room' },
+                shape: 'text' as const,
+                lead: ', room ',
+              },
+            ],
+          },
+          { op: 'text' as const, template: '{{item.room}}', empty: 'NOTHING' },
+          { op: 'text' as const, template: 'A new one', empty: 'No invoice is late.' },
+          { op: 'check' as const, sources: [{ name: 'Your task', text: '{{input.t}}' }] },
+        ],
+      },
+    },
+  };
+  const { config } = stepInYourWords(step);
+  expect(config.checks[0]?.says).toBe('Noem een prijs.');
+  // Its name is what another step or a program opens.
+  expect(config.file).toEqual({
+    action: 'save',
+    path: 'Late {{run.date}}.md',
+    text: 'Te laat: {{node.count.output}}\n',
+  });
+  expect(config.data.changes).toMatchObject([
+    { values: [{ name: 'room', from: { path: 'room' }, lead: ', kamer ' }] },
+    // A decision looks for this word.
+    { template: '{{item.room}}', empty: 'NOTHING' },
+    // Without a translation it stays English.
+    { template: 'A new one', empty: 'Geen factuur is te laat.' },
+    { sources: [{ name: 'Uw opdracht' }] },
+  ]);
+
+  const workflow = {
+    ...createEmptyWorkflow('Mine'),
+    inputs: [
+      { name: 'sign', default: 'Kind regards' },
+      { name: 'base', default: 'main' },
+    ],
+  };
+  expect(inYourWords(workflow).inputs).toEqual([
+    { name: 'sign', default: 'Met vriendelijke groet' },
+    { name: 'base', default: 'main' },
+  ]);
+});

@@ -33,6 +33,11 @@ export function technical(text) {
   );
 }
 
+/** Words for people in a text of a step. The same as `hasWords` in `your-words.ts`. */
+export const inAStep = (text) =>
+  /\p{L}{2}/u.test(text.replace(/\{\{.*?(?:\}\}|$)/gsu, ' ')) &&
+  !/^\p{Lu}+$/u.test(text.trim());
+
 /** Two words and more, written like a text. */
 export function isSentence(text) {
   if (!/\s/.test(text)) return false;

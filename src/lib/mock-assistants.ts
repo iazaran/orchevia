@@ -30,7 +30,9 @@ import { cellSign, cellsOf, hasContent } from './data-change';
 import { errorMessage } from './errors';
 import type { Example } from './examples';
 import type { Picks } from './pick';
+import { shown } from './language';
 import { csvLine } from './table-file';
+import { inYourWords } from './your-words';
 import type { WorkflowTemplate } from './generation';
 import { dayOrderOf, decimalsOf } from './values';
 import type { Schedule, Watcher } from './scheduler';
@@ -438,7 +440,7 @@ export class MockAssistants {
       this.checkProfile(profile);
     const made = wanted.map((job) => ({
       job,
-      workflow: this.workflowFor(kind, job, profile),
+      workflow: inYourWords(this.workflowFor(kind, job, profile)),
     }));
     const own = this.own.get(kind.id) ?? { extra: '', profile: '', paused: [] };
     this.own.set(kind.id, {
@@ -640,7 +642,7 @@ export class MockAssistants {
     const first = Array.from((text.split('\n')[0] ?? '').trim())
       .slice(0, 60)
       .join('');
-    workflow.name = `${kind.name}: ${first}`;
+    workflow.name = `${shown(kind.name)}: ${first}`;
     for (const { type, config } of workflow.nodes) {
       if (type === 'agent') {
         config.agentProfileId = own.profile;

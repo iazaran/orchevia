@@ -13,6 +13,7 @@ mod compare;
 mod given;
 mod make;
 pub mod model;
+mod names;
 mod pdf;
 mod peppol;
 mod report;

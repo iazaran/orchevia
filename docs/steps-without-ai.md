@@ -136,7 +136,9 @@ forgets everything it remembers.
 
 In **Write a text for each item**, `{{item}}` is the item, `{{item.title}}` one field and
 `{{itemIndex}}` its number.
-Under it you can say what to write when there is no item, such as "Nothing is late".
+Under it you can say what to write when there is no item, such as "Nothing is late". **Dates and numbers
+for people** writes the fields that you tick as is usual in the
+[language of the results](./languages.md#language-of-the-results): `12 March 2026` for `2026-03-12`.
 
 ### Dates, sums and two tables
 

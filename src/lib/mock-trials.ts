@@ -30,6 +30,8 @@ import {
   unknownAnswers,
   type ShownReason,
 } from './rehearsal';
+import { answerLanguageOf } from './answer-language';
+import { currentLanguage } from './language';
 import { brokenIn, checksOn, checksSection, isTested } from './checks';
 import { factCheckOf } from './data-change';
 import { notGiven } from './fact-check';
@@ -109,6 +111,7 @@ const MANNERS = new Set([
   'exact',
   'extendOnOutput',
   'includeMemory',
+  'language',
   'maxQuestionRounds',
   'maxSubagents',
   'maxToolCalls',
@@ -316,6 +319,8 @@ export class MockTrials {
     const ai = profile && identity(profile);
     // An answer can be tested against the other checks as it is.
     const told = checksOn(node).filter((check) => !isTested(check));
+    const language =
+      node.type === 'agent' ? answerLanguageOf(workflow.defaults, node) : undefined;
     return named(
       JSON.stringify([
         node.type,
@@ -323,6 +328,7 @@ export class MockTrials {
         workflow.defaults?.repoDir,
         ai,
         ...(told.length > 0 ? [checksSection(told)] : []),
+        ...(language === undefined ? [] : [{ language }]),
       ]),
     );
   }
@@ -565,6 +571,8 @@ export class MockTrials {
           stored: _stored,
           notDispatched: _none,
           exact: _exact,
+          // It says what an AI was asked then. Now none is asked.
+          language: _language,
           ...structured
         } = about(row);
         answers.push({
@@ -691,6 +699,7 @@ export class MockTrials {
       inputs: { ...inputs },
       at: run.startedAt,
       zone: -day.getTimezoneOffset(),
+      language: currentLanguage().language,
       answers,
       ...(run.execution?.memory === undefined ? {} : { memory: run.execution.memory }),
       expected: outcome,
@@ -1051,6 +1060,7 @@ export class MockTrials {
           allowed,
           at: example.at,
           ...(example.zone !== undefined && { zone: example.zone }),
+          ...(example.language !== undefined && { language: example.language }),
           ...(example.runId === undefined ? {} : { fromRun: example.runId }),
           ...(portable && { portable }),
         },

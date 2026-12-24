@@ -333,14 +333,24 @@ function fits({ parts }: Pattern, text: string): string[] | null {
 const WEAK = 5;
 const DEEPEST = 3;
 
+/** `{0} is missing.` with its full stop goes before `{0} is missing`. */
+const isBetter = (one: Pattern, than: Pattern): boolean =>
+  one.weight === than.weight
+    ? one.parts.join('').length > than.parts.join('').length
+    : one.weight > than.weight;
+
 function look(text: string, depth: number): string | null {
   const exact = words?.get(text);
   if (exact !== undefined) return exact;
+  // `1 needs a look.` is a message with a full stop, not one about `a look.`.
+  const bare = text.endsWith('.') ? text.slice(0, -1) : null;
+  const ended = bare === null ? undefined : words?.get(bare);
+  if (ended !== undefined) return `${ended}.`;
   if (words === null || text.length > LONGEST || !/\p{L}/u.test(text)) return null;
   patterns ??= buildPatterns(words);
   const best: { is: Pattern | null; parts: string[] } = { is: null, parts: [] };
   const attempt = (one: Pattern): void => {
-    if (best.is !== null && one.weight <= best.is.weight) return;
+    if (best.is !== null && !isBetter(one, best.is)) return;
     const found = fits(one, text);
     if (found === null) return;
     // `{0} steps` counts, so it says nothing about “Dance steps”.
@@ -364,7 +374,7 @@ function look(text: string, depth: number): string | null {
   }
   // The end of a list of messages has a full stop of its own.
   if (is === null) {
-    const inner = depth > 0 && text.endsWith('.') ? look(text.slice(0, -1), depth) : null;
+    const inner = bare === null ? null : look(bare, depth);
     return inner === null ? null : `${inner}.`;
   }
   const { parts: fixed, text: target } = is;
@@ -435,6 +445,10 @@ export function shown<T>(value: T): T {
     return value.map((one: unknown) => shown(one)) as T;
   return value;
 }
+
+/** The translation of a whole text of the app, and of nothing less. */
+export const shownWhole = (text: string): string =>
+  words === null ? text : within(text, (bare) => words?.get(bare) ?? null);
 
 const READ = ['title', 'placeholder', 'alt', 'label', 'aria-label', 'aria-description'];
 /** The same for attributes that a component passes on. */

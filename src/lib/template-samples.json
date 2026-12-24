@@ -3,6 +3,7 @@
     {
       "name": "An application without a day to start",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFiles": "[\"cv-noor.pdf\"]",
         "mailFrom": "Noor Haddad <noor@example.test>",
@@ -52,6 +53,7 @@
     {
       "name": "A letter that says almost nothing",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFiles": "[]",
         "mailFrom": "Tom Becker <tom@example.test>",
@@ -101,6 +103,7 @@
     {
       "name": "A mail that is no application",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFiles": "[]",
         "mailFrom": "Job Fair <info@job-fair.example>",
@@ -124,6 +127,7 @@
     {
       "name": "Two arrive, one leaves, and one day is not clear",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "1",
         "table": "Table.csv"
@@ -161,6 +165,7 @@
     {
       "name": "A quiet day",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "1",
         "table": "Table.csv"
@@ -200,6 +205,7 @@
     {
       "name": "An invitation with the day that you name",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Leuven Bread, a bakery. I sign with Jo.",
         "decision": "We want to meet you",
@@ -229,6 +235,7 @@
     {
       "name": "A no, and a draft that adds a promise",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Leuven Bread, a bakery. I sign with Jo.",
         "decision": "No, thank you, we cannot offer you this job",
@@ -260,6 +267,7 @@
     {
       "name": "A new day is known",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Oak & Pine, a small workshop. I sign with Ben.",
         "customer": "Ada Lind",
@@ -290,6 +298,7 @@
     {
       "name": "Nobody knows the new day, and the draft names one",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Oak & Pine, a small workshop. I sign with Ben.",
         "customer": "Tom Becker",
@@ -322,6 +331,7 @@
     {
       "name": "Two lines, one twice and one without a quantity",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "filePath": "note-17.pdf"
       },
@@ -368,6 +378,7 @@
     {
       "name": "A paper that is no delivery note",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "filePath": "flyer.pdf"
       },
@@ -388,6 +399,7 @@
     {
       "name": "An insurance to cancel, a permit that ends, a row without a day",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "60",
         "table": "Table.csv"
@@ -405,19 +417,19 @@
         }
       ],
       "expected": {
-        "text": "Decide soon:\n- Shop insurance: cancel or change it by 2026-12-31, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 2027-01-15, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md",
+        "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Ends soon 2026-12-14.md",
-            "text": "Decide soon:\n- Shop insurance: cancel or change it by 2026-12-31, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 2027-01-15, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”."
+            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “What ends soon” to your Inbox",
-            "text": "Decide soon:\n- Shop insurance: cancel or change it by 2026-12-31, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 2027-01-15, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md"
+            "text": "Decide soon:\n- Shop insurance: cancel or change it by 31 December 2026, in 17 days. Who: Ana\n\nEnds soon:\n- Parking permit: ends on 15 January 2027, in 32 days. Who: Ben\n\nWhat needs a look:\n- Window cleaning: “end” is not clear: “soon”.\n\nThe whole list: the folder of the run/Ends soon 2026-12-14.md"
           }
         ]
       }
@@ -425,6 +437,7 @@
     {
       "name": "Nothing ends in the next weeks",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "60",
         "table": "Table.csv"
@@ -464,6 +477,7 @@
     {
       "name": "A contract with everything in it",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "columns": "date, name, subject, amount",
         "filePath": "lease.pdf"
@@ -495,6 +509,7 @@
     {
       "name": "A photo of a form without a date",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "columns": "date, name, subject, amount",
         "filePath": "form.jpg"
@@ -528,6 +543,7 @@
     {
       "name": "A new booking",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Booking Desk <desk@stay.example>",
         "mailSubject": "New booking of Noor Haddad",
@@ -561,6 +577,7 @@
     {
       "name": "A mail that is no booking",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Booking Desk <desk@stay.example>",
         "mailSubject": "Booking tips for the winter",
@@ -584,6 +601,7 @@
     {
       "name": "An application with a gap in what it says",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "application": "I was a baker at Olive Press from 2021 to 2026. I would like to work in Leuven. Noor Haddad",
         "job": "We look for a baker for our bakery in Leuven. Work from 4 to 12, five days a week. You bake bread and train one apprentice."
@@ -610,6 +628,7 @@
     {
       "name": "An application that is almost empty",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "application": "I am interested in the job. Tom Becker",
         "job": "We look for a baker for our bakery in Leuven. Work from 4 to 12, five days a week. You bake bread and train one apprentice."
@@ -638,6 +657,7 @@
     {
       "name": "An e-invoice that adds up",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "filePaths": "invoice.xml"
       },
@@ -691,6 +711,7 @@
     {
       "name": "An e-invoice whose VAT does not add up",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "filePaths": "invoice.xml"
       },
@@ -746,6 +767,7 @@
     {
       "name": "A clear ad",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Leuven Bread, a bakery with nine people.",
         "facts": "Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027. Write to jobs@leuven-bread.example.",
@@ -773,6 +795,7 @@
     {
       "name": "An ad with words that leave people out",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Leuven Bread, a bakery with nine people.",
         "facts": "Baker, 38 hours a week, from 4 to 12, in Leuven, 2900 EUR a month, from 1 February 2027. Write to jobs@leuven-bread.example.",
@@ -802,6 +825,7 @@
     {
       "name": "One order is late, one comes today, one day is not clear",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "table": "Table.csv"
       },
@@ -818,19 +842,19 @@
         }
       ],
       "expected": {
-        "text": "Late:\n- A-204, Pine Studio: expected on 2026-12-09, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md",
+        "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Deliveries 2026-12-14.md",
-            "text": "Late:\n- A-204, Pine Studio: expected on 2026-12-09, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”."
+            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Late deliveries” to your Inbox",
-            "text": "Late:\n- A-204, Pine Studio: expected on 2026-12-09, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md"
+            "text": "Late:\n- A-204, Pine Studio: expected on 9 December 2026, 5 days late. Note: Promised by phone\n\nExpected today:\n- A-205, Blue Harbor\n\nWhat needs a look:\n- A-207, Olive Press: “day” is not clear: “next week”.\n\nThe whole list: the folder of the run/Deliveries 2026-12-14.md"
           }
         ]
       }
@@ -838,6 +862,7 @@
     {
       "name": "Everything came",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "table": "Table.csv"
       },
@@ -876,6 +901,7 @@
     {
       "name": "Two articles run out, one has no number",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "table": "Table.csv"
       },
@@ -912,6 +938,7 @@
     {
       "name": "Enough of everything",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "table": "Table.csv"
       },
@@ -950,6 +977,7 @@
     {
       "name": "Six invoices: one twice, one without a total, one revised",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFiles": "[\"harbor-7.pdf\", \"harbor-7 (forwarded).pdf\", \"pine-7.pdf\", \"harbor-8.pdf\", \"pine-9.pdf\", \"harbor-7 (revised).pdf\"]",
         "mailFrom": "Marta Lind <marta@blue-harbor.example>",
@@ -979,7 +1007,7 @@
         }
       ],
       "expected": {
-        "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1250.50 EUR",
+        "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1,250.50 EUR",
         "actions": [
           {
             "nodeId": "add",
@@ -991,7 +1019,7 @@
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Invoices from your mail” to your Inbox",
-            "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1250.50 EUR"
+            "text": "3 added, 1 was already there, 2 need a look.\n\nBlue Harbor INV-7: 120.00 EUR\nPine Studio INV-7: 120.00 EUR\nPine Studio INV-9: 1,250.50 EUR"
           }
         ]
       }
@@ -999,6 +1027,7 @@
     {
       "name": "A day that can mean two days",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFiles": "[]",
         "mailFrom": "Olive Press <office@olive-press.example>",
@@ -1048,6 +1077,7 @@
     {
       "name": "A mail without an invoice",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFiles": "[]",
         "mailFrom": "Pine Studio <hello@pine-studio.example>",
@@ -1071,6 +1101,7 @@
     {
       "name": "A question that your facts answer",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
         "files": "",
@@ -1107,6 +1138,7 @@
     {
       "name": "A discount that nobody confirmed",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
         "files": "",
@@ -1143,6 +1175,7 @@
     {
       "name": "A cancelled booking and a refund that nobody confirmed",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
         "files": "",
@@ -1185,6 +1218,7 @@
     {
       "name": "A price that your facts do not have",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
         "files": "",
@@ -1221,6 +1255,7 @@
     {
       "name": "A newsletter that needs no answer",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Check-out is until 11 am. Parking is free in front of the house. Breakfast costs 9 EUR per person. I sign with Ana.",
         "files": "",
@@ -1247,6 +1282,7 @@
     {
       "name": "Two tasks with a name and a day",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "file": "",
         "meeting": "The new terrace",
@@ -1279,6 +1315,7 @@
     {
       "name": "A task that nobody took",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "file": "",
         "meeting": "Menus",
@@ -1313,6 +1350,7 @@
     {
       "name": "Two people wait, one has an answer, one row has no day",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "2",
         "table": "Table.csv"
@@ -1350,6 +1388,7 @@
     {
       "name": "Nobody waits",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "2",
         "table": "Table.csv"
@@ -1389,6 +1428,7 @@
     {
       "name": "Two people ask about lamps from other shops",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are open from 9 to 18. You can return everything within 30 days.",
         "days": "7",
@@ -1422,6 +1462,7 @@
     {
       "name": "Nobody asked anything this week",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are open from 9 to 18. You can return everything within 30 days.",
         "days": "7",
@@ -1445,6 +1486,7 @@
     {
       "name": "Two late invoices, one paid, one without a due day",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "7",
         "greeting": "Dear",
@@ -1465,19 +1507,19 @@
         }
       ],
       "expected": {
-        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 2026-11-20\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 2026-12-01\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
+        "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Reminders 2026-12-14.md",
-            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 2026-11-20\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 2026-12-01\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Late: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           },
           {
             "nodeId": "tell",
             "step": "Show me the drafts",
             "what": "Send “Reminders for unpaid invoices” to your Inbox",
-            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 2026-11-20\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 2026-12-01\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
+            "text": "Read each one, then send it yourself. The whole list: the folder of the run/Reminders 2026-12-14.md\n\nLate: 2\n\nTo: ada@example.test\nInvoice INV-204, 24 days late\n\nDear Ada Lind,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-204: 1250.50 EUR, 20 November 2026\n\nKind regards\n\n---\n\n\nInvoice INV-208, 13 days late\n\nDear Lea Moreau,\n\nOur records show that this invoice is still open. Could you have a look? If you have paid it in the last days, please ignore this message.\n\nINV-208: 99.00 EUR, 1 December 2026\n\nKind regards\n\n---\n\n\nWhat needs a look:\n- INV-207 Pine Studio: “due” is missing."
           }
         ]
       }
@@ -1485,6 +1527,7 @@
     {
       "name": "A due day that is no date, and a word that is no yes",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "7",
         "greeting": "Dear",
@@ -1525,6 +1568,7 @@
     {
       "name": "Everything is paid",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "days": "7",
         "greeting": "Dear",
@@ -1567,6 +1611,7 @@
     {
       "name": "One sure pair, one without a number, one that nobody knows",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "payments": "Bank.csv",
         "table": "Table.csv"
@@ -1589,19 +1634,19 @@
         }
       ],
       "expected": {
-        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 2026-12-10, 1250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 2026-12-11, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 2026-12-11, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone.",
+        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Payments 2026-12-14.md",
-            "text": "Sure:\n- 2026-12-10, 1250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 2026-12-11, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 2026-12-11, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
+            "text": "Sure:\n- 10 December 2026, 1,250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Payments and invoices compared” to your Inbox",
-            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 2026-12-10, 1250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 2026-12-11, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 2026-12-11, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
+            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\n- 10 December 2026, 1,250.50: INV-204, Ada Lind\n\nLook at these yourself:\n- 11 December 2026, 86.40, “T Becker”. Only a part fits: “INV-206” (sum).\n\nNo open invoice for these payments:\n- 11 December 2026, 15.00, “Refund parking”\n\nOpen invoices without a payment:\n- INV-207, Pine Studio: 320.00\n- INV-208, Lea Moreau: 99.00\n\nInvoices that cannot be read:\nNone.\n\nPayments that cannot be read:\nNone."
           }
         ]
       }
@@ -1609,6 +1654,7 @@
     {
       "name": "The same invoice paid twice, and an amount that is not clear",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "payments": "Bank.csv",
         "table": "Table.csv"
@@ -1631,19 +1677,19 @@
         }
       ],
       "expected": {
-        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 2026-12-08, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 2026-12-09, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone.",
+        "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone.",
         "actions": [
           {
             "nodeId": "save",
             "step": "Keep the whole list",
             "what": "Save the file the folder of the run/Payments 2026-12-14.md",
-            "text": "Sure:\nNone.\n\nLook at these yourself:\n- 2026-12-08, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 2026-12-09, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
+            "text": "Sure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
           },
           {
             "nodeId": "tell",
             "step": "Tell me",
             "what": "Send “Payments and invoices compared” to your Inbox",
-            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 2026-12-08, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 2026-12-09, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
+            "text": "Nothing was booked or marked as paid. The whole list: the folder of the run/Payments 2026-12-14.md\n\nSure:\nNone.\n\nLook at these yourself:\n- 8 December 2026, 45.00, “INV-300”. Another row fits “INV-300” too.\n- 9 December 2026, 45.00, “INV-300 again”. Another row fits “INV-300” too.\n\nNo open invoice for these payments:\nNone.\n\nOpen invoices without a payment:\nNone.\n\nInvoices that cannot be read:\n- INV-301, Noor Haddad: “amount” is not clear: “to be agreed”.\n\nPayments that cannot be read:\nNone."
           }
         ]
       }
@@ -1653,6 +1699,7 @@
     {
       "name": "Three shelves and oil, with exact sums",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Lea Moreau <lea@example.test>",
         "mailSubject": "Shelves for our shop",
@@ -1687,6 +1734,7 @@
     {
       "name": "A shelf that is not clear, and no quantity",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Lea Moreau <lea@example.test>",
         "mailSubject": "Some shelves",
@@ -1723,6 +1771,7 @@
     {
       "name": "A talk with two open points",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "notes": "Alex confirms the venue by Friday. Somebody has to book lunch. Next talk in January."
       },
@@ -1741,6 +1790,7 @@
     {
       "name": "Notes with almost nothing in them",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "notes": "Met Lea. Nice talk."
       },
@@ -1761,6 +1811,7 @@
     {
       "name": "A late parcel without an order number",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Tom Becker <tom@example.test>",
         "mailSubject": "Where is my parcel?",
@@ -1810,6 +1861,7 @@
     {
       "name": "A question without a hurry",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Ada Lind <ada@example.test>",
         "mailSubject": "Repair of a lamp",
@@ -1859,6 +1911,7 @@
     {
       "name": "An automatic mail",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "mailFrom": "Parcel Service <no-reply@parcel.example>",
         "mailSubject": "Your label is ready",
@@ -1882,6 +1935,7 @@
     {
       "name": "A request with everything in it",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Wheel & Way and rent bikes in Ghent. A bike costs 18 EUR for a day. We are open from 9 to 18. I sign with Mila.",
         "files": "",
@@ -1937,6 +1991,7 @@
     {
       "name": "A request without a day, and a price that nobody confirmed",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Wheel & Way and rent bikes in Ghent. A bike costs 18 EUR for a day. We are open from 9 to 18. I sign with Mila.",
         "files": "",
@@ -1992,6 +2047,7 @@
     {
       "name": "A newsletter is no request",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Wheel & Way and rent bikes in Ghent. A bike costs 18 EUR for a day. We are open from 9 to 18. I sign with Mila.",
         "files": "",
@@ -2016,6 +2072,7 @@
     {
       "name": "A kind review with one wish",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Breakfast is from 7 to 10. Parking is free. I sign with Ana.",
         "files": "",
@@ -2043,6 +2100,7 @@
     {
       "name": "An angry review, and an answer that promises too much",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "about": "We are Harbor House, a small hotel in Porto. Check-in is from 3 pm to 11 pm. Breakfast is from 7 to 10. Parking is free. I sign with Ana.",
         "files": "",
@@ -2072,6 +2130,7 @@
     {
       "name": "Two reviewers disagree about orders of exactly 100",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "prNumber": "42"
       },
@@ -2120,6 +2179,7 @@
     {
       "name": "The corrected change has nothing to report",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "prNumber": "42"
       },
@@ -2158,6 +2218,7 @@
     {
       "name": "Only a small remark, so no comment",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "prNumber": "42"
       },
@@ -2201,6 +2262,7 @@
     {
       "name": "A week with numbers",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "audience": "my team and my manager",
         "file": "",
@@ -2233,6 +2295,7 @@
     {
       "name": "A number that the notes do not give",
       "day": "2026-12-14",
+      "language": "en",
       "inputs": {
         "audience": "my team and my manager",
         "file": "",

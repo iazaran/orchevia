@@ -8,6 +8,7 @@ import { tellsOnly } from './lookout';
 import { isFullPath } from './paths';
 import { prepareWatcherSave, type Watcher } from './scheduler';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
+import { inYourWords } from './your-words';
 import { completeAddress } from './watch-kinds';
 import { watchedAddressProblem } from './watch';
 import type { StoredWorkflow, Workflow } from './workflow';
@@ -173,10 +174,11 @@ export class MockLookouts {
     const id = kind === 'folder' ? 'new-files' : 'new-headlines';
     const template = builtinTemplates().find((one) => one.id === id);
     if (template === undefined) throw new Error('The template for this is missing.');
-    const { workflow } = instantiateTemplateLocal(template, {});
-    workflow.name = `New in ${nameOf(demo)}`;
-    for (const node of workflow.nodes)
-      if (node.type === 'message') node.config.subject = workflow.name;
+    const { workflow: made } = instantiateTemplateLocal(template, {});
+    made.name = `New in ${nameOf(demo)}`;
+    for (const node of made.nodes)
+      if (node.type === 'message') node.config.subject = made.name;
+    const workflow = inYourWords(made);
     const now = new Date().toISOString();
     this.host.workflows.set(workflow.id, {
       id: workflow.id,

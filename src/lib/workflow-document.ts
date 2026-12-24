@@ -86,6 +86,7 @@ const configKeys = [
   'unfinished',
   'checks',
   'secondOpinion',
+  'language',
 ];
 /** The step with other names for the AIs that check its answer. */
 function withCheckers(config: NodeConfig, named: (by: string) => string): NodeConfig {
@@ -157,6 +158,7 @@ function configShape(value: unknown, raw = false): void {
     'subject',
     'sendTo',
     'unfinished',
+    'language',
   ])
     stringField(config, key);
   const failure = config.onItemFailure;
@@ -362,6 +364,7 @@ function workflowFieldsShape(value: Record<string, unknown>): void {
     stringField(defaults, 'branch');
     stringField(defaults, 'memory');
     boolField(defaults, 'worktree');
+    stringField(defaults, 'language');
   }
   if (value.limits === null) delete value.limits;
   if (value.limits !== undefined) {

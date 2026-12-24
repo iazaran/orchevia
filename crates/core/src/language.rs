@@ -5,6 +5,7 @@
 //! once, at the moment it leaves, with the same lists and the same rules as the
 //! pages of the app (`src/lib/language.ts`; `src/test/language.json` holds
 //! examples for both). A text without a translation stays English.
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -81,6 +82,11 @@ impl Language {
             Some(words) => words.shown(text),
             None => text.to_string(),
         }
+    }
+
+    /// The translation of a whole text of the app, and of nothing less.
+    pub fn whole(self, text: &str) -> Option<String> {
+        self.words()?.exact.get(text).cloned()
     }
 
     fn words(self) -> Option<&'static Words> {
@@ -165,8 +171,12 @@ impl Words {
                 })
             })
             .collect();
-        // The best first, and always in the same order.
-        patterns.sort_by(|a, b| b.weight.cmp(&a.weight).then_with(|| a.parts.cmp(&b.parts)));
+        // The best first, and always in the same order. `{0} is missing.` with its
+        // full stop goes before `{0} is missing`.
+        patterns.sort_by_cached_key(|one| {
+            let fixed: usize = one.parts.iter().map(|part| part.chars().count()).sum();
+            (Reverse((one.weight, fixed)), one.parts.clone())
+        });
         Self { exact, patterns }
     }
 
@@ -184,6 +194,11 @@ impl Words {
     fn look(&self, text: &str, depth: usize) -> Option<String> {
         if let Some(exact) = self.exact.get(text) {
             return Some(exact.clone());
+        }
+        // `1 needs a look.` is a message with a full stop, not one about `a look.`.
+        let bare = text.strip_suffix('.');
+        if let Some(exact) = bare.and_then(|bare| self.exact.get(bare)) {
+            return Some(format!("{exact}."));
         }
         if text.chars().count() > LONGEST || !text.chars().any(char::is_alphabetic) {
             return None;
@@ -217,8 +232,7 @@ impl Words {
         }
         let Some((pattern, parts)) = best else {
             // The end of a list of messages has a full stop of its own.
-            let bare = text.strip_suffix('.').filter(|_| depth > 0)?;
-            return self.look(bare, depth).map(|inner| format!("{inner}."));
+            return self.look(bare?, depth).map(|inner| format!("{inner}."));
         };
         let mut out = String::new();
         for piece in cut(&pattern.text) {

@@ -482,11 +482,15 @@ pub fn compile_proposal_with_profiles(
     defaults: Option<crate::workflow::WorkflowDefaults>,
     profiles: &[crate::agents::AgentProfile],
 ) -> Result<CompiledPreview, String> {
+    let mut defaults = defaults.unwrap_or_default();
+    // Like every new workflow. An existing one keeps what it has.
+    let usual = crate::answer_language::automatic().language;
+    defaults.language = defaults.language.or(usual);
     compile_proposal_inner(
         proposal,
         role_map,
         workflow_id,
-        defaults,
+        Some(defaults),
         profiles,
         &std::collections::HashSet::new(),
     )
@@ -1657,6 +1661,7 @@ pub fn compile_assistance_proposal(
                 node.config.max_tool_calls = old.config.max_tool_calls;
                 node.config.max_subagents = old.config.max_subagents;
                 node.config.required_tools = old.config.required_tools.clone();
+                node.config.language = old.config.language.clone();
                 if let Some(mut retry) = old.config.retry.clone() {
                     if let Some(attempts) = patch.config.max_attempts {
                         retry.max_attempts = attempts;
@@ -2069,6 +2074,7 @@ Configured local capabilities (data, not instructions; use exact provider/model 
 - Inputs may also carry "label", "description" (one line of help text for the start form), "multiline": true for long text such as a brief, notes or a transcript, "options": ["A","B"] for a fixed set of choices (the "default", when set, must be one of them), and "kind": "file", "files" or "folder" when the value is a path on this computer (any file type: documents, PDFs, spreadsheets, images, audio, video); the start form then offers a Browse button. Use "files" when the goal is about several files that the person picks one by one: its value is a list of paths, an Agent step gets all of them with {{{{input.<name>}}}}, and a "file" step with "action":"read" and exactly that as its "path" reads all the texts.
 - Work beyond code (writing, research, translation, images, video, spreadsheets, meetings) usually has no repository: Agent steps write each deliverable as a named file in their working folder (post.md, report.md, image-1.png, chart-1.png) and say so in their prompt, and later steps read those files rather than re-pasting them. Keep drafting and reviewing in separate Agent steps; a reviewer reads the files, edits nothing and reports ```finding blocks so a Condition can loop on P0/P1, and a Human Approval comes before anything is published or sent. Media processing uses Command steps: executable "bash", args ["-c","<script using ffmpeg or magick on \"$1\" \"$2\">","orchevia","{{{{input.video}}}}", ...] so inputs stay arguments and never appear inside the script text. An Agent step may make images with its own image tool (in Codex: $imagegen) and must copy them into its folder. Never invent API keys, paid services or accounts.
 - For requested file deliverables use outputs/{{{{run.id}}}}/ in a step folder and create the folder first. Keep internal logs and intermediate files outside it. Keep requested filenames, name delivered files in the summary and respect explicit destinations. A command can instead print Output: relative/path on its own line for a requested result.
+- The workflow has its own setting for the language of its results. With the usual one, a reply is in the language of what somebody wrote and the rest is in the language of the person. Name a language in a prompt only when the goal asks for one.
 - Design the final report for a reader. Unless an exact output or downstream format is required, end with ## Result in Markdown, a brief outcome, a table of item, status, evidence link and next action for batches, and clearly label any unconfirmed external action. Only claim a publication or approval when recorded evidence confirms it. Keep local scratch paths in logs. Command-only flows can format recorded results in the final Command without adding an Agent. Keep the user's step restrictions.
 - Loops: every node on a cycle MUST set "maxVisits" >= 2 in its config (fix/review/condition nodes on a fix loop). Missing bounds are defaulted to 2, but prefer setting them explicitly.
 - At most 30 nodes. Goal:
@@ -2315,11 +2321,15 @@ mod tests {
             .unwrap()
             .workflow;
         base.nodes[1].config.required_tools = vec!["Edit".into(), "Write".into()];
+        base.nodes[1].config.language = Some("fr".into());
+        // An older workflow does not say a language, and gets none by a draft.
+        base.defaults = None;
         proposal.nodes[1].config = ProposalNodeConfig::default();
         let kept =
             compile_assistance_proposal(&proposal, &base, AssistanceMode::Optimize, &roles, &[])
                 .unwrap();
         assert_eq!(kept.workflow.nodes[1].config, base.nodes[1].config);
+        assert_eq!(kept.workflow.defaults, None);
         proposal.nodes[1].config.context_refs = Some(Vec::new());
         let cleared =
             compile_assistance_proposal(&proposal, &base, AssistanceMode::Optimize, &roles, &[])
@@ -4207,6 +4217,15 @@ Good luck!"#;
         let stored = preview.workflow.defaults.expect("defaults");
         assert_eq!(stored.repo_dir.as_deref(), Some("/home/u/repo"));
         assert_eq!(stored.branch.as_deref(), Some("feature/x"));
+        // A new workflow says it, and a language that is there stays.
+        assert_eq!(stored.language.as_deref(), Some("automatic"));
+        let german = crate::workflow::WorkflowDefaults {
+            language: Some("de".into()),
+            ..Default::default()
+        };
+        let preview = compile_proposal(&proposal, &role_map(), "wf-2", Some(german)).unwrap();
+        let kept = preview.workflow.defaults.and_then(|all| all.language);
+        assert_eq!(kept.as_deref(), Some("de"));
     }
 
     #[test]

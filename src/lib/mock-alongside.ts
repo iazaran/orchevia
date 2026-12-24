@@ -30,6 +30,7 @@ import {
   type Suggestion,
 } from './alongside';
 import { expected, judge, sees, seesNothing } from './alongside-judge';
+import { currentLanguage } from './language';
 import type { Act, Example, Outcome, StoredAnswer } from './examples';
 import { localDay } from './dashboard';
 import { errorMessage } from './errors';
@@ -1035,6 +1036,7 @@ export class MockAlongside {
       inputs: { ...item.inputs },
       at: item.at,
       zone: -new Date(item.at).getTimezoneOffset(),
+      language: currentLanguage().language,
       answers: structuredClone(answers[item.id] ?? []),
       expected: expected(item),
       enabled: true,

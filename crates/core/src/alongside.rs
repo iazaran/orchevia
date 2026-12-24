@@ -1009,6 +1009,7 @@ impl SqliteDb {
             inputs: item.inputs.clone(),
             at: item.at,
             zone: Some(crate::examples::zone_here(item.at)),
+            language: Some(crate::language::Language::of(self).code().into()),
             answers: kept.answers,
             stored: Vec::new(),
             memory: kept.memory,

@@ -1,11 +1,13 @@
 /** The made-up examples of the templates in the browser copy. The desktop app
  * tests the same file in `crates/core/src/templates/samples_tests.rs`. */
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from './agents';
 import { __setMockBackendForTests } from './backend';
 import type { Trial } from './examples';
+import { setWordsForTests } from './language';
 import templateSamples from './template-samples.json';
 import { builtinTemplates } from './templates';
+import { inYourWords } from './your-words';
 
 /** A busy computer needs longer than the second that is usual. */
 const WAIT = { timeout: 10_000 };
@@ -16,6 +18,10 @@ let backend: ReturnType<typeof __setMockBackendForTests>;
 beforeEach(() => {
   localStorage.clear();
   backend = __setMockBackendForTests();
+});
+
+afterEach(() => {
+  setWordsForTests('en', null);
 });
 
 /** A workflow of a template, as somebody makes it. */
@@ -64,6 +70,24 @@ it.each(Object.keys(templateSamples))(
     );
   },
 );
+
+it('takes the choice of an example in the language of the person', async () => {
+  const template = builtinTemplates().find(({ id }) => id === 'candidate-answers');
+  const asked = template?.workflow.inputs?.find(({ name }) => name === 'decision');
+  const options = asked?.options ?? [];
+  setWordsForTests('nl', { 'We want to meet you': 'We willen je graag ontmoeten' });
+  const id = await made('candidate-answers');
+  const stored = (await backend.getWorkflow(id))?.definition;
+  if (stored === undefined) throw new Error('gone');
+  await backend.saveWorkflow(inYourWords(stored));
+  await backend.addTemplateSamples(id, 'candidate-answers');
+  const given = (await backend.listExamples(id)).map(({ inputs }) => inputs.decision);
+  expect(options).toContain('We want to meet you');
+  expect(given).toContain('We willen je graag ontmoeten');
+  expect(given).not.toContain('We want to meet you');
+  // One that has no translation yet stays as it is.
+  expect(given).toContain('No, thank you, we cannot offer you this job');
+});
 
 it('refuses a workflow that the template did not make', async () => {
   const id = await made('mail-replies');

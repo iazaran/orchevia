@@ -154,6 +154,51 @@ async fn a_file_says_how_it_was_tested_and_gives_the_same_when_it_is_opened() {
     assert_eq!(bench.db.list_runs(50).unwrap().len(), 0);
 }
 
+/// An example of a Dutch app is in Dutch on a computer with an English app too.
+#[tokio::test]
+async fn the_language_of_the_results_goes_along() {
+    let bench = Bench::new();
+    let setting = crate::language::SETTING;
+    bench.db.set_setting(setting, "nl").unwrap();
+    let mut workflow = letters();
+    workflow.defaults = Some(crate::answer_language::automatic());
+    workflow.nodes[1].config.data = serde_json::from_value(
+        json!({"source": "{{input.guests}}", "read": "lines", "changes": [
+            {"op": "text", "template": "{{item}}", "local": ["item"]}
+        ]}),
+    )
+    .unwrap();
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let text = "12 maart 2026\n1.234,50";
+    let mut example = typed(
+        &workflow,
+        json!({"guests": "2026-03-12\n1234.50", "title": "A"}),
+        json!({
+            "text": format!("{text}\nSaved."),
+            "actions": [
+                {"nodeId": "save", "step": "save", "text": text,
+                 "what": format!("Save the file {}/Letters/2026-12-25 A.md", home())},
+                {"nodeId": "tell", "step": "tell", "text": format!("{text}\nSaved."),
+                 "what": "Send “Letters” to your Inbox"},
+            ],
+        }),
+    );
+    example.language = Some("nl".into());
+    let example = bench.db.save_example(example).unwrap();
+    let made = made(&bench, &workflow, wish(&[&example.id]), true).await;
+    let opened = open(&made.file.unwrap()).unwrap();
+    let defaults = opened.workflow.defaults.as_ref().unwrap();
+    assert_eq!(defaults.language.as_deref(), Some("automatic"));
+    assert_eq!(opened.routine.examples[0].language.as_deref(), Some("nl"));
+    let proof = proof::go(&opened.workflow, &opened.routine).await.unwrap();
+    assert_eq!(proof.count.same, 1, "{:#?}", proof.cases);
+    // Without the language it would be another text.
+    let mut english = opened.routine.clone();
+    english.examples[0].language = None;
+    let proof = proof::go(&opened.workflow, &english).await.unwrap();
+    assert_eq!(proof.count.different, 1, "{:#?}", proof.cases);
+}
+
 /// Another way to write the same file: Windows line ends, and a mark in front.
 #[tokio::test]
 async fn line_ends_and_a_mark_in_front_change_nothing() {
@@ -374,7 +419,7 @@ fn full(mark: &str) -> Workflow {
             step(
                 "ask",
                 "agent",
-                json!({"agentRole": "writer", "prompt": mark, "workingDir": mark, "requiredTools": [mark], "sessionGroup": mark, "checks": [
+                json!({"agentRole": "writer", "prompt": mark, "workingDir": mark, "requiredTools": [mark], "sessionGroup": mark, "language": "nl", "checks": [
                     {"says": mark, "test": {"kind": "without", "words": [mark]}, "unless": [mark]},
                     {"says": mark, "test": {"kind": "told"}},
                 ], "secondOpinion": {"by": [mark]}}),
@@ -414,7 +459,7 @@ fn full(mark: &str) -> Workflow {
                 "list",
                 "data",
                 json!({"data": {"source": mark, "changes": [
-                    {"op": "text", "template": mark},
+                    {"op": "text", "template": mark, "empty": mark, "local": [mark]},
                     {"op": "check", "about": mark, "sources": [{"name": mark, "text": mark}]},
                 ]}}),
             ),
@@ -472,7 +517,9 @@ fn full(mark: &str) -> Workflow {
         {"name": "a", "label": mark, "default": mark, "description": mark, "options": [mark]}
     ]))
     .unwrap();
-    workflow.defaults = serde_json::from_value(json!({"repoDir": mark, "branch": mark})).unwrap();
+    workflow.defaults =
+        serde_json::from_value(json!({"repoDir": mark, "branch": mark, "language": "automatic"}))
+            .unwrap();
     for node in &mut workflow.nodes {
         node.label = Some(mark.into());
     }

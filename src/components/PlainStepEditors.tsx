@@ -1,6 +1,7 @@
 // The settings of the four steps that need no AI and no program: Web page or
 // service, Work on a list, Wait and Send a message (v1.2.0).
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { languageOfResults } from '../lib/answer-language';
 import { getBackend } from '../lib/backend';
 import {
   dataChangeProblems,
@@ -19,6 +20,7 @@ import {
   type WriteAs,
 } from '../lib/data-change';
 import { errorMessage } from '../lib/errors';
+import { currentLanguage } from '../lib/language';
 import { SEND_VALUES } from '../lib/invoice-step';
 import { fixedHost } from '../lib/keys';
 import { messageTarget, siteOf } from '../lib/plain-steps';
@@ -36,6 +38,7 @@ import {
 } from '../lib/web-request';
 import type { AppAction } from '../lib/business-apps';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
+import { LocalFields } from './AnswerLanguage';
 import { AppStepEditor, BusinessAppButton } from './AppStepEditor';
 import { confirmDialog } from './ConfirmDialog';
 import { DurationField } from './DurationField';
@@ -969,7 +972,12 @@ function ChangesEditor({
   let failed: string | null = null;
   if (change.source.trim() !== '' && problems.length === 0) {
     try {
-      preview = runDataChange(change, vars);
+      preview = runDataChange(
+        change,
+        vars,
+        undefined,
+        languageOfResults(workflow.defaults, currentLanguage().language),
+      );
     } catch (err) {
       failed = errorMessage(err);
     }
@@ -1281,6 +1289,9 @@ function ChangesEditor({
                 </>
               )}
             </span>
+            {(workflow.defaults?.language ?? op.local) !== undefined && (
+              <LocalFields op={op} onChange={(next) => setOp(index, next)} />
+            )}
           </>
         );
       case 'days':

@@ -19,12 +19,16 @@ const MAIL_FOUND: usize = 20;
 const MAIL_OTHERS: usize = 20;
 
 /// The parts of a check that other steps can use, besides PASS or FAIL.
-pub(super) fn parts_of(row: &StoredNodeResult) -> Vec<(&'static str, String)> {
+pub(super) fn parts_of(
+    row: &StoredNodeResult,
+    language: Option<crate::language::Language>,
+) -> Vec<(&'static str, String)> {
     let Some((report, _)) = checked_in(row) else {
         return Vec::new();
     };
     let claims = serde_json::to_string_pretty(&report.claims).unwrap_or_default();
-    vec![("report", report.describe()), ("claims", claims)]
+    let told = report.describe_in(language.unwrap_or(crate::language::Language::English));
+    vec![("report", told), ("claims", claims)]
 }
 
 pub(super) fn is_check(row: &StoredNodeResult) -> bool {

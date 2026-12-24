@@ -37,6 +37,8 @@ export interface RoutineSample {
   name: string;
   /** The day that it takes for today, such as `2026-12-24`. */
   day: string;
+  /** The language of the app that it was made with, such as `nl`. */
+  language?: string;
   inputs: Record<string, string>;
   answers?: {
     step: string;

@@ -631,7 +631,7 @@ fn template(
             id: format!("tpl-{id}"),
             name: name.to_string(),
             inputs,
-            defaults: None,
+            defaults: Some(crate::answer_language::automatic()),
             limits: None,
             nodes,
             edges,
@@ -3057,7 +3057,7 @@ fn ticket_to_pr() -> Template {
     );
     template.workflow.defaults = Some(crate::workflow::WorkflowDefaults {
         worktree: true,
-        ..Default::default()
+        ..crate::answer_language::automatic()
     });
     for node in &mut template.workflow.nodes {
         if node.id == "impl" || node.id == "fix" {
@@ -3854,7 +3854,7 @@ done
                         "Date,Supplier,Number,Amount,Currency,Due,File\n2026-12-01,Shop,7,1249.90,EUR,,a.pdf\n"
                     );
                     let line = rows.iter().find(|r| r.node_id == "line").unwrap();
-                    assert_eq!(line.stdout, "Shop 7: 1249.90 EUR");
+                    assert_eq!(line.stdout, "Shop 7: 1,249.90 EUR");
                     let told = db.list_notifications(20, false).unwrap();
                     let said = |text: &str| told.iter().any(|one| one.body.starts_with(text));
                     assert!(said("1 added, 1 needs a look.\n\nShop 7"), "{told:?}");

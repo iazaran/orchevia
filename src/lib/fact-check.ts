@@ -219,11 +219,14 @@ export function reportIn(structuredJson: string | undefined): ClaimReport | null
 }
 
 /** The parts of a check that other steps can use, besides PASS or FAIL. */
-export function factParts(structuredJson: string | undefined): [string, string][] {
+export function factParts(
+  structuredJson: string | undefined,
+  say?: (text: string) => string,
+): [string, string][] {
   const report = reportIn(structuredJson);
   if (report === null) return [];
   return [
-    ['report', describeReport(report)],
+    ['report', describeReport(report, say)],
     ['claims', JSON.stringify(report.claims, null, 2)],
   ];
 }

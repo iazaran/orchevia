@@ -231,7 +231,7 @@ Versions before 1.2 ignore the field.
 - `key`: these fields together tell one record from another. At least one is needed, and a key is
   always required.
 - `min` and `max`, for `whole`, `amount` and `date`: outside of them an entry is unusual and waits. A
-  date can be `today`.
+  date can be `today`, also as `aujourd'hui`, `vandaag`, `heute` or `hoy`.
 - `decimals` (`comma` or `point`) and `dates` (`dayFirst` or `monthFirst`) say how the source writes
   them. Without them, a value that can mean two things waits.
 - `ask`: new entries wait too.
@@ -438,6 +438,11 @@ Three changes of a Data step work on every item, without AI:
   entries do, else `none`. `why` says what a person has to look at. `take` copies fields of a sure entry.
 - A value that is missing or not clear gives an empty field and never a guess.
 - `total` takes `places` too, and `text` takes `empty`: the text when the list has no items.
+- `text` takes `local`: the fields with a date or a number that the text shows as people write them, in
+  the [language of the results](#the-language-of-the-results-v120), such as `["due", "amount"]`. Only
+  `2026-12-31` and plain numbers change. `item` is the whole item of a list without fields.
+- `pick` finds a field by its name. For a column that the ready-made templates know, such as `Customer`,
+  a table may name it in one of the five languages.
 
 ### Script files
 
@@ -507,6 +512,20 @@ Accepting a generated workflow saves it for editing; it never runs the graph.
 - No schema bump: older versions ignore the field and run in the project folder.
 
 See [a worktree for each run](./integrations.md#a-worktree-for-each-run-v110).
+
+## The language of the results (v1.2.0)
+
+- `defaults.language` (optional string): `automatic`, `en`, `fr`, `nl`, `de` or `es`. `automatic`
+  asks each AI to reply in the language of the message that it answers, and to write what is for
+  the person in the language of the app. The other values ask for one language in everything.
+- `language` in the `config` of an AI step: the same values, for this step only
+  (`answer-language-misplaced` on other steps, `answer-language-invalid` for other values).
+- Absent: nothing is said about the language, and the texts that Orchevia writes into results stay
+  English. Workflows from before stay like this. New ones get `automatic`.
+- What an AI step was asked is in its result as `language` (`wanted`, `app`, `found`, `unclear`).
+- No schema bump: older versions ignore both fields.
+
+See [language of the results](./languages.md#language-of-the-results).
 
 ## Memory (v0.5.0)
 

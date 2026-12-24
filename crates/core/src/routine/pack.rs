@@ -227,6 +227,7 @@ pub(crate) async fn sample(
     Ok(Sample {
         name: example.name.trim().into(),
         day: examples::day_in(example.at, example.zone),
+        language: example.language.clone(),
         inputs: (example.inputs.iter())
             .filter(|(name, _)| asked(name))
             .map(|(name, value)| (name.clone(), places.plain(value)))

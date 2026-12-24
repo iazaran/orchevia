@@ -807,7 +807,7 @@ pub fn compaction_prompt(memory: &Memory, entries: &[MemoryEntry]) -> Option<(St
 Rewrite the summary so it also covers the runs below, then reply with the new summary only.\n\n\
 Keep: the goal, decisions and why, what is done, what failed or is still open, and the names of files, branches, tickets and pull requests, and commands that worked.\n\
 Drop: chatter and details repeated elsewhere.\n\
-Write plain text or short Markdown bullets, at most {limit} characters. No preamble, no closing remarks. \
+Write plain text or short Markdown bullets, at most {limit} characters, in the language that the runs below use. No preamble, no closing remarks. \
 Do not run tools or change files: writing the summary is the whole task.\n\n\
 Current summary:\n{summary}\n\nRuns to fold in, oldest first:\n",
         name = one_line(&memory.name),

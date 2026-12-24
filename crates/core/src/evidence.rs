@@ -504,6 +504,16 @@ pub struct Instead {
     pub by: String,
 }
 
+/// The language that an AI step was asked for. Nobody tests its answer for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AskedFor {
+    pub step: String,
+    pub at: String,
+    #[serde(flatten)]
+    pub asked: crate::answer_language::Asked,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OpenKind {
@@ -598,6 +608,8 @@ pub struct Evidence {
     pub opinions: Vec<Opinion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instead: Vec<Instead>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub languages: Vec<AskedFor>,
     pub decisions: Vec<Decision>,
     pub outside: Vec<Sent>,
     pub open: Vec<Open>,
@@ -772,6 +784,7 @@ pub fn of_run(db: &SqliteDb, run_id: &str) -> Result<Evidence, String> {
         disagreements: Vec::new(),
         opinions: Vec::new(),
         instead: Vec::new(),
+        languages: Vec::new(),
         decisions: Vec::new(),
         outside: Vec::new(),
         open: Vec::new(),
@@ -846,6 +859,7 @@ fn add(all: &mut Evidence, one: &mut One<'_>) -> DbResult<()> {
     all.disagreements.extend(disagreements);
     all.opinions.extend(opinions);
     all.instead.extend(done_instead(one));
+    all.languages.extend(languages(one));
     Ok(())
 }
 
@@ -867,6 +881,32 @@ fn done_instead(one: &One<'_>) -> Vec<Instead> {
         }
     }
     found.into_iter().map(|(_, instead)| instead).collect()
+}
+
+/// Each step once, when it had a text to answer or a language of its own.
+fn languages(one: &One<'_>) -> Vec<AskedFor> {
+    let mut found: Vec<(&str, AskedFor)> = Vec::new();
+    for row in one.rows.iter().filter(|row| row.status == "succeeded") {
+        found.retain(|(id, _)| *id != row.node_id);
+        let about = one.about.get(&row.id).unwrap_or(NOTHING);
+        let asked = &about[crate::answer_language::KEY];
+        let Ok(asked) = serde_json::from_value::<crate::answer_language::Asked>(asked.clone())
+        else {
+            continue;
+        };
+        let says = !asked.found.is_empty()
+            || asked.unclear
+            || asked.wanted != crate::answer_language::AUTOMATIC;
+        if says {
+            let asked = AskedFor {
+                step: one.step(&row.node_id),
+                at: row.finished_at.unwrap_or(row.started_at).to_rfc3339(),
+                asked,
+            };
+            found.push((&row.node_id, asked));
+        }
+    }
+    found.into_iter().map(|(_, asked)| asked).collect()
 }
 
 impl Evidence {
@@ -933,6 +973,7 @@ impl Evidence {
         cut(self.decisions.len());
         cut(self.opinions.len());
         cut(self.instead.len());
+        cut(self.languages.len());
         self.about.truncate(MOST_LINES);
         self.checks.truncate(MOST_LINES);
         self.statements.truncate(MOST_LINES);
@@ -941,6 +982,7 @@ impl Evidence {
         self.decisions.truncate(MOST_LINES);
         self.opinions.truncate(MOST_LINES);
         self.instead.truncate(MOST_LINES);
+        self.languages.truncate(MOST_LINES);
         self.left_out += left_out;
     }
 }

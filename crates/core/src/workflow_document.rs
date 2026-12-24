@@ -99,6 +99,7 @@ const CONFIG_KEYS: &[&str] = &[
     "unfinished",
     "checks",
     "secondOpinion",
+    "language",
 ];
 /// Whether a step can have this setting, also those that a document writes in
 /// another place.

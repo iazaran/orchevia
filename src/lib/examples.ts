@@ -51,6 +51,8 @@ export interface Example {
   at: string;
   /** The time zone of then, in minutes from UTC. Without one it is that of here. */
   zone?: number;
+  /** The language of the app then: a test writes in this one, so it compares. */
+  language?: string;
   answers?: StoredAnswer[];
   /** The steps with an answer. */
   stored?: string[];
@@ -160,6 +162,7 @@ export interface TrialRun {
   allowed: Allowed;
   at: string;
   zone?: number;
+  language?: string;
   fromRun?: string;
   /** The example came in a file, so only the answers of the file count. */
   portable?: boolean;

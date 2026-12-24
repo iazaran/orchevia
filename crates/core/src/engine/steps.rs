@@ -424,6 +424,7 @@ pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOut
     );
     let keeps = remembers && !task.execution.options.practice();
     let trial = task.execution.trial.clone();
+    let language = task.language_of_results(db);
     // A long list takes a moment, and other steps go on meanwhile.
     let work = tokio::task::spawn_blocking({
         let db = Arc::clone(db);
@@ -442,9 +443,8 @@ pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOut
                     None => (db.seen_items(&workflow_id, &node_id, &run_id))
                         .map_err(|error| error.to_string())?,
                 };
-                let changed = crate::data::run(&change, &vars, &|key| {
-                    seen.contains(&crate::db::seen_key(key))
-                })?;
+                let is_seen = |key: &str| seen.contains(&crate::db::seen_key(key));
+                let changed = crate::data::run_in(&change, &vars, &is_seen, language)?;
                 if !keeps {
                     return Ok(changed);
                 }

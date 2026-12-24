@@ -6,6 +6,7 @@
 /** For an AI. It answers in the language of the task. */
 const TO_AN_AI = {
   'crates/core/src/advisor/steps.rs': ['question'],
+  'crates/core/src/answer_language.rs': ['section', 'english', 'to_person'],
   'crates/core/src/business/draft.rs': true,
   'crates/core/src/checks.rs': ['section', 'again'],
   'crates/core/src/direct.rs': ['system', 'say', 'text'],
@@ -27,6 +28,7 @@ const TO_AN_AI = {
   'crates/core/src/draft_context.rs': true,
   'crates/core/src/earlier.rs': true,
   'crates/core/src/engine.rs': ['correction_context', 'current_agent_prompt'],
+  'crates/core/src/engine/asking.rs': ['NO_VALUE'],
   'crates/core/src/engine/opinion.rs': ['since_then'],
   'crates/core/src/engine/steps.rs': ['composed'],
   'crates/core/src/evidence/said.rs': ['rule'],
@@ -66,9 +68,13 @@ const TO_AN_AI = {
     'LOOK_AGAIN',
     'REPLIES',
     'listed',
+    'LANGUAGE',
+    'OF_THE_ANSWER',
+    'INSTEAD',
   ],
   'crates/core/src/ticket.rs': ['prompt_context'],
   'crates/core/src/usage.rs': ['policy_coverage_note', 'build_usage_policy'],
+  'src/lib/answer-language-prompt.ts': true,
   'src/lib/agents.ts': ['composeSkillPrompt', 'composeAgentContext'],
   'src/lib/checks.ts': ['checksSection', 'askedAgain', 'except'],
   'src/lib/generation.ts': ['generationRequest'],
@@ -105,6 +111,7 @@ const TO_A_PROGRAM = {
   'crates/core/src/advisor/group.rs': ['WEEKDAYS'],
   'crates/core/src/agent_speed.rs': ['initialize'],
   'crates/core/src/agents.rs': [/^api key$/],
+  'crates/core/src/answer_language/forms.rs': true,
   'crates/core/src/alongside/look.rs': [/^alongside /],
   'crates/core/src/business/calls.rs': [/^(?:Basic|Bearer) /],
   'crates/core/src/business/fill.rs': ['IN_CENTS'],
@@ -159,6 +166,7 @@ const TO_A_PROGRAM = {
     'VAT_ID',
     'VAT_OF_ALL',
   ],
+  'crates/core/src/einvoice/names.rs': true,
   'crates/core/src/einvoice/make.rs': [
     'ACCOUNT',
     'ACCOUNT_NAME',
@@ -283,6 +291,7 @@ const TO_A_PROGRAM = {
   'src/components/RecordSettings.tsx': [/^\[\{/],
   'src/lib/claims-facts.ts': true,
   'src/lib/claims-read.ts': true,
+  'src/lib/local-form.ts': true,
   'src/lib/values.ts': ['MONTHS', 'MONTH_NAMES', 'CURRENCIES', 'FILLERS'],
   'crates/core/src/templates/business_samples.rs': [
     /^(?:Find|Read|Somebody|Summarize|When|Write|may|take) [^.]*$/,
@@ -361,6 +370,9 @@ export const ALSO = {
     'passwords and keys',
   ],
   'crates/core/src/einvoice/check.rs': ['Seller', 'Buyer'],
+  'crates/core/src/engine/asking.rs': ['(the value of “{0}”)'],
+  // Of a value in a list: `Amount is not clear: “12 or 13”.`
+  'crates/core/src/pick.rs': ['{0} is not clear: {1}.', '{0} is not clear: {1}'],
   'crates/core/src/claims.rs': [
     'No facts or promises found',
     '{0} fact checked',

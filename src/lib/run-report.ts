@@ -156,7 +156,9 @@ function outputIsRead(workflow: Workflow, id: string): boolean {
   });
 }
 
-const RESULT_HEADING = /^#{1,3}[ \t]+Result[ \t]*:?[ \t]*$/i;
+/** Asked for as `Result`. An AI that writes in another language may translate it. */
+const RESULT_HEADING =
+  /^#{1,3}[ \t]+(?:Result|R[ée]sultat|Resultaat|Ergebnis|Resultado)[ \t]*:?[ \t]*$/i;
 
 /**
  * The short result a final AI step ended its reply with: the text under its

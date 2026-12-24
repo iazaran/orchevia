@@ -67,6 +67,27 @@ fn look(work: &RecordWork, case: &Any, today: NaiveDate) -> Result<Seen, String>
 }
 
 #[test]
+fn a_limit_can_say_today_in_each_language_of_the_app() {
+    let shared = shared();
+    let today = serde_json::from_value(shared["today"].clone()).expect("a day");
+    for word in shared["todayWords"].as_array().expect("words") {
+        let fields = json!([
+            {"name": "Number", "type": "text", "key": true},
+            {"name": "Date", "type": "date", "max": word},
+        ]);
+        let case = json!({
+            "work": {"fields": fields},
+            "text": r#"[{"number": "1", "date": "2026-12-24"}, {"number": "2", "date": "2026-12-25"}]"#,
+        });
+        let work = work_of(&shared, &case);
+        assert_eq!(problems(&work), Vec::<String>::new(), "{word}");
+        let seen = look(&work, &case, today).expect("entries");
+        let outcomes: Vec<Outcome> = seen.judged.iter().map(|one| one.outcome).collect();
+        assert_eq!(outcomes, [Outcome::Ready, Outcome::Unusual], "{word}");
+    }
+}
+
+#[test]
 fn entries_are_judged_as_in_the_shared_cases() {
     let shared = shared();
     let today = serde_json::from_value(shared["today"].clone()).expect("a day");

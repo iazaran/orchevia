@@ -11,6 +11,7 @@ mod agent_output;
 pub mod agent_speed;
 pub mod agents;
 pub mod alongside;
+pub mod answer_language;
 pub mod app_registry;
 pub mod assistants;
 pub mod awake;
@@ -24,6 +25,7 @@ pub mod by_hand;
 pub mod checks;
 mod chosen_files;
 pub mod claims;
+mod column_names;
 pub mod conditions;
 pub mod connected;
 pub mod data;
@@ -124,6 +126,7 @@ pub mod workflow;
 pub mod workflow_history;
 pub mod workspace;
 pub mod worktree;
+pub mod your_words;
 
 pub use agents::AgentProfile;
 pub use db::SqliteDb;
@@ -134,12 +137,16 @@ pub use workflow::{
 
 pub mod workflow_document;
 
+#[cfg(all(test, unix))]
+mod answer_language_engine_tests;
 #[cfg(test)]
 mod business_engine_tests;
 #[cfg(all(test, unix))]
 mod checks_engine_tests;
 #[cfg(test)]
 mod cli_canary;
+#[cfg(test)]
+mod drafts_tests;
 #[cfg(all(test, unix))]
 mod exact_engine_tests;
 #[cfg(test)]

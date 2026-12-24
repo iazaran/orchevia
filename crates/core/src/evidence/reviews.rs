@@ -291,9 +291,10 @@ fn followed(
     answer: bool,
 ) -> Vec<String> {
     let mut vars = HashMap::new();
+    let language = crate::engine::told_in(one.db, &one.run, &one.workflow);
     for row in one.rows.iter().filter(|row| row.id < before) {
         if one.is_result(row) {
-            crate::engine::insert_row_vars(&mut vars, row);
+            crate::engine::insert_row_vars(&mut vars, row, language);
         }
     }
     let mut steps: HashSet<&str> = HashSet::new();

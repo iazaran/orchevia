@@ -169,6 +169,46 @@ async fn a_folder_of_invoices_fills_the_table_and_the_rest_waits_for_a_person() 
 }
 
 #[tokio::test]
+async fn what_a_person_reads_about_invoices_is_in_their_language() {
+    use crate::language::{Language, SETTING};
+    let desk = Desk::new();
+    desk.bench.db.set_setting(SETTING, "nl").unwrap();
+    let wrong = samples::changed(samples::UBL, &[(">984.86<", ">985.86<")]);
+    desk.put("in/a.xml", samples::FACTUR_X);
+    desk.put("in/b.xml", &wrong);
+    let steps = vec![
+        check(desk.root.join("in"), json!({})),
+        tell("{{node.check.summary}} {{node.check.problems}}\n{{node.check.details}}"),
+    ];
+    let mut wf = flow("r1", steps);
+    let body = |run: &str| {
+        let told = desk.bench.db.list_notifications(9, false).unwrap();
+        (desk.text(run, "check"), told[0].body.clone())
+    };
+    // A workflow without the setting stays as it was.
+    desk.bench.run(&wf, "old", "", json!({})).await;
+    let (data, before) = body("old");
+    assert!(
+        before.starts_with("2 files: 1 is good, 1 is wrong. "),
+        "{before}"
+    );
+    wf.defaults = Some(crate::answer_language::automatic());
+    desk.bench.run(&wf, "new", "", json!({})).await;
+    let (same, after) = body("new");
+    assert!(
+        after.starts_with(&Language::Dutch.say("2 files: 1 is good, 1 is wrong.")),
+        "{after}"
+    );
+    assert!(after.starts_with("2 bestanden: "), "{after}");
+    // The number of the rule, the names and the count are the same.
+    for part in ["(BR-CO-15)", "2026-0417", "Molenbos Print BV", "985.86"] {
+        assert!(before.contains(part) && after.contains(part), "{after}");
+    }
+    // What the next steps read does not change.
+    assert_eq!(data, same);
+}
+
+#[tokio::test]
 async fn a_new_bank_account_waits_although_everything_else_fits() {
     let desk = Desk::new();
     let table = desk.root.join("Invoices.csv");

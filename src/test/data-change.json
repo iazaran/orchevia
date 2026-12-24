@@ -629,6 +629,63 @@
       "output": "why\n\"More than one fits: “x”, “x”, “x” and 2 more.\""
     },
     {
+      "name": "finds the columns of a template under their names in another language",
+      "input": "Factuur;Klant;Bedrag;Vervaldatum\n2026-1;Bakkerij Peeters;12,50;3/12/2026",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "dates": "dayFirst",
+            "values": [
+              { "name": "invoice", "from": { "place": "field", "path": "Invoice" } },
+              { "name": "customer", "from": { "place": "field", "path": "Customer" } },
+              {
+                "name": "amount",
+                "from": { "place": "field", "path": "Amount" },
+                "shape": "number",
+                "write": "plain"
+              },
+              {
+                "name": "due",
+                "from": { "place": "field", "path": "Due" },
+                "shape": "date",
+                "write": "plain"
+              }
+            ]
+          },
+          {
+            "op": "text",
+            "template": "{{item.invoice}}, {{item.customer}}, {{item.amount}}, {{item.due}}{{item.problems}}"
+          }
+        ]
+      },
+      "output": "2026-1, Bakkerij Peeters, 12.50, 2026-12-03"
+    },
+    {
+      "name": "says that two columns could be meant, and takes the one with the exact name",
+      "input": "Naam,Klant,Totaal,Amount\nLiving room,Ada,5,6",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              { "name": "customer", "from": { "place": "field", "path": "Customer" } },
+              { "name": "amount", "from": { "place": "field", "path": "Amount" } },
+              {
+                "name": "own",
+                "from": { "place": "field", "path": "naam" },
+                "optional": true
+              }
+            ]
+          },
+          { "op": "text", "template": "{{item.amount}}{{item.own}}: {{item.problems}}" }
+        ]
+      },
+      "output": "6: “customer” is there more than once: “Living room” and “Ada”."
+    },
+    {
       "name": "whether something is done",
       "input": "paid\n\nyes\n12/12/2026\nBezahlt\nopen\nx\nSent\nnein",
       "change": {
@@ -712,6 +769,77 @@
         ]
       },
       "output": "number,Total\nA-1,5\nA-2,6"
+    },
+    {
+      "name": "dates and numbers stay as they are when nobody chose a language",
+      "input": "name,end,price,no\nLicence,2027-03-01,1234.5,2026.05\nRent,soon,80,007",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{item.name}}: {{item.end}}, {{item.price}} ({{item.no}})",
+            "local": ["end", " price "]
+          }
+        ]
+      },
+      "output": "Licence: 2027-03-01, 1234.5 (2026.05)\nRent: soon, 80 (007)"
+    },
+    {
+      "name": "dates and numbers of the chosen fields as people write them in Dutch",
+      "input": "name,end,price,no\nLicence,2027-03-01,1234.5,2026.05\nRent,soon,80,007",
+      "language": "nl",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{item.name}}: {{item.end}}, {{item.price}} ({{item.no}})",
+            "local": ["end", " price "]
+          }
+        ]
+      },
+      "output": "Licence: 1 maart 2027, 1.234,5 (2026.05)\nRent: soon, 80 (007)"
+    },
+    {
+      "name": "dates and numbers of the chosen fields as people write them in English",
+      "input": "name,end,price,no\nLicence,2027-03-01,1234.5,2026.05\nRent,soon,80,007",
+      "language": "en",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "text",
+            "template": "{{item.name}}: {{item.end}}, {{item.price}} ({{item.no}})",
+            "local": ["end", " price "]
+          }
+        ]
+      },
+      "output": "Licence: 1 March 2027, 1,234.5 (2026.05)\nRent: soon, 80 (007)"
+    },
+    {
+      "name": "a table for a program keeps its dates and numbers in every language",
+      "input": "name,end,price,no\nLicence,2027-03-01,1234.5,2026.05\nRent,soon,80,007",
+      "language": "fr",
+      "change": {
+        "read": "csv",
+        "write": "csv",
+        "changes": [{ "op": "keep", "field": "name", "test": "is", "value": "Licence" }]
+      },
+      "output": "name,end,price,no\nLicence,2027-03-01,1234.5,2026.05"
+    },
+    {
+      "name": "one value for people",
+      "input": "sum\n1000\n234.5",
+      "language": "de",
+      "change": {
+        "read": "csv",
+        "changes": [
+          { "op": "total", "what": "sum", "field": "sum", "places": 2 },
+          { "op": "text", "template": "{{item}} EUR", "local": ["item"] }
+        ]
+      },
+      "output": "1.234,50 EUR"
     }
   ],
   "problems": [
@@ -840,6 +968,15 @@
         "Change 3: name each field to take.",
         "Change 4: say which fields have to fit.",
         "Change 5: use at most 6 decimals."
+      ]
+    ],
+    [
+      {
+        "source": "x",
+        "changes": [{ "op": "text", "template": "{{item.a}}", "local": ["a", "b..c"] }]
+      },
+      [
+        "Change 1: 'b..c' is not a path. Write field names with dots, such as 'data.items[0].name'."
       ]
     ]
   ]

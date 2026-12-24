@@ -15,6 +15,12 @@ import {
   type AppDiscovery,
   type WorkflowTemplate,
 } from '../lib/generation';
+import {
+  AUTOMATIC,
+  withAnswerLanguage,
+  type AnswerLanguage,
+} from '../lib/answer-language';
+import { AnswerLanguageField } from './AnswerLanguage';
 import { StepAppPicker } from './StepAppPicker';
 import { Icon } from './Icon';
 import { confirmDialog } from './ConfirmDialog';
@@ -196,6 +202,7 @@ export function TemplatesView(): React.JSX.Element {
   const [byItself, setByItself] = useState(true);
   /** Who gets the messages of its steps. */
   const [sendTo, setSendTo] = useState('inbox');
+  const [language, setLanguage] = useState<AnswerLanguage | undefined>(AUTOMATIC);
   const session = useRef(0);
   const [creating, setCreating] = useState(false);
   const [creationError, setCreationError] = useState<string | null>(null);
@@ -255,6 +262,11 @@ export function TemplatesView(): React.JSX.Element {
   const expectedSetups = useTarget === null ? [] : expectedMcpSetups(useTarget.template);
   // Who does each kind of step: the defaults, changeable before creating.
   const roleSteps = useTarget === null ? [] : templateRoleSteps(useTarget.template);
+  /** It writes texts for people, not code. */
+  const inWords =
+    useTarget?.builtin === true &&
+    roleSteps.length > 0 &&
+    !templateNeedsRepository(useTarget.template);
   const isBriefing = useTarget !== null && isMotif(useTarget.template.workflow);
   const eligible = isBriefing
     ? profiles.filter(
@@ -363,6 +375,7 @@ export function TemplatesView(): React.JSX.Element {
     setProfileError(null);
     setByItself(true);
     setSendTo('inbox');
+    setLanguage(AUTOMATIC);
     setUseTarget({
       template,
       builtin,
@@ -391,7 +404,7 @@ export function TemplatesView(): React.JSX.Element {
           builtin,
           useRoleMap,
         );
-        const workflow = sentTo(
+        const made = sentTo(
           setWorkflowDefaults(
             builtin ? inYourWords(preview.workflow) : preview.workflow,
             repoDir,
@@ -399,6 +412,7 @@ export function TemplatesView(): React.JSX.Element {
           ),
           sendTo,
         );
+        const workflow = inWords ? withAnswerLanguage(made, language) : made;
         if (roleSteps.length) {
           const changed = changedReviewedHelpers(
             {
@@ -1281,6 +1295,7 @@ export function TemplatesView(): React.JSX.Element {
                   onChange={setSendTo}
                 />
               )}
+              {inWords && <AnswerLanguageField value={language} onChange={setLanguage} />}
               {useRoleMap !== undefined && (
                 <ToolGrantNotice
                   workflow={useTarget.template.workflow}

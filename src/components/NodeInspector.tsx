@@ -44,7 +44,9 @@ import {
 } from '../lib/private-mode';
 import { keepMark, mayOnlyRead } from '../lib/rehearsal';
 import { WhatTheAiGets } from './AiTexts';
+import { AnswerLanguageField, StepLanguageField } from './AnswerLanguage';
 import { WorkflowPrivacy } from './PrivacyChoice';
+import { withAnswerLanguage } from '../lib/answer-language';
 import { changedSettings, nameForQuestion, workflowSettings } from '../lib/step-settings';
 import { profileGrants } from '../lib/permissions';
 import { SecondOpinionEditor } from './SecondOpinionEditor';
@@ -1335,6 +1337,12 @@ export function NodeInspector(): React.JSX.Element | null {
             result or an answer”.
           </span>
         </div>
+        <AnswerLanguageField
+          value={workflow.defaults?.language}
+          onChange={(language) => {
+            updateActiveWorkflow(withAnswerLanguage(workflow, language));
+          }}
+        />
         <WorkflowPrivacy workflow={workflow} onSave={updateActiveWorkflow} />
         <MoreSettings changed={workflowSettings(workflow)}>
           <div className="field">
@@ -2207,6 +2215,17 @@ export function NodeInspector(): React.JSX.Element | null {
                   </span>
                 </div>
               )}
+              <StepLanguageField
+                value={node.config.language}
+                defaults={workflow.defaults}
+                onChange={(language) => {
+                  const { language: _was, ...config } = node.config;
+                  patch(
+                    language === undefined ? config : { ...config, language },
+                    node.label,
+                  );
+                }}
+              />
               <div className="field">
                 <label className="field-label" htmlFor="node-session-group">
                   Keep one conversation (optional)

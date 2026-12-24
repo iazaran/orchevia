@@ -29,6 +29,7 @@ const MANNERS: &[&str] = &[
     "extendOnOutput",
     "includeMemory",
     "inputRefs",
+    "language",
     "maxQuestionRounds",
     "maxSubagents",
     "maxToolCalls",
@@ -147,6 +148,10 @@ fn parts_of(
         parts["prompt"] = serde_json::json!(whole.unwrap_or(prompt));
         parts["memory"] = serde_json::json!(memory);
         parts["last"] = serde_json::json!(task.final_step);
+        if let Some(language) = task.language(db) {
+            // The languages that it answers come from the texts above.
+            parts["language"] = serde_json::json!(language.section(&[]).0);
+        }
         // An answer can be tested against the other checks as it is.
         let told: Vec<_> = (crate::checks::on(node).into_iter())
             .filter(|check| !crate::checks::is_tested(check))
@@ -690,7 +695,8 @@ pub(super) fn look(
             ..task
         };
         let names = (&*workflow.id, &*workflow.name, &*run.id);
-        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, &rows[..at]);
+        let (day, told) = (Some(day_of(run)), task.language_of_results(db));
+        let vars = vars_of_rows(names, day, &run.inputs, &rows[..at], told);
         let kept = is_kept(node.kind) && !again && held["unknown"] != true;
         if kept && !corrections.contains(&row.id) {
             let mut structured = about(row);
@@ -701,8 +707,9 @@ pub(super) fn look(
                     "stored",
                     "notDispatched",
                     "exact",
-                    // It says what an AI got then. Now none is asked.
+                    // They say what an AI got then. Now none is asked.
                     crate::private_mode::TOLD,
+                    crate::answer_language::KEY,
                 ] {
                     all.remove(name);
                 }
@@ -857,6 +864,7 @@ impl Engine {
             inputs: run.inputs.clone().into_iter().collect(),
             at: run.started_at,
             zone: Some(examples::zone_here(run.started_at)),
+            language: Some(crate::language::Language::of(&self.db).code().into()),
             answers: seen.answers,
             stored: Vec::new(),
             memory: run.execution.memory.clone(),
@@ -1138,6 +1146,7 @@ impl Engine {
             allowed,
             at: example.at,
             zone: example.zone,
+            language: example.language.clone(),
             from_run: example.run_id.clone(),
             portable: false,
         };
@@ -1183,6 +1192,7 @@ impl Engine {
             allowed: Allowed::default(),
             at: example.at,
             zone: example.zone,
+            language: example.language.clone(),
             from_run: example.run_id.clone(),
             portable,
         };

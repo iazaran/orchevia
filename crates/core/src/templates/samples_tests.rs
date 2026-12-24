@@ -6,6 +6,7 @@ use crate::agents::AgentProfile;
 use crate::db::RunStatus;
 use crate::exact::Reviewed;
 use crate::examples::{Allowed, Example, Outcome, Verdict};
+use crate::language::{Language, SETTING};
 use crate::plain_steps_tests::Bench;
 use crate::templates::instantiate;
 use serde_json::json;
@@ -467,6 +468,48 @@ async fn the_examples_of_a_template_pass_on_a_computer_without_anything() {
         assert!(names.is_empty(), "{names:?}");
         // Nothing was sent, and no run is left.
         assert!(bench.db.list_notifications(20, false).unwrap().is_empty());
+    }
+}
+
+/// The way and the acts are the same. Only the words for the person differ.
+#[tokio::test]
+async fn the_examples_of_a_template_pass_in_every_language_of_the_app() {
+    for template in with_samples() {
+        let mut english: HashMap<String, Vec<Option<usize>>> = HashMap::new();
+        for language in [
+            Language::English,
+            Language::French,
+            Language::Dutch,
+            Language::German,
+            Language::Spanish,
+        ] {
+            let bench = Bench::new();
+            let dir = tempfile::tempdir().unwrap();
+            stand_in(&bench, dir.path());
+            std::fs::write(dir.path().join("answers.json"), "[]").unwrap();
+            let code = language.code();
+            bench.db.set_setting(SETTING, code).unwrap();
+            let mut workflow = used(&bench, template);
+            crate::your_words::in_your_words(&mut workflow, language);
+            bench.db.upsert_workflow(&workflow).unwrap();
+            let count = add(&bench.engine(), &workflow.id, template).await.unwrap();
+            assert_eq!(count, cases(template).len(), "{template} {code}");
+            let done = tested(&bench, &workflow).await;
+            for (example, outcome) in done {
+                assert_eq!(example.language.as_deref(), Some(code));
+                // Which steps sent or changed something.
+                let steps = outcome.actions.iter();
+                let steps = steps
+                    .map(|act| {
+                        let nodes = &mut workflow.nodes.iter();
+                        nodes.position(|node| node.id == act.node_id)
+                    })
+                    .collect::<Vec<_>>();
+                let about = format!("{template} {code}: {}", example.name);
+                let before = english.entry(example.name).or_insert_with(|| steps.clone());
+                assert_eq!(steps, *before, "{about}");
+            }
+        }
     }
 }
 

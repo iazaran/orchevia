@@ -40,8 +40,12 @@ it('keeps the separate worktree when another workflow default changes', () => {
     repoDir: '/code/new',
     branch: 'main',
     worktree: true,
+    language: 'automatic',
   });
-  expect(setWorkflowWorktree(on, false).defaults).toEqual({ repoDir: '/code/app' });
+  expect(setWorkflowWorktree(on, false).defaults).toEqual({
+    repoDir: '/code/app',
+    language: 'automatic',
+  });
 });
 
 it('plans a worktree only when the workflow asks for one', () => {

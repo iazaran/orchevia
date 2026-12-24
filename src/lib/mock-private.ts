@@ -4,6 +4,7 @@
  */
 import { composeAgentContext, renderPromptLenient, type AgentProfile } from './agents';
 import { isElsewhere } from './ai-services';
+import { appLanguage, languageOfStep } from './answer-language-prompt';
 import {
   conflictOf,
   EVERYTHING,
@@ -229,12 +230,20 @@ export class MockPrivacy {
       attempt: 1,
       durationMs: 0,
     }));
-    const prompt = composeAgentContext(
-      renderPromptLenient(node.config.prompt ?? '', vars),
-      refs,
-      node.config.contextMaxChars,
+    const language = languageOfStep(
+      workflow,
+      node,
+      vars,
       known,
+      appLanguage(this.settings),
     );
+    const prompt =
+      composeAgentContext(
+        renderPromptLenient(node.config.prompt ?? '', vars),
+        refs,
+        node.config.contextMaxChars,
+        known,
+      ) + (language?.text ?? '');
     const privacy = this.of(workflow);
     const to = providerOf(profile);
     const refused = conflictOf(privacy, node, profile);

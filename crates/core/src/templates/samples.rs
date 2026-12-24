@@ -39,6 +39,21 @@ fn steps_of<'a>(
     })
 }
 
+/// The choices of a new workflow are in the language of the person, so an
+/// example takes the one at the same place in the list.
+fn chosen_here(sample: &mut Sample, template: &Workflow, workflow: &Workflow) {
+    for asked in &template.inputs {
+        let here = workflow.inputs.iter().find(|one| one.name == asked.name);
+        let Some((here, given)) = here.zip(sample.inputs.get_mut(&asked.name)) else {
+            continue;
+        };
+        let at = asked.options.iter().position(|one| one == given);
+        if let Some(same) = at.and_then(|at| here.options.get(at)) {
+            given.clone_from(same);
+        }
+    }
+}
+
 /// Give a workflow that a template just made the examples of that template.
 /// One whose answer a check of this workflow refuses is left out: an assistant
 /// has limits that its template does not have. Returns how many there are.
@@ -63,6 +78,9 @@ pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Resul
     let mut added = 0;
     for sample in samples {
         let mut sample = sample.clone();
+        if let Some(template) = template {
+            chosen_here(&mut sample, &template.workflow, &workflow);
+        }
         for answer in &mut sample.answers {
             named(&mut answer.step);
         }
@@ -70,9 +88,11 @@ pub async fn add(engine: &Engine, workflow_id: &str, template_id: &str) -> Resul
             named(&mut act.node_id);
         }
         let id = format!("example-{}", uuid::Uuid::new_v4().simple());
-        let Some(example) = proof::example(&sample, &id, workflow_id) else {
+        let Some(mut example) = proof::example(&sample, &id, workflow_id) else {
             continue;
         };
+        // Orchevia's own words in it are the ones of this person.
+        example.language = Some(crate::language::Language::of(db).code().into());
         let mut example = db.save_example(example).map_err(say)?;
         // The answers belong to the questions that the steps ask here. The
         // person may have chosen another place for the messages, so the result

@@ -402,10 +402,25 @@ fn find(item: &Value, place: &Place) -> Result<Vec<String>, String> {
         Place::Line { number } => {
             at(&lines(&text), *number).map(|line| tidy(&line.iter().collect::<String>()))
         }
-        Place::Field { path } => look_up(item, path)?.map(|value| value.text().trim().to_string()),
+        Place::Field { path } => match look_up(item, path)? {
+            Some(value) => Some(value.text().trim().to_string()),
+            None => return Ok(in_other_words(item, path)),
+        },
         Place::All => Some(text.trim().to_string()),
     };
     Ok(found.into_iter().filter(|text| !text.is_empty()).collect())
+}
+
+/// The column `Klant` for `Customer`. Two that differ are not clear.
+fn in_other_words(item: &Value, wanted: &str) -> Vec<String> {
+    let Value::Record(fields) = item else {
+        return Vec::new();
+    };
+    (fields.iter())
+        .filter(|(name, _)| crate::column_names::is_same(wanted, name))
+        .map(|(_, value)| value.text().trim().to_string())
+        .filter(|text| !text.is_empty())
+        .collect()
 }
 
 // -- Shapes ----------------------------------------------------------------------

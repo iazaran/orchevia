@@ -469,6 +469,41 @@ async fn examples_say_the_same_with_every_way_to_write_dates() {
 }
 
 #[tokio::test]
+async fn in_a_dutch_app_the_jobs_are_dutch_and_their_examples_still_pass() {
+    use crate::language::{Language, SETTING};
+    let bench = Bench::new();
+    bench.db.set_setting(SETTING, "nl").unwrap();
+    let engine = bench.engine();
+    let mut named = 0;
+    for kind in &catalog().assistants {
+        let all: Vec<&str> = kind.jobs.iter().map(|job| job.id.as_str()).collect();
+        for job in set(&bench, &kind.id, &all).await.jobs {
+            let workflow = bench.db.get_workflow(&job.workflow_id).unwrap().unwrap();
+            let workflow = workflow.definition;
+            let wanted = kind.job(&job.job).unwrap();
+            assert_eq!(workflow.name, Language::Dutch.say(&wanted.name));
+            let english = &template(&wanted.template).unwrap().workflow.nodes;
+            for (step, before) in workflow.nodes.iter().zip(english) {
+                named += usize::from(step.label != before.label);
+            }
+            let examples = bench.db.examples_of(&job.workflow_id).unwrap();
+            assert!(examples.len() >= 2, "{}", job.name);
+            for example in &examples {
+                assert_eq!(example.language.as_deref(), Some("nl"));
+            }
+            let free = crate::examples::Allowed::default();
+            let trial = engine.new_trial(None, &workflow, &[], free, None);
+            let trial = engine.run_trial(&trial.unwrap().id).await.unwrap();
+            for case in &trial.cases {
+                let same = Some(crate::examples::Verdict::Same);
+                assert_eq!(case.verdict, same, "{}: {case:#?}", job.name);
+            }
+        }
+    }
+    assert!(named > 50, "{named} steps have a Dutch name");
+}
+
+#[tokio::test]
 async fn a_task_is_done_once_with_the_knowledge_and_the_limits() {
     let bench = Bench::new();
     let refused = task(&bench.db, "front-desk", "Write a sign", &[]).unwrap_err();

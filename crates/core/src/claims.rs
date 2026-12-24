@@ -848,30 +848,35 @@ impl Report {
 
     /// A short text for people, with the words of the sources.
     pub fn describe(&self) -> String {
-        let mut lines = vec![self.summary.clone()];
+        self.describe_in(crate::language::Language::English)
+    }
+
+    /// The same for people who read another language. The words of the texts
+    /// and the rules of the person stay as they are.
+    pub fn describe_in(&self, language: crate::language::Language) -> String {
+        let say = |text: &str| language.say(text);
+        let mut lines = vec![say(&self.summary)];
         let quote = |passage: &Passage| format!("  {}: “{}”", passage.source, passage.words);
         if let Some(back) = &self.taken_back {
-            lines.push(format!("- {}", back.why));
+            lines.push(format!("- {}", say(&back.why)));
             lines.push(quote(&back.passage));
         }
         for claim in &self.claims {
             let why = if claim.why.is_empty() {
                 String::new()
             } else {
-                format!(". {}", claim.why.trim_end_matches('.'))
+                format!(". {}", say(&claim.why).trim_end_matches('.'))
             };
             lines.push(format!(
                 "- “{}”: {}{why}.",
                 claim.words,
-                claim.verdict.words()
+                say(claim.verdict.words())
             ));
             lines.extend(claim.passages.iter().map(quote));
         }
         for broken in &self.broken {
-            lines.push(format!(
-                "- “{}”: not allowed. {}",
-                broken.words, broken.rule
-            ));
+            let refused = say("not allowed");
+            lines.push(format!("- “{}”: {refused}. {}", broken.words, broken.rule));
         }
         lines.join("\n")
     }

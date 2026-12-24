@@ -2,17 +2,75 @@
  * A workflow belongs to the person as soon as it exists, so its texts are kept
  * as they are from then on. What Orchevia writes into a new one, such as the
  * names of its steps, is therefore written in the language of the person.
+ * `your_words.rs` does the same for the workflows that the core makes.
  */
-import { shown } from './language';
+import type { DataOp } from './data-change';
+import { shown, shownWhole } from './language';
 import type { Workflow, WorkflowInput, WorkflowNode } from './workflow';
 
 type Config = WorkflowNode['config'];
 
-/** The question of an approval and a message to people. A prompt stays as it was tested. */
+/**
+ * Whether people read words in a text of a step, such as
+ * `Late: {{node.count.output}}` (`words_in`). `NOTHING` is for a condition.
+ */
+export const hasWords = (text: string): boolean =>
+  /\p{L}{2}/u.test(text.replace(/\{\{.*?(?:\}\}|$)/gsu, ' ')) &&
+  !/^\p{Lu}+$/u.test(text.trim());
+
+/** Only as a whole: a half of it in another language helps nobody. */
+const whole = (text: string): string => (hasWords(text) ? shownWhole(text) : text);
+
+/** The words in front of a value: `, room ` is about `room`. */
+const lead = (text: string): string =>
+  text.replace(/^[\s,.;]*(\S.*?)\s*$/su, (all, words: string) =>
+    all.replace(words, () => whole(words)),
+  );
+
+function changeInYourWords(change: DataOp): DataOp {
+  switch (change.op) {
+    case 'text':
+      return {
+        ...change,
+        template: whole(change.template),
+        ...(change.empty !== undefined && { empty: whole(change.empty) }),
+      };
+    case 'pick':
+      return {
+        ...change,
+        values: change.values.map((pick) => ({
+          ...pick,
+          ...(pick.lead !== undefined && { lead: lead(pick.lead) }),
+        })),
+      };
+    case 'check':
+      return {
+        ...change,
+        sources: change.sources.map((source) => ({
+          ...source,
+          name: whole(source.name),
+        })),
+      };
+    default:
+      return change;
+  }
+}
+
+/** What people read of a step. A prompt stays as it was tested. */
 const configInYourWords = (config: Config): Config => ({
   ...config,
   ...(config.message !== undefined && { message: shown(config.message) }),
   ...(config.subject !== undefined && { subject: shown(config.subject) }),
+  // A rule is also what the person reads, and a test finds it, not its words.
+  ...(config.checks !== undefined && {
+    checks: config.checks.map((check) => ({ ...check, says: whole(check.says) })),
+  }),
+  ...(config.file?.text !== undefined && {
+    file: { ...config.file, text: whole(config.file.text) },
+  }),
+  ...(config.data !== undefined && {
+    data: { ...config.data, changes: config.data.changes.map(changeInYourWords) },
+  }),
 });
 
 /** A new step, before it is put into a workflow. */
@@ -27,11 +85,19 @@ export const stepInYourWords = <T extends { label?: string | undefined; config: 
 function inputInYourWords(input: WorkflowInput, compared: string): WorkflowInput {
   const { label, description, options, default: usual } = input;
   // A decision that looks for an answer needs the answer as it was written.
-  const free = options?.every((option) => !compared.includes(JSON.stringify(option)));
+  const isFree = (text: string): boolean => !compared.includes(JSON.stringify(text));
+  const free = options?.every(isFree);
+  // Words that are filled in already, not `main` or `1d`.
+  const words =
+    options === undefined &&
+    usual !== undefined &&
+    /\s|^\p{Lu}/u.test(usual) &&
+    isFree(usual);
   return {
     ...input,
     ...(label !== undefined && { label: shown(label) }),
     ...(description !== undefined && { description: shown(description) }),
+    ...(words && { default: whole(usual) }),
     ...(options !== undefined &&
       free === true && {
         options: options.map(shown),

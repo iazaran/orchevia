@@ -19,7 +19,10 @@
     "Needs {0}.": "Braucht {0}.",
     "<1>Press</1> {0} now": "Jetzt {0} <1>drücken</1>",
     "Read {{input.topic}} first.": "Lesen Sie zuerst {{input.topic}}.",
-    "{0} needs {1}.": "{0} braucht {1}."
+    "{0} needs {1}.": "{0} braucht {1}.",
+    "{0} added": "{0} hinzugefügt",
+    "1 needs a look": "1 sollte geprüft werden",
+    "{0} needs {1}": "{0} braucht {1}"
   },
   "names": {
     "{0} needs {1}.": [0]
@@ -54,6 +57,10 @@
     ["", ""],
     ["  ", "  "],
     ["Home needs the folder.", "Home braucht der Ordner."],
-    ["the agent needs the agent.", "the agent braucht der Agent."]
+    ["the agent needs the agent.", "the agent braucht der Agent."],
+    ["3 added.", "3 hinzugefügt."],
+    ["1 needs a look.", "1 sollte geprüft werden."],
+    ["3 added, 1 needs a look.", "3 hinzugefügt, 1 sollte geprüft werden."],
+    ["Dance steps.", "Dance steps."]
   ]
 }

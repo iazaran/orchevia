@@ -1060,8 +1060,13 @@ pub async fn set_up(engine: &Engine, plan: &SetUp) -> Result<AssistantView, Stri
         check_profile(db, profile)?;
     }
     // All of them are made before the first one is saved.
+    let language = crate::language::Language::of(db);
     let made = (wanted.into_iter())
-        .map(|job| Ok((job, workflow_for(kind, job, profile)?)))
+        .map(|job| {
+            let mut workflow = workflow_for(kind, job, profile)?;
+            crate::your_words::in_your_words(&mut workflow, language);
+            Ok((job, workflow))
+        })
         .collect::<Result<Vec<_>, String>>()?;
     let mut own = db.own(&kind.id).map_err(say)?.unwrap_or_default();
     own.extra = extra;
@@ -1268,7 +1273,12 @@ pub fn task(
         }
         paths.push(path);
     }
-    let workflow = task_workflow(kind, &own.profile, text, &paths);
+    let mut workflow = task_workflow(kind, &own.profile, text, &paths);
+    let language = crate::language::Language::of(db);
+    // The rest of the name is from the person.
+    let name = (workflow.name).replacen(&kind.name, &language.say(&kind.name), 1);
+    crate::your_words::in_your_words(&mut workflow, language);
+    workflow.name = name;
     crate::once::register(db, &workflow)?;
     db.link_job(id, TASK, &workflow.id).map_err(say)?;
     let inputs = HashMap::from([

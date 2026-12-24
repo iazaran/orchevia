@@ -3,13 +3,17 @@
 //! this computer, and put back when the answer came (`private_mode.rs`).
 
 use super::*;
+use crate::answer_language::{Asked, Spoken};
 use crate::feedback::RunFeedback;
+use crate::language::Language;
 use crate::private_mode::{Hidden, MayLeave, Privacy, Provider, Told, Veil};
 use crate::private_text::Kind;
 use crate::second_opinion::Text;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Stands in a preview where a run has a value.
+const NO_VALUE: &str = "(the value of ";
 /// The largest file in which stand-ins are looked for.
 const MAX_FILE: u64 = 5_000_000;
 
@@ -19,6 +23,8 @@ pub(super) struct Addressee {
     pub to: Provider,
     pub veil: Option<Veil>,
     privacy: Privacy,
+    /// The language that it was asked for, which the run writes down.
+    pub language: Option<Asked>,
 }
 
 impl Addressee {
@@ -32,14 +38,24 @@ impl Addressee {
         let veil = (privacy.hides() && !to.here)
             .then(|| Veil::of_run(db, run_id, &privacy))
             .transpose()?;
-        Ok(Self { to, veil, privacy })
+        Ok(Self {
+            to,
+            veil,
+            privacy,
+            language: None,
+        })
     }
 
     /// The same for a text that nobody sends.
     fn apart(db: &SqliteDb, privacy: Privacy, profile: &AgentProfile) -> Self {
         let to = crate::private_mode::provider(profile);
         let veil = (privacy.hides() && !to.here).then(|| Veil::alone(db, &privacy));
-        Self { to, veil, privacy }
+        Self {
+            to,
+            veil,
+            privacy,
+            language: None,
+        }
     }
 
     /// What the run writes down about it. No hidden value is in there.
@@ -74,6 +90,9 @@ impl Addressee {
             }
         }
         metadata[crate::private_mode::TOLD] = serde_json::json!(self.told());
+        if let Some(asked) = &self.language {
+            metadata[crate::answer_language::KEY] = serde_json::json!(asked);
+        }
     }
 
     /// A program writes files by itself, with stand-ins in them. In a file that
@@ -191,7 +210,7 @@ pub fn preview(
         let label = input.label.as_deref().unwrap_or(&input.name);
         values.insert(
             input.name.clone(),
-            value.unwrap_or_else(|| format!("(the value of “{label}”)")),
+            value.unwrap_or_else(|| format!("{NO_VALUE}“{label}”)")),
         );
     }
     let name = |id: &str| {
@@ -219,7 +238,8 @@ pub fn preview(
     }
     let names = (&*workflow.id, &*workflow.name, "run");
     let today = crate::examples::day_in(chrono::Utc::now(), None);
-    let mut vars = vars_of_rows(names, Some(today), &values, rows);
+    let told = crate::answer_language::of_results(workflow.defaults.as_ref(), || Language::of(db));
+    let mut vars = vars_of_rows(names, Some(today), &values, rows, told);
     let template = node.config.prompt.as_deref().unwrap_or("");
     for used in crate::prompt::referenced_variables(template) {
         if vars.contains_key(&used) {
@@ -230,7 +250,7 @@ pub fn preview(
             .and_then(|rest| rest.split('.').next());
         let value = match step {
             Some(id) => crate::rehearsal::no_answer(&name(id)),
-            None => format!("(the value of “{used}”)"),
+            None => format!("{NO_VALUE}“{used}”)"),
         };
         vars.insert(used, value);
     }
@@ -253,6 +273,7 @@ pub fn preview(
             memory: memory.as_ref(),
             final_step: crate::workflow::result_step_ids(workflow).contains(node_id),
             rehearsal: false,
+            language: Spoken::of(workflow.defaults.as_ref(), node, Language::of(db)),
         },
         &to,
     )?;
@@ -342,11 +363,15 @@ pub(super) struct Parts<'a> {
     pub memory: Option<&'a crate::run_memory::RunMemory>,
     pub final_step: bool,
     pub rehearsal: bool,
+    /// `None`: the workflow does not say in which language.
+    pub language: Option<Spoken>,
 }
 
 pub(super) struct Question {
     /// As the AI gets it.
     pub text: String,
+    /// The language that it asks for.
+    pub language: Option<Asked>,
     /// The round of questions to the person that an answer may start.
     pub round: Option<u32>,
 }
@@ -360,6 +385,47 @@ fn is_text(name: &str) -> bool {
         && [".status", ".visits", ".exitCode", ".severity"]
             .iter()
             .any(|end| name.ends_with(end)))
+}
+
+/// What a step may have to answer: the texts that somebody else wrote, or
+/// without one the longer texts of the form, where people paste a message.
+fn texts_to_answer<'a>(
+    node: &Node,
+    vars: &'a HashMap<String, String>,
+    rows: &'a [StoredNodeResult],
+    origins: &crate::outside::Origins,
+    places: &HashSet<String>,
+) -> Vec<&'a str> {
+    use crate::outside::Outside;
+    let is_known = |text: &&str| {
+        let nothing = crate::rehearsal::no_answer("");
+        let nothing = nothing.split('“').next().unwrap_or("");
+        !text.trim().is_empty() && !text.starts_with(NO_VALUE) && !text.starts_with(nothing)
+    };
+    let used = crate::prompt::referenced_variables(node.config.prompt.as_deref().unwrap_or(""));
+    let used = || used.iter().filter(|name| is_text(name));
+    let given = used().filter(|name| origins.get(name) == Some(Outside::Text));
+    let handed = (node.config.context_refs.iter())
+        .filter(|id| origins.get(&format!("node.{id}")) == Some(Outside::Text))
+        .filter_map(|id| rows.iter().rev().find(|row| row.node_id == **id))
+        .map(|row| row.stdout.as_str());
+    let from_outside: Vec<&str> = given
+        .filter_map(|name| vars.get(name).map(String::as_str))
+        .chain(handed)
+        .filter(is_known)
+        .collect();
+    if !from_outside.is_empty() {
+        return from_outside;
+    }
+    used()
+        .filter(|name| {
+            name.strip_prefix("input.")
+                .is_some_and(|input| !places.contains(input))
+        })
+        .filter_map(|name| vars.get(name).map(String::as_str))
+        .filter(is_known)
+        .filter(|text| crate::answer_language::is_long(text))
+        .collect()
 }
 
 /// Hide the values that a template uses. Everything else is only read, so that
@@ -410,9 +476,13 @@ pub(super) fn question(parts: Parts<'_>, to: &Addressee) -> Result<Question, Str
         memory,
         final_step,
         rehearsal,
+        language,
     } = parts;
     let veil = to.veil.as_ref();
     let config = &node.config;
+    // From the texts as they are: "Person 1" belongs to no language.
+    let language =
+        language.map(|spoken| spoken.section(&texts_to_answer(node, &vars, rows, origins, places)));
     let mut template = config.prompt.clone().unwrap_or_default();
     let mut covered_rows = None;
     if let Some(veil) = veil {
@@ -489,6 +559,9 @@ pub(super) fn question(parts: Parts<'_>, to: &Addressee) -> Result<Question, Str
         text = veil.cover_whole(&text)?;
         text.push_str(&veil.note(&format!("{text}{asked}")));
     }
+    if let Some((section, _)) = &language {
+        text.push_str(section);
+    }
     // The workflow's last word gets a short, formatted result for the person.
     if final_step {
         text.push_str(crate::prompt::FINAL_RESULT_SECTION);
@@ -508,7 +581,11 @@ pub(super) fn question(parts: Parts<'_>, to: &Addressee) -> Result<Question, Str
     if let Some(veil) = veil {
         text = veil.written(&text);
     }
-    Ok(Question { text, round })
+    Ok(Question {
+        text,
+        round,
+        language: language.map(|(_, asked)| asked),
+    })
 }
 
 /// What a check of feedback is made of.
@@ -521,6 +598,7 @@ pub(super) struct Check<'a> {
     pub written_on: Option<(String, String)>,
     pub items: &'a [RunFeedback],
     pub rehearsal: bool,
+    pub language: Option<Spoken>,
 }
 
 /// The question of a feedback check.
@@ -533,6 +611,7 @@ pub(super) fn check_question(check: Check<'_>, to: &Addressee) -> Result<String,
         mut written_on,
         items,
         rehearsal,
+        language,
     } = check;
     let veil = to.veil.as_ref();
     let mut template = node.config.prompt.clone().unwrap_or_default();
@@ -561,6 +640,7 @@ pub(super) fn check_question(check: Check<'_>, to: &Addressee) -> Result<String,
         latest_result: &latest,
         written_on: (written_on.as_ref()).map(|(id, result)| (id.as_str(), result.as_str())),
         items: &items,
+        language: language.and_then(Spoken::to_person),
     });
     if rehearsal {
         text.push_str(crate::rehearsal::NOTE);

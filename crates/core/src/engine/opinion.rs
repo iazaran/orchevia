@@ -652,6 +652,7 @@ impl<'a> Look<'a> {
     /// Ask these AIs at the same time, except for what they said before.
     async fn ask(&self, questions: Vec<Question>) -> Result<Vec<Heard>, Stop> {
         let privacy = self.task.privacy(self.db);
+        let language = self.task.language(self.db);
         let rules = crate::checks::section(&crate::checks::on(&self.task.node));
         let earlier = earlier(self.db, self.task);
         let mut heard: Vec<Option<Heard>> = Vec::new();
@@ -677,6 +678,7 @@ impl<'a> Look<'a> {
                 ask: question.ask,
                 rules: rules.clone(),
                 saw_more: self.saw_more,
+                language,
             };
             let Some(profile) = crate::rehearsal::answering_profile(ai.clone()) else {
                 heard[at] = Some(nothing(second::NEEDS_A_READER));

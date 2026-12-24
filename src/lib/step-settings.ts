@@ -17,6 +17,7 @@ export function changedSettings(node: WorkflowNode): string[] {
     [config.includeMemory === false, 'no memory'],
     [(config.contextRefs?.length ?? 0) > 0, 'results of other steps'],
     [config.sessionGroup !== undefined, 'one conversation'],
+    [config.language !== undefined, 'language'],
     [(config.requiredTools?.length ?? 0) > 0, 'tools'],
     [
       config.maxToolCalls !== undefined || config.maxSubagents !== undefined,

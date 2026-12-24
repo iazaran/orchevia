@@ -59,6 +59,26 @@ it.each((shared.cases as unknown as Case[]).map((one) => [one.about, one] as con
   },
 );
 
+it('knows today in each language of the app', () => {
+  for (const word of shared.todayWords) {
+    const work: RecordWork = {
+      ...(shared.work as RecordWork),
+      fields: [
+        { name: 'Number', type: 'text', key: true },
+        { name: 'Date', type: 'date', max: word },
+      ],
+    };
+    expect(recordProblems(work)).toEqual([]);
+    const entries = entriesOf(
+      work,
+      '[{"number": "1", "date": "2026-12-24"}, {"number": "2", "date": "2026-12-25"}]',
+    );
+    const cases = entries.map((entry) => ({ entry, typed: {} }));
+    const judged = openSheet('/data/table.csv', null, work).judge(cases, shared.today);
+    expect(judged.map(({ outcome }) => outcome)).toEqual(['ready', 'unusual']);
+  }
+});
+
 it('names what is wrong with the settings as the core does', () => {
   for (const [work, problems] of shared.problems)
     expect(recordProblems(work as RecordWork)).toEqual(problems);

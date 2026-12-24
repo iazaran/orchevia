@@ -57,6 +57,11 @@ pub struct WorkflowDefaults {
     /// repository (v1.1.0). Off unless the person or a template sets it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktree: bool,
+    /// The language of what its AI steps write (v1.2.0, `answer_language.rs`):
+    /// `automatic`, or the code of a language of the app. Absent: a question
+    /// says nothing about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// A declared workflow input.
@@ -533,6 +538,10 @@ pub struct NodeConfig {
     /// `second_opinion.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second_opinion: Option<crate::second_opinion::SecondOpinion>,
+    /// This AI step writes in another language than its workflow says (v1.2.0,
+    /// `answer_language.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 /// A Git repository operation (all arg-based, lossy states refused).
@@ -1123,6 +1132,8 @@ pub const VALIDATION_CODES: &[&str] = &[
     "step-unfinished-invalid",
     "step-checks-invalid",
     "step-second-opinion-invalid",
+    "answer-language-invalid",
+    "answer-language-misplaced",
     "retry-unbounded",
     "retry-delay-invalid",
     "loop-limit-invalid",
@@ -1822,6 +1833,10 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
                 edge,
             );
         }
+    }
+
+    for (code, message, step) in crate::answer_language::problems(wf.defaults.as_ref(), &wf.nodes) {
+        push_error(&mut issues, code, message.to_string(), step);
     }
 
     // Node-level config checks.

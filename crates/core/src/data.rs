@@ -6,6 +6,8 @@
 //! `src/lib/data-change.ts` is the TypeScript twin behind the live preview;
 //! `src/test/data-change.json` pins both.
 
+use crate::answer_language::forms;
+use crate::language::Language;
 use crate::rows::MAX_DECIMALS;
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq};
@@ -155,6 +157,10 @@ pub enum DataOp {
         /// What to write when there is no item.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         empty: String,
+        /// Fields with a date or a number that the text shows as people write
+        /// them in the language of the results (`answer_language/forms.rs`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        local: Vec<String>,
     },
     /// Compare the facts and promises in a text with sources. The result is
     /// `PASS` or `FAIL` (`fact_check.rs`).
@@ -1031,12 +1037,23 @@ pub(crate) fn verdict(report: &crate::claims::Report) -> &'static str {
     }
 }
 
-/// Apply every change. `vars` are the run's variables and `seen` says whether
-/// an earlier run let an item through already.
+/// [`run_in`] for a workflow that does not say in which language it writes.
 pub fn run(
     change: &DataChange,
     vars: &HashMap<String, String>,
     seen: &dyn Fn(&str) -> bool,
+) -> Result<Changed, String> {
+    run_in(change, vars, seen, None)
+}
+
+/// Apply every change. `vars` are the run's variables and `seen` says whether
+/// an earlier run let an item through already. What Orchevia itself writes for
+/// people is in the `language` of the results, plain English without one.
+pub fn run_in(
+    change: &DataChange,
+    vars: &HashMap<String, String>,
+    seen: &dyn Fn(&str) -> bool,
+    language: Option<Language>,
 ) -> Result<Changed, String> {
     if let Some(check) = change.check() {
         let evidence = crate::fact_check::of_texts(check, vars)?;
@@ -1063,10 +1080,18 @@ pub fn run(
         seen,
         keys: None,
         done: Vec::new(),
+        language,
     };
     for (index, op) in change.changes.iter().enumerate() {
         value = apply(value, op, vars, &mut handled)
             .map_err(|problem| format!("Change {}: {problem}", index + 1))?;
+        if let Some(language) = language {
+            match op {
+                DataOp::Pick(_) => say_in(&mut value, crate::pick::PROBLEMS, language),
+                DataOp::Match(_) => say_in(&mut value, crate::rows::WHY, language),
+                _ => {}
+            }
+        }
         // The list often sits inside of what a service answers.
         if items_in.is_none() {
             items_in = count(&value);
@@ -1093,6 +1118,25 @@ pub fn run(
         items_out,
         fresh: handled.done,
     })
+}
+
+/// The sentences that a change just wrote into a field of each item.
+fn say_in(value: &mut Value, field: &str, language: Language) {
+    match value {
+        Value::List(items) => {
+            for item in items {
+                say_in(item, field, language);
+            }
+        }
+        Value::Record(fields) => {
+            for (name, value) in fields {
+                if let (true, Value::Text(text)) = (name == field, value) {
+                    *text = language.say(text);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn list(value: Value) -> Result<Vec<Value>, String> {
@@ -1124,6 +1168,7 @@ struct Handled<'a> {
     keys: Option<Vec<Vec<String>>>,
     /// Those that no longer follow the list.
     done: Vec<String>,
+    language: Option<Language>,
 }
 
 impl Handled<'_> {
@@ -1391,7 +1436,16 @@ fn apply(
                 .collect::<Result<_, _>>()
                 .map(Value::List)
         }
-        DataOp::Text { template, empty } => {
+        DataOp::Text {
+            template,
+            empty,
+            local,
+        } => {
+            // `item` is the whole one, in a list of plain values.
+            let for_people = |path: &str| {
+                let name = if path.is_empty() { "item" } else { path };
+                local.iter().any(|field| field.trim() == name)
+            };
             if matches!(&value, Value::List(items) if items.is_empty()) || value == Value::Null {
                 return crate::prompt::render_prompt_strict(empty, vars).map(Value::Text);
             }
@@ -1408,8 +1462,13 @@ fn apply(
                         continue;
                     }
                     let path = name.strip_prefix("item").unwrap_or("");
-                    let found = look_up(item, path.strip_prefix('.').unwrap_or(path))?;
-                    own.insert(name.clone(), found.map(Value::text).unwrap_or_default());
+                    let path = path.strip_prefix('.').unwrap_or(path);
+                    let text = look_up(item, path)?.map(Value::text).unwrap_or_default();
+                    let text = match handled.language {
+                        Some(language) if for_people(path) => forms::local(&text, language),
+                        _ => text,
+                    };
+                    own.insert(name.clone(), text);
                 }
                 let line = crate::prompt::render_prompt_strict(template, &own)?;
                 length += line.chars().count() + 1;
@@ -1420,7 +1479,9 @@ fn apply(
                 Ok(line)
             };
             match value {
-                Value::Record(_) => write((0, &value)).map(Value::Text),
+                Value::Record(_) | Value::Text(_) | Value::Number(_) => {
+                    write((0, &value)).map(Value::Text)
+                }
                 other => Ok(Value::Text(
                     list(other)?
                         .iter()
@@ -1599,11 +1660,13 @@ pub fn problems(change: &DataChange) -> Vec<String> {
                     vec![field, by]
                 }
             }
-            DataOp::Text { template, .. } => {
+            DataOp::Text {
+                template, local, ..
+            } => {
                 if template.trim().is_empty() {
                     say("write the text for each item.".into());
                 }
-                vec![]
+                local.iter().map(String::as_str).collect()
             }
             DataOp::Pick(picks) => {
                 for problem in crate::pick::problems(picks) {
@@ -1647,7 +1710,9 @@ pub fn referenced(change: &DataChange) -> Vec<String> {
             DataOp::Keep { value, test, .. } if test.needs_value() => {
                 names.extend(crate::prompt::referenced_variables(value));
             }
-            DataOp::Text { template, empty } => {
+            DataOp::Text {
+                template, empty, ..
+            } => {
                 names.extend(
                     crate::prompt::referenced_variables(template)
                         .into_iter()
@@ -1689,6 +1754,8 @@ mod tests {
         fresh: Option<Vec<String>>,
         #[serde(default)]
         items: Option<(Option<usize>, Option<usize>)>,
+        /// The language of the results.
+        language: Option<String>,
     }
 
     #[test]
@@ -1718,7 +1785,9 @@ mod tests {
                     "Booking confirmed, Noor, 20 % off".to_string(),
                 ),
             ]);
-            let got = run(&change, &vars, &|key| case.seen.iter().any(|s| s == key));
+            let language = (case.language).map(|code| Language::parse(&code).unwrap());
+            let seen = |key: &str| case.seen.iter().any(|s| s == key);
+            let got = run_in(&change, &vars, &seen, language);
             match (got, case.output, case.error) {
                 (Ok(got), Some(output), None) => {
                     assert_eq!(got.text, output, "{}", case.name);
@@ -1750,6 +1819,35 @@ mod tests {
         assert!(run(&change, &HashMap::new(), &|_| false)
             .unwrap_err()
             .contains("node.gone.output"));
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_value_is_said_in_the_language_of_the_results() {
+        let change: DataChange = serde_json::from_value(serde_json::json!({
+            "source": "{{input.table}}",
+            "read": "csv",
+            "changes": [
+                {"op": "pick", "values": [
+                    {"name": "due", "from": {"place": "field", "path": "Due"}, "shape": "date"},
+                    {"name": "sum", "from": {"place": "field", "path": "Sum"}, "shape": "number"},
+                ]},
+                {"op": "match", "with": "{{input.table}}", "read": "csv", "pairs": [
+                    {"own": "due", "other": "Sum"},
+                ]},
+                {"op": "text", "template": "{{item.problems}} {{item.why}}"},
+            ],
+        }))
+        .unwrap();
+        let vars = HashMap::from([("input.table".to_string(), "Due,Sum\n,soon".to_string())]);
+        let shown = |language| run_in(&change, &vars, &|_| false, language).unwrap().text;
+        assert_eq!(
+            shown(None),
+            "“due” is missing. “sum” is not clear: “soon”. Nothing fits."
+        );
+        assert_eq!(shown(Some(Language::English)), shown(None));
+        let dutch = shown(Some(Language::Dutch));
+        assert!(dutch.starts_with("‘due’ ontbreekt."), "{dutch}");
+        assert!(dutch.ends_with("Niets past."), "{dutch}");
     }
 
     #[test]

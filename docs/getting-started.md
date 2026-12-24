@@ -168,6 +168,11 @@ messages outside Orchevia. When you
 switch **Start by itself** off, or close the form of the start, the workflow is saved and you start
 it yourself. Every template that you export or import can carry such a start.
 
+You do not have to set a language. A draft for a guest who writes in French is in French, and the
+note for you is in the language of the app. To change it, choose another **Language of the results**
+in the form of the template or later in the settings of the workflow. Read more in
+[Languages](./languages.md#language-of-the-results).
+
 ## Turn a few notes into a follow-up
 
 After [setting up an AI](#add-the-tools-you-need), open **Templates** and

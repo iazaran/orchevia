@@ -5,6 +5,7 @@
  */
 import catalog from './assistants.json';
 import type { Check } from './checks';
+import { COLUMNS, plainName } from './column-names';
 import type { WorkflowTemplate } from './generation';
 import type { Shape } from './pick';
 import type { ValueStyle } from './values';
@@ -50,7 +51,6 @@ export interface AssistantKind {
 export const ASSISTANTS = catalog.assistants as unknown as readonly AssistantKind[];
 export const FACTS: readonly BusinessFact[] = catalog.facts;
 export const TASK_WORKFLOW = catalog.task as unknown as Workflow;
-const COLUMNS: ReadonlyMap<string, string> = new Map(Object.entries(catalog.columns));
 /** The job of a task that is done once. */
 export const TASK_JOB = 'task';
 
@@ -191,13 +191,6 @@ export const JOB_STATES: Record<JobState, string> = {
 
 // -- Columns ---------------------------------------------------------------------
 
-/** A name of a column without signs and accents, in small letters. */
-const plainName = (name: string): string =>
-  name
-    .normalize('NFD')
-    .replace(/[^\p{L}\p{N}]/gu, '')
-    .toLowerCase();
-
 /** Columns whose names say what they are, in five languages. The person looks
  * at them and decides. */
 export function suggestedColumns(
@@ -219,7 +212,7 @@ export function suggestedColumns(
       [...free].find((name) => plainName(name) === plainName(value.label)),
     );
   for (const value of wanted) {
-    const words = (COLUMNS.get(value.label) ?? '').split(' ');
+    const words = COLUMNS.get(value.label) ?? [];
     const at = words.findIndex((word) =>
       [...free].some((name) => plainName(name) === word),
     );

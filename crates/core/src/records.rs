@@ -72,7 +72,8 @@ pub struct RecordField {
     /// Less than this is unusual, and so is an earlier day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min: Option<String>,
-    /// The same for more, or a later day. `today` is the day of the run.
+    /// The same for more, or a later day. `today` is the day of the run, also
+    /// in the other languages of the app.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max: Option<String>,
 }
@@ -118,12 +119,15 @@ enum Limit {
     Day(NaiveDate),
 }
 
+/// The day of the run, in each language of the app. Mirrors `TODAY`.
+const TODAY: [&str; 5] = ["today", "aujourd'hui", "vandaag", "heute", "hoy"];
+
 fn limit(kind: FieldType, text: &str, today: NaiveDate) -> Option<Limit> {
     let text = text.trim();
     if kind != FieldType::Date {
         return Decimal::plain(text).map(Limit::Number);
     }
-    if text.eq_ignore_ascii_case("today") {
+    if TODAY.contains(&text.to_lowercase().replace('’', "'").as_str()) {
         return Some(Limit::Day(today));
     }
     let day = NaiveDate::parse_from_str(text, "%Y-%m-%d").ok()?;

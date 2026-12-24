@@ -36,6 +36,7 @@ import type {
 import { stepLabel } from './run-report';
 import type { FoundKind } from './share-copy';
 import templateSamples from './template-samples.json';
+import { currentLanguage } from './language';
 import { builtinTemplates } from './templates';
 import { touchLabel, type TouchLabel } from './touch';
 import { missingIn } from './unfinished';
@@ -244,6 +245,7 @@ const asExample = (sample: RoutineSample, workflowId: string): Example => ({
   inputs: { ...sample.inputs },
   at: `${sample.day}T12:00:00.000Z`,
   zone: 0,
+  ...(sample.language !== undefined && { language: sample.language }),
   answers: (sample.answers ?? []).map((one) => ({
     nodeId: one.step,
     asked: '',
@@ -426,6 +428,7 @@ export class MockRoutines {
       examples.push({
         name: example.name,
         day: exampleDay(example),
+        ...(example.language !== undefined && { language: example.language }),
         inputs: { ...example.inputs },
         answers: answers.map(({ nodeId, result, fresh }) => ({
           step: nodeId,
@@ -644,7 +647,8 @@ export class MockRoutines {
     if (samples === undefined) return 0;
     const workflow = this.host.workflow(workflowId);
     if (workflow === undefined) throw new Error('This workflow was deleted.');
-    const steps = builtinTemplates().find(({ id }) => id === templateId)?.workflow.nodes;
+    const template = builtinTemplates().find(({ id }) => id === templateId)?.workflow;
+    const steps = template?.nodes;
     if (
       steps?.length !== workflow.nodes.length ||
       steps.some(({ type }, index) => type !== workflow.nodes[index]?.type)
@@ -654,9 +658,20 @@ export class MockRoutines {
       workflow.nodes[steps.findIndex((step) => step.id === id)]?.id ?? id;
     let added = 0;
     for (const sample of samples) {
-      const example = asExample(sample, workflowId);
+      // Orchevia's own words in it are the ones of this person.
+      const example = {
+        ...asExample(sample, workflowId),
+        language: currentLanguage().language,
+      };
       for (const answer of example.answers ?? []) answer.nodeId = now(answer.nodeId);
       for (const act of example.expected.actions) act.nodeId = now(act.nodeId);
+      // The choices of a new workflow are in the language of the person, so an
+      // example takes the one at the same place in the list.
+      for (const { name, options } of template?.inputs ?? []) {
+        const here = workflow.inputs?.find((one) => one.name === name)?.options;
+        const same = here?.[options?.indexOf(example.inputs[name] ?? '') ?? -1];
+        if (same !== undefined) example.inputs[name] = same;
+      }
       const { answers, outcome, refused } = await this.host.free(workflow, example, true);
       // An assistant has limits that its template does not have.
       if (refused) continue;

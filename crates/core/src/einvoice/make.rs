@@ -677,7 +677,7 @@ impl Maker {
         let Some(text) = self.data.text(KIND, &mut self.problems) else {
             return ("380".into(), false);
         };
-        let key = crate::data::column_key(&text);
+        let key = super::names::english(crate::data::column_key(&text));
         match key.as_str() {
             "invoice" => ("380".into(), false),
             "creditnote" | "credit" => ("381".into(), true),
@@ -832,7 +832,7 @@ impl Maker {
                 ));
             }
         }
-        let code = unit.as_deref().unwrap_or("");
+        let code = super::names::unit(unit.as_deref().unwrap_or(""));
         let code = (UNITS.iter())
             .find(|(name, _)| alike(name) == alike(code))
             .map(|(_, code)| (*code).to_string())

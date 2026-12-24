@@ -4280,6 +4280,7 @@ impl Engine {
                 written_on,
                 items,
                 rehearsal: run.execution.options.rehearsal,
+                language: task.language(&self.db),
             };
             run_check_attempt(&self.db, &task, check, marker.clone(), flag).await
         };
@@ -5064,6 +5065,28 @@ impl TaskInput {
             None => crate::private_mode::of_run(db, &self.run_id),
         }
     }
+
+    /// The language that its AI is asked for, if the workflow says one.
+    fn language(&self, db: &SqliteDb) -> Option<crate::answer_language::Spoken> {
+        let app = app_language(db, &self.execution);
+        crate::answer_language::Spoken::of(self.workflow_defaults.as_ref(), &self.node, app)
+    }
+
+    /// The language of what Orchevia itself writes for people in the results.
+    /// `None`: the workflow says nothing, so it stays as it always was.
+    fn language_of_results(&self, db: &SqliteDb) -> Option<crate::language::Language> {
+        let app = || app_language(db, &self.execution);
+        crate::answer_language::of_results(self.workflow_defaults.as_ref(), app)
+    }
+}
+
+/// The language of the app for a run: a test on past work goes back to then.
+fn app_language(
+    db: &SqliteDb,
+    run: &crate::run_controls::RunExecution,
+) -> crate::language::Language {
+    let then = run.trial.as_ref().and_then(|trial| trial.language());
+    then.unwrap_or_else(|| crate::language::Language::of(db))
 }
 
 /// Why this step must not start with the choice of what may leave this
@@ -5661,7 +5684,7 @@ async fn execute_agent_turn(
     if let Some(conflict) = conflict {
         return agent_failure(db, task, node_id, &conflict.text());
     }
-    let to = match asking::Addressee::of(db, &task.run_id, privacy, &profile) {
+    let mut to = match asking::Addressee::of(db, &task.run_id, privacy, &profile) {
         Ok(to) => to,
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
@@ -5705,6 +5728,7 @@ async fn execute_agent_turn(
     let asking::Question {
         text: mut rendered,
         round: question_round,
+        language,
     } = match asking::question(
         asking::Parts {
             node: &task.node,
@@ -5716,12 +5740,14 @@ async fn execute_agent_turn(
             memory: task.execution.memory.as_ref(),
             final_step: task.final_step,
             rehearsal,
+            language: task.language(db),
         },
         &to,
     ) {
         Ok(question) => question,
         Err(e) => return agent_failure(db, task, node_id, &e),
     };
+    to.language = language;
     let mut spec = match build_agent_command(&profile, &rendered, command_working_dir(task)) {
         Ok(spec) => spec,
         Err(e) => {
@@ -9072,7 +9098,13 @@ fn branch_of_row(row: &StoredNodeResult) -> Option<bool> {
         .map(|branch| branch == "true")
 }
 
-pub(crate) fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNodeResult) {
+/// `language`: of what Orchevia itself tells people about a result. What other
+/// steps count or compare is the same in each one.
+pub(crate) fn insert_row_vars(
+    vars: &mut HashMap<String, String>,
+    row: &StoredNodeResult,
+    language: Option<crate::language::Language>,
+) {
     vars.insert(format!("node.{}", row.node_id), row.stdout.clone());
     vars.insert(format!("node.{}.output", row.node_id), row.stdout.clone());
     if let Some(code) = row.exit_code {
@@ -9090,9 +9122,13 @@ pub(crate) fn insert_row_vars(vars: &mut HashMap<String, String>, row: &StoredNo
         .into_iter()
         .chain(invoicing::values_of(&row.structured_json))
     {
+        let value = match language {
+            Some(language) => crate::answer_language::lines_in(&value, language),
+            None => value,
+        };
         vars.insert(format!("node.{}.{name}", row.node_id), value);
     }
-    for (part, text) in facts::parts_of(row) {
+    for (part, text) in facts::parts_of(row, language) {
         vars.insert(format!("node.{}.{part}", row.node_id), text);
     }
     business_step::insert_vars(vars, &row.node_id, &row.structured_json);
@@ -9128,9 +9164,35 @@ fn build_vars(
     inputs: &HashMap<String, String>,
 ) -> Result<HashMap<String, String>, EngineError> {
     let rows = db.list_node_results(run_id)?;
-    let day = db.get_run(run_id)?.map(|run| day_of(&run));
+    let run = db.get_run(run_id)?;
+    let day = run.as_ref().map(day_of);
     let names = (workflow_id, workflow_name, run_id);
-    Ok(vars_of_rows(names, day, inputs, &rows))
+    let told = run.filter(|_| rows.iter().any(tells_people));
+    let workflow = match &told {
+        Some(run) => db.get_run_workflow(&run.id)?,
+        None => None,
+    };
+    let language = told
+        .zip(workflow)
+        .and_then(|(run, workflow)| told_in(db, &run, &workflow));
+    Ok(vars_of_rows(names, day, inputs, &rows, language))
+}
+
+/// Whether Orchevia wrote a report about this result.
+fn tells_people(row: &StoredNodeResult) -> bool {
+    facts::is_check(row)
+        || !recording::values_of(&row.structured_json).is_empty()
+        || !invoicing::values_of(&row.structured_json).is_empty()
+}
+
+/// The language of Orchevia's own words in the results of a run.
+pub(crate) fn told_in(
+    db: &SqliteDb,
+    run: &crate::db::StoredRun,
+    workflow: &Workflow,
+) -> Option<crate::language::Language> {
+    let app = || app_language(db, &run.execution);
+    crate::answer_language::of_results(workflow.defaults.as_ref(), app)
 }
 
 /// The day that a run takes for today: a test on past work goes back to then.
@@ -9146,6 +9208,7 @@ fn vars_of_rows(
     day: Option<String>,
     inputs: &HashMap<String, String>,
     rows: &[crate::db::StoredNodeResult],
+    language: Option<crate::language::Language>,
 ) -> HashMap<String, String> {
     let mut vars = HashMap::new();
     vars.insert("workflow.name".to_string(), workflow_name.to_string());
@@ -9166,7 +9229,7 @@ fn vars_of_rows(
         .iter()
         .filter(|r| r.status != "checked" && !crate::questions::is_question_row(&r.status))
     {
-        insert_row_vars(&mut vars, row);
+        insert_row_vars(&mut vars, row, language);
         last.insert(&row.node_id, row);
         if is_terminal_status(&row.status)
             && matches!(

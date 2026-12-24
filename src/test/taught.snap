@@ -4,6 +4,9 @@
       "schemaVersion": 6,
       "id": "taught",
       "name": "Taught",
+      "defaults": {
+        "language": "automatic"
+      },
       "inputs": [
         {
           "name": "text",
@@ -317,6 +320,9 @@
       "schemaVersion": 6,
       "id": "taught",
       "name": "Taught",
+      "defaults": {
+        "language": "automatic"
+      },
       "inputs": [
         {
           "name": "text",
@@ -622,6 +628,9 @@
       "schemaVersion": 6,
       "id": "taught",
       "name": "Taught",
+      "defaults": {
+        "language": "automatic"
+      },
       "inputs": [
         {
           "name": "text",

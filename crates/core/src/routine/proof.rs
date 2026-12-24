@@ -160,6 +160,7 @@ pub(crate) fn example(sample: &Sample, id: &str, workflow_id: &str) -> Option<Ex
         inputs: sample.inputs.clone(),
         at: noon(&sample.day)?,
         zone: Some(0),
+        language: sample.language.clone(),
         answers: answers.collect(),
         stored: Vec::new(),
         memory: None,

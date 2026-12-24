@@ -998,3 +998,27 @@ it('keeps software before other matching templates when searching across fields'
   expect(headings[0]).toHaveTextContent('Review Pull Request');
   expect(headings[1]).toHaveTextContent('Notes to a Follow-up Email');
 });
+
+it('asks for the language of the results where a template writes for people', async () => {
+  const { backend, user, open } = await templateSetup();
+  render(<TemplatesView />);
+  const dialog = within(await open('Notes to a Follow-up Email'));
+  const language = dialog.getByRole('combobox', { name: 'Language of the results' });
+  expect(language).toHaveValue('automatic');
+  await user.selectOptions(language, 'nl');
+  const create = dialog.getByRole('button', { name: 'Create workflow' });
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
+  const made = (await backend.listWorkflows()).find(
+    ({ name }) => name === 'Notes to a Follow-up Email',
+  );
+  expect(made?.definition.defaults?.language).toBe('nl');
+
+  // Code keeps the language of its repository, so there is nothing to choose.
+  act(() => {
+    useAppStore.setState({ view: 'templates' });
+  });
+  const code = within(await open('Refactor'));
+  expect(code.queryByLabelText('Language of the results')).toBeNull();
+});

@@ -568,20 +568,26 @@ export function isAbout(text: string, about: string): boolean {
   return words.some((word) => all.includes(` ${word} `));
 }
 
-/** A short text for people, with the words of the sources. */
-export function describeReport(report: ClaimReport): string {
-  const lines = [report.summary];
+/**
+ * A short text for people, with the words of the sources. `say` puts Orchevia's
+ * own words into the language of the results (`describe_in`).
+ */
+export function describeReport(
+  report: ClaimReport,
+  say: (text: string) => string = (text) => text,
+): string {
+  const lines = [say(report.summary)];
   const quote = (passage: Passage): string => `  ${passage.source}: “${passage.words}”`;
   if (report.takenBack) {
-    lines.push(`- ${report.takenBack.why}`, quote(report.takenBack.passage));
+    lines.push(`- ${say(report.takenBack.why)}`, quote(report.takenBack.passage));
   }
   for (const claim of report.claims) {
-    const why = claim.why ? `. ${claim.why.replace(/\.+$/, '')}` : '';
-    lines.push(`- “${claim.words}”: ${VERDICT_WORDS[claim.verdict]}${why}.`);
+    const why = claim.why ? `. ${say(claim.why).replace(/\.+$/, '')}` : '';
+    lines.push(`- “${claim.words}”: ${say(VERDICT_WORDS[claim.verdict])}${why}.`);
     lines.push(...(claim.passages ?? []).map(quote));
   }
   for (const broken of report.broken ?? []) {
-    lines.push(`- “${broken.words}”: not allowed. ${broken.rule}`);
+    lines.push(`- “${broken.words}”: ${say('not allowed')}. ${broken.rule}`);
   }
   return lines.join('\n');
 }

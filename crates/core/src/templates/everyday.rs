@@ -248,7 +248,7 @@ fn morning_news() -> Template {
             row(4),
             "Write the brief",
             "writer",
-            "Write a news brief for a person who has two minutes. What matters to them: {{input.focus}}. Choose at most five entries from the list below, the most important one first. For each one write what happened and why it matters in one or two sentences, then its link. Use only what the list says and write in its language. End with one line that says how many other entries there were.\n\n{{node.fresh.output}}",
+            "Write a news brief for a person who has two minutes. What matters to them: {{input.focus}}. Choose at most five entries from the list below, the most important one first. For each one write what happened and why it matters in one or two sentences, then its link. Use only what the list says. End with one line that says how many other entries there were.\n\n{{node.fresh.output}}",
         ),
         tell(
             "tell",
@@ -539,6 +539,7 @@ fn mail_invoices() -> Template {
                         "{{item.Supplier}} {{item.Number}}: {{item.Amount}} {{item.Currency}}"
                             .into(),
                     empty: String::new(),
+                    local: vec!["Amount".into()],
                 },
             ],
         ),
@@ -644,7 +645,7 @@ fn entry_notes() -> Template {
             row(2),
             "Write the notes",
             "writer",
-            &format!("Write notes about the article, episode or video below for a person who has no time for all of it: what it is about in two sentences, the key points as a short list with the names and numbers, and what one could do with it. Use only what is written below, and say so when it is only a short description. Write in its language. Answer with the notes alone.\n\n{ENTRY}"),
+            &format!("Write notes about the article, episode or video below for a person who has no time for all of it: what it is about in two sentences, the key points as a short list with the names and numbers, and what one could do with it. Use only what is written below, and say so when it is only a short description. Answer with the notes alone.\n\n{ENTRY}"),
         ),
         write_file(
             "save",

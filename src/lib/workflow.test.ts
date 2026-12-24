@@ -366,7 +366,14 @@ describe('workflow defaults', () => {
   });
 
   it('sets and clears workflow defaults without empty blocks', () => {
-    const wf = createEmptyWorkflow('Defaults helper');
+    const { defaults, ...wf } = createEmptyWorkflow('Defaults helper');
+    expect(defaults).toEqual({ language: 'automatic' });
+    const kept = setWorkflowDefaults(
+      { ...wf, defaults: { language: 'fr' } },
+      '/repo',
+      '',
+    );
+    expect(kept.defaults).toEqual({ repoDir: '/repo', language: 'fr' });
     const set = setWorkflowDefaults(wf, '  /repo ', 'feature/x');
     expect(set.defaults).toEqual({ repoDir: '/repo', branch: 'feature/x' });
     const cleared = setWorkflowDefaults(set, '', '');

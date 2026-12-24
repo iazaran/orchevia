@@ -666,7 +666,15 @@ import {
   RECORD_VALUES,
   tooLong,
 } from './file-step';
-import { LANGUAGE_SETTING, parseLanguageSetting } from './language';
+import { inResults, languageOfResults, linesInResults } from './answer-language';
+import {
+  currentLanguage,
+  isLanguage,
+  LANGUAGE_SETTING,
+  parseLanguageSetting,
+  type Language,
+} from './language';
+import { appLanguage, languageOfStep } from './answer-language-prompt';
 import { makesValue, OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
 import { rowsFor, tableFile, type NewRows } from './table-file';
 import {
@@ -5052,6 +5060,24 @@ class MockBackend implements Backend {
             resultStepIds(workflow).has(nodeId) &&
             (origin === undefined || !this.decides(origin));
           prompt += checksSection(checksOn(node));
+          const language = languageOfStep(
+            workflow,
+            node,
+            vars,
+            rows.filter((row) => row.id !== live.id),
+            // A test on past work writes in the language of then.
+            isLanguage(run?.execution?.trial?.language)
+              ? run.execution.trial.language
+              : appLanguage(this.settings),
+            run && this.mockOrigins(workflow, run),
+          );
+          if (language !== null) {
+            prompt += language.text;
+            live.structuredJson = JSON.stringify({
+              ...resultMetadata(live),
+              language: language.asked,
+            });
+          }
           if (resultStep) prompt += FINAL_RESULT_SECTION;
           // The questions this visit asked with their answers, then whether
           // it may ask (more), as the engine writes them.
@@ -5122,6 +5148,7 @@ class MockBackend implements Backend {
               prior.turn > 0 &&
               prior.turn < (node.config.sessionMaxTurns ?? 4);
             live.structuredJson = JSON.stringify({
+              ...resultMetadata(live),
               simulated: true,
               agentSession: {
                 key,
@@ -10540,7 +10567,12 @@ class MockBackend implements Backend {
           return;
         }
         const seen = this.seenBefore(workflow.id, node.id, run.id);
-        const changed = runDataChange(change, vars, (item) => seen.has(item));
+        const changed = runDataChange(
+          change,
+          vars,
+          (item) => seen.has(item),
+          languageOfMockResults(workflow, run),
+        );
         if (!practice && changed.fresh.length > MAX_SEEN_ITEMS)
           throw new Error(
             `This list has ${String(changed.fresh.length)} new items, and a step can remember ${String(MAX_SEEN_ITEMS)}. Add 'Keep the first few' after 'Keep only new items': the next runs get the rest.`,
@@ -11324,6 +11356,16 @@ function approvalText(prompt: string, vars: Record<string, string>): string {
   return chars.length <= 2000 ? text : `${chars.slice(0, 2000).join('')}…`;
 }
 
+/** Of Orchevia's own words in the results (`told_in`). */
+function languageOfMockResults(
+  workflow: Workflow,
+  run: StoredRun | undefined,
+): Language | undefined {
+  const then = run?.execution?.trial?.language;
+  const app = isLanguage(then) ? then : currentLanguage().language;
+  return languageOfResults(workflow.defaults, app);
+}
+
 function mockVariables(
   workflow: Workflow,
   run: string | StoredRun,
@@ -11348,6 +11390,10 @@ function mockVariables(
   const last = new Map<string, string>();
   // A feedback check is a row about a step, not one of its results; nor are
   // the questions a step asked and their answers.
+  const language = languageOfMockResults(
+    workflow,
+    typeof run === 'string' ? undefined : run,
+  );
   for (const r of priorResults.filter(
     (row) => row.status !== 'checked' && !isQuestionRow(row.status),
   )) {
@@ -11356,7 +11402,9 @@ function mockVariables(
     last.set(r.nodeId, r.stdout);
     vars[`node.${r.nodeId}.status`] = r.status;
     if (r.exitCode !== undefined) vars[`node.${r.nodeId}.exitCode`] = String(r.exitCode);
-    for (const [part, text] of factParts(r.structuredJson))
+    for (const [part, text] of factParts(r.structuredJson, (one) =>
+      inResults(one, language),
+    ))
       vars[`node.${r.nodeId}.${part}`] = text;
     if (['succeeded', 'failed', 'approved', 'rejected'].includes(r.status))
       visits.set(r.nodeId, (visits.get(r.nodeId) ?? 0) + 1);
@@ -11375,7 +11423,7 @@ function mockVariables(
         for (const name of names) {
           const value = about?.[name];
           if (typeof value === 'string' || typeof value === 'number')
-            vars[`node.${r.nodeId}.${name}`] = String(value);
+            vars[`node.${r.nodeId}.${name}`] = linesInResults(String(value), language);
         }
       // Always set (mirrors the engine): a later clean visit replaces an
       // earlier finding, and no findings read as "" instead of an unknown variable.

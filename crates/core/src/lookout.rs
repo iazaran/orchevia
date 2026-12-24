@@ -853,7 +853,8 @@ pub async fn repeat(db: &Arc<SqliteDb>, kind: PlaceKind, place: &str) -> Result<
         return Err("Look at it once first, so that Orchevia knows what is there already.".into());
     };
     let name = place.name();
-    let workflow = workflow_for(kind, &name)?;
+    let mut workflow = workflow_for(kind, &name)?;
+    crate::your_words::in_your_words(&mut workflow, crate::language::Language::of(db));
     let (watches, folder, address, every) = match kind {
         PlaceKind::Folder => (WatcherKind::FolderChanged, place.at.clone(), None, 60),
         PlaceKind::Feed => (

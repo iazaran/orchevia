@@ -5,6 +5,68 @@ Settings → General → Language, or on the first page of the setup. Without a 
 app takes the language of the computer when it is one of the five, and English otherwise.
 A paired browser has a choice of its own.
 
+## Language of the results
+
+Each workflow has one setting for what it writes: **Language of the results**. A new
+workflow starts with **Automatic**, and for most work you never have to change it:
+
+- A reply to somebody is in the language of what they wrote. A guest who writes in French
+  gets a French draft.
+- What is for you is in the language of the app: notes, summaries, lists, questions and
+  the texts that Orchevia writes itself, such as “2 added, 1 needs a look”.
+- When a message has no clear language, for example only “OK”, the reply is in the
+  language of the app.
+
+Choose one of the five languages instead when everything has to be in that one, also the
+replies. One AI step can differ: open the step, then **More settings**, then **Language of
+its answer**.
+
+A workflow from before this setting shows **Not chosen**. It works as it always did until
+you choose. A workflow that you send to somebody else takes the setting along, and
+**Automatic** then means the language of their app.
+
+What you see of it:
+
+- **What the AI gets** in a step shows the exact sentences about the language.
+- **What is certain** in a finished run says in which language the AI was asked to write,
+  and when Orchevia did not recognize the language of a text. Orchevia asks for a language
+  and does not test the answer for it.
+
+What it does not change:
+
+- **Your own words count first.** When the task of a step asks for a language, such as
+  “Translate it into Spanish”, the AI does that. With “Teach by example”, the examples
+  decide.
+- **Values that rules compare.** Dates and amounts stay as `2026-03-12` and `1234.50` in
+  tables, records and between steps. In a text for people, a list step can write chosen
+  fields as is usual in the language: `12 maart 2026` and `1.234,50`. The ready-made
+  templates do that. An invoice number is never changed.
+- **Names that other steps and programs read**: files, columns, fields, and words such as
+  `PASS` or `NOTHING`.
+- A text from outside, such as a mail, cannot change the language by asking for it.
+
+### Tables with columns in your language
+
+The ready-made templates for a business read a table by the names of its columns. They
+know the names in the five languages: `Invoice`, `Factuur`, `Facture`, `Rechnung` and
+`Factura` are the same column. When two columns could be meant and their values differ,
+the row goes to what needs a look, and nothing is guessed. E-invoices from a table work
+the same way, and “today” can be `aujourd'hui`, `vandaag`, `heute` or `hoy`.
+
+### For contributors
+
+`crates/core/src/answer_language.rs` decides, and `engine/asking.rs` puts it into the
+question, in one place for every AI. `src/lib/answer-language.ts` and
+`answer-language-prompt.ts` are the twins for the browser preview, and
+`src/test/answer-language.json` pins the exact sentences. The language of a text is found
+with a small list of words (`src/lib/answer-language.json`), without an AI and without the
+internet. It is only a help for the AI: a text in a language that Orchevia does not know
+counts as not recognized, and the AI goes by the text itself.
+
+Texts of Orchevia in a result go through `answer_language::of_results`. An example that a
+workflow is tested with keeps the language that the app had then, so that a test compares
+the same words.
+
 ## How it works
 
 The source is English, and it stays that way. Nobody writes keys or calls a function for
@@ -51,10 +113,11 @@ workflow called "Home" stays "Home".
   code that fills the value (`workflow.name`, `path.display()`); `names` in
   `messages.json` lists them.
 
-A new workflow gets its names and questions in the language of the person when it is made
-(`src/lib/your-words.ts`). From then on it belongs to them and does not change with the
-language. The prompts of the built-in templates stay English, because they were tested
-that way.
+A new workflow gets its names, questions and fixed texts in the language of the person
+when it is made (`src/lib/your-words.ts`, and `your_words.rs` for the jobs of an
+assistant). From then on it belongs to them and does not change with the language. The
+prompts of the built-in templates stay English, because they were tested that way, and so
+do words that a later step looks for.
 
 ## Adding or changing a text
 
@@ -204,11 +267,12 @@ branch (French: branche, Spanish: rama), JSON, CSV, PDF.
 
 ## What stays English
 
-- Prompts that Orchevia writes for an AI, and the prompts of the built-in templates. An AI
-  answers in the language of its task.
+- Prompts that Orchevia writes for an AI, and the prompts of the built-in templates. The
+  answer is in the [language of the results](#language-of-the-results).
 - The [program for the terminal](./command-line.md), logs, and notes that were stored
   while the app ran in another language.
-- Names of files that Orchevia writes and of fields in them.
+- Names of files that Orchevia writes, and of columns and fields in them.
+- The verdict of a check (`PASS`, `FAIL`), because conditions compare it.
 
 ## Another project with these pages
 

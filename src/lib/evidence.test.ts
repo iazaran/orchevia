@@ -144,13 +144,36 @@ it('leaves empty groups out and puts what is open first', () => {
     'disagreements',
     'statements',
     'instead',
+    'languages',
     'decisions',
     'outside',
     'about',
   ]);
-  const { instead: _, ...rest } = evidence;
+  const { instead: _, languages: _asked, ...rest } = evidence;
   const none = { open: [], checks: [], disagreements: [], statements: [], decisions: [] };
   expect(proofGroups({ ...rest, ...none, outside: [], about: [] })).toEqual([]);
+});
+
+it('says in which language an AI was asked to write', () => {
+  const titles = (asked: object): string[] =>
+    lines('languages', {
+      ...evidence,
+      languages: [
+        { step: 'Reply', at: evidence.startedAt, wanted: '', app: 'nl', ...asked },
+      ],
+    }).map(({ title }) => title);
+  expect(lines('languages')[0]?.title).toBe(
+    'The text is in French, so the AI was asked to reply in this language.',
+  );
+  expect(titles({ wanted: 'automatic', found: ['fr', 'de', 'en'] })).toEqual([
+    'The texts are in French, German and English, so the AI was asked to reply to each in its language.',
+  ]);
+  expect(titles({ wanted: 'automatic', unclear: true })).toEqual([
+    'Orchevia did not recognize the language of the text. The AI was asked to go by the text, and to reply in Dutch when it is not clear.',
+  ]);
+  expect(titles({ wanted: 'es' })).toEqual([
+    'The AI was asked to write everything in Spanish.',
+  ]);
 });
 
 it('lists what other AIs say, with their quotes and what became of it', () => {
@@ -213,7 +236,7 @@ it('writes everything as a text that cannot turn into something else', () => {
   expect(text).toContain(
     'These are statements of an AI. They are not results that Orchevia saw.',
   );
-  expect(text.match(/^#+ .*$/gm)).toHaveLength(9);
+  expect(text.match(/^#+ .*$/gm)).toHaveLength(10);
   expect(text).toContain('- Claude reached its limit, so Ollama did this step.');
 });
 

@@ -95,6 +95,9 @@ const styleFor = (work: RecordWork): ValueStyle => ({
 export const fieldNames = (work: RecordWork): string[] =>
   work.fields.map((field) => field.name.trim());
 
+/** The day of the run, in each language of the app. Mirrors `TODAY`. */
+const TODAY = ['today', "aujourd'hui", 'vandaag', 'heute', 'hoy'];
+
 /** A limit as it is typed, as a number or a day. `null`: it is neither. */
 function limitOf(type: FieldType, typed: string, today: string): Value | null {
   const text = typed.trim();
@@ -102,7 +105,8 @@ function limitOf(type: FieldType, typed: string, today: string): Value | null {
     const number = plainDecimal(text);
     return number === null ? null : { kind: 'amount', number };
   }
-  const day = text.toLowerCase() === 'today' ? today : text;
+  const isToday = TODAY.includes(text.toLowerCase().replace('’', "'"));
+  const day = isToday ? today : text;
   if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(day)) return null;
   const time = Date.parse(`${day}T00:00:00Z`);
   const real = !Number.isNaN(time) && new Date(time).toISOString().startsWith(day);

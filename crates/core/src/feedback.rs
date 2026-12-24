@@ -322,6 +322,8 @@ pub struct CheckPrompt<'a> {
     /// When the feedback was written on a later step that uses this work.
     pub written_on: Option<(&'a str, &'a str)>,
     pub items: &'a [RunFeedback],
+    /// The name of the language for the person, if the workflow says one.
+    pub language: Option<&'a str>,
 }
 
 pub fn check_prompt(prompt: &CheckPrompt<'_>) -> String {
@@ -340,8 +342,11 @@ do not edit, create or delete files, and do not run commands that change anythin
             clip(result, 3000)
         ));
     }
+    let language = prompt.language.map_or(String::new(), |language| {
+        format!("Write the explanation in {language}. The names and the decision in the block stay as they are. ")
+    });
     out.push_str(&format!(
-        "\n## The feedback (the person's own words)\n\n{}\n\n\
+        "\n## The feedback (the person's own words)\n\n{}\n\n{language}\
 Look at the files and the result as they are now. Explain briefly, then end your reply with \
 exactly one block:\n\n```orchevia-feedback\n\
 {{\"decision\": \"satisfied\" or \"change\", \"explanation\": \"one or two sentences for the person\", \
@@ -583,6 +588,7 @@ mod tests {
     fn the_check_quotes_the_feedback_and_forbids_changes() {
         let items = [item(4, "Keep compatibility\nwith the old config.", "")];
         let prompt = check_prompt(&CheckPrompt {
+            language: None,
             step_label: "Implement",
             instructions: "Fix the bug.",
             latest_result: &"x".repeat(7000),
