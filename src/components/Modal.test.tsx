@@ -95,8 +95,12 @@ describe('modal shell', () => {
     await user.tab();
     expect(save).toHaveFocus();
     await user.click(save);
+    // Only the question on top takes the key.
     await user.keyboard('{Escape}');
     expect(onClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(save).toHaveFocus();
+    await user.click(save);
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(save).toHaveFocus();
   });

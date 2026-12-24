@@ -186,6 +186,7 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - The `.deb` package no longer installs on systems that are too old for Orchevia, such as Debian 12
   and Ubuntu 22.04. It installed there and did not start. `apt` now says what is missing.
 - Orchevia starts when the desktop cannot show its tray icon.
+- Escape closes a question, such as “Delete this run?”, and counts as no. Nothing happened before.
 
 ## [1.1.1] - 2026-12-23
 

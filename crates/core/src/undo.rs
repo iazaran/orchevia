@@ -374,7 +374,10 @@ impl Store {
     fn of(db: &SqliteDb) -> Option<Self> {
         let conn = db.connection().ok()?;
         let path = conn.path().filter(|path| !path.is_empty())?;
-        Some(Self(Path::new(path).with_file_name("undo")))
+        let place = Path::new(path).parent()?;
+        // The same folder can have a second name, such as RUNNER~1 on Windows.
+        let place = crate::paths::real(place).unwrap_or_else(|_| place.to_path_buf());
+        Some(Self(place.join("undo")))
     }
 
     fn make(&self) -> std::io::Result<()> {
@@ -887,6 +890,7 @@ fn only_renamed(
             .1
             .push(path);
     }
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut renamed: HashMap<String, String> = by_letters
         .into_values()
         .filter_map(|(new, old)| match (new.as_slice(), old.as_slice()) {

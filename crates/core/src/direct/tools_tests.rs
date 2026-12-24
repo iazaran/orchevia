@@ -118,7 +118,7 @@ fn reading_only_changes_nothing() {
 
 #[test]
 fn nothing_outside_of_the_folder_can_be_reached() {
-    let (dir, files) = files(FileAccess::Write);
+    let (_dir, files) = files(FileAccess::Write);
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.txt"), "s").unwrap();
     let far = outside.path().join("secret.txt");
@@ -139,8 +139,8 @@ fn nothing_outside_of_the_folder_can_be_reached() {
     }
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
-        std::os::unix::fs::symlink(outside.path().join("new"), dir.path().join("gone")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), files.folder.join("link")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("new"), files.folder.join("gone")).unwrap();
         for path in ["link/secret.txt", "link/made.txt", "gone"] {
             let write = files.run("Write", &json!({"file_path": path, "content": "x"}));
             assert!(write.is_err(), "{path}");

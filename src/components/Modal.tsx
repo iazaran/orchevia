@@ -53,10 +53,11 @@ export function Modal({
   // Only a press that starts on the backdrop closes: selecting text in a
   // field and letting go outside the card must not.
   const pressedBackdrop = useRef(false);
-  const close = useRef({ onClose, closeDisabled });
+  // A dialog without a corner button closes with Escape like with a click outside.
+  const close = useRef({ onClose: onClose ?? onBackdrop, closeDisabled });
   useEffect(() => {
-    close.current = { onClose, closeDisabled };
-  }, [onClose, closeDisabled]);
+    close.current = { onClose: onClose ?? onBackdrop, closeDisabled };
+  }, [onClose, onBackdrop, closeDisabled]);
   useEffect(() => {
     const dialog = backdrop.current;
     if (dialog === null) return;

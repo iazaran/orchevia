@@ -518,11 +518,15 @@ async fn a_run_reads_lists_and_writes_files() {
     );
     assert!(bench.row("r1", "list").stdout.contains("\"in.txt\""));
     let files = crate::outputs::list_run_files(&bench.db, "r1").unwrap();
-    let mut names: Vec<_> = files.files.iter().map(|f| f.path.clone()).collect();
+    let mut names: Vec<_> = files
+        .files
+        .iter()
+        .map(|file| crate::paths::with_slashes(Path::new(&file.path)))
+        .collect();
     names.sort();
     assert_eq!(
         names,
-        [&folder.join("log.txt"), &saved].map(|path| path.to_string_lossy().into_owned())
+        [&folder.join("log.txt"), &saved].map(|path| crate::paths::with_slashes(path))
     );
 }
 
