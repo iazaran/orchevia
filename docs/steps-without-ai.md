@@ -31,8 +31,9 @@ between quotes in JSON, such as `"text": "{{node.write.output}}"`; quotes and li
 them cannot break the JSON or add a field.
 
 Limits: an answer of up to 5 MB, five redirects, and 60 seconds unless you change the time limit.
-A page that builds itself with JavaScript can be empty here; use a browser app (MCP) for it. A
-page behind a sign-in needs a key or an app too.
+A page that builds itself with JavaScript can be empty here, and a page behind a sign-in needs a
+key. For a list on such a page, [show it once](#a-list-on-a-website-where-you-sign-in). For
+everything else, use a browser app (MCP).
 
 A busy service gets another try for a read, after the time it asks for. Something sent is
 sent again by itself only when the service says that it did not look at it.
@@ -55,6 +56,62 @@ request. **Show the technical request** turns the form into the request behind i
 
 What you search for stays on this computer. Orchevia downloads the directory and the
 description of a service that you open, and keeps both for later.
+
+### A list on a website where you sign in
+
+Some websites show a list, such as your orders, invoices or bookings, but have no service and no
+file for it. Show Orchevia the way once, and it reads the list for you. If the website offers a
+key, a service or an export by mail, use that: it breaks less often. Check that the website allows
+reading it this way.
+
+Choose **From a website where I sign in** under **Add a step**, or **Show a list** in
+**Settings → Websites**.
+
+1. Enter the address. The website opens in a window of its own. Sign in there, and close other
+   questions, such as the one about cookies. Then press **Start showing**.
+2. Go to your list. Orchevia keeps the links and buttons you press, what you choose in a list of
+   choices, and dates. It does not keep other text, so search first and press **Start showing**
+   when the result is open.
+3. Press **This is the list** and point at the table or the list. With the keyboard, use Tab and
+   Enter.
+4. Tick the columns to read, give them names, and check what leads to the next page. It reads 5
+   pages and 1,000 rows unless you change that; the most is 50 pages and 5,000 rows.
+
+**Read now** shows the result and can save it as a table. In a workflow the next steps get a table
+(CSV) or data (JSON). **Work on a list** can keep only the new rows. What was read counts as text
+of strangers, like every page.
+
+**It only reads.** While you show and when it repeats, Orchevia does not press what sends a form
+that changes something, gives or takes a file, leads to another website, or says pay, buy, order,
+send, delete, confirm, cancel and the like, in eight languages. It says why. It opens only the
+pages that you showed and further pages of the list.
+
+**It stops instead of guessing.** You get no result and read what is different when
+
+- a column is gone, has another name, or holds something else, such as dates in place of amounts;
+- something to press is gone, or two things or two lists look the same;
+- the next page shows the same rows again;
+- the website leads somewhere else or wants a new sign-in. Press **Sign in again** in **Settings →
+  Websites**. You do not have to show the list again.
+
+A new column does not stop it. You only read about it.
+
+**Your sign-in** stays on this computer, apart from your browser and from every other list, and
+goes when you delete the list. Orchevia never sees or writes down your password. Workflows,
+exports and backups hold only the way to the list. After you restore a backup, sign in again.
+
+Good to know:
+
+- The website opens in a window that you do not see. A few websites hold their list back until
+  somebody looks. Then the window shows for a moment and closes by itself.
+- Orchevia has to be open, also for a schedule. `orchevia run` in a terminal cannot open a website.
+- Some websites sign you out as soon as Orchevia closes, or after some days. A schedule then
+  stops and tells you.
+- Not possible: a list in a frame of another website, a list that only grows while you scroll,
+  and a sign-in that needs a second window. Some companies, such as Google, refuse to sign in here.
+- On macOS 13 and older the sign-in is not kept.
+- A paired browser sees the saved lists. Showing one, signing in and reading it now are possible
+  only on the computer.
 
 ## Work on a list
 

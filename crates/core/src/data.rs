@@ -655,6 +655,13 @@ fn csv_line(row: &[String], sign: char) -> String {
         .join(&sign.to_string())
 }
 
+/// A table with commas, its names first.
+pub(crate) fn csv_text(names: &[String], rows: &[Vec<String>]) -> String {
+    let all = std::iter::once(names).chain(rows.iter().map(Vec::as_slice));
+    let lines: Vec<String> = all.map(|row| csv_line(row, ',')).collect();
+    lines.join("\n")
+}
+
 // -- Tables in files -------------------------------------------------------------
 
 /// New lines for a table in a file.

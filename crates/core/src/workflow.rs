@@ -455,6 +455,9 @@ pub struct NodeConfig {
     // -- Steps without a program (v1.2.0) --------------------------------
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http: Option<crate::web_request::WebRequest>,
+    /// Instead of `http`: a website that the person showed (`web_export.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<crate::web_export::WebsiteUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<crate::data::DataChange>,
     /// How long a Wait step waits, 1 second to 12 hours.
@@ -2215,8 +2218,10 @@ pub fn validate_workflow(wf: &Workflow) -> Vec<ValidationIssue> {
             }
         }
         let own = |kind: NodeKind, set: bool| set && node.kind != kind;
-        if own(NodeKind::Http, node.config.http.is_some())
-            || own(NodeKind::Data, node.config.data.is_some())
+        if own(
+            NodeKind::Http,
+            node.config.http.is_some() || node.config.website.is_some(),
+        ) || own(NodeKind::Data, node.config.data.is_some())
             || own(NodeKind::Wait, node.config.wait_secs.is_some())
             || own(NodeKind::File, node.config.file.is_some())
             || own(
@@ -2884,6 +2889,12 @@ fn validate_plain_step(
     let config = &node.config;
     let mut names = Vec::new();
     match node.kind {
+        NodeKind::Http if config.website.is_some() => {
+            let chosen = config.website.clone().unwrap_or_default();
+            for message in crate::web_export::step_problems(&chosen, config.http.is_some()) {
+                push_error(issues, "http-invalid", message, Some(node.id.clone()));
+            }
+        }
         NodeKind::Http => {
             let request = config.http.clone().unwrap_or_default();
             for (warning, message) in crate::web_request::problems(&request) {

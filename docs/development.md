@@ -182,6 +182,24 @@ pnpm tauri build --debug --no-bundle
 HOME=$(mktemp -d) node scripts/app-walk/walk.mjs target/debug/orchevia pictures
 ```
 
+### A list on a website
+
+`scripts/app-walk/website.mjs` shows the app a list on a made-up shop
+(`scripts/fixtures/website-export/server.mjs`) and lets it read the list again: with a sign-in, a
+filter, several pages, renamed and swapped columns, two equal tables, a session that is over, and a
+count of requests that could change something, which has to stay 0. The website takes only a real
+mouse and keyboard as a person, so the walk runs in a GNOME session without a screen. That session
+has its own home folder and message buses, and does not touch an Orchevia that is open:
+
+```sh
+pnpm tauri build --debug --no-bundle
+scripts/app-walk/headless.sh "$(mktemp -d)" \
+  node scripts/app-walk/website.mjs target/debug/orchevia pictures
+```
+
+It needs `gnome-shell` 41 or newer and `gdbus`. It is not part of CI. macOS and Windows have no
+such walk yet, so how the window shows, hides and signs in is not checked there.
+
 ## Windows preview (`.github/workflows/windows.yml`)
 
 Pull requests that touch Rust or packaging files also run on Windows: Clippy and the

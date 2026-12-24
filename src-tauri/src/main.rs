@@ -12,6 +12,7 @@ mod push;
 mod services;
 mod start_problem;
 mod terminal;
+mod web_export;
 
 use commands::AppState;
 use orchevia_core::db::SqliteDb;
@@ -268,6 +269,7 @@ fn open_app() {
                 db: Arc::clone(&db),
             });
             app.manage(state);
+            web_export::start(app.handle());
             app.manage(alerts::Alerts::start(Arc::clone(&db), browsers));
             tauri::async_runtime::spawn(connection::paired::serve(app.handle().clone()));
             // The tray probe may wait on the session bus; keep it off the UI
@@ -379,6 +381,13 @@ fn open_app() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // The window with a website closes by itself and never quits the app.
+            if window.label() != "main" {
+                return;
+            }
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                web_export::close(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let Some(state) = window.try_state::<AppState>() else {
                     return;
@@ -412,7 +421,7 @@ fn open_app() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(web_export::only_for_the_app(tauri::generate_handler![
             commands::workspace_action,
             commands::workspace_preview,
             commands::list_browser_activity,
@@ -616,7 +625,18 @@ fn open_app() {
             commands::export_memory,
             commands::import_memory,
             commands::observe_edits,
-        ])
+            web_export::list_website_exports,
+            web_export::rename_website_export,
+            web_export::delete_website_export,
+            web_export::run_website_export,
+            web_export::cancel_website_export,
+            web_export::save_website_table,
+            web_export::start_website_showing,
+            web_export::website_showing,
+            web_export::website_showing_action,
+            web_export::save_website_export,
+            web_export::stop_website_showing,
+        ]))
         .build(tauri::generate_context!());
     match app {
         Ok(app) => app.run(|_handle, event| match event {

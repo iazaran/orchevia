@@ -185,6 +185,30 @@ can read the configuration, including any embedded secrets.
   smaller one for drafts. Orchevia has no code for that and does not ask for the permission to send
   (`Mail.Send`). **Disconnect** deletes the sign-in here. Take the permission back at Microsoft too:
   the app opens the page for it.
+- A [list on a website](./steps-without-ai.md#a-list-on-a-website-where-you-sign-in) opens in a
+  window of its own, only after a person showed it and only over HTTPS (`http` works for this
+  computer alone). What that window can and cannot do:
+  - The website reaches no command of Orchevia. No capability names its window, Tauri refuses
+    commands for addresses outside the app, and Orchevia refuses every call from a window other
+    than its own once more. A script that Orchevia puts in the page does the looking and
+    pressing, and the app asks it; it cannot ask the app.
+  - It has its own folder for cookies (its own store on macOS 14 and newer), in the data folder of
+    the app and with the rights of your user. Whoever can read your files can read them, as with a
+    browser. Deleting the list deletes them. They are not in backups.
+  - While a person shows the way it opens the website where they started, and another one only after
+    they said yes. When it repeats, it opens only the recorded pages and further pages of the list.
+    Pictures and scripts of a page load as in a browser. On Linux and macOS a frame of another
+    website loads only after a yes; Windows does not ask the app about frames.
+  - Downloads, uploads, second windows, camera, microphone, place and notifications are refused.
+    Questions of the page (`confirm`, `prompt`) are answered with no. One gap for uploads: on macOS
+    and Windows a frame inside the page can still open the window to choose a file while the person
+    signs in. Nothing is sent unless the person chooses one.
+  - The way is stored without what was typed, and without passwords, codes, cookies, headers and
+    the content of pages. Values in an address that look like a sign-in are left out, and the
+    person sees the rest.
+  - The refusal of buttons is a list of words and of forms that send. A website can do something
+    with a plain link or its own script. Orchevia cannot know that, so the person sees every step
+    before it is saved, and nothing else is ever pressed.
 - PDF previews are the only embedded documents. The content policy accepts them
   from `blob:` addresses, which only the app's own code can create, so text from
   a tool or a file cannot embed a document. Scripts stay limited to the app.

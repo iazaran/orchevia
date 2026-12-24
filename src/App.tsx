@@ -14,6 +14,7 @@ import { WorkspaceLoader } from './components/WorkspaceLoader';
 import { WorkspaceShortcut } from './components/ConnectedWorkspace';
 import { AutomationsView } from './components/AutomationsView';
 import { KeysView } from './components/KeysView';
+import { WebsitesView } from './components/WebsitesView';
 import { AppsView, ToolsView } from './components/EnvironmentView';
 import { MemoryView } from './components/MemoryView';
 import { RunMemoryView } from './components/RunMemoryView';
@@ -502,6 +503,7 @@ export function App(): React.JSX.Element {
           {view === 'runs' && <RunsView />}
           {view === 'apps' && <AppsView />}
           {view === 'keys' && <KeysView />}
+          {view === 'websites' && <WebsitesView />}
           {view === 'tools' && <ToolsView />}
           {view === 'usage' && <UsageView />}
         </ViewErrorBoundary>

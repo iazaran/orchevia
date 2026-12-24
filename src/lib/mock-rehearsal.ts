@@ -141,6 +141,11 @@ function would(
       return { what: `Send “${title}” to ${place}`, text: body };
     }
     case 'http': {
+      if (config.website !== undefined)
+        return {
+          what: `Read the website export “${config.website.name.trim()}”`,
+          text: '',
+        };
       const request = config.http ?? { url: '' };
       const body = request.body;
       const text =

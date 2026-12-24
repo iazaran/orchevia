@@ -70,6 +70,7 @@ const configKeys = [
   'forEach',
   'onItemFailure',
   'http',
+  'website',
   'data',
   'waitSecs',
   'file',

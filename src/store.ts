@@ -90,6 +90,7 @@ export type View =
   | 'sent'
   | 'apps'
   | 'keys'
+  | 'websites'
   | 'tools'
   | 'agents'
   | 'automations'

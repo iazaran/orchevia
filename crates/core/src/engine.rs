@@ -4919,6 +4919,9 @@ async fn execute_node_task(
         NodeKind::Ticket => execute_ticket_task(&db, &task, &node_id, &flag).await,
         NodeKind::Mcp => execute_mcp_task(&db, &task, &node_id, &flag).await,
         NodeKind::Workflow => execute_workflow_task(&db, &task, &flag).await,
+        NodeKind::Http if task.node.config.website.is_some() => {
+            steps::website(&db, &task, &flag).await
+        }
         NodeKind::Http => steps::web_request(&db, &task, &flag).await,
         NodeKind::Data => steps::change_data(&db, &task).await,
         NodeKind::Wait => steps::wait(&db, &task, &flag).await,

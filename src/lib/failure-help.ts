@@ -20,7 +20,7 @@ export interface FailureHelp {
   /** A change of the step that solves it, ready for one click. */
   fix?: { label: string; config: Partial<NodeConfig> };
   /** The page where the cause can be solved. */
-  open?: { label: string; view: 'keys' | 'agents' | 'tools' };
+  open?: { label: string; view: 'keys' | 'agents' | 'tools' | 'websites' };
   /**
    * The cause is not in the workflow: a changed step cannot solve it, so no AI
    * is asked for a repair.
@@ -168,6 +168,21 @@ export function failureHelp(
         ? 'Wait until it starts again, or choose another AI for this step. Then go on.'
         : 'Wait a little, then go on from this step.',
       ...(agent && { open: { label: 'Open AI agents', view: 'agents' } as const }),
+      outside: true,
+    };
+  if (type === 'http' && node?.config.website !== undefined)
+    return {
+      ...(has(/“Sign in again”/)
+        ? {
+            title: 'The website asks you to sign in again.',
+            advice: 'Open Websites and press “Sign in again”. Then go on from this step.',
+          }
+        : {
+            title: 'The list on the website was not read.',
+            advice:
+              'Read what it said. If the website looks different now, open Websites and show the list again. If it was only slow, go on from this step.',
+          }),
+      open: { label: 'Open Websites', view: 'websites' },
       outside: true,
     };
   if (

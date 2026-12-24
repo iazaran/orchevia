@@ -60,6 +60,12 @@ export const SETTINGS_SECTIONS: {
     hint: 'Keys of online services and your mailboxes, kept safely on this computer',
   },
   {
+    id: 'websites',
+    label: 'Websites',
+    icon: 'compass',
+    hint: 'Lists on websites that you showed once and Orchevia reads for you',
+  },
+  {
     id: 'tools',
     label: 'Tools & folders',
     icon: 'terminal',

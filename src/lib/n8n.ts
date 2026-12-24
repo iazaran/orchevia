@@ -11,6 +11,7 @@
  */
 import { fileText } from './file-step';
 import { serviceName } from './ai-services';
+import { websiteText } from './web-export';
 import type { DataOp } from './data-change';
 import { dataChangeText } from './plain-steps';
 import { replyDraftText } from './outlook';
@@ -582,6 +583,22 @@ export function toN8n(workflow: Workflow, profiles: AgentProfile[] = []): N8nExp
         );
         break;
       case 'http': {
+        if (c.website !== undefined) {
+          nodes.push({
+            id,
+            name,
+            type: 'n8n-nodes-base.noOp',
+            typeVersion: 1,
+            position: position(node),
+            parameters: {},
+            notes: `${websiteText(c.website)}. Only Orchevia can open that website.`,
+            notesInFlow: true,
+          });
+          notes.add(
+            'n8n cannot read a website that you showed in Orchevia, so that step becomes a placeholder.',
+          );
+          break;
+        }
         const http = c.http ?? { url: '' };
         const value = (text: string): string => ((p) => p.done(p.raw(text)))(param());
         const list = (pairs: readonly Pair[] | undefined): Record<string, unknown> => ({

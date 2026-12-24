@@ -80,6 +80,7 @@ pub mod usage;
 pub mod watch;
 mod watch_poll;
 pub mod watch_web;
+pub mod web_export;
 pub mod web_request;
 pub mod web_text;
 pub mod work_signals;

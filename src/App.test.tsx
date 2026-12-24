@@ -339,6 +339,7 @@ it('keeps everyday pages in the sidebar and the rest under Settings', async () =
     'AI agents',
     'Apps (MCP)',
     'Keys',
+    'Websites',
     'Tools & folders',
     'Playbooks',
     'Memory',

@@ -1,0 +1,92 @@
+.website-steps {
+  margin: 0 0 12px;
+  padding-left: 22px;
+}
+
+.website-steps li {
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.website-steps li::marker {
+  color: var(--text-2);
+}
+
+.website-now {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.website-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.website-columns {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.website-columns legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.website-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.website-column .check-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.website-limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.website-limits .field {
+  flex: 1 1 140px;
+}
+
+.website-table {
+  max-height: 320px;
+  margin: 0 0 12px;
+  overflow: auto;
+}
+
+.website-table .website-left-out {
+  opacity: 0.45;
+}
+
+.website-list-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+@media (max-width: 480px) {
+  .website-column {
+    grid-template-columns: minmax(0, 1fr);
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+}
+
+/* The fields scroll, and the buttons stay in sight. */
+.website-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}

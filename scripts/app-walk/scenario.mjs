@@ -17,14 +17,16 @@ export const SECTIONS = [
   ['AI agents', 'the job of each one, and what they may do'],
   ['Apps (MCP)', 'Apps your workflows read and act in'],
   ['Keys', 'Keys of online services and your mailboxes, kept safely'],
+  ['Websites', 'Lists on websites that you showed once'],
   ['Tools & folders', 'media tools and where runs keep their files'],
   ['Playbooks', 'What Orchevia knows about each of your projects'],
   ['Memory', 'What a run remembers for the next one'],
   ['Usage & costs', 'Tokens, time and estimated cost'],
   ['General', 'your work and how Orchevia looks'],
 ];
-/** Nothing after it: a run that failed says so there. */
-export const ALL_DONE = /\b([1-9]\d*) of \1 steps done(?! ·)/;
+/** The page of a run says how many steps are done until all of them are. */
+export const ALL_DONE =
+  /First Workflow\s+succeeded\s+started\b(?![\s\S]*\d of \d+ steps done)/i;
 const CRASH = 'This view crashed instead of rendering.';
 
 /**
@@ -118,7 +120,7 @@ export async function walk(open, log = console.log) {
     await press('Automations');
     await press('When something happens');
     await sees('What should start the workflow?', 'the choice of a start');
-    await press('Close');
+    await press('Close watcher editor');
     await quit();
 
     // The second start knows the data of the first.

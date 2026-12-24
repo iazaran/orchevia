@@ -152,12 +152,20 @@ function draftShape(draft: Fields): void {
     throw new Error('Invalid all: expected a boolean.');
 }
 
-/** Check and complete `http`, `data`, `file` and `draft` of a step's settings,
- * in place. */
+function websiteShape(website: Fields): void {
+  text(website, 'exportId', '');
+  text(website, 'name', '');
+  if (website.shape === null) delete website.shape;
+  if (website.shape !== undefined) choice(website, 'shape', ['csv', 'json']);
+}
+
+/** Check and complete `http`, `website`, `data`, `file` and `draft` of a step's
+ * settings, in place. */
 export function plainStepShape(config: Fields): void {
-  for (const name of ['http', 'data', 'file', 'draft'])
+  for (const name of ['http', 'website', 'data', 'file', 'draft'])
     if (config[name] === null) Reflect.deleteProperty(config, name);
   if (config.http !== undefined) httpShape(fields(config.http, 'http'));
+  if (config.website !== undefined) websiteShape(fields(config.website, 'website'));
   if (config.data !== undefined) dataShape(fields(config.data, 'data'));
   if (config.file !== undefined) fileShape(fields(config.file, 'file'));
   if (config.draft !== undefined) draftShape(fields(config.draft, 'draft'));

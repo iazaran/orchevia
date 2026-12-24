@@ -323,7 +323,9 @@ export function reviewDraft(
       );
     if (below && needsPerson(below, find))
       risks.add(step + ' runs “' + below.name + '”, which needs a person to respond.');
-    if (node.type === 'http') {
+    if (node.type === 'http' && c.website !== undefined)
+      details.add(`${step} reads a website that you showed.`);
+    else if (node.type === 'http') {
       const site = siteOf(c.http?.url ?? '');
       details.add(
         c.http?.auth

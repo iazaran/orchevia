@@ -189,6 +189,11 @@ function stepTouches(
       );
     }
     case 'http': {
+      if (config.website !== undefined) {
+        const name = config.website.name.trim();
+        const which = name === '' ? 'an export that you choose' : `“${name}”`;
+        return add('reads', 'Reads the website you showed as', which);
+      }
       // The address itself, never the name of a service that a file can claim.
       const place = siteOf(config.http?.url ?? '');
       const where = place === '' ? 'an address that you enter' : place;

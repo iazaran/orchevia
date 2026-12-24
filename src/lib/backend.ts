@@ -353,6 +353,16 @@ import {
 import { mockFindServices, mockOpenService, mockServiceAction } from './mock-services';
 import { mockRegistryApps, type RegistryApp } from './app-registry';
 import { mockWebAnswer } from './mock-web';
+import { MockWebsites, WEBSITES_SETTING, type StoredWebsite } from './mock-website';
+import {
+  readingText,
+  type ReadOutcome,
+  type ShowingAction,
+  type ShowingNow,
+  type WebsiteDraft,
+  type WebsiteExportInfo,
+  type WebsiteShowing,
+} from './web-export';
 import {
   choicesOf,
   getsOtherValues,
@@ -862,6 +872,34 @@ export interface Backend {
   listOutlookFolders(id: string): Promise<OutlookFolder[]>;
   /** Whether a draft that a step wrote still waits. */
   lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow>;
+  /** Lists on websites that the person showed once (v1.2.0). */
+  listWebsiteExports(): Promise<WebsiteExportInfo[]>;
+  renameWebsiteExport(id: string, name: string): Promise<void>;
+  /** Delete one, with its sign-in. */
+  deleteWebsiteExport(id: string): Promise<void>;
+  /** Read one now, for the person to look at. */
+  runWebsiteExport(id: string): Promise<ReadOutcome>;
+  cancelWebsiteExport(): Promise<void>;
+  /** Save what was read as a table; null when the person cancelled. */
+  saveWebsiteTable(
+    name: string,
+    columns: string[],
+    rows: string[][],
+  ): Promise<string | null>;
+  /**
+   * Open a website in a window of its own, to show a list in it: a new one by
+   * its address, or a saved one again. `signIn`: only to sign in to that one.
+   */
+  startWebsiteShowing(
+    address: string | null,
+    id: string | null,
+    signIn: boolean,
+  ): Promise<WebsiteShowing>;
+  /** How the showing is now; null when there is none. */
+  websiteShowing(): Promise<ShowingNow | null>;
+  websiteShowingAction(action: ShowingAction): Promise<void>;
+  saveWebsiteExport(draft: WebsiteDraft): Promise<WebsiteExportInfo>;
+  stopWebsiteShowing(): Promise<void>;
   /** Send the request of a step once, to see what comes back. */
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer>;
   /** How many items a step with "Only new items" remembers. */
@@ -1678,6 +1716,47 @@ class TauriBackend implements Backend {
   }
   lookAtReplyDraft(runId: string, resultId: number): Promise<DraftNow> {
     return this.invoke('look_at_reply_draft', { runId, resultId });
+  }
+  listWebsiteExports(): Promise<WebsiteExportInfo[]> {
+    return this.invoke('list_website_exports');
+  }
+  renameWebsiteExport(id: string, name: string): Promise<void> {
+    return this.invoke('rename_website_export', { id, name });
+  }
+  deleteWebsiteExport(id: string): Promise<void> {
+    return this.invoke('delete_website_export', { id });
+  }
+  runWebsiteExport(id: string): Promise<ReadOutcome> {
+    return this.invoke('run_website_export', { id });
+  }
+  cancelWebsiteExport(): Promise<void> {
+    return this.invoke('cancel_website_export');
+  }
+  saveWebsiteTable(
+    name: string,
+    columns: string[],
+    rows: string[][],
+  ): Promise<string | null> {
+    return this.invoke('save_website_table', { name, columns, rows });
+  }
+  startWebsiteShowing(
+    address: string | null,
+    id: string | null,
+    signIn: boolean,
+  ): Promise<WebsiteShowing> {
+    return this.invoke('start_website_showing', { address, id, signIn });
+  }
+  websiteShowing(): Promise<ShowingNow | null> {
+    return this.invoke('website_showing');
+  }
+  websiteShowingAction(action: ShowingAction): Promise<void> {
+    return this.invoke('website_showing_action', { action });
+  }
+  saveWebsiteExport(draft: WebsiteDraft): Promise<WebsiteExportInfo> {
+    return this.invoke('save_website_export', { draft });
+  }
+  stopWebsiteShowing(): Promise<void> {
+    return this.invoke('stop_website_showing');
   }
   tryWebRequest(request: WebRequest, vars: Record<string, string>): Promise<WebAnswer> {
     return this.invoke('try_web_request', { request, vars });
@@ -2669,8 +2748,13 @@ class MockBackend implements Backend {
         for (const node of each.nodes) {
           if (shown?.has(node.id) === true) continue;
           const problem =
-            setupProblem(node, this.keys(), [], this.outlook.accounts()) ??
-            this.missingForAgent(node);
+            setupProblem(
+              node,
+              this.keys(),
+              [],
+              this.outlook.accounts(),
+              this.websites.list(),
+            ) ?? this.missingForAgent(node);
           if (problem !== null) throw new Error(problem);
         }
       }
@@ -7716,6 +7800,71 @@ class MockBackend implements Backend {
     return this.keys();
   }
 
+  private readonly websites = new MockWebsites(
+    () => {
+      const stored: unknown = JSON.parse(this.settings.get(WEBSITES_SETTING) ?? '[]');
+      return Array.isArray(stored) ? (stored as StoredWebsite[]) : [];
+    },
+    (all) => {
+      this.settings.set(WEBSITES_SETTING, JSON.stringify(all));
+      this.persist();
+    },
+  );
+  /** The person pressed Stop while a website is read. */
+  private stopWebsite: (() => void) | null = null;
+
+  async listWebsiteExports(): Promise<WebsiteExportInfo[]> {
+    return this.websites.list();
+  }
+  async renameWebsiteExport(id: string, name: string): Promise<void> {
+    this.websites.rename(id, name);
+  }
+  async deleteWebsiteExport(id: string): Promise<void> {
+    this.websites.delete(id);
+  }
+  async runWebsiteExport(id: string): Promise<ReadOutcome> {
+    const stopped = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 350);
+      this.stopWebsite = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
+    });
+    this.stopWebsite = null;
+    return stopped
+      ? { stopped: { why: 'failed', message: 'You stopped it.' } }
+      : this.websites.read(id);
+  }
+  async cancelWebsiteExport(): Promise<void> {
+    this.stopWebsite?.();
+  }
+  async saveWebsiteTable(
+    name: string,
+    _columns: string[],
+    _rows: string[][],
+  ): Promise<string | null> {
+    return `/home/me/${name}.csv`;
+  }
+  async startWebsiteShowing(
+    address: string | null,
+    id: string | null,
+    signIn: boolean,
+  ): Promise<WebsiteShowing> {
+    return this.websites.start(address, id, signIn);
+  }
+  async websiteShowing(): Promise<ShowingNow | null> {
+    return this.websites.now();
+  }
+  async websiteShowingAction(action: ShowingAction): Promise<void> {
+    this.websites.act(action);
+  }
+  async saveWebsiteExport(draft: WebsiteDraft): Promise<WebsiteExportInfo> {
+    return this.websites.save(draft);
+  }
+  async stopWebsiteShowing(): Promise<void> {
+    this.websites.stop();
+  }
+
   // The preview keeps the name and the addresses. The value is dropped here.
   async saveKey(name: string, value: string | null, hosts: string[]): Promise<KeyInfo> {
     const problem = keyNameProblem(name.trim());
@@ -8158,7 +8307,34 @@ class MockBackend implements Backend {
       run.inputs ?? {},
     );
     try {
-      if (node.type === 'http') {
+      if (node.type === 'http' && node.config.website !== undefined) {
+        const { exportId, shape } = node.config.website;
+        const outcome = this.websites.read(exportId.trim());
+        if ('stopped' in outcome) {
+          const { why, message } = outcome.stopped;
+          const name = this.websites.list().find((one) => one.id === exportId)?.name;
+          throw new Error(
+            why === 'signIn'
+              ? `${message} Open Settings, Websites, and choose “Sign in again” for “${name ?? ''}”.`
+              : message,
+          );
+        }
+        const { reading } = outcome;
+        const row = this.pushResult(
+          run.id,
+          node.id,
+          'succeeded',
+          readingText(reading, shape),
+        );
+        row.stderr = reading.notes.join('\n');
+        row.structuredJson = JSON.stringify({
+          website: {
+            name: this.websites.list().find((one) => one.id === exportId)?.name,
+            rows: reading.rows.length,
+            pages: reading.pages,
+          },
+        });
+      } else if (node.type === 'http') {
         const answer = mockWebAnswer(node.config.http ?? { url: '' }, vars);
         if (outsideKind(node) !== null) this.mockOutsideWork(workflow, run, node);
         this.pushResult(run.id, node.id, 'succeeded', answer.text).structuredJson =

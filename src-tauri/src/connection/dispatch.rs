@@ -219,6 +219,7 @@ pub(super) async fn dispatch(
         "git_current_branch" => encode(commands::git_current_branch(arg!("workingDir"))?),
         "github_state" => encode(commands::github_state()?),
         "list_keys" => encode(crate::keys::list_keys(state)?),
+        "list_website_exports" => encode(crate::web_export::list_website_exports(state)?),
         "find_services" => {
             encode(crate::services::find_services(app.clone(), arg!("query")).await?)
         }

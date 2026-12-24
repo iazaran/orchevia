@@ -16,6 +16,15 @@ const MAX_CLAIMS: usize = 5;
 /// What this computer lacks for a step, before a run starts.
 pub(crate) fn missing_setup(db: &SqliteDb, node: &Node) -> Option<(&'static str, String)> {
     match node.kind {
+        NodeKind::Http if node.config.website.is_some() => {
+            let chosen = node.config.website.as_ref()?;
+            let id = chosen.export_id.trim();
+            // Without a choice, the check of the workflow says so.
+            if id.is_empty() || matches!(db.website_export(id), Ok(Some(_))) {
+                return None;
+            }
+            Some(("website-missing", crate::web_export::not_here(&chosen.name)))
+        }
         NodeKind::Http => {
             let name = node.config.http.as_ref()?.auth.as_ref()?.key().trim();
             let known = crate::keys::list(db).unwrap_or_default();
@@ -261,6 +270,90 @@ pub(super) async fn web_request(
     } else {
         TaskOutcome::Succeeded
     }
+}
+
+/// Read a website that the person showed. The app opens its window for it.
+pub(super) async fn website(
+    db: &SqliteDb,
+    task: &TaskInput,
+    flag: &Arc<AtomicBool>,
+) -> TaskOutcome {
+    use crate::web_export::{LastRead, Reading, Stop, Why};
+    let live = Live::start(db, task);
+    let chosen = task.node.config.website.clone().unwrap_or_default();
+    let id = chosen.export_id.trim();
+    let ready = db
+        .website_export_for(id, &chosen.name)
+        .and_then(|export| Ok((export, crate::web_export::reader()?)));
+    let (export, reader) = match ready {
+        Ok(ready) => ready,
+        Err(stop) => return live.fail(&stop.message),
+    };
+    let limit = task
+        .node
+        .config
+        .timeout_secs
+        .map_or(crate::web_export::USUAL_TIME, |secs| {
+            Duration::from_secs(secs.clamp(1, MAX_TIMEOUT_SECS))
+        });
+    let retry = task.node.config.retry.as_ref();
+    let tries = retry.map_or(1, |retry| retry.max_attempts.clamp(1, 10));
+    let mut attempt = 1;
+    let read = async {
+        loop {
+            let read = tokio::time::timeout(limit, reader.read(export.clone())).await;
+            let result: Result<Reading, Stop> = read.unwrap_or_else(|_| {
+                let time = wait_text(limit.as_secs());
+                let message =
+                    format!("The website was not read within {time}, the time limit of this step.");
+                Err(Stop::new(Why::Failed, message))
+            });
+            // Only trouble with the network can be over the next time.
+            let again = attempt < tries && result.as_ref().is_err_and(|s| s.why == Why::Failed);
+            if !again {
+                return result;
+            }
+            if let Some(retry) = retry {
+                let delay = retry_delay(retry.delay_ms.min(60_000), retry.backoff, attempt);
+                tokio::time::sleep(delay).await;
+            }
+            attempt += 1;
+        }
+    };
+    // Dropping it closes the window.
+    let Some(result) = crate::web_request::unless_cancelled(flag, read).await else {
+        return live.cancel();
+    };
+    let _ = db.remember_website_read(id, &LastRead::of(&result));
+    let reading = match result {
+        Ok(reading) => reading,
+        Err(stop) if stop.why == Why::SignIn => {
+            return live.fail(&format!(
+                "{} Open Settings, Websites, and choose “Sign in again” for “{}”.",
+                stop.message, export.name
+            ));
+        }
+        Err(stop) => return live.fail(&stop.message),
+    };
+    let text = reading.text(chosen.shape);
+    let length = text.chars().count();
+    if length > MAX_STREAM_CHARS {
+        return live.fail(&format!(
+            "The list is too long for one step: {length} characters, and a step holds {MAX_STREAM_CHARS}. Read fewer columns, rows or pages."
+        ));
+    }
+    let about = serde_json::json!({ "website": {
+        "name": export.name,
+        "rows": reading.rows.len(),
+        "pages": reading.pages,
+    }});
+    live.finish(NewNodeResult {
+        stdout: &text,
+        stderr: &reading.notes.join("\n"),
+        structured_json: &about.to_string(),
+        ..NewNodeResult::simple("", "", "succeeded", Some(0), None)
+    });
+    TaskOutcome::Succeeded
 }
 
 pub(super) async fn change_data(db: &Arc<SqliteDb>, task: &TaskInput) -> TaskOutcome {

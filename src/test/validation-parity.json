@@ -152,6 +152,10 @@
       "reason": "Needs the list of connected mailboxes in the database."
     },
     {
+      "code": "website-missing",
+      "reason": "Needs the list of saved website exports in the database."
+    },
+    {
       "code": "message-service-missing",
       "reason": "Needs the list of services in the database."
     }
@@ -3946,6 +3950,62 @@
         ]
       },
       "issues": []
+    },
+    {
+      "name": "a website export takes the place of a web address",
+      "workflow": {
+        "schemaVersion": 6,
+        "id": "website",
+        "name": "Website",
+        "nodes": [
+          { "id": "start", "type": "start" },
+          {
+            "id": "chosen",
+            "type": "http",
+            "config": {
+              "website": {
+                "exportId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+                "name": "Orders",
+                "shape": "json"
+              }
+            }
+          },
+          {
+            "id": "open",
+            "type": "http",
+            "config": { "website": { "exportId": "", "name": "" } }
+          },
+          {
+            "id": "both",
+            "type": "http",
+            "config": {
+              "http": { "url": "https://example.com" },
+              "website": {
+                "exportId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+                "name": "Orders"
+              }
+            }
+          },
+          {
+            "id": "other",
+            "type": "wait",
+            "config": { "waitSecs": 5, "website": { "exportId": "x", "name": "" } }
+          },
+          { "id": "end", "type": "end" }
+        ],
+        "edges": [
+          { "id": "e1", "source": "start", "target": "chosen" },
+          { "id": "e2", "source": "chosen", "target": "open" },
+          { "id": "e3", "source": "open", "target": "both" },
+          { "id": "e4", "source": "both", "target": "other" },
+          { "id": "e5", "source": "other", "target": "end" }
+        ]
+      },
+      "issues": [
+        { "code": "http-invalid", "severity": "error", "nodeId": "open" },
+        { "code": "http-invalid", "severity": "error", "nodeId": "both" },
+        { "code": "step-settings-misplaced", "severity": "error", "nodeId": "other" }
+      ]
     },
     {
       "name": "the steps without a program say what is missing",

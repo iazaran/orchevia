@@ -1,0 +1,66 @@
+{
+  "about": "Shared by crates/core/src/web_export.rs and src/lib/web-export.ts: both must find exactly these problems.",
+  "exports": [
+    {
+      "name": "Open orders",
+      "columns": [
+        { "source": "Order", "name": "Order", "kind": "number", "read": true },
+        { "source": "Amount", "name": "Price", "kind": "amount", "read": true },
+        { "source": "#3", "name": "", "kind": "empty", "read": false }
+      ],
+      "maxPages": 5,
+      "maxRows": 1000,
+      "problems": []
+    },
+    {
+      "name": "  ",
+      "columns": [
+        { "source": "Order", "name": "Order", "kind": "number", "read": false }
+      ],
+      "maxPages": 0,
+      "maxRows": 5001,
+      "problems": [
+        "Give the export a name.",
+        "Choose at least one column.",
+        "Read 1 to 50 pages.",
+        "Read 1 to 5000 rows."
+      ]
+    },
+    {
+      "name": "Eighty-one characters, which is one more than a name can have, so this is too long",
+      "columns": [
+        { "source": "Order", "name": " total", "kind": "number", "read": true },
+        { "source": "Amount", "name": "Total", "kind": "amount", "read": true },
+        { "source": "#3", "name": " ", "kind": "text", "read": true }
+      ],
+      "maxPages": 50,
+      "maxRows": 5000,
+      "problems": [
+        "A name has up to 80 characters.",
+        "Name each column you want.",
+        "Two columns have the same name. Give each its own."
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "website": {
+        "exportId": "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+        "name": "Open orders"
+      },
+      "problems": []
+    },
+    {
+      "website": { "exportId": " ", "name": "" },
+      "problems": ["Choose the website export that this step reads."]
+    },
+    {
+      "website": { "exportId": "", "name": "", "shape": "json" },
+      "alsoWeb": true,
+      "problems": [
+        "Choose the website export that this step reads.",
+        "This step reads a web address and a website export. Choose one."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,722 @@
+//! The columns of a list: their names, what kind of values they hold, and
+//! whether the list on the page is still the one that was shown.
+
+use super::{shown, ListKind, Stop, WebsiteColumn, WebsiteExport, Why};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColumnKind {
+    #[default]
+    Text,
+    Number,
+    Amount,
+    Date,
+    /// Nothing in it yet.
+    Empty,
+}
+
+impl ColumnKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Text => "texts",
+            Self::Number => "numbers",
+            Self::Amount => "amounts",
+            Self::Date => "dates",
+            Self::Empty => "nothing",
+        }
+    }
+}
+
+/// A list as it is on the page. The page is not trusted: nothing here says
+/// more than what a person could read there.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RawList {
+    pub kind: ListKind,
+    pub name: String,
+    pub shape: String,
+    /// The names of the columns. Empty when the page marks none.
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    /// All rows, also those that were not read, and those that the page itself
+    /// says it has.
+    pub total: usize,
+    /// The one that the person pointed at.
+    pub this: bool,
+}
+
+/// A list with a name for every column and the same number of cells in each row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Table {
+    pub sources: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    /// Rows with another number of cells, such as a total.
+    pub odd: usize,
+    /// How many rows the page says that it has.
+    pub total: usize,
+}
+
+const MONTHS: &[&str] = &[
+    "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    // German, French, Spanish, Dutch and Italian where they differ
+    "mär", "mai", "okt", "dez", "fév", "fev", "avr", "juin", "juil", "aoû", "aou", "déc", "ene",
+    "abr", "ago", "dic", "mrt", "mei", "gen", "mag", "giu", "lug", "set", "ott",
+];
+const DAYS: &[&str] = &[
+    "today",
+    "yesterday",
+    "heute",
+    "gestern",
+    "aujourd'hui",
+    "hier",
+    "hoy",
+    "ayer",
+    "vandaag",
+    "gisteren",
+    "oggi",
+    "ieri",
+];
+const CURRENCIES: &[&str] = &[
+    "eur", "usd", "gbp", "chf", "cad", "aud", "jpy", "cny", "inr", "sek", "nok", "dkk", "pln",
+    "czk", "huf", "ron", "bgn", "try", "amd", "brl", "mxn", "zar", "kr", "zł", "kč", "lei", "fr",
+];
+
+/// A cell that says that there is nothing.
+fn blank(cell: &str) -> bool {
+    let cell = cell.trim();
+    cell.is_empty()
+        || cell.eq_ignore_ascii_case("n/a")
+        || cell.chars().all(|c| "-–—?.…".contains(c))
+}
+
+fn is_number(cell: &str) -> bool {
+    let cell = cell.trim().trim_end_matches('%').trim_end();
+    let bare = cell.trim_start_matches(['-', '+', '−']).trim_start();
+    let groups = |c: char| ".,' \u{a0}\u{202f}’".contains(c);
+    let digits = bare.chars().filter(char::is_ascii_digit).count();
+    // A phone number or an IBAN is no quantity.
+    (1..=15).contains(&digits)
+        && bare.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == ',')
+        && bare.chars().all(|c| c.is_ascii_digit() || groups(c))
+}
+
+fn is_amount(cell: &str) -> bool {
+    let cell = cell.trim().to_lowercase();
+    let is_sign = |c: char| "€$£¥₹₽₺₩₴₪֏฿".contains(c);
+    let without: String = cell.chars().filter(|c| !is_sign(*c)).collect();
+    if without.len() < cell.len() {
+        // `R$ 5` and `US$ 5`
+        let bare = without.trim_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
+        return is_number(bare);
+    }
+    CURRENCIES.iter().any(|code| {
+        let bare = cell
+            .strip_prefix(code)
+            .or_else(|| cell.strip_suffix(code))
+            .or_else(|| cell.strip_suffix('.').and_then(|c| c.strip_suffix(code)));
+        bare.is_some_and(is_number)
+    })
+}
+
+pub(super) fn is_date(cell: &str) -> bool {
+    let cell = cell.trim().to_lowercase();
+    if cell.chars().count() > 40 {
+        return false;
+    }
+    if DAYS.iter().any(|day| cell.starts_with(day)) {
+        return true;
+    }
+    let parts: Vec<&str> = cell
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect();
+    let numbers: Vec<u32> = parts.iter().filter_map(|part| part.parse().ok()).collect();
+    let month = parts.iter().any(|part| {
+        part.chars().next().is_some_and(char::is_alphabetic)
+            && part.chars().count() <= 10
+            && MONTHS.iter().any(|name| part.starts_with(name))
+    });
+    let named = month && !numbers.is_empty() && numbers.iter().any(|n| (1..=31).contains(n));
+    if named {
+        return true;
+    }
+    // `2026-12-24`, `24/12/2026`, `24.12.26 14:30`, `2026-12-24T14:30:00Z`
+    let date = cell.split(['t', ' ']).next().unwrap_or("");
+    let Some(sign) = date.chars().find(|c| !c.is_ascii_digit()) else {
+        return false;
+    };
+    let cells: Vec<Option<u32>> = date
+        .trim_end_matches([',', sign])
+        .split(sign)
+        .map(|part| part.parse().ok())
+        .collect();
+    let day = |n: u32| (1..=31).contains(&n);
+    match (sign, cells.as_slice()) {
+        ('-' | '/' | '.', [Some(a), Some(b), Some(c)]) => {
+            (*a >= 1000 && day(*b) && day(*c)) || (day(*a) && day(*b) && (*c >= 1000 || *c < 100))
+        }
+        _ => false,
+    }
+}
+
+fn kind_of_cell(cell: &str) -> ColumnKind {
+    if is_date(cell) {
+        ColumnKind::Date
+    } else if is_amount(cell) {
+        ColumnKind::Amount
+    } else if is_number(cell) {
+        ColumnKind::Number
+    } else {
+        ColumnKind::Text
+    }
+}
+
+/// What nearly all values of a column are.
+pub fn kind_of<'a>(cells: impl Iterator<Item = &'a str>) -> ColumnKind {
+    let mut count: HashMap<&'static str, (ColumnKind, usize)> = HashMap::new();
+    let mut all = 0;
+    for cell in cells.filter(|cell| !blank(cell)) {
+        let kind = kind_of_cell(cell);
+        count.entry(kind.name()).or_insert((kind, 0)).1 += 1;
+        all += 1;
+    }
+    if all == 0 {
+        return ColumnKind::Empty;
+    }
+    let of = |kind: ColumnKind| count.get(kind.name()).map_or(0, |(_, count)| *count);
+    // `€ 12` and a bare `0` are both amounts.
+    let amounts = of(ColumnKind::Amount);
+    let most = |found: usize| found * 5 >= all * 4;
+    if most(of(ColumnKind::Date)) {
+        ColumnKind::Date
+    } else if most(of(ColumnKind::Number)) {
+        ColumnKind::Number
+    } else if amounts > 0 && most(amounts + of(ColumnKind::Number)) {
+        ColumnKind::Amount
+    } else {
+        ColumnKind::Text
+    }
+}
+
+pub(super) fn tidy(text: &str) -> String {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ")
+}
+
+/// Whether the first row names the columns, on a page that does not say so.
+fn first_row_names(rows: &[Vec<String>]) -> bool {
+    let Some((first, rest)) = rows.split_first() else {
+        return false;
+    };
+    let texts = first
+        .iter()
+        .all(|cell| !blank(cell) && kind_of_cell(cell) == ColumnKind::Text);
+    let other = |at: usize| {
+        let cells = rest
+            .iter()
+            .filter_map(|row| row.get(at).map(String::as_str));
+        !matches!(kind_of(cells), ColumnKind::Text | ColumnKind::Empty)
+    };
+    texts && !rest.is_empty() && (0..first.len()).any(other)
+}
+
+/// The list with a name for each column.
+pub fn table_of(raw: &RawList) -> Table {
+    let mut rows: Vec<Vec<String>> = raw
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|cell| tidy(cell)).collect())
+        .collect();
+    let mut headers: Vec<String> = raw.headers.iter().map(|name| tidy(name)).collect();
+    if headers.is_empty() {
+        if raw.kind == ListKind::Table && first_row_names(&rows) {
+            headers = rows.remove(0);
+        } else {
+            // As many as most rows have.
+            let mut counts: HashMap<usize, usize> = HashMap::new();
+            for row in &rows {
+                *counts.entry(row.len()).or_default() += 1;
+            }
+            let usual = counts.into_iter().max_by_key(|(len, count)| (*count, *len));
+            headers = vec![String::new(); usual.map_or(0, |(len, _)| len)];
+        }
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let sources: Vec<String> = headers
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            if name.is_empty() {
+                return format!("#{}", at + 1);
+            }
+            let count = seen.entry(name.clone()).or_default();
+            *count += 1;
+            if *count == 1 {
+                name.clone()
+            } else {
+                format!("{name} #{count}")
+            }
+        })
+        .collect();
+    let before = rows.len();
+    rows.retain(|row| row.len() == sources.len() && row.iter().any(|cell| !cell.is_empty()));
+    let odd = before - rows.len();
+    Table {
+        sources,
+        rows,
+        odd,
+        total: raw.total,
+    }
+}
+
+impl Table {
+    pub(super) fn kind(&self, at: usize) -> ColumnKind {
+        kind_of(
+            self.rows
+                .iter()
+                .filter_map(|row| row.get(at).map(String::as_str)),
+        )
+    }
+
+    /// The same word in every row, under no name: a button such as "Open".
+    fn is_buttons(&self, at: usize) -> bool {
+        let first = self.rows.first().and_then(|row| row.get(at));
+        self.sources[at].starts_with('#')
+            && self.rows.len() > 1
+            && self.rows.iter().all(|row| row.get(at) == first)
+    }
+
+    /// The columns as a person sees them the first time. `Column 3` needs a name.
+    pub(super) fn columns(&self) -> Vec<WebsiteColumn> {
+        let names = suggested(&self.sources);
+        let columns = self.sources.iter().enumerate().map(|(at, source)| {
+            let kind = self.kind(at);
+            WebsiteColumn {
+                source: source.clone(),
+                name: names[at].clone(),
+                kind,
+                read: kind != ColumnKind::Empty && !self.is_buttons(at),
+            }
+        });
+        columns.collect()
+    }
+}
+
+/// A name for each column. In a list of blocks, only the code of the page has
+/// words for its parts: `li>span.unit-price` is a unit price.
+fn suggested(sources: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (at, source) in sources.iter().enumerate() {
+        let part = source.rsplit('>').next().unwrap_or("");
+        let words = part.split(" #").next().unwrap_or("");
+        let name = if source.starts_with('#') {
+            String::new()
+        } else if !source.contains('>') {
+            source.chars().take(60).collect()
+        } else if let Some((_, class)) = words.split_once('.') {
+            let text = tidy(&class.replace(['-', '_'], " "));
+            let mut letters = text.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            first.map_or(String::new(), |first| first + letters.as_str())
+        } else if words.starts_with('h') && words.len() == 2 {
+            "Title".into()
+        } else {
+            String::new()
+        };
+        let taken = names.iter().any(|other| other.eq_ignore_ascii_case(&name));
+        names.push(if name.is_empty() || taken {
+            format!("Column {}", at + 1)
+        } else {
+            name
+        });
+    }
+    names
+}
+
+/// The chosen columns that this list does not have.
+pub(super) fn missing<'a>(export: &'a WebsiteExport, sources: &[String]) -> Vec<&'a WebsiteColumn> {
+    export
+        .columns
+        .iter()
+        .filter(|column| column.read && !sources.contains(&column.source))
+        .collect()
+}
+
+/// How a message names a column: as the page does, or as the person did.
+fn label(column: &WebsiteColumn) -> String {
+    let nameless = column.source.starts_with('#') || column.source.contains('>');
+    shown(if nameless {
+        &column.name
+    } else {
+        &column.source
+    })
+}
+
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [front @ .., last] => format!("{} and {last}", front.join(", ")),
+    }
+}
+
+/// Where the chosen columns are on this page, or what is different.
+pub(super) fn compare(export: &WebsiteExport, table: &Table) -> Result<Vec<usize>, Stop> {
+    let changed = |message: String| Stop::new(Why::Changed, message);
+    let gone = missing(export, &table.sources);
+    if !gone.is_empty() {
+        let new = new_columns(export, table);
+        let new: Vec<String> = new.iter().map(|name| shown(name)).collect();
+        let names: Vec<String> = gone.iter().map(|column| label(column)).collect();
+        let mut text = if names.len() == 1 {
+            format!("The column {} is no longer on the page.", names[0])
+        } else {
+            format!("The columns {} are no longer on the page.", listed(&names))
+        };
+        if new.len() == 1 {
+            text.push_str(&format!(
+                " There is a new one called {}. Perhaps it got a new name.",
+                new[0]
+            ));
+        } else if !new.is_empty() {
+            text.push_str(&format!(" New ones are called {}.", listed(&new)));
+        }
+        return Err(changed(text));
+    }
+    let mut places = Vec::new();
+    for column in export.columns.iter().filter(|column| column.read) {
+        let Some(at) = table.sources.iter().position(|s| *s == column.source) else {
+            continue;
+        };
+        let now = table.kind(at);
+        if other_content(column.kind, now, table.rows.len()) {
+            return Err(changed(format!(
+                "The column {} had {} when you showed it. Now it has {}.",
+                label(column),
+                column.kind.name(),
+                now.name(),
+            )));
+        }
+        places.push(at);
+    }
+    // Without names, the number of columns is all that says it is the same list.
+    let nameless = export.columns.iter().all(|c| c.source.starts_with('#'));
+    if nameless && table.sources.len() != export.columns.len() {
+        return Err(changed(format!(
+            "The list had {} columns when you showed it. Now it has {}, and they have no names, so Orchevia cannot tell which is which.",
+            export.columns.len(),
+            table.sources.len()
+        )));
+    }
+    Ok(places)
+}
+
+/// Whether a column now holds something else. A list of the day may be short,
+/// and a number can be part of any text, so only clear differences count.
+fn other_content(shown: ColumnKind, now: ColumnKind, rows: usize) -> bool {
+    use ColumnKind::{Amount, Date, Empty, Number, Text};
+    match (shown, now) {
+        (_, Empty) | (Empty, _) | (Text, Text | Number) | (Date, Date) => false,
+        (Text, Amount | Date) => rows >= 3,
+        (Number | Amount, Number | Amount) => false,
+        (Number | Amount, Date | Text) | (Date, Number | Amount | Text) => true,
+    }
+}
+
+/// Names of columns that were not there when the list was shown.
+pub(super) fn new_columns(export: &WebsiteExport, table: &Table) -> Vec<String> {
+    table
+        .sources
+        .iter()
+        .filter(|source| !source.starts_with('#') && !source.contains('>'))
+        .filter(|source| {
+            !export
+                .columns
+                .iter()
+                .any(|column| column.source == **source)
+        })
+        .cloned()
+        .collect()
+}
+
+/// Which list of the page is the one that was shown.
+pub(super) fn which_list(export: &WebsiteExport, lists: &[RawList]) -> Result<usize, Stop> {
+    let what = match export.list.kind {
+        ListKind::Table => "table",
+        ListKind::Cards => "list",
+    };
+    let same_kind =
+        |list: &RawList| list.kind == export.list.kind && (list.shape == export.list.shape);
+    let tables: Vec<(usize, Table)> = lists
+        .iter()
+        .enumerate()
+        .filter(|(_, list)| same_kind(list))
+        .map(|(at, list)| (at, table_of(list)))
+        .collect();
+    let mut fits: Vec<&(usize, Table)> = tables
+        .iter()
+        .filter(|(_, table)| missing(export, &table.sources).is_empty())
+        .collect();
+    let narrow = |fits: &mut Vec<&(usize, Table)>, test: &dyn Fn(&(usize, Table)) -> bool| {
+        if fits.len() > 1 && fits.iter().any(|item| test(item)) {
+            fits.retain(|item| test(item));
+        }
+    };
+    let all: Vec<&String> = export.columns.iter().map(|column| &column.source).collect();
+    narrow(&mut fits, &|(_, table)| {
+        table.sources.iter().eq(all.iter().copied())
+    });
+    if !export.list.name.is_empty() {
+        narrow(&mut fits, &|(at, _)| {
+            super::same_name(&tidy(&lists[*at].name), &export.list.name)
+        });
+    }
+    match fits.as_slice() {
+        [(at, _)] => Ok(*at),
+        [_, _, ..] => Err(Stop::new(
+            Why::Unclear,
+            format!(
+                "The page has {} of these {what}s now, and they look the same. Orchevia cannot tell which one you want.",
+                fits.len()
+            ),
+        )),
+        // The nearest one says best what is different.
+        [] => {
+            let nearest = tables.iter().max_by_key(|(at, table)| {
+                let known = export.columns.iter().filter(|c| table.sources.contains(&c.source));
+                (known.count(), lists[*at].name == export.list.name)
+            });
+            let near = nearest.filter(|(at, table)| {
+                tables.len() == 1
+                    || lists[*at].name == export.list.name
+                    || export.columns.iter().any(|c| table.sources.contains(&c.source))
+            });
+            Err(near
+                .and_then(|(_, table)| compare(export, table).err())
+                .unwrap_or_else(|| {
+                    // A table without rows still has its head. Blocks do not.
+                    let empty = match export.list.kind {
+                        ListKind::Table => "",
+                        ListKind::Cards => " It can be empty now, or the website changed.",
+                    };
+                    Stop::new(Why::Changed, format!("The {what} is not on the page.{empty}"))
+                }))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(cells: &[&str]) -> ColumnKind {
+        kind_of(cells.iter().copied())
+    }
+
+    #[test]
+    fn values_say_what_a_column_holds() {
+        use ColumnKind::*;
+        for (cells, expected) in [
+            (&["1", "2.500", "1 200,5", "-3", "12 %"][..], Number),
+            (&["€ 12.50", "€ 0", "1.234,00 €", "-"], Amount),
+            (&["12.50 EUR", "USD 3", "0"], Amount),
+            (&["US$ 5", "R$ 7,00"], Amount),
+            (&["2026-12-24", "2026-12-24T10:00:00Z"], Date),
+            (&["24/12/2026", "1/2/26"], Date),
+            (&["24.12.2026 14:30", "Heute"], Date),
+            (
+                &["24 Dec 2026", "Dec 3, 2026", "3. März 2026", "4 août 2026"],
+                Date,
+            ),
+            (&["Ada Moss", "Ben"], Text),
+            (&["A-12", "17"], Text),
+            (&["Paid", "Open"], Text),
+            (&["+32 470 12 34 56 78 90 11"], Text),
+            (&["192.168.1.1.5"], Number),
+            (&["", "–", "n/a"], Empty),
+            (&[], Empty),
+            (&["Marc 5", "Decker"], Text),
+        ] {
+            assert_eq!(kind(cells), expected, "{cells:?}");
+        }
+    }
+
+    fn raw(headers: &[&str], rows: &[&[&str]]) -> RawList {
+        RawList {
+            headers: headers.iter().map(|h| h.to_string()).collect(),
+            rows: rows
+                .iter()
+                .map(|row| row.iter().map(|cell| cell.to_string()).collect())
+                .collect(),
+            total: rows.len(),
+            ..RawList::default()
+        }
+    }
+
+    #[test]
+    fn every_column_gets_a_name_of_its_own() {
+        let table = table_of(&raw(
+            &["Name", "Total", "Total", ""],
+            &[
+                &["a", "1", "2", "x"],
+                &["Sum: 3"],
+                &["", "", "", ""],
+                &["b ", " 1\n2", "", ""],
+            ],
+        ));
+        assert_eq!(table.sources, ["Name", "Total", "Total #2", "#4"]);
+        assert_eq!(table.rows, [["a", "1", "2", "x"], ["b", "1 2", "", ""]]);
+        assert_eq!(table.odd, 2);
+        // A first row that names what is below it.
+        let table = table_of(&raw(
+            &[],
+            &[&["Item", "Price"], &["Lamp", "€ 3"], &["Cup", "€ 1"]],
+        ));
+        assert_eq!(table.sources, ["Item", "Price"]);
+        assert_eq!(table.rows.len(), 2);
+        let table = table_of(&raw(&[], &[&["Lamp", "red"], &["Cup", "blue"]]));
+        assert_eq!(table.sources, ["#1", "#2"]);
+        assert_eq!(table_of(&RawList::default()), Table::default());
+    }
+
+    fn export(list: &RawList) -> WebsiteExport {
+        WebsiteExport {
+            columns: table_of(list).columns(),
+            list: super::super::WebsiteList {
+                name: list.name.clone(),
+                ..Default::default()
+            },
+            ..WebsiteExport::default()
+        }
+    }
+
+    const HEAD: &[&str] = &["Order", "Customer", "Date", "Amount"];
+    const ROWS: &[&[&str]] = &[
+        &["1", "Ada", "2026-12-01", "€ 3"],
+        &["2", "Ben", "2026-12-02", "€ 4"],
+        &["3", "Cleo", "2026-12-03", "€ 5"],
+    ];
+
+    fn difference(shown: &RawList, now: &RawList) -> String {
+        let export = export(shown);
+        let found = which_list(&export, std::slice::from_ref(now));
+        match found.and_then(|_| compare(&export, &table_of(now)).map(|_| ())) {
+            Ok(()) => String::new(),
+            Err(stop) => {
+                assert_eq!(stop.why, Why::Changed);
+                stop.message
+            }
+        }
+    }
+
+    #[test]
+    fn a_renamed_missing_or_swapped_column_is_found() {
+        let shown = raw(HEAD, ROWS);
+        assert_eq!(difference(&shown, &shown), "");
+        assert_eq!(
+            difference(&shown, &raw(&["Order", "Customer", "Date", "Total"], ROWS)),
+            "The column “Amount” is no longer on the page. There is a new one called “Total”. Perhaps it got a new name."
+        );
+        assert_eq!(
+            difference(&shown, &raw(&["Order", "Customer"], &[&["1", "Ada"]])),
+            "The columns “Date” and “Amount” are no longer on the page."
+        );
+        let swapped: Vec<Vec<&str>> = ROWS.iter().map(|r| vec![r[0], r[1], r[3], r[2]]).collect();
+        let swapped: Vec<&[&str]> = swapped.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            difference(&shown, &raw(HEAD, &swapped)),
+            "The column “Date” had dates when you showed it. Now it has amounts."
+        );
+        // Whole columns in another order, a new one, and a day without orders.
+        let moved: Vec<Vec<&str>> = ROWS
+            .iter()
+            .map(|r| vec![r[3], "x", r[0], r[1], r[2]])
+            .collect();
+        let moved: Vec<&[&str]> = moved.iter().map(Vec::as_slice).collect();
+        let other = raw(&["Amount", "Channel", "Order", "Customer", "Date"], &moved);
+        assert_eq!(difference(&shown, &other), "");
+        assert_eq!(new_columns(&export(&shown), &table_of(&other)), ["Channel"]);
+        assert_eq!(
+            compare(&export(&shown), &table_of(&other)).unwrap(),
+            [2, 3, 4, 0]
+        );
+        assert_eq!(difference(&shown, &raw(HEAD, &[])), "");
+    }
+
+    #[test]
+    fn a_column_that_nobody_chose_may_change() {
+        let shown = raw(HEAD, ROWS);
+        let mut export = export(&shown);
+        export.columns[3].read = false;
+        let now = table_of(&raw(&["Order", "Customer", "Date", "Total"], ROWS));
+        assert_eq!(compare(&export, &now).unwrap(), [0, 1, 2]);
+    }
+
+    #[test]
+    fn two_lists_that_look_the_same_are_never_guessed() {
+        let mut shown = raw(HEAD, ROWS);
+        shown.name = "Orders".into();
+        let export = export(&shown);
+        let mut other = shown.clone();
+        let both = [shown.clone(), other.clone()];
+        assert_eq!(which_list(&export, &both).unwrap_err().why, Why::Unclear);
+        // Another heading or other columns tell them apart.
+        other.name = "Archive".into();
+        assert_eq!(which_list(&export, &[other.clone(), shown.clone()]), Ok(1));
+        assert_eq!(
+            which_list(&export, &[raw(&["A"], &[&["1"]]), shown.clone()]),
+            Ok(1)
+        );
+        let gone = which_list(&export, &[raw(&["A"], &[&["1"]]), raw(&["B"], &[&["1"]])]);
+        assert_eq!(gone.unwrap_err().message, "The table is not on the page.");
+        assert_eq!(
+            which_list(&export, &[]).unwrap_err().message,
+            "The table is not on the page."
+        );
+    }
+
+    #[test]
+    fn parts_of_a_block_get_a_name_from_the_page() {
+        let sources = [
+            "li>h2",
+            "li>div>span.unit-price",
+            "li>p",
+            "li>p #2",
+            "li>em.unit_price",
+            "#6",
+        ];
+        assert_eq!(
+            suggested(&sources.map(String::from)),
+            [
+                "Title",
+                "Unit price",
+                "Column 3",
+                "Column 4",
+                "Column 5",
+                "Column 6"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_column_of_buttons_is_not_read_unless_the_person_wants_it() {
+        let rows = |cells: [&str; 3]| cells.map(String::from).to_vec();
+        let table = table_of(&RawList {
+            headers: rows(["Order", "", "Paid"]),
+            rows: vec![rows(["1", "Open", "yes"]), rows(["2", "Open", "yes"])],
+            ..RawList::default()
+        });
+        let read: Vec<bool> = table.columns().iter().map(|column| column.read).collect();
+        assert_eq!(read, [true, false, true]);
+    }
+
+    #[test]
+    fn a_list_without_names_must_keep_its_columns() {
+        let shown = raw(&[], &[&["Lamp", "red"], &["Cup", "blue"]]);
+        assert_eq!(difference(&shown, &raw(&[], &[&["Bowl", "white"]])), "");
+        assert!(difference(&shown, &raw(&[], &[&["Bowl", "white", "big"]]))
+            .contains("cannot tell which is which"));
+    }
+}

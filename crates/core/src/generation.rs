@@ -151,6 +151,8 @@ pub struct ProposalNodeConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http: Option<crate::web_request::WebRequest>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<crate::web_export::WebsiteUse>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<crate::data::DataChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_secs: Option<u64>,
@@ -1294,6 +1296,17 @@ fn compile_node_config(
     // Kept on every kind, never dropped: validation says which step has the
     // settings of another one.
     out.http = config.http.clone();
+    // An AI does not know the saved exports, so the person chooses one.
+    out.website = config.website.clone().map(|website| {
+        if saved {
+            website
+        } else {
+            crate::web_export::WebsiteUse {
+                export_id: String::new(),
+                ..website
+            }
+        }
+    });
     out.data = config.data.clone();
     out.file = config.file.clone();
     out.wait_secs = config.wait_secs;

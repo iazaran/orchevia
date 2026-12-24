@@ -348,6 +348,13 @@ fn would(db: &SqliteDb, task: &TaskInput, vars: &HashMap<String, String>) -> Res
                 text,
             }
         }
+        NodeKind::Http if config.website.is_some() => Would {
+            what: format!(
+                "Read the website export “{}”",
+                config.website.as_ref().map_or("", |w| w.name.trim())
+            ),
+            text: String::new(),
+        },
         NodeKind::Http => {
             let request = config.http.as_ref().ok_or("This step has no address.")?;
             let (address, content) = crate::web_request::preview(request, vars)?;

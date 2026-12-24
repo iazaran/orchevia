@@ -43,6 +43,7 @@ import { Notice } from './Notice';
 import { Segmented } from './Segmented';
 import { ServiceForm } from './ServiceForm';
 import { ServicePicker } from './ServicePicker';
+import { WebsiteStepEditor } from './WebsiteStepEditor';
 
 interface EditorProps {
   workflow: Workflow;
@@ -170,11 +171,78 @@ function PairsField({
   );
 }
 
+type WebChoice = 'read' | 'send' | 'website';
+const WEB_CHOICES: { value: WebChoice; label: string; title?: string }[] = [
+  { value: 'read', label: 'Read' },
+  { value: 'send', label: 'Send' },
+  {
+    value: 'website',
+    label: 'Read a list I showed',
+    title: 'From a website where you sign in and that you showed to Orchevia once',
+  },
+];
+
 export function WebStepEditor({
   workflow,
   node,
   onChange,
 }: EditorProps): React.JSX.Element {
+  /** What the other side was, so that looking at one does not cost the other. */
+  const other = useRef<Pick<NodeConfig, 'http' | 'website'>>({});
+  const { http, website, ...rest } = node.config;
+  const turn = (next: Pick<NodeConfig, 'http' | 'website'>): void => {
+    other.current = { ...(http && { http }), ...(website && { website }) };
+    onChange({ ...rest, ...next });
+  };
+  if (website === undefined)
+    return (
+      <RequestEditor
+        workflow={workflow}
+        node={node}
+        onChange={onChange}
+        onWebsite={() =>
+          turn({ website: other.current.website ?? { exportId: '', name: '' } })
+        }
+      />
+    );
+  return (
+    <>
+      <div className="field">
+        <Segmented
+          label="What this step does"
+          value="website"
+          options={WEB_CHOICES}
+          onChange={(next) => {
+            const before = other.current.http ?? { url: '' };
+            if (next === 'read') turn({ http: before });
+            if (next === 'send')
+              turn({
+                http: {
+                  ...before,
+                  method: 'post',
+                  body: { type: 'json', text: '{\n  "text": ""\n}' },
+                },
+              });
+          }}
+        />
+      </div>
+      <WebsiteStepEditor
+        key={node.id}
+        workflowId={workflow.id}
+        nodeId={node.id}
+        website={website}
+        onChange={(chosen) => onChange({ ...rest, website: chosen })}
+      />
+    </>
+  );
+}
+
+function RequestEditor({
+  workflow,
+  node,
+  onChange,
+  onWebsite,
+}: EditorProps & { onWebsite: () => void }): React.JSX.Element {
   const id = useId();
   const request: WebRequest = node.config.http ?? { url: '' };
   const method = request.method ?? 'get';
@@ -340,11 +408,12 @@ export function WebStepEditor({
         <Segmented
           label="What this step does"
           value={sending ? 'send' : 'read'}
-          options={[
-            { value: 'read', label: 'Read' },
-            { value: 'send', label: 'Send' },
-          ]}
+          options={WEB_CHOICES}
           onChange={(next) => {
+            if (next === 'website') {
+              onWebsite();
+              return;
+            }
             // Looking at the other side must not cost what was written here.
             if (next === 'send') {
               const before = sent.current;

@@ -15,6 +15,7 @@ import { joinPath } from './paths';
 import { validateToolRules } from './permissions';
 import { trimLikeRust } from './trim';
 import { dataChangeProblems, dataChangeReferences, type DataChange } from './data-change';
+import { websiteStepProblems, type WebsiteUse } from './web-export';
 import { webRequestProblems, webRequestReferences, type WebRequest } from './web-request';
 import { plainStepShapes } from './plain-step-shape';
 import { replyDraftProblems, type ReplyDraft } from './outlook';
@@ -374,6 +375,8 @@ export interface NodeConfig {
   onItemFailure?: ItemFailure;
   /** "Web page or service" steps only (v1.2.0). */
   http?: WebRequest;
+  /** Instead of `http`: a website that the person showed (v1.2.0). */
+  website?: WebsiteUse;
   /** "Work on a list" steps only (v1.2.0). */
   data?: DataChange;
   /** "Wait" steps only (v1.2.0): 1 second to 12 hours. */
@@ -1636,7 +1639,10 @@ function plainStepIssues(
   const { config } = node;
   const issues: [ValidationCode, string, 'warning'?][] = [];
   let names: string[] = [];
-  if (node.type === 'http') {
+  if (node.type === 'http' && config.website !== undefined) {
+    for (const message of websiteStepProblems(config.website, config.http !== undefined))
+      issues.push(['http-invalid', message]);
+  } else if (node.type === 'http') {
     const request = config.http ?? { url: '' };
     for (const [warning, message] of webRequestProblems(request))
       issues.push(
@@ -2352,7 +2358,7 @@ export function validateWorkflowLocal(wf: Workflow): ValidationIssue[] {
         break;
     }
     if (
-      (node.type !== 'http' && config.http !== undefined) ||
+      (node.type !== 'http' && (config.http ?? config.website) !== undefined) ||
       (node.type !== 'data' && config.data !== undefined) ||
       (node.type !== 'wait' && config.waitSecs !== undefined) ||
       (node.type !== 'file' && config.file !== undefined) ||

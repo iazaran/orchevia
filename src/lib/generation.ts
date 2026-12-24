@@ -7,6 +7,7 @@ import { fileText } from './file-step';
 import { gitText, githubText } from './git-words';
 import { dataChangeText, messageTarget, waitText } from './plain-steps';
 import { replyDraftText } from './outlook';
+import { websiteText } from './web-export';
 import {
   BUILTIN_ADAPTERS,
   applySupportedSessions,
@@ -534,6 +535,8 @@ export function describeGeneratedStep(
       ].join(' ')
     );
   }
+  if (node.type === 'http' && node.config.website !== undefined)
+    return websiteText(node.config.website);
   if (node.type === 'http') {
     const { http } = node.config;
     return (

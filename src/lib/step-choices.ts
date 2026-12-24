@@ -88,6 +88,17 @@ export const STEP_CHOICES: StepChoice[] = [
     config: () => ({ http: { url: '', keep: 'entries' } }),
   },
   {
+    id: 'website',
+    group: 'get',
+    title: 'From a website where I sign in',
+    help: 'You show the way to your list once. Then Orchevia reads it each time.',
+    words:
+      'website export portal login sign in table list orders invoices scrape browser page show record',
+    kind: 'http',
+    label: 'Read a list on a website',
+    config: () => ({ website: { exportId: '', name: '' } }),
+  },
+  {
     id: 'service',
     group: 'get',
     title: 'Ask an online service',

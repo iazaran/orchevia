@@ -18,6 +18,12 @@ It takes repeated work off your hands, for any kind of work, and stays on your c
 - **Find a service by name** turns thousands of online services into simple forms: choose
   weather, holidays, WordPress or Notion, then what it should do. Many need no key. Paste the
   address of any other service that describes itself (OpenAPI), also one of your company.
+- **From a website where I sign in** ([guide](./docs/steps-without-ai.md#a-list-on-a-website-where-you-sign-in)).
+  Some websites show your orders or invoices but give them to no program. Show Orchevia the way
+  once: sign in, go to the list, point at it and choose the columns. A step then reads it again,
+  over several pages and on a schedule. It only reads: it never presses anything that sends, buys
+  or deletes. When the website changed or wants a new sign-in, it stops and says what is
+  different instead of giving you wrong data. **Settings → Websites** has all of them.
 - **Work on a list** keeps what matches, keeps only what is new since the last run, sorts,
   counts, removes duplicates and writes a text for each item, with a live preview.
 - **Read or save a file** saves a result with the date in its name, adds a row to a table for

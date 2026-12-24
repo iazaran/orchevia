@@ -280,6 +280,10 @@ fn review_one(run: &FileRun, first: &FileRun, risks: &[RiskCategory]) -> Vec<Str
                 "uses the tool {}",
                 config.mcp_tool.as_deref().unwrap_or("of an MCP server")
             ),
+            NodeKind::Http if config.website.is_some() => {
+                let name = config.website.as_ref().map_or("", |w| w.name.trim());
+                format!("reads the website export {name}")
+            }
             NodeKind::Http => {
                 let request = config.http.clone().unwrap_or_default();
                 let key = request.auth.as_ref().map(|auth| auth.key());

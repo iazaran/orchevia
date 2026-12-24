@@ -2952,6 +2952,7 @@ dependencies = [
  "chrono",
  "futures-util",
  "glib 0.18.5",
+ "gtk",
  "keyring",
  "lettre",
  "orchevia-core",
