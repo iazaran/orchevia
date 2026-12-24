@@ -73,24 +73,17 @@ export const showStarted = (show: Promise<void>): Promise<void> =>
     );
   });
 
-const oneOrMore = (steps: readonly Again[], why: [string, string]): string =>
-  steps.length === 1
-    ? `${namesOf(steps)} is done again, because ${why[0]}. What it already sent or published goes out once more.`
-    : `${namesOf(steps)} are done again, because ${why[1]}. What they already sent or published goes out once more.`;
-
 /** What going on with a changed workflow does again. */
 export const doneAgain = (steps: readonly Again[]): string =>
-  oneOrMore(steps, [
-    'it changed or comes after a step that did',
-    'they changed or come after a step that did',
-  ]);
+  steps.length === 1
+    ? `${namesOf(steps)} is done again, because it changed or comes after a step that did. What it already sent or published goes out once more.`
+    : `${namesOf(steps)} are done again, because they changed or come after a step that did. What they already sent or published goes out once more.`;
 
 /** What going on with the workflow as it was does again. */
 export const doneAgainAsBefore = (steps: readonly Again[]): string =>
-  oneOrMore(steps, [
-    'its files were put back, or a step before it makes something new',
-    'files were put back, or a step before them makes something new',
-  ]);
+  steps.length === 1
+    ? `${namesOf(steps)} is done again, because its files were put back, or a step before it makes something new. What it already sent or published goes out once more.`
+    : `${namesOf(steps)} are done again, because files were put back, or a step before them makes something new. What they already sent or published goes out once more.`;
 
 const MOST = 6;
 /** Each name once, with how many steps have it. */

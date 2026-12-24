@@ -471,8 +471,12 @@ impl Scheduler {
             self.save_watch_state(watcher, &state)?;
             if first && state.waiting.is_empty() {
                 return quiet(format!(
-                    "first check done, {} known. The next new one starts a run",
-                    count(site.entries.len(), "entry already", "entries already")
+                    "first check done, {}. The next new one starts a run",
+                    count(
+                        site.entries.len(),
+                        "entry already known",
+                        "entries already known"
+                    )
                 ));
             }
         }

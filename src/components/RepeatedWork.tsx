@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { locale } from '../lib/language';
+import { andList, locale, t } from '../lib/language';
 import { getBackend, mayEdit, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
@@ -253,11 +253,14 @@ export function RepeatedWorkDialog({
               {busy === null && looked.length > 0 && (
                 <p className="field-hint">
                   Compared{' '}
-                  {looked
-                    .map(
-                      (s) => `${s.items.toLocaleString(locale())} questions to ${s.name}`,
-                    )
-                    .join(' and ')}
+                  {andList(
+                    looked.map((s) =>
+                      t('{0} questions to {1}', [
+                        s.items.toLocaleString(locale()),
+                        s.name,
+                      ]),
+                    ),
+                  )}
                   , here on this computer.
                 </p>
               )}

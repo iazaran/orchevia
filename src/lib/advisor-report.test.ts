@@ -82,6 +82,8 @@ it('never calls a loss a saving', () => {
   expect(month(40, 100)).toBe('It could save 40 minutes to 1.7 hours a month.');
   expect(month(-19, 73)).toContain('or cost you up to 19 minutes more');
   expect(month(-30, -5)).not.toMatch(/save/);
-  expect(totalText({ low: -19, high: 73 }, 1)).toContain('It can also save nothing.');
+  expect(totalText({ low: -19, high: 73 }, 1)).toContain(
+    'There may also be nothing to save.',
+  );
   expect(totalText({ low: 40, high: 73 }, 2)).not.toContain('nothing');
 });

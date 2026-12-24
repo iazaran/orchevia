@@ -23,7 +23,7 @@ export const OUTCOME_HELP: Record<RecordOutcome, string> = {
   unusual: 'A value is outside of the limits that you set. Add them if they are right.',
   incomplete: 'Fill in what is missing, or leave them out.',
   unclear:
-    'A value can mean more than one thing, or nobody can read it. Correct it, or leave them out.',
+    'A value can mean more than one thing, or nobody can read it. Correct it, or leave the entry out.',
   duplicate: 'These say the same as a row of the table or as another entry.',
 };
 

@@ -35,6 +35,7 @@ import {
   setWorkflowDefaults,
   validateWorkflowLocal,
   type Workflow,
+  type WorkflowInput,
   type WorkflowNode,
 } from '../lib/workflow';
 import {
@@ -42,7 +43,7 @@ import {
   templateNeedsRepository,
   templateRoleSteps,
 } from '../lib/templates';
-import { shown as translated } from '../lib/language';
+import { orList, shown as translated, t } from '../lib/language';
 import { inYourWords } from '../lib/your-words';
 import { askedWith, startIntent, startNext, startText } from '../lib/template-start';
 import { useSimple } from '../lib/ui-mode';
@@ -142,6 +143,30 @@ function SamplesNotice(props: {
       </button>
     </>
   );
+}
+
+/** What a start asks for besides the name: “ (a file, optional)”. */
+function aboutInput(input: WorkflowInput): string {
+  const kind = inputPathKind(input);
+  const options = input.options ?? [];
+  const usual = input.default?.trim() ?? '';
+  const optional = input.required === true ? '' : translated('optional');
+  const what =
+    kind === 'files'
+      ? translated('one or more files')
+      : kind === 'folder'
+        ? translated('a folder')
+        : kind === 'file'
+          ? translated('a file')
+          : options.length > 0
+            ? t('choose: {0}', [options.join(', ')])
+            : usual !== ''
+              ? t('usually: {0}', [usual])
+              : '';
+  const said = [what, options.length > 0 || usual !== '' ? '' : optional].filter(
+    (one) => one !== '',
+  );
+  return said.length === 0 ? '' : ` (${said.join(', ')})`;
 }
 
 export function TemplatesView(): React.JSX.Element {
@@ -1074,8 +1099,8 @@ export function TemplatesView(): React.JSX.Element {
                   )}
                   {expectedSetups.length > 0 && (
                     <p className="field-hint">
-                      Expects the <strong>{expectedSetups.join(' or ')}</strong> setup
-                      from Settings → Apps → + Add an app.
+                      Expects the <strong>{orList(expectedSetups)}</strong> setup from
+                      Settings → Apps → + Add an app.
                     </p>
                   )}
                 </div>
@@ -1089,17 +1114,7 @@ export function TemplatesView(): React.JSX.Element {
                     {asked.map((input) => (
                       <li key={input.name}>
                         {input.label ?? input.name}
-                        {inputPathKind(input) !== null
-                          ? inputPathKind(input) === 'files'
-                            ? ` (one or more files${input.required === true ? '' : ', optional'})`
-                            : ` (a ${inputPathKind(input) ?? 'file'}: Browse or paste a path${input.required === true ? '' : ', optional'})`
-                          : (input.options ?? []).length > 0
-                            ? ` (choose: ${(input.options ?? []).join(', ')})`
-                            : input.default !== undefined && input.default.trim() !== ''
-                              ? ` (default: ${input.default})`
-                              : input.required === true
-                                ? ''
-                                : ' (optional)'}
+                        {aboutInput(input)}
                       </li>
                     ))}
                   </ul>

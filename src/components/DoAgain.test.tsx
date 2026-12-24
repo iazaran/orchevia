@@ -76,7 +76,7 @@ it('asks at every start for what is different each time', async () => {
   field.setSelectionRange(at, at + 'write'.length);
   await user.click(button('Ask me for the words I select'));
   expect(field).toHaveValue('Read {{input.link}} and {{input.text}} "a post" about it.');
-  await user.click(button('Always use the same text'));
+  await user.click(button(/^Always use this one: Text/i));
   await user.click(button('Create workflow'));
   await waitFor(() => expect(useAppStore.getState().view).toBe('workflows'));
   const stored = await backend.getWorkflow(run.workflowId);

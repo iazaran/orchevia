@@ -49,11 +49,13 @@ it('drops stale resource replies, reports missing files and flags old exports', 
     await Promise.resolve();
   });
   expect(screen.getByText('Not ready for unattended use')).toBeVisible();
-  expect(screen.getAllByText(/report.md · missing/).length).toBeGreaterThan(0);
+  expect(
+    screen.getAllByText(/the file report.md · it is missing/).length,
+  ).toBeGreaterThan(0);
   rerender(<DraftChecks preview={draft('old-export.json')} repoDir="/repo" />);
   await waitFor(() =>
     expect(
-      screen.getAllByText(/old-export.json · found.*current/).length,
+      screen.getAllByText(/old-export.json · it is there.*a new one/).length,
     ).toBeGreaterThan(0),
   );
   expect(screen.getByText('Not ready for unattended use')).toBeVisible();

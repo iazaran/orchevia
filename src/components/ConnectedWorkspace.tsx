@@ -1628,7 +1628,7 @@ function LocalWorkspace(): React.JSX.Element {
                               if (
                                 !enabled &&
                                 !(await confirmDialog({
-                                  title: 'Allow ' + label.toLowerCase() + '?',
+                                  title: 'Allow run inputs and options?',
                                   message:
                                     'Check browser ' +
                                     (data.browserId ?? '') +
@@ -1651,8 +1651,13 @@ function LocalWorkspace(): React.JSX.Element {
                             })();
                           }}
                         >
-                          {' '}
-                          {enabled ? 'Revoke' : 'Allow'} {label.toLowerCase()}
+                          {full
+                            ? enabled
+                              ? 'Revoke full workspace'
+                              : 'Allow full workspace'
+                            : enabled
+                              ? 'Revoke run inputs and options'
+                              : 'Allow run inputs and options'}
                         </button>
                       </div>
                     );
@@ -1967,8 +1972,11 @@ function LocalWorkspace(): React.JSX.Element {
           </div>
           {!!data.skippedSchedules && (
             <Notice inline variant="warn">
-              {data.skippedSchedules} schedules omitted. Check schedule and workflow names
-              or select at most 64 schedules.
+              {data.skippedSchedules === 1
+                ? '1 schedule was left out.'
+                : `${String(data.skippedSchedules)} schedules were left out.`}{' '}
+              Check the names of the schedules and workflows, or choose at most 64
+              schedules.
             </Notice>
           )}
           {view.connected && !simulation && (

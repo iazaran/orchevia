@@ -1114,7 +1114,7 @@ function McpPresetPicker({
               <span key={preset.id}>
                 {i > 0 && ', '}
                 <strong>{preset.name}</strong>
-                {names.length > 0 && ` (as “${names.join('”, “')}”)`}
+                {names.length > 0 && ` (as ${names.map((n) => `“${n}”`).join(', ')})`}
               </span>
             );
           })}

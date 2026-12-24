@@ -762,7 +762,7 @@ function WithAi({
   if (profiles.length === 0)
     return (
       <Notice inline variant="info">
-        To let an AI write the answers, first connect one under Agents.
+        To let an AI write the answers, first connect one in Settings → AI agents.
       </Notice>
     );
   return (

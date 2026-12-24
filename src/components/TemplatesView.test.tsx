@@ -463,9 +463,7 @@ it('waits for a profile choice when no profile can do a kind of step', async () 
   const dialog = await screen.findByRole('dialog', {
     name: 'Use template Translate a Document',
   });
-  expect(dialog).toHaveTextContent(
-    'Document to translate (a file: Browse or paste a path)',
-  );
+  expect(dialog).toHaveTextContent('Document to translate (a file)');
   const writer = await within(dialog).findByLabelText(/Writer · Translate/);
   expect(writer).toHaveValue('');
   const create = within(dialog).getByRole('button', { name: 'Create workflow' });

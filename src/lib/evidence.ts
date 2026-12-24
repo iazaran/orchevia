@@ -246,8 +246,8 @@ export interface Evidence {
 // --- the first line
 
 /** “1 check ran.” or “3 checks ran.”: two whole sentences, with one number. */
-const counted = (count: number, one: string, many: string): string =>
-  (count === 1 ? one : many).replace('{n}', String(count));
+const either = (count: number, one: string, more: (n: string) => string): string =>
+  count === 1 ? one : more(String(count));
 
 export const PRACTICE_WORDS: Record<Practice, { label: string; hint: string }> = {
   dryRun: {
@@ -274,40 +274,48 @@ export function firstLine({ counts, status }: Evidence): string {
     said.push(
       skipped === 0
         ? 'No step of this run checked anything.'
-        : counted(
+        : either(
             skipped,
             'No check ran, 1 was skipped.',
-            'No check ran, {n} were skipped.',
+            (n) => `No check ran, ${n} were skipped.`,
           ),
     );
-  else if (skipped === 0) said.push(counted(ran, '1 check ran.', '{n} checks ran.'));
+  else if (skipped === 0)
+    said.push(either(ran, '1 check ran.', (n) => `${n} checks ran.`));
   else if (ran === 1)
     said.push(
-      counted(skipped, '1 check ran, 1 was skipped.', '1 check ran, {n} were skipped.'),
+      either(
+        skipped,
+        '1 check ran, 1 was skipped.',
+        (n) => `1 check ran, ${n} were skipped.`,
+      ),
     );
   else
     said.push(
-      counted(
+      either(
         skipped,
         `${String(ran)} checks ran, 1 was skipped.`,
-        `${String(ran)} checks ran, {n} were skipped.`,
+        (n) => `${String(ran)} checks ran, ${n} were skipped.`,
       ),
     );
-  if (failed > 0) said.push(counted(failed, '1 check failed.', '{n} checks failed.'));
+  if (failed > 0)
+    said.push(either(failed, '1 check failed.', (n) => `${n} checks failed.`));
   if (repaired > 0)
     said.push(
-      counted(
+      either(
         repaired,
         '1 check failed at first and passed later.',
-        '{n} checks failed at first and passed later.',
+        (n) => `${n} checks failed at first and passed later.`,
       ),
     );
   if (outdated > 0)
-    said.push(counted(outdated, '1 thing changed since.', '{n} things changed since.'));
+    said.push(
+      either(outdated, '1 thing changed since.', (n) => `${n} things changed since.`),
+    );
   said.push(
     open === 0
       ? 'Nothing is open.'
-      : counted(open, '1 thing is open.', '{n} things are open.'),
+      : either(open, '1 thing is open.', (n) => `${n} things are open.`),
   );
   return said.join(' ');
 }
@@ -418,15 +426,15 @@ function subjectLine(one: Subject, index: number): ProofLine {
   if (one.rows !== undefined) {
     const { added, already, waiting } = one.rows;
     notes.push({
-      words: counted(added, '1 row was added.', '{n} rows were added.'),
+      words: either(added, '1 row was added.', (n) => `${n} rows were added.`),
     });
     if (already > 0)
       notes.push({
-        words: counted(already, '1 was there already.', '{n} were there already.'),
+        words: either(already, '1 was there already.', (n) => `${n} were there already.`),
       });
     if (waiting > 0)
       notes.push({
-        words: counted(waiting, '1 waits for a person.', '{n} wait for a person.'),
+        words: either(waiting, '1 waits for a person.', (n) => `${n} wait for a person.`),
       });
   }
   if (one.now === 'changed')
@@ -503,10 +511,11 @@ export function countsOfTests({
   failed,
   skipped,
 }: NonNullable<Check['tests']>): string {
-  const said = [counted(passed, '1 test passed.', '{n} tests passed.')];
-  if (failed > 0) said.push(counted(failed, '1 test failed.', '{n} tests failed.'));
+  const said = [either(passed, '1 test passed.', (n) => `${n} tests passed.`)];
+  if (failed > 0)
+    said.push(either(failed, '1 test failed.', (n) => `${n} tests failed.`));
   if (skipped > 0)
-    said.push(counted(skipped, '1 test was skipped.', '{n} tests were skipped.'));
+    said.push(either(skipped, '1 test was skipped.', (n) => `${n} tests were skipped.`));
   return said.join(' ');
 }
 
@@ -544,10 +553,10 @@ function checkLine(one: Check): ProofLine {
       words:
         files === 0
           ? `It ran on commit ${brief(commit)}.`
-          : counted(
+          : either(
               files,
               `It ran on commit ${brief(commit)} with 1 changed file.`,
-              `It ran on commit ${brief(commit)} with {n} changed files.`,
+              (n) => `It ran on commit ${brief(commit)} with ${n} changed files.`,
             ),
     });
     if (nowCommit !== undefined && nowCommit !== commit)
@@ -612,7 +621,7 @@ function statementLine(
     title: one.words,
     about: present([
       one.step,
-      one.findings > 0 && counted(one.findings, '1 finding', '{n} findings'),
+      one.findings > 0 && either(one.findings, '1 finding', (n) => `${n} findings`),
     ]),
     ...(one.at !== undefined && { at: one.at }),
     notes,
@@ -788,7 +797,7 @@ function decisionLine(one: Decision, index: number): ProofLine {
     });
   if (one.kind === 'entries')
     notes.push({
-      words: counted(one.count ?? 1, '1 entry.', '{n} entries.'),
+      words: either(one.count ?? 1, '1 entry.', (n) => `${n} entries.`),
     });
   const became =
     one.kind === 'entries'
@@ -917,13 +926,17 @@ function openLine(one: OpenThing, index: number): ProofLine {
     key: `open ${String(index)}`,
     ours: true,
     title: many
-      ? counted(one.count ?? 0, '1 step was not reached', '{n} steps were not reached')
+      ? either(
+          one.count ?? 0,
+          '1 step was not reached',
+          (n) => `${n} steps were not reached`,
+        )
       : one.kind === 'step' && one.step === undefined
         ? 'The run did not finish'
         : OPEN[one.kind],
     about: present([
       one.step,
-      one.kind === 'entries' && counted(one.count ?? 1, '1 entry', '{n} entries'),
+      one.kind === 'entries' && either(one.count ?? 1, '1 entry', (n) => `${n} entries`),
     ]),
     notes: [
       ...(words === '' ? [] : [{ words: '', quote: words }]),

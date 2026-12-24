@@ -872,31 +872,48 @@ export function reasonText(reason: Reason): string {
   }
 }
 
-const ORDER = ['1st', '2nd', '3rd'];
-const nth = (number: number, what: string): string => {
-  if (number === -1) return `the last ${what}`;
-  if (number < 0) return `the ${nthWord(-number)} last ${what}`;
-  return `the ${nthWord(number)} ${what}`;
-};
-const nthWord = (number: number): string => ORDER[number - 1] ?? `${String(number)}th`;
+/** “word 3”, “word 2 from the end” or “the last word” */
+export function nthText(number: number, what: 'line' | 'part' | 'word'): string {
+  const n = String(Math.abs(number));
+  switch (what) {
+    case 'line':
+      return number === -1
+        ? 'the last line'
+        : number < 0
+          ? `line ${n} from the end`
+          : `line ${n}`;
+    case 'part':
+      return number === -1
+        ? 'the last part'
+        : number < 0
+          ? `part ${n} from the end`
+          : `part ${n}`;
+    case 'word':
+      return number === -1
+        ? 'the last word'
+        : number < 0
+          ? `word ${n} from the end`
+          : `word ${n}`;
+  }
+}
 
 /** Where a value comes from, for a person. */
 export function placeText(from: Place): string {
   const line = ('line' in from ? from.line : undefined) ?? 1;
-  const inLine = line === 1 ? '' : ` of ${nth(line, 'line')}`;
+  const inLine = line === 1 ? '' : `${nthText(line, 'line')}, `;
   switch (from.place) {
     case 'after':
       return `what stands after ${quoted(from.text)}`;
     case 'part':
-      return `${nth(from.number, 'part')}${inLine}, between ${signName(from.by ?? ',')}`;
+      return `${inLine}${nthText(from.number, 'part')}, between ${signName(from.by ?? ',')}`;
     case 'between':
       if (!from.after) return `what stands before ${quoted(from.before ?? '')}`;
       if (!from.before) return `what stands after ${quoted(from.after)}`;
       return `what stands between ${quoted(from.after)} and ${quoted(from.before)}`;
     case 'word':
-      return `${nth(from.number, 'word')}${inLine}`;
+      return `${inLine}${nthText(from.number, 'word')}`;
     case 'line':
-      return nth(from.number, 'line');
+      return nthText(from.number, 'line');
     case 'field':
       return `the field ${quoted(from.path)}`;
     case 'all':

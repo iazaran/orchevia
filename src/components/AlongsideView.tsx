@@ -189,8 +189,8 @@ function Standing({
       </div>
       {trouble !== undefined && isOpen(stage) && (
         <Notice inline variant="warn">
-          <span dir="auto">{trouble.what}</span> It tries again by itself, since{' '}
-          {formatTime(trouble.since)}.
+          <span dir="auto">{trouble.what}</span> This began at {formatTime(trouble.since)}
+          . It tries again by itself.
         </Notice>
       )}
       {stage === 'changed' && (

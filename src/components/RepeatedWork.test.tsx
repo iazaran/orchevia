@@ -169,7 +169,7 @@ it('offers the last answer for always only when all of it is known', async () =>
   expect(screen.queryByRole('button', { name: /^Always use/ })).toBeNull();
   await user.click(button('Back'));
   await user.click(button(/^Automate it: Write a friendly reply/));
-  await user.click(button('Always use the same text'));
+  await user.click(button(/^Always use this one/));
   expect(screen.getByLabelText('What the AI should do')).toHaveDisplayValue(
     /the shower was cold/,
   );

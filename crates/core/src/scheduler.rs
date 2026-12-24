@@ -1067,12 +1067,16 @@ impl Scheduler {
                     WatcherAction::Trigger {
                         pr_numbers: vec![number],
                         head_shas: shas,
-                        reason: format!("{} new feedback item(s)", fresh.len()),
+                        reason: crate::watch_poll::count(
+                            fresh.len(),
+                            "new comment",
+                            "new comments",
+                        ),
                     },
                     format!(
-                        "watcher '{}' triggered: {} new feedback item(s) on #{number}: {run_id}",
+                        "watcher '{}' triggered: {} on #{number}: {run_id}",
                         watcher.name,
-                        fresh.len()
+                        crate::watch_poll::count(fresh.len(), "new comment", "new comments")
                     ),
                 ))
             }

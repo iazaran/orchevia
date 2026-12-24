@@ -249,7 +249,7 @@ export function TaskForm({
                       <button
                         type="button"
                         className="btn btn-ghost"
-                        aria-label={`Always use the same ${inputOf(part).label?.toLowerCase() ?? 'text'}`}
+                        aria-label={`Always use this one: ${inputOf(part).label ?? part.name}`}
                         onClick={() =>
                           setPrompt((text) => text.split(mark(part.name)).join(part.last))
                         }

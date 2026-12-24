@@ -243,6 +243,17 @@ export function t(
 const group = (nodes: ReactNode[]): ReactNode =>
   nodes.length === 1 ? nodes[0] : createElement(Fragment, null, ...nodes);
 
+/** “A”, “A and B” or “A, B and C”, with the word of the language. */
+export const andList = (names: readonly string[]): string =>
+  names.length < 2
+    ? (names[0] ?? '')
+    : t('{0} and {1}', [names.slice(0, -1).join(', '), names[names.length - 1] ?? '']);
+/** The same with “or”. */
+export const orList = (names: readonly string[]): string =>
+  names.length < 2
+    ? (names[0] ?? '')
+    : t('{0} or {1}', [names.slice(0, -1).join(', '), names[names.length - 1] ?? '']);
+
 // --- Texts that come as values --------------------------------------------------
 
 /** Longer ones are documents of people, never a message. */

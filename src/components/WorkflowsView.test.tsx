@@ -1038,7 +1038,7 @@ it('lists the setup a saved template will ask for, without blocking the save', a
   await user.click(screen.getByRole('button', { name: 'Save template' }));
   await waitFor(async () => expect((await backend.listTemplates()).user).toHaveLength(1));
   expect(
-    await screen.findByText(/Using it will first ask for 1 setup item\./),
+    await screen.findByText(/Who uses it is first asked for 1 thing to set up\./),
   ).toBeInTheDocument();
 });
 

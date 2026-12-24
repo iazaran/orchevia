@@ -7,7 +7,6 @@ import {
   findConnection,
   isMicrosoftApp,
   SAGE_CALLBACK,
-  smallStart,
   type AppCompany,
   type AppConnection,
   type AppField,
@@ -43,7 +42,7 @@ function KeyHelp({
   const { steps, link, note, keyLabel } = app.signIn;
   return (
     <details className="app-key-help" open={open}>
-      <summary>Where do I find this {smallStart(keyLabel)}?</summary>
+      <summary>{keyLabel}: where do I find it?</summary>
       <ol>
         {steps.map((step) => (
           <li key={step}>{step}</li>
@@ -414,7 +413,7 @@ function KeyConnect({
                 <label className="field-label" htmlFor={`${id}-key`}>
                   {existing === undefined
                     ? keyLabel
-                    : `New ${smallStart(keyLabel)} (leave empty to keep the saved one)`}
+                    : `${keyLabel} (leave empty to keep the saved one)`}
                 </label>
                 <input
                   id={`${id}-key`}

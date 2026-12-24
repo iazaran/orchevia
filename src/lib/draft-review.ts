@@ -473,7 +473,13 @@ export function reviewDraft(
             ...directory,
           });
       else
-        risks.add(step + ' needs ' + kind + ' input “' + input.name + '” at run time.');
+        risks.add(
+          kind === 'folder'
+            ? `${step} needs a folder for “${input.name}” when it runs.`
+            : kind === 'files'
+              ? `${step} needs files for “${input.name}” when it runs.`
+              : `${step} needs a file for “${input.name}” when it runs.`,
+        );
     }
     for (const ref of new Set([
       ...(c.inputRefs ?? []),

@@ -32,7 +32,9 @@ fn telling(text: &str) -> Vec<Kind> {
 fn names(kinds: &[Kind]) -> String {
     let mut names: Vec<String> = kinds.iter().map(|kind| kind.name().to_string()).collect();
     for name in names.iter_mut().skip(1) {
-        if let Some(first) = name.get_mut(0..1) {
+        // "IP addresses" and "VAT numbers" keep their capitals.
+        let is_short_form = name.chars().nth(1).is_some_and(char::is_uppercase);
+        if let Some(first) = name.get_mut(0..1).filter(|_| !is_short_form) {
             first.make_ascii_lowercase();
         }
     }

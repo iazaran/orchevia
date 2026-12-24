@@ -6548,9 +6548,13 @@ fn do_git_op(op: &crate::workflow::GitOp, root: &str) -> Result<(String, String)
         Op::Activity => Err("Activity requires run history.".into()),
         Op::DiffSummary => {
             let summary = crate::git::diff_summary(root)?;
+            let changed = match summary.files_changed {
+                1 => "1 file changed".to_string(),
+                many => format!("{many} files changed"),
+            };
             let display = format!(
-                "{} file(s) changed, +{} -{}\n",
-                summary.files_changed, summary.insertions, summary.deletions
+                "{changed}, +{} -{}\n",
+                summary.insertions, summary.deletions
             );
             let structured = serde_json::to_string(&summary).map_err(|e| e.to_string())?;
             Ok((display, structured))

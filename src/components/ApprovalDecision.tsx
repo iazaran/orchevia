@@ -206,7 +206,9 @@ export function ApprovalDecision({
                   <span>
                     This runs again: {exact.again.steps.join(', ')}.
                     {exact.again.aiSteps > 0 &&
-                      ` ${exact.again.aiSteps === 1 ? 'One of them asks' : `${String(exact.again.aiSteps)} of them ask`} an AI.`}{' '}
+                      (exact.again.aiSteps === 1
+                        ? ' One of them asks an AI.'
+                        : ` ${String(exact.again.aiSteps)} of them ask an AI.`)}{' '}
                     Then you are asked again.
                   </span>
                 </div>

@@ -182,7 +182,7 @@ export function waitingText({ kind, label, ms, pieces }: Waiting): string {
   const stand =
     pieces === undefined || pieces.high < 0.05
       ? ''
-      : ` At any moment ${countRange(pieces)} stand here.`;
+      : ` Waiting here at any moment: ${countRange(pieces)}.`;
   switch (kind) {
     case 'start':
       return `Before it begins, a piece of work waits ${time} for its turn.${stand}`;

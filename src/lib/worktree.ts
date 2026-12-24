@@ -181,8 +181,9 @@ export function worktreeText(
 export function leavingFolders(folders: readonly string[]): string {
   if (folders.length === 0) return '';
   const shown = folders.slice(0, 3).join(', ');
-  const more = folders.length > 3 ? ` and ${String(folders.length - 3)} more` : '';
+  const all =
+    folders.length > 3 ? `${shown} and ${String(folders.length - 3)} more` : shown;
   return folders.length === 1
     ? ` Its worktree goes too when Git has everything in it. Otherwise the folder stays: ${shown}`
-    : ` ${String(folders.length)} worktrees go too when Git has everything in them. Otherwise the folders stay: ${shown}${more}`;
+    : ` ${String(folders.length)} worktrees go too when Git has everything in them. Otherwise the folders stay: ${all}`;
 }

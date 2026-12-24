@@ -41,12 +41,6 @@
  "Artifacts downloaded to {0}": [
   0
  ],
- "Ask {0} at {1}. It can only write its answer.": [
-  1
- ],
- "Ask {0} at {1}. It can {2}.": [
-  1
- ],
  "Asking {0}…": [
   0
  ],
@@ -216,6 +210,9 @@
   0
  ],
  "More room for {0}": [
+  0
+ ],
+ "More than one entry in {0} fits.": [
   0
  ],
  "Moved {0}": [
@@ -623,9 +620,6 @@
  "{0} has {1} questions for you": [
   0
  ],
- "{0} has {1} that fit.": [
-  0
- ],
  "{0} holds more than {1} files and folders. Watch a smaller folder.": [
   0
  ],
@@ -700,32 +694,14 @@
  "{0} needs an AI. Choose another one.": [
   0
  ],
- "{0} needs an existing {1} {2} · {3}": [
-  2
+ "{0} needs the file {1}": [
+  1
  ],
- "{0} needs an existing {1} {2} · {3} (inferred)": [
-  2
- ],
- "{0} needs an existing {1} {2} · {3} · verify this local export is current": [
-  2
- ],
- "{0} needs an existing {1} {2} · {3} · verify this local export is current (inferred)": [
-  2
+ "{0} needs the folder {1}": [
+  1
  ],
  "{0} needs {1} with {2}": [
   2
- ],
- "{0} needs {1} · {2}": [
-  1
- ],
- "{0} needs {1} · {2} (inferred)": [
-  1
- ],
- "{0} needs {1} · {2} · verify this local export is current": [
-  1
- ],
- "{0} needs {1} · {2} · verify this local export is current (inferred)": [
-  1
  ],
  "{0} on {1} (clean)": [
   1

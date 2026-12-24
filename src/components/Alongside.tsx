@@ -251,10 +251,8 @@ export function useHandOver(onDone: (message: string) => void): {
           )}
           <p>
             {asked.glance.counts.items + asked.glance.counts.earlier === 1
-              ? '1 item came while Orchevia worked alongside you.'
-              : `${String(asked.glance.counts.items + asked.glance.counts.earlier)} items came while Orchevia worked alongside you.`}{' '}
-            You worked on them yourself, so usually they are done. If the automation works
-            with them now, it does for real what it only suggested.
+              ? '1 item came while Orchevia worked alongside you. You worked on it yourself, so usually it is done. If the automation works with it now, it does for real what it only suggested.'
+              : `${String(asked.glance.counts.items + asked.glance.counts.earlier)} items came while Orchevia worked alongside you. You worked on them yourself, so usually they are done. If the automation works with them now, it does for real what it only suggested.`}
           </p>
         </div>
         <div className="modal-footer">

@@ -732,30 +732,34 @@ export function assistanceChanges(base: Workflow, proposed: Workflow): Assistanc
       node.type,
       `Change “${label}” from ${oldKind} to ${kind}`,
     );
-    let settings = 'settings';
+    let part: 'prompt' | 'command' | null = null;
     let namedFields: string[] = [];
     if (node.type === 'agent' && old.config.prompt !== node.config.prompt) {
-      settings = 'the prompt';
+      part = 'prompt';
       namedFields = ['prompt'];
     }
     if (
       node.type === 'command' &&
       JSON.stringify(commandArgv(old.config)) !== JSON.stringify(commandArgv(node.config))
     ) {
-      settings = 'the command';
+      part = 'command';
       namedFields = ['executable', 'scriptFile', 'args'];
     }
-    if (
-      namedFields.length > 0 &&
-      otherSettings(old.config, namedFields) !== otherSettings(node.config, namedFields)
-    ) {
-      settings += ' and other settings';
-    }
+    const more =
+      otherSettings(old.config, namedFields) !== otherSettings(node.config, namedFields);
     add(
       `${node.id}.config`,
       old.config,
       node.config,
-      `Change ${settings} for “${label}”`,
+      part === 'prompt'
+        ? more
+          ? `Change the prompt and other settings for “${label}”`
+          : `Change the prompt for “${label}”`
+        : part === 'command'
+          ? more
+            ? `Change the command and other settings for “${label}”`
+            : `Change the command for “${label}”`
+          : `Change settings for “${label}”`,
     );
     if (add(`${node.id}.position`, old.position, node.position)) moved += 1;
   }

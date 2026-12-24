@@ -325,7 +325,11 @@ export function TrialView({
       )}
       {!running && mayEdit() && open.read > 0 && (
         <div className="trial-more">
-          <strong>{many(open.read, 'example')} read something else now</strong>
+          <strong>
+            {open.read === 1
+              ? '1 example reads something else now'
+              : `${String(open.read)} examples read something else now`}
+          </strong>
           <p>
             Orchevia can open the pages, files and apps of these steps anew. It only reads
             there.

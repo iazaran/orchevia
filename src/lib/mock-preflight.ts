@@ -493,13 +493,17 @@ function startProblems(
     const empty = (own[input.name] ?? input.default ?? '').trim() === '';
     // The form marks its empty fields itself.
     if (empty && (input.required !== true || by.kind === 'person')) continue;
+    const openIt =
+      by.kind === 'watcher'
+        ? `Open the watcher and give “${label}” a value that fits.`
+        : `Open the schedule and give “${label}” a value that fits.`;
     if (empty) {
       found.push({
         code: 'input-required',
         kind: 'input',
         severity: 'stops',
         problem: `“${label}” has no value, and nobody is there to fill it in when it starts by itself.`,
-        fix: `Open the ${by.kind} and give “${label}” a value that fits.`,
+        fix: openIt,
         place,
       });
       continue;
@@ -518,7 +522,7 @@ function startProblems(
         fix:
           by.kind === 'person'
             ? `Give “${label}” another value in the start form.`
-            : `Open the ${by.kind} and give “${label}” a value that fits.`,
+            : openIt,
         place,
       });
     }

@@ -6,6 +6,7 @@
 import { capital } from './capital';
 import list from './ai-services.json';
 import { fixedHost } from './keys';
+import { shown } from './language';
 
 export type AiFileAccess = 'none' | 'read' | 'write';
 
@@ -234,8 +235,9 @@ export function connectionAccess(connection: AiConnection): string {
     connection.web === true ? 'reads web pages' : null,
     (connection.apps ?? []).length > 0 ? 'uses the chosen apps' : null,
   ].filter((part): part is string => part !== null);
-  const text = may.length === 0 ? 'only answers' : may.join(', ');
-  return capital(text);
+  return may.length === 0
+    ? 'Only answers'
+    : capital(may.map((part) => shown(part)).join(', '));
 }
 
 /** One line instead of a command (Rust `Connection::shown`). */

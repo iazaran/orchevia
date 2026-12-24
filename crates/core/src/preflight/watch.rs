@@ -286,7 +286,7 @@ fn body(next: Option<DateTime<Utc>>, first: &Finding, more: usize) -> String {
     let mut lines = Vec::new();
     if let Some(next) = next {
         let next = next.with_timezone(&chrono::Local);
-        lines.push(format!("Next start: {}.", next.format("%A %-d %B, %H:%M")));
+        lines.push(format!("Next start: {}.", next.format("%Y-%m-%d %H:%M")));
     }
     let fix = first.fix.as_deref().unwrap_or("");
     lines.push(match &first.step {

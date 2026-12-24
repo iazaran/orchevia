@@ -581,38 +581,36 @@ impl Rules<'_> {
         for (party, called, name, address, country, scheme) in [
             (
                 &invoice.seller,
-                "seller",
+                "Seller",
                 "BR-06",
                 "BR-08",
                 "BR-09",
                 "BR-62",
             ),
-            (&invoice.buyer, "buyer", "BR-07", "BR-10", "BR-11", "BR-63"),
+            (&invoice.buyer, "Buyer", "BR-07", "BR-10", "BR-11", "BR-63"),
         ] {
             let found = &mut *self.found;
-            found.need(
-                party.name.is_some(),
-                name,
-                format!("The name of the {called} is missing."),
-            );
-            let is_optional = has_little && called == "buyer";
+            found.about(called);
+            found.need(party.name.is_some(), name, "The name is missing.");
+            let is_optional = has_little && called == "Buyer";
             if party.address.is_none() && !is_optional {
-                found.wrong(address, format!("The address of the {called} is missing."));
+                found.wrong(address, "The address is missing.");
             } else if party.country().is_none() && !is_optional {
-                found.wrong(country, format!("The country of the {called} is missing."));
+                found.wrong(country, "The country is missing.");
             }
             if let Some(endpoint) = &party.endpoint {
                 found.need(
                     endpoint.scheme.is_some(),
                     scheme,
                     format!(
-                        "The electronic address {} of the {called} does not say from which list it is.",
+                        "The electronic address {} does not say from which list it is.",
                         quoted(&endpoint.text)
                     ),
                 );
             }
-            self.party_codes(party, called);
+            self.party_codes(party);
         }
+        self.found.about("");
         let seller = &invoice.seller;
         self.found.need(
             !seller.ids.is_empty() || seller.legal_id.is_some() || seller.vat_id.is_some(),
@@ -639,53 +637,53 @@ impl Rules<'_> {
                     "The seller stands there a second time, as somebody else who gets the money.",
                 );
             }
-            self.party_codes(payee, "one who gets the money");
+            self.found.about("Who gets the money");
+            self.party_codes(payee);
+            self.found.about("");
         }
         if let Some(agent) = &invoice.representative {
             let found = &mut *self.found;
+            found.about("Tax representative");
             let name = agent.name.as_ref().or(agent.trading_name.as_ref());
-            found.need(
-                name.is_some(),
-                "BR-18",
-                "The name of the tax representative is missing.",
-            );
+            found.need(name.is_some(), "BR-18", "The name is missing.");
             if agent.address.is_none() {
-                found.wrong("BR-19", "The address of the tax representative is missing.");
+                found.wrong("BR-19", "The address is missing.");
             } else if agent.country().is_none() {
-                found.wrong("BR-20", "The country of the tax representative is missing.");
+                found.wrong("BR-20", "The country is missing.");
             }
             found.need(
                 agent.vat_id.is_some(),
                 "BR-56",
-                "The VAT number of the tax representative is missing.",
+                "The VAT number is missing.",
             );
-            self.party_codes(agent, "tax representative");
+            self.party_codes(agent);
+            self.found.about("");
         }
         if let Some(address) = invoice
             .delivery
             .as_ref()
             .and_then(|one| one.address.as_ref())
         {
+            self.found.about("Place of delivery");
             match &address.country {
-                None => self
-                    .found
-                    .wrong("BR-57", "The country of the place of delivery is missing."),
-                Some(code) => self.country(code, "place of delivery"),
+                None => self.found.wrong("BR-57", "The country is missing."),
+                Some(code) => self.country(code),
             }
+            self.found.about("");
         }
     }
 
-    fn country(&mut self, code: &str, called: &str) {
+    fn country(&mut self, code: &str) {
         self.found.need(
             known(codes::COUNTRIES, code),
             "BR-CL-14",
-            format!("{} is not the code of a country ({called}).", quoted(code)),
+            format!("{} is not the code of a country.", quoted(code)),
         );
     }
 
-    fn party_codes(&mut self, party: &Party, called: &str) {
+    fn party_codes(&mut self, party: &Party) {
         if let Some(code) = party.country() {
-            self.country(code, called);
+            self.country(code);
         }
         let found = &mut *self.found;
         if let Some(vat) = &party.vat_id {
@@ -694,7 +692,7 @@ impl Rules<'_> {
                 prefix == "EL" || known(codes::COUNTRIES, &prefix),
                 "BR-CO-09",
                 format!(
-                    "The VAT number {} of the {called} does not begin with a country, such as BE or DE.",
+                    "The VAT number {} does not begin with a country, such as BE or DE.",
                     quoted(vat)
                 ),
             );
@@ -704,20 +702,14 @@ impl Rules<'_> {
             found.need(
                 known(codes::ID_SCHEMES, &scheme),
                 "BR-CL-10",
-                format!(
-                    "{} is not a list of numbers that exists ({called}).",
-                    quoted(&scheme)
-                ),
+                format!("{} is not a list of numbers that exists.", quoted(&scheme)),
             );
         }
         if let Some(scheme) = party.legal_id.as_ref().and_then(schemes) {
             found.need(
                 known(codes::ID_SCHEMES, &scheme),
                 "BR-CL-11",
-                format!(
-                    "{} is not a company register that exists ({called}).",
-                    quoted(&scheme)
-                ),
+                format!("{} is not a company register that exists.", quoted(&scheme)),
             );
         }
         if let Some(scheme) = party.endpoint.as_ref().and_then(schemes) {
@@ -725,7 +717,7 @@ impl Rules<'_> {
                 known(codes::ADDRESS_SCHEMES, &scheme),
                 "BR-CL-25",
                 format!(
-                    "{} is not a list of electronic addresses that exists ({called}).",
+                    "{} is not a list of electronic addresses that exists.",
                     quoted(&scheme)
                 ),
             );
@@ -787,21 +779,17 @@ impl Rules<'_> {
             };
             let found = &mut *self.found;
             found.about(place_of(called, extra));
-            found.need(
-                extra.amount.is_some(),
-                amount,
-                format!("The amount of the {called} is missing."),
-            );
+            found.need(extra.amount.is_some(), amount, "The amount is missing.");
             found.need(
                 extra.category.is_some(),
                 category,
-                format!("It is not said which VAT belongs to the {called}."),
+                "It is not said which VAT belongs to it.",
             );
             found.need(
                 extra.reason.is_some() || extra.reason_code.is_some(),
                 // The same as BR-CO-21 and BR-CO-22.
                 reason,
-                format!("The reason of the {called} is missing."),
+                "The reason is missing.",
             );
             let places = if is_charge {
                 ("BR-DEC-05", "BR-DEC-06")
@@ -973,21 +961,29 @@ impl Rules<'_> {
                 );
                 continue;
             };
-            let (called, amount, reason, places) = if is_charge {
-                ("extra charge", "BR-43", "BR-44", ("BR-DEC-27", "BR-DEC-28"))
+            let (no_amount, no_reason, amount, reason, places) = if is_charge {
+                (
+                    "The amount of an extra charge is missing.",
+                    "The reason of an extra charge is missing.",
+                    "BR-43",
+                    "BR-44",
+                    ("BR-DEC-27", "BR-DEC-28"),
+                )
             } else {
-                ("discount", "BR-41", "BR-42", ("BR-DEC-24", "BR-DEC-25"))
+                (
+                    "The amount of a discount is missing.",
+                    "The reason of a discount is missing.",
+                    "BR-41",
+                    "BR-42",
+                    ("BR-DEC-24", "BR-DEC-25"),
+                )
             };
             let found = &mut *self.found;
-            found.need(
-                extra.amount.is_some(),
-                amount,
-                format!("The amount of the {called} is missing."),
-            );
+            found.need(extra.amount.is_some(), amount, no_amount);
             found.need(
                 extra.reason.is_some() || extra.reason_code.is_some(),
                 reason,
-                format!("The reason of the {called} is missing."),
+                no_reason,
             );
             cents(
                 found,
@@ -1061,9 +1057,9 @@ impl Rules<'_> {
             );
         }
         if extent != Extent::Sums {
-            for (is_charge, rule, stated, called) in [
-                (false, "BR-CO-11", &totals.allowances, "discounts"),
-                (true, "BR-CO-12", &totals.charges, "extra charges"),
+            for (is_charge, rule, stated) in [
+                (false, "BR-CO-11", &totals.allowances),
+                (true, "BR-CO-12", &totals.charges),
             ] {
                 let mut extras = invoice
                     .extras
@@ -1077,10 +1073,18 @@ impl Rules<'_> {
                 match stated {
                     None => found.wrong(
                         rule,
-                        format!("There are {called}, but their sum is missing."),
+                        if is_charge {
+                            "There are extra charges, but their sum is missing."
+                        } else {
+                            "There are discounts, but their sum is missing."
+                        },
                     ),
                     Some(_) => found.sum(rule, value(stated), sum, &|right, stated| {
-                        format!("The {called} add up to {right}, but the invoice says {stated}.")
+                        if is_charge {
+                            format!("The extra charges add up to {right}, but the invoice says {stated}.")
+                        } else {
+                            format!("The discounts add up to {right}, but the invoice says {stated}.")
+                        }
                     }),
                 }
             }
@@ -1375,15 +1379,14 @@ impl Rules<'_> {
         let only_vat = matches!(code, "K" | "G");
         let has_seller =
             seller.vat_id.is_some() || agent_vat || (!only_vat && seller.tax_id.is_some());
-        let what = if only_vat {
-            "VAT number"
-        } else {
-            "VAT or tax number"
-        };
         found.need(
             has_seller,
             &rule(number),
-            format!("With {name}, the {what} of the seller is needed, and it is missing."),
+            if only_vat {
+                format!("With {name}, the VAT number of the seller is needed, and it is missing.")
+            } else {
+                format!("With {name}, the VAT number or tax number of the seller is needed, and it is missing.")
+            },
         );
         let has_buyer = match code {
             "K" => buyer.vat_id.is_some(),
@@ -1571,11 +1574,11 @@ impl Rules<'_> {
                     found.wrong("", says);
                 }
             }
-            let (called, rule) = match one.name.as_str() {
-                "AccountingSupplierParty" => ("seller", "UBL-SR-12"),
-                "AccountingCustomerParty" => ("buyer", "UBL-SR-18"),
-                "SellerTradeParty" => ("seller", ""),
-                "BuyerTradeParty" => ("buyer", ""),
+            let (is_seller, rule) = match one.name.as_str() {
+                "AccountingSupplierParty" => (true, "UBL-SR-12"),
+                "AccountingCustomerParty" => (false, "UBL-SR-18"),
+                "SellerTradeParty" => (true, ""),
+                "BuyerTradeParty" => (false, ""),
                 _ => return,
             };
             let ubl = one.all_at("Party/PartyTaxScheme");
@@ -1584,7 +1587,12 @@ impl Rules<'_> {
             let count = ubl.iter().filter(|tax| super::ubl::is_vat(tax)).count()
                 + cii.iter().filter(is_vat_id).count();
             if count > 1 {
-                found.wrong(rule, format!("The {called} has {count} VAT numbers. Only one is allowed."));
+                let says = if is_seller {
+                    format!("The seller has {count} VAT numbers. Only one is allowed.")
+                } else {
+                    format!("The buyer has {count} VAT numbers. Only one is allowed.")
+                };
+                found.wrong(rule, says);
             }
         });
         let payments = &self.invoice.payments;

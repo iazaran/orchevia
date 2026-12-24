@@ -300,8 +300,12 @@ impl Scheduler {
         if first {
             self.save_watch_state(watcher, &state)?;
             return quiet(format!(
-                "first check done, {} known. The next failure starts a run",
-                count(state.handled.len(), "failure already", "failures already")
+                "first check done, {}. The next failure starts a run",
+                count(
+                    state.handled.len(),
+                    "failure already known",
+                    "failures already known"
+                )
             ));
         }
         // Some events are recorded without a run, each with an Inbox entry.
@@ -497,8 +501,8 @@ impl Scheduler {
             self.save_looked_at(watcher, now)?;
             self.save_watch_state(watcher, &FolderState::first(&files))?;
             return quiet(format!(
-                "first check done, {} known. New or changed files start a run",
-                count(files.len(), "file already", "files already")
+                "first check done, {}. New or changed files start a run",
+                count(files.len(), "file already known", "files already known")
             ));
         };
         let workflow = self

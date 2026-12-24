@@ -63,7 +63,9 @@ function Costs({ score }: { score: Score }): React.JSX.Element {
       {formatUsd(costUsd * 100)}
       {unknownCosts > 0 && (
         <small>
-          {String(unknownCosts)} of {times(answers, 'answer')} without a cost
+          {unknownCosts === 1
+            ? `1 of ${String(answers)} answers without a cost`
+            : `${String(unknownCosts)} of ${String(answers)} answers without a cost`}
         </small>
       )}
     </>

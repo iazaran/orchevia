@@ -69,7 +69,11 @@ export const kindName = (kind: PrivateKind): string => named(kind)?.name ?? '';
 export function kindNames(kinds: readonly PrivateKind[]): string {
   const names = kinds.map((kind, index) => {
     const name = kindName(kind);
-    return index === 0 ? name : name.charAt(0).toLowerCase() + name.slice(1);
+    // "IP addresses" and "VAT numbers" keep their capitals.
+    const isShortForm = /^\p{Lu}{2}/u.test(name);
+    return index === 0 || isShortForm
+      ? name
+      : name.charAt(0).toLowerCase() + name.slice(1);
   });
   const last = names.pop() ?? '';
   return names.length === 0 ? last : `${names.join(', ')} and ${last}`;

@@ -144,14 +144,6 @@ impl StartedBy<'_> {
     fn itself(self) -> bool {
         !matches!(self, Self::Person(_))
     }
-
-    /// `schedule`, for a sentence.
-    fn name(self) -> &'static str {
-        match self {
-            Self::Watcher(_) => "watcher",
-            _ => "schedule",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -538,10 +530,12 @@ impl<'a> Look<'a> {
             ),
         };
         let fix = if itself {
-            format!(
-                "Open the {} and give “{label}” a value that fits.",
-                self.by.name()
-            )
+            match self.by {
+                StartedBy::Watcher(_) => {
+                    format!("Open the watcher and give “{label}” a value that fits.")
+                }
+                _ => format!("Open the schedule and give “{label}” a value that fits."),
+            }
         } else {
             format!("Give “{label}” another value in the start form.")
         };

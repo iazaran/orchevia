@@ -59,6 +59,15 @@ function cell(value: string): string {
 const number = (value: number, digits: number): string =>
   String(Number(value.toFixed(digits)));
 
+// The words of the first column are the same in every language, because the
+// report says how to calculate with them.
+const [PIECE, BY_HAND, OWN_PART, TAKEN_OUT] = [
+  'piece of work',
+  'by hand',
+  'own part',
+  'taken out',
+];
+
 const day = (iso: string): string => new Date(iso).toISOString().slice(0, 10);
 
 function pieceLine(piece: Piece, workflow: string): string {
@@ -71,7 +80,7 @@ function pieceLine(piece: Piece, workflow: string): string {
           1,
         );
   return [
-    'piece of work',
+    PIECE,
     cell(workflow),
     // Enough to find it in Orchevia.
     cell(piece.runId.slice(0, 8)),
@@ -98,7 +107,7 @@ function pieceLine(piece: Piece, workflow: string): string {
 
 const timeLine = (timed: Timed, workflow: string, out: boolean): string =>
   [
-    out ? 'taken out' : timed.way === 'byHand' ? 'by hand' : 'own part',
+    out ? TAKEN_OUT : timed.way === 'byHand' ? BY_HAND : OWN_PART,
     cell(workflow),
     '',
     day(timed.at),
@@ -368,7 +377,7 @@ export function pilotReport(result: PilotResult, name: string, file: TableFile):
     belongs(file),
     'How to calculate each number again:',
     list([
-      'Averages: Take “minutes_of_a_person” of the lines “by hand”, and of the lines “own part”. Lines that say “taken out” do not count.',
+      `Averages: Take “minutes_of_a_person” of the lines “${BY_HAND}”, and of the lines “${OWN_PART}”. Lines that say “${TAKEN_OUT}” do not count.`,
       `Uncertainty of an average: Multiply the standard deviation (STDEV.S in a table program) by Student’s t for 5 percent on each side (${number(DOUBT[1] ?? 0, 3)} for 3 times, ${number(DOUBT[3] ?? 0, 3)} for 5, ${number(DOUBT[8] ?? 0, 3)} for 10), and divide it by the square root of how many times there are. It is at least a tenth of the average and at least half a minute.`,
       'Saved time for one piece of work: The low end by hand without the high end with Orchevia, to the high end by hand without the low end with Orchevia. That is wider than needed, on purpose. Multiply it by the finished pieces for all of them.',
       'Less time in percent: 1 without the time with Orchevia divided by the time by hand, with the same ends.',
@@ -379,7 +388,7 @@ export function pilotReport(result: PilotResult, name: string, file: TableFile):
       'Costs of AI: Add up “cost_usd”.',
     ]),
     '## What this report is',
-    `It is about one workflow on one computer, with ${String(sums.finished)} finished pieces of work and ${String(pilot.times.length)} times that people noted down. It is no scientific study. For other work it can come out differently.`,
+    `It is about one workflow on one computer, with ${sums.finished === 1 ? '1 finished piece of work' : `${String(sums.finished)} finished pieces of work`} and ${pilot.times.length === 1 ? '1 time that somebody noted down' : `${String(pilot.times.length)} times that people noted down`}. It is no scientific study. For other work it can come out differently.`,
   );
   return `${parts.join('\n\n')}\n`;
 }

@@ -808,7 +808,7 @@ export function MemoryView(): React.JSX.Element {
             </div>
             <div className="field">
               <label className="field-label" htmlFor="default-role-profile">
-                Default {ROLE_LABELS[role].toLowerCase()}
+                Used first for: {ROLE_LABELS[role]}
               </label>
               <select
                 id="default-role-profile"
@@ -1095,7 +1095,7 @@ const FIELD_LABELS: Record<string, string> = {
   lintCommand: 'Lint command',
   buildCommand: 'Build command',
   conventions: 'Rules of the project',
-  fastReviewProfile: `Preferred ${ROLE_LABELS.fastReview.toLowerCase()}`,
-  deepReviewProfile: `Preferred ${ROLE_LABELS.deepReview.toLowerCase()}`,
+  fastReviewProfile: `Preferred AI: ${ROLE_LABELS.fastReview}`,
+  deepReviewProfile: `Preferred AI: ${ROLE_LABELS.deepReview}`,
   templateId: 'Template to start from',
 };

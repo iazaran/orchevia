@@ -1176,10 +1176,14 @@ export function NodeInspector(): React.JSX.Element | null {
                   <summary className="field-hint">
                     Details
                     {input.options !== undefined && input.options.length > 0
-                      ? ` · ${String(input.options.length)} choices`
+                      ? input.options.length === 1
+                        ? ' · 1 choice'
+                        : ` · ${String(input.options.length)} choices`
                       : ''}
                     {input.multiline === true ? ' · long text' : ''}
-                    {input.kind !== undefined ? ` · ${input.kind.trim()}` : ''}
+                    {inputPathKind(input) === 'file' ? ' · a file' : ''}
+                    {inputPathKind(input) === 'files' ? ' · files' : ''}
+                    {inputPathKind(input) === 'folder' ? ' · a folder' : ''}
                     {input.required === true ? ' · required' : ''}
                     {(input.default ?? '') !== '' ? ' · usual answer' : ''}
                     {(input.description ?? '') !== '' ? ' · help text' : ''}

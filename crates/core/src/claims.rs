@@ -731,12 +731,16 @@ fn summary(report: &Report) -> String {
         ));
     }
     if report.left_out > 0 {
-        parts.push(format!("{} were not looked at", report.left_out));
+        parts.push(plural(
+            report.left_out,
+            "was not looked at",
+            "were not looked at",
+        ));
     }
     let checked = if all == 0 {
         "No facts or promises found".to_string()
     } else {
-        format!("{} checked", plural(all, "fact", "facts"))
+        plural(all, "fact checked", "facts checked")
     };
     if !parts.is_empty() {
         format!("{checked}, {}.", parts.join(", "))

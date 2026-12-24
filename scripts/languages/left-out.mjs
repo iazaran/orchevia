@@ -306,6 +306,20 @@ export const namesIn = (file) => NAMES[file] ?? [];
  * follow. The words of each must stand in the file.
  */
 export const ALSO = {
+  // The kinds of private texts inside a sentence.
+  'src/lib/private-words.json': [
+    'your own words',
+    'names of people',
+    'mail addresses',
+    'phone numbers',
+    'bank accounts (IBAN)',
+    'payment card numbers',
+    'national numbers',
+    'birth dates',
+    'postal addresses',
+    'passwords and keys',
+  ],
+  'crates/core/src/einvoice/check.rs': ['Seller', 'Buyer'],
   'crates/core/src/claims.rs': [
     'No facts or promises found',
     '{0} fact checked',
@@ -322,7 +336,6 @@ export const ALSO = {
     '{0} are unclear',
     '{0} place breaks a rule',
     '{0} places break a rule',
-    '{0} were not looked at',
   ],
 };
 

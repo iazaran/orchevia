@@ -254,12 +254,13 @@ function KnownAi({
   const { took, cost, runs, tests } = other;
   return (
     <p className="field-hint">
-      This AI did this step in {runs} {runs === 1 ? 'run' : 'runs'} and {tests}{' '}
-      {tests === 1 ? 'test' : 'tests'}. It usually took {roughTime(took.typical)}
-      {cost !== null && (
-        <> and {usdRange({ low: cost.typical, high: cost.typical })} each time</>
-      )}
-      . What you type here counts instead.
+      {runs + tests === 1
+        ? 'This AI did this step once.'
+        : `This AI did this step ${String(runs + tests)} times, in runs and tests.`}{' '}
+      {cost === null
+        ? `It usually took ${roughTime(took.typical)}.`
+        : `It usually took ${roughTime(took.typical)} and cost ${usdRange({ low: cost.typical, high: cost.typical })}.`}{' '}
+      What you type here counts instead.
     </p>
   );
 }

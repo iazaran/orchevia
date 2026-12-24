@@ -129,6 +129,9 @@ export function feedbackText(sums: Lasting, { all }: Benefit, version: string): 
     `Pieces of work: ${String(all.finished)} finished, ${String(all.failed)} failed, ${String(all.declined)} turned down`,
     `Corrected by a person: ${String(all.corrected)}`,
     `Looks, answers and decisions of a person: ${String(all.looks)}`,
-    `Costs of AI: USD ${all.costUsd.toFixed(2)}${all.unknownCosts > 0 ? `, and ${String(all.unknownCosts)} AI steps did not say theirs` : ''}`,
+    `Costs of AI: USD ${all.costUsd.toFixed(2)}`,
+    ...(all.unknownCosts > 0
+      ? [`AI steps that did not say their cost: ${String(all.unknownCosts)}`]
+      : []),
   ].join('\n');
 }

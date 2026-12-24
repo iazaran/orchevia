@@ -129,8 +129,8 @@ it('lists matching reviewer roles first for each repository', async () => {
   render(<MemoryView />);
   const user = userEvent.setup();
   await user.selectOptions(screen.getByLabelText('Saved projects'), '/project');
-  const quickSelect = await screen.findByLabelText('Preferred quick reviewer');
-  const thoroughSelect = screen.getByLabelText('Preferred thorough reviewer');
+  const quickSelect = await screen.findByLabelText('Preferred AI: Quick reviewer');
+  const thoroughSelect = screen.getByLabelText('Preferred AI: Thorough reviewer');
   expect(within(quickSelect).getAllByRole('option')[1]).toHaveValue(quick.name);
   expect(within(thoroughSelect).getAllByRole('option')[1]).toHaveValue(thorough.name);
 });
@@ -162,14 +162,14 @@ it('sets an explicit global reviewer default and rejects a suggestion', async ()
   render(<MemoryView />);
   const user = userEvent.setup();
   await user.selectOptions(
-    screen.getByLabelText('Default thorough reviewer'),
+    screen.getByLabelText('Used first for: Thorough reviewer'),
     profile.id,
   );
   await waitFor(async () =>
     expect((await backend.roleMapDefault()).deepReview).toBe(profile.id),
   );
   await user.selectOptions(screen.getByLabelText('Kind of work'), 'writer');
-  await user.selectOptions(screen.getByLabelText('Default writer'), profile.id);
+  await user.selectOptions(screen.getByLabelText('Used first for: Writer'), profile.id);
   await waitFor(async () =>
     expect((await backend.roleMapDefault()).writer).toBe(profile.id),
   );

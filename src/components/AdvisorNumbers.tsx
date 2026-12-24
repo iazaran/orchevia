@@ -76,9 +76,11 @@ export function AdvisorAssumptions({
       </p>
       {measured && (
         <p>
-          You have {measured.pieces} finished pieces of work in the last 90 days. Where a
-          kind of work belongs to them, what was measured there takes the place of an
-          assumption, and the line says so.
+          {measured.pieces === 1
+            ? 'You have 1 finished piece of work in the last 90 days.'
+            : `You have ${String(measured.pieces)} finished pieces of work in the last 90 days.`}{' '}
+          Where a kind of work belongs to them, what was measured there takes the place of
+          an assumption, and the line says so.
         </p>
       )}
       <form

@@ -46,14 +46,16 @@ export function stageLine({ observation }: Glance, now: number = Date.now()): st
     case 'done':
       return `It worked alongside you until ${dayName(until, now)}.`;
     case 'stopped':
-      return endedWhy ?? `It stopped ${stoppedOn(endedAt ?? until, now)}.`;
+      return endedWhy ?? stoppedText(dayName(endedAt ?? until, now));
   }
 }
 
-function stoppedOn(iso: string, now: number): string {
-  const day = dayName(iso, now);
-  return day === 'today' || day === 'yesterday' ? day : `on ${day}`;
-}
+const stoppedText = (day: string): string =>
+  day === 'today'
+    ? 'It stopped today.'
+    : day === 'yesterday'
+      ? 'It stopped yesterday.'
+      : `It stopped on ${day}.`;
 
 /** `12 suggestions, 9 compared.` */
 export function countLine(counts: Counts): string {
@@ -175,24 +177,23 @@ export const isCompared = ({ verdict }: Pick<ItemView, 'verdict'>): boolean =>
   ['same', 'different', 'omission', 'falseAlarm'].includes(verdict);
 
 export const DAY_CHOICES = [
-  { value: 2, label: '2 days' },
-  { value: 7, label: 'A week' },
-  { value: 14, label: '2 weeks' },
-  { value: 31, label: 'A month' },
+  { value: 2, label: '2 days', said: '2 days' },
+  { value: 7, label: 'A week', said: 'a week' },
+  { value: 14, label: '2 weeks', said: '2 weeks' },
+  { value: 31, label: 'A month', said: 'a month' },
 ] as const;
 export const WAIT_CHOICES = [
-  { value: 12, label: '12 hours' },
-  { value: 24, label: 'A day' },
-  { value: 48, label: '2 days' },
-  { value: 96, label: '4 days' },
-  { value: 168, label: 'A week' },
+  { value: 12, label: '12 hours', said: '12 hours' },
+  { value: 24, label: 'A day', said: 'a day' },
+  { value: 48, label: '2 days', said: '2 days' },
+  { value: 96, label: '4 days', said: '4 days' },
+  { value: 168, label: 'A week', said: 'a week' },
 ] as const;
 
 const spoken = (
-  choices: readonly { value: number; label: string }[],
+  choices: readonly { value: number; said: string }[],
   value: number,
-): string | undefined =>
-  choices.find((one) => one.value === value)?.label.replace(/^A /, 'a ');
+): string | undefined => choices.find((one) => one.value === value)?.said;
 
 export const daysText = (days: number): string =>
   spoken(DAY_CHOICES, days) ?? (days === 1 ? 'a day' : `${String(days)} days`);

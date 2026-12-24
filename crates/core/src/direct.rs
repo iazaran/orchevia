@@ -326,15 +326,13 @@ impl Connection {
             let base = self.base().unwrap_or_default();
             let url = reqwest::Url::parse(&base).ok();
             let host = url.as_ref().and_then(|url| url.host_str());
-            let who = match model.trim() {
-                "" => "the agent",
-                model => model,
+            let at = host.unwrap_or(name);
+            return match (model.trim(), self.answers_only) {
+                ("", true) => format!("Ask the agent at {at}. It only answers."),
+                ("", false) => format!("Ask the agent at {at}. It works in its own system and can change things there."),
+                (who, true) => format!("Ask {who} at {at}. It only answers."),
+                (who, false) => format!("Ask {who} at {at}. It works in its own system and can change things there."),
             };
-            let may = match self.answers_only {
-                true => "It only answers.",
-                false => "It works in its own system and can change things there.",
-            };
-            return format!("Ask {who} at {}. {may}", host.unwrap_or(name));
         }
         let may = [
             match self.files {
@@ -346,11 +344,10 @@ impl Connection {
             (!self.apps.is_empty()).then_some("use the chosen apps"),
         ];
         let may: Vec<&str> = may.into_iter().flatten().collect();
-        let may = match may.is_empty() {
-            true => "only write its answer".to_string(),
-            false => may.join(", "),
-        };
-        format!("Ask {model} at {name}. It can {may}.")
+        if may.is_empty() {
+            return format!("Ask {model} at {name}. It can only write its answer.");
+        }
+        format!("Ask {model} at {name}. It can {}.", may.join(", "))
     }
 }
 

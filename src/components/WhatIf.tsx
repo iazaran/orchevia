@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getBackend, mayEdit } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
-import { countRange, shareRange, timeRange, usdRange } from '../lib/roughly';
+import { countRange, perHundred, shareRange, timeRange, usdRange } from '../lib/roughly';
 import {
   changeText,
   headline,
@@ -195,7 +195,7 @@ function WhatCanGoWrong({ side }: { side: Side }): React.JSX.Element {
       <li>
         {side.fails.high <= 0
           ? 'No failure is expected from what is known.'
-          : `Of 100 pieces of work, ${shareRange(side.fails).replace(' of 100', '')} fail.`}
+          : `Failures in 100 pieces of work: ${perHundred(side.fails)}.`}
         {side.failsAt.length > 0 && (
           <ul>
             {side.failsAt.map(({ workflowId, stepId, label, share }) => (
@@ -299,7 +299,9 @@ function From({ view, typed }: { view: ProcessView; typed: number }): React.JSX.
         {pieces > 0 &&
           ` In ${count(days, 'day', 'days')} ${count(pieces, 'piece of work', 'pieces of work')} came in.`}
         {typed > 0 &&
-          ` ${count(typed, 'number is', 'numbers are')} your own ${typed === 1 ? 'assumption' : 'assumptions'}.`}
+          (typed === 1
+            ? ' 1 number is your own assumption.'
+            : ` ${String(typed)} numbers are your own assumptions.`)}
         {inTurn === 'folder' &&
           ' One run goes on at a time, because they share one folder.'}
         {inTurn === 'automation' &&
@@ -307,8 +309,9 @@ function From({ view, typed }: { view: ProcessView; typed: number }): React.JSX.
       </p>
       {view.entries !== undefined && view.entries.waiting > 0 && (
         <p>
-          Beside the runs, {count(view.entries.waiting, 'entry waits', 'entries wait')} in
-          Records for a person.
+          {view.entries.waiting === 1
+            ? 'Beside the runs, 1 entry for your tables waits for a person.'
+            : `Beside the runs, ${String(view.entries.waiting)} entries for your tables wait for a person.`}
         </p>
       )}
     </>
@@ -489,8 +492,10 @@ export function WhatIf({
             <From view={found.view} typed={numbers} />
             {!found.view.enough && (
               <Notice inline variant="warn">
-                {count(found.view.finished, 'finished run is', 'finished runs are')} too
-                few to say much. The numbers go far apart, and they can still be wrong.
+                {found.view.finished === 1
+                  ? '1 finished run is too few to say much.'
+                  : `${String(found.view.finished)} finished runs are too few to say much.`}{' '}
+                The numbers go far apart, and they can still be wrong.
               </Notice>
             )}
             {!used && (

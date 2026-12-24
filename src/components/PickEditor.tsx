@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { placeText } from '../lib/learn';
+import { nthText } from '../lib/learn';
 import {
   MAX_PICKS,
   type Pick,
@@ -62,8 +62,6 @@ const SIGNS: { value: string; label: string }[] = [
   { value: ' / ', label: 'slashes' },
 ];
 const NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1, -2, -3];
-const th = (number: number, what: string): string =>
-  placeText({ place: 'line', number }).replace(/line$/, what);
 
 function NumberField({
   label,
@@ -72,7 +70,7 @@ function NumberField({
   onChange,
 }: {
   label: string;
-  what: string;
+  what: 'line' | 'part' | 'word';
   value: number;
   onChange: (value: number) => void;
 }): React.JSX.Element {
@@ -86,7 +84,7 @@ function NumberField({
     >
       {all.map((number) => (
         <option key={number} value={number}>
-          {th(number, what)}
+          {nthText(number, what)}
         </option>
       ))}
     </select>

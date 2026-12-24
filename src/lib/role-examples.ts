@@ -63,7 +63,7 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
     [
       'Weigh two options',
       'Compare these two technical options in a table: effort, risk, cost and how hard it is to go back. Then say which one you would choose:\n\n',
-      'Option A: keep our own login. Three days to add two-factor sign-in, and we keep fixing it ourselves.\nOption B: use a sign-in service. One week to move 4,200 accounts, about 90 euros a month, hard to leave later.',
+      'Option A: keep our own login. Three days to add two-factor sign-in, and we keep fixing it ourselves.\nOption B: use a sign-in service. One week to move 4200 accounts, about 90 euros a month, hard to leave later.',
     ],
     [
       'Prepare a one-to-one',
@@ -79,7 +79,7 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
     [
       'Prepare a decision',
       'Turn these notes into a one-page decision paper: the question, three options, what each costs and what you would choose:\n\n',
-      'We need more room. Our lease ends in April. The place next door costs 2,400 a month, we pay 1,700 now. Two people would like to work from home more. Moving costs about 6,000.',
+      'We need more room. Our lease ends in April. The place next door costs 2400 a month, we pay 1700 now. Two people would like to work from home more. Moving costs about 6000.',
     ],
     [
       'Turn meeting notes into actions',
@@ -174,19 +174,19 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
     [
       'Compare sources',
       'Compare what these texts say about the same question. Show in a table where they agree and where they do not:\n\n',
-      'Text 1: The bridge was closed in 2019 because of rust. The repair costs 4 million.\nText 2: Since the closing in 2020 the shops earn less. The city speaks of 6.5 million for the repair.',
+      'Text 1: The bridge was closed in 2019 because of rust. The repair costs 4 million.\nText 2: Since the closing in 2020 the shops earn less. The city speaks of 7 million for the repair.',
     ],
   ],
   analyst: [
     [
       'Explain some numbers',
       'Explain the three biggest changes in these numbers in plain words, and say what the numbers cannot tell:\n\n',
-      'Month, orders, returns, visitors\nSeptember, 410, 21, 9,800\nOctober, 455, 24, 10,100\nNovember, 640, 71, 10,400',
+      'Month, orders, returns, visitors\nSeptember, 410, 21, 9800\nOctober, 455, 24, 10100\nNovember, 640, 71, 10400',
     ],
     [
       'Check a report',
       'Check whether the text of this report fits its numbers. List every difference with its place:\n\n',
-      'Text: Sales grew by a quarter to 125,000 euros, and all three shops did better.\nNumbers: last year 104,000. This year 125,000. North 40,000 to 52,000. Center 38,000 to 47,000. South 26,000 to 26,000.',
+      'Text: Sales grew by a quarter to 125000 euros, and all three shops did better.\nNumbers: last year 104000. This year 125000. North 40000 to 52000. Center 38000 to 47000. South 26000 to 26000.',
     ],
     [
       'Write a formula',
@@ -317,17 +317,17 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
     [
       'Write a reminder',
       'Write a friendly first reminder for this open invoice. Use only these facts:\n\n',
-      'Invoice 2041 of 3 March, 1,180.00 euros, was due on 2 April. Customer: garden center Verhulst. Good customer for six years, always paid before.',
+      'Invoice 2041 of 3 March, 1180 euros, was due on 2 April. Customer: garden center Verhulst. Good customer for six years, always paid before.',
     ],
     [
       'Sort some costs',
       'Put these costs in a table with date, shop, amount and kind of cost. Mark what you are not sure about, and guess nothing:\n\n',
-      '4 May train to Lyon 86.40\n4 May lunch with customer 41.20\n5 May printer paper 23.99\n6 May hotel 2 nights 214.00\n6 May "Miller" 60',
+      '4 May train to Lyon 86\n4 May lunch with customer 41\n5 May printer paper 24\n6 May hotel 2 nights 214\n6 May "Miller" 60',
     ],
     [
       'Explain some numbers',
       'Explain the three biggest changes in these numbers in plain words, and say what the numbers cannot tell:\n\n',
-      'Quarter, income, wages, rent, material\nFirst, 84,000, 41,000, 6,300, 19,500\nSecond, 91,500, 41,200, 6,300, 27,800',
+      'Quarter, income, wages, rent, material\nFirst, 84000, 41000, 6300, 19500\nSecond, 91500, 41200, 6300, 27800',
     ],
   ],
   office: [
@@ -368,7 +368,7 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
     [
       'Sum up a shift',
       'Turn these shift notes into a short report: output, downtime with causes, and open tasks with a name for each:\n\n',
-      'Early shift. 1,240 pieces, planned 1,300. Line 2 stood still from 9:10 to 9:45, sensor. New roll of foil was missing, Ben fetched it. Sensor must be replaced, spare part ordered? The floor at door 4 is wet.',
+      'Early shift. 1240 pieces, planned 1300. Line 2 stood still from 9:10 to 9:45, sensor. New roll of foil was missing, Ben fetched it. Sensor must be replaced, spare part ordered? The floor at door 4 is wet.',
     ],
     [
       'Write instructions',
@@ -378,7 +378,7 @@ const BY_ROLE: Record<string, readonly ExampleTask[]> = {
     [
       'Explain some numbers',
       'Explain the three biggest changes in these numbers in plain words, and say what the numbers cannot tell:\n\n',
-      'Month, orders, returns, visitors\nSeptember, 410, 21, 9,800\nOctober, 455, 24, 10,100\nNovember, 640, 71, 10,400',
+      'Month, orders, returns, visitors\nSeptember, 410, 21, 9800\nOctober, 455, 24, 10100\nNovember, 640, 71, 10400',
     ],
   ],
   other: EXAMPLE_GOALS.slice(0, 4),

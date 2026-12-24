@@ -38,9 +38,9 @@ describe('a booking', () => {
   it('finds where each value comes from and when to do nothing', () => {
     const found = learned(booking);
     expect(rules(found)).toEqual([
-      'status: the 1st part, between commas',
-      'name: the 2nd part, between commas',
-      'date: the 3rd part, between commas',
+      'status: part 1, between commas',
+      'name: part 2, between commas',
+      'date: part 3, between commas',
       'check-in: what stands after “check-in”',
     ]);
     expect(found.nothing && reasonText(found.nothing)).toBe('“status” is “Cancelled”');
@@ -92,9 +92,9 @@ describe('a line of a changelog', () => {
   it('works for another change', () => {
     const found = learned(commits);
     expect(rules(found)).toEqual([
-      'kind: the 1st word',
+      'kind: word 1',
       'word: what stands between “(” and “):”',
-      'words: the 2nd part, between colons',
+      'words: part 2, between colons',
     ]);
     expect(tryOut(found, 'fix(api): answer late requests (#140)')).toEqual({
       then: 'text',

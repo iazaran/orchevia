@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { helpersOf, profileProviderName, type AgentProfile } from '../lib/agents';
+import { andList } from '../lib/language';
 
 /** One AI for all the steps of a template, for who does not mind which helper does what. */
 export function OneAi({
@@ -44,7 +45,7 @@ export function OneAi({
       >
         {several ? (
           <option value="several" disabled>
-            {used.join(' and ')}
+            {andList(used)}
           </option>
         ) : (
           <option value="" disabled>

@@ -32,9 +32,14 @@ function readRule(rule: unknown): { at: ScheduleKind | null; notes: string[] } {
       notes.push('The file does not name the hour. The editor of n8n shows midnight.');
     return { hour: count('triggerAtHour', 0), minute: count('triggerAtMinute', 0) };
   };
-  const every = (size: number, unit: string): null => {
+  const every = (size: number, unit: 'days' | 'weeks' | 'months'): null => {
+    const said = {
+      days: `n8n started it every ${String(size)} days.`,
+      weeks: `n8n started it every ${String(size)} weeks.`,
+      months: `n8n started it every ${String(size)} months.`,
+    };
     notes.push(
-      `n8n started it every ${String(size)} ${unit}. Orchevia has no such rule. Choose the days yourself when you let it repeat.`,
+      `${said[unit]} Orchevia has no such rule. Choose the days yourself when you let it repeat.`,
     );
     return null;
   };

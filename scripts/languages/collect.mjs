@@ -15,7 +15,7 @@ export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const DATA = {
   'src/lib/agent-effort.json': /./,
   'src/lib/business-apps.json':
-    /^(?:label|about|keyLabel|steps|note|help|needs|none|careful|where|allows|list|says)$/,
+    /^(?:label|name|about|keyLabel|steps|note|help|needs|none|careful|where|allows|list|says)$/,
   'src/lib/cli-presets.json': /^(?:notes|setup)$/,
   'src/lib/work-profiles.json': /^(?:label|blurb|ideas)$/,
 };
@@ -113,14 +113,16 @@ export function collect({ left = () => {} } = {}) {
     for (const text of texts) take(file)(text, { where: 'text', parts: [], tags: [] });
 
   for (const [file, wanted] of Object.entries(DATA)) {
-    const look = (value, name) => {
+    const look = (value, name, inside = '') => {
       if (typeof value === 'string') {
-        const fits = name !== 'says' || /\.$/.test(value);
+        // The name of an action is a text, the name of a field is not.
+        const fits =
+          name === 'name' ? inside === 'actions' : name !== 'says' || /\.$/.test(value);
         if (fits && wanted.test(name) && !technical(value) && !/^\p{Ll}+$/u.test(value))
           take(file)(value, { where: name, parts: [], tags: [] });
-      } else if (Array.isArray(value)) value.forEach((one) => look(one, name));
+      } else if (Array.isArray(value)) value.forEach((one) => look(one, name, inside));
       else if (value && typeof value === 'object')
-        for (const [key, one] of Object.entries(value)) look(one, key);
+        for (const [key, one] of Object.entries(value)) look(one, key, name);
     };
     look(JSON.parse(read(file)), '');
   }

@@ -13,6 +13,7 @@ import {
 import { APP_VALUES, appActionGives } from './business-apps';
 import { givenFields } from './data-change';
 import { keepsRecords, readsInvoices } from './file-step';
+import { andList, orList, shown } from './language';
 import { NODE_KIND_META, reachableFrom, type Workflow } from './workflow';
 
 /** What a clause asks. An empty text on the right has words of its own. */
@@ -212,14 +213,13 @@ export function usualAnswers(name: string): string[] {
 /** One line for a clause, such as “Result of “Look” has the text “sold out””. */
 export function clauseText(workflow: Workflow, clause: ConditionClause): string {
   const op = plainOp(clause);
-  const words = PLAIN_OPS.find((one) => one.value === op)?.label ?? op;
-  const left = clause.left === '' ? '…' : valueName(workflow, clause.left);
+  const words = shown(PLAIN_OPS.find((one) => one.value === op)?.label ?? op);
+  const left = clause.left === '' ? '…' : shown(valueName(workflow, clause.left));
   if (op === 'isEmpty' || op === 'isNotEmpty') return `${left} ${words}`;
   return `${left} ${words} ${clause.right === '' ? '…' : `“${clause.right}”`}`;
 }
 
 export function conditionText(workflow: Workflow, condition: ConditionConfig): string {
-  return condition.clauses
-    .map((clause) => clauseText(workflow, clause))
-    .join(condition.logic === 'and' ? ' and ' : ' or ');
+  const clauses = condition.clauses.map((clause) => clauseText(workflow, clause));
+  return condition.logic === 'and' ? andList(clauses) : orList(clauses);
 }

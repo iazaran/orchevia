@@ -141,7 +141,7 @@ describe('connecting a business app in the settings', () => {
     expect(screen.queryByRole('button', { name: /^Excel/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: /^Pennylane/ }));
     const dialog = within(screen.getByRole('dialog', { name: 'Connect Pennylane' }));
-    expect(dialog.getByText('Where do I find this API token?')).toBeVisible();
+    expect(dialog.getByText('API token: where do I find it?')).toBeVisible();
     expect(dialog.getAllByRole('listitem').length).toBeGreaterThan(2);
     await expectNoAxeViolations(container);
 
@@ -152,9 +152,7 @@ describe('connecting a business app in the settings', () => {
     expect(key).toHaveAttribute('type', 'password');
     await user.type(key, 'wrong-key');
     await user.click(connectIt);
-    expect(
-      await dialog.findByText(/^Pennylane does not accept this API token/),
-    ).toBeVisible();
+    expect(await dialog.findByText(/^Pennylane does not accept this key/)).toBeVisible();
     expect(await backend.listAppConnections()).toEqual([]);
 
     await user.clear(key);

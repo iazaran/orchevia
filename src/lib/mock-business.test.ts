@@ -90,7 +90,7 @@ describe('business apps in the preview', () => {
       'Paste the API token.',
     );
     await expect(backend.saveAppConnection(shop({ key: 'wrong' }))).rejects.toThrow(
-      'Pennylane does not accept this API token. Check that you copied all of it',
+      'Pennylane does not accept this key. Check that you copied all of it',
     );
     expect(await backend.listAppConnections()).toEqual([]);
     const { connection, companies } = await backend.saveAppConnection(shop());

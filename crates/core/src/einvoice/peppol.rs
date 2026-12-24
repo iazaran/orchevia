@@ -32,13 +32,14 @@ pub(super) fn check(invoice: &Invoice, root: &Element, found: &mut Findings) {
     found.about("");
     head(invoice, found);
     for (party, called, rule) in [
-        (&invoice.buyer, "buyer", "PEPPOL-EN16931-R010"),
-        (&invoice.seller, "seller", "PEPPOL-EN16931-R020"),
+        (&invoice.buyer, "Buyer", "PEPPOL-EN16931-R010"),
+        (&invoice.seller, "Seller", "PEPPOL-EN16931-R020"),
     ] {
+        found.about(called);
         match &party.endpoint {
             None => found.wrong(
                 rule,
-                format!("The Peppol address of the {called} is missing. Without it the invoice cannot be delivered."),
+                "The Peppol address is missing. Without it the invoice cannot be delivered.",
             ),
             Some(Id {
                 scheme: Some(scheme),
@@ -46,20 +47,24 @@ pub(super) fn check(invoice: &Invoice, root: &Element, found: &mut Findings) {
             }) => found.need(
                 known(codes::PEPPOL_ADDRESS_SCHEMES, scheme),
                 "PEPPOL-EN16931-CL008",
-                format!("The Peppol network does not know the list {} ({called}).", quoted(scheme)),
+                format!(
+                    "The Peppol network does not know the list {}.",
+                    quoted(scheme)
+                ),
             ),
             Some(_) => {}
         }
-        vat_number(party.vat_id.as_deref().unwrap_or(""), called, found);
+        vat_number(party.vat_id.as_deref().unwrap_or(""), found);
         let ids = party
             .ids
             .iter()
             .chain(&party.legal_id)
             .chain(&party.endpoint);
         for id in ids {
-            company_number(id, called, found);
+            company_number(id, found);
         }
     }
+    found.about("");
     totals(invoice, found);
     for extra in &invoice.extras {
         share(extra, found);
@@ -797,7 +802,7 @@ fn is_dutch_vat(text: &str) -> bool {
 }
 
 /// The numbers of companies that can be checked by themselves.
-fn company_number(id: &Id, called: &str, found: &mut Findings) {
+fn company_number(id: &Id, found: &mut Findings) {
     let text = id.text.trim();
     let (is_fine, rule, name) = match id.scheme.as_deref().unwrap_or("") {
         "0088" => (is_gln(text), "R040", "GLN"),
@@ -825,19 +830,16 @@ fn company_number(id: &Id, called: &str, found: &mut Findings) {
     found.need(
         is_fine,
         &format!("PEPPOL-COMMON-{rule}"),
-        format!(
-            "{} of the {called} is not a {name}. A digit may be wrong.",
-            quoted(text)
-        ),
+        format!("{} is not a {name}. A digit may be wrong.", quoted(text)),
     );
 }
 
 /// VAT numbers of the countries for which Peppol checks them.
-fn vat_number(vat: &str, called: &str, found: &mut Findings) {
+fn vat_number(vat: &str, found: &mut Findings) {
     let text = vat.trim().to_uppercase();
     let says = |name: &str| {
         format!(
-            "{} of the {called} is not a {name} VAT number. A digit may be wrong.",
+            "{} is not a {name} VAT number. A digit may be wrong.",
             quoted(vat)
         )
     };

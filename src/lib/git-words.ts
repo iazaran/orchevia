@@ -35,16 +35,21 @@ const NOT_CHOSEN = 'Nothing chosen yet';
 /** One line for a step, with what it works on. */
 export function gitText(op: GitOp | undefined): string {
   if (op === undefined) return NOT_CHOSEN;
-  const branch = (name: string): string => name.trim() || 'of the workflow';
   switch (op.op) {
     case 'branchCreate':
-      return `Make the branch ${branch(op.name)}`;
+      return op.name.trim() === ''
+        ? 'Make the branch of the workflow'
+        : `Make the branch ${op.name.trim()}`;
     case 'checkout':
-      return `Switch to the branch ${branch(op.name)}`;
+      return op.name.trim() === ''
+        ? 'Switch to the branch of the workflow'
+        : `Switch to the branch ${op.name.trim()}`;
     case 'stage':
-      return `For the commit: ${op.paths?.join(', ') || 'no files chosen yet'}`;
+      return (op.paths ?? []).length === 0
+        ? 'For the commit: no files chosen yet'
+        : `For the commit: ${(op.paths ?? []).join(', ')}`;
     case 'commit':
-      return `Commit: ${op.message || 'no message yet'}`;
+      return op.message === '' ? 'Commit: no message yet' : `Commit: ${op.message}`;
     case 'worktreeAdd':
       return `Make a separate copy in ${op.path || '…'}`;
     case 'worktreeRemove':
@@ -56,35 +61,46 @@ export function gitText(op: GitOp | undefined): string {
 
 export function githubText(op: GitHubOp | undefined): string {
   if (op === undefined) return NOT_CHOSEN;
-  const pull = (number: number | undefined): string =>
-    (number ?? 0) > 0 ? `pull request #${String(number)}` : 'the pull request';
-  const issue = (number: number | undefined): string =>
-    (number ?? 0) > 0 ? `issue #${String(number)}` : 'the issue of the run';
+  // With a number it is that one, else the one of the run.
+  const n = 'number' in op && (op.number ?? 0) > 0 ? String(op.number) : '';
   switch (op.op) {
     case 'listPrs':
       return `List pull requests (${op.state ?? 'open'})`;
     case 'prDetails':
-      return `Read ${pull(op.number)}`;
+      return n === '' ? 'Read the pull request' : `Read pull request #${n}`;
     case 'prFiles':
-      return `List the changed files of ${pull(op.number)}`;
+      return n === ''
+        ? 'List the changed files of the pull request'
+        : `List the changed files of pull request #${n}`;
     case 'prChecks':
-      return `See the checks of ${pull(op.number)}`;
-    case 'createPr':
-      return `Open a ${op.draft === true ? 'draft ' : ''}pull request: ${op.title || 'no title yet'} (${op.head.trim() || 'the branch of the workflow'} → ${op.base})`;
+      return n === ''
+        ? 'See the checks of the pull request'
+        : `See the checks of pull request #${n}`;
+    case 'createPr': {
+      const title = op.title || 'no title yet';
+      const label = op.head.trim() || 'the branch of the workflow';
+      return op.draft === true
+        ? `Open a draft pull request: ${title} (${label} → ${op.base})`
+        : `Open a pull request: ${title} (${label} → ${op.base})`;
+    }
     case 'postComment':
-      return `Comment on ${pull(op.number)}`;
+      return n === '' ? 'Comment on the pull request' : `Comment on pull request #${n}`;
     case 'waitChecks':
-      return (op.number ?? 0) > 0
-        ? `Wait until the checks of ${pull(op.number)} are done`
-        : GITHUB_WORDS.waitChecks;
-    case 'runWorkflow':
-      return `Start ${op.workflow || 'a workflow'} of GitHub Actions${op.ref ? ` on ${op.ref}` : ''}`;
+      return n === ''
+        ? GITHUB_WORDS.waitChecks
+        : `Wait until the checks of pull request #${n} are done`;
+    case 'runWorkflow': {
+      const name = op.workflow || 'a workflow';
+      return op.ref
+        ? `Start ${name} of GitHub Actions on ${op.ref}`
+        : `Start ${name} of GitHub Actions`;
+    }
     case 'issueDetails':
-      return `Read ${issue(op.number)}`;
+      return n === '' ? 'Read the issue of the run' : `Read issue #${n}`;
     case 'listIssues':
       return `List issues (${op.state ?? 'open'})`;
     case 'commentIssue':
-      return `Comment on ${issue(op.number)}`;
+      return n === '' ? 'Comment on the issue of the run' : `Comment on issue #${n}`;
     default:
       return GITHUB_WORDS[op.op];
   }

@@ -1176,16 +1176,20 @@ fn suggestion(found: trial::Seen, acts: &[ActKind], now: chrono::DateTime<Utc>) 
 
 /// `12 items: 7 the same, 3 different, 2 not compared.`
 fn sentence(counts: &crate::alongside::Counts) -> String {
+    let left = counts.items - counts.compared();
     let parts = [
-        (counts.same, "the same"),
-        (counts.different, "different"),
-        (counts.omission, "missed"),
-        (counts.false_alarm, "where you did nothing"),
-        (counts.items - counts.compared(), "not compared"),
+        (counts.same, format!("{} the same", counts.same)),
+        (counts.different, format!("{} different", counts.different)),
+        (counts.omission, format!("{} missed", counts.omission)),
+        (
+            counts.false_alarm,
+            format!("{} where you did nothing", counts.false_alarm),
+        ),
+        (left, format!("{left} not compared")),
     ];
     let parts: Vec<String> = (parts.into_iter())
         .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
+        .map(|(_, said)| said)
         .collect();
     match counts.items {
         0 => "Nothing new came.".into(),

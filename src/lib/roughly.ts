@@ -1,6 +1,6 @@
 // Numbers that are not exact, in words. Two digits say enough: more would
 // look as if somebody knew it exactly.
-import { locale } from './language';
+import { decimals, locale } from './language';
 import type { Range } from './what-if';
 
 type Ends = Pick<Range, 'low' | 'high'>;
@@ -42,20 +42,23 @@ export function timeRange({ low, high }: Ends): string {
 /** “USD 0.05 to 0.12”. */
 export function usdRange({ low, high }: Ends): string {
   const text = (value: number): string =>
-    value >= 100 ? roughNumber(value) : value.toFixed(2);
-  if (high < 0.005) return high <= 0 ? 'USD 0.00' : 'less than USD 0.01';
+    value >= 100 ? roughNumber(value) : decimals(value, 2);
+  if (high < 0.005)
+    return high <= 0 ? `USD ${decimals(0, 2)}` : `less than USD ${decimals(0.01, 2)}`;
   const [from, to] = [text(low), text(high)];
   if (from === to) return `USD ${to}`;
   return low < 0.005 ? `up to USD ${to}` : `USD ${from} to ${to}`;
 }
 
-/** “3 to 8 of 100”. */
-export function shareRange({ low, high }: Ends): string {
-  if (high <= 0) return '0 of 100';
-  if (high < 0.01) return 'fewer than 1 of 100';
+/** “3 to 8”, when 100 are looked at. */
+export function perHundred({ low, high }: Ends): string {
+  if (high <= 0) return '0';
+  if (high < 0.01) return 'fewer than 1';
   const [from, to] = [String(Math.round(low * 100)), String(Math.round(high * 100))];
-  return from === to ? `${to} of 100` : `${from} to ${to} of 100`;
+  return from === to ? to : `${from} to ${to}`;
 }
+/** “3 to 8 of 100”. */
+export const shareRange = (share: Ends): string => `${perHundred(share)} of 100`;
 
 /** “2 to 3.5”. */
 export function countRange({ low, high }: Ends): string {

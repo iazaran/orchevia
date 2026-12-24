@@ -176,7 +176,7 @@ export function evidenceText({ shape, seen, steps = [] }: Task): string[] {
   if (shape !== 'corrected' && shape !== 'waiting') said.push(rhythmText(seen.rhythm));
   if (seen.quiet >= 14) said.push(`The last time was ${String(seen.quiet)} days ago.`);
   if (seen.limited)
-    said.push('There was more than one look reads, so these are not all of them.');
+    said.push('There was too much for one look, so these are not all of them.');
   return said;
 }
 
@@ -285,30 +285,37 @@ export const ORIGINS: Record<Origin, string> = {
   assumed: 'assumed',
 };
 
-/** What it could bring, as one sentence. */
-export function monthText({ low, high }: Range): string {
+/** What it could bring, as one sentence. `together` when it is about several. */
+export function monthText({ low, high }: Range, together = false): string {
   const about = (minutes: number): string => {
     const size = Math.abs(minutes) * 60_000;
     return timeRange({ low: size, high: size });
   };
-  if (high <= 0)
-    return high === low
-      ? `It would take about ${about(low)} a month more than by hand.`
-      : `It would take ${timeRange({ low: -high * 60_000, high: -low * 60_000 })} a month more than by hand.`;
+  if (high <= 0) {
+    const more =
+      high === low ? about(low) : timeRange({ low: -high * 60_000, high: -low * 60_000 });
+    return together
+      ? `Together they would take ${more} a month more than by hand.`
+      : `It would take ${more} a month more than by hand.`;
+  }
   if (low < 0)
-    return `It could save up to ${about(high)} a month, or cost you up to ${about(low)} more.`;
-  return `It could save ${timeRange({ low: low * 60_000, high: high * 60_000 })} a month.`;
+    return together
+      ? `Together they could save up to ${about(high)} a month, or cost you up to ${about(low)} more.`
+      : `It could save up to ${about(high)} a month, or cost you up to ${about(low)} more.`;
+  const saved = timeRange({ low: low * 60_000, high: high * 60_000 });
+  return together
+    ? `Together they could save ${saved} a month.`
+    : `It could save ${saved} a month.`;
 }
 
 /** The same for everything that is worth trying. */
 export function totalText(month: Range, count: number): string {
   if (count === 0) return 'Nothing is clearly worth trying yet.';
-  const sum = monthText(month);
   const said =
     count === 1
-      ? `One kind of work is worth trying. ${sum}`
-      : `${String(count)} kinds of work are worth trying. ${sum.replace(/^It/u, 'Together it')}`;
-  return month.low <= 0 ? `${said} It can also save nothing.` : said;
+      ? `One kind of work is worth trying. ${monthText(month)}`
+      : `${String(count)} kinds of work are worth trying. ${monthText(month, true)}`;
+  return month.low <= 0 ? `${said} There may also be nothing to save.` : said;
 }
 
 /** The time that it costs first. */
@@ -449,7 +456,7 @@ export function lookText(look: Look): string {
         ? '1 kind of work repeats.'
         : `${String(found)} kinds of work repeat.`;
   return look.limited
-    ? `${counted} There was more than one look reads. ${result}`
+    ? `${counted} There was too much for one look. ${result}`
     : `${counted} ${result}`;
 }
 

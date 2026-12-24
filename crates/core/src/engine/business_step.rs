@@ -311,11 +311,13 @@ pub(super) fn would(
             })
             .collect(),
     };
-    let with = match action.account.trim() {
-        "" => String::new(),
-        name => format!("{WITH_CONNECTION}{name}”"),
+    let title = action.title();
+    let what = match action.account.trim() {
+        "" => title,
+        // `WITH_CONNECTION` finds the name in it again.
+        name => format!("{title}, with the connection “{name}”"),
     };
-    Ok((format!("{}{with}", action.title()), lines.join("\n")))
+    Ok((what, lines.join("\n")))
 }
 
 // -- What a step keeps ----------------------------------------------------------------

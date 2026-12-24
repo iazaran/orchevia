@@ -287,11 +287,11 @@ function DraftStepChoice({
 function usedBy(id: string, workflows: StoredWorkflow[]): string {
   const names = workflowsUsing(id, workflows).map((name) => `'${name}'`);
   if (names.length === 0) return '';
-  const shown = names.slice(0, 3).join(', ');
-  const more = names.length > 3 ? ` and ${String(names.length - 3)} more` : '';
+  const some = names.slice(0, 3).join(', ');
+  const all = names.length > 3 ? `${some} and ${String(names.length - 3)} more` : some;
   return names.length === 1
-    ? ` A step of ${shown} runs it: that workflow cannot run until you choose another one there.`
-    : ` Steps of ${shown}${more} run it: those workflows cannot run until you choose another one there.`;
+    ? ` A step of ${all} runs it: that workflow cannot run until you choose another one there.`
+    : ` Steps of ${all} run it: those workflows cannot run until you choose another one there.`;
 }
 
 /** Whether the access of this window includes an entry of the workflow menu. */
@@ -1194,11 +1194,13 @@ export function WorkflowsView(): React.JSX.Element {
     const ask = (folders: string): Promise<boolean> =>
       confirmDialog({
         title: `Delete '${name}'?`,
-        message: `Deleting removes this workflow and its run history${
-          automations > 0
-            ? `, and the ${String(automations)} schedule${automations === 1 ? '' : 's'} or watcher${automations === 1 ? '' : 's'} that run${automations === 1 ? 's' : ''} it`
-            : ''
-        }.${usedBy(id, workflows)} Cancel running or paused runs first.${folders}`,
+        message: `Deleting removes this workflow and its run history.${
+          automations === 0
+            ? ''
+            : automations === 1
+              ? ' The automation that starts it goes too.'
+              : ` The ${String(automations)} automations that start it go too.`
+        }${usedBy(id, workflows)} Cancel running or paused runs first.${folders}`,
         confirmLabel: 'Delete',
         danger: true,
       });
@@ -1612,7 +1614,11 @@ export function WorkflowsView(): React.JSX.Element {
           selectWorkflow(stored.id);
         const notes: string[] = [];
         if (fresh.length > 0)
-          notes.push(`${fresh.join(', ')} start without an earlier conversation`);
+          notes.push(
+            fresh.length === 1
+              ? `${fresh.join('')} starts without an earlier conversation`
+              : `${fresh.join(', ')} start without an earlier conversation`,
+          );
         if (created.length > 0) {
           notes.push(`added ${created.map((profile) => profile.name).join(', ')}`);
         }
@@ -1750,15 +1756,18 @@ export function WorkflowsView(): React.JSX.Element {
         setTemplateModal(false);
         const setup = templateSetup?.setup.length ?? 0;
         const blocking = templateSetup?.blocking.length ?? 0;
-        const plural = (n: number, word: string): string =>
-          `${String(n)} ${word}${n === 1 ? '' : 's'}`;
+        const next =
+          blocking === 1
+            ? ' It can be used once 1 problem is fixed.'
+            : blocking > 1
+              ? ` It can be used once ${String(blocking)} problems are fixed.`
+              : setup === 1
+                ? ' Who uses it is first asked for 1 thing to set up.'
+                : setup > 1
+                  ? ` Who uses it is first asked for ${String(setup)} things to set up.`
+                  : '';
         setRunMessage(
-          `Saved the template '${name}'. It is under Templates, Mine.` +
-            (blocking > 0
-              ? ` It can be used once ${plural(blocking, 'problem')} ${blocking === 1 ? 'is' : 'are'} fixed.`
-              : setup > 0
-                ? ` Using it will first ask for ${plural(setup, 'setup item')}.`
-                : ''),
+          `Saved the template '${name}'. It is under Templates, Mine.${next}`,
           blocking > 0 ? 'warn' : 'info',
         );
         void refreshLibrary();
@@ -3097,8 +3106,16 @@ export function WorkflowsView(): React.JSX.Element {
                 {generationError}
                 <div className="preview-overview">
                   <div className="preview-metrics">
-                    <span>{preview.workflow.nodes.length} steps</span>
-                    <span>{preview.riskyNodes.length} can change something</span>
+                    <span>
+                      {preview.workflow.nodes.length === 1
+                        ? '1 step'
+                        : `${String(preview.workflow.nodes.length)} steps`}
+                    </span>
+                    <span>
+                      {preview.riskyNodes.length === 1
+                        ? '1 can change something'
+                        : `${String(preview.riskyNodes.length)} can change something`}
+                    </span>
                   </div>
                   <p className="preview-summary" dir="auto">
                     {summarizeGenerationExplanation(preview.explanation) ||

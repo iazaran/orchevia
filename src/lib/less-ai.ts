@@ -23,6 +23,7 @@ import {
   type WriteAs,
 } from './data-change';
 import { jsonFields, learn, MAX_LESSON, placeText, type Learned } from './learn';
+import { shown, t } from './language';
 import { textChanges } from './text-changes';
 import type { Workflow } from './workflow';
 
@@ -838,13 +839,23 @@ const TEST_WORDS: Record<DataTest, string> = {
   empty: 'is empty',
   notEmpty: 'is filled in',
 };
-const TOTAL_WORDS: Record<Total, string> = {
-  count: 'Counts them.',
-  sum: 'Takes the sum',
-  average: 'Takes the average',
-  smallest: 'Takes the smallest',
-  largest: 'Takes the largest',
-};
+function totalWords(what: Total, field: string | undefined): string {
+  const of = field === undefined ? '' : quoted(field);
+  switch (what) {
+    case 'count':
+      return 'Counts them.';
+    case 'sum':
+      return of === '' ? 'Takes the sum of the entries.' : `Takes the sum of ${of}.`;
+    case 'average':
+      return of === ''
+        ? 'Takes the average of the entries.'
+        : `Takes the average of ${of}.`;
+    case 'smallest':
+      return of === '' ? 'Takes the smallest entry.' : `Takes the smallest ${of}.`;
+    case 'largest':
+      return of === '' ? 'Takes the largest entry.' : `Takes the largest ${of}.`;
+  }
+}
 const WRITE_WORDS: Record<WriteAs, string | null> = {
   auto: null,
   csv: 'Writes a table for Excel or Google Sheets.',
@@ -897,8 +908,15 @@ function direction(change: DataChange, place: number, sample?: PastAnswer): stri
 /** What the rule does, one sentence for each part. With a past answer it says
  * more exactly what comes first. */
 export function ruleSentences(change: DataChange, sample?: PastAnswer): string[] {
-  const field = (name: string | undefined): string =>
-    name === undefined || name === '' ? 'it' : quoted(name);
+  // The three parts keep their order in every language.
+  const fits = (name: string | undefined, test: string, value: string): string =>
+    [
+      name === undefined || name === '' ? t('the entry', []) : quoted(name),
+      shown(test),
+      value,
+    ]
+      .filter((part) => part !== '')
+      .join(' ');
   const picks = change.changes.some(({ op }) => op === 'pick');
   const said = change.changes.flatMap((op, at): string[] => {
     switch (op.op) {
@@ -906,9 +924,13 @@ export function ruleSentences(change: DataChange, sample?: PastAnswer): string[]
         return [`Takes the list ${quoted(op.path)}.`];
       case 'keep':
         return [
-          `Keeps an entry only when ${field(op.field)} ${TEST_WORDS[op.test]}${
-            op.value === undefined ? '' : ` ${quoted(plainText(op.value))}`
-          }.`,
+          t('Keeps only the entries that fit: {0}.', [
+            fits(
+              op.field,
+              TEST_WORDS[op.test],
+              op.value === undefined ? '' : quoted(plainText(op.value)),
+            ),
+          ]),
         ];
       case 'unique':
         return [
@@ -931,11 +953,7 @@ export function ruleSentences(change: DataChange, sample?: PastAnswer): string[]
           `Keeps the fields ${op.fields.map((one) => quoted(one.to ?? one.from)).join(', ')}.`,
         ];
       case 'total':
-        return [
-          op.what === 'count'
-            ? TOTAL_WORDS.count
-            : `${TOTAL_WORDS[op.what]} ${op.field === undefined ? 'of the entries' : `of ${quoted(op.field)}`}.`,
-        ];
+        return [totalWords(op.what, op.field)];
       case 'days':
         return [
           `Counts the days ${op.since === true ? 'since' : 'until'} ${quoted(op.field)}.`,

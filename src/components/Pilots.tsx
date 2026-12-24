@@ -242,7 +242,10 @@ function Result({ result }: { result: PilotResult }): React.JSX.Element {
               <li key={at}>
                 {formatTime(at)}: <span dir="auto">{why}</span>
                 <span className="field-hint">
-                  Before that: {goalsOf(before).join(' ')} {before.days} days.
+                  Before that: {goalsOf(before).join(' ')}{' '}
+                  {before.days === 1
+                    ? 'It was for 1 day.'
+                    : `It was for ${String(before.days)} days.`}
                 </span>
               </li>
             ))}

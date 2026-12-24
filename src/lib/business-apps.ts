@@ -183,10 +183,6 @@ export const BUSINESS_APPS: readonly BusinessApp[] = list.apps;
 export const APPS_CHECKED = list.checked;
 /** The connections of all apps of Microsoft are one kind. */
 export const MICROSOFT = 'microsoft';
-/** “Access token” inside a sentence. “API key” stays as it is. */
-export const smallStart = (text: string): string =>
-  text.replace(/^\p{Lu}(?=\p{Ll})/u, (first) => first.toLowerCase());
-
 /** The address that Sage sends the browser back to. Mirrors `sage.rs`. */
 export const SAGE_CALLBACK = 'http://localhost:47813/sage';
 

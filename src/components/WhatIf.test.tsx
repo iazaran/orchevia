@@ -81,7 +81,7 @@ describe('"What if"', () => {
       screen.getByText(/“Tell the supplier” would send or change something outside/),
     ).toBeInTheDocument();
     choose('What do you want to try?', 'Another AI for a step');
-    expect(screen.getByText(/This AI did this step in \d+ runs/)).toBeInTheDocument();
+    expect(screen.getByText(/This AI did this step \d+ times/)).toBeInTheDocument();
     press('Try it');
     expect(
       await screen.findByText('“Read the invoice” works with “Quick AI”.'),

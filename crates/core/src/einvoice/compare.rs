@@ -155,17 +155,11 @@ impl Expected {
                 quoted(one)
             )),
             (_, several) => {
-                let shown = several.iter().take(5).copied().collect::<Vec<_>>();
-                let more = several.len() - shown.len();
-                let more = if more > 0 {
-                    format!(" and {more} more")
-                } else {
-                    String::new()
-                };
-                Err(format!(
-                    "The invoice names no order. From {called} there are {}{more}. Which one is it for?",
-                    shown.join(", ")
-                ))
+                let some = several.iter().take(5).copied().collect::<Vec<_>>().join(", ");
+                Err(match several.len().saturating_sub(5) {
+                    0 => format!("The invoice names no order. From {called} there are {some}. Which one is it for?"),
+                    more => format!("The invoice names no order. From {called} there are {some} and {more} more. Which one is it for?"),
+                })
             }
         }
     }

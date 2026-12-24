@@ -102,7 +102,7 @@ it('gives feedback without a name or a day', () => {
   expect(text).toContain('A result at the first try: 2 of 3');
   expect(text).toContain('second week, without a correction: 1 of 1');
   expect(text).toContain('Would be used for the next one: 1 of 2');
-  expect(text).toContain('USD 0.50, and 1 AI steps did not say theirs');
+  expect(text).toContain('USD 0.50\nAI steps that did not say their cost: 1');
   expect(text).not.toMatch(/Name of|2026/);
   expect(feedbackText(lasting([], {}), found(), '9.9.9')).toContain('not known yet');
 });

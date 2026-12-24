@@ -15,7 +15,6 @@ import {
   isMicrosoftApp,
   knownAction,
   MICROSOFT,
-  smallStart,
   type AppAction,
   type AppCompany,
   type AppConnection,
@@ -289,7 +288,7 @@ export class MockBusiness {
       throw new Error(`With another address, paste the ${app.signIn.keyLabel} again.`);
     if (key.includes('wrong'))
       throw new Error(
-        `${app.name} does not accept this ${smallStart(app.signIn.keyLabel)}. Check that you copied all of it, and that it was not removed.`,
+        `${app.name} does not accept this key. Check that you copied all of it, and that it was not removed.`,
       );
     const companies = this.companies(app);
     const company =

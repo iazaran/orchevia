@@ -705,8 +705,7 @@ impl<'a> Door<'a> {
                 self.name
             ),
             401 if self.typed => format!(
-                "{name} does not accept this {}. Check that you copied all of it, and that it was not removed.{quote}",
-                small(&self.app.sign_in.key_label)
+                "{name} does not accept this key. Check that you copied all of it, and that it was not removed.{quote}"
             ),
             401 => format!(
                 "{name} does not accept the key of the connection “{}”. It may have ended, or it was removed.{place} Then save the new one in Settings under Apps.{quote}",
@@ -1339,10 +1338,9 @@ impl<'a> Door<'a> {
                     text_of(at(one, link))
                 },
             }),
-            several => Ok(Seen::Unsure(format!(
-                "{} has {} that fit.",
-                self.app.name,
-                several.len()
+            _ => Ok(Seen::Unsure(format!(
+                "More than one entry in {} fits.",
+                self.app.name
             ))),
         }
     }

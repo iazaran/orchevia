@@ -25,7 +25,7 @@ import '@xyflow/react/dist/style.css';
 import { insertStep, type NewStep, type StepPlace } from '../lib/add-step';
 import { edgeRoutes, runsSideways } from '../lib/edge-path';
 import { getBackend } from '../lib/backend';
-import { shown, useLanguage, type Language } from '../lib/language';
+import { orList, shown, useLanguage, type Language } from '../lib/language';
 import { withDraftInputs } from '../lib/outlook';
 import { readLocal, writeLocal } from '../lib/storage';
 import {
@@ -129,7 +129,10 @@ function toFlowEdges(
     id: e.id,
     source: e.source,
     target: e.target,
-    label: upper.get(key(e)) === e.id ? names.get(key(e))?.join(' or ') : undefined,
+    label:
+      upper.get(key(e)) === e.id
+        ? orList((names.get(key(e)) ?? []).map((name) => shown(name))) || undefined
+        : undefined,
     selected: e.id === selectedEdgeId,
     // Highlight directly connected edges on node hover/focus. Only the
     // stroke width and glow change: selection, edge labels, node accents

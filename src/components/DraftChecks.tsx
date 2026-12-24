@@ -6,6 +6,13 @@ import { errorMessage } from '../lib/errors';
 import type { GenerationPreview } from '../lib/generation';
 import { reviewDraft, type DraftReview, type ResourceState } from '../lib/draft-review';
 
+const STATUS = {
+  found: 'it is there',
+  missing: 'it is missing',
+  unverified: 'not checked',
+  checking: 'Checking…',
+} as const;
+
 export function DraftChecks({
   preview,
   repoDir,
@@ -82,15 +89,16 @@ export function DraftChecks({
   const requirements = review.resources.map((item, index) => {
     const status = current?.states[index] ?? (pending ? 'checking' : 'unverified');
     const oldExport = item.kind === 'file' && /export|backup|snapshot/i.test(item.name);
-    const message =
-      item.step +
-      ' needs ' +
-      (item.kind === 'tool' ? '' : 'an existing ' + item.kind + ' ') +
-      item.name +
-      ' · ' +
-      status +
-      (oldExport ? ' · verify this local export is current' : '') +
-      (item.inferred ? ' (inferred)' : '');
+    const message = [
+      item.kind === 'folder'
+        ? `${item.step} needs the folder ${item.name}`
+        : item.kind === 'file'
+          ? `${item.step} needs the file ${item.name}`
+          : `${item.step} needs ${item.name}`,
+      STATUS[status],
+      ...(oldExport ? ['look whether this copy is a new one'] : []),
+      ...(item.inferred ? ['found in the text of the step'] : []),
+    ].join(' · ');
     if (!pending && (status !== 'found' || oldExport)) risks.push(message);
     return message;
   });

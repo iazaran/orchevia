@@ -105,7 +105,9 @@ export function factCheckProblems(check: FactCheck): string[] {
       found.push(`two sources have the name '${name}'.`);
     const from = source.from ?? 'text';
     const empty = (source.text ?? '').trim() === '';
-    if (empty && from !== 'mail') found.push(`choose the ${from} of '${name}'.`);
+    if (empty && from === 'text') found.push(`choose the text of '${name}'.`);
+    else if (empty && from === 'file') found.push(`choose the file of '${name}'.`);
+    else if (empty && from === 'folder') found.push(`choose the folder of '${name}'.`);
     else if (nobody && from === 'folder')
       found.push(
         `write whom the text is about, so that the right files of '${name}' are found.`,

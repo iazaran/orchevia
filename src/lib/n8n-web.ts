@@ -102,7 +102,7 @@ export function webStep(
   const http: WebRequest = { url: read(address), keep: 'raw' };
   if (method !== undefined && method !== 'get') http.method = method;
 
-  const asJson = (kind: string, written: string): Pair[] => {
+  const asJson = (kind: 'address' | 'headers', written: string): Pair[] => {
     try {
       const data: unknown = JSON.parse(written);
       if (!isRecord(data) || tooBig(data) !== null) throw new Error();
@@ -120,7 +120,9 @@ export function webStep(
     } catch {
       if (written !== '')
         left.push(
-          `Add the ${kind} yourself. n8n writes them as JSON with an expression.`,
+          kind === 'address'
+            ? 'Add the values of the address yourself. n8n writes them as JSON with an expression.'
+            : 'Add the headers yourself. n8n writes them as JSON with an expression.',
         );
       return [];
     }
@@ -129,7 +131,7 @@ export function webStep(
     p.sendQuery !== true
       ? []
       : textOf(p.specifyQuery) === 'json'
-        ? asJson('values of the address', textOf(p.jsonQuery))
+        ? asJson('address', textOf(p.jsonQuery))
         : pairsOf(p.queryParameters);
   if (query.length > 0) http.query = query;
   const headers =

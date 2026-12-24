@@ -88,7 +88,7 @@ describe('rules in place of an AI', () => {
     expect(found.learnedFrom + found.tried.length).toBe(9);
     expect(ruleSentences(found.change)).toEqual([
       'Takes the list “orders”.',
-      'Keeps an entry only when “total” is at least “100”.',
+      'Keeps only the entries that fit: “total” is at least “100”.',
       'Writes for each one “- [customer.name]: [total]”',
     ]);
   });

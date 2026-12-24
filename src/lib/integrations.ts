@@ -1523,7 +1523,7 @@ export const MCP_PRESETS: McpPreset[] = [
     needs: 'Node.js 22+',
     steps: [
       'Sign in once with npx netlify login, or export NETLIFY_PERSONAL_ACCESS_TOKEN for unattended runs.',
-      'Deploying is publishing: put a Approval before the step that deploys.',
+      'Deploying is publishing: put an Approval before the step that deploys.',
     ],
     tools: [
       {
@@ -1548,7 +1548,7 @@ export const MCP_PRESETS: McpPreset[] = [
     needs: 'Node.js',
     steps: [
       'The first connection opens Webflow sign-in in your browser; choose the sites it may use.',
-      'Put a Approval before any step that publishes a site.',
+      'Put an Approval before any step that publishes a site.',
     ],
     tools: [
       { name: 'data_sites_tool', args: 'actions' },

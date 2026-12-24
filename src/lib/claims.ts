@@ -492,21 +492,28 @@ const plural = (count: number, one: string, many: string): string =>
 function summaryOf(report: ClaimReport): string {
   const parts: string[] = [];
   const all = report.claims.length;
-  for (const [verdict, one, many] of [
-    ['notSupported', 'has no source', 'have no source'],
-    ['contradicted', 'does not match a source', 'do not match a source'],
-    ['outdated', 'is outdated', 'are outdated'],
-    ['unclear', 'is unclear', 'are unclear'],
-  ] as const) {
-    const count = report.claims.filter((claim) => claim.verdict === verdict).length;
-    if (count > 0) parts.push(plural(count, one, many));
-  }
+  const how = (verdict: ClaimVerdict): number =>
+    report.claims.filter((claim) => claim.verdict === verdict).length;
+  const [none, wrong, old, open] = [
+    how('notSupported'),
+    how('contradicted'),
+    how('outdated'),
+    how('unclear'),
+  ];
+  if (none > 0) parts.push(plural(none, 'has no source', 'have no source'));
+  if (wrong > 0)
+    parts.push(plural(wrong, 'does not match a source', 'do not match a source'));
+  if (old > 0) parts.push(plural(old, 'is outdated', 'are outdated'));
+  if (open > 0) parts.push(plural(open, 'is unclear', 'are unclear'));
   const broken = report.broken?.length ?? 0;
   if (broken > 0)
     parts.push(plural(broken, 'place breaks a rule', 'places break a rule'));
-  if (report.leftOut) parts.push(`${String(report.leftOut)} were not looked at`);
+  if (report.leftOut)
+    parts.push(plural(report.leftOut, 'was not looked at', 'were not looked at'));
   const checked =
-    all === 0 ? 'No facts or promises found' : `${plural(all, 'fact', 'facts')} checked`;
+    all === 0
+      ? 'No facts or promises found'
+      : plural(all, 'fact checked', 'facts checked');
   if (parts.length > 0) return `${checked}, ${parts.join(', ')}.`;
   if (all === 0) return `${checked}.`;
   return all === 1 ? `${checked}, it has a source.` : `${checked}, all have a source.`;
