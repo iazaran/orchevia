@@ -198,6 +198,8 @@ confirms it**, a booking that confirms 20 % off is still allowed to say so.
 - **A mail confirms nothing.** Anybody can write one, so mails, saved mails and the mail that started
   the run can cancel or change something, and never prove it. Choose **The customer wrote this** for
   other texts of customers.
+- **A file or a folder can be optional.** When its path is an input that a run leaves empty, the step
+  goes on without that source and says so. A path that is not there is still a problem.
 - **The result of an AI step is a weak source.** An AI can repeat its own mistake. Compare with your
   list, your files or your rules, not with what an AI wrote.
 - **A time decides which source is newer.** A mail has its own time. The time at which a file was

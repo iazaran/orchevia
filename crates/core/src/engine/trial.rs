@@ -183,12 +183,19 @@ fn is_kept(kind: NodeKind) -> bool {
     )
 }
 
-/// A step that changes data and also reads files or mails for it.
-fn reads_more(node: &Node) -> bool {
+/// A step that changes data and also reads files or mails for it. An optional
+/// folder that `inputs` leaves empty is nothing to read.
+fn reads_more<'a>(node: &Node, inputs: impl IntoIterator<Item = (&'a String, &'a String)>) -> bool {
+    use crate::fact_check::{not_given, SourceFrom};
     let check = node.config.data.as_ref().and_then(|change| change.check());
-    check.is_some_and(|check| {
-        (check.sources.iter()).any(|source| source.from != crate::fact_check::SourceFrom::Text)
-    })
+    let Some(check) = check else {
+        return false;
+    };
+    let vars = (inputs.into_iter())
+        .map(|(name, value)| (format!("input.{name}"), value.clone()))
+        .collect();
+    let mut sources = check.sources.iter();
+    sources.any(|source| source.from != SourceFrom::Text && !not_given(source, &vars))
 }
 
 /// The steps whose results this one uses, among `unknown`.
@@ -285,7 +292,7 @@ pub(super) fn answer(
         USES_UNTESTED
     } else {
         match (node.kind, reason) {
-            (NodeKind::Data, _) if !reads_more(node) => return None,
+            (NodeKind::Data, _) if !reads_more(node, &task.inputs) => return None,
             (NodeKind::Workflow, _) => {
                 "It runs another workflow. Test that one with its own examples."
             }
@@ -370,7 +377,7 @@ fn answer_from_file(
         .unwrap_or_default();
     let why = match node.kind {
         _ if uses(node, &unknown) => USES_UNTESTED,
-        NodeKind::Data if !reads_more(node) => return None,
+        NodeKind::Data if !reads_more(node, &task.inputs) => return None,
         NodeKind::Agent => NO_AI_ANSWER,
         _ => NO_OTHER_ANSWER,
     };
@@ -626,6 +633,8 @@ fn look(
         };
         let task = TaskInput {
             final_step: last.contains(&node.id),
+            // Its own folder, as in the run. Another step may work elsewhere.
+            workspace_dir: super::task_workspace(db, &workflow, node, &run.execution, false),
             ..task
         };
         let names = (&*workflow.id, &*workflow.name, &*run.id);
@@ -981,8 +990,9 @@ impl Engine {
             return case;
         }
         let rows = self.db.list_node_results(&run.id).unwrap_or_default();
-        let asks =
-            |node: &Node| is_kept(node.kind) && (node.kind != NodeKind::Data || reads_more(node));
+        let asks = |node: &Node| {
+            is_kept(node.kind) && (node.kind != NodeKind::Data || reads_more(node, &run.inputs))
+        };
         let asking: HashSet<&str> = (both.now.nodes.iter())
             .filter(|node| asks(node))
             .map(|node| node.id.as_str())
@@ -1101,7 +1111,7 @@ impl Engine {
         // What is worked out anew each time needs no saved answer.
         answers.retain(|answer| {
             let node = (workflow.nodes.iter()).find(|node| node.id == answer.node_id);
-            node.is_some_and(|node| node.kind != NodeKind::Data || reads_more(node))
+            node.is_some_and(|node| node.kind != NodeKind::Data || reads_more(node, &run.inputs))
         });
         for answer in &mut answers {
             answer.fresh = (example.answers.iter()).any(|one| {
@@ -1113,8 +1123,12 @@ impl Engine {
                 all.retain(|name, _| NEEDED.contains(&name.as_str()));
             }
         }
+        let project = (workflow.defaults.as_ref())
+            .and_then(|defaults| defaults.repo_dir.as_deref())
+            .filter(|folder| !folder.trim().is_empty())
+            .map(str::to_string);
         Ok(Gone {
-            folder: run.execution.workspace.clone(),
+            folder: project.or_else(|| run.execution.workspace.clone()),
             tested: tested(workflow, &rows, &answers),
             outcome: seen.outcome,
             answers,

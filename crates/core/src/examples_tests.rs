@@ -360,6 +360,35 @@ async fn another_question_is_untested_until_the_person_allows_it() {
     assert_eq!(trial.cases[0].verdict, Some(Verdict::Untested));
 }
 
+/// An AI that works in the folder of the workflow is no reason to ask the
+/// service again.
+#[tokio::test]
+async fn a_request_beside_an_ai_with_a_folder_keeps_its_answer() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench);
+    let (base, asked_there) = serve(&[("200 OK", "Noor")]);
+    let look = step(
+        "look",
+        "http",
+        json!({"http": {"method": "get", "url": format!("{base}/guest")}}),
+    );
+    let steps = vec![
+        look,
+        think("{{node.look.output}}"),
+        tell("{{node.think.output}}"),
+    ];
+    let workflow = saved(&bench, steps, &[]);
+    bench.go(&workflow, "real", &HashMap::new()).await;
+    assert_eq!(asked_there.join().unwrap().len(), 1);
+    bench.engine().keep_example("real").unwrap();
+
+    let trial = tried(&bench, &workflow, &workflow, FREE).await;
+    let case = &trial.cases[0];
+    assert_eq!(case.verdict, Some(Verdict::Same), "{case:#?}");
+    assert_eq!(case.stored, ["look", "think"]);
+    assert_eq!(ai.calls(), 1);
+}
+
 #[tokio::test]
 async fn a_request_that_changes_something_is_shown_with_its_answer_of_then() {
     let bench = Bench::new();

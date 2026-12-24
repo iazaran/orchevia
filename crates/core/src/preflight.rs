@@ -1262,6 +1262,9 @@ impl<'a> Look<'a> {
             .and_then(|change| change.check())
             .map_or(&[][..], |check| &check.sources)
         {
+            if crate::fact_check::not_given(source, &known.vars) {
+                continue;
+            }
             let action = match source.from {
                 SourceFrom::Text => continue,
                 SourceFrom::File => FileAction::Read,

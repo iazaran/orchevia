@@ -32,6 +32,7 @@ import {
 } from './rehearsal';
 import { brokenIn, checksOn, checksSection, isTested } from './checks';
 import { factCheckOf } from './data-change';
+import { notGiven } from './fact-check';
 import { judgeOf } from './mock-checks';
 import {
   ANSWER_USED,
@@ -188,11 +189,16 @@ function named(text: string): string {
   return `${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}-${String(text.length)}`;
 }
 
-/** A step that changes data and also reads files or mails for it. */
-const readsMore = (node: WorkflowNode): boolean =>
-  (factCheckOf(node.config.data)?.sources ?? []).some(
-    ({ from = 'text' }) => from !== 'text',
+/** A step that changes data and also reads files or mails for it. An optional
+ * folder that the run leaves empty is nothing to read. */
+function readsMore(node: WorkflowNode, run: StoredRun): boolean {
+  const vars = Object.fromEntries(
+    Object.entries(run.inputs ?? {}).map(([name, value]) => [`input.${name}`, value]),
   );
+  return (factCheckOf(node.config.data)?.sources ?? []).some(
+    (source) => (source.from ?? 'text') !== 'text' && !notGiven(source, vars),
+  );
+}
 
 function uses(node: WorkflowNode, unknown: ReadonlySet<string>): boolean {
   if (node.type !== 'agent') return dependsOnUnknown(node, unknown);
@@ -368,7 +374,7 @@ export class MockTrials {
           },
         };
     }
-    const left = this.leftOut(workflow, node, rows, why, trial.allowed);
+    const left = this.leftOut(run, workflow, node, rows, why, trial.allowed);
     if (left === null) return null;
     if (trial.portable !== true || left === USES_UNTESTED) return untested(node, left);
     return untested(
@@ -470,6 +476,7 @@ export class MockTrials {
   }
 
   private leftOut(
+    run: StoredRun,
     workflow: Workflow,
     node: WorkflowNode,
     rows: StoredNodeResult[],
@@ -477,7 +484,7 @@ export class MockTrials {
     allowed: Allowed,
   ): string | null {
     if (uses(node, unknownAnswers(workflow, rows))) return USES_UNTESTED;
-    if (node.type === 'data' && !readsMore(node)) return null;
+    if (node.type === 'data' && !readsMore(node, run)) return null;
     if (node.type === 'workflow')
       return 'It runs another workflow. Test that one with its own examples.';
     if (node.type === 'agent') {
@@ -899,7 +906,7 @@ export class MockTrials {
         return (
           node !== undefined &&
           isKept(node.type) &&
-          (node.type !== 'data' || readsMore(node)) &&
+          (node.type !== 'data' || readsMore(node, run)) &&
           isAnswer(row) &&
           about(row).stored !== true &&
           held(row) === undefined
@@ -936,7 +943,7 @@ export class MockTrials {
       const answers = this.look(run)
         .answers.filter(({ nodeId }) => {
           const node = workflow.nodes.find(({ id }) => id === nodeId);
-          return node !== undefined && (node.type !== 'data' || readsMore(node));
+          return node !== undefined && (node.type !== 'data' || readsMore(node, run));
         })
         .map((one) => ({
           ...one,

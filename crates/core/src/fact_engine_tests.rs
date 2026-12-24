@@ -250,6 +250,29 @@ async fn a_cancellation_takes_the_text_back_before_the_yes() {
 }
 
 #[tokio::test]
+async fn a_folder_that_nobody_chose_is_left_out_and_the_rest_is_checked() {
+    let mut desk = Desk::new(json!({"about": "{{input.guest}}", "sources": [
+        {"name": "Bookings", "text": "{{node.bookings.output}}"},
+        {"name": "Notes", "from": "folder", "text": "{{input.notes}}"}]}));
+    let mut raw = serde_json::to_value(&desk.workflow).unwrap();
+    let notes = json!({"name": "notes", "kind": "folder", "default": ""});
+    raw["inputs"].as_array_mut().unwrap().push(notes);
+    desk.workflow = serde_json::from_value(raw).unwrap();
+
+    assert_eq!(desk.answer("one", "Noor", NOOR).await, RunStatus::Paused);
+    let row = desk.bench.row("one", "check");
+    assert_eq!(row.stdout, "PASS");
+    let said = format!("{} {}", row.stderr, row.structured_json);
+    assert!(
+        said.contains("Nothing was chosen for the source 'Notes', so it was left out."),
+        "{row:?}"
+    );
+    // Nothing is waited for in a folder that nobody named.
+    let engine = desk.bench.engine();
+    assert_eq!(engine.look_at_waiting("desk").unwrap(), 0);
+}
+
+#[tokio::test]
 async fn a_new_file_in_a_folder_takes_the_text_back() {
     let desk = Desk::new(json!({"about": "{{input.guest}}", "sources": [
         {"name": "Bookings", "text": "{{node.bookings.output}}"},

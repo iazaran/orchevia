@@ -108,6 +108,9 @@ fn read_from(db: &SqliteDb, task: &TaskInput) -> fact_check::LookedAt {
     };
     let about = crate::prompt::render_prompt_strict(&check.about, &vars).unwrap_or_default();
     for source in &check.sources {
+        if fact_check::not_given(source, &vars) {
+            continue;
+        }
         let place = |action| place_of(db, task, action, &source.text, &vars).ok();
         match source.from {
             SourceFrom::File => {
@@ -139,6 +142,13 @@ fn gather(db: &SqliteDb, task: &TaskInput) -> Result<(Evidence, Vec<String>), St
     let mut sources = Vec::new();
     let mut notes = Vec::new();
     for source in &check.sources {
+        if fact_check::not_given(source, &vars) {
+            notes.push(format!(
+                "Nothing was chosen for the source '{}', so it was left out.",
+                source.name.trim()
+            ));
+            continue;
+        }
         match source.from {
             SourceFrom::Text => {
                 let mut one = fact_check::of_text(source, &vars)?;

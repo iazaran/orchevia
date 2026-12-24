@@ -1,13 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import fixture from '../test/fact-check.json';
 import {
   compareText,
+  evidenceOf,
   markProblems,
+  notGiven,
   openProblems,
   outgoingParts,
   outgoingText,
   whyNot,
   type Evidence,
+  type FactCheck,
   type OutgoingWords,
   type TextCheck,
 } from './fact-check';
@@ -66,6 +69,28 @@ describe('The words that go out', () => {
     expect(why('Welcome, Noor. Check-in starts at 14:00. You get 20 % off.')).toMatch(
       / One more is open\.$/,
     );
+  });
+});
+
+describe('An optional folder', () => {
+  const check: FactCheck = {
+    sources: [
+      { name: 'Rules', text: 'Parking is free.' },
+      { name: 'Bookings', from: 'folder', text: '{{input.files}}' },
+    ],
+  };
+  const read = vi.fn(() => []);
+  it('is left out when the run was not given one', () => {
+    const { sources } = evidenceOf(check, { 'input.files': ' ' }, read);
+    expect(sources.map(({ name }) => name)).toEqual(['Rules']);
+    expect(read).not.toHaveBeenCalled();
+  });
+  it('is read when there is one, and missing when its name is wrong', () => {
+    evidenceOf(check, { 'input.files': '/bookings' }, read);
+    expect(read).toHaveBeenCalledOnce();
+    const folder = { name: 'Bookings', from: 'folder', text: '{{input.other}}' } as const;
+    expect(notGiven(folder, {})).toBe(false);
+    expect(notGiven({ name: 'Bookings', from: 'folder', text: '' }, {})).toBe(false);
   });
 });
 

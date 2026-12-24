@@ -78,6 +78,15 @@ pub struct FactCheck {
     pub pass: Vec<Verdict>,
 }
 
+/// A file or a folder that this run was not given: its value is empty, as with
+/// an optional input. The check goes on without it, and says so.
+pub(crate) fn not_given(source: &FactSource, vars: &HashMap<String, String>) -> bool {
+    matches!(source.from, SourceFrom::File | SourceFrom::Folder)
+        && !source.text.trim().is_empty()
+        && crate::prompt::render_prompt_strict(&source.text, vars)
+            .is_ok_and(|place| place.trim().is_empty())
+}
+
 /// What is missing in the settings. Mirrored by `factCheckProblems`.
 pub fn problems(check: &FactCheck) -> Vec<String> {
     let mut found = Vec::new();

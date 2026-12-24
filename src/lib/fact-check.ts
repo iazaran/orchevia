@@ -151,6 +151,20 @@ export const isMail = (template: string): boolean =>
 /** Reads what only a run can read: a file, a folder, or mails. */
 export type ReadSource = (source: FactSource, about: string) => ClaimSource[];
 
+/** An optional file or folder that this run was not given (`not_given`). The
+ * check goes on without it. */
+export function notGiven(
+  { from, text = '' }: FactSource,
+  vars: Readonly<Record<string, string>>,
+): boolean {
+  return (
+    (from === 'file' || from === 'folder') &&
+    text.trim() !== '' &&
+    referencedVariables(text).every((name) => vars[name] !== undefined) &&
+    filled(text, vars).trim() === ''
+  );
+}
+
 /** The sources of a check with their values (`fact_check::of_texts`). */
 export function evidenceOf(
   check: FactCheck,
@@ -161,6 +175,7 @@ export function evidenceOf(
 ): Evidence {
   const about = filled(check.about ?? '', vars);
   const sources = check.sources.flatMap((source): ClaimSource[] => {
+    if (notGiven(source, vars)) return [];
     if ((source.from ?? 'text') !== 'text') return read(source, about);
     const at = filled(source.at ?? '', vars).trim();
     return [
