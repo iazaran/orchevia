@@ -550,16 +550,25 @@ pub(crate) fn currencies(text: &str) -> Vec<&'static str> {
         .collect()
 }
 
-pub fn currency(text: &str) -> Found<String> {
+/// Every currency that a text can mean. Empty: it says none.
+pub(crate) fn currencies_in(text: &str) -> Result<Vec<&'static str>, Unclear> {
     let line = plain_signs(text);
     if is_no_value(&line) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    match currencies(&line).as_slice() {
-        [] => Err(Unclear::new(format!(
+    let found = currencies(&line);
+    if found.is_empty() {
+        return Err(Unclear::new(format!(
             "{} is not a currency that Orchevia knows. Write its short name, such as EUR.",
             quoted(text)
-        ))),
+        )));
+    }
+    Ok(found)
+}
+
+pub fn currency(text: &str) -> Found<String> {
+    match currencies_in(text)?.as_slice() {
+        [] => Ok(None),
         [one] => Ok(Some((*one).to_string())),
         several => Err(several_currencies(text, several)),
     }

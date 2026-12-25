@@ -6,6 +6,7 @@ import {
   MAX_LESSON,
   placeText,
   reasonText,
+  stillFits,
   tryOut,
   type Answers,
   type Learned,
@@ -630,6 +631,9 @@ function Found({
       </>
     );
   const { learned, questions } = found;
+  const changed = apart.filter((one) => !stillFits(learned, one));
+  const right = (lesson: Lesson): void =>
+    setApart((all) => [...all.filter(({ input }) => input !== lesson.input), lesson]);
   const unclear = questions.some((one) => one.ask === 'limit' && one.wrong === true);
   return (
     <>
@@ -645,16 +649,17 @@ function Found({
           }}
         />
         <Questions questions={questions} answers={answers} onAnswers={setAnswers} />
+        <NoLongerFits
+          learned={learned}
+          lessons={changed}
+          onRight={right}
+          onForget={(lesson) => setApart((all) => all.filter((one) => one !== lesson))}
+        />
         <TryOthers
           learned={learned}
           first={firstOther}
           apart={apart}
-          onRight={(lesson) =>
-            setApart((all) => [
-              ...all.filter(({ input }) => input !== lesson.input),
-              lesson,
-            ])
-          }
+          onRight={right}
           onTeach={(more) => {
             setApart((all) => all.filter(({ input }) => input !== more.input));
             onTeach(more);
@@ -668,7 +673,7 @@ function Found({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={saving || unclear}
+          disabled={saving || unclear || changed.length > 0}
           onClick={() => make(taughtWorkflow(name, learned, lessons, from))}
         >
           {saving ? 'Making it…' : 'Make the workflow'}
@@ -823,6 +828,79 @@ function WithAi({
   );
 }
 
+function changedWords(output: string | null, now: ReturnType<typeof tryOut>): string {
+  if (output === null)
+    return now.then === 'text'
+      ? `You said that no answer belongs to it. Now it writes “${now.text}”.`
+      : 'You said that no answer belongs to it. Now it writes none and asks you to look.';
+  switch (now.then) {
+    case 'text':
+      return `You said that “${output}” is right. Now it writes “${now.text}”.`;
+    case 'nothing':
+      return `You said that “${output}” is right. Now it does nothing.`;
+    case 'look':
+      return `You said that “${output}” is right. Now it writes no answer and asks you to look.`;
+  }
+}
+
+/** What the person called right before they changed an answer. */
+function NoLongerFits({
+  learned,
+  lessons,
+  onRight,
+  onForget,
+}: {
+  learned: Learned;
+  lessons: Lesson[];
+  onRight: (lesson: Lesson) => void;
+  onForget: (lesson: Lesson) => void;
+}): React.JSX.Element | null {
+  if (lessons.length === 0) return null;
+  return (
+    <section aria-labelledby="teach-changed" className="teach-changed">
+      <h3 id="teach-changed" className="section-title">
+        This does not fit any more
+      </h3>
+      <p className="field-error" role="alert">
+        The workflow would do something else now than what you called right. Change your
+        answer above, or decide here.
+      </p>
+      <ul>
+        {lessons.map((lesson) => {
+          const now = tryOut(learned, lesson.input);
+          return (
+            <li key={lesson.input}>
+              <p className="teach-answer" dir="auto">
+                {lesson.input}
+              </p>
+              <p dir="auto">{changedWords(lesson.output, now)}</p>
+              <div className="teach-more">
+                {now.then !== 'look' && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      onRight({
+                        input: lesson.input,
+                        output: now.then === 'text' ? now.text : null,
+                      })
+                    }
+                  >
+                    The new result is right
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => onForget(lesson)}>
+                  Do not keep this text
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /** A text that nothing was learned from, to see whether the rule holds. */
 function TryOthers({
   learned,
@@ -841,7 +919,7 @@ function TryOthers({
   const [wrong, setWrong] = useState<string | null>(null);
   const input = text.trim();
   const result = input === '' ? null : tryOut(learned, input);
-  const known = apart.some((one) => one.input === input);
+  const known = apart.some((one) => one.input === input && stillFits(learned, one));
   const next = (): void => {
     setText('');
     setWrong(null);

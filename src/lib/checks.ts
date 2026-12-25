@@ -54,14 +54,18 @@ export interface Given {
   vars: Readonly<Record<string, string>>;
   /** The names that the task of the step uses. */
   used: readonly string[];
+  /** The steps that give back the words of a mail (`mailSteps`). */
+  mails?: ReadonlySet<string>;
 }
 
 /** What the task of a step reads. */
 export const givenTo = (
   node: WorkflowNode,
   vars: Readonly<Record<string, string>>,
+  mails?: ReadonlySet<string>,
 ): Given => ({
   vars,
+  ...(mails !== undefined && { mails }),
   used: [
     ...referencedVariables(node.config.prompt ?? ''),
     ...(node.config.contextRefs ?? []).map((id) => `node.${id}.output`),
@@ -203,7 +207,7 @@ function wrong({ says, test }: Check, answer: string, given: Given): string | nu
             name: template,
             text: renderPromptLenient(template, given.vars),
             // Anybody can write a mail, so it confirms nothing.
-            ...(isMail(template) && { theirs: true }),
+            ...(isMail(template, given.mails) && { theirs: true }),
           })),
           rules: [
             { says, never, ...(confirmedBy.length > 0 && { exceptConfirmed: true }) },

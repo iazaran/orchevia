@@ -171,6 +171,11 @@ pub(crate) fn digest_of(work: &RecordWork, entry: &Entry) -> String {
             if crate::data::column_key(&part.name) == key && !part.text.trim().is_empty() {
                 parts.push(key.clone());
                 parts.push(crate::values::alike(&part.text));
+                // `1.250` is another question as a number than as a text.
+                let amount = crate::values::amount(&part.text, crate::values::Style::default());
+                if part.number && amount.is_err() {
+                    parts.push("number".into());
+                }
             }
         }
     }

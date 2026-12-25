@@ -130,6 +130,53 @@ it('saves the limit that stands on the screen, or nothing', async () => {
   expect(JSON.stringify(made?.definition)).toContain('"100"');
 });
 
+it('names what the person called right and a new limit contradicts', async () => {
+  open();
+  await userEvent.type(screen.getByLabelText('What is it for?'), 'Shipping');
+  await write('Example 1', 'Order A, total 120.00 EUR', 'Order A ships free.');
+  await write('Example 2', 'Order B, total 250.00 EUR', 'Order B ships free.');
+  await write('Nothing to do', 'Order C, total 80.00 EUR');
+  await click('Find the rule');
+  const other = screen.getByRole('textbox', { name: 'Try it on a text it has not seen' });
+  await userEvent.click(other);
+  await userEvent.paste('Order D, total 110.00 EUR');
+  await click('This is right');
+  expect(screen.getByText('Kept as a test.')).toBeVisible();
+
+  // It fits what was taught, and not what the person called right since then.
+  const limit = screen.getByRole('textbox', { name: /^From which total on/ });
+  await userEvent.clear(limit);
+  await userEvent.type(limit, '100');
+  expect(limit).toBeValid();
+  const named = screen.getByRole('region', { name: 'This does not fit any more' });
+  expect(within(named).getByText('Order D, total 110.00 EUR')).toBeVisible();
+  expect(named).toHaveTextContent(
+    'You said that no answer belongs to it. Now it writes “Order D ships free.”.',
+  );
+  expect(screen.queryByText('Kept as a test.')).toBeNull();
+  expect(button('Make the workflow')).toBeDisabled();
+  await expectNoAxeViolations(document.body);
+
+  // The old limit is right again.
+  await userEvent.clear(limit);
+  await userEvent.type(limit, '115');
+  expect(screen.queryByRole('region', { name: 'This does not fit any more' })).toBeNull();
+  expect(button('Make the workflow')).toBeEnabled();
+
+  // Or the person changed their mind about the text.
+  await userEvent.clear(limit);
+  await userEvent.type(limit, '100');
+  await click('The new result is right');
+  expect(button('Make the workflow')).toBeEnabled();
+  await click('Make the workflow');
+  await waitFor(() => expect(useAppStore.getState().teachOpen).toBe(false));
+  const [made] = await backend.listWorkflows();
+  const examples = await backend.listExamples(made?.id ?? '');
+  expect(examples.find(({ apart }) => apart === true)?.expected.text).toBe(
+    'Order D ships free.',
+  );
+});
+
 it('asks up to which number it writes when larger ones get no answer', async () => {
   open();
   await userEvent.type(screen.getByLabelText('What is it for?'), 'Small orders');

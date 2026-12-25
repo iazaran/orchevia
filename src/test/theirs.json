@@ -1,0 +1,232 @@
+[
+  {
+    "name": "a mail that started the run",
+    "nodes": [],
+    "theirs": ["{{input.mail}}", "{{input.mailText}}", "From: {{ input.mailFrom }}"],
+    "others": ["{{input.booking}}", "{{input.theMail}}", "{{run.date}}", "The mail"]
+  },
+  {
+    "name": "a mail that a step only changed, whatever the step is called",
+    "nodes": [
+      {
+        "id": "second",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.first.output}}",
+            "changes": [
+              {
+                "op": "first",
+                "count": 1
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "first",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "read": "lines",
+            "changes": []
+          }
+        }
+      },
+      {
+        "id": "line",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{node.bookings.output}}",
+            "changes": [
+              {
+                "op": "text",
+                "template": "{{item.name}}: {{input.mailText}}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "bookings",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/bookings.csv"
+          }
+        }
+      }
+    ],
+    "theirs": [
+      "{{node.first.output}}",
+      "{{node.second}}",
+      "{{node.second.output.name}}",
+      "{{node.line.output}}"
+    ],
+    "others": ["{{node.bookings.output}}"]
+  },
+  {
+    "name": "a booking that was found with the address of the mail",
+    "nodes": [
+      {
+        "id": "found",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.bookings}}",
+            "changes": [
+              {
+                "op": "keep",
+                "field": "mail",
+                "test": "is",
+                "value": "{{input.mailFrom}}"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "own",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "/bookings/{{input.mailFrom}}.txt"
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": ["{{node.found.output}}", "{{node.own.output}}"]
+  },
+  {
+    "name": "the entries of another list are from the mail",
+    "nodes": [
+      {
+        "id": "both",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.bookings}}",
+            "changes": [
+              {
+                "op": "match",
+                "with": "{{input.mailText}}",
+                "pairs": [
+                  {
+                    "own": "name",
+                    "other": "name"
+                  }
+                ],
+                "take": [
+                  {
+                    "from": "discount"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.both.output}}"],
+    "others": ["{{input.bookings}}"]
+  },
+  {
+    "name": "a file that came with the mail",
+    "nodes": [
+      {
+        "id": "attached",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "read",
+            "path": "{{input.mailFiles}}"
+          }
+        }
+      },
+      {
+        "id": "list",
+        "type": "file",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "file": {
+            "action": "list",
+            "path": "{{input.mailFiles}}"
+          }
+        }
+      }
+    ],
+    "theirs": ["{{node.attached.output}}"],
+    "others": ["{{node.list.output}}"]
+  },
+  {
+    "name": "a check of a mail says PASS or FAIL",
+    "nodes": [
+      {
+        "id": "check",
+        "type": "data",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "config": {
+          "data": {
+            "source": "{{input.mailText}}",
+            "changes": [
+              {
+                "op": "check",
+                "sources": [
+                  {
+                    "name": "Rules",
+                    "text": "{{input.rules}}"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "theirs": [],
+    "others": ["{{node.check.output}}"]
+  }
+]

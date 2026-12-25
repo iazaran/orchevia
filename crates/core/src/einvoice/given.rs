@@ -10,6 +10,9 @@ use chrono::NaiveDate;
 /// More than an order or an invoice has.
 pub(super) const MAX_ROWS: usize = 5000;
 
+/// The names of a currency, also behind the name of its amount.
+pub(super) const CURRENCY: &str = "currency currencycode";
+
 /// One value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Word {
@@ -17,6 +20,16 @@ pub(super) struct Word {
     pub name: String,
     pub text: String,
     is_number: bool,
+    /// The currency that stands in a field of its own.
+    beside: Option<Beside>,
+}
+
+/// `USD` in the field `priceCurrency`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Beside {
+    key: String,
+    name: String,
+    text: String,
 }
 
 /// One entry, with the lists that it holds.
@@ -24,6 +37,8 @@ pub(super) struct Word {
 pub(super) struct Row {
     words: Vec<(String, Word)>,
     lists: Vec<(String, Vec<Row>)>,
+    /// The names that have no value here.
+    empty: Vec<String>,
 }
 
 impl Row {
@@ -53,16 +68,50 @@ impl Row {
                     .strip_prefix(NUMBER)
                     .map_or((false, text.as_str()), |rest| (true, rest));
                 let text = text.trim().to_string();
-                if !text.is_empty() {
+                if text.is_empty() {
+                    self.empty.push(key);
+                } else {
                     let name = name.trim().to_string();
                     let word = Word {
                         name,
                         text,
                         is_number,
+                        beside: None,
                     };
                     self.words.push((key, word));
                 }
             }
+        }
+    }
+
+    /// Puts each currency beside the amounts that it is for: `priceCurrency`
+    /// for `price`. In a line or a charge, `currency` is for all of its amounts.
+    /// `is_part`: the row is one of these. The currency of a whole order or
+    /// invoice is a value of its own.
+    fn put_currencies(&mut self, is_part: bool) {
+        let mut all: Vec<(String, Beside)> = Vec::new();
+        for (key, word) in &self.words {
+            // The longer name first: `currencycode` also ends in no other one.
+            let of = (CURRENCY.split(' ')).find_map(|end| key.strip_suffix(end));
+            let Some(of) = of.filter(|of| is_part || !of.is_empty()) else {
+                continue;
+            };
+            let short = ["amount", "value", "costs"]
+                .iter()
+                .find_map(|end| of.strip_suffix(end))
+                .filter(|short| !short.is_empty());
+            let beside = Beside {
+                key: key.clone(),
+                name: word.name.clone(),
+                text: word.text.clone(),
+            };
+            all.push((short.unwrap_or(of).to_string(), beside));
+        }
+        for (key, word) in &mut self.words {
+            let own = (all.iter())
+                .filter(|(of, beside)| key.starts_with(of) && *key != beside.key)
+                .max_by_key(|(of, _)| of.len());
+            word.beside = own.map(|(_, beside)| beside.clone());
         }
     }
 
@@ -74,7 +123,7 @@ impl Row {
                 continue;
             }
             match found {
-                Some(before) if values::alike(&before.text) != values::alike(&word.text) => {
+                Some(before) if !before.is_same(word) => {
                     return Err(two_values(before, word));
                 }
                 Some(_) => {}
@@ -88,6 +137,11 @@ impl Row {
         (self.words.iter()).any(|(key, _)| names.split(' ').any(|name| name == key))
     }
 
+    /// Whether there is a place for it, also when that is empty.
+    pub fn has_place(&self, names: &str) -> bool {
+        self.has(names) || (self.empty.iter()).any(|key| names.split(' ').any(|name| name == key))
+    }
+
     /// The entries of the list with one of these names.
     pub fn list(&self, names: &str) -> &[Self] {
         let mut found = self.lists.iter();
@@ -98,12 +152,18 @@ impl Row {
 
     /// The names that none of these lists has, for a sentence.
     pub fn unknown<'a>(&'a self, known: &'a [&str]) -> impl Iterator<Item = &'a str> {
-        (self.words.iter())
-            .filter(|(key, _)| {
-                !known
-                    .iter()
-                    .any(|names| names.split(' ').any(|name| name == key))
+        let is_known = |key: &str| {
+            let mut all = known.iter().flat_map(|names| names.split(' '));
+            all.any(|name| name == key)
+        };
+        let is_beside = move |own: &str| {
+            let mut all = self.words.iter();
+            all.any(|(key, word)| {
+                is_known(key) && word.beside.as_ref().is_some_and(|one| one.key == own)
             })
+        };
+        (self.words.iter())
+            .filter(move |(key, _)| !is_known(key) && !is_beside(key))
             .map(|(_, word)| word.name.as_str())
     }
 }
@@ -113,16 +173,16 @@ pub(super) fn two_values(a: &Word, b: &Word) -> String {
         format!(
             "“{}” is there twice: {} and {}.",
             a.name,
-            quoted(&a.text),
-            quoted(&b.text)
+            quoted(&a.said()),
+            quoted(&b.said())
         )
     } else {
         format!(
             "“{}” is {}, and “{}” is {}. Give only one of them.",
             a.name,
-            quoted(&a.text),
+            quoted(&a.said()),
             b.name,
-            quoted(&b.text)
+            quoted(&b.said())
         )
     }
 }
@@ -135,6 +195,7 @@ fn row_of(value: Json) -> Option<Row> {
     for (name, value) in fields {
         row.put("", &name, value);
     }
+    row.put_currencies(true);
     Some(row)
 }
 
@@ -191,7 +252,10 @@ pub(super) fn rows(text: &str, lines: &str) -> Result<Vec<Row>, String> {
             }
         }
     }
-    all.retain(|row| *row != Row::default());
+    all.retain(|row| !row.words.is_empty() || !row.lists.is_empty());
+    for row in &mut all {
+        row.put_currencies(false);
+    }
     if all.len() > MAX_ROWS {
         return Err(format!(
             "These are {} entries. Up to {MAX_ROWS} can be used at once.",
@@ -239,8 +303,49 @@ pub(super) fn style_of(rows: &[Row], amounts: &[&str], days: &[&str]) -> Style {
 }
 
 impl Word {
-    /// A number with the currency beside it. The error is a whole sentence.
+    /// The same value, also in the same currency.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let currency = |word: &Self| word.beside.as_ref().map(|one| values::alike(&one.text));
+        values::alike(&self.text) == values::alike(&other.text) && currency(self) == currency(other)
+    }
+
+    /// The text with its currency, for a sentence.
+    pub fn said(&self) -> String {
+        match &self.beside {
+            Some(beside) if self.text.ends_with(|c: char| c.is_ascii_digit()) => {
+                format!("{} {}", self.text, beside.text)
+            }
+            _ => self.text.clone(),
+        }
+    }
+
+    /// An amount with its currency, also when that has a field of its own. The
+    /// error is a whole sentence.
     pub fn money(&self, style: Style) -> Result<Option<Money>, String> {
+        let (Some(mut money), Some(beside)) = (self.figure(style)?, &self.beside) else {
+            return self.figure(style);
+        };
+        let own = values::currencies_in(&beside.text)
+            .map_err(|unclear| format!("“{}”: {}", beside.name, unclear.why))?;
+        if money.currencies.is_empty() {
+            money.currencies = own;
+        } else if !own.is_empty() {
+            money.currencies.retain(|one| own.contains(one));
+            if money.currencies.is_empty() {
+                return Err(format!(
+                    "“{}” is {}, and “{}” is {}. Give only one of them.",
+                    self.name,
+                    quoted(&self.text),
+                    beside.name,
+                    quoted(&beside.text)
+                ));
+            }
+        }
+        Ok(Some(money))
+    }
+
+    /// A number as its own text says it.
+    fn figure(&self, style: Style) -> Result<Option<Money>, String> {
         if self.is_number {
             let amount = Decimal::plain(&self.text)
                 .ok_or_else(|| format!("{} is not an amount.", quoted(&self.text)))?;
@@ -262,19 +367,24 @@ impl Word {
         let Some(money) = self.money(style)? else {
             return Ok(None);
         };
-        match currency {
-            Some(own) if !money.is_in(own) => Err(format!(
-                "“{}” is {}, and the invoice is in {own}.",
-                self.name,
-                quoted(&self.text)
-            )),
-            _ => Ok(Some(money.amount)),
-        }
+        let Some(own) = currency.filter(|own| !money.is_in(own)) else {
+            return Ok(Some(money.amount));
+        };
+        // What says so is the text of the amount, or the field beside it.
+        let is_inside = (self.figure(style)?).is_some_and(|money| !money.is_in(own));
+        let (name, text) = match &self.beside {
+            Some(beside) if !is_inside => (&beside.name, &beside.text),
+            _ => (&self.name, &self.text),
+        };
+        Err(format!(
+            "“{name}” is {}, and the invoice is in {own}.",
+            quoted(text)
+        ))
     }
 
     /// A number that is no money, such as how many.
     pub fn number(&self, style: Style) -> Result<Option<Decimal>, String> {
-        let Some(money) = self.money(style)? else {
+        let Some(money) = self.figure(style)? else {
             return Ok(None);
         };
         if money.currencies.is_empty() {

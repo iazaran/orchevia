@@ -242,6 +242,58 @@ describe('the entries of a table that wait', () => {
     await waitFor(() => expect(table()).toContain('Oak Print.pdf,Oak Print,A-1,1.00\n'));
   });
 
+  it('protects an entry from the moment that its correction is open', async () => {
+    await twoReady();
+    show();
+    const user = userEvent.setup();
+    const first = within(await card('Oak Print · A-1'));
+    await user.click(first.getByRole('button', { name: 'Correct a value' }));
+    // Nothing is typed yet. The rest is added, and the person types meanwhile.
+    let finish = (): void => undefined;
+    const real = backend.decideRecords.bind(backend);
+    vi.spyOn(backend, 'decideRecords').mockImplementationOnce(async (decisions) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return real(decisions);
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Add 1 new row to “Invoices.csv”' }),
+    );
+    await user.clear(first.getByLabelText(/^Amount/));
+    await user.type(first.getByLabelText(/^Amount/), '1.00');
+    finish();
+    await waitFor(() => expect(screen.getAllByRole('article')).toHaveLength(1));
+    expect(table()).not.toContain('A-1');
+    const again = within(await card('Oak Print · A-1'));
+    expect(again.getByLabelText(/^Amount/)).toHaveValue('1.00');
+    // Closing it gives the entry back.
+    await user.click(again.getByRole('button', { name: 'Do not correct it' }));
+    expect(
+      screen.getByRole('button', { name: 'Add 1 new row to “Invoices.csv”' }),
+    ).toBeEnabled();
+  });
+
+  it('takes no more words for a correction that is being saved', async () => {
+    await twoReady();
+    show();
+    const user = userEvent.setup();
+    const first = within(await card('Oak Print · A-1'));
+    await user.click(first.getByRole('button', { name: 'Correct a value' }));
+    const amount = first.getByLabelText(/^Amount/);
+    await user.clear(amount);
+    await user.type(amount, '1.00');
+    let finish = (): void => undefined;
+    const real = backend.decideRecords.bind(backend);
+    vi.spyOn(backend, 'decideRecords').mockImplementationOnce(async (decisions) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return real(decisions);
+    });
+    await user.click(await first.findByRole('button', { name: 'Add this row' }));
+    await user.type(amount, '9');
+    expect(amount).toHaveValue('1.00');
+    finish();
+    await waitFor(() => expect(table()).toContain('Oak Print.pdf,Oak Print,A-1,1.00\n'));
+  });
+
   it('adds all that are ready with one press, and says how many', async () => {
     await twoReady();
     show();

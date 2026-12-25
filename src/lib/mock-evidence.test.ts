@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import shared from '../test/invoice-step.json';
 import { firstLine } from './evidence';
 import { simulatedEvidence, simulatedPrivateText } from './mock-evidence';
 import {
@@ -146,6 +147,33 @@ it('never lets a good invoice repair another one', () => {
   const next = checked('check', '1', 0, { attempt: 2 });
   expect(counts([failed('retrying'), { ...next, id: ++id }])).toEqual([0, 1]);
   expect(counts([failed('failed'), checked('check', '1', 0)])).toEqual([1, 0]);
+});
+
+it.each(shared.mended)('knows an invoice by its company and number: $name', (one) => {
+  const flow = createEmptyWorkflow('Invoices');
+  flow.nodes.push({
+    id: 'check',
+    type: 'file',
+    label: 'Check',
+    position,
+    config: { file: { action: 'invoice', path: '{{input.file}}' } },
+  });
+  const seen = (invoice: object, result: string, problems: number): StoredNodeResult =>
+    row('check', 'succeeded', JSON.stringify({ invoices: [{ ...invoice, result }] }), {
+      structuredJson: JSON.stringify({ invoicesChecked: { summary: 'x', problems } }),
+    });
+  const { counts } = simulatedEvidence({
+    run: { id: 'r', workflowId: 'w', status: 'running', startedAt: '' },
+    workflow: flow,
+    rows: [seen(one.first, 'wrong', 1), seen(one.later, 'good', 0)],
+    outside: [],
+    feedback: [],
+    files: [],
+  });
+  expect(counts).toMatchObject({
+    failed: one.same ? 0 : 1,
+    repaired: one.same ? 1 : 0,
+  });
 });
 
 it('says that no step did a test that an AI claims', () => {

@@ -6,8 +6,9 @@
 /** The value that an expression reads. */
 export type Reads =
   /** A field of the item that comes in (`node` is not set), or of a node by its
-   * name. An empty path is the whole item. */
-  | { node?: string; path: string }
+   * name. An empty path is the whole item. `only`: of this item of the list,
+   * whichever one n8n is at. */
+  | { node?: string; path: string; only?: 'first' | 'last' }
   /** A value of the run that has the same name here. */
   | { run: string };
 
@@ -48,9 +49,18 @@ function nameOf(literal: string): string | null {
   }
 }
 
-const NODE =
-  /^\$(?:node\[\s*|\(\s*)("(?:[^"\\]|\\.)*"|'[^']*')\s*[\])]\s*(?:\.(?:item|first\(\)|last\(\)))?\.json(?![\w$])/;
-const ITEM = /^\$(?:json|input\.(?:item|first\(\)|last\(\))\.json)(?![\w$])/;
+const LITERAL = String.raw`\s*("(?:[^"\\]|\\.)*"|'[^']*')\s*`;
+const WHICH = String.raw`\.(item|first\(\)|last\(\))\.json(?![\w$])`;
+/** The older way, always about the item that n8n is at. */
+const OLD_NODE = new RegExp(String.raw`^\$node\[${LITERAL}\]\.json(?![\w$])`);
+const NODE = new RegExp(String.raw`^\$\(${LITERAL}\)${WHICH}`);
+const ITEM = /^\$json(?![\w$])/;
+/** The empty group stands where the others have the name of the node. */
+const INPUT = new RegExp(String.raw`^\$input()${WHICH}`);
+/** The whole item. A list of names in the second place would leave out fields, and the
+ * third place may only have the spaces between them. */
+const WHOLE =
+  /^JSON\.stringify\(\s*([^,]*?)\s*(?:,\s*(?:null|undefined)\s*(?:,\s*(?:\d{1,2}|(["'])(?:[ \t]|\\t)*\2)\s*)?)?\)$/;
 const TODAY =
   /^\$(?:now|today)\.(?:toISODate\(\)|(?:format|toFormat)\(\s*(['"])yyyy-MM-dd\1\s*\))$/;
 
@@ -72,17 +82,20 @@ export function readExpression(inner: string): Reads | null {
   if (TODAY.test(text)) return { run: 'run.date' };
   if (text === '$execution.id') return { run: 'run.id' };
   if (text === '$workflow.name') return { run: 'workflow.name' };
-  const all = /^JSON\.stringify\(\s*([^,]*?)\s*(?:,[^()]*)?\)$/.exec(text)?.[1];
-  const whole = all ?? /^([\s\S]*)\.toJsonString\(\)$/.exec(text)?.[1];
+  const whole = WHOLE.exec(text)?.[1] ?? /^([\s\S]*)\.toJsonString\(\)$/.exec(text)?.[1];
   if (whole !== undefined) text = whole;
-  const node = NODE.exec(text);
-  const found = node ?? ITEM.exec(text);
+  const found =
+    OLD_NODE.exec(text) ?? NODE.exec(text) ?? ITEM.exec(text) ?? INPUT.exec(text);
   if (found === null) return null;
-  const path = readPath(text.slice(found[0].length));
+  const [start, literal = '', which] = found;
+  const path = readPath(text.slice(start.length));
   if (path === null || (path === '') !== (whole !== undefined)) return null;
-  if (node === null) return { path };
-  const name = nameOf(node[1] ?? '');
-  return name === null ? null : { node: name, path };
+  const read: Reads = { path };
+  if (which === 'first()') read.only = 'first';
+  if (which === 'last()') read.only = 'last';
+  if (literal === '') return read;
+  const name = nameOf(literal);
+  return name === null ? null : { node: name, ...read };
 }
 
 /** The parts of a parameter: plain text, and what is between `{{` and `}}`. */

@@ -13,7 +13,9 @@ Open it with **Teach by example** on Home, in the menu of **Workflows** or with 
    you only change what is wrong. A limit that is no number, or that your examples contradict, is
    named, and you cannot save with it.
 4. Try a text that it has not seen. **This is right** keeps it as a test. **It should be
-   different** teaches it one more example.
+   different** teaches it one more example. When you change a limit or another answer later,
+   Orchevia looks at these texts again and names each one that the workflow would treat
+   differently now. You decide about them before you can save.
 5. Say where new texts come from: you paste them in, or they come from new mails, a site or a page
    that changes.
 6. **Make the workflow** makes normal steps that you can open and change. For mails and sites, the

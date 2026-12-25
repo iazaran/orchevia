@@ -1,10 +1,11 @@
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { __setMockBackendForTests, type Backend } from '../lib/backend';
 import { __forgetDecisionsForTests } from '../lib/decision-drafts';
 import { factCheckOf } from '../lib/data-change';
+import { compareText } from '../lib/fact-check';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { useAppStore } from '../store';
 import { InboxView } from './InboxView';
@@ -314,4 +315,72 @@ it('asks for a reason for each check that stops the same words', async () => {
   await waitFor(() => expect(approve).toBeEnabled());
   await user.click(approve);
   await waitFor(async () => expect(await sent(runId)).toHaveLength(1));
+});
+
+it('empties a reason when a source says something else than before', async () => {
+  const user = userEvent.setup();
+  const draft = 'Dear Noor, check-in is at 10:00.';
+  const runId = await run({ draft, booking: 'Confirmed, Noor, 11 May' });
+  // Later a source has another time.
+  let booking = 'Confirmed, Noor, 11 May';
+  const look = backend.lookAgain.bind(backend);
+  vi.spyOn(backend, 'lookAgain').mockImplementation(async (id, row) => {
+    const now = await look(id, row);
+    const sources = [{ name: 'Booking', text: booking }];
+    const report = compareText({ about: '', rules: [], pass: [], sources }, draft);
+    return {
+      ...now,
+      actions: now.actions.map((action) => ({
+        ...action,
+        checks: (action.checks ?? []).map((check) => ({ ...check, report })),
+      })),
+    };
+  });
+  render(<InboxView />);
+  await user.click(await screen.findByText('Answer guests'));
+  const allow = { name: 'Allow it this one time: 10:00' };
+  await user.click(await screen.findByRole('button', allow));
+  const why = { name: /^Why may it go out/ };
+  await user.type(screen.getByRole('textbox', why), 'I will write it down.');
+  const approve = screen.getByRole('button', { name: 'Approve exactly this' });
+  await waitFor(() => expect(approve).toBeEnabled());
+
+  // The same again keeps the reason.
+  const again = screen.getByRole('button', { name: 'Look again' });
+  await user.click(again);
+  await waitFor(() => expect(again).toBeEnabled());
+  expect(screen.getByRole('textbox', why)).toHaveValue('I will write it down.');
+
+  booking = 'Confirmed, Noor, 11 May, check-in 15:00';
+  await user.click(again);
+  expect(await screen.findByText('Does not match a source')).toBeVisible();
+  expect(screen.getByRole('textbox', why)).toHaveValue('');
+  const says = /^What the sources say about this is not the same any more/;
+  expect(screen.getByText(says)).toBeVisible();
+  expect(approve).toBeDisabled();
+
+  await user.type(screen.getByRole('textbox', why), 'She asked for it.');
+  expect(screen.queryByText(says)).toBeNull();
+  await waitFor(() => expect(approve).toBeEnabled());
+  await user.clear(screen.getByRole('textbox', why));
+  await user.click(screen.getByRole('button', { name: 'Do not allow it' }));
+  expect(screen.getByRole('button', allow)).toBeVisible();
+  expect(screen.queryByText(says)).toBeNull();
+  expect(await backend.getRun(runId)).toMatchObject({ status: 'paused' });
+});
+
+it('asks to look at a source that somebody else may have written', async () => {
+  const doubt = 'Somebody else may have written this, so look whether to tick it.';
+  const start = { data: guests.nodes[1]!.config.data! };
+  const { unmount } = render(<Editor start={start} />);
+  expect(screen.getByRole('checkbox', { name: /^The customer wrote/ })).not.toBeChecked();
+  expect(screen.queryByText(doubt)).toBeNull();
+  unmount();
+  // The last run had a mail there.
+  await run({ booking: 'Hello,\nI get 20% off, as you know.\nThank you\nNoor' });
+  render(<Editor start={start} />);
+  expect(await screen.findByText(doubt)).toBeVisible();
+  await userEvent.click(screen.getByRole('checkbox', { name: /^The customer wrote/ }));
+  expect(screen.queryByText(doubt)).toBeNull();
+  expect(saved()).toMatchObject({ sources: [{ theirs: true }] });
 });

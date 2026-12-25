@@ -184,6 +184,8 @@ const AI_INSTEAD =
 const MISSING_KEY =
   'Save the key in Settings under Keys, and choose it in this step. The file does not have it.';
 
+const ASKS_ONCE = 'n8n asks the AI once for each item. Orchevia asks once.';
+
 const said = (texts: readonly string[]): string => [...new Set(texts)].join(' ');
 /** The text of a step has a limit, and a name of a node can be long. */
 const clip = (text: string, most: number): string => {
@@ -336,7 +338,11 @@ function plainField(text: string): string | null {
   const [only] = parts;
   if (parts.length !== 1 || only?.inner === undefined) return null;
   const read = readExpression(only.inner);
-  return read !== null && 'path' in read && read.node === undefined && read.path !== ''
+  return read !== null &&
+    'path' in read &&
+    read.node === undefined &&
+    read.only === undefined &&
+    read.path !== ''
     ? read.path
     : null;
 }
@@ -690,7 +696,7 @@ class Import {
         );
       return `{{${read.run}}}`;
     }
-    const { node, path } = read;
+    const { node, path, only } = read;
     if (node !== undefined && !this.file.byName.has(node)) return null;
     const origins =
       node === undefined
@@ -698,7 +704,13 @@ class Import {
         : this.carries(node)
           ? this.origins(node)
           : [node];
-    return this.valueOf(draft, origins, path, how, depth, node === undefined);
+    if (only === undefined)
+      return this.valueOf(draft, origins, path, how, depth, node === undefined);
+    // Of several items it is another one than the item that n8n is at.
+    const { count } = this.incomingFrom(origins);
+    if (count === 'many' || (count === 'unknown' && path === '')) return null;
+    const one = how === 'line' ? 'value' : how;
+    return this.valueOf(draft, origins, path, one, depth, false);
   }
 
   private valueOf(
@@ -747,10 +759,17 @@ class Import {
   ): string | null {
     if (values.unread) return null;
     const preset = values.fields.get(path);
-    if (preset === undefined)
-      return values.rest
+    if (preset === undefined) {
+      // What came in does not have what this node puts into the item.
+      const isPart = (one: string, of: string): boolean =>
+        of === '' || one.startsWith(`${of}.`) || one.startsWith(`${of}[`);
+      const isNew = [...values.fields.keys()].some(
+        (name) => isPart(name, path) || isPart(path, name),
+      );
+      return values.rest && !isNew
         ? this.valueOf(draft, this.origins(origin), path, how, depth + 1, true)
         : null;
+    }
     // A key that somebody types in would stay in the history of the runs.
     if (hidesKey(path, preset)) return null;
     if (preset.startsWith('=')) {
@@ -806,7 +825,14 @@ class Import {
     }
     const many = output.count === 'many';
     if (output.whole.includes(path)) return all;
-    if (path === '') return many && how !== 'task' ? null : all;
+    if (path === '') {
+      if (many && how !== 'task') return null;
+      if (many)
+        draft.notes.push(
+          'n8n asks the AI once for each item. Orchevia asks once, and gives it all items with all of their fields.',
+        );
+      return all;
+    }
     if (output.command === true && path === 'exitCode')
       return `{{node.${output.key}.exitCode}}`;
     if (output.page === true && path === 'data' && how === 'task') {
@@ -834,12 +860,32 @@ class Import {
     }
     if (many && how === 'task') {
       draft.notes.push(
-        'n8n asks the AI once for each item. Orchevia asks once, and gives it all items with all of their fields.',
+        'n8n asks the AI once for each item. Orchevia asks once, and gives it all items with the fields that the task names.',
       );
-      return all;
+      return `{{node.${this.fieldsStep(draft, output, own)}.output}}`;
     }
     if (many) return null;
     return `{{node.${this.partStep(draft, output, own)}.output}}`;
+  }
+
+  /** A step that keeps only the fields of a list that an AI step names. */
+  private fieldsStep(draft: Draft, output: Output, path: string): string {
+    const source = `{{node.${output.key}.output}}`;
+    for (const { key, config } of draft.before) {
+      const [change] = config.data?.changes ?? [];
+      if (config.data?.source !== source || change?.op !== 'fields') continue;
+      if (!change.fields.some(({ from }) => from === path))
+        change.fields.push({ from: path });
+      return key;
+    }
+    const key = this.newKey(`${draft.key} fields`);
+    draft.before.push({
+      key,
+      type: 'data',
+      label: clip(`Fields for ${draft.node.name}`, 120),
+      config: { data: { source, changes: [{ op: 'fields', fields: [{ from: path }] }] } },
+    });
+    return key;
   }
 
   /** A step that takes one field out of a result, before the step that needs it. */
@@ -1737,10 +1783,11 @@ class Import {
         ? 'Read the task and choose the AI for this step.'
         : `Read the task and choose the AI for this step. In n8n it was ${model}.`,
     );
-    if (count === 'many')
-      draft.notes.push(
-        'n8n asks the AI once for each item. Orchevia asks once, and gives it all items with all of their fields.',
-      );
+    if (
+      count === 'many' &&
+      !draft.notes.some((note) => note.startsWith(ASKS_ONCE.slice(0, -1)))
+    )
+      draft.notes.push(ASKS_ONCE);
     const whole = AI_ANSWERS.get(short) ?? [];
     return {
       step: {

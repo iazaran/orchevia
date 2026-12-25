@@ -537,10 +537,11 @@ export function checkFacts(
   change: DataChange,
   vars: Record<string, string>,
   read?: ReadSource,
+  mails?: ReadonlySet<string>,
 ): FactsChecked {
   const check = factCheckOf(change);
   if (check === undefined) throw new Error('This step has nothing to check.');
-  const evidence = evidenceOf(check, vars, read);
+  const evidence = evidenceOf(check, vars, read, mails);
   const text = checkedText(change, vars);
   return { text, evidence, report: compareText(evidence, text) };
 }

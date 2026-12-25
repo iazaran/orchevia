@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
+  canGoBack,
   changesInWords,
   countFiles,
   UNDO_DAYS,
   UNDO_SETTING,
+  whyItStays,
   type FileChange,
   type RunChanges,
 } from '../lib/file-changes';
@@ -236,10 +238,7 @@ function UndoDialog({
   onUndo: (files: FileChange[]) => void;
   onClose: () => void;
 }): React.JSX.Element {
-  const possible = useMemo(
-    () => files.filter((file) => file.state !== 'noCopy'),
-    [files],
-  );
+  const possible = useMemo(() => files.filter(canGoBack), [files]);
   const [ticked, setTicked] = useState(
     () =>
       new Set(files.filter((file) => file.state === 'ready').map((file) => file.path)),
@@ -296,7 +295,7 @@ function UndoDialog({
                     <label className="check-row">
                       <input
                         type="checkbox"
-                        disabled={file.state === 'noCopy'}
+                        disabled={!canGoBack(file)}
                         checked={ticked.has(file.path)}
                         onChange={(event) => tick(file.path, event.target.checked)}
                       />
@@ -305,8 +304,11 @@ function UndoDialog({
                         <span className="field-hint">
                           {file.state === 'noCopy'
                             ? `${file.kind}. There is no copy of it, mostly because of its size, so it cannot come back.`
-                            : `${WHAT[file.kind]}.`}
+                            : file.other === undefined
+                              ? `${WHAT[file.kind]}.`
+                              : `${file.kind}. ${whyItStays(file.other)}`}
                           {file.state === 'later' &&
+                            file.other === undefined &&
                             ' Something else changed it too, and that would go as well.'}
                         </span>
                       </span>

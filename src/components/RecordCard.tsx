@@ -10,7 +10,10 @@ import type { RecordProblem, Typed } from '../lib/records';
 import { formatRelative, formatTime } from '../lib/time';
 import { Notice } from './Notice';
 
-/** What was typed and not saved yet. Leaving the page loses nothing. */
+/**
+ * The corrections that are open, with what was typed and not saved yet. Leaving
+ * the page loses nothing.
+ */
 const drafts = new Map<number, Typed>();
 
 export const __forgetCorrectionsForTests = (): void => drafts.clear();
@@ -97,7 +100,6 @@ function Correction({
   looks,
   busy,
   onDecide,
-  onTyped,
   onClose,
 }: {
   entry: RecordEntry;
@@ -105,7 +107,6 @@ function Correction({
   looks: number;
   busy: boolean;
   onDecide: Decide;
-  onTyped: () => void;
   onClose: () => void;
 }): React.JSX.Element {
   const id = useId();
@@ -113,6 +114,9 @@ function Correction({
   const [values, setValues] = useState<Typed>(() => drafts.get(entry.id) ?? {});
   const [found, setFound] = useState<{ check: RecordCheck; values: Typed } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // Words that come after the press would be lost with the entry.
+  const [sent, setSent] = useState(false);
+  const saving = sent && busy;
   // Where the first thing to correct is.
   const [start] = useState(() =>
     Math.max(
@@ -147,7 +151,7 @@ function Correction({
     const next = { ...values, [field]: text };
     drafts.set(entry.id, next);
     setValues(next);
-    onTyped();
+    setSent(false);
   };
   const changed = Object.keys(values).length > 0;
   const check = changed && found?.values === values ? found.check : null;
@@ -172,6 +176,7 @@ function Correction({
                 problems.length > 0 ? `${id}-${String(at)}-why` : undefined
               }
               value={values[value.field] ?? value.text}
+              readOnly={saving}
               onChange={(e) => put(value.field, e.target.value)}
             />
             {problems.length > 0 && (
@@ -186,6 +191,7 @@ function Correction({
                     key={one}
                     type="button"
                     className="btn"
+                    disabled={saving}
                     onClick={() => put(value.field, one)}
                   >
                     {one}
@@ -245,7 +251,10 @@ function Correction({
               type="button"
               className={at === 0 ? 'btn btn-primary' : 'btn'}
               disabled={busy}
-              onClick={() => onDecide(check.entry, act, values)}
+              onClick={() => {
+                setSent(true);
+                onDecide(check.entry, act, values);
+              }}
             >
               {doWords(act, check.entry.outcome)}
             </button>
@@ -253,11 +262,8 @@ function Correction({
         <button
           type="button"
           className="btn btn-ghost"
-          onClick={() => {
-            drafts.delete(entry.id);
-            onTyped();
-            onClose();
-          }}
+          disabled={saving}
+          onClick={onClose}
         >
           Do not correct it
         </button>
@@ -274,7 +280,7 @@ export function RecordCard({
   busy,
   may,
   onDecide,
-  onTyped,
+  onCorrecting,
   onOpenRun,
 }: {
   entry: RecordEntry;
@@ -288,8 +294,8 @@ export function RecordCard({
   /** Whether this window can decide, and not only look. */
   may: boolean;
   onDecide: Decide;
-  /** Something was typed for this entry, or is not needed any more. */
-  onTyped: () => void;
+  /** A correction of this entry was opened or closed. */
+  onCorrecting: () => void;
   onOpenRun: () => void;
 }): React.JSX.Element {
   const id = useId();
@@ -385,8 +391,9 @@ export function RecordCard({
             looks={looks}
             busy={busy}
             onDecide={onDecide}
-            onTyped={onTyped}
             onClose={() => {
+              drafts.delete(entry.id);
+              onCorrecting();
               setCorrecting(false);
               requestAnimationFrame(() => button.current?.focus());
             }}
@@ -412,7 +419,12 @@ export function RecordCard({
               className="btn"
               aria-describedby={`${id}-title`}
               disabled={busy}
-              onClick={() => setCorrecting(true)}
+              onClick={() => {
+                // From now on only its own buttons decide about it.
+                drafts.set(entry.id, {});
+                onCorrecting();
+                setCorrecting(true);
+              }}
             >
               Correct a value
             </button>
@@ -423,7 +435,7 @@ export function RecordCard({
   );
 }
 
-/** Whether something was typed for this entry that is not saved yet. */
+/** Whether the person is correcting this entry, also before the first word. */
 export const hasCorrection = (id: number): boolean => drafts.has(id);
 
 /** A decision is made, so what was typed for it is not needed any more. */

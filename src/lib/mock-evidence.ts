@@ -94,7 +94,7 @@ function kindOf(node: WorkflowNode, workflow: Workflow): Check['kind'] | null {
 
 /** What a check of invoices looked at (`Invoices` in `evidence/checks.rs`). */
 interface Invoices {
-  seen: { called: string | null; file: string; good: boolean }[];
+  seen: { supplier: string; vat: string; number: string; good: boolean }[];
   retried: boolean;
   round: number;
 }
@@ -109,11 +109,12 @@ function invoicesOf(rows: readonly StoredNodeResult[], row: StoredNodeResult): I
   const seen = (Array.isArray(list) ? list : []).map((one: Record<string, unknown>) => {
     const text = (name: string): string =>
       typeof one[name] === 'string' ? one[name] : '';
-    const [supplier, number] = [alike(text('supplier')), alike(text('number'))];
     return {
-      called:
-        supplier === '' || number === '' ? null : JSON.stringify([supplier, number]),
-      file: text('file') || text('source'),
+      supplier: alike(text('supplier')),
+      vat: text('supplierVat')
+        .replace(/[^\p{L}\p{N}]/gu, '')
+        .toUpperCase(),
+      number: alike(text('number')),
       good: text('result') === 'good',
     };
   });
@@ -121,6 +122,15 @@ function invoicesOf(rows: readonly StoredNodeResult[], row: StoredNodeResult): I
     (one) => one.nodeId === row.nodeId && one.id <= row.id && (one.attempt ?? 1) <= 1,
   );
   return { seen, retried: row.status === 'retrying', round: firsts.length };
+}
+
+/** Two companies can have the same name, and two invoices the name of a file. */
+function isSame(one: Invoices['seen'][number], other: Invoices['seen'][number]): boolean {
+  const company =
+    one.vat === '' || other.vat === ''
+      ? one.supplier !== '' && one.supplier === other.supplier
+      : one.vat === other.vat;
+  return company && one.number !== '' && one.number === other.number;
 }
 
 /** Whether a later check looked again at the invoices that were not good. */
@@ -134,13 +144,7 @@ function areIn(
   const allGood = own.seen.every(({ good }) => good);
   return own.seen
     .filter(({ good }) => allGood || !good)
-    .every((one) =>
-      later.seen.some((other) =>
-        one.called !== null && other.called !== null
-          ? one.called === other.called
-          : one.file !== '' && one.file === other.file,
-      ),
-    );
+    .every((one) => later.seen.some((other) => isSame(one, other)));
 }
 
 function checksOf({ run, workflow, rows }: SimulatedRun, name: Name): Check[] {

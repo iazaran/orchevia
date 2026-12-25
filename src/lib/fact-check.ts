@@ -3,7 +3,7 @@
  * that go out. The TypeScript twin of `crates/core/src/fact_check.rs`.
  * `src/test/fact-check.json` and `src/test/data-change.json` pin both.
  */
-import { referencedVariables, renderPromptStrict } from './agents';
+import { referencedVariables, renderPromptStrict, stepOfResult } from './agents';
 import {
   checkClaims,
   claimProblems,
@@ -61,15 +61,60 @@ export interface Allowed {
 export interface Allow {
   /** The step that sends the words. */
   nodeId: string;
-  /** The step that checked them. Another check needs its own reason. */
-  check: string;
+  /** The step that checked them. Another check needs its own reason. An older
+   * version of the page does not say it. */
+  check?: string;
   key: string;
   note: string;
 }
 
-/** Names a problem of one check among those of all checks of a text. */
-export const noteKey = (check: Pick<TextCheck, 'nodeId'>, key: string): string =>
-  `${check.nodeId}\n${key}`;
+/** What speaks against something: the verdict, the why and the words of the
+ * sources (`Reason` in `claims.rs`), in one line. */
+function speaksAgainst(report: ClaimReport, key: string): string {
+  const words = ({ source, words: said }: Passage): string[] => [source, said];
+  const { takenBack, broken = [], claims, leftOut } = report;
+  if (takenBack?.key === key)
+    return JSON.stringify([takenBack.why, words(takenBack.passage)]);
+  const rule = broken.find((one) => one.key === key);
+  if (rule !== undefined) return JSON.stringify([rule.rule]);
+  const claim = claims.find((one) => one.key === key);
+  return JSON.stringify(
+    claim === undefined
+      ? [leftOut]
+      : [claim.verdict, claim.why ?? '', ...(claim.passages ?? []).map(words)],
+  );
+}
+
+/**
+ * Names a problem of one check among those of all checks of a text, with what
+ * speaks against it. A reason of the person belongs to what they saw then.
+ */
+export const noteKey = (
+  { nodeId, report }: Pick<TextCheck, 'nodeId' | 'report'>,
+  key: string,
+): string => `${nodeId}\n${key}\n${speaksAgainst(report, key)}`;
+
+type Notes = Readonly<Partial<Record<string, string>>>;
+
+const isSameProblem = (one: string, other: string): boolean =>
+  one.slice(0, one.lastIndexOf('\n')) === other.slice(0, other.lastIndexOf('\n'));
+
+/** The reasons with another one for this problem, which takes the place of all
+ * that were written about it before. */
+export const withNote = (notes: Notes, key: string, note: string | undefined): Notes => ({
+  ...Object.fromEntries(
+    Object.entries(notes).filter(([one]) => !isSameProblem(one, key)),
+  ),
+  ...(note !== undefined && { [key]: note }),
+});
+
+/** Whether the person wrote a reason for this, and something else speaks against
+ * it now. */
+export const isOutOfDate = (notes: Notes, key: string): boolean =>
+  notes[key] === undefined &&
+  Object.entries(notes).some(
+    ([one, note]) => isSameProblem(one, key) && (note ?? '').trim() !== '',
+  );
 
 /** The checked words of an action. */
 export interface TextCheck {
@@ -150,11 +195,26 @@ function filled(template: string, vars: Record<string, string>): string {
 }
 
 /**
- * Whether a text comes from the mail that started the run. Anybody can write
- * one, so it confirms nothing (`fact_check::is_mail`).
+ * Whether a text comes from a mail. Anybody can write one, so it confirms nothing.
+ * `steps`: those that give back the words of a mail (`mailSteps`). Mirrors
+ * `Theirs::has`.
  */
-export const isMail = (template: string): boolean =>
-  referencedVariables(template).some((name) => name.startsWith('input.mail'));
+export const isMail = (template: string, steps?: ReadonlySet<string>): boolean =>
+  referencedVariables(template).some(
+    (name) =>
+      name.startsWith('input.mail') || steps?.has(stepOfResult(name) ?? '') === true,
+  );
+
+/** Whether the customer wrote this source: the person said so, it is from a mail, or
+ * the file came with one. Mirrors `Theirs::wrote`. */
+export function isTheirs(
+  { theirs, from = 'text', text = '' }: FactSource,
+  mails?: ReadonlySet<string>,
+): boolean {
+  if (theirs === true) return true;
+  if (from === 'text') return isMail(text, mails);
+  return from === 'file' && referencedVariables(text).includes('input.mailFiles');
+}
 
 /** Reads what only a run can read: a file, a folder, or mails. */
 export type ReadSource = (source: FactSource, about: string) => ClaimSource[];
@@ -180,6 +240,7 @@ export function evidenceOf(
   read: ReadSource = ({ name }) => {
     throw new Error(`The source '${name}' is only read while the workflow runs.`);
   },
+  mails?: ReadonlySet<string>,
 ): Evidence {
   const about = filled(check.about ?? '', vars);
   const sources = check.sources.flatMap((source): ClaimSource[] => {
@@ -191,7 +252,7 @@ export function evidenceOf(
         name: source.name.trim(),
         text: filled(source.text ?? '', vars),
         ...(at !== '' && { at }),
-        ...((source.theirs === true || isMail(source.text ?? '')) && { theirs: true }),
+        ...(isTheirs(source, mails) && { theirs: true }),
       },
     ];
   });

@@ -179,6 +179,7 @@ mod sending_tests;
 mod standing_tests;
 #[cfg(test)]
 mod taught_tests;
+pub mod theirs;
 #[cfg(all(test, unix))]
 mod trial_tests;
 #[cfg(test)]

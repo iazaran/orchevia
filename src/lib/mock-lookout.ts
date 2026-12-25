@@ -6,7 +6,7 @@
 import type { Looked, Lookout, Missed, PlaceKind, Repeat, Seen } from './lookout';
 import { tellsOnly } from './lookout';
 import { isFullPath } from './paths';
-import { prepareWatcherSave, type Watcher } from './scheduler';
+import { namesOnly, prepareWatcherSave, type Watcher } from './scheduler';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
 import { inYourWords } from './your-words';
 import { completeAddress } from './watch-kinds';
@@ -30,6 +30,8 @@ interface DemoPlace {
   came: number;
   before: Looked['before'];
   watcherId?: string;
+  /** What an automation knows that does more than tell. No look changes it. */
+  apart?: Record<string, Record<string, number>>;
 }
 
 export interface MockLookoutData {
@@ -112,6 +114,8 @@ export class MockLookouts {
     const since = demo.lookedAt;
     const fresh = since === null ? [] : this.unknown(demo);
     const { before } = demo;
+    for (const watcher of this.host.watchers.values())
+      if (this.of(watcher) === demo) this.knownTo(watcher, demo);
     if (!paused) {
       this.learn(demo);
       if (fresh.length > 0)
@@ -214,8 +218,9 @@ export class MockLookouts {
     const since = watcher.lastCheckedAt;
     const problem = this.broken.get(demo.place);
     if (problem !== undefined) return { ...none, since, problem };
-    if (this.demo && this.unknown(demo).length === 0) this.arrive(demo);
-    const items = this.unknown(demo);
+    const known = this.knownTo(watcher, demo);
+    if (this.demo && this.unknown(demo, known).length === 0) this.arrive(demo);
+    const items = this.unknown(demo, known);
     this.host.changed();
     return { count: items.length, items: items.slice(0, MAX_KEPT), since, problem: null };
   }
@@ -230,8 +235,9 @@ export class MockLookouts {
         : { ...watcher, enabled: true, lastCheckedAt: new Date().toISOString() };
     this.host.watchers.set(id, next);
     if (demo !== undefined) {
-      const items = this.unknown(demo);
-      this.learn(demo);
+      const known = this.knownTo(watcher, demo);
+      const items = this.unknown(demo, known);
+      this.learn(demo, known);
       if (tell && items.length > 0)
         this.host.run(
           watcher.workflowId,
@@ -285,6 +291,21 @@ export class MockLookouts {
     return found === undefined ? null : this.shownRepeat(found, this.onlyTells(found));
   }
 
+  /** One that only tells has one memory with the looks. */
+  private knownTo(watcher: Watcher, demo: DemoPlace): Record<string, number> {
+    const { [watcher.id]: own, ...others } = demo.apart ?? {};
+    if (this.onlyTells(watcher)) {
+      demo.apart = others;
+      demo.known = own ?? demo.known;
+      return demo.known;
+    }
+    const known = own ?? { ...demo.known };
+    demo.apart = { ...others, [watcher.id]: known };
+    // While it is on, it finds what comes by itself. So does its first check.
+    if (watcher.enabled || demo.lookedAt === null) this.learn(demo, known);
+    return known;
+  }
+
   private onlyTells(watcher: Watcher): boolean {
     const workflow: Workflow | undefined = this.host.workflows.get(
       watcher.workflowId,
@@ -293,7 +314,8 @@ export class MockLookouts {
       watcher.pattern === undefined &&
       watcher.words === undefined &&
       workflow !== undefined &&
-      tellsOnly(workflow)
+      tellsOnly(workflow) &&
+      (watcher.kind !== 'folderChanged' || namesOnly(workflow))
     );
   }
 
@@ -363,14 +385,14 @@ export class MockLookouts {
     ];
   }
 
-  private unknown(demo: DemoPlace): Seen[] {
+  private unknown(demo: DemoPlace, known = demo.known): Seen[] {
     return demo.items
-      .filter((item) => demo.known[item.name] !== item.stamp)
-      .map((item) => shown(item, demo.known[item.name] !== undefined));
+      .filter((item) => known[item.name] !== item.stamp)
+      .map((item) => shown(item, known[item.name] !== undefined));
   }
 
-  private learn(demo: DemoPlace): void {
-    for (const item of demo.items) demo.known[item.name] = item.stamp;
+  private learn(demo: DemoPlace, known = demo.known): void {
+    for (const item of demo.items) known[item.name] = item.stamp;
   }
 }
 

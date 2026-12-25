@@ -286,5 +286,87 @@
     ["/in/a.xml", null],
     ["[1]", null],
     ["[\"/in/a.xml\"", null]
+  ],
+  "mended": [
+    {
+      "name": "the same company and number",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "later": {
+        "supplier": "molenbos print bv",
+        "number": "7",
+        "supplierVat": "BE 0123.456.749",
+        "file": "b.xml"
+      },
+      "same": true
+    },
+    {
+      "name": "another company with the same name",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "later": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0987654324",
+        "file": "a.xml"
+      },
+      "same": false
+    },
+    {
+      "name": "the same company under another name",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749"
+      },
+      "later": { "supplier": "Molenbos", "number": "7", "supplierVat": "BE0123456749" },
+      "same": true
+    },
+    {
+      "name": "the VAT number was missing",
+      "first": { "supplier": "Molenbos Print BV", "number": "7" },
+      "later": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749"
+      },
+      "same": true
+    },
+    {
+      "name": "another number",
+      "first": {
+        "supplier": "Molenbos Print BV",
+        "number": "7",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "later": {
+        "supplier": "Molenbos Print BV",
+        "number": "8",
+        "supplierVat": "BE0123456749",
+        "file": "a.xml"
+      },
+      "same": false
+    },
+    {
+      "name": "nothing says which invoice the first file was",
+      "first": { "file": "a.xml" },
+      "later": { "supplier": "Molenbos Print BV", "number": "7", "file": "a.xml" },
+      "same": false
+    },
+    {
+      "name": "nobody says from whom both are",
+      "first": { "number": "7", "file": "a.xml" },
+      "later": { "number": "7", "file": "a.xml" },
+      "same": false
+    }
   ]
 }

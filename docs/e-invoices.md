@@ -59,8 +59,11 @@ finds the order by the number on the invoice and tells what is different: a pric
 line that you did not order or that is missing, another supplier, currency or account.
 
 - An amount in another currency never fits, also when the number is the same. `50 USD` is not `50 EUR`.
+  The currency can also stand in its own field, for the order or for one line, a freight or a discount.
 - When you ordered the same thing at two prices, each price has its own quantity.
-- Sums count too when they stand in each row of a table with lines.
+- Sums count too when they stand in each row of a table with lines. When nothing says whether a sum that
+  is the same in several rows is one total or one for each row, you are asked to look. A column with the name
+  `Order total` is always the total of the order.
 
 When it is not clear which order an invoice is for, the step asks and does not choose. It also does
 not say who is right.
@@ -72,9 +75,10 @@ the last invoice, the invoice needs a look. This can be a real change or a fraud
 with a number that you know already, not one from the invoice.
 
 The table needs a column for the supplier (`Supplier` or `Supplier VAT`) and one for the account
-(`Account`). The first invoice of a supplier has nothing to compare with. The account counts as known
-once the invoice is in your table. Until then each further invoice with it needs a look too, also in the
-same run.
+(`Account`). The first invoice of a supplier has nothing to compare with. When you know the supplier and
+no earlier invoice has an account, the step says that the account is new. An account counts as known once
+another invoice with it is in your table. Until then each further invoice with it needs a look too, also in
+the same run.
 
 ### Use the result
 

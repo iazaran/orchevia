@@ -348,14 +348,47 @@ pub(crate) fn json_in(text: &str, mark: &str) -> Result<Vec<Json>, String> {
     Ok(found)
 }
 
+/// Where the cells of a table are that stand in quotes. A cell can have several
+/// lines. A quotation mark in a sentence begins none: behind the second one
+/// comes the next cell or the next row.
+fn quoted_cells(text: &str) -> Vec<std::ops::Range<usize>> {
+    let sign = crate::data::cell_sign(text);
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(next) = text[from..].find('"') {
+        let start = from + next;
+        from = start + 1;
+        let before = text[..start].chars().next_back();
+        if before.is_some_and(|c| c != sign && c != '\n') {
+            continue;
+        }
+        let mut at = from;
+        while let Some(next) = text[at..].find('"') {
+            at += next + 1;
+            if text[at..].starts_with('"') {
+                at += 1;
+                continue;
+            }
+            if text[at..].is_empty() || text[at..].starts_with([sign, '\r', '\n']) {
+                found.push(start..at);
+                from = at;
+            }
+            break;
+        }
+    }
+    found
+}
+
 /// Whether a list or a record of JSON has lines for itself. In the cell of a
-/// table something else stands beside it.
+/// table something else stands beside it, or quotation marks are around it.
 fn has_own_json(text: &str) -> bool {
+    let cells = quoted_cells(text);
     let mut from = 0;
     for line in text.split_inclusive('\n') {
         let start = from + (line.len() - line.trim_start().len());
         from += line.len();
-        if !text[start..].starts_with(['{', '[']) {
+        let is_in_cell = cells.iter().any(|cell| cell.contains(&start));
+        if is_in_cell || !text[start..].starts_with(['{', '[']) {
             continue;
         }
         let is_own = match end_of_json(text, start) {
@@ -729,16 +762,21 @@ fn text_for(field: &RecordField, entry: &Entry, typed: &Typed) -> Result<(String
     }
     let key = column_key(name);
     let mut texts: Vec<&Part> = Vec::new();
+    // The same digits as a text do not say what the number means.
+    let mut is_number = false;
     for part in entry.iter().filter(|part| column_key(&part.name) == key) {
         let known = |one: &Part| one.text.trim() == part.text.trim();
-        if !part.text.trim().is_empty() && !texts.iter().any(|one| known(one)) {
-            texts.push(part);
+        if !part.text.trim().is_empty() {
+            is_number |= part.number;
+            if !texts.iter().any(|one| known(one)) {
+                texts.push(part);
+            }
         }
     }
     match texts.as_slice() {
         [] => Ok((String::new(), false)),
         [one] if one.several => Err(format!("“{name}” holds more than one value.")),
-        [one] => Ok((one.text.clone(), one.number)),
+        [one] => Ok((one.text.clone(), is_number)),
         [a, b, ..] => Err(format!(
             "“{name}” is there twice: {} and {}.",
             values::quoted(&a.text),

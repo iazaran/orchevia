@@ -383,7 +383,7 @@ pub(super) fn answer(
         }
     }
     let target = rehearse::target(db, task, &vars);
-    let judge = checking::Judge::of(node, vars);
+    let judge = checking::Judge::of(node, vars, task.origins.mails());
     let broken = |answer: &Answer| {
         let ok = answer.result.status == "succeeded";
         let judge = judge.as_ref().filter(|_| ok);
@@ -517,7 +517,8 @@ fn answer_from_file(
     if let Some(found) = found {
         // Nobody asks an AI again here, so an answer that breaks a check of the
         // workflow goes on and says so.
-        let judge = checking::Judge::of(node, rehearse::vars_of(db, task).unwrap_or_default());
+        let vars = rehearse::vars_of(db, task).unwrap_or_default();
+        let judge = checking::Judge::of(node, vars, task.origins.mails());
         let judge = judge.filter(|_| found.result.status == "succeeded");
         let broken = judge.as_ref();
         let broken = broken.map_or_else(Vec::new, |judge| judge.broken(&found.result.stdout));
@@ -1237,7 +1238,11 @@ impl Engine {
             .collect();
         case.stored.clear();
         case.asked.clear();
+        case.checked.clear();
         for row in &rows {
+            if row.status == "succeeded" && checking::was_tested(row) {
+                case.checked.push(row.node_id.clone());
+            }
             if about(row)["stored"] == true {
                 case.stored.push(row.node_id.clone());
             } else if is_answer(row)

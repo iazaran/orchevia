@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Check } from './checks';
 import {
+  aboutProofs,
   correctedEntry,
   correctionsIn,
   differences,
@@ -9,6 +10,7 @@ import {
   proposeChecks,
   witnesses,
   writerOf,
+  writersOf,
 } from './corrections';
 import type { RunFeedback } from './feedback';
 import type { StoredNodeResult, Workflow, WorkflowNode } from './workflow';
@@ -136,6 +138,123 @@ describe('what was corrected in a run', () => {
     expect(writerOf(reply, 'start', rows)).toBeNull();
   });
 
+  describe('with the words of two AI steps in one comment', () => {
+    const fast = 'The names are clear. Nothing else to look at.';
+    const deep = 'The total is wrong when the list is empty. Please add a test for it.';
+    const text = `Quick look\n${fast}\n\nDeep look\n${deep}`;
+    const review: Workflow = {
+      ...reply,
+      nodes: [
+        step('start', 'data'),
+        step('fast', 'agent', { prompt: 'Look.' }),
+        step('deep', 'agent', { prompt: 'Look well.' }),
+        step('look', 'approval'),
+        step('send', 'message', {
+          message: 'Quick look\n{{node.fast.output}}\n\nDeep look\n{{node.deep.output}}',
+        }),
+      ],
+      edges: ['start>fast', 'start>deep', 'fast>look', 'deep>look', 'look>send'].map(
+        (edge, at) => {
+          const [source = '', target = ''] = edge.split('>');
+          return { id: `e${String(at)}`, source, target };
+        },
+      ),
+    };
+    const changed = (
+      after: string,
+      status = 'approved',
+    ): ReturnType<typeof correctionsIn> =>
+      correctionsIn(review, [
+        row('fast', 'succeeded', fast),
+        row('deep', 'succeeded', deep),
+        row(
+          'look',
+          status,
+          status === 'approved' ? '' : 'Too short.',
+          status === 'approved'
+            ? {
+                exact: {
+                  actions: [
+                    {
+                      nodeId: 'send',
+                      step: 'send',
+                      content: after,
+                      edited: true,
+                      before: text,
+                    },
+                  ],
+                },
+              }
+            : { exact: { actions: [{ nodeId: 'send', step: 'send', content: text }] } },
+        ),
+      ]);
+
+    it('names the step that wrote the changed words, with its own part', () => {
+      const better =
+        'The total is wrong when the list has no rows. Please add a test for it.';
+      const [first] = changed(text.replace(deep, better));
+      expect(first).toMatchObject({ nodeId: 'deep', before: deep, after: better });
+      expect(first?.mayBe).toBeUndefined();
+      const [other] = changed(text.replace('Nothing else to look at.', ''));
+      expect(other).toMatchObject({ nodeId: 'fast', before: fast });
+      expect(other?.mayBe).toBeUndefined();
+      // Only a value of the answer went out.
+      const fields: Workflow = {
+        ...review,
+        nodes: review.nodes.map((node) =>
+          node.id === 'send'
+            ? step('send', 'message', {
+                message: '{{node.fast.output.text}} {{node.deep.output.text}}',
+              })
+            : node,
+        ),
+      };
+      const rows = [
+        row('fast', 'succeeded', JSON.stringify({ text: fast })),
+        row('deep', 'succeeded', JSON.stringify({ text: deep })),
+      ];
+      const both = `${fast} ${deep}`;
+      const after = both.replace('is empty', 'has no rows');
+      expect(writersOf(fields, 'send', rows, both, after)).toEqual(['deep']);
+    });
+
+    it('asks which step it was when nothing says it', () => {
+      const [no] = changed('', 'rejected');
+      expect(no?.mayBe?.map(({ nodeId }) => nodeId)).toEqual(['fast', 'deep']);
+      const [both] = changed(
+        text
+          .replace('names are clear', 'names are fine')
+          .replace('is empty', 'has no rows'),
+      );
+      expect(both?.mayBe?.map(({ nodeId }) => nodeId)).toEqual(['fast', 'deep']);
+      // The heading is no text of an AI, although one of them has the word too.
+      const [heading] = changed(text.replace('Quick look', 'Quick and short look'));
+      expect(heading?.mayBe).toHaveLength(2);
+      const [word] = changed(text.replace('Quick look', 'Quick'));
+      expect(word?.mayBe).toHaveLength(2);
+      // Words between the two can belong to each of them.
+      const [between] = changed(text.replace('\n\nDeep look\n', ' Thank you. '));
+      expect(between?.mayBe).toHaveLength(2);
+      expect(writersOf(review, 'send', [])).toEqual(['fast', 'deep']);
+    });
+
+    it('takes the later one of two that follow each other', () => {
+      const line: Workflow = {
+        ...review,
+        edges: ['start>fast', 'fast>deep', 'deep>look', 'look>send'].map((edge, at) => {
+          const [source = '', target = ''] = edge.split('>');
+          return { id: `e${String(at)}`, source, target };
+        }),
+        nodes: review.nodes.map((node) =>
+          node.id === 'send' ? step('send', 'message') : node,
+        ),
+      };
+      const rows = [row('fast', 'succeeded', deep), row('deep', 'succeeded', deep)];
+      const after = deep.replace('is empty', 'has no rows');
+      expect(writersOf(line, 'send', rows, deep, after)).toEqual(['deep']);
+    });
+  });
+
   it('says what a person typed into an entry for a table', () => {
     const table: Workflow = {
       ...reply,
@@ -192,6 +311,53 @@ describe('the checks that a correction could mean', () => {
     // Another AI is no witness, and later steps did not run yet.
     for (const later of ['sort', 'write', 'look', 'send'])
       expect(values.join()).not.toContain(`node.${later}.`);
+  });
+
+  it('never takes a mail under another name as a proof', () => {
+    const inputs = [
+      { name: 'theMail', label: 'The mail' },
+      { name: 'booking', label: 'The booking' },
+    ];
+    const guest = { ...reply, inputs };
+    const task = 'Write for the guest. {{input.theMail}} {{input.booking}}';
+    const writes = { ...writer, config: { prompt: task } };
+    const all = { ...guest, nodes: [writes] };
+    expect(witnesses(all, writes)).toEqual(['{{input.booking}}']);
+    // The person can still choose it, and reads why it was left out.
+    const possible = possibleWitnesses(all, 'write');
+    expect(possible.map(({ value, doubt }) => [value, doubt])).toEqual([
+      ['{{input.theMail}}', 'named'],
+      ['{{input.booking}}', undefined],
+    ]);
+    // A name that says nothing: the text of the run does.
+    const plain = {
+      ...all,
+      inputs: [{ name: 'words' }, { name: 'booking' }],
+      nodes: [
+        { ...writes, config: { prompt: 'Write. {{input.words}} {{input.booking}}' } },
+      ],
+    };
+    const [node] = plain.nodes;
+    const mail = 'Hello,\nI get 20% off, as you know.\nThank you\nLina';
+    expect(witnesses(plain, node!, { 'input.words': mail })).toEqual([
+      '{{input.booking}}',
+    ]);
+  });
+
+  it('tells about a saved check that takes a mail as a proof', () => {
+    const inputs = [
+      { name: 'theMail', label: 'The mail' },
+      { name: 'booking', label: 'The booking' },
+    ];
+    const guest = { ...reply, inputs };
+    const check = (...confirmedBy: string[]): Check => ({
+      says: 'No discounts.',
+      test: { kind: 'promise', never: 'discount', confirmedBy },
+    });
+    expect(aboutProofs(check('{{input.booking}}'), guest, writer)).toBeNull();
+    expect(
+      aboutProofs(check('{{input.booking}}', '{{input.theMail}}'), guest, writer),
+    ).toContain('Somebody else may have written “The mail”');
   });
 
   it('says never when nothing could confirm it', () => {

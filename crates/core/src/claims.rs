@@ -1585,6 +1585,14 @@ struct Said<'a> {
     to: usize,
 }
 
+/// A value is judged by itself, whatever stands beside it.
+fn is_value(base: Base) -> bool {
+    matches!(
+        base,
+        Base::Price | Base::Percent | Base::Date | Base::Time | Base::Period | Base::Quantity
+    )
+}
+
 fn said(draft: &Reading) -> Vec<Said<'_>> {
     let signs = &draft.text.signs;
     let mut found = Vec::new();
@@ -1678,7 +1686,14 @@ fn said(draft: &Reading) -> Vec<Said<'_>> {
             _ => ClaimKind::Commitment,
         };
         let timed = matches!(fact.base, Base::Date | Base::Time | Base::Period);
-        if let Some(promise) = promise.filter(|_| guaranteed || (timed && serves)) {
+        // "you can check in at 10:00 on 12 May" promises the time. The day is a
+        // point of its own, so that the same words never have two results.
+        let is_taken = |promise: &Hit| {
+            let mut values = beside.clone().filter(|other| is_value(other.base));
+            values.any(|other| other.from > promise.to && other.to < fact.from)
+        };
+        let widened = |promise: &Hit| (guaranteed || (timed && serves)) && !is_taken(promise);
+        if let Some(promise) = promise.filter(widened) {
             kind = ClaimKind::Commitment;
             from = promise.from;
             // "u kunt om 10 uur aankomen"

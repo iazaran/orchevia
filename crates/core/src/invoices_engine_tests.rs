@@ -323,6 +323,43 @@ async fn a_good_invoice_never_repairs_another_one() {
     assert_eq!(counts(), (0, 1), "mended");
 }
 
+/// The same cases as in `mock-evidence.test.ts`.
+#[tokio::test]
+async fn a_file_says_nothing_about_which_invoice_was_in_it() {
+    let desk = Desk::new();
+    let shared: Value = serde_json::from_str(SHARED).unwrap();
+    let file = desk.put("a.xml", samples::UBL);
+    for (at, case) in shared["mended"].as_array().unwrap().iter().enumerate() {
+        let run = format!("r{at}");
+        desk.run(&run, vec![check(&file, json!({}))], "", json!({}))
+            .await;
+        let seen = |part: &str, result: &str, problems: usize| {
+            let mut one = case[part].clone();
+            one["result"] = result.into();
+            let about = json!({"invoicesChecked": {"summary": "x", "problems": problems}});
+            (desk.bench.db)
+                .record_node_result(crate::db::NewNodeResult {
+                    stdout: &json!({"invoices": [one]}).to_string(),
+                    structured_json: &about.to_string(),
+                    ..crate::db::NewNodeResult::simple(&run, "check", "succeeded", None, None)
+                })
+                .unwrap();
+        };
+        seen("first", "wrong", 1);
+        seen("later", "good", 0);
+        let counts = crate::evidence::of_run(&desk.bench.db, &run)
+            .unwrap()
+            .counts;
+        let expected = if case["same"] == true { (0, 1) } else { (1, 0) };
+        assert_eq!(
+            (counts.failed, counts.repaired),
+            expected,
+            "{}",
+            case["name"]
+        );
+    }
+}
+
 #[tokio::test]
 async fn an_invoice_is_compared_with_the_order_of_a_step_before() {
     let desk = Desk::new();

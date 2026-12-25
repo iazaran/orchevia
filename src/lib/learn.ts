@@ -847,6 +847,14 @@ export function tryOut({ picks, pieces, nothing }: Learned, text: string): Resul
   return { then: 'text', text: written.join('') };
 }
 
+/** Whether the workflow still does what the person called right for a text. */
+export function stillFits(learned: Learned, { input, output }: Lesson): boolean {
+  const now = tryOut(learned, input);
+  return output === null
+    ? now.then === 'nothing'
+    : now.then === 'text' && now.text === output;
+}
+
 /** A condition compares every sign, also capital letters. */
 export const wordForms = (words: string): string[] =>
   unique([words, words.toLowerCase(), capital(words.toLowerCase()), words.toUpperCase()]);

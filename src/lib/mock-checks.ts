@@ -46,10 +46,11 @@ function better(checks: readonly Check[], answer: string): string {
 export function judgeOf(
   node: WorkflowNode,
   vars: Readonly<Record<string, string>>,
+  mails: ReadonlySet<string>,
 ): MockJudge | null {
   const checks = checksOn(node);
   if (checks.length === 0) return null;
-  const given = givenTo(node, vars);
+  const given = givenTo(node, vars, mails);
   return {
     mark: (broken) => markOf(checks, broken),
     broken: (answer) => brokenChecks(checks, answer, given),

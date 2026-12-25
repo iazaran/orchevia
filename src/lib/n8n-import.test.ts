@@ -523,6 +523,104 @@ describe('what an expression reads', () => {
     expect(step(split, 'Which?').config.unfinished).toMatch(/each item its own way/);
   });
 
+  it('never takes the first item of a list for the one that n8n is at', () => {
+    const some = (left: string): N8nImport =>
+      row(LIST, [
+        'Some',
+        'filter',
+        {
+          conditions: {
+            conditions: [
+              {
+                leftValue: left,
+                rightValue: 'Bread',
+                operator: { type: 'string', operation: 'equals' },
+              },
+            ],
+          },
+        },
+      ]);
+    expect(line(some('={{ $json.title }}'), 'Some').result).toBe('same');
+    for (const one of ['$input.first()', '$input.last()', "$('News').first()"]) {
+      const made = some(`={{ ${one}.json.title }}`);
+      expect(line(made, 'Some').result, one).toBe('unsupported');
+      expect(step(made, 'Some').config.unfinished, one).toContain(one);
+    }
+    // The same in a message, which has one line for each item.
+    const tell = row(LIST, TELL('={{ $json.title }} of {{ $input.first().json.title }}'));
+    expect(step(tell, 'Tell').config.unfinished).toContain('$input.first().json.title');
+    // With one item it is the same. Nobody knows how many a web address gives.
+    const start = row(TELL('={{ $input.first().json.code }}'));
+    expect(step(start, 'Tell').config.message).toBe('{{input.code}}');
+    const page: Spec = ['Page', 'httpRequest', { url: 'https://a.example' }];
+    const asked = row(page, TELL('={{ $input.first().json.code }}'));
+    expect(step(asked, 'code for Tell').config.data).toEqual({
+      source: '{{node.page.output}}',
+      changes: [{ op: 'take', path: 'code' }],
+    });
+    const whole = row(page, TELL('={{ JSON.stringify($input.first().json) }}'));
+    expect(step(whole, 'Tell').config.unfinished).toContain('$input.first().json');
+  });
+
+  it('gives an AI no more fields than its task had', () => {
+    const judge = (...specs: Spec[]): N8nImport => row(...specs);
+    const JUDGE = (text: string): Spec => [
+      'Judge',
+      '@n8n/n8n-nodes-langchain.agent',
+      { text },
+    ];
+    const page: Spec = ['Page', 'httpRequest', { url: 'https://a.example' }];
+    const some = judge(page, JUDGE('={{ JSON.stringify($json, ["id"]) }}'));
+    expect(step(some, 'Judge').config.unfinished).toContain(
+      'JSON.stringify($json, ["id"])',
+    );
+    expect(step(some, 'Judge').config.prompt).not.toContain('node.page');
+    const all = judge(page, JUDGE('={{ JSON.stringify($json, null, 2) }}'));
+    expect(step(all, 'Judge').config.prompt).toBe('{{node.page.output}}');
+
+    // One question for a list has the fields that the task names, and no others.
+    const list = judge(LIST, JUDGE('=Is {{ $json.title }} ({{ $json.link }}) good?'));
+    const fields = step(list, 'Fields for Judge');
+    expect(fields.config.data).toEqual({
+      source: '{{node.news.output}}',
+      changes: [{ op: 'fields', fields: [{ from: 'title' }, { from: 'link' }] }],
+    });
+    expect(step(list, 'Judge').config.prompt).toBe(
+      `Is {{node.${fields.key}.output}} ({{node.${fields.key}.output}}) good?`,
+    );
+    expect(ways(list)).toContain(`${fields.key}>judge`);
+    expect(said(list, 'Judge')).toContain(
+      'gives it all items with the fields that the task names',
+    );
+    const every = judge(LIST, JUDGE('={{ JSON.stringify($json) }}'));
+    expect(step(every, 'Judge').config.prompt).toBe('{{node.news.output}}');
+  });
+
+  it('does not lose or mix up what a Set node adds to an item', () => {
+    const page: Spec = ['Page', 'httpRequest', { url: 'https://a.example' }];
+    const add = (name: string, value: string): Spec => [
+      'Add',
+      'set',
+      {
+        includeOtherFields: true,
+        assignments: { assignments: [{ name, value, type: 'object' }] },
+      },
+    ];
+    const missing = (spec: Spec, text: string): string => {
+      const made = row(page, spec, TELL(`={{ ${text} }}`));
+      return step(made, 'Tell').config.unfinished ?? '';
+    };
+    // The whole item has the new field too, which the page does not have.
+    expect(missing(add('note', 'Hi'), 'JSON.stringify($json)')).toContain('$json');
+    expect(missing(add('a', '{"b":1}'), '$json.a.b')).toContain('$json.a.b');
+    expect(missing(add('a.b', '1'), 'JSON.stringify($json.a)')).toContain('$json.a');
+    expect(missing(add('a.b', '1'), '$json.a')).toContain('$json.a');
+    const other = row(page, add('note', 'Hi'), TELL('={{ $json.code }}'));
+    expect(step(other, 'Text for Tell').config.data?.changes).toEqual([
+      { op: 'text', template: '{{item.code}}' },
+    ]);
+  });
+
   it('gives the AI the tools, the form and the first words that it had', () => {
     const made = read({
       nodes: [

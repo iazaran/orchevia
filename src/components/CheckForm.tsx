@@ -10,14 +10,19 @@ import {
 } from '../lib/checks';
 import {
   howTested,
+  LEFT_OUT,
+  MAY_BE_THEIRS,
   NEVER_WORDS,
   possibleWitnesses,
   PROMISE_KINDS,
   valueNames,
   witnesses,
+  type Values,
 } from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
 import { MAX_CASES } from '../lib/examples';
+import { doubtsOf } from '../lib/theirs';
+import { useSampleValues } from '../lib/useSampleValues';
 import { useTrial } from '../lib/useTrial';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { LinesTextarea } from './DraftText';
@@ -74,23 +79,30 @@ function CheckFields({
   check,
   workflow,
   node,
+  given,
   onChange,
 }: {
   check: Check;
   workflow: Workflow;
   node: WorkflowNode;
+  given: Values;
   onChange: (check: Check) => void;
 }): React.JSX.Element {
   const id = useId();
   const { test } = check;
   const words = wordsOf(test);
   const set = (next: CheckTest): void => onChange({ ...check, test: next });
-  const values = test.kind === 'promise' ? possibleWitnesses(workflow, node.id) : [];
+  const values =
+    test.kind === 'promise' ? possibleWitnesses(workflow, node.id, given) : [];
   // One that was chosen earlier can be taken away, wherever it is now.
   const chosen = test.kind === 'promise' ? (test.confirmedBy ?? []) : [];
+  const doubts = doubtsOf(workflow, node, given);
   for (const [at, value] of chosen.entries())
-    if (!values.some((one) => one.value === value))
-      values.push({ value, label: valueNames(workflow, node.id, chosen)[at] ?? value });
+    if (!values.some((one) => one.value === value)) {
+      const label = valueNames(workflow, node.id, chosen)[at] ?? value;
+      const doubt = doubts(value);
+      values.push({ value, label, ...(doubt !== null && { doubt }) });
+    }
   return (
     <>
       <div className="field">
@@ -119,7 +131,10 @@ function CheckFields({
           value={test.kind}
           onChange={(event) =>
             set(
-              another(event.target.value as CheckTest['kind'], witnesses(workflow, node)),
+              another(
+                event.target.value as CheckTest['kind'],
+                witnesses(workflow, node, given),
+              ),
             )
           }
         >
@@ -196,7 +211,7 @@ function CheckFields({
           </div>
           <fieldset className="check-sources">
             <legend className="field-label">Except when one of these confirms it</legend>
-            {values.map(({ value, label }) => {
+            {values.map(({ value, label, doubt }) => {
               const all = test.confirmedBy ?? [];
               return (
                 <label key={value} className="check-row">
@@ -211,7 +226,16 @@ function CheckFields({
                       set({ ...rest, ...(next.length > 0 && { confirmedBy: next }) });
                     }}
                   />
-                  <span dir="auto">{label}</span>
+                  <span>
+                    <span dir="auto">{label}</span>
+                    {doubt !== undefined && (
+                      <span className="field-hint">
+                        {doubt === 'mail' || !all.includes(value)
+                          ? LEFT_OUT[doubt]
+                          : MAY_BE_THEIRS}
+                      </span>
+                    )}
+                  </span>
                 </label>
               );
             })}
@@ -288,8 +312,10 @@ function OnExamples({
       .catch((err: unknown) => setProblem(errorMessage(err)))
       .finally(() => setStarting(false));
   };
-  // Without an answer of this step, an example says nothing about its checks.
-  const tried = (shown?.cases ?? []).filter(({ stored }) => stored.includes(node.id));
+  // An example says nothing about a check that did not look at its answer.
+  const tried = (shown?.cases ?? []).filter(({ checked = [] }) =>
+    checked.includes(node.id),
+  );
   const broke = tried.filter(({ broken = [] }) => broken.includes(check.says.trim()));
   const total = tried.length;
   const left = Math.max(count, shown?.cases.length ?? 0) - total;
@@ -312,7 +338,7 @@ function OnExamples({
               {broke.length > 0
                 ? `${String(broke.length)} of ${String(total)} results that you called right would break it:`
                 : total === 0
-                  ? 'It was tried on no example, because none has an answer of this step.'
+                  ? 'It was tried on no example, because none has an answer that this step wrote.'
                   : left === 0
                     ? 'No right result breaks it.'
                     : total === 1
@@ -351,6 +377,7 @@ export function CheckForm({
   examples,
   before,
   after,
+  values,
   asks,
   onSave,
   onClose,
@@ -365,6 +392,8 @@ export function CheckForm({
   /** What the AI wrote, and what the person made of it. */
   before?: string;
   after?: string;
+  /** The texts of the run that it is about. Without them, those of the last run. */
+  values?: Values;
   /** More to decide before it is saved. */
   asks?: React.ReactNode;
   onSave: (check: Check) => Promise<void>;
@@ -376,6 +405,7 @@ export function CheckForm({
   const [open, setOpen] = useState(proposals.length < 2);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const sample = useSampleValues(workflow, values === undefined);
   const check = drafts[at] ?? { says: '', test: { kind: 'told' } };
   const change = (next: Check): void => {
     setProblem(null);
@@ -460,6 +490,7 @@ export function CheckForm({
             check={check}
             workflow={workflow}
             node={node}
+            given={values ?? sample}
             onChange={change}
           />
         )}

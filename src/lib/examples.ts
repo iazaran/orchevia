@@ -133,6 +133,11 @@ export interface TrialCase {
   /** Steps that took their answer of then, and steps that were asked anew. */
   stored: string[];
   asked: string[];
+  /**
+   * Steps whose answer was tested against the checks of the person. One that
+   * n8n gave, for example, only goes on.
+   */
+  checked?: string[];
   costUsd: number;
   unknownCosts: number;
   durationMs: number;

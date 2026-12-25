@@ -955,7 +955,7 @@ it('builds a condition as a sentence, without a name to type', async () => {
   await user.click(screen.getByRole('button', { name: '+ Check something else too' }));
   await user.selectOptions(screen.getByLabelText('How to compare 2'), 'is not empty');
   expect(screen.queryByLabelText('Text or number 2')).toBeNull();
-  await user.selectOptions(screen.getByLabelText(/^Must both be true/), 'and');
+  await user.selectOptions(screen.getByLabelText(/needs both/), 'and');
   expect(saved()).toEqual({
     logic: 'and',
     clauses: [

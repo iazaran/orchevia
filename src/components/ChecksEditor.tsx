@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import { MOST_CHECKS, type Check } from '../lib/checks';
-import { howTested } from '../lib/corrections';
+import { aboutProofs, howTested } from '../lib/corrections';
+import { useSampleValues } from '../lib/useSampleValues';
 import type { Workflow, WorkflowNode } from '../lib/workflow';
 import { CheckForm } from './CheckForm';
 import { confirmDialog } from './ConfirmDialog';
+import { Notice } from './Notice';
 import { Switch } from './Switch';
 import './Checks.css';
 
@@ -53,6 +55,13 @@ export function ChecksEditor({
       if (yes) onChange(checks.filter((_, at) => at !== index));
     });
   };
+  const values = useSampleValues(
+    workflow,
+    checks.some(({ test }) => test.kind === 'promise' && test.confirmedBy !== undefined),
+  );
+  const proofs = checks.map((check) =>
+    check.off === true ? null : aboutProofs(check, workflow, node, values),
+  );
   const opened = open === null ? undefined : checks[open];
   return (
     <div className="field checks-field" role="group" aria-label="Checks">
@@ -77,6 +86,11 @@ export function ChecksEditor({
                   ? 'Turned off. It does not count now.'
                   : howTested(check, workflow, node.id)}
               </span>
+              {(proofs[index] ?? null) !== null && (
+                <Notice inline variant="warn">
+                  {proofs[index]}
+                </Notice>
+              )}
               <div className="checks-buttons">
                 <button
                   type="button"

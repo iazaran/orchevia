@@ -379,6 +379,8 @@ export function CompareAis({
   const hasCheck = workflow.nodes.some(
     (node) => compared.includes(node.id) && testedBy(node) !== null,
   );
+  // What the person can still choose.
+  const offered = scores.filter((one) => !(one.rule && hasCheck));
   const local = (score: Score): boolean =>
     score.rule ||
     (score.profileId === undefined
@@ -391,11 +393,7 @@ export function CompareAis({
   const advice =
     now === undefined || running
       ? null
-      : suggestion(
-          scores,
-          now,
-          (one) => (!stay || local(one)) && !(one.rule && hasCheck),
-        );
+      : suggestion(offered, now, (one) => !stay || local(one));
   const labels = (ids: readonly string[]): string =>
     ids
       .map((id) => workflow.nodes.find((node) => node.id === id))
@@ -578,10 +576,8 @@ export function CompareAis({
                   </div>
                 )}
                 <div className="example-actions">
-                  {scores
-                    .filter(
-                      (one) => one !== now && one.right > 0 && !(one.rule && hasCheck),
-                    )
+                  {offered
+                    .filter((one) => one !== now && one.right > 0)
                     .sort((one) => (one === advice?.take ? -1 : 0))
                     .map((one) => (
                       <button

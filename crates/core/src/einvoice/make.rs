@@ -4,7 +4,7 @@
 
 use super::check::{line_place, total, Weight};
 use super::codes::{self, known};
-use super::given::{self, Row, Word};
+use super::given::{self, Row, Word, CURRENCY};
 use super::model::{
     plain_account, Account, Address, Contact, Day, Delivery, Earlier, Extra, Figure, Id, Invoice,
     Line, Party, Payment, Syntax, Totals, VatPart,
@@ -59,7 +59,6 @@ const NUMBER: &str = "number invoicenumber invoiceno invoicenr invoice invoiceid
 const DATE: &str = "date invoicedate issuedate issued";
 const DUE: &str = "due duedate paymentdue payby";
 const KIND: &str = "kind type documenttype";
-const CURRENCY: &str = "currency currencycode";
 const ORDER: &str =
     "order ordernumber orderno ordernr orderid purchaseorder purchaseordernumber ponumber po";
 const REFERENCE: &str = "customerreference buyerreference yourreference";
@@ -69,12 +68,12 @@ const TERMS: &str = "terms paymentterms";
 const DELIVERED: &str = "deliverydate delivered deliveredon";
 const CORRECTS: &str = "corrects correctedinvoice creditedinvoice originalinvoice";
 const CORRECTS_DATE: &str = "correctsdate correctedinvoicedate creditedinvoicedate";
-const PAID: &str = "paid prepaid alreadypaid prepayment deposit";
+const PAID: &str = "paid prepaid alreadypaid prepayment deposit paidamount paidvalue";
 const ACCOUNT: &str = "account accountnumber iban bankaccount bankaccountnumber supplieriban supplieraccount supplierbankaccount";
 const ACCOUNT_NAME: &str = "accountname accountholder";
 const BANK: &str = "bic swift bankcode";
-const SHIPPING: &str = "shipping shippingcosts freight deliverycosts";
-const DISCOUNT: &str = "discount";
+const SHIPPING: &str = "shipping shippingcosts freight deliverycosts shippingamount shippingvalue freightamount freightvalue";
+const DISCOUNT: &str = "discount discountamount discountvalue";
 const DISCOUNTS: &str = "discounts allowances";
 const CHARGES: &str = "charges extras costs";
 
@@ -96,13 +95,13 @@ const NAME: &str = "name itemname articlename productname title product service"
 const DESCRIPTION: &str = "description details";
 const QUANTITY: &str = "quantity qty count pieces";
 const UNIT: &str = "unit unitcode uom unitofmeasure";
-const PRICE: &str = "price unitprice netprice priceperunit itemprice";
+const PRICE: &str = "price unitprice netprice priceperunit itemprice priceamount pricevalue unitpriceamount unitpricevalue";
 const PER: &str = "per priceper pricequantity";
 const RATE: &str = "vatrate vat vatpercent vatpercentage taxrate tax";
 const HEAD_RATE: &str = "vatrate vatpercent vatpercentage taxrate";
 const VAT_KIND: &str = "vatkind vatcategory vatcode taxcategory";
 const VAT_REASON: &str = "vatreason exemptionreason";
-const LINE_DISCOUNT: &str = "discount linediscount discountamount";
+const LINE_DISCOUNT: &str = "discount linediscount discountamount discountvalue";
 const LINE_NET: &str =
     "net linetotal linenet lineamount nettotal netamount total amount totalamount subtotal";
 const AMOUNT: &str = "amount value total net";
@@ -299,7 +298,7 @@ impl Data {
                 continue;
             };
             match found {
-                Some(before) if alike(&before.text) != alike(&word.text) => {
+                Some(before) if !before.is_same(word) => {
                     let own = self.own.get(names)?.is_some_and(|own| own == word);
                     return Err(if own {
                         format!(
@@ -816,22 +815,6 @@ impl Maker {
         };
         let (quantity, price) = (number(QUANTITY, false), number(PRICE, true));
         let ((per, _), (stated, _)) = (number(PER, false), number(LINE_NET, true));
-        if let Some(word) = problems.take(row.get(CURRENCY)) {
-            let own = self.data.currency.as_deref().unwrap_or("");
-            let fits = match crate::values::currency(&word.text) {
-                Ok(found) => found.is_none_or(|found| found == own),
-                Err(unclear) => {
-                    alike(&word.text) == alike(own) || unclear.may.iter().any(|one| one == own)
-                }
-            };
-            if !fits && !own.is_empty() {
-                problems.add(format!(
-                    "“{}” is {}, and the invoice is in {own}.",
-                    word.name,
-                    quoted(&word.text)
-                ));
-            }
-        }
         let code = super::names::unit(unit.as_deref().unwrap_or(""));
         let code = (UNITS.iter())
             .find(|(name, _)| alike(name) == alike(code))
@@ -1054,6 +1037,7 @@ impl Maker {
             }
         }
         for (change, row) in wanted {
+            let is_listed = row.is_some();
             let own = row.filter(|row| row.has(RATE) || row.has(VAT_KIND));
             let vat = match (own, only) {
                 (Some(row), _) => self.vat(&row),
@@ -1067,7 +1051,14 @@ impl Maker {
                     continue;
                 }
             };
+            let before = self.problems.0.len();
             let made = Self::extra(&self.data, &change, base, &mut self.problems);
+            if is_listed {
+                // Say which one it is.
+                for why in &mut self.problems.0[before..] {
+                    *why = format!("{}: {why}", change.reason);
+                }
+            }
             if let Some(mut extra) = made {
                 extra.category = Some(vat.category.clone());
                 extra.rate = vat.figure();

@@ -592,7 +592,8 @@ No schema bump: older workflows never ask.
   `{"kind": "told"}`, `{"kind": "without" | "with" | "starts" | "ends", "words": ["…"]}`,
   `{"kind": "atMost", "count": 120}`, or
   `{"kind": "promise", "never": "discount", "confirmedBy": ["{{input.booking}}"]}`. `never` is
-  `discount`, `free`, `refund`, `guarantee`, `availability`, `price`, `date` or `time`.
+  `discount`, `free`, `refund`, `guarantee`, `availability`, `price`, `date` or `time`. A text in
+  `confirmedBy` that comes from the mail of a run, also through steps without AI, confirms nothing.
 - `unless` (optional list of words): the check does not count when a text that the step gets has one.
 - `off: true` keeps the check without using it.
 - Validation refuses a wrong check with `step-checks-invalid`. See

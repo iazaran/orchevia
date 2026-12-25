@@ -104,9 +104,15 @@ pub(crate) struct Origins {
     places: BTreeSet<String>,
     /// Inputs that a step of the workflow above made up, not the person.
     made: BTreeSet<String>,
+    /// The steps that give back the words of a mail.
+    mails: crate::theirs::Theirs,
 }
 
 impl Origins {
+    pub fn mails(&self) -> &crate::theirs::Theirs {
+        &self.mails
+    }
+
     pub fn of_run(
         workflow: &Workflow,
         inputs: &HashMap<String, String>,
@@ -176,6 +182,7 @@ impl Origins {
                 .map(|node| node.id.clone())
                 .collect(),
             made: BTreeSet::new(),
+            mails: crate::theirs::Theirs::of(workflow),
         };
         // They quote what was checked and what it was compared with.
         for node in workflow.nodes.iter().filter(|node| checks_facts(node)) {

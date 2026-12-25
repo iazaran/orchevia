@@ -292,6 +292,10 @@ pub struct Case {
     pub stored: Vec<String>,
     #[serde(default)]
     pub asked: Vec<String>,
+    /// Steps whose answer was tested against the checks of the person. One
+    /// that n8n gave, for example, only goes on.
+    #[serde(default)]
+    pub checked: Vec<String>,
     /// What the AI said that it cost, and how many of them said nothing.
     #[serde(default)]
     pub cost_usd: f64,
@@ -323,6 +327,7 @@ impl Case {
             broken: Vec::new(),
             stored: Vec::new(),
             asked: Vec::new(),
+            checked: Vec::new(),
             cost_usd: 0.0,
             unknown_costs: 0,
             duration_ms: 0,

@@ -683,7 +683,7 @@ impl Recovery {
         let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
         let language = told_in(db, run, &self.workflow);
         let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
-        checking::Judge::of(node, vars)
+        checking::Judge::of(node, vars, &crate::theirs::Theirs::of(&self.workflow))
     }
 
     /// Like [`Self::change_to`], when anything is not as it was.
@@ -5750,7 +5750,7 @@ async fn execute_agent_turn(
             .retain(|arg| !forgets.contains(&arg.as_str()));
     }
     // With the real values, as its answers are tested when they stand in them.
-    let judge = checking::Judge::of(&task.node, vars.clone())
+    let judge = checking::Judge::of(&task.node, vars.clone(), task.origins.mails())
         .map(|judge| judge.with_writer(&task.node, writer.as_ref()));
     let context_rows = match db.list_node_results(&task.run_id) {
         Ok(rows) => rows,

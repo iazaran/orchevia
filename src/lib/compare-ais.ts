@@ -223,7 +223,7 @@ export function suggestion(
     };
   // What an AI did not do, or did on other examples, says nothing about it.
   const tested = others.filter((one) => one.untested === 0 && sameExamples(one, now));
-  if (tested.length === 0)
+  if (others.length > 0 && tested.length === 0)
     return {
       unsure: true,
       text: 'No other AI was tested on every example, so nobody can say which AI is better. Compare them again.',

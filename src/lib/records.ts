@@ -254,13 +254,37 @@ function jsonIn(text: string): Json[] {
   return found;
 }
 
+/** Where the cells of a table are that stand in quotes. A cell can have several lines. A
+ * quotation mark in a sentence begins none: behind the second one comes the next cell or
+ * the next row. */
+function quotedCells(text: string): { start: number; end: number }[] {
+  const sign = cellSign(text);
+  const found: { start: number; end: number }[] = [];
+  let start = text.indexOf('"');
+  while (start >= 0) {
+    let from = start + 1;
+    if (start === 0 || [sign, '\n'].includes(text.charAt(start - 1))) {
+      let end = text.indexOf('"', from);
+      while (end >= 0 && text.charAt(end + 1) === '"') end = text.indexOf('"', end + 2);
+      if (end >= 0 && ['', sign, '\r', '\n'].includes(text.charAt(end + 1))) {
+        from = end + 1;
+        found.push({ start, end: from });
+      }
+    }
+    start = text.indexOf('"', from);
+  }
+  return found;
+}
+
 /** Whether a list or a record of JSON has lines for itself. In the cell of a table
- * something else stands beside it. */
+ * something else stands beside it, or quotation marks are around it. */
 function hasOwnJson(text: string): boolean {
+  const cells = quotedCells(text);
   let from = 0;
   for (const line of text.split('\n')) {
     const start = from + (line.length - line.trimStart().length);
     from += line.length + 1;
+    if (cells.some((cell) => cell.start <= start && start < cell.end)) continue;
     if (!/^[{[]/.test(text.slice(start, start + 1))) continue;
     const end = endOfJson(text, start);
     if (end === null) {
@@ -419,22 +443,19 @@ const problemOf = (
 function textFor(name: string, entry: Entry, typed: Typed): Omit<EntryPart, 'name'> {
   if (Object.hasOwn(typed, name)) return { text: typed[name] ?? '' };
   const key = columnKey(name);
-  const parts: EntryPart[] = [];
-  for (const part of entry)
-    if (
-      columnKey(part.name) === key &&
-      part.text.trim() !== '' &&
-      !parts.some((one) => one.text.trim() === part.text.trim())
-    )
-      parts.push(part);
-  const [first, second] = parts;
+  const all = entry.filter(
+    (part) => columnKey(part.name) === key && part.text.trim() !== '',
+  );
+  const [first] = all;
+  const second = all.find((one) => one.text.trim() !== first?.text.trim());
   if (first === undefined) return { text: '' };
   if (second !== undefined)
     throw new Error(
       `“${name}” is there twice: ${quoted(first.text)} and ${quoted(second.text)}.`,
     );
   if (first.several === true) throw new Error(`“${name}” holds more than one value.`);
-  return first;
+  // The same digits as a text do not say what the number means.
+  return { text: first.text, number: all.some((one) => one.number === true) };
 }
 
 interface Sign {

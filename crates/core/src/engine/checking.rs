@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::checks::{self, Broken, Check, Given};
+use crate::theirs::Theirs;
 use serde_json::{json, Value};
 
 /// The mark of a row: which checks its answer kept, and which not.
@@ -20,11 +21,11 @@ pub(super) struct Judge {
 
 impl Judge {
     /// `None` for a step without checks that are on.
-    pub fn of(node: &Node, vars: HashMap<String, String>) -> Option<Self> {
+    pub fn of(node: &Node, vars: HashMap<String, String>, mails: &Theirs) -> Option<Self> {
         let checks: Vec<Check> = checks::on(node).into_iter().cloned().collect();
         (!checks.is_empty()).then(|| Self {
             checks,
-            given: Given::of(node, vars),
+            given: Given::of(node, vars, mails),
             again: false,
         })
     }
@@ -88,6 +89,12 @@ impl Judge {
     }
 }
 
+/// Whether the checks of its step looked at the answer of this row.
+pub(crate) fn was_tested(row: &StoredNodeResult) -> bool {
+    let about: Value = serde_json::from_str(&row.structured_json).unwrap_or_default();
+    about[MARK].is_object()
+}
+
 /// The checks that the answer of this row broke.
 pub(crate) fn broken_in(row: &StoredNodeResult) -> Vec<Broken> {
     let about: Value = serde_json::from_str(&row.structured_json).unwrap_or_default();
@@ -131,7 +138,7 @@ pub(super) fn of_sample(
     metadata: &mut Value,
 ) -> Option<String> {
     let vars = rehearse::vars_of(db, task).ok()?;
-    let judge = Judge::of(&task.node, vars)?;
+    let judge = Judge::of(&task.node, vars, task.origins.mails())?;
     let broken = judge.broken(answer);
     judge.mark(&broken, metadata);
     (!broken.is_empty()).then(|| checks::stopped(&broken))

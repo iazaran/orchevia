@@ -84,6 +84,33 @@ it('puts the ticked files back, leaves the doubtful ones alone, and takes it bac
   expect(put).toHaveBeenLastCalledWith('r', [chosen('a.txt')], true);
 });
 
+it('never offers a file that has the rows of another run too', async () => {
+  const other = { runId: 'b', name: 'Invoices', at: '2026-12-24T09:00:00Z' };
+  const table = file('table.csv', 'changed', 'later');
+  const files = [
+    file('a.txt', 'changed', 'ready'),
+    { ...table, other: { ...other, isLater: true } },
+    {
+      ...file('log.csv', 'new', 'later'),
+      other: { ...other, name: '', isLater: false },
+    },
+  ];
+  vi.spyOn(backend, 'runChanges').mockResolvedValue({ ...NO_CHANGES, files });
+  const put = vi.spyOn(backend, 'putFilesBack').mockResolvedValue(NO_CHANGES);
+  const user = userEvent.setup();
+  render(<UndoFiles run={run} onDone={vi.fn()} />);
+  await user.click(await screen.findByRole('button', { name: 'Undo file changes…' }));
+  const box = (name: RegExp): HTMLElement => screen.getByRole('checkbox', { name });
+  const later = box(/table\.csv.*“Invoices” changed it too.*Undo that run first/);
+  expect(later).toBeDisabled();
+  expect(later).not.toBeChecked();
+  const beside = box(/log\.csv.*new\. Another run changed it at the same time/);
+  expect(beside).toBeDisabled();
+  // Also not with one press for all of them.
+  await user.click(screen.getByRole('button', { name: 'Put 1 file back' }));
+  expect(put).toHaveBeenCalledWith('r', [chosen('a.txt')], false);
+});
+
 it('leaves alone what the person changed after putting it back', async () => {
   const files = [file('a.txt', 'changed', 'own')];
   vi.spyOn(backend, 'runChanges').mockResolvedValue({ ...NO_CHANGES, files });

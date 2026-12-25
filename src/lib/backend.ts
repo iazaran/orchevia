@@ -8,7 +8,13 @@ import {
   type PlannedAction,
   type Reviewed,
 } from './exact';
-import { factParts, type Evidence, type ReadSource, type TextCheck } from './fact-check';
+import {
+  factParts,
+  isTheirs,
+  type Evidence,
+  type ReadSource,
+  type TextCheck,
+} from './fact-check';
 import { isAbout } from './claims';
 import { textHash } from './text-hash';
 import { outsideKind } from './exact-steps';
@@ -575,6 +581,7 @@ import {
   UNDO_SETTING,
   type ChosenFile,
   type FileChange,
+  type OtherRun,
   type RunChanges,
 } from './file-changes';
 import {
@@ -686,6 +693,7 @@ import {
   type ScanOptions,
   type WorkSignals,
 } from './personal';
+import { mailSteps } from './theirs';
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
@@ -4670,7 +4678,11 @@ class MockBackend implements Backend {
           // A sample answer is tested like a real one.
           const judge =
             status === 'succeeded' && node.type === 'agent'
-              ? judgeOf(node, mockVariables(workflow, run, results, run.inputs ?? {}))
+              ? judgeOf(
+                  node,
+                  mockVariables(workflow, run, results, run.inputs ?? {}),
+                  mailSteps(workflow),
+                )
               : null;
           const broken = judge?.broken(fixture.stdout ?? '') ?? [];
           const row = this.pushResult(
@@ -5226,7 +5238,7 @@ class MockBackend implements Backend {
           } (browser mock, profile '${profile.name}').${
             resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
           }`;
-          const judge = judgeOf(node, vars);
+          const judge = judgeOf(node, vars, mailSteps(workflow));
           if (judge === null) this.completeResult(live, 'succeeded', echo + said);
           else if (!(await this.judged(live, judge, echo, said))) return;
           if (!alone && run !== undefined) {
@@ -5348,7 +5360,7 @@ class MockBackend implements Backend {
       node,
       vars,
       memory: run.execution?.memory,
-      judge: judgeOf(node, vars),
+      judge: judgeOf(node, vars, mailSteps(workflow)),
       rows,
       before: this.rowsBefore(run),
       files: (this.runFiles.get(run.id) ?? []).some((file) => file.nodeId === node.id),
@@ -5589,7 +5601,8 @@ class MockBackend implements Backend {
       source.inputs ?? {},
     );
     // Other words are tested again, so that the result tells about them.
-    const judge = edited && node !== undefined ? judgeOf(node, vars) : null;
+    const judge =
+      edited && node !== undefined ? judgeOf(node, vars, mailSteps(workflow)) : null;
     const now = judge?.broken(words) ?? [];
     const { broken: _now, ...tested } = judge?.mark(now) ?? {};
     const passed: StoredNodeResult = {
@@ -7152,7 +7165,7 @@ class MockBackend implements Backend {
       )
         return [];
       const read = this.mockSources(workflow, run, node, vars);
-      const { text, evidence } = checkFacts(change, vars, read);
+      const { text, evidence } = checkFacts(change, vars, read, mailSteps(workflow));
       return [
         {
           nodeId: node.id,
@@ -7201,7 +7214,7 @@ class MockBackend implements Backend {
         text: one.text ?? '',
         at: one.modifiedAt,
         saved: true,
-        ...(source.theirs === true && { theirs: true }),
+        ...(isTheirs(source) && { theirs: true }),
       }));
     };
   }
@@ -7950,21 +7963,42 @@ class MockBackend implements Backend {
 
   async runChanges(runId: string): Promise<RunChanges> {
     const runs = this.undoableRuns(runId);
+    // The rows of another run would go with a table that both wrote.
+    const other = (file: MockRunFile): OtherRun | undefined => {
+      const [last] = [...this.runFiles]
+        .filter(([id]) => !runs.some((run) => run.id === id))
+        .flatMap(([id, all]) => all.map((one) => ({ id, one })))
+        .filter(({ one }) => one.path === file.path && one.modifiedAt >= file.modifiedAt)
+        .sort((a, b) => b.one.modifiedAt.localeCompare(a.one.modifiedAt));
+      if (last === undefined) return undefined;
+      const { workflowId } = this.runs.find(({ id }) => id === last.id) ?? {};
+      return {
+        runId: last.id,
+        name: this.workflows.get(workflowId ?? '')?.name ?? '',
+        at: last.one.modifiedAt,
+        isLater: true,
+      };
+    };
     const files = (
       from: Map<string, MockRunFile[]>,
-      state: FileChange['state'],
+      state: 'ready' | 'undone',
     ): FileChange[] =>
       runs
         .flatMap((run) => from.get(run.id) ?? [])
-        .map(({ path, folder, relPath, modifiedAt }): FileChange => ({
-          path,
-          folder,
-          relPath,
-          seen: state === 'undone' ? '-' : modifiedAt,
-          // The preview only simulates files that a step makes.
-          kind: 'new',
-          state,
-        }));
+        .map((file): FileChange => {
+          const { path, folder, relPath, modifiedAt } = file;
+          const beside = state === 'ready' ? other(file) : undefined;
+          return {
+            path,
+            folder,
+            relPath,
+            seen: state === 'undone' ? '-' : modifiedAt,
+            // The preview only simulates files that a step makes.
+            kind: 'new',
+            state: beside === undefined ? state : 'later',
+            ...(beside !== undefined && { other: beside }),
+          };
+        });
     const all = [...files(this.runFiles, 'ready'), ...files(this.undoneFiles, 'undone')];
     return {
       ...NO_CHANGES,
@@ -8152,12 +8186,18 @@ class MockBackend implements Backend {
     const now = await this.runChanges(runId);
     const isNow = ({ path, seen }: ChosenFile): boolean =>
       now.files.some((file) => file.path === path && file.seen === seen);
-    const paths = chosen.filter(isNow).map((file) => file.path);
+    const stays = now.files.filter(({ other }) => other !== undefined && !again);
+    const paths = chosen
+      .filter((file) => isNow(file) && !stays.some(({ path }) => path === file.path))
+      .map((file) => file.path);
     const problems = now.files
-      .filter((file) => chosen.some((c) => c.path === file.path && !isNow(c)))
-      .map(({ relPath }) => ({
-        relPath,
-        problem: 'It changed after this list was made. Look at it again first.',
+      .filter((file) => chosen.some((c) => c.path === file.path))
+      .filter((file) => !paths.includes(file.path))
+      .map((file) => ({
+        relPath: file.relPath,
+        problem: chosen.some((c) => c.path === file.path && isNow(c))
+          ? 'Another run changed it after this one, and that would be lost. Undo that run first.'
+          : 'It changed after this list was made. Look at it again first.',
       }));
     for (const run of runs) {
       const files = from.get(run.id) ?? [];
@@ -10572,7 +10612,12 @@ class MockBackend implements Backend {
         const change = node.config.data ?? { source: '', changes: [] };
         if (checksFacts(node)) {
           const read = this.mockSources(workflow, run, node, vars);
-          const { text, evidence, report } = checkFacts(change, vars, read);
+          const { text, evidence, report } = checkFacts(
+            change,
+            vars,
+            read,
+            mailSteps(workflow),
+          );
           if (text.trim() === '') throw new Error('The text to check is empty.');
           this.pushResult(
             run.id,

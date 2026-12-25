@@ -3,6 +3,8 @@ import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultProfile } from '../lib/agents';
 import { __setMockBackendForTests, getBackend } from '../lib/backend';
+import type { Trial } from '../lib/examples';
+import { withoutAi } from '../lib/less-ai';
 import { answersIn } from '../lib/past-answers';
 import type { StoredNodeResult, StoredRun, Workflow } from '../lib/workflow';
 import { useAppStore } from '../store';
@@ -232,6 +234,80 @@ describe('steps that need no AI', () => {
       type: 'data',
       config: { data: { changes: [{ op: 'sort' }] } },
     });
+  });
+
+  it('suggests a rule that does as well, but not for a step with a check', async () => {
+    const answer = { text: 'Ada', actions: [] };
+    const trial = (name: string, rule: boolean): Trial => ({
+      id: name,
+      workflowId: 'names',
+      workflow: rule
+        ? withoutAi(workflow, 'think', {
+            source: '{{input.names}}',
+            changes: [{ op: 'sort' }],
+          })
+        : workflow,
+      allowed: { ask: true, read: false },
+      contender: { group: 'g', name, steps: ['think'], ...(rule && { rule }) },
+      state: 'done',
+      createdAt: '2026-12-24T10:00:00Z',
+      cases: ['x', 'y', 'z'].map((id) => ({
+        exampleId: id,
+        name: id,
+        then: answer,
+        now: answer,
+        verdict: 'same',
+        changes: [],
+        stored: [],
+        asked: [],
+        costUsd: 0,
+        unknownCosts: 0,
+        durationMs: 0,
+        work: { answers: 1, costUsd: 0.4, unknownCosts: 0, durationMs: 2_000 },
+      })),
+    });
+    history(() => 'no rule');
+    vi.spyOn(getBackend(), 'listTrials').mockResolvedValue([
+      trial('Claude', false),
+      trial('A step without AI', true),
+    ]);
+    const { unmount } = render(
+      <CompareAis
+        workflow={workflow}
+        examples={['x', 'y', 'z']}
+        onUse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('A step without AI would do')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Use the rule' })).toBeEnabled();
+    unmount();
+
+    const checked: Workflow = {
+      ...workflow,
+      nodes: workflow.nodes.map((node) =>
+        node.id === 'think'
+          ? {
+              ...node,
+              config: {
+                ...node.config,
+                checks: [{ says: 'Short.', test: { kind: 'atMost', count: 9 } }],
+              },
+            }
+          : node,
+      ),
+    };
+    render(
+      <CompareAis
+        workflow={checked}
+        examples={['x', 'y', 'z']}
+        onUse={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText('No reason to change')).toBeInTheDocument();
+    expect(screen.getByText(/^No other AI did as well/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use the rule' })).toBeNull();
   });
 });
 

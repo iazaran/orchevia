@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { getBackend, mayRun } from '../lib/backend';
 import { answerFacts, useCheckedWords } from '../lib/checked-words';
+import { withNote } from '../lib/fact-check';
 import { draftOf, keepDraft, shouldLook } from '../lib/decision-drafts';
 import { errorMessage } from '../lib/errors';
 import {
@@ -62,8 +63,7 @@ export function ApprovalDecision({
   const checked = useCheckedWords(run.id, row.id, exact, words, looks);
   const facts = exact === null ? null : answerFacts(exact, checked, notes);
   const setNote = (nodeId: string, key: string, text: string | undefined): void => {
-    const { [key]: _old, ...others } = notes[nodeId] ?? {};
-    const next = text === undefined ? others : { ...others, [key]: text };
+    const next = withNote(notes[nodeId] ?? {}, key, text);
     const { [nodeId]: _node, ...rest } = notes;
     keep({ allow: Object.keys(next).length === 0 ? rest : { ...rest, [nodeId]: next } });
   };

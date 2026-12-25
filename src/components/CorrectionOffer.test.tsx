@@ -203,6 +203,7 @@ it('tries a check on every example, and names those that it cannot try', async (
           exampleId,
           name: exampleId,
           stored: ['write'],
+          checked: ['write'],
           ...odd(at),
         })),
       } as never),
@@ -232,7 +233,8 @@ it('tries a check on every example, and names those that it cannot try', async (
   expect(await screen.findByText(/^1 of 12 results/)).toBeVisible();
   expect(start.mock.calls[0]?.[2]).toHaveLength(12);
   // An example without an answer of this step says nothing about the check.
-  odd = (at) => (at < 2 ? { stored: [] } : {});
+  // An answer of n8n was there, and no check looked at it.
+  odd = (at) => (at < 2 ? { ...(at === 0 && { stored: [] }), checked: [] } : {});
   await userEvent.click(button(/your 12 examples$/));
   expect(
     await screen.findByText(
@@ -240,7 +242,7 @@ it('tries a check on every example, and names those that it cannot try', async (
     ),
   ).toBeVisible();
   expect(screen.getByText(/^2 examples were not tried/)).toBeVisible();
-  odd = () => ({ stored: [] });
+  odd = () => ({ checked: [] });
   await userEvent.click(button(/your 12 examples$/));
   expect(await screen.findByText(/^It was tried on no example/)).toBeVisible();
   expect(screen.queryByText(/right results? .*it/)).toBeNull();
@@ -365,4 +367,114 @@ it('tries a check on the results that were called right', async () => {
   expect(
     await screen.findByText('No right result breaks it.', {}, { timeout: 5000 }),
   ).toBeVisible();
+});
+
+/** The workflow with another task, other questions or more steps. */
+async function changeWorkflow(change: (workflow: Workflow) => Workflow): Promise<void> {
+  const now = await backend.getWorkflow('reply');
+  if (now === null) throw new Error('no workflow');
+  stored = await backend.saveWorkflow(change(now.definition), now.updatedAt);
+  useAppStore.setState({ workflows: [stored] });
+}
+
+const renamed = (workflow: Workflow): Workflow => ({
+  ...workflow,
+  inputs: [
+    { name: 'theMail', label: 'The mail' },
+    { name: 'booking', label: 'The booking' },
+  ],
+  nodes: workflow.nodes.map((node) =>
+    node.id === 'write'
+      ? {
+          ...node,
+          config: {
+            ...node.config,
+            prompt: 'Write for the guest. {{input.theMail}} {{input.booking}}',
+          },
+        }
+      : node,
+  ),
+});
+
+it('never offers the mail of the guest as a proof, and says why', async () => {
+  await changeWorkflow(renamed);
+  offer();
+  await userEvent.click(button('Make this a check'));
+  await userEvent.click(button('Change the details'));
+  const mail = screen.getByRole('checkbox', { name: /^Input: The mail/ });
+  expect(mail).not.toBeChecked();
+  expect(
+    screen.getByText(
+      'It was left out, because its name says that somebody else wrote it.',
+    ),
+  ).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: 'Input: The booking' })).toBeChecked();
+  // The person decides, and reads what that means.
+  await userEvent.click(mail);
+  expect(screen.getByText(/^Somebody else may have written this/)).toBeVisible();
+  await userEvent.click(mail);
+  await userEvent.click(button('Save the check'));
+  await waitFor(async () =>
+    expect((await checks())?.[0]?.test).toMatchObject({
+      confirmedBy: ['{{input.booking}}'],
+    }),
+  );
+});
+
+it('tells about a saved check that takes the words of the guest as a proof', async () => {
+  await changeWorkflow(renamed);
+  const check = (...confirmedBy: string[]): Check => ({
+    says: 'No discounts.',
+    test: { kind: 'promise', never: 'discount', confirmedBy },
+  });
+  const show = (one: Check): (() => void) => {
+    const node = stored.definition.nodes[1]!;
+    return render(
+      <ChecksEditor
+        workflow={stored.definition}
+        node={{ ...node, config: { ...node.config, checks: [one] } }}
+        onChange={() => {}}
+      />,
+    ).unmount;
+  };
+  const close = show(check('{{input.booking}}', '{{input.theMail}}'));
+  expect(screen.getByText(/Somebody else may have written “The mail”/)).toBeVisible();
+  close();
+  show(check('{{input.booking}}'));
+  expect(screen.queryByText(/Somebody else may have written/)).toBeNull();
+});
+
+it('asks which step wrote the words when nothing says it', async () => {
+  await changeWorkflow((workflow) => ({
+    ...workflow,
+    nodes: workflow.nodes.flatMap((node) =>
+      node.id === 'write' ? [node, { ...node, id: 'deep', label: 'Deep look' }] : [node],
+    ),
+    edges: [
+      { id: 'a', source: 'begin', target: 'write' },
+      { id: 'b', source: 'write', target: 'deep' },
+      { id: 'c', source: 'deep', target: 'finish' },
+    ],
+  }));
+  const one = (nodeId: string): NonNullable<Correction['mayBe']>[number] => ({
+    nodeId,
+    before: offered,
+    after: correction.after,
+  });
+  offer([{ ...correction, mayBe: [one('write'), one('deep')] }]);
+  expect(button('Make this a check')).toBeDisabled();
+  const question = screen.getByRole('group', { name: 'Which step is this about?' });
+  await userEvent.click(within(question).getByRole('radio', { name: 'Deep look' }));
+  expect(screen.getByText(/Then “Deep look” gets a check/)).toBeVisible();
+  await userEvent.click(button('Make this a check'));
+  await userEvent.click(button('Save the check'));
+  await waitFor(async () => {
+    const nodes = (await backend.getWorkflow('reply'))?.definition.nodes ?? [];
+    expect(nodes.map(({ id, config }) => [id, config.checks?.length])).toEqual([
+      ['begin', undefined],
+      ['write', undefined],
+      ['deep', 1],
+      ['finish', undefined],
+    ]);
+  });
 });

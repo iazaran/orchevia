@@ -184,4 +184,61 @@ describe('the preview', () => {
     expect(look.fresh.map((file) => file.name)).toEqual(['b.txt']);
     expect(look.repeat).toMatchObject({ watcherId, enabled: true, onlyTells: true });
   });
+
+  it.each([
+    ['tells every service', { sendTo: '' }],
+    ['asks for the paths', { sendTo: 'inbox', message: '{{input.filePaths}}' }],
+  ])('takes no work from a paused automation that %s', async (_what, change) => {
+    const { lookouts } = backend;
+    lookouts.demo = false;
+    lookouts.add('folder', '/in', 'a.txt');
+    await backend.lookForNew('folder', '/in');
+    const { watcherId, workflowId } = await backend.repeatLookout('folder', '/in');
+    const { definition } = (await backend.getWorkflow(workflowId))!;
+    for (const node of definition.nodes)
+      if (node.type === 'message') node.config = { ...node.config, ...change };
+    definition.inputs = [...(definition.inputs ?? []), { name: 'filePaths' }];
+    await backend.saveWorkflow(definition);
+    const watcher = (await backend.listWatchers()).find(({ id }) => id === watcherId)!;
+    await backend.saveWatcher({ ...watcher, enabled: false });
+
+    lookouts.add('folder', '/in', 'b.txt');
+    const names = async (): Promise<string[]> =>
+      (await backend.lookForNew('folder', '/in')).fresh.map(({ name }) => name);
+    expect(await names()).toEqual(['b.txt']);
+    expect(await names()).toEqual([]);
+    // The look has its own memory, so the automation still knows what it missed.
+    const missed = await backend.missedByWatcher(watcherId);
+    expect(missed.items.map(({ name }) => name)).toEqual(['b.txt']);
+    await backend.resumeWatcher(watcherId, true);
+    const runs = (await backend.listRuns()).filter(
+      (run) => run.workflowId === workflowId,
+    );
+    expect(runs).toHaveLength(1);
+    // Told once.
+    const on = (await backend.listWatchers()).find(({ id }) => id === watcherId)!;
+    await backend.saveWatcher({ ...on, enabled: false });
+    expect((await backend.missedByWatcher(watcherId)).count).toBe(0);
+  });
+
+  it('starts from now without what a look showed or not', async () => {
+    const { lookouts } = backend;
+    lookouts.demo = false;
+    lookouts.add('folder', '/in', 'a.txt');
+    await backend.lookForNew('folder', '/in');
+    const { watcherId } = await backend.repeatLookout('folder', '/in');
+    const pause = async (): Promise<void> => {
+      const own = (await backend.listWatchers()).find(({ id }) => id === watcherId)!;
+      await backend.saveWatcher({ ...own, enabled: false });
+    };
+    await pause();
+    lookouts.add('folder', '/in', 'b.txt');
+    // It only tells, so a look during the pause records nothing.
+    const look = await backend.lookForNew('folder', '/in');
+    expect(look.fresh.map(({ name }) => name)).toEqual(['b.txt']);
+    expect((await backend.missedByWatcher(watcherId)).count).toBe(1);
+    await backend.resumeWatcher(watcherId, false);
+    await pause();
+    expect((await backend.missedByWatcher(watcherId)).count).toBe(0);
+  });
 });

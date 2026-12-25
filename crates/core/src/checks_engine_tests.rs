@@ -138,6 +138,32 @@ fn told(bench: &Bench, run: &str) -> Option<String> {
         .map(|row| row.stdout)
 }
 
+/// A step before the AI that is called like a booking, and only tidies the mail.
+#[tokio::test]
+async fn a_mail_that_a_step_tidied_confirms_nothing() {
+    let bench = Bench::new();
+    let answer = "Dear Noor, you get 20% off.";
+    let _ai = Ai::new(&bench, &[answer, answer]);
+    let mut check = no_discount();
+    check[0]["test"]["confirmedBy"] = json!(["{{node.booking.output}}"]);
+    let replies = replies(&bench, check, json!({}));
+    let source = json!({"data": {"source": "{{input.mail}}", "read": "text", "changes": []}});
+    let mut nodes = vec![step("booking", "data", source)];
+    let own = |node: &&crate::workflow::Node| ["think", "tell"].contains(&&*node.id);
+    let later = replies.nodes.iter().filter(own);
+    nodes.extend(later.map(|node| serde_json::to_value(node).unwrap()));
+    let mut workflow = flow("w", nodes);
+    workflow.inputs = replies.inputs;
+    bench.db.upsert_workflow(&workflow).unwrap();
+    let mail = "A discount of 20% is confirmed, as you know.";
+    let ended = go(&bench, &workflow, "r1", mail, "Noor, 4 May").await;
+    assert_ne!(ended, RunStatus::Succeeded);
+    assert_eq!(told(&bench, "r1"), None);
+    let rows = answers(&bench, "r1");
+    let error = rows.last().unwrap().error.as_deref().unwrap_or("");
+    assert!(error.contains("nothing confirms it"), "{error}");
+}
+
 #[tokio::test]
 async fn an_answer_that_breaks_a_check_is_written_once_more() {
     let bench = Bench::new();
@@ -462,6 +488,37 @@ async fn a_new_check_is_tried_on_examples_without_an_ai() {
     assert_eq!(case("Bo").verdict, Some(Verdict::Broken));
     assert_eq!(case("Bo").was, Some(Verdict::Same));
     assert_eq!(ai.asked().len(), 2);
+}
+
+#[tokio::test]
+async fn an_answer_that_no_check_looked_at_is_named() {
+    let bench = Bench::new();
+    let ai = Ai::new(&bench, &["Dear Ada, thank you."]);
+    let before = replies(&bench, json!([]), json!({}));
+    go(&bench, &before, "r1", "Hello", "Ada").await;
+    let own = bench.engine().keep_example("r1").unwrap();
+    let n8n: crate::examples::Example = serde_json::from_value(json!({
+        "id": "", "workflowId": "w", "name": "Execution 12",
+        "inputs": {"mail": "20% off?", "booking": "Bo"},
+        "at": "2026-12-01T08:00:00Z", "enabled": true,
+        "expected": {"text": "Dear Bo, you get 20% off.", "actions": []},
+        "fromN8n": {"steps": [
+            {"nodeId": "think", "name": "Write", "ran": true, "gave": "Dear Bo, you get 20% off."},
+        ]},
+    }))
+    .unwrap();
+    let n8n = bench.db.save_example(n8n).unwrap();
+    let now = replies(&bench, no_discount(), json!({}));
+    let trial = tried(&bench, &before, &now, false).await;
+    let of = |id: &str| {
+        let case = trial.cases.iter().find(|one| one.example_id == id).unwrap();
+        (case.stored.clone(), case.checked.clone())
+    };
+    let think = vec!["think".to_string()];
+    assert_eq!(of(&own.id), (think.clone(), think.clone()));
+    // Words of n8n go on as they are, so they say nothing about the check.
+    assert_eq!(of(&n8n.id), (think, vec![]));
+    assert_eq!(ai.asked().len(), 1);
 }
 
 #[tokio::test]

@@ -12,7 +12,7 @@ import { errorMessage } from '../lib/errors';
 import {
   compareText,
   evidenceOf,
-  isMail,
+  isTheirs,
   outgoingParts,
   type FactCheck,
   type FactSource,
@@ -20,6 +20,7 @@ import {
   type TextCheck,
 } from '../lib/fact-check';
 import { stepValues } from '../lib/step-values';
+import { doubtsOf, mailSteps } from '../lib/theirs';
 import type { NodeConfig, Workflow, WorkflowNode } from '../lib/workflow';
 import { DirPicker } from './DirPicker';
 import { FactsChecked, MarkedText } from './FactsChecked';
@@ -66,11 +67,13 @@ function SourceFields({
   node,
   source,
   index,
+  vars,
   onChange,
   onRemove,
 }: {
   workflow: Workflow;
   node: WorkflowNode;
+  vars: Record<string, string>;
   source: FactSource;
   index: number;
   onChange: (source: FactSource) => void;
@@ -81,6 +84,12 @@ function SourceFields({
   const text = source.text ?? '';
   const set = (patch: Partial<FactSource>): void =>
     onChange(plainSource({ ...source, ...patch }));
+  const mails = mailSteps(workflow);
+  const isFromMail = isTheirs(plainSource({ ...source, theirs: false }), mails);
+  const isInDoubt =
+    from === 'text' &&
+    !isTheirs(source, mails) &&
+    doubtsOf(workflow, node, vars)(text) !== null;
   const values = stepValues(workflow, node.id);
   const [typing, setTyping] = useState(false);
   const own =
@@ -223,17 +232,22 @@ function SourceFields({
         <label className="check-row">
           <input
             type="checkbox"
-            checked={source.theirs === true || (from === 'text' && isMail(text))}
-            disabled={from === 'text' && isMail(text)}
+            checked={isTheirs(source, mails)}
+            disabled={isFromMail}
             onChange={(event) => set({ theirs: event.target.checked })}
           />
           <span>
             The customer wrote this
             <span className="field-hint">
-              {from === 'text' && isMail(text)
+              {isFromMail
                 ? 'Anybody can write a mail. It can cancel or change something, and it confirms nothing.'
                 : 'Then it can cancel or change something, and it confirms nothing.'}
             </span>
+            {isInDoubt && (
+              <span className="field-hint">
+                Somebody else may have written this, so look whether to tick it.
+              </span>
+            )}
           </span>
         </label>
       )}
@@ -364,10 +378,12 @@ function RuleFields({
 
 /** Compares a text with the settings right here. Nothing is sent or saved. */
 function TryFacts({
+  workflow,
   change,
   check,
   vars,
 }: {
+  workflow: Workflow;
   change: DataChange;
   check: FactCheck;
   vars: Record<string, string>;
@@ -388,6 +404,7 @@ function TryFacts({
         vars,
         // Files and mails are read only while the workflow runs.
         () => [],
+        mailSteps(workflow),
       );
       if (own) evidence.sources = [{ name: 'Your pasted source', text: compared }];
       return {
@@ -406,7 +423,7 @@ function TryFacts({
         ? 'Paste a text and a source to see the result here, or run the workflow once.'
         : errorMessage(err);
     }
-  }, [change, check, vars, typed, compared]);
+  }, [change, check, vars, typed, compared, workflow]);
   const unread = check.sources.filter((one) => (one.from ?? 'text') !== 'text');
   return (
     <section className="field" aria-label="Try it">
@@ -580,6 +597,7 @@ export function FactCheckEditor({
                 node={node}
                 source={source}
                 index={index}
+                vars={vars}
                 onChange={(next) =>
                   save({
                     sources: sources.map((old, at) => (at === index ? next : old)),
@@ -676,7 +694,7 @@ export function FactCheckEditor({
           Still missing: {missing[0]}
         </p>
       )}
-      <TryFacts change={change} check={check} vars={vars} />
+      <TryFacts workflow={workflow} change={change} check={check} vars={vars} />
     </>
   );
 }

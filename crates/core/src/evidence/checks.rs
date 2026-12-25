@@ -96,18 +96,23 @@ fn empty(one: &One<'_>, node: &Node, kind: CheckKind, key: String) -> Check {
 /// One invoice, as the check of it wrote it down.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Seen {
-    /// Its supplier and its number, when it has both.
-    called: Option<(String, String)>,
-    file: String,
+    supplier: String,
+    vat: String,
+    number: String,
     is_good: bool,
 }
 
 impl Seen {
+    /// Two companies can have the same name, and another invoice can be saved
+    /// as the same file. So a file proves nothing, and the VAT numbers decide
+    /// when both have one.
     fn is_same(&self, other: &Self) -> bool {
-        match (&self.called, &other.called) {
-            (Some(own), Some(other)) => own == other,
-            _ => !self.file.is_empty() && self.file == other.file,
-        }
+        let is_company = if self.vat.is_empty() || other.vat.is_empty() {
+            !self.supplier.is_empty() && self.supplier == other.supplier
+        } else {
+            self.vat == other.vat
+        };
+        is_company && !self.number.is_empty() && self.number == other.number
     }
 }
 
@@ -126,18 +131,10 @@ impl Invoices {
         let json: Value = serde_json::from_str(&row.stdout).unwrap_or_default();
         let seen = (json["invoices"].as_array().into_iter().flatten()).map(|one| {
             let text = |name: &str| one[name].as_str().unwrap_or_default();
-            let called = [text("supplier"), text("number")].map(crate::values::alike);
-            let file = [text("file"), text("source")];
             Seen {
-                called: (called.iter().all(|part| !part.is_empty())).then(|| {
-                    let [supplier, number] = called;
-                    (supplier, number)
-                }),
-                file: file
-                    .into_iter()
-                    .find(|name| !name.is_empty())
-                    .unwrap_or_default()
-                    .into(),
+                supplier: crate::values::alike(text("supplier")),
+                vat: crate::einvoice::model::plain_account(text("supplierVat")),
+                number: crate::values::alike(text("number")),
                 is_good: text("result") == "good",
             }
         });

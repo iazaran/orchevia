@@ -225,6 +225,126 @@ fn the_sums_in_a_table_with_lines_are_compared_too() {
 }
 
 #[test]
+fn a_total_that_rows_repeat_is_never_the_one_that_fits_the_invoice() {
+    // The order is a table with two rows, and the invoice says 836.25 without
+    // VAT and 984.86 with it.
+    let table = |name: &str, rows: [&str; 2]| {
+        let rows = rows.map(|row| format!("PO-2026-88,{row}\n")).concat();
+        let all = against(&format!("Order,Name,Quantity,Price,{name}\n{rows}"));
+        let is_of_total = |one: &String| !one.starts_with("Line ") && !one.contains("is not on");
+        all.into_iter().filter(is_of_total).collect::<Vec<_>>()
+    };
+    let nothing = Vec::<String>::new();
+    // The name says that it is the total of the order. Half of the invoice is
+    // not what was ordered.
+    for name in ["Order total", "Order amount"] {
+        assert_eq!(
+            table(name, ["Flyers A5,1000,0.45,418.13", "Posters A2,20,12.50,418.13"]),
+            ["Total: You expected 418.13 EUR, and the invoice says 836.25 without VAT and 984.86 with VAT."]
+        );
+        assert_eq!(
+            table(
+                name,
+                ["Flyers A5,1000,0.45,600", "Posters A2,20,12.50,236.25"]
+            ),
+            [format!("“{name}” is there twice: “600” and “236.25”.")]
+        );
+    }
+    // One total of 492.43, or one for each row.
+    let asks = |sum: &str, both: &str| {
+        [format!("Total: “Total with VAT” is {sum} in 2 rows of this order. It can be one total, or one for each row, and then it is {both} together. Look which one is right.")]
+    };
+    for (sum, both) in [("492.43", "984.86"), ("984.86", "1,969.72")] {
+        assert_eq!(
+            table(
+                "Total with VAT",
+                [
+                    &format!("Flyers A5,1000,,{sum}"),
+                    &format!("Posters A2,20,,{sum}")
+                ]
+            ),
+            asks(sum, both)
+        );
+    }
+    assert_eq!(
+        table(
+            "Total with VAT",
+            ["Flyers A5,1000,0.41,492.43", "Posters A2,20,20.50,492.43"]
+        ),
+        asks("492.43", "984.86")
+    );
+    // The prices of the rows can say which one it is.
+    assert_eq!(
+        table(
+            "Total without VAT",
+            ["Flyers A5,1000,0.45,836.25", "Posters A2,20,12.50,836.25"]
+        ),
+        nothing
+    );
+    assert_eq!(
+        table(
+            "Total without VAT",
+            ["Flyers A5,1000,0.4,400", "Posters A2,20,20,400"]
+        ),
+        ["Total: You expected 800.00 EUR without VAT, and the invoice says 836.25."]
+    );
+    // Rows without a price say no more than that.
+    assert_eq!(
+        against("Order,Name,Gross\nPO-2026-88,Flyers A5,984.86\nPO-2026-88,Posters A2,984.86\n"),
+        ["Total: “Gross” is 984.86 in 2 rows of this order. It can be one total, or one for each row, and then it is 1,969.72 together. Look which one is right."]
+    );
+}
+
+#[test]
+fn a_currency_in_its_own_field_belongs_to_its_amount() {
+    let usd = |price: &str| {
+        order_of(&format!(
+            r#"{{"name": "Posters A2", "quantity": 20, {price}}}"#
+        ))
+    };
+    for price in [
+        r#""price": 12.5, "currency": "USD""#,
+        r#""price": 12.5, "Price currency": "USD""#,
+        r#""price": "12.50", "currencyCode": "USD""#,
+        r#""price": {"amount": 12.5, "currency": "USD"}"#,
+        r#""unitPrice": {"value": 12.5, "currencyCode": "USD"}"#,
+        r#""net": 225, "netCurrency": "USD""#,
+    ] {
+        let says = usd(price).join("\n");
+        assert!(
+            says.starts_with("Line 2, Posters A2: You expected “")
+                && says.ends_with(" USD”, and the invoice is in EUR."),
+            "{price}: {says}"
+        );
+        let own = usd(&price.replace("USD", "eur"));
+        assert_eq!(own, Vec::<String>::new(), "{price}");
+    }
+    assert_eq!(
+        usd(r#""price": "€ 12.50", "currency": "USD""#),
+        ["What you compare with is not clear. “price” is “€ 12.50”, and “currency” is “USD”. Give only one of them."]
+    );
+    let total = |text: &str| against(&format!(r#"{{"order": "PO-2026-88", {text}}}"#)).join("\n");
+    for text in [
+        r#""gross": 984.86, "grossCurrency": "USD""#,
+        r#""gross": {"amount": 984.86, "currency": "USD"}"#,
+    ] {
+        assert_eq!(
+            total(text),
+            "Currency: You expected “984.86 USD”, and the invoice is in EUR.",
+            "{text}"
+        );
+    }
+    let table = "Order,Name,Quantity,Price,Price currency\n\
+        PO-2026-88,Flyers A5,1000,0.45,EUR\n\
+        PO-2026-88,Posters A2,20,12.50,USD\n\
+        PO-2026-88,Printed handbooks,10,18.00,EUR\n";
+    assert_eq!(
+        against(table),
+        ["Line 2, Posters A2: You expected “12.50 USD”, and the invoice is in EUR."]
+    );
+}
+
+#[test]
 fn nobody_guesses_which_order_it_is() {
     let orders = "Order,Supplier,Total with VAT\n\
         PO-1,Molenbos Print BV,984.86\n\
@@ -394,6 +514,72 @@ fn an_account_that_nobody_confirmed_is_new_each_time() {
         assert!(says.contains("The bank account is new"), "{says}");
         assert!(says.contains("The last invoice (2026-0398)"), "{says}");
     }
+}
+
+#[test]
+fn an_account_is_known_only_from_another_invoice_without_a_question_about_it() {
+    let with = |number: &str, account: &str| {
+        let id = format!("<cbc:ID>{number}</cbc:ID>");
+        changed(
+            UBL,
+            &[
+                ("<cbc:ID>2026-0417</cbc:ID>", &id),
+                ("BE21001234567803", account),
+            ],
+        )
+    };
+    let (own, other) = ("BE21001234567803", "BE74735009876507");
+    let of_all = |files: &[&str], expected: &str, before: &str| {
+        let files: Vec<(&str, &str)> = files.iter().map(|xml| ("a.xml", *xml)).collect();
+        let all = report(&files, expected, Some(before)).all;
+        let says = |one: Checked| {
+            let of_account = |one: &&Finding| one.place == "Bank account";
+            let found = one.findings.iter().find(of_account);
+            found.map_or(String::new(), |one| one.says.clone())
+        };
+        all.into_iter().map(says).collect::<Vec<_>>()
+    };
+    // The first invoice is there again, with another account. The next one has
+    // that account too.
+    let table = format!("Supplier,Number,Account\nMolenbos Print BV,1,{own}\n");
+    let says = of_all(&[&with("1", other), &with("2", other)], "", &table);
+    assert_eq!(
+        says[0],
+        format!("The bank account is new. The other invoice with the number 1 has {own}, and this one has {other}. Call the supplier under a number that you already know before you pay.")
+    );
+    assert_eq!(
+        says[1],
+        format!("The bank account is new. The last invoice (1) from “Molenbos Print BV” had {own}, and now it is {other}. Call the supplier under a number that you already know before you pay.")
+    );
+    // The same file again is nothing new.
+    assert_eq!(of_all(&[&with("1", own)], "", &table), [""]);
+    // Two files of one number in the same run.
+    let says = of_all(
+        &[&with("1", own), &with("1", other), &with("2", other)],
+        "",
+        "",
+    );
+    assert_eq!(says[0], "");
+    assert!(
+        says[1].contains("is new") && says[2].contains("is new"),
+        "{says:?}"
+    );
+    // The table knows the supplier, and no account.
+    let table = "Supplier,Number,Account\nMolenbos Print BV,1,\n";
+    let says = of_all(&[&with("2", other), &with("3", other)], "", table);
+    for one in &says {
+        assert_eq!(
+            *one,
+            format!("The bank account is new. No earlier invoice from “Molenbos Print BV” has one that is known, and this one has {other}. Call the supplier under a number that you already know before you pay.")
+        );
+    }
+    // The order says another account, so nothing is known from this invoice.
+    let expected = format!(
+        r#"[{{"order": "PO-2026-88", "account": "{own}"}}, {{"order": "PO-2026-89", "net": 836.25}}]"#
+    );
+    let later = changed(&with("2", other), &[("PO-2026-88", "PO-2026-89")]);
+    let says = of_all(&[&with("1", other), &later], &expected, "");
+    assert!(says.iter().all(|one| !one.is_empty()), "{says:?}");
 }
 
 #[test]
@@ -764,7 +950,68 @@ fn an_amount_in_another_currency_is_never_taken_as_it_is() {
         let problem = with(old, new).unwrap_err();
         assert!(problem.contains(&format!("- {says}")), "{new}: {problem}");
     }
+    // The same when it stands in a field of its own.
+    for (old, new, says) in [
+        (
+            r#""shipping": 12.5"#,
+            r#""shipping": 12.5, "shippingCurrency": "USD""#,
+            "“shippingCurrency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""shipping": 12.5"#,
+            r#""freight": {"amount": 12.5, "currency": "USD"}"#,
+            "“currency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""shipping": 12.5"#,
+            r#""charges": [{"amount": 12.5, "currency": "USD", "reason": "Freight"}]"#,
+            "Freight: “currency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""shipping": 12.5"#,
+            r#""discounts": [{"amount": 12.5, "amountCurrency": "USD", "reason": "Loyal"}]"#,
+            "Loyal: “amountCurrency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""paid": 100"#,
+            r#""paid": {"value": 100, "currency": "USD"}"#,
+            "“currency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""price": 64.999"#,
+            r#""price": {"amount": 64.999, "currency": "USD"}"#,
+            "Line 2, Design: “currency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""discount": "10%""#,
+            r#""discount": 10, "discountCurrency": "USD""#,
+            "Line 2, Design: “discountCurrency” is “USD”, and the invoice is in EUR.",
+        ),
+        (
+            r#""price": 64.999"#,
+            r#""price": 64.999, "priceCurrency": "dollars""#,
+            "Line 2, Design: “priceCurrency”: “dollars” is not a currency that Orchevia knows.",
+        ),
+    ] {
+        let problem = with(old, new).unwrap_err();
+        assert!(problem.contains(&format!("- {says}")), "{new}: {problem}");
+        assert_eq!(problem.matches("\n- ").count(), 1, "{problem}");
+    }
     // The own currency beside an amount is fine.
+    let named = [
+        (
+            r#""shipping": 12.5"#,
+            r#""freight": {"amount": 12.5, "currency": "EUR"}"#,
+        ),
+        (r#""paid": 100"#, r#""paid": 100, "paidCurrency": "€""#),
+        (
+            r#""price": 64.999"#,
+            r#""price": {"amount": 64.999, "currency": "eur"}"#,
+        ),
+    ];
+    let made = make(Form::Peppol, &changed(NEW, &named), &own()).unwrap();
+    assert_eq!(value(&made.invoice.totals.gross), "1008.84");
+    assert_eq!(made.notes, Vec::<String>::new());
     let named = [
         (r#""shipping": 12.5"#, r#""shipping": "€ 12.50""#),
         (r#""paid": 100"#, r#""paid": "100 EUR""#),

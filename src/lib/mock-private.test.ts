@@ -89,6 +89,12 @@ describe('private mode without the app', () => {
     expect(shown.text).toBe(
       'Answer: From IP address 1 to IP address 2, IP address 3 or IP address 3',
     );
+    // A browser reads 010 as 8.
+    const zero = { letter: '10.0.0.010, 10.0.0.8, 10.0.0.10 and 10.0.0.010' };
+    const other = await backend.previewAiText(workflow('cloud', 'hide'), 'write', zero);
+    expect(other.text).toBe(
+      'Answer: IP address 1, IP address 2, IP address 3 and IP address 1',
+    );
   });
 
   it('refuses a run whose texts would leave, and names the step', async () => {

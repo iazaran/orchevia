@@ -77,6 +77,70 @@
       ]
     },
     {
+      "name": "a promised time and its day are two points",
+      "text": "Dear Iman, you can check in at 10:00 on 12 May.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmed, Iman, 12 May, check-in unknown"
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 has no source.",
+      "claims": [
+        "notSupported | commitment | 10:00 | you can check in at 10:00 | A source says that this is not confirmed. | Booking: Confirmed, Iman, 12 May, check-in unknown",
+        "supported | date | 05-12 | 12 May |  | Booking: Confirmed, Iman, 12 May, check-in unknown"
+      ]
+    },
+    {
+      "name": "a promised time that fits, on a day that no source has",
+      "text": "Dear Iman, you can check in at 15:00 on 12 May.",
+      "sources": [
+        {
+          "name": "House rules",
+          "text": "Check-in: 15:00"
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 has no source.",
+      "claims": [
+        "supported | commitment | 15:00 | you can check in at 15:00 |  | House rules: Check-in: 15:00",
+        "notSupported | date | 05-12 | 12 May | No source says this. | "
+      ]
+    },
+    {
+      "name": "a promised day and its time are two points",
+      "text": "Dear Iman, you can check in on 12 May at 10:00.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmed, Iman, 12 May, check-in unknown"
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 has no source.",
+      "claims": [
+        "supported | commitment | 05-12 | you can check in on 12 May |  | Booking: Confirmed, Iman, 12 May, check-in unknown",
+        "notSupported | time | 10:00 | 10:00 | A source says that this is not confirmed. | Booking: Confirmed, Iman, 12 May, check-in unknown"
+      ]
+    },
+    {
+      "name": "a promised time and its day are two points in German",
+      "text": "Hallo Iman, Sie können um 10:00 Uhr am 12. Mai einchecken.",
+      "sources": [
+        {
+          "name": "Booking",
+          "text": "Confirmed, Iman, 12 May, check-in unknown"
+        }
+      ],
+      "pass": false,
+      "summary": "2 facts checked, 1 has no source.",
+      "claims": [
+        "notSupported | commitment | 10:00 | Sie können um 10:00 Uhr | A source says that this is not confirmed. | Booking: Confirmed, Iman, 12 May, check-in unknown",
+        "supported | date | 05-12 | 12. Mai |  | Booking: Confirmed, Iman, 12 May, check-in unknown"
+      ]
+    },
+    {
       "name": "D3: a later message cancels the stay",
       "text": "Welcome, Noor. We look forward to seeing you on 11 May. Check-in starts at 15:00.",
       "sources": [

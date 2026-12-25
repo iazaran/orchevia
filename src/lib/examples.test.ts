@@ -13,6 +13,7 @@ import {
   type Change,
   type Outcome,
   type Trial,
+  type TrialCase,
 } from './examples';
 import type { Workflow, WorkflowNode } from './workflow';
 
@@ -249,6 +250,29 @@ describe('a test on past work in the browser copy', () => {
     expect(open.cases[0]?.changes[0]?.now).toMatch(/Somebody else/);
     await backend.allowTrial(open.id, { ask: false, read: true });
     expect((await over(open.id)).cases[0]?.verdict).toBe('different');
+  });
+
+  it('names an answer that no check looked at', async () => {
+    const [own] = await backend.listExamples('greet');
+    if (own === undefined) throw new Error('no example');
+    const { id: _id, runId: _run, ...like } = own;
+    const n8n = await backend.saveExample({
+      ...like,
+      id: '',
+      name: 'Execution 12',
+      inputs: { guest: 'Bo' },
+      fromN8n: {
+        steps: [{ nodeId: 'think', name: 'Write', ran: true, gave: 'You get 20% off.' }],
+      },
+    });
+    const says = 'Never offer a discount.';
+    const check = { says, test: { kind: 'without' as const, words: ['% off'] } };
+    const { cases } = await tried(change(1, { checks: [check] }));
+    const of = (id: string): TrialCase | undefined =>
+      cases.find(({ exampleId }) => exampleId === id);
+    expect(of(own.id)).toMatchObject({ stored: ['think'], checked: ['think'] });
+    // Words of n8n go on as they are, so they say nothing about the check.
+    expect(of(n8n.id)).toMatchObject({ stored: ['think'], checked: [] });
   });
 
   it('says what cannot start, and refuses a test without examples', async () => {

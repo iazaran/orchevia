@@ -59,6 +59,12 @@ fn two_addresses_of_computers_are_never_one() {
     // Two ways to write the same address.
     let same = sent(&veil, "2001:db8:0:0:0:0:0:1 or 2001:DB8::1");
     assert_eq!(same, "IP address 3 or IP address 3");
+    // Some programs read 010 as 8.
+    let zero = sent(&veil, "10.0.0.010, 10.0.0.8, 10.0.0.10 and 10.0.0.010");
+    assert_eq!(
+        zero,
+        "IP address 4, IP address 5, IP address 6 and IP address 4"
+    );
 }
 
 #[test]

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { __setMockBackendForTests, type Backend } from './backend';
 import { exactIn } from './exact';
+import type { FileChange } from './file-changes';
 import type { RecordDecision, RecordDo, RecordEntry } from './record-review';
 import type { Typed } from './records';
 import { createEmptyWorkflow, type StoredWorkflow, type Workflow } from './workflow';
@@ -211,6 +212,38 @@ describe('records in a table, in the preview', () => {
       { id: kept.id, revision: kept.revision, do: 'reopen', seen: '' },
     ]);
     expect((await entry('harbor-7b.pdf')).outcome).toBe('revised');
+  });
+
+  it('asks about a number whose digits were decided about as a text', async () => {
+    const list = (amount: string): string =>
+      `[{"source": "a.pdf", "supplier": "A", "number": "1", "currency": "EUR", "amount": ${amount}, "date": "2026-12-10"}]`;
+    await run(list('"1.250"'));
+    await backend.decideRecords([decision(await entry('a.pdf'), 'skip')]);
+    expect(await out(await run(list('"1.250"')))).toContain(
+      '1 left out as you decided before.',
+    );
+    expect(await out(await run(list('1.250')))).toContain('1 needs a look.');
+  });
+
+  it('takes no rows of another run away with a table that goes back', async () => {
+    const list = (number: string): string =>
+      `[{"source": "${number}.pdf", "supplier": "A", "number": "${number}", "currency": "EUR", "amount": "5", "date": "2026-12-10"}]`;
+    const [first, second] = [await run(list('1')), await run(list('2'))];
+    const files = async (id: string): Promise<FileChange[]> =>
+      (await backend.runChanges(id)).files;
+    const back = async (id: string): Promise<string[]> => {
+      const { problems } = await backend.putFilesBack(id, await files(id), false);
+      return problems.map(({ problem }) => problem);
+    };
+    const [table] = await files(first);
+    expect(table?.state).toBe('later');
+    expect(table?.other).toMatchObject({ runId: second, isLater: true });
+    expect(await back(first)).toEqual([
+      'Another run changed it after this one, and that would be lost. Undo that run first.',
+    ]);
+    expect(await back(second)).toEqual([]);
+    expect((await files(first))[0]).not.toHaveProperty('other');
+    expect(await back(first)).toEqual([]);
   });
 
   it('writes nothing in a rehearsal, and says what it would add', async () => {

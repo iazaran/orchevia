@@ -1,7 +1,12 @@
 // The entries of a table that wait for a person, in groups (v1.2.0).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getBackend, mayEdit, mayRun } from '../lib/backend';
-import { correctedEntry, type Correction } from '../lib/corrections';
+import {
+  correctedEntry,
+  valuesOfRun,
+  type Correction,
+  type Values,
+} from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
 import { OUTCOME_NAMES } from '../lib/record-presets';
 import type { RecordDo, RecordEntry, RecordReview } from '../lib/record-review';
@@ -49,8 +54,8 @@ function Group({
   onOpenRun: (runId: string) => void;
 }): React.JSX.Element {
   const [shown, setShown] = useState(PER_GROUP);
-  // Something was typed for these and is not saved: only their own buttons write that.
-  const [, setTyped] = useState(0);
+  // The person is correcting these, so only their own buttons decide about them.
+  const [, setOpened] = useState(0);
   const open = entries.filter((one) => hasCorrection(one.id));
   const together = (act: RecordDo): RecordEntry[] =>
     entries.filter((one) => one.can.includes(act) && !open.includes(one));
@@ -110,7 +115,7 @@ function Group({
             busy={busy}
             may={may}
             onDecide={onDecide}
-            onTyped={() => setTyped((now) => now + 1)}
+            onCorrecting={() => setOpened((now) => now + 1)}
             onOpenRun={() => onOpenRun(one.runId)}
           />
         ))}
@@ -147,6 +152,7 @@ export function RecordsView(): React.JSX.Element {
   const [corrected, setCorrected] = useState<{
     run: StoredRun;
     corrections: Correction[];
+    values: Values;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -253,7 +259,12 @@ export function RecordsView(): React.JSX.Element {
       .then(([run, workflow, rows]) => {
         if (run === null || workflow === null) return;
         const correction = correctedEntry(workflow, rows, entry, values);
-        if (correction !== null) setCorrected({ run, corrections: [correction] });
+        if (correction !== null)
+          setCorrected({
+            run,
+            corrections: [correction],
+            values: valuesOfRun(run.inputs, rows),
+          });
       })
       // The decision stands. Only the question is missing.
       .catch(() => undefined);
@@ -345,6 +356,7 @@ export function RecordsView(): React.JSX.Element {
                 key={corrected.corrections[0]?.key}
                 run={corrected.run}
                 corrections={corrected.corrections}
+                values={corrected.values}
               />
             )}
             {refused.length > 0 && (

@@ -35,7 +35,7 @@ import {
 } from './rehearsal';
 import { answerLanguageOf } from './answer-language';
 import { currentLanguage } from './language';
-import { brokenIn, checksOn, checksSection, isTested } from './checks';
+import { brokenIn, checksIn, checksOn, checksSection, isTested } from './checks';
 import { factCheckOf } from './data-change';
 import { notGiven } from './fact-check';
 import { asksFirst } from './mock-business';
@@ -61,6 +61,7 @@ import { finalStepIds, reportResult, stepLabel } from './run-report';
 import { opinionOn, opinionPart, opinionRounds } from './second-opinion';
 import { missingIn, stoppedText } from './unfinished';
 import { isRecord, reportedSpend } from './run-controls';
+import { mailSteps } from './theirs';
 import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 
 type Vars = Record<string, string>;
@@ -458,7 +459,7 @@ export class MockTrials {
       const text = found.result.stdout ?? '';
       const judge =
         found.result.status === 'succeeded'
-          ? judgeOf(node, this.host.vars(workflow, run, rows))
+          ? judgeOf(node, this.host.vars(workflow, run, rows), mailSteps(workflow))
           : null;
       const broken = judge?.broken(text) ?? [];
       // An answer that the person corrected then may break a check. The AI
@@ -1095,6 +1096,9 @@ export class MockTrials {
     one.runId = run.id;
     const rows = this.host.rows(run.id);
     one.stored = rows.filter((row) => about(row).stored === true).map((r) => r.nodeId);
+    one.checked = rows
+      .filter((row) => row.status === 'succeeded' && checksIn(row) !== null)
+      .map((row) => row.nodeId);
     one.asked = rows
       .filter((row) => {
         const node = workflow.nodes.find(({ id }) => id === row.nodeId);

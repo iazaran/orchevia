@@ -1218,6 +1218,10 @@ function isSaid(draft: Reading, fact: Fact, beside: Fact[]): boolean {
   }
 }
 
+/** A value is judged by itself, whatever stands beside it. */
+const isValue = (base: Fact['base']): boolean =>
+  ['price', 'percent', 'date', 'time', 'period', 'quantity'].includes(base);
+
 function shownAs(draft: Reading, fact: Fact, beside: Fact[]): Said | null {
   const { signs, topics, things } = draft.text;
   const clause = draft.sentences[fact.sentence]?.clauses[fact.clause];
@@ -1236,7 +1240,12 @@ function shownAs(draft: Reading, fact: Fact, beside: Fact[]): Said | null {
   let { from, to } = fact;
   let kind = KINDS[fact.base] ?? 'commitment';
   const timed = ['date', 'time', 'period'].includes(fact.base);
-  if (promise && (guaranteed || (timed && serves))) {
+  // "you can check in at 10:00 on 12 May" promises the time. The day is a point
+  // of its own, so that the same words never have two results.
+  const isTaken = beside.some(
+    (other) => isValue(other.base) && other.from > (promise?.to ?? 0) && other.to < from,
+  );
+  if (promise && !isTaken && (guaranteed || (timed && serves))) {
     kind = 'commitment';
     from = promise.from;
     // "u kunt om 10 uur aankomen"

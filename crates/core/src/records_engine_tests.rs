@@ -246,6 +246,33 @@ async fn the_same_mails_again_add_nothing_and_ask_nothing_twice() {
 }
 
 #[tokio::test]
+async fn a_decision_about_a_text_is_none_about_a_number_with_the_same_digits() {
+    let desk = Desk::new();
+    let list = |amount: &str| {
+        format!(
+            r#"[{{"source": "a.pdf", "supplier": "A", "number": "1", "currency": "EUR", "amount": {amount}, "date": "2026-12-10"}}]"#
+        )
+    };
+    desk.run("r1", &list("\"1.250\"")).await;
+    let first = desk.entry("a.pdf");
+    assert_eq!(desk.act(&first, Do::Skip, &[]), None);
+    let same = desk.run("r2", &list("\"1.250\"")).await;
+    assert_eq!(same["summary"], "1 left out as you decided before.");
+    let other = desk.run("r3", &list("1.250")).await;
+    assert_eq!(other["summary"], "1 needs a look.");
+    // One that can only mean one thing is the same either way.
+    let clear = |amount: &str| list(amount).replace("\"1\"", "\"2\"");
+    desk.run("r4", &clear("null")).await;
+    let missing = |one: &&Entered| one.came.iter().any(|part| part.text == "2");
+    let waits = desk.review().entries;
+    let missing = waits.iter().find(missing).unwrap();
+    assert_eq!(desk.act(missing, Do::Skip, &[]), None);
+    let twice = format!("[{}, {}]", clear("7.5"), clear("\"7.5\"")).replace(['[', ']'], "");
+    let twice = desk.run("r5", &format!("[{twice}]")).await;
+    assert_eq!(twice["summary"], "1 added, 1 was already there.");
+}
+
+#[tokio::test]
 async fn a_correction_adds_one_row_and_leaves_the_others_as_they_are() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("orchevia.db");
@@ -567,9 +594,20 @@ async fn rows_of_two_runs_that_are_added_together_are_taken_back_apart() {
             .collect();
         put_back(&desk.bench.db, run, &chosen, false).unwrap()
     };
-    // The first run says that something else changed the table after it.
-    assert_eq!(files("r1")[0].state, FileState::Later);
+    // The first run says that another one has rows in the table after it. Going
+    // back to the table before the first one would take these too.
+    let first = files("r1").remove(0);
+    assert_eq!(first.state, FileState::Later);
+    let other = first.other.unwrap();
+    assert_eq!((other.run_id.as_str(), other.is_later), ("r2", true));
     assert_eq!(files("r2")[0].state, FileState::Ready);
+    assert_eq!(files("r2")[0].other, None);
+    let kept = back("r1");
+    assert_eq!(
+        kept.problems[0].problem,
+        "Another run changed it after this one, and that would be lost. Undo that run first."
+    );
+    assert_eq!(desk.text(), format!("{old}{}{}", row("A-1"), row("B-2")));
     back("r2");
     assert_eq!(desk.text(), format!("{old}{}", row("A-1")));
     assert_eq!(files("r1")[0].state, FileState::Ready);

@@ -103,6 +103,13 @@
   padding: 0;
   margin-bottom: 4px;
 }
+.teach-changed ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 .teach-wrong {
   display: grid;
   gap: 8px;

@@ -155,7 +155,7 @@ fn gather(db: &SqliteDb, task: &TaskInput) -> Result<(Evidence, Vec<String>), St
         }
         match source.from {
             SourceFrom::Text => {
-                let mut one = fact_check::of_text(source, &vars)?;
+                let mut one = fact_check::of_text(source, &vars, task.origins.mails())?;
                 // A test on past work compares with the file of then.
                 let live = task.execution.trial.is_none();
                 let behind = || file_behind(db, task, &source.text, &vars);

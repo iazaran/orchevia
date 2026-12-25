@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::claims::{self, Never, Passage, Problem, Question, Report, Rule, Source, Verdict};
 use crate::db::{DbResult, SqliteDb};
+use crate::theirs::Theirs;
 
 const MOST_SOURCES: usize = 20;
 const MOST_RULES: usize = 50;
@@ -154,17 +155,11 @@ pub fn templates(check: &FactCheck) -> Vec<&str> {
     sources.chain([check.about.as_str()]).collect()
 }
 
-/// Whether a text comes from the mail that started the run. Anybody can write
-/// one. Mirrored by `isMail`.
-pub(crate) fn is_mail(template: &str) -> bool {
-    let names = crate::prompt::referenced_variables(template);
-    names.iter().any(|name| name.starts_with("input.mail"))
-}
-
 /// A text of the settings with its values.
 pub(crate) fn of_text(
     source: &FactSource,
     vars: &HashMap<String, String>,
+    theirs: &Theirs,
 ) -> Result<Source, String> {
     let filled = |template: &str| crate::prompt::render_prompt_strict(template, vars);
     let at = filled(&source.at)?;
@@ -172,7 +167,7 @@ pub(crate) fn of_text(
         name: source.name.trim().to_string(),
         text: filled(&source.text)?,
         at: Some(at.trim().to_string()).filter(|at| !at.is_empty()),
-        theirs: source.theirs || is_mail(&source.text),
+        theirs: theirs.wrote(source),
         ..Source::default()
     })
 }
@@ -187,7 +182,7 @@ pub fn of_texts(check: &FactCheck, vars: &HashMap<String, String>) -> Result<Evi
                 source.name
             ));
         }
-        sources.push(of_text(source, vars)?);
+        sources.push(of_text(source, vars, &Theirs::default())?);
     }
     Ok(Evidence {
         about: crate::prompt::render_prompt_strict(&check.about, vars)?,
@@ -473,7 +468,7 @@ pub(crate) fn of_file(
         at: changed.ok().map(|at| local(at.into())),
         saved: true,
         by: None,
-        theirs: source.theirs,
+        theirs: Theirs::default().wrote(source),
     })
 }
 

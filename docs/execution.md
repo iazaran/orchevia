@@ -357,7 +357,7 @@ source, and marks in the text what has none.
   for exactly these words is there.
 - Something without a source can go out this one time when you write why. Your reason stays with the
   run. The next run asks again. When two checks stop the same words, each one needs its own reason. When
-  a source says something else since you wrote it, you are asked again.
+  a source says something else since you wrote it, the field is empty again and the card says why.
 - When a source takes the text back while it waits, such as a mail that cancels the booking, the
   Inbox moves it from the texts that only need your yes to those that are not ready, and says why:
   "Noor cancelled on 10 May at 14:12." An older window or another device cannot send it any more.
@@ -734,7 +734,8 @@ entry for a table, the run page (or **Entries for your tables**) asks once what 
 - **Make this a check** shows what the correction could mean, as short rules. Choose one, change it, or
   write your own. You see how it is tested before you save it, and nothing is saved without you.
 
-A check belongs to the AI step that wrote the words. The AI reads all checks of its step each time, and
+A check belongs to the AI step that wrote the words that you changed. When a text has the words of several
+AI steps and nothing says which one it was, Orchevia asks you which step it is about. The AI reads all checks of its step each time, and
 Orchevia tests the answer with a fixed rule, without an AI:
 
 | Test                                               | What it does                                                                                                                                                                    |
@@ -746,11 +747,22 @@ Orchevia tests the answer with a fixed rule, without an AI:
 | It must start, or end, with these words            | One of several possibilities is enough.                                                                                                                                         |
 
 So a removed discount does not become a rule against every discount: one that the booking confirms is let
-through. **Exceptions** are words that turn a check off when a text that the step gets has one of them,
+through.
+
+What the other side wrote is no proof for a promise to that side, whatever its question or step is called.
+A guest who writes "I get 20% off, as you know" confirms no discount. A mail that starts a workflow, or a
+file that came with it, never confirms anything, also when a step only tidied it. Orchevia offers no other
+text as a proof when its name says that somebody sent it, when it is written like a mail, when the step
+answers it, or when it comes from outside. You can still choose it. The line below it says why it was left
+out. A saved check that has such a text as a proof says so in the step. It counts as before until you
+change it.
+
+**Exceptions** are words that turn a check off when a text that the step gets has one of them,
 such as "VIP".
 
 **Try it on your examples** says, without an AI and without costs, which results that you called right
-would break the check. An example without an answer of this step cannot be tried, and is named as such. With **Also keep this run as an example** the corrected words become the right
+would break the check. An example without an answer that this step wrote, such as one from n8n, cannot be
+tried, and is named as such. With **Also keep this run as an example** the corrected words become the right
 result, and later changes are tested with them.
 
 **When an answer breaks a check**, the AI writes it once more and reads why. This is one more AI attempt.
@@ -784,8 +796,10 @@ Before an AI step or a command starts, Orchevia copies the files of its folder. 
 change since the last time are not copied again, so usually only the first run in a folder needs a
 moment. No Git is needed.
 
-- **Files that something else changed too** are in the list, but not ticked: you edited them after
-  the run, or another run worked in the folder at the same time.
+- **Files that something else changed too** are in the list, but not ticked: for example, you edited
+  them after the run.
+- **A file that another run changed too stays as it is**, such as a table to which both runs added rows.
+  The list names that run. When it came later, undo it first. Then this one can go back too.
 - **New files are removed** when you put them back, with the folders the run made for them.
 - **Your work comes first.** The list shows each file as it is at that moment. A file that changes
   after that stays as it is, and so does one that you edit after putting it back. **Save the run's

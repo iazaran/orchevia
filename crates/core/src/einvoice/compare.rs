@@ -3,7 +3,7 @@
 //! values. Which of them is right, a person decides.
 
 use super::check::{line_place, total, Finding, Weight};
-use super::given::{self, Row, Word};
+use super::given::{self, Row, Word, CURRENCY};
 use super::model::{plain_account, value, Figure, Invoice, Line, Party};
 use crate::values::{alike, quoted, Decimal, Style};
 use chrono::NaiveDate;
@@ -13,10 +13,9 @@ const ORDER: &str =
 const SUPPLIER: &str =
     "supplier suppliername seller sellername vendor vendorname company companyname";
 const VAT_ID: &str = "suppliervat suppliervatnumber suppliervatid sellervat sellervatnumber sellervatid vendorvat vendorvatnumber vatnumber vatid";
-const CURRENCY: &str = "currency currencycode";
-const NET: &str = "net nettotal totalnet netamount subtotal totalwithoutvat amountwithoutvat totalexclvat totalexcludingvat";
+const NET: &str = "net nettotal totalnet netamount netvalue subtotal totalwithoutvat amountwithoutvat totalexclvat totalexcludingvat";
 const VAT: &str = "vat vatamount vattotal totalvat tax taxamount";
-const GROSS: &str = "gross grosstotal totalgross grossamount totalwithvat amountwithvat totalinclvat totalincludingvat";
+const GROSS: &str = "gross grosstotal totalgross grossamount grossvalue totalwithvat amountwithvat totalinclvat totalincludingvat";
 /// Nobody knows whether these are with or without VAT.
 const TOTAL: &str = "total totalamount amount ordertotal orderamount sum";
 const ACCOUNT: &str = "account accountnumber iban bankaccount bankaccountnumber supplieriban supplieraccount supplierbankaccount";
@@ -26,7 +25,7 @@ pub(super) const LINES: &str =
 const ITEM: &str = "item itemnumber itemid itemcode article articlenumber articleid sku product productnumber productid productcode code sellernumber gtin ean";
 const NAME: &str = "name itemname articlename productname description service";
 const QUANTITY: &str = "quantity qty count pieces quantityordered orderedquantity quantitydelivered deliveredquantity quantityreceived receivedquantity";
-const PRICE: &str = "price unitprice netprice priceperunit itemprice";
+const PRICE: &str = "price unitprice netprice priceperunit itemprice priceamount pricevalue unitpriceamount unitpricevalue";
 const PER: &str = "per priceper pricequantity";
 const LINE_NET: &str =
     "net linetotal linenet lineamount nettotal netamount total amount totalamount subtotal sum";
@@ -226,7 +225,7 @@ impl Order {
                 continue;
             };
             match found {
-                Some(before) if alike(&before.text) != alike(&word.text) => {
+                Some(before) if !before.is_same(word) => {
                     return Err(given::two_values(before, word));
                 }
                 _ => found = Some(word),
@@ -291,7 +290,7 @@ impl Order {
                 ),
             };
             found.look(
-                "Supplier",
+                SUPPLIER_PLACE,
                 format!(
                     "You expected {}, and the invoice is from {}.",
                     quoted(&expected),
@@ -335,79 +334,101 @@ impl Order {
         self.compare_lines(invoice, style, found);
     }
 
-    /// The rows that say something about the whole order.
-    fn heads(&self) -> Self {
-        Self {
-            number: None,
-            rows: self
-                .rows
-                .iter()
-                .filter(|row| !is_line(row))
-                .cloned()
-                .collect(),
+    /// A sum of the whole order, with its name. In the row of a line, a name such
+    /// as `total` is about the line, and only `of_all` can be about the order.
+    /// What the invoice says never decides which of two sums was expected.
+    fn sum(
+        &self,
+        (names, of_all, what): (&str, &str, Sum),
+        style: Style,
+        currency: &str,
+        found: &mut Differences,
+    ) -> Option<(String, Decimal)> {
+        let mut stated = |is_of_line: bool, names: &str| {
+            let mut all: Vec<(&Row, &Word, Decimal)> = Vec::new();
+            for row in self.rows.iter().filter(|row| is_line(row) == is_of_line) {
+                let word = match row.get(names) {
+                    Ok(Some(word)) => word,
+                    Ok(None) => continue,
+                    Err(why) => {
+                        found.look("", why);
+                        return None;
+                    }
+                };
+                match word.money(style) {
+                    Ok(Some(money)) => {
+                        if !money.is_in(currency) {
+                            found.look("Currency", in_other(word, currency));
+                        }
+                        all.push((row, word, money.amount));
+                    }
+                    Ok(None) => {}
+                    Err(why) => {
+                        found.look("", format!("What you compare with is not clear. {why}"));
+                        return None;
+                    }
+                }
+            }
+            Some(all)
+        };
+        let heads = stated(false, names)?;
+        let lines = stated(true, of_all)?;
+        let all = if heads.is_empty() { &lines } else { &heads };
+        let &(row, first, sum) = all.first()?;
+        let name = first.name.clone();
+        let is_of_order = row.get(TOTAL_OF_ALL).ok().flatten() == Some(first);
+        if let Some((_, other, _)) = all.iter().find(|(.., own)| *own != sum) {
+            if is_of_order || !heads.is_empty() {
+                found.look("", given::two_values(first, other));
+                return None;
+            }
+            // Each line has its part of it.
+            return Some((name, total(all.iter().map(|(.., own)| Some(*own)))?));
         }
+        // More than a line can cost, so it is not about the line.
+        let is_too_much = |(row, _, sum): &(&Row, &Word, Decimal)| {
+            let twice = |one: Decimal| one.plus(one);
+            net_of_line(row, style).is_some_and(|net| {
+                let (least, most) = match what {
+                    Sum::Vat => (Some(net), twice(*sum)),
+                    Sum::Other => (twice(net), Some(*sum)),
+                };
+                !net.is_negative() && !net.is_zero() && least < most
+            })
+        };
+        if all.len() == 1 || is_of_order || lines.iter().any(is_too_much) {
+            return Some((name, sum));
+        }
+        let together = total(all.iter().map(|(.., own)| Some(*own)))?;
+        let is_of_each = of_all == NET_OF_ALL
+            && heads.is_empty()
+            && (lines.iter()).all(|(row, _, sum)| net_of_line(row, style) == Some(*sum));
+        if is_of_each {
+            return Some((name, together));
+        }
+        found.look(
+            "Total",
+            format!(
+                "“{name}” is {} in {} rows of this order. It can be one total, or one for each row, and then it is {} together. Look which one is right.",
+                sum.as_money(),
+                all.len(),
+                together.as_money()
+            ),
+        );
+        None
     }
 
     fn compare_sums(&self, invoice: &Invoice, style: Style, found: &mut Differences) {
-        // In the row of a line, a name such as `total` is about the line.
-        let heads = self.heads();
         let currency = invoice.currency.clone().unwrap_or_default();
         let net = value(&invoice.totals.net);
         let gross = value(&invoice.totals.gross);
-        let amount = |word: &Word, found: &mut Differences| match word.money(style) {
-            Ok(money) => {
-                let money = money?;
-                if !money.is_in(&currency) {
-                    found.look("Currency", in_other(word, &currency));
-                }
-                Some(money.amount)
-            }
-            Err(why) => {
-                found.look("", format!("What you compare with is not clear. {why}"));
-                None
-            }
-        };
-        let mut number = |names: &str, of_all: &str, stated: [Option<Decimal>; 2]| {
-            match heads.word(names) {
-                Ok(None) => {}
-                Ok(Some(word)) => {
-                    return amount(word, found).map(|sum| (word.name.clone(), sum));
-                }
-                Err(why) => {
-                    found.look("", why);
-                    return None;
-                }
-            }
-            // A table with a row for each line has the sum in each of them, or
-            // a part of it.
-            let mut name = None;
-            let mut sums: Vec<Decimal> = Vec::new();
-            for row in self.rows.iter().filter(|row| is_line(row)) {
-                match row.get(of_all) {
-                    Ok(None) => {}
-                    Ok(Some(word)) => {
-                        name.get_or_insert(&word.name);
-                        sums.extend(amount(word, found));
-                    }
-                    Err(why) => found.look("", why),
-                }
-            }
-            let first = *sums.first()?;
-            let all = total(sums.iter().copied().map(Some))?;
-            let is_one = sums.iter().all(|sum| *sum == first);
-            let sum = if is_one && !stated.contains(&Some(all)) {
-                first
-            } else {
-                all
-            };
-            Some((name?.clone(), sum))
-        };
         let tax = invoice.vat_total();
+        let mut number = |sum| self.sum(sum, style, &currency, found);
         let (expected_net, expected_vat, expected_gross, total) = (
-            number(NET, NET_OF_ALL, [net, net]),
-            number(VAT, VAT_OF_ALL, [tax, tax]),
-            number(GROSS, GROSS, [gross, gross]),
-            number(TOTAL, TOTAL_OF_ALL, [net, gross]),
+            number((NET, NET_OF_ALL, Sum::Other)),
+            number((VAT, VAT_OF_ALL, Sum::Vat)),
+            number((GROSS, GROSS, Sum::Other)),
+            number((TOTAL, TOTAL_OF_ALL, Sum::Other)),
         );
         let mut sum =
             |what: &str, expected: &Option<(String, Decimal)>, stated: Option<Decimal>| {
@@ -471,14 +492,20 @@ impl Order {
             return;
         }
         let mut wanted: Vec<Wanted> = Vec::new();
+        let not_clear = |why: &str| format!("What you compare with is not clear. {why}");
         for row in rows {
             match Wanted::of(row, style, invoice.currency.as_deref()) {
-                Ok(Some(one)) => match wanted.iter_mut().find(|known| known.is_same(&one)) {
-                    Some(known) => known.add(one),
-                    None => wanted.push(one),
-                },
+                Ok(Some(one)) => {
+                    if let Some(why) = &one.unclear {
+                        found.look("", not_clear(why));
+                    }
+                    match wanted.iter_mut().find(|known| known.is_same(&one)) {
+                        Some(known) => known.add(one),
+                        None => wanted.push(one),
+                    }
+                }
                 Ok(None) => {}
-                Err(why) => found.look("", format!("What you compare with is not clear. {why}")),
+                Err(why) => found.look("", not_clear(&why)),
             }
         }
         // Each line of the invoice beside the one that was ordered.
@@ -518,6 +545,26 @@ impl Order {
     }
 }
 
+/// What a sum is about.
+#[derive(Clone, Copy)]
+enum Sum {
+    Vat,
+    Other,
+}
+
+/// What a line costs without VAT, as the line itself says it.
+fn net_of_line(row: &Row, style: Style) -> Option<Decimal> {
+    let amount = |names: &str| {
+        let word = row.get(names).ok().flatten()?;
+        word.money(style).ok().flatten().map(|money| money.amount)
+    };
+    let worked_out = || {
+        let price = price_of_one(amount(PRICE)?, amount(PER))?;
+        Some(price.times(amount(QUANTITY)?)?.rounded(2))
+    };
+    worked_out().or_else(|| amount(LINE_NET))
+}
+
 /// One thing that was ordered.
 struct Wanted {
     /// Everything that it is called: its number and its name.
@@ -530,13 +577,15 @@ struct Wanted {
     net: Option<Decimal>,
     /// Amounts in another currency than the invoice. Nobody can compare them.
     others: Vec<String>,
+    /// Why its numbers cannot be read. It was ordered all the same.
+    unclear: Option<String>,
     is_unsure: bool,
 }
 
 fn in_other(word: &Word, currency: &str) -> String {
     format!(
         "You expected {}, and the invoice is in {currency}.",
-        quoted(&word.text)
+        quoted(&word.said())
     )
 }
 
@@ -551,7 +600,7 @@ fn price_of_one(price: Decimal, per: Option<Decimal>) -> Option<Decimal> {
 impl Wanted {
     fn of(row: &Row, style: Style, currency: Option<&str>) -> Result<Option<Self>, String> {
         let number = |names: &str| match row.get(names)? {
-            Some(word) => Ok(word.money(style)?.map(|money| money.amount)),
+            Some(word) => word.number(style),
             None => Ok::<_, String>(None),
         };
         let mut others: Vec<String> = Vec::new();
@@ -582,9 +631,15 @@ impl Wanted {
         if names.is_empty() {
             return Ok(None);
         }
-        let (quantity, per) = (number(QUANTITY)?, number(PER)?);
-        let price = amount(PRICE)?.and_then(|price| price_of_one(price, per));
-        let net = amount(LINE_NET)?;
+        let mut read = || {
+            let (quantity, per) = (number(QUANTITY)?, number(PER)?);
+            let price = amount(PRICE)?.and_then(|price| price_of_one(price, per));
+            Ok::<_, String>((quantity, price, amount(LINE_NET)?))
+        };
+        let ((quantity, price, net), unclear) = match read() {
+            Ok(values) => (values, None),
+            Err(why) => ((None, None, None), Some(why)),
+        };
         Ok(Some(Self {
             names,
             quantity,
@@ -592,6 +647,7 @@ impl Wanted {
             parts: vec![(price, quantity)],
             net,
             others,
+            unclear,
             is_unsure: false,
         }))
     }
@@ -611,6 +667,7 @@ impl Wanted {
         self.quantity = both(self.quantity, other.quantity);
         self.net = both(self.net, other.net);
         self.parts.extend(other.parts);
+        self.unclear = self.unclear.take().or(other.unclear);
         for says in other.others {
             if !self.others.contains(&says) {
                 self.others.push(says);
@@ -659,6 +716,9 @@ impl Wanted {
         };
         for says in &self.others {
             found.look(&place, says);
+        }
+        if self.unclear.is_some() {
+            return;
         }
         let sum = |of: &dyn Fn(&Line) -> &Option<Figure>| {
             total(lines.iter().map(|(_, line)| value(of(line))))
@@ -780,6 +840,7 @@ fn money(price: Decimal) -> String {
 }
 
 const ACCOUNT_PLACE: &str = "Bank account";
+const SUPPLIER_PLACE: &str = "Supplier";
 const CALL: &str = "Call the supplier under a number that you already know before you pay.";
 
 /// The earlier invoices that a person keeps in a table, for the account of each
@@ -798,6 +859,8 @@ struct Known {
     date: Option<NaiveDate>,
     /// An invoice can name several.
     accounts: Vec<String>,
+    /// A person has to look at this one first.
+    is_open: bool,
 }
 
 impl Before {
@@ -807,7 +870,7 @@ impl Before {
         if rows.is_empty() {
             return Ok(before);
         }
-        let has = |names: &str| rows.iter().any(|row| row.has(names));
+        let has = |names: &str| rows.iter().any(|row| row.has_place(names));
         if !has(ACCOUNT) || !(has(SUPPLIER) || has(VAT_ID)) {
             before.problem = Some("The table with your earlier invoices has no column for the supplier or for the bank account, so nobody can see whether the account changed. Name them “Supplier” and “Account”.".into());
             return Ok(before);
@@ -818,16 +881,16 @@ impl Before {
                 let word = row.get(names).ok().flatten();
                 word.map(|word| word.text.trim_start_matches('\'').to_string())
             };
-            let Some(account) = text(ACCOUNT) else {
-                continue;
-            };
+            let account = text(ACCOUNT).unwrap_or_default();
+            let accounts = account.split([',', ';']).map(plain_account);
             let day = row.get(DATE).ok().flatten();
             before.known.push(Known {
                 name: text(SUPPLIER),
                 vat: text(VAT_ID),
                 number: text(NUMBER),
                 date: day.and_then(|word| word.day(style).ok().flatten()),
-                accounts: account.split([',', ';']).map(plain_account).collect(),
+                accounts: accounts.filter(|one| !one.is_empty()).collect(),
+                is_open: false,
             });
         }
         Ok(before)
@@ -837,66 +900,93 @@ impl Before {
     pub fn compare(&self, invoice: &Invoice) -> Vec<Finding> {
         let mut found = Differences::default();
         let seller = &invoice.seller;
-        let same: Vec<&Known> = (self.known.iter())
+        let of_seller = (self.known.iter())
             // One of both is enough: a forged invoice can have another number.
             .filter(|known| {
                 let (name, vat) = (known.name.as_deref(), known.vat.as_deref());
                 is_same_company(name, None, seller) == Some(true)
                     || is_same_company(None, vat, seller) == Some(true)
-            })
-            // The invoice itself can be in the table already.
-            .filter(|known| {
-                let number = known.number.as_deref().map(alike);
-                number.is_none() || number != invoice.number.as_deref().map(alike)
-            })
-            .collect();
-        let latest = same.iter().map(|known| known.date).max().flatten();
-        // Without days, the last row is the latest.
-        let Some(last) = same.iter().rfind(|known| known.date == latest) else {
-            return found.all;
-        };
-        let called = seller.called().map_or("this supplier".into(), quoted);
-        let which = (last.number.as_ref()).map_or("The last invoice".into(), |number| {
-            format!("The last invoice ({number})")
+            });
+        // The invoice itself can be in the table already.
+        let (own, same): (Vec<&Known>, Vec<&Known>) = of_seller.partition(|known| {
+            let number = known.number.as_deref().map(alike);
+            number.is_some() && number == invoice.number.as_deref().map(alike)
         });
-        if let (Some(before), Some(now)) = (&last.vat, &seller.vat_id) {
-            if plain_account(before) != plain_account(now) {
-                found.look(
-                    "Supplier",
-                    format!("{which} from {called} had the VAT number {before}, and this one has {now}."),
-                );
+        let called = seller.called().map_or("this supplier".into(), quoted);
+        let latest = |which: &dyn Fn(&&&Known) -> bool| {
+            let day = (same.iter().filter(which)).map(|known| known.date).max()?;
+            // Without days, the last row is the latest.
+            let mut all = same.iter().filter(which);
+            all.rfind(|known| known.date == day)
+        };
+        let which = |last: &Known| {
+            (last.number.as_ref()).map_or("The last invoice".into(), |number| {
+                format!("The last invoice ({number})")
+            })
+        };
+        if let Some((last, before)) =
+            latest(&|known| !known.is_open).and_then(|one| Some((one, one.vat.as_ref()?)))
+        {
+            if let Some(now) = &seller.vat_id {
+                if plain_account(before) != plain_account(now) {
+                    found.look(
+                        SUPPLIER_PLACE,
+                        format!(
+                            "{} from {called} had the VAT number {before}, and this one has {now}.",
+                            which(last)
+                        ),
+                    );
+                }
             }
         }
+        let last = latest(&|known| !known.accounts.is_empty());
         for account in invoice.accounts() {
-            if last.accounts.contains(&account) {
-                continue;
-            }
-            let had = last.accounts.join(" or ");
-            let says = if same.iter().any(|known| known.accounts.contains(&account)) {
-                format!(
-                    "The money shall go to {account}. {which} from {called} had {had}, and an older one had this account."
-                )
-            } else {
-                format!(
-                    "The bank account is new. {which} from {called} had {had}, and now it is {account}. {CALL}"
-                )
+            let has = |known: &&Known| known.accounts.contains(&account);
+            let says = match last {
+                Some(last) if has(last) => continue,
+                Some(last) => {
+                    let (which, had) = (which(last), last.accounts.join(" or "));
+                    if same.iter().any(has) {
+                        format!("The money shall go to {account}. {which} from {called} had {had}, and an older one had this account.")
+                    } else {
+                        format!("The bank account is new. {which} from {called} had {had}, and now it is {account}. {CALL}")
+                    }
+                }
+                // The invoice is in the table as it is.
+                None if own.iter().any(has) => continue,
+                None => match own.iter().rfind(|known| !known.accounts.is_empty()) {
+                    Some(own) => format!(
+                        "The bank account is new. The other invoice with the number {} has {}, and this one has {account}. {CALL}",
+                        own.number.as_deref().unwrap_or(""),
+                        own.accounts.join(" or ")
+                    ),
+                    // The first invoice of a supplier.
+                    None if same.is_empty() => continue,
+                    None => format!("The bank account is new. No earlier invoice from {called} has one that is known, and this one has {account}. {CALL}"),
+                },
             };
             found.look(ACCOUNT_PLACE, says);
         }
         found.all
     }
 
-    /// The next invoices are compared with this one too.
-    pub fn add(&mut self, invoice: &Invoice) {
-        let accounts = invoice.accounts();
-        if !accounts.is_empty() {
-            self.known.push(Known {
-                name: invoice.seller.called().map(str::to_string),
-                vat: invoice.seller.vat_id.clone(),
-                number: invoice.number.clone(),
-                date: invoice.date.as_ref().and_then(|day| day.value),
-                accounts,
-            });
-        }
+    /// The next invoices are compared with this one too. When something was found
+    /// about who gets the money, a person has to look at it first, so only the
+    /// supplier is known from it.
+    pub fn add(&mut self, invoice: &Invoice, found: &[Finding]) {
+        let places = [ACCOUNT_PLACE, SUPPLIER_PLACE];
+        let is_open = (found.iter()).any(|one| places.contains(&one.place.as_str()));
+        self.known.push(Known {
+            name: invoice.seller.called().map(str::to_string),
+            vat: invoice.seller.vat_id.clone(),
+            number: invoice.number.clone(),
+            date: invoice.date.as_ref().and_then(|day| day.value),
+            accounts: if is_open {
+                Vec::new()
+            } else {
+                invoice.accounts()
+            },
+            is_open,
+        });
     }
 }

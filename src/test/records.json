@@ -204,11 +204,39 @@
       "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,2,EUR,12.50,2026-12-01\n,A,3,EUR,1250,2026-12-01\n"
     },
     {
+      "about": "a number of JSON stays a question when the same digits stand beside it as a text",
+      "file": null,
+      "work": {
+        "decimals": "comma"
+      },
+      "text": "[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"amount\":1.250,\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"2\",\"Currency\":\"EUR\",\"amount\":1.250,\"Amount\":\"1.250\",\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"3\",\"Currency\":\"EUR\",\"Amount\":\"1.250\",\"amount\":\"1.250\",\"Date\":\"2026-12-01\"},{\"Supplier\":\"A\",\"Number\":\"4\",\"Currency\":\"EUR\",\"Amount\":\"7\",\"amount\":7,\"Date\":\"2026-12-01\"}]",
+      "outcomes": ["unclear", "unclear", "ready", "ready"],
+      "problems": [
+        [0, "Amount", "unclear", "“1.250” can mean 1250 or 1.25."],
+        [1, "Amount", "unclear", "“1.250” can mean 1250 or 1.25."]
+      ],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,3,EUR,1250,2026-12-01\n,A,4,EUR,7,2026-12-01\n"
+    },
+    {
       "about": "brackets in the cells of a table are no list of entries",
       "file": null,
       "text": "Tags,Supplier,Number,Currency,Amount,Date\nnew,A,[],EUR,5.00,2026-12-01\n[],B,2,EUR,6.00,2026-12-01\n\"{\"\"Number\"\":\"\"9\"\"}\",C,3,EUR,7.00,2026-12-01\n",
       "outcomes": ["ready", "ready", "ready"],
       "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,[],EUR,5.00,2026-12-01\n,B,2,EUR,6.00,2026-12-01\n,C,3,EUR,7.00,2026-12-01\n"
+    },
+    {
+      "about": "brackets in a cell with several lines are no list of entries",
+      "file": null,
+      "text": "Note,Supplier,Number,Currency,Amount,Date\n\"first\n[]\nlast\",A,1,EUR,5.00,2026-12-01\n\"[]\n{}\",B,2,EUR,6.00,2026-12-01\n\"she said \"\"yes\"\"\n[{\"\"Number\"\":\"\"9\"\"}]\n\",C,3,EUR,7.00,2026-12-01\n",
+      "outcomes": ["ready", "ready", "ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5.00,2026-12-01\n,B,2,EUR,6.00,2026-12-01\n,C,3,EUR,7.00,2026-12-01\n"
+    },
+    {
+      "about": "a list below a sentence with a quotation mark is a list",
+      "file": null,
+      "text": "\"Supplier\", \"Number\":\n\"these are all of them:\n[{\"Supplier\":\"A\",\"Number\":\"1\",\"Currency\":\"EUR\",\"Amount\":\"5\",\"Date\":\"2026-12-01\"}]\n",
+      "outcomes": ["ready"],
+      "after": "﻿Source,Supplier,Number,Currency,Amount,Date\n,A,1,EUR,5,2026-12-01\n"
     },
     {
       "about": "brackets in a table in a fenced block, which has not every name",

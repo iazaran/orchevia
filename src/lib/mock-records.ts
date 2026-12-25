@@ -38,7 +38,7 @@ import type {
 } from './record-review';
 import { columnKey } from './table-file';
 import { textHash } from './text-hash';
-import { alike, valueText } from './values';
+import { alike, readAmount, valueText } from './values';
 import type { WorkflowNode } from './workflow';
 
 /** The step that keeps the records. */
@@ -95,7 +95,11 @@ function digestOf(work: RecordWork, entry: Entry): string {
     const key = columnKey(field.name);
     return entry
       .filter((part) => columnKey(part.name) === key && part.text.trim() !== '')
-      .map((part) => [key, alike(part.text)]);
+      .map((part) => {
+        // `1.250` is another question as a number than as a text.
+        const isOpen = part.number === true && 'unclear' in readAmount(part.text);
+        return [key, alike(part.text), ...(isOpen ? ['number'] : [])];
+      });
   });
   return textHash(
     JSON.stringify(parts.length > 0 ? parts : entry.map((part) => part.text)),

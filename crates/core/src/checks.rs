@@ -87,16 +87,22 @@ pub struct Given {
     pub vars: HashMap<String, String>,
     /// The names that the task of the step uses.
     pub used: Vec<String>,
+    /// The steps that give back the words of a mail.
+    pub mails: crate::theirs::Theirs,
 }
 
 impl Given {
     /// What the task of a step reads.
-    pub fn of(node: &Node, vars: HashMap<String, String>) -> Self {
+    pub fn of(node: &Node, vars: HashMap<String, String>, mails: &crate::theirs::Theirs) -> Self {
         let config = &node.config;
         let mut used = crate::prompt::referenced_variables(config.prompt.as_deref().unwrap_or(""));
         let context = config.context_refs.iter();
         used.extend(context.map(|id| format!("node.{id}.output")));
-        Self { vars, used }
+        Self {
+            vars,
+            used,
+            mails: mails.clone(),
+        }
     }
 
     fn says(&self, word: &str) -> bool {
@@ -111,7 +117,7 @@ impl Given {
                 name: template.clone(),
                 text: crate::prompt::render_prompt_lenient(template, &self.vars),
                 // Anybody can write a mail, so it confirms nothing.
-                theirs: crate::fact_check::is_mail(template),
+                theirs: self.mails.has(template),
                 ..Source::default()
             })
             .collect()
@@ -481,6 +487,7 @@ mod tests {
             let given = Given {
                 used: case.given.keys().cloned().collect(),
                 vars: case.given,
+                ..Given::default()
             };
             let found = broken(&[&case.check], &case.answer, &given);
             let why = found.first().map(|one| one.why.clone());
@@ -543,7 +550,7 @@ mod tests {
             ("node.booking.output", "20% confirmed"),
         ];
         let vars = vars.map(|(name, value)| (name.to_string(), value.to_string()));
-        let given = Given::of(&node, HashMap::from(vars));
+        let given = Given::of(&node, HashMap::from(vars), &Default::default());
         assert!(given.says("hello") && given.says("CONFIRMED"));
         assert!(!given.says("lina"));
     }

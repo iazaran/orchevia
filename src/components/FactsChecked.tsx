@@ -4,6 +4,7 @@ import { useId } from 'react';
 import { spokenTime, type Claim, type ClaimVerdict, type Passage } from '../lib/claims';
 import {
   markProblems,
+  isOutOfDate,
   noteKey,
   openProblems,
   type OutgoingPart,
@@ -62,17 +63,20 @@ export function MarkedText({
 function AllowOnce({
   words,
   note,
+  outOfDate,
   onNote,
   locked,
 }: {
   words: string;
   /** Absent until the person wants to allow it. */
   note: string | undefined;
+  /** The reason that they wrote was about something else that a source said. */
+  outOfDate: boolean;
   onNote: (note: string | undefined) => void;
   locked: boolean;
 }): React.JSX.Element {
   const id = useId();
-  if (note === undefined)
+  if (note === undefined && !outOfDate)
     return (
       <button
         type="button"
@@ -86,6 +90,12 @@ function AllowOnce({
     );
   return (
     <div className="field fact-allow">
+      {outOfDate && (
+        <p className="field-hint" role="status">
+          What the sources say about this is not the same any more, so your reason does
+          not count. Write it again if this may still go out.
+        </p>
+      )}
       <label className="field-label" htmlFor={id}>
         Why may it go out? This is kept with your answer.
       </label>
@@ -95,7 +105,7 @@ function AllowOnce({
         dir="auto"
         disabled={locked}
         maxLength={2000}
-        value={note}
+        value={note ?? ''}
         onChange={(event) => onNote(event.target.value)}
       />
       <button
@@ -165,6 +175,7 @@ function OneCheck({
       <AllowOnce
         words={words}
         note={notes[noteKey(check, key)]}
+        outOfDate={isOutOfDate(notes, noteKey(check, key))}
         onNote={(note) => onNote(noteKey(check, key), note)}
         locked={locked}
       />

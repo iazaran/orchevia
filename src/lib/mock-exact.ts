@@ -360,34 +360,44 @@ export function mockChange(
   };
 }
 
-/** Let through what the person wrote a reason for. */
-function allowing(action: PlannedAction, reviewed: Reviewed): PlannedAction {
-  const checks = action.checks?.map((check) => ({
-    ...check,
-    allowed: openProblems(check).flatMap((problem) => {
-      const allow = (reviewed.allow ?? []).find(
-        (one) =>
-          one.nodeId === action.nodeId &&
-          one.check === check.nodeId &&
-          one.key === problem.key,
-      );
-      if (allow === undefined) return [];
-      if (allow.note.trim() === '')
-        throw new Error(
-          `Write why “${problem.words}” may go out although it is not supported.`,
-        );
-      return [{ ...problem, note: allow.note.trim() }];
+/** Let through what the person wrote a reason for, one after the other. */
+function letThrough(actions: readonly PlannedAction[], allow: Allow): PlannedAction[] {
+  const found = actions
+    .filter(({ nodeId, done }) => nodeId === allow.nodeId && done !== true)
+    .flatMap(({ checks = [] }) => checks)
+    // An older page does not say which check it is.
+    .filter(({ nodeId }) => (allow.check ?? '') === '' || allow.check === nodeId)
+    .flatMap((check) =>
+      openProblems(check)
+        .filter(({ key }) => key === allow.key)
+        .slice(0, 1)
+        .map((problem) => ({ check, problem })),
+    );
+  const [one, other] = found;
+  if (one === undefined)
+    throw new Error(
+      'You allowed something that this text does not say. Look at it again.',
+    );
+  const { check, problem } = one;
+  if (other !== undefined)
+    throw new Error(
+      `Several checks stop “${problem.words}”, and each one needs its own reason. Load this page again, then decide.`,
+    );
+  const note = allow.note.trim();
+  if (note === '')
+    throw new Error(
+      `Write why “${problem.words}” may go out although it is not supported.`,
+    );
+  return actions.map((action) => ({
+    ...action,
+    ...(action.checks !== undefined && {
+      checks: action.checks.map((own) =>
+        own === check
+          ? { ...check, allowed: [...(check.allowed ?? []), { ...problem, note }] }
+          : own,
+      ),
     }),
   }));
-  if (checks === undefined) return action;
-  for (const check of checks) {
-    const open = whyNot(check.report, openProblems(check));
-    if (open !== null)
-      throw new Error(
-        `The text for “${action.step}” is not ready. ${open.why} Change the words, or allow it this one time and write why.`,
-      );
-  }
-  return { ...action, checks };
 }
 
 /** The yes of the person, or why it does not count (`exact.rs` `decide`). */
@@ -405,24 +415,19 @@ export function mockDecide(
       'What will be sent changed since you opened this. Look at it again, then decide.',
     );
   if (exact.blocked !== undefined) throw new Error(exact.blocked);
-  const actions = exact.actions.map((action) => {
+  let actions = exact.actions.map((action) => {
     const edit = reviewed.edits.find((one) => one.nodeId === action.nodeId);
-    const now = edit === undefined ? action : mockChange(action, edit, kept);
-    return allowing(now, reviewed);
+    return edit === undefined ? action : mockChange(action, edit, kept);
   });
-  const known = actions.flatMap((action) =>
-    (action.checks ?? []).flatMap((check) =>
-      (check.allowed ?? []).map((one) =>
-        JSON.stringify([action.nodeId, check.nodeId, one.key]),
-      ),
-    ),
-  );
-  const isKnown = ({ nodeId, check, key }: Allow): boolean =>
-    known.includes(JSON.stringify([nodeId, check, key]));
-  if (!(reviewed.allow ?? []).every(isKnown))
-    throw new Error(
-      'You allowed something that this text does not say. Look at it again.',
-    );
+  for (const allow of reviewed.allow ?? []) actions = letThrough(actions, allow);
+  for (const { step, checks = [] } of actions)
+    for (const check of checks) {
+      const open = whyNot(check.report, openProblems(check));
+      if (open !== null)
+        throw new Error(
+          `The text for “${step}” is not ready. ${open.why} Change the words, or allow it this one time and write why.`,
+        );
+    }
   const { notice: _notice, again: _again, notReady: _notReady, ...rest } = exact;
   return { ...rest, actions, decidedAt: new Date().toISOString() };
 }

@@ -3,7 +3,7 @@
  * (v1.2.0). Nothing here changes a workflow. The person chooses "Just this
  * time" or makes a check of it (`checks.ts`).
  */
-import { referencedVariables } from './agents';
+import { referencedVariables, stepOfResult } from './agents';
 import {
   anyOf,
   brokenChecks,
@@ -14,13 +14,14 @@ import {
 } from './checks';
 import { checkClaims, findClaims, VERDICTS, type Never } from './claims';
 import { exactIn, wordsOf } from './exact';
-import { isMail } from './fact-check';
 import type { RunFeedback } from './feedback';
 import { keepsRecords } from './file-step';
+import { templatesOf, variablesIn } from './outside';
 import type { RecordEntry } from './record-review';
 import { isRecord, resultMetadata } from './run-controls';
 import { stepLabel } from './run-report';
 import { stepValues } from './step-values';
+import { doubtsOf, type Doubt } from './theirs';
 import type { StoredNodeResult, Workflow, WorkflowNode } from './workflow';
 
 export interface Correction {
@@ -35,7 +36,24 @@ export interface Correction {
   after: string;
   /** What the person said about it. */
   note: string;
+  /** Nothing says which of these steps wrote the words, so the person chooses. */
+  mayBe?: Pick<Correction, 'nodeId' | 'before' | 'after'>[];
 }
+
+/** The texts of a run. */
+export type Values = Readonly<Record<string, string>>;
+
+/** What came into a run, and what its steps gave. */
+export const valuesOfRun = (
+  inputs: Values | undefined,
+  rows: readonly StoredNodeResult[],
+): Values =>
+  Object.fromEntries([
+    ...Object.entries(inputs ?? {}).map(([name, value]) => [`input.${name}`, value]),
+    ...rows
+      .filter(({ status }) => status === 'succeeded')
+      .map(({ nodeId, stdout }) => [`node.${nodeId}.output`, stdout]),
+  ]) as Values;
 
 const outputOf = (rows: readonly StoredNodeResult[], nodeId: string): string =>
   [...rows]
@@ -43,19 +61,15 @@ const outputOf = (rows: readonly StoredNodeResult[], nodeId: string): string =>
     .find((row) => row.nodeId === nodeId && row.status === 'succeeded')
     ?.stdout.trim() ?? '';
 
-/**
- * The AI step that wrote the words that a step got: the nearest one before it.
- * One whose answer has these words goes first.
- */
-export function writerOf(
-  workflow: Workflow,
-  nodeId: string,
-  rows: readonly StoredNodeResult[],
-  words = '',
-): string | null {
-  const byId = new Map(workflow.nodes.map((node) => [node.id, node]));
-  if (byId.get(nodeId)?.type === 'agent') return nodeId;
-  const found: string[] = [];
+/** Those of these steps that are an AI, in the order of the workflow. */
+const agentsAmong = (workflow: Workflow, ids: readonly string[]): string[] =>
+  workflow.nodes
+    .filter(({ id, type }) => type === 'agent' && ids.includes(id))
+    .map(({ id }) => id);
+
+/** The AI steps before a step, those that are the nearest first. */
+function aisBefore(workflow: Workflow, nodeId: string): string[][] {
+  const found: string[][] = [];
   const seen = new Set([nodeId]);
   let edge = [nodeId];
   while (edge.length > 0) {
@@ -63,16 +77,161 @@ export function writerOf(
       .filter(({ source, target }) => edge.includes(target) && !seen.has(source))
       .map(({ source }) => source);
     edge = [...new Set(before)];
-    for (const id of edge) {
-      seen.add(id);
-      if (byId.get(id)?.type === 'agent') found.push(id);
+    edge.forEach((id) => seen.add(id));
+    const ais = agentsAmong(workflow, edge);
+    if (ais.length > 0) found.push(ais);
+  }
+  return found;
+}
+
+/** The AI steps whose words a step passes on, as its texts name them. */
+function passedOnBy(workflow: Workflow, nodeId: string): string[] {
+  const found = new Set<string>();
+  const seen = new Set([nodeId]);
+  const next = [nodeId];
+  for (let id = next.shift(); id !== undefined; id = next.shift()) {
+    const node = workflow.nodes.find((one) => one.id === id);
+    if (node === undefined) continue;
+    for (const name of variablesIn(templatesOf(node))) {
+      const step = stepOfResult(name);
+      if (step === null || seen.has(step)) continue;
+      seen.add(step);
+      if (agentsAmong(workflow, [step]).length > 0) found.add(step);
+      else next.push(step);
     }
   }
-  const has = (id: string): boolean => {
-    const output = outputOf(rows, id);
-    return output !== '' && words.trim() !== '' && words.includes(output);
+  return agentsAmong(workflow, [...found]);
+}
+
+/** The words of a text, also of one inside JSON. */
+const evenly = (text: string): string =>
+  ` ${wordsIn(text.replace(/\\[nrt]/g, ' ').replace(/\\"/g, '"')).join(' ')} `;
+
+/** Words around a change that tell where it is, how many of them say it for sure,
+ * and changes that are looked at. */
+const NEAR = 5;
+const SURE = 3;
+const MOST_CHANGES = 60;
+
+/** The steps that wrote the changed words. The words around them count too, because
+ * a short word stands in many texts. */
+function changedBy(
+  texts: ReadonlyMap<string, string>,
+  before: string,
+  after: string,
+): Set<string> {
+  const words = wordsIn(before);
+  const found = new Set<string>();
+  for (const { gone, at } of changes(before, after).slice(0, MOST_CHANGES)) {
+    const end = at + wordsIn(gone).length;
+    const fits = (text: string): number => {
+      let best = 0;
+      for (let left = 0; left <= Math.min(NEAR, at); left++)
+        for (let right = 0; right <= Math.min(NEAR, words.length - end); right++) {
+          const size = left + right + (end - at);
+          const part = ` ${words.slice(at - left, end + right).join(' ')} `;
+          // One word alone can stand in many texts, unless it is all that there is.
+          const isSure = size >= SURE || part === text;
+          if (size > best && isSure && text.includes(part)) best = size;
+        }
+      return best;
+    };
+    const all = [...texts].map(([id, text]) => ({ id, size: fits(text) }));
+    const most = Math.max(0, ...all.map(({ size }) => size));
+    for (const { id, size } of all) if (most > 0 && size === most) found.add(id);
+    if (most > 0 || gone === '') continue;
+    // A change that goes over the end of what one step wrote.
+    const some = wordsIn(gone);
+    const parts = some.slice(SURE - 1).map((_, i) => some.slice(i, i + SURE).join(' '));
+    for (const [id, text] of texts)
+      if (parts.some((part) => text.includes(` ${part} `))) found.add(id);
+  }
+  return found;
+}
+
+/**
+ * The AI steps that can have written the words that a step got. One is sure. With
+ * several, nothing says which one it was, so only the person can tell.
+ */
+export function writersOf(
+  workflow: Workflow,
+  nodeId: string,
+  rows: readonly StoredNodeResult[],
+  before = '',
+  after = '',
+): string[] {
+  if (agentsAmong(workflow, [nodeId]).length > 0) return [nodeId];
+  const near = aisBefore(workflow, nodeId);
+  const named = passedOnBy(workflow, nodeId);
+  if (named.length === 1) return named;
+  const words = evenly(before);
+  const among = (ids: readonly string[]): string[] => {
+    const texts = new Map(
+      ids
+        .map((id) => [id, evenly(outputOf(rows, id))] as const)
+        .filter(([, text]) => text.trim() !== ''),
+    );
+    if (before.trim() === '') return [];
+    if (after.trim() !== '' && after !== before) {
+      const found = changedBy(texts, before, after);
+      if (found.size > 0) return ids.filter((id) => found.has(id));
+    }
+    const whole = [...texts].filter(([, text]) => words.includes(text));
+    return whole
+      .filter(
+        ([id, text]) =>
+          !whole.some(
+            ([other, more]) => other !== id && more !== text && more.includes(text),
+          ),
+      )
+      .map(([id]) => id);
   };
-  return found.find(has) ?? found[0] ?? null;
+  const sure = among(named);
+  if (sure.length > 0) return sure;
+  // Of two that follow each other, the later one wrote it last.
+  for (const ids of near) {
+    const found = among(ids);
+    if (found.length > 0) return found;
+  }
+  return named.length > 0 ? named : (near[0] ?? []);
+}
+
+export const writerOf = (
+  workflow: Workflow,
+  nodeId: string,
+  rows: readonly StoredNodeResult[],
+  words = '',
+): string | null => writersOf(workflow, nodeId, rows, words)[0] ?? null;
+
+/** The part of a text that one step wrote, before and after the person changed it. */
+function partOf(output: string, before: string, after: string): [string, string] {
+  const at = output === '' ? -1 : before.indexOf(output);
+  if (at < 0) return [before, after];
+  const [start, end] = [before.slice(0, at), before.slice(at + output.length)];
+  const isWhole = after.length >= start.length + end.length;
+  if (after.trim() !== '' && !(isWhole && after.startsWith(start) && after.endsWith(end)))
+    return [before, after];
+  return [
+    output,
+    after.trim() === '' ? after : after.slice(start.length, after.length - end.length),
+  ];
+}
+
+/** The step or the steps that a correction is about. */
+function aboutSteps(
+  workflow: Workflow,
+  nodeId: string,
+  rows: readonly StoredNodeResult[],
+  before: string,
+  after: string,
+): Pick<Correction, 'nodeId' | 'before' | 'after' | 'mayBe'> | null {
+  const all = writersOf(workflow, nodeId, rows, before, after).map((id) => {
+    const [then, now] = partOf(outputOf(rows, id), before, after);
+    return { nodeId: id, before: then, after: now };
+  });
+  const [first] = all;
+  if (first === undefined) return null;
+  return all.length === 1 ? first : { ...first, mayBe: all };
 }
 
 /** What a person corrected in this run, the newest last. */
@@ -91,49 +250,57 @@ export function correctionsIn(
       for (const action of exact?.actions ?? []) {
         if (action.edited !== true || action.before === undefined) continue;
         const after = wordsOf(action);
-        const nodeId = writerOf(workflow, action.nodeId, rows, action.before);
-        if (nodeId === null || after === action.before) continue;
+        const steps = aboutSteps(workflow, action.nodeId, rows, action.before, after);
+        if (steps === null || after === action.before) continue;
         found.push({
           key: `${String(row.id)}/${action.nodeId}`,
-          nodeId,
+          ...steps,
           about: 'You changed the words before they went out.',
-          before: action.before,
-          after,
           note: row.stdout.trim(),
         });
       }
     if (row.status === 'rejected' && row.stdout.trim() !== '') {
       const shown = (exact?.actions ?? []).map(wordsOf).join('\n\n');
-      const nodeId = writerOf(workflow, row.nodeId, rows, shown);
-      if (nodeId === null) continue;
+      const steps = aboutSteps(workflow, row.nodeId, rows, shown, '');
+      if (steps === null) continue;
+      const wrote = (one: { nodeId: string; before: string }): string =>
+        shown === '' ? outputOf(rows, one.nodeId) : one.before;
       found.push({
         key: String(row.id),
-        nodeId,
+        ...steps,
+        before: wrote(steps),
+        ...(steps.mayBe !== undefined && {
+          mayBe: steps.mayBe.map((one) => ({ ...one, before: wrote(one) })),
+        }),
         about: 'You said no to this result.',
-        before: shown === '' ? outputOf(rows, nodeId) : shown,
-        after: '',
         note: row.stdout.trim(),
       });
     }
   }
   for (const item of feedback) {
     if (['pending', 'checking', 'correcting'].includes(item.status)) continue;
-    const nodeId = writerOf(workflow, item.nodeId, rows);
-    if (nodeId === null || item.text.trim() === '') continue;
     const wrote = rows.find((row) => row.id === item.resultId);
-    const answers = rows.filter(
-      (row) => row.nodeId === nodeId && row.status === 'succeeded',
-    );
-    const last = answers[answers.length - 1];
+    const all = writersOf(workflow, item.nodeId, rows, wrote?.stdout).map((nodeId) => {
+      const answers = rows.filter(
+        (row) => row.nodeId === nodeId && row.status === 'succeeded',
+      );
+      const last = answers[answers.length - 1];
+      return {
+        nodeId,
+        before: wrote?.nodeId === nodeId ? wrote.stdout : '',
+        after:
+          last !== undefined && wrote !== undefined && last.id > wrote.id
+            ? last.stdout
+            : '',
+      };
+    });
+    const [first] = all;
+    if (first === undefined || item.text.trim() === '') continue;
     found.push({
       key: `feedback/${String(item.id)}`,
-      nodeId,
+      ...first,
+      ...(all.length > 1 && { mayBe: all }),
       about: 'You asked for a correction.',
-      before: wrote?.nodeId === nodeId ? wrote.stdout : '',
-      after:
-        last !== undefined && wrote !== undefined && last.id > wrote.id
-          ? last.stdout
-          : '',
       note: item.text.trim(),
     });
   }
@@ -153,7 +320,7 @@ export function correctedEntry(
   const tables = workflow.nodes.filter((node) => keepsRecords(node));
   const table =
     tables.find((node) => stepLabel(node.id, node.label) === entry.step) ?? tables[0];
-  const nodeId = table === undefined ? null : writerOf(workflow, table.id, rows);
+  const steps = table === undefined ? null : aboutSteps(workflow, table.id, rows, '', '');
   const changes = entry.values.flatMap(({ field, text }) => {
     const now = typed[field]?.trim();
     if (now === undefined || now === text.trim()) return [];
@@ -161,13 +328,11 @@ export function correctedEntry(
       ? `“${field}” was missing, and it was “${now}”.`
       : `“${field}” was “${text.trim()}”, and “${now}” is right.`;
   });
-  if (nodeId === null || changes.length === 0) return null;
+  if (steps === null || changes.length === 0) return null;
   return {
     key: `entry/${String(entry.id)}`,
-    nodeId,
+    ...steps,
     about: 'You corrected an entry.',
-    before: '',
-    after: '',
     note: `Read each value with care. In an earlier entry ${changes.join(' ')}`,
   };
 }
@@ -197,10 +362,15 @@ const PROMISES: Record<Exclude<Never, 'words'>, [asked: string, never: string]> 
 export const PROMISE_KINDS = Object.keys(PROMISES) as Exclude<Never, 'words'>[];
 
 /**
- * The texts of a step that can confirm something. Anybody can write a mail, and
- * another AI is no witness.
+ * The texts of a step that can confirm something. What the other side may have
+ * written is left out (`theirs.ts`), and another AI is no witness.
  */
-export function witnesses(workflow: Workflow, node: WorkflowNode): string[] {
+export function witnesses(
+  workflow: Workflow,
+  node: WorkflowNode,
+  values: Values = {},
+): string[] {
+  const doubts = doubtsOf(workflow, node, values);
   const kinds = new Map(workflow.nodes.map(({ id, type }) => [id, type]));
   const names = [
     ...referencedVariables(node.config.prompt ?? ''),
@@ -214,14 +384,26 @@ export function witnesses(workflow: Workflow, node: WorkflowNode): string[] {
         : kinds.has(step) && kinds.get(step) !== 'agent';
     })
     .map((name) => `{{${name}}}`)
-    .filter((template) => !isMail(template));
+    .filter((template) => doubts(template) === null);
+}
+
+/** A text that a step can name as a proof. `doubt`: somebody else may have written
+ * it, so only the person can choose it. */
+export interface Witness {
+  value: string;
+  label: string;
+  doubt?: Doubt;
 }
 
 /** Everything that a step can name as a proof: what came in, and what ran before. */
 export function possibleWitnesses(
   workflow: Workflow,
   nodeId: string,
-): { value: string; label: string }[] {
+  values: Values = {},
+): Witness[] {
+  const node = workflow.nodes.find(({ id }) => id === nodeId);
+  if (node === undefined) return [];
+  const doubts = doubtsOf(workflow, node, values);
   const kinds = new Map(workflow.nodes.map(({ id, type }) => [id, type]));
   const before = new Set<string>();
   let edge = [nodeId];
@@ -231,13 +413,48 @@ export function possibleWitnesses(
       .map(({ source }) => source);
     edge.forEach((id) => before.add(id));
   }
-  return stepValues(workflow, nodeId).filter(({ value }) => {
-    if (isMail(value)) return false;
+  return stepValues(workflow, nodeId).flatMap(({ value, label }) => {
+    const doubt = doubts(value);
+    if (doubt === 'mail') return [];
     const step = /^\{\{node\.([^.}]+)\./.exec(value)?.[1];
-    return step === undefined
-      ? value.startsWith('{{input.')
-      : step !== nodeId && before.has(step) && kinds.get(step) !== 'agent';
+    const isThere =
+      step === undefined
+        ? value.startsWith('{{input.')
+        : step !== nodeId && before.has(step) && kinds.get(step) !== 'agent';
+    return isThere ? { value, label, ...(doubt !== null && { doubt }) } : [];
   });
+}
+
+/** Why a text is not chosen as a proof, or what to know when it is. */
+export const LEFT_OUT: Record<Doubt, string> = {
+  mail: 'It confirms nothing, because anybody can write a mail.',
+  said: 'It was left out, because the customer wrote it.',
+  written: 'It was left out, because it is written like a mail of somebody else.',
+  answered: 'It was left out, because this step answers it.',
+  named: 'It was left out, because its name says that somebody else wrote it.',
+  outside: 'It was left out, because it comes from outside.',
+  which:
+    'It was left out, because this step answers somebody, and nothing says which text is theirs.',
+};
+export const MAY_BE_THEIRS =
+  'Somebody else may have written this, and nobody can confirm a promise to themselves. Take it out, unless the words are yours.';
+
+/** What to know about the proofs of a saved check, or null when they are fine. */
+export function aboutProofs(
+  check: Check,
+  workflow: Workflow,
+  node: WorkflowNode,
+  values: Values = {},
+): string | null {
+  const { test } = check;
+  if (test.kind !== 'promise' || test.confirmedBy === undefined) return null;
+  const doubts = doubtsOf(workflow, node, values);
+  const all = test.confirmedBy.filter((template) => doubts(template) !== null);
+  const names = valueNames(workflow, node.id, all).map((name) => `“${name}”`);
+  if (names.length === 0) return null;
+  return names.length === 1
+    ? `Somebody else may have written ${names[0] ?? ''}, and nobody can confirm a promise to themselves. Change the check, unless the words are yours.`
+    : `Somebody else may have written these texts, and nobody can confirm a promise to themselves: ${names.join(', ')}. Change the check, unless the words are yours.`;
 }
 
 /** What an answer promises, as the words that say so. */
@@ -262,8 +479,9 @@ interface Difference {
   last: boolean;
 }
 
-/** The places where the words differ, from the first to the last. */
-export function differences(before: string, after: string): Difference[] {
+/** The places where the words differ, from the first to the last. `at`: how many
+ * words of the first text stand before it. */
+function changes(before: string, after: string): (Difference & { at: number })[] {
   const [a, b] = [wordsIn(before), wordsIn(after)];
   if (a.length > MOST_COMPARED || b.length > MOST_COMPARED) return [];
   // The length of the longest common part from each place on.
@@ -274,7 +492,7 @@ export function differences(before: string, after: string): Difference[] {
     for (let j = b.length - 1; j >= 0; j--)
       same[i * width + j] =
         a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
-  const found: Difference[] = [];
+  const found: (Difference & { at: number })[] = [];
   let [i, j] = [0, 0];
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
@@ -292,11 +510,15 @@ export function differences(before: string, after: string): Difference[] {
     found.push({
       gone: a.slice(fromI, i).join(' '),
       came: b.slice(fromJ, j).join(' '),
+      at: fromI,
       last: j === b.length,
     });
   }
   return found;
 }
+
+export const differences = (before: string, after: string): Difference[] =>
+  changes(before, after).map(({ at: _at, ...one }) => one);
 
 const bare = (text: string): string =>
   text.replace(/^[\s.,;:!?…"“”„'()[\]*_#>-]+|[\s.,;:!?…"“”„'()[\]*_#>-]+$/g, '');
@@ -324,6 +546,7 @@ export function proposeChecks(
   { before, after, note }: Pick<Correction, 'before' | 'after' | 'note'>,
   node: WorkflowNode,
   workflow: Workflow,
+  values: Values = {},
 ): Check[] {
   const found: Check[] = [];
   const says = (rule: string): string => (note === '' ? rule : shorten(note));
@@ -332,7 +555,7 @@ export function proposeChecks(
       found.push({ says: rule, test });
   };
   const changed = after.trim() !== '';
-  const confirmedBy = witnesses(workflow, node);
+  const confirmedBy = witnesses(workflow, node, values);
   if (before.trim() !== '')
     for (const never of PROMISE_KINDS) {
       const then = promises(before, never);

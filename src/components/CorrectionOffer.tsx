@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { getBackend } from '../lib/backend';
 import type { Check } from '../lib/checks';
-import { correctionsIn, proposeChecks, type Correction } from '../lib/corrections';
+import {
+  correctionsIn,
+  proposeChecks,
+  valuesOfRun,
+  type Correction,
+  type Values,
+} from '../lib/corrections';
 import { errorMessage } from '../lib/errors';
 import type { RunFeedback } from '../lib/feedback';
 import { changeStep } from '../lib/save-step';
@@ -47,9 +53,12 @@ const nothing: Check = { says: '', test: { kind: 'told' } };
 export function CorrectionOffer({
   run,
   corrections,
+  values,
 }: {
   run: Pick<StoredRun, 'id' | 'workflowId' | 'status'>;
   corrections: readonly Correction[];
+  /** The texts of the run. */
+  values?: Values;
 }): React.JSX.Element | null {
   const saved = useAppStore(
     (s) => s.workflows.find(({ id }) => id === run.workflowId)?.definition,
@@ -58,20 +67,32 @@ export function CorrectionOffer({
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(true);
   const [examples, setExamples] = useState(0);
-  const keyOf = (one: Correction): string => `${run.id}/${one.key}`;
-  const waiting = corrections.filter(
-    (one) =>
-      !done.includes(keyOf(one)) &&
-      saved?.nodes.some(({ id, type }) => id === one.nodeId && type === 'agent'),
-  );
-  const [first] = waiting;
+  // The step that the person named, when nothing else says which one it was.
+  const [named, setNamed] = useState<string | null>(null);
+  const group = useId();
+  const { waiting, possible, first } = useMemo(() => {
+    const writers = (one: Correction): NonNullable<Correction['mayBe']> =>
+      (one.mayBe ?? [one]).filter(({ nodeId }) =>
+        saved?.nodes.some(({ id, type }) => id === nodeId && type === 'agent'),
+      );
+    const waiting = corrections.filter(
+      (one) => !done.includes(`${run.id}/${one.key}`) && writers(one).length > 0,
+    );
+    const [next] = waiting;
+    const possible = next === undefined ? [] : writers(next);
+    const writer = possible.find(({ nodeId }) => nodeId === named) ?? possible[0];
+    const first = next === undefined ? undefined : { ...next, ...writer };
+    return { waiting, possible, first };
+  }, [corrections, done, named, run.id, saved]);
+  const isUnclear =
+    possible.length > 1 && !possible.some(({ nodeId }) => nodeId === named);
   const node = saved?.nodes.find(({ id }) => id === first?.nodeId);
   const proposals = useMemo(
     () =>
       saved === undefined || node === undefined || first === undefined
         ? []
-        : [...proposeChecks(first, node, saved), nothing],
-    [saved, node, first],
+        : [...proposeChecks(first, node, saved, values), nothing],
+    [saved, node, first, values],
   );
   useEffect(() => {
     if (!open) return;
@@ -90,9 +111,10 @@ export function CorrectionOffer({
   if (saved === undefined || node === undefined || first === undefined) return null;
   if (isMotif(saved)) return null;
   const finish = (): void => {
-    answer(keyOf(first));
+    answer(`${run.id}/${first.key}`);
     setDone(answered());
     setOpen(false);
+    setNamed(null);
   };
   const { pushUiNotice } = useAppStore.getState();
   const mayKeep = run.status === 'succeeded';
@@ -131,8 +153,9 @@ export function CorrectionOffer({
         <div>
           <h3>{first.about}</h3>
           <p>
-            Should this count for the next runs too? Then “{step}” gets a check, and
-            Orchevia tests every new answer.
+            {isUnclear
+              ? 'Should this count for the next runs too? Then the step that wrote it gets a check, and Orchevia tests every new answer.'
+              : `Should this count for the next runs too? Then “${step}” gets a check, and Orchevia tests every new answer.`}
           </p>
           {first.note !== '' && (
             <blockquote className="feedback-text" dir="auto">
@@ -141,8 +164,31 @@ export function CorrectionOffer({
           )}
         </div>
       </div>
+      {possible.length > 1 && (
+        <fieldset className="check-choices">
+          <legend>Which step is this about?</legend>
+          {possible.map(({ nodeId }) => (
+            <label key={nodeId} className="check-row">
+              <input
+                type="radio"
+                name={group}
+                checked={named === nodeId}
+                onChange={() => setNamed(nodeId)}
+              />
+              <span dir="auto">
+                {stepLabel(nodeId, saved.nodes.find(({ id }) => id === nodeId)?.label)}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div className="correction-offer-buttons">
-        <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={isUnclear}
+          onClick={() => setOpen(true)}
+        >
           Make this a check
         </button>
         <button type="button" className="btn" onClick={finish}>
@@ -165,6 +211,7 @@ export function CorrectionOffer({
           examples={examples}
           before={first.before}
           after={first.after}
+          {...(values !== undefined && { values })}
           asks={
             mayKeep && (
               <label className="check-row">
@@ -209,7 +256,8 @@ export function RunCorrections({
     () => (practice ? [] : correctionsIn(workflow, results, feedback)),
     [practice, workflow, results, feedback],
   );
+  const values = useMemo(() => valuesOfRun(run.inputs, results), [run.inputs, results]);
   return corrections.length === 0 ? null : (
-    <CorrectionOffer run={run} corrections={corrections} />
+    <CorrectionOffer run={run} corrections={corrections} values={values} />
   );
 }
