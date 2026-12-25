@@ -672,11 +672,17 @@ struct Recovery {
 
 impl Recovery {
     /// What tests an answer of this step, with what stood in `before` it.
-    fn judge_of(&self, node_id: &str, before: &[StoredNodeResult]) -> Option<checking::Judge> {
+    fn judge_of(
+        &self,
+        db: &SqliteDb,
+        node_id: &str,
+        before: &[StoredNodeResult],
+    ) -> Option<checking::Judge> {
         let node = self.workflow.nodes.iter().find(|node| node.id == node_id)?;
         let run = &self.source;
         let names = (&*run.workflow_id, &*self.workflow.name, &*run.id);
-        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before);
+        let language = told_in(db, run, &self.workflow);
+        let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
         checking::Judge::of(node, vars)
     }
 
@@ -1009,7 +1015,7 @@ impl Engine {
         let at = (from.rows.iter())
             .rposition(|row| row.node_id == node_id)
             .ok_or_else(|| refuse("This step has no answer any more."))?;
-        let judge = from.judge_of(node_id, &from.rows[..at]);
+        let judge = from.judge_of(&self.db, node_id, &from.rows[..at]);
         from.rows[at] = checking::let_pass(&from.rows[at], words, judge.as_ref())
             .ok_or_else(|| refuse("No check of yours stopped this step."))?;
         let plan = run_controls::recovery_plan(&from.source, &from.workflow, &from.rows);
