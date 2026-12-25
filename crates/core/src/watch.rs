@@ -82,16 +82,34 @@ pub fn outside_text(text: &str) -> String {
 }
 
 /// What a watcher found, short enough for a message: the subject of a mail, the
-/// title of an entry or the names of files.
+/// titles of entries or the names of files.
 pub(crate) fn found(inputs: &std::collections::HashMap<String, String>) -> Option<String> {
     inputs.get("watcherKind")?;
-    let of = |name: &str| inputs.get(name).map(String::as_str);
-    let file = || of("filePath").and_then(|path| path.rsplit(['/', '\\']).next());
-    let text = (["mailSubject", "entryTitle", "fileNames"].into_iter())
-        .find_map(of)
-        .or_else(file)
-        .or_else(|| of("pageUrl"))?;
-    Some(plain_line(&text.replace('\n', ", "), 120)).filter(|text| !text.is_empty())
+    let known = |name: &str| {
+        let value = inputs.get(name)?;
+        let base = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+        let parts: Vec<String> = match name {
+            "filePath" => vec![base(value)],
+            "filePaths" => {
+                let paths: Vec<String> = serde_json::from_str(value).ok()?;
+                paths.iter().map(|path| base(path)).collect()
+            }
+            "entries" => {
+                let entries: Vec<serde_json::Value> = serde_json::from_str(value).ok()?;
+                let title = |entry: &serde_json::Value| Some(entry["title"].as_str()?.to_string());
+                entries.iter().filter_map(title).collect()
+            }
+            // Each with its link below, and an empty line between them.
+            "entryList" => (value.split("\n\n"))
+                .filter_map(|entry| entry.lines().next().map(str::to_string))
+                .collect(),
+            _ => vec![value.replace('\n', ", ")],
+        };
+        Some(plain_line(&parts.join(", "), 120)).filter(|text| !text.is_empty())
+    };
+    let names =
+        "mailSubject mailFrom entryTitle entries entryList fileNames filePaths filePath pageUrl";
+    names.split(' ').find_map(known)
 }
 
 /// The same on one line for a command: characters that a shell or a program
@@ -313,6 +331,8 @@ pub struct CheckState {
     pub runs: BTreeMap<String, u32>,
     /// Commits that already failed while other checks were still running.
     pub early: BTreeMap<String, String>,
+    /// Failing commits that wait for a free place.
+    pub waiting: BTreeMap<String, String>,
 }
 
 impl CheckState {
@@ -327,9 +347,25 @@ impl CheckState {
         true
     }
 
+    /// The check after a pause recorded what fails now. What waited before the
+    /// pause and still fails waits again.
+    pub(crate) fn put_back(&mut self, kept: Self) {
+        for (key, sha) in kept.waiting {
+            if let Some(known) = self
+                .handled
+                .get_mut(&key)
+                .filter(|known| known.contains(&sha))
+            {
+                known.retain(|one| *one != sha);
+                self.waiting.insert(key, sha);
+            }
+        }
+    }
+
     /// Record a failing commit: it never starts another run.
     pub fn handle(&mut self, key: &str, sha: &str) {
         self.early.remove(key);
+        self.waiting.remove(key);
         let known = self.handled.entry(key.into()).or_default();
         known.retain(|earlier| earlier != sha);
         known.push(sha.into());
@@ -376,11 +412,18 @@ pub struct IssueState {
     /// an older issue gets the label afterwards.
     pub after: u64,
     pub handled: BTreeSet<u64>,
+    /// New ones that wait for a free place.
+    pub waiting: BTreeSet<u64>,
 }
 
 impl IssueState {
     pub fn is_new(&self, number: u64) -> bool {
-        number > self.after && !self.handled.contains(&number)
+        (number > self.after || self.waiting.contains(&number)) && !self.handled.contains(&number)
+    }
+
+    /// What waited before a pause waits again.
+    pub(crate) fn put_back(&mut self, kept: Self) {
+        self.waiting.extend(kept.waiting);
     }
 
     pub fn trim(&mut self) {
@@ -725,6 +768,20 @@ impl FolderState {
                 .retain(|path, _| present.contains_key(path.as_str()));
         }
         notes
+    }
+
+    /// The check after a pause recorded every file. What waited before the
+    /// pause and is still there waits again.
+    pub(crate) fn put_back(&mut self, mut kept: Self) {
+        self.arrivals = self.arrivals.max(kept.arrivals);
+        for (path, file) in kept.waiting {
+            if self.seen.remove(&path).is_some() {
+                if let Some(older) = kept.seen.remove(&path) {
+                    self.seen.insert(path.clone(), older);
+                }
+                self.waiting.insert(path, file);
+            }
+        }
     }
 
     /// Files that may start a run now, the first to arrive first.

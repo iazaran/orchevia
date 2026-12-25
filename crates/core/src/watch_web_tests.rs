@@ -398,6 +398,26 @@ async fn a_mailbox_that_changed_meanwhile_starts_nothing() {
     assert_eq!(left.count(), 0);
 }
 
+/// Only what comes during the pause is no news. What was found before it and
+/// had no free place yet still gets its run.
+#[tokio::test]
+async fn an_entry_that_waited_before_a_pause_still_starts_a_run() {
+    let site = Site::new(feed(&["One"]));
+    let bench = Bench::new(WatcherKind::NewEntry, "entryTitle", on(&site));
+    bench.check().await;
+    site.show(feed(&["Two", "One"]));
+    bench.refuse(true);
+    bench.check().await;
+    bench.refuse(false);
+    bench.save(|watcher| watcher.enabled = false);
+    site.show(feed(&["Three", "Two", "One"]));
+    bench.save(|watcher| watcher.enabled = true);
+    for _ in 0..3 {
+        bench.check().await;
+    }
+    assert_eq!(bench.values("entryTitle"), ["Two"]);
+}
+
 #[tokio::test]
 async fn an_event_survives_the_end_of_the_app() {
     let site = Site::new(feed(&["One"]));

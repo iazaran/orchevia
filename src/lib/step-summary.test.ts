@@ -278,6 +278,16 @@ describe('summarizeStep', () => {
     expect(
       summarizeStep(again[4] as StoredNodeResult, agent, { results: again }).labels,
     ).toEqual(['Again, with the new version']);
+    // The step that reads the new version is where the round begins.
+    const roots = {
+      ...news,
+      structuredJson:
+        '{"feedbackRound":{"round":0,"roots":["impl"],"affected":["review"],"reason":"newVersion"}}',
+    };
+    const first = [...history, roots, row({ id: 5 })];
+    expect(
+      summarizeStep(first[4] as StoredNodeResult, agent, { results: first }).labels,
+    ).toEqual(['Again, with the new version']);
     expect([rowLabel(round, undefined), rowLabel(news, undefined)]).toEqual([
       'Feedback round',
       'Check of the new version',

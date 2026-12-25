@@ -391,27 +391,30 @@ fn close_runs(db: &SqliteDb, unowned: bool) {
     });
     for run_id in closed {
         let _ = crate::run_memory::record_interrupted_run(db, &run_id);
-        if let Ok(Some(run)) = db.get_run(&run_id) {
-            tell_about(db, &run);
-        }
     }
     let _ = db.close_trials();
+    crate::notify::send_waiting(db);
 }
 
-/// What a watcher found is known from the start of its run on, so nothing else
-/// would tell that nobody finished it.
-fn tell_about(db: &SqliteDb, run: &crate::db::StoredRun) {
+/// What the Inbox says about a run that is cut short, and the name of its
+/// workflow. What a watcher found is known from the start of its run on, so
+/// nothing else would tell that nobody finished it.
+pub(crate) fn cut_short(
+    db: &SqliteDb,
+    run: &crate::db::StoredRun,
+) -> Option<(String, String, String)> {
     // The run that started it tells, and a rehearsal leaves nothing undone.
     if run.execution.nested.is_some() || run.execution.options.practice() {
-        return;
+        return None;
     }
     let workflow = db.get_run_workflow(&run.id).ok().flatten();
-    let event = crate::notify::NotifyEvent::CutShort {
+    let workflow = workflow.map_or_else(|| run.workflow_id.clone(), |workflow| workflow.name);
+    let (title, body, _) = crate::notify::render_event(&crate::notify::NotifyEvent::CutShort {
         run_id: run.id.clone(),
-        workflow: workflow.map_or_else(|| run.workflow_id.clone(), |workflow| workflow.name),
+        workflow: workflow.clone(),
         about: crate::watch::found(&run.inputs),
-    };
-    crate::notify::emit_event(db, &event);
+    });
+    Some((title, body, workflow))
 }
 
 #[cfg(all(test, any(unix, windows)))]
@@ -588,6 +591,61 @@ mod tests {
         assert_eq!(told, wanted);
         close_stopped_runs(&again);
         assert_eq!(again.list_notifications(10, true).expect("read").len(), 2);
+        // Others learn only that it stopped, as soon as somebody can tell them.
+        let outside = crate::notify::take_waiting(&again);
+        let bodies: Vec<_> = outside.iter().map(|(_, body, _)| body.as_str()).collect();
+        assert_eq!(bodies, [&wanted[0].2, &wanted[0].2]);
+        assert!(crate::notify::take_waiting(&again).is_empty());
+    }
+
+    /// The app can end again at any moment, so the message and the end of the
+    /// run are one step.
+    #[test]
+    fn a_run_is_not_closed_without_its_message() {
+        let (_dir, path) = scratch();
+        let terminal = command(&path);
+        start(&terminal, "run-1");
+        let app = app(&path);
+        drop(terminal);
+        let sql = |sql: &str| (app.connection().expect("db").execute_batch(sql)).expect("sql");
+        sql("CREATE TRIGGER full BEFORE INSERT ON notifications
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        assert!(!closes(&app, "run-1"));
+        assert_eq!(status(&app, "run-1"), RunStatus::Running);
+        sql("DROP TRIGGER full");
+        assert!(closes(&app, "run-1"));
+        assert_eq!(app.list_notifications(10, true).expect("read").len(), 1);
+    }
+
+    #[test]
+    fn many_runs_that_were_cut_short_are_one_message_outside() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        for number in 1..=4 {
+            start(&first, &format!("run-{number}"));
+        }
+        drop(first);
+        let again = app(&path);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 4);
+        let told = crate::notify::take_waiting(&again);
+        assert_eq!(told.len(), 1);
+        assert!(told[0].1.starts_with("4 workflows stopped in the middle"));
+    }
+
+    #[test]
+    fn without_failure_alerts_the_inbox_still_tells() {
+        let (_dir, path) = scratch();
+        let first = app(&path);
+        let quiet = crate::notify::NotificationPrefs {
+            on_failure: false,
+            ..first.get_notification_prefs().expect("read")
+        };
+        first.set_notification_prefs(&quiet).expect("save");
+        start(&first, "run-1");
+        drop(first);
+        let again = app(&path);
+        assert_eq!(again.list_notifications(10, true).expect("read").len(), 1);
+        assert!(crate::notify::take_waiting(&again).is_empty());
     }
 
     #[test]

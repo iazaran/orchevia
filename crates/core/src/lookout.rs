@@ -1065,8 +1065,13 @@ pub async fn resume(db: &Arc<SqliteDb>, id: &str, tell: bool) -> Result<Watcher,
             let interval = i64::try_from(next.interval_secs()).unwrap_or(i64::MAX);
             let due = now - chrono::Duration::seconds(interval);
             next.last_checked_at = Some(last.min(due));
-        } else if start_from_now(&scheduler, &before, now).await? {
-            next.last_checked_at = Some(now);
+        } else {
+            let known = start_from_now(&scheduler, &before, now).await?;
+            next.last_checked_at = known.then_some(now);
+            if !known {
+                // Nor does what waited before the pause.
+                scheduler.forget_watch_state(&before)?;
+            }
         }
         // Otherwise the first look that works records what is there.
         next.last_result = Some("waiting: first check after the pause".into());

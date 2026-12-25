@@ -793,12 +793,14 @@ export function timelineEntries(
           : Date.parse(run.finishedAt ?? '')
         : Date.parse(row.finishedAt);
     if (row.status === 'paused' || row.status === 'guardPaused') {
+      // A round that does the step again takes the question back.
       const decision = rows
         .slice(index + 1)
         .find(
           (r) =>
-            r.nodeId === row.nodeId &&
-            ['approved', 'rejected', 'guardContinued'].includes(r.status),
+            (r.nodeId === row.nodeId &&
+              ['approved', 'rejected', 'guardContinued'].includes(r.status)) ||
+            roundSteps(r)?.reruns.includes(row.nodeId) === true,
         );
       end = decision
         ? Date.parse(decision.startedAt)

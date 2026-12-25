@@ -466,31 +466,61 @@ pub(crate) fn show_on_screen(db: &crate::db::SqliteDb, title: &str, body: &str) 
 
 type Forwarder = Box<dyn Fn(Outgoing) + Send + Sync>;
 static FORWARDER: std::sync::OnceLock<Forwarder> = std::sync::OnceLock::new();
-/// What the start of the app told before it could send anything on.
-static EARLY: std::sync::Mutex<Vec<Outgoing>> = std::sync::Mutex::new(Vec::new());
-const MAX_EARLY: usize = 20;
-
-fn send_on(message: Outgoing) {
-    // Under the lock, so that none falls between two looks.
-    let mut early = EARLY.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(forward) = FORWARDER.get() {
-        drop(early);
-        forward(message);
-    } else if early.len() < MAX_EARLY {
-        early.push(message);
-    }
-}
-
 /// The app sends events on, because only it has a network client and the
 /// credential store. It must return at once. Only the first call counts.
 pub fn set_forwarder(forward: impl Fn(Outgoing) + Send + Sync + 'static) {
-    let mut early = EARLY.lock().unwrap_or_else(|e| e.into_inner());
     let _ = FORWARDER.set(Box::new(forward));
-    let waiting = std::mem::take(&mut *early);
-    drop(early);
-    if let Some(forward) = FORWARDER.get() {
-        waiting.into_iter().for_each(forward);
+}
+
+/// Runs that were cut short and that nobody outside the app was told about.
+const LATER: &str = "notify.later.";
+/// More at once become one message.
+const EACH: usize = 3;
+
+pub(crate) fn later_key(run_id: &str) -> String {
+    format!("{LATER}{run_id}")
+}
+
+/// Tell the services of the person about runs that were cut short. Whoever
+/// closed them, a command in a terminal or the app as it started, may not have
+/// been able to: this does it as soon as somebody can.
+pub fn send_waiting(db: &crate::db::SqliteDb) {
+    if FORWARDER.get().is_some() {
+        for (title, body, run_id) in take_waiting(db) {
+            announce(db, "failure", &title, &body, run_id.as_deref());
+        }
     }
+}
+
+/// The words leave out what a run worked on: that can be the subject of a mail
+/// or the name of a file, and the Inbox has it.
+pub(crate) fn take_waiting(db: &crate::db::SqliteDb) -> Vec<(String, String, Option<String>)> {
+    let waiting = db.settings_below(LATER).unwrap_or_default();
+    if waiting.is_empty() || db.delete_settings(LATER).is_err() {
+        return Vec::new();
+    }
+    let prefs = db.get_notification_prefs().unwrap_or_default();
+    if !prefs.on_failure {
+        return Vec::new();
+    }
+    if waiting.len() > EACH {
+        return vec![(
+            "Workflows were interrupted".into(),
+            format!(
+                "{} workflows stopped in the middle, because Orchevia closed. Open Orchevia to go on.",
+                waiting.len()
+            ),
+            None,
+        )];
+    }
+    let told = waiting.into_iter().map(|(run_id, workflow)| {
+        render_event(&NotifyEvent::CutShort {
+            run_id,
+            workflow,
+            about: None,
+        })
+    });
+    told.collect()
 }
 
 /// Whether an alert may go to the services of the person. Its words can come
@@ -510,8 +540,8 @@ pub fn announce(
 ) {
     // The Inbox keeps English and shows it in the language of its reader.
     let (title, body) = (say(title), say(body));
-    if may_leave(db, run_id) {
-        send_on(Outgoing {
+    if let Some(forward) = FORWARDER.get().filter(|_| may_leave(db, run_id)) {
+        forward(Outgoing {
             kind: kind.to_string(),
             title: title.clone(),
             body: body.clone(),

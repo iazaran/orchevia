@@ -526,6 +526,146 @@ async fn pausing_a_watcher_while_it_starts_a_run_is_quiet() {
     assert_eq!(bench.started().len(), 1);
 }
 
+/// Pause a watcher and turn it on again, as the app saves it.
+fn pause_and_resume(bench: &Bench) {
+    bench.save(|watcher| watcher.enabled = false);
+    bench.save(|watcher| watcher.enabled = true);
+    assert_eq!(bench.watcher().last_checked_at, None);
+}
+
+/// Only what comes during the pause is no news. What was found before it and
+/// had no free place yet still gets its run.
+#[tokio::test]
+async fn a_file_that_waited_before_a_pause_still_starts_a_run() {
+    let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
+    bench.drop_file("known.txt", "1");
+    bench.check().await;
+    for name in ["a.txt", "b.txt", "gone.txt"] {
+        bench.drop_file(name, "1");
+    }
+    bench.drop_file("known.txt", "2, and longer");
+    bench.check().await;
+    bench.refuse(true);
+    bench.check().await;
+    bench.refuse(false);
+    bench.save(|watcher| watcher.enabled = false);
+    std::fs::remove_file(bench.path("gone.txt")).expect("remove");
+    bench.drop_file("during.txt", "1");
+    bench.save(|watcher| watcher.enabled = true);
+    for run in 1..=6 {
+        bench.check().await;
+        if bench.started().len() >= run {
+            bench.finished_long_ago(&format!("run-{run}"));
+        }
+    }
+    let mut names: Vec<String> = (bench.values("filePath").iter())
+        .filter_map(|path| path.rsplit('/').next().map(str::to_string))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a.txt", "b.txt", "known.txt"]);
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn an_issue_that_waited_before_a_pause_still_starts_a_run() {
+    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let bench = Bench::new(WatcherKind::NewIssue, "issueNumber", |_| {});
+    bench.github();
+    let old = Utc::now() - Duration::days(1);
+    bench.answer("newest", r#"[{"number":7}]"#);
+    bench.check().await;
+    let issues = |numbers: &[u64]| {
+        let all: Vec<String> = (numbers.iter())
+            .map(|number| issue(*number, "bob", old))
+            .collect();
+        bench.answer("issues", &format!("[{}]", all.join(",")));
+    };
+    issues(&[9, 8]);
+    assert!(bench.check().await.contains("1 more waiting"));
+    bench.finish("run-1");
+    bench.save(|watcher| watcher.enabled = false);
+    issues(&[10, 9, 8]);
+    bench.answer("newest", r#"[{"number":10}]"#);
+    bench.save(|watcher| watcher.enabled = true);
+    for _ in 0..3 {
+        bench.check().await;
+    }
+    assert_eq!(bench.values("issueNumber"), ["8", "9"]);
+    std::env::remove_var("ORCHEVIA_GH_BIN");
+}
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_failure_that_waited_before_a_pause_still_starts_a_run() {
+    let _guard = GH_BIN_TEST_LOCK.lock().expect("lock");
+    let bench = Bench::new(WatcherKind::ChecksFailed, "branch", |w| {
+        w.branch = Some("main".into());
+    });
+    bench.github();
+    let (a, b) = (sha('a'), sha('b'));
+    bench.answer("head", &a);
+    bench.checks(&a, &["success"]);
+    bench.check().await;
+    bench.answer("head", &b);
+    bench.checks(&b, &["failure"]);
+    bench.refuse(true);
+    bench.check().await;
+    bench.refuse(false);
+    pause_and_resume(&bench);
+    for _ in 0..3 {
+        bench.check().await;
+    }
+    assert_eq!(bench.values("headSha"), [b]);
+    std::env::remove_var("ORCHEVIA_GH_BIN");
+}
+
+/// Whatever happens between the last look and the first line of its run.
+#[tokio::test]
+async fn a_run_begins_only_while_its_watcher_still_looks_for_that() {
+    use crate::engine::{CancellationRegistry, Engine};
+    /// The person changes the watcher after the last look at its inputs.
+    struct Late(Arc<SqliteDb>, fn(&mut Watcher));
+    impl RunStarter for Late {
+        fn start_workflow_run(&self, _: &str, _: &Inputs) -> Result<String, String> {
+            Err("Only events start runs here.".into())
+        }
+        fn start_event_run(
+            &self,
+            id: &str,
+            inputs: &Inputs,
+            event: &crate::run_controls::StartEvent,
+        ) -> Result<String, String> {
+            let workflow = self.0.get_workflow(id).expect("read").expect("workflow");
+            let workflow = workflow.definition;
+            validate_dispatch_inputs(&self.0, &workflow, inputs)?;
+            let before = self.0.get_watcher("w").expect("read").expect("watcher");
+            let mut next = before.clone();
+            self.1(&mut next);
+            next.prepare_save(Some(&before));
+            self.0.upsert_watcher(&next).expect("save");
+            Engine::new(Arc::clone(&self.0), CancellationRegistry::default())
+                .start_for_event(&workflow, "run-1", inputs, event)
+                .map_err(|e| e.to_string())?;
+            Ok("run-1".into())
+        }
+    }
+    let edits: [(fn(&mut Watcher), bool); 3] = [
+        (|watcher| watcher.enabled = false, false),
+        (|watcher| watcher.pattern = Some("*.pdf".into()), false),
+        (|watcher| watcher.name = "Another name".into(), true),
+    ];
+    for (edit, begins) in edits {
+        let bench = Bench::new(WatcherKind::FolderChanged, "filePath", |_| {});
+        bench.check().await;
+        bench.drop_file("a.txt", "a");
+        bench.check().await;
+        let late: Arc<dyn RunStarter> = Arc::new(Late(Arc::clone(&bench.db), edit));
+        bench.check_with(late).await;
+        assert_eq!(bench.db.get_run("run-1").expect("read").is_some(), begins);
+        assert!(bench.inbox().is_empty(), "{:?}", bench.inbox());
+    }
+}
+
 #[test]
 fn a_find_has_a_short_name_for_a_message() {
     let named = |kind: &str, name: &str, value: &str| {
@@ -551,8 +691,24 @@ fn a_find_has_a_short_name_for_a_message() {
             "https://example.org/prices",
             "https://example.org/prices",
         ),
+        (
+            "filePaths",
+            r#"["/in/a.pdf","/in/sub/b.pdf"]"#,
+            "a.pdf, b.pdf",
+        ),
+        (
+            "entries",
+            r#"[{"title":"One","url":"https://example.org/1"},{"title":"Two"}]"#,
+            "One, Two",
+        ),
+        (
+            "entryList",
+            "Two\nhttps://example.org/2\n\nOne\nhttps://example.org/1",
+            "Two, One",
+        ),
+        ("mailFrom", "lina@example.org", "lina@example.org"),
     ] {
-        assert_eq!(named("x", name, value).as_deref(), Some(wanted));
+        assert_eq!(named("x", name, value).as_deref(), Some(wanted), "{name}");
     }
     assert_eq!(named("x", "mailSubject", " "), None);
     assert_eq!(

@@ -9,7 +9,7 @@ const NAMES: &[(&str, &str)] = &[
     ("ordernumber", "numerodecommande numerocommande ndecommande ncommande bestelnummer bestellingsnummer bestelnr ordernummer bestellnummer bestellnr auftragsnummer auftragsnr numerodepedido numeropedido nodepedido npedido ndepedido"),
     ("invoice", "facture factuur rechnung factura"),
     ("invoicenumber", "numerodefacture numerofacture ndefacture nfacture factuurnummer factuurnr rechnungsnummer rechnungsnr numerodefactura numerofactura nodefactura ndefactura nfactura"),
-    ("creditnote", "avoir notedecredit creditnota gutschrift rechnungskorrektur notadecredito abono"),
+    ("creditnote", "avoir notedecredit creditnota gutschrift rechnungskorrektur notadecredito abono facturarectificativa"),
     ("number", "numero nummer"),
     ("date", "datum fecha"),
     ("invoicedate", "datedefacture datefacture datedelafacture factuurdatum rechnungsdatum fechadefactura fechafactura"),

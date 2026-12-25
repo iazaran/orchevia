@@ -1639,6 +1639,19 @@ impl SqliteDb {
         if let Some(by) = execution.started_by.as_ref().filter(|_| origin.is_none()) {
             crate::other_ais::bind(&tx, workflow_id, id, by)?;
         }
+        if let (Some(event), Some(watcher)) = (&execution.event, inputs.get("automationId")) {
+            let found: Option<String> = (tx.query_row(
+                "SELECT definition FROM watchers WHERE id = ?1",
+                params![watcher],
+                |row| row.get(0),
+            ))
+            .optional()?;
+            let watcher = found.map(|raw| serde_json::from_str(&raw)).transpose()?;
+            if !watcher.is_some_and(|one| crate::scheduler::still_wanted(&one, workflow_id, event))
+            {
+                return Err(DbError::Refused(crate::scheduler::WATCHER_CHANGED.into()));
+            }
+        }
         tx.execute(
             "INSERT INTO runs (id, workflow_id, status, started_at, inputs, workflow_definition, execution_json, nested_definitions, parent_run_id, parent_result_id, item_index, owner, trial_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             params![
@@ -3187,7 +3200,12 @@ impl SqliteDb {
             // The runs that wait for it go first: once this one has failed,
             // another process could go on with them.
             match self.close_waiting_parents(&run_id) {
-                Ok(above) => closed.extend(above),
+                Ok(above) => {
+                    for id in &above {
+                        self.note_cut_short(id);
+                    }
+                    closed.extend(above);
+                }
                 Err(e) => eprintln!("[orchevia] could not close the runs above {run_id}: {e}"),
             }
             match self.close_stopped_run(&run_id, owner.as_deref()) {
@@ -3213,9 +3231,41 @@ impl SqliteDb {
         )?)
     }
 
-    /// All of it or nothing. `false` when another process was first.
+    /// Tell the Inbox about a run that was cut short, and note that the
+    /// services of the person do not know it yet.
+    fn cut_short_in(
+        conn: &Connection,
+        run_id: &str,
+        (title, body, workflow): &(String, String, String),
+    ) -> rusqlite::Result<()> {
+        Self::push_notification_in(conn, "failure", title, body, Some(run_id))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            params![crate::notify::later_key(run_id), workflow],
+        )?;
+        Ok(())
+    }
+
+    fn note_cut_short(&self, run_id: &str) {
+        let run = self.get_run(run_id).ok().flatten();
+        let Some(told) = run.and_then(|run| crate::ownership::cut_short(self, &run)) else {
+            return;
+        };
+        let noted = self.connection().and_then(|mut conn| {
+            let tx = conn.transaction()?;
+            Self::cut_short_in(&tx, run_id, &told)?;
+            Ok(tx.commit()?)
+        });
+        if let Err(e) = noted {
+            eprintln!("[orchevia] could not tell about the stopped run {run_id}: {e}");
+        }
+    }
+
+    /// All of it or nothing, with the message about it. `false` when another
+    /// process was first.
     fn close_stopped_run(&self, run_id: &str, owner: Option<&str>) -> DbResult<bool> {
         let now = Utc::now().to_rfc3339();
+        let told = (self.get_run(run_id)?).and_then(|run| crate::ownership::cut_short(self, &run));
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
         let closed = tx.execute(
@@ -3248,6 +3298,9 @@ impl SqliteDb {
             "Orchevia restarted before this feedback was handled. Go on with the run to handle it there.",
             &now,
         )?;
+        if let Some(told) = &told {
+            Self::cut_short_in(&tx, run_id, told)?;
+        }
         tx.commit()?;
         Ok(true)
     }
@@ -4048,10 +4101,19 @@ impl SqliteDb {
         body: &str,
         run_id: Option<&str>,
     ) -> DbResult<i64> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
+        let conn = self.connection()?;
+        Ok(Self::push_notification_in(
+            &conn, kind, title, body, run_id,
+        )?)
+    }
+
+    fn push_notification_in(
+        conn: &Connection,
+        kind: &str,
+        title: &str,
+        body: &str,
+        run_id: Option<&str>,
+    ) -> rusqlite::Result<i64> {
         conn.execute(
             "INSERT INTO notifications (kind, title, body, run_id, created_at, read)
              VALUES (?1, ?2, ?3, ?4, ?5, 0)",
@@ -4072,12 +4134,15 @@ impl SqliteDb {
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
         // A question that somebody answered, wherever they did, asks nothing any
-        // more. A run that waits again has a newer one.
+        // more. A run that waits again has a newer one, and one that waits for a
+        // run below it has nothing to answer itself.
         conn.execute(
             "UPDATE notifications SET read = 1
              WHERE read = 0 AND kind = 'approval' AND run_id IS NOT NULL
                AND (NOT EXISTS (SELECT 1 FROM runs
-                      WHERE runs.id = notifications.run_id AND runs.status = 'paused')
+                      WHERE runs.id = notifications.run_id AND runs.status = 'paused'
+                        AND (json_extract(runs.execution_json, '$.childPause') IS NULL
+                          OR json_extract(runs.execution_json, '$.questionsPause') IS NOT NULL))
                  OR EXISTS (SELECT 1 FROM notifications AS newer
                       WHERE newer.kind = 'approval' AND newer.run_id = notifications.run_id
                         AND newer.id > notifications.id))",
@@ -4422,6 +4487,17 @@ impl SqliteDb {
             params![prefix],
         )?;
         Ok(())
+    }
+
+    /// The settings whose name starts with `prefix`, without it, by name.
+    pub(crate) fn settings_below(&self, prefix: &str) -> DbResult<Vec<(String, String)>> {
+        let conn = self.connection()?;
+        let mut stmt = conn.prepare(
+            "SELECT substr(key, length(?1) + 1), value FROM settings
+             WHERE substr(key, 1, length(?1)) = ?1 ORDER BY key",
+        )?;
+        let rows = stmt.query_map([prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn get_notification_prefs(&self) -> DbResult<NotificationPrefs> {
@@ -5350,6 +5426,7 @@ mod upgrade_tests;
 
 #[cfg(test)]
 mod automation_tests {
+    use super::feedback_tests::db_with_run;
     use super::*;
     use crate::schedule::{Schedule, ScheduleKind, Watcher};
 
@@ -5493,6 +5570,30 @@ mod automation_tests {
         assert_eq!(db.list_notifications(10, false).expect("list").len(), 3);
     }
 
+    /// The run below asks in a message of its own.
+    #[test]
+    fn a_run_that_waits_for_another_one_asks_nothing_itself() {
+        let db = db_with_run(RunStatus::Paused);
+        db.push_notification("approval", "Yes?", "", Some("run-1"))
+            .expect("push");
+        let waits = |execution: serde_json::Value| {
+            db.connection()
+                .expect("db")
+                .execute(
+                    "UPDATE runs SET execution_json = ?1 WHERE id = 'run-1'",
+                    params![execution.to_string()],
+                )
+                .expect("execution");
+            db.list_notifications(10, true).expect("list").len()
+        };
+        let below = serde_json::json!({"runId": "below", "since": "2026-12-01T00:00:00Z"});
+        let asks = serde_json::json!({"since": "2026-12-01T00:00:00Z"});
+        assert_eq!(waits(serde_json::json!({})), 1);
+        let both = serde_json::json!({"childPause": below, "questionsPause": asks});
+        assert_eq!(waits(both), 1);
+        assert_eq!(waits(serde_json::json!({ "childPause": below })), 0);
+    }
+
     #[test]
     fn settings_and_prefs_round_trip() {
         let db = SqliteDb::open_in_memory().expect("open");
@@ -5613,7 +5714,7 @@ mod feedback_tests {
     use super::*;
     use crate::feedback;
 
-    fn db_with_run(status: RunStatus) -> SqliteDb {
+    pub(super) fn db_with_run(status: RunStatus) -> SqliteDb {
         let db = SqliteDb::open_in_memory().expect("open");
         let workflow = crate::workflow::sample_workflow();
         db.upsert_workflow(&workflow).expect("workflow");

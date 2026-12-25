@@ -3,7 +3,7 @@
 //! SQLite (`watch.rs`) and starts runs.
 
 use crate::github::GhRunner;
-use crate::schedule::Watcher;
+use crate::schedule::{Watcher, WatcherKind};
 use crate::scheduler::{
     watcher_setting_key, workflow_consumes_input, RunStarter, Scheduler, WatcherAction,
 };
@@ -59,6 +59,9 @@ pub(crate) fn summary(watcher: &Watcher, runs: &[String], waiting: usize, reason
 pub(crate) const CHANGED: &str =
     "This automation was changed while it looked. It looks again at the next check.";
 
+/// The note with what waited before a pause.
+const KEPT: &str = "kept";
+
 /// An event on its way into a run.
 #[derive(Debug, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,14 +99,98 @@ impl Scheduler {
             .map_err(|e| e.to_string())
     }
 
-    /// Start over: the next check only records what is there.
+    /// Forget everything: the next check only records what is there.
     pub(crate) fn forget_watch_state(&self, watcher: &Watcher) -> Result<(), String> {
-        for name in ["state", "dispatch"] {
+        for name in ["state", "dispatch", KEPT] {
             self.db
                 .delete_settings(&watcher_setting_key(watcher, name))
                 .map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    /// Begin anew after a pause: the next check records what is there. What
+    /// was found before the pause and still waited for its run is put aside.
+    pub(crate) fn start_over(&self, watcher: &Watcher) -> Result<(), String> {
+        self.recover_dispatch(watcher)?;
+        self.put_back(watcher)?;
+        let Some(mut state) = self.watch_state::<serde_json::Value>(watcher)? else {
+            return Ok(());
+        };
+        let waiting = state["waiting"].take();
+        let is_empty = (waiting.as_array().map(Vec::is_empty))
+            .or(waiting.as_object().map(serde_json::Map::is_empty));
+        if is_empty.unwrap_or(true) {
+            return self.forget_watch_state(watcher);
+        }
+        // A folder also says which of the files it knew in an older version.
+        if let (Some(seen), Some(files)) = (state["seen"].as_object_mut(), waiting.as_object()) {
+            seen.retain(|path, _| files.contains_key(path));
+        }
+        let kept = serde_json::json!({
+            "waiting": waiting,
+            "seen": state["seen"],
+            "arrivals": state["arrivals"],
+            "validity": state["validity"],
+        });
+        let note = (watcher_setting_key(watcher, KEPT), kept.to_string());
+        let state = watcher_setting_key(watcher, "state");
+        (self.db.replace_settings(&[note], Some(&state))).map_err(|e| e.to_string())
+    }
+
+    /// The check after a pause knows what is there: what waited before the
+    /// pause waits again.
+    pub(crate) fn put_back(&self, watcher: &Watcher) -> Result<(), String> {
+        let key = watcher_setting_key(watcher, KEPT);
+        let Some(raw) = self.db.get_setting(&key).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        let kept: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+        let state = match watcher.kind {
+            WatcherKind::FolderChanged => self.with_kept(watcher, &kept, FolderState::put_back),
+            WatcherKind::ChecksFailed => self.with_kept(watcher, &kept, CheckState::put_back),
+            WatcherKind::NewIssue => self.with_kept(watcher, &kept, IssueState::put_back),
+            // Each of the others has a list, the oldest first.
+            _ => self.with_kept(
+                watcher,
+                &kept,
+                |state: &mut serde_json::Value, kept: serde_json::Value| {
+                    // Otherwise the numbers of the mails mean something else now.
+                    if state["validity"] == kept["validity"] {
+                        let mut all = kept["waiting"].as_array().cloned().unwrap_or_default();
+                        for one in state["waiting"].as_array().into_iter().flatten() {
+                            if !all.contains(one) {
+                                all.push(one.clone());
+                            }
+                        }
+                        state["waiting"] = all.into();
+                    }
+                },
+            ),
+        }?;
+        let Some(state) = state else {
+            return Ok(());
+        };
+        let note = (watcher_setting_key(watcher, "state"), state);
+        (self.db.replace_settings(&[note], Some(&key))).map_err(|e| e.to_string())
+    }
+
+    /// The state as it is with what was put aside, or `None` before the check.
+    fn with_kept<S: Serialize + DeserializeOwned, K: DeserializeOwned + Default>(
+        &self,
+        watcher: &Watcher,
+        kept: &serde_json::Value,
+        add: impl FnOnce(&mut S, K),
+    ) -> Result<Option<String>, String> {
+        let Some(mut state) = self.watch_state::<S>(watcher)? else {
+            return Ok(None);
+        };
+        add(
+            &mut state,
+            serde_json::from_value(kept.clone()).unwrap_or_default(),
+        );
+        let raw = serde_json::to_string(&state).map_err(|e| e.to_string())?;
+        Ok(Some(raw))
     }
 
     /// When a check last looked at everything. `last_checked_at` also moves
@@ -344,6 +431,10 @@ impl Scheduler {
                 ready.push((target, failed));
             }
         }
+        // A pause must not lose the ones that find no free place now.
+        state.waiting = (ready.iter())
+            .map(|(target, _)| (target.key.clone(), target.sha.clone()))
+            .collect();
         self.save_watch_state(watcher, &state)?;
         if ready.is_empty() {
             return quiet(if state.early.is_empty() {
@@ -426,6 +517,8 @@ impl Scheduler {
             ready.push(issue);
         }
         state.trim();
+        // A pause must not lose the ones that find no free place now.
+        state.waiting = ready.iter().map(|issue| issue.number).collect();
         self.save_watch_state(watcher, &state)?;
         if ready.is_empty() {
             return quiet(if own.is_empty() {
@@ -450,6 +543,7 @@ impl Scheduler {
             ]);
             let before = state.clone();
             state.handled.insert(issue.number);
+            state.waiting.remove(&issue.number);
             let run = self.start_claimed(starter, watcher, &before, &state, event, budget)?;
             started.push(format!("issue #{} → {run}", issue.number));
         }

@@ -289,7 +289,7 @@ pub fn validate_dispatch_inputs(
                 || watcher.workflow_id != workflow.id
                 || (watcher.kind.gives_place() && inputs.get("repoDir") != Some(&watcher.repo_dir))
             {
-                return Err("Watcher was disabled or changed during dispatch.".into());
+                return Err(WATCHER_CHANGED.into());
             }
             validate_watcher_definition(db, workflow, &watcher)?;
             watcher_inputs(workflow, &watcher, Some(inputs))?
@@ -303,6 +303,17 @@ pub fn validate_dispatch_inputs(
         );
     }
     Ok(())
+}
+
+/// The person paused or changed a watcher in the moment it started a run.
+pub(crate) const WATCHER_CHANGED: &str = "Watcher was disabled or changed during dispatch.";
+
+/// Whether the run of an event may begin, in the step that creates it: the
+/// watcher still looks for that, and nobody paused it since it looked.
+pub(crate) fn still_wanted(watcher: &Watcher, workflow_id: &str, event: &StartEvent) -> bool {
+    watcher.enabled
+        && watcher.workflow_id == workflow_id
+        && crate::standing::digest(&watcher.scope()) == event.scope
 }
 
 /// The last look at the workflows below, on the copies the run keeps: one of
@@ -725,7 +736,11 @@ impl Scheduler {
                 // now is known, it is not news. That is noted before the first
                 // look: whatever happens during it, nothing starts over again.
                 if watcher.last_checked_at.is_none() {
-                    let _ = self.forget_watch_state(&watcher);
+                    if let Err(e) = self.start_over(&watcher) {
+                        // It stays due.
+                        eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+                        continue;
+                    }
                     watcher.last_checked_at = Some(now);
                     if !matches!(self.db.record_watcher_check(&before, &watcher), Ok(true)) {
                         continue;
@@ -756,6 +771,9 @@ impl Scheduler {
                 continue;
             }
             let outcome = self.poll_watcher(starter, &watcher, now, budget).await;
+            if let Err(e) = self.put_back(&watcher) {
+                eprintln!("[scheduler] watcher '{}': {e}", watcher.name);
+            }
             watcher.more = self.keeps_waiting(&watcher);
             if outcome.is_ok() {
                 watcher.start_with_newest = false;

@@ -170,6 +170,8 @@ impl Alerts {
         orchevia_core::notify::set_forwarder(move |event| {
             let _ = sender.try_send(event);
         });
+        // What was found out before anybody could send it.
+        orchevia_core::notify::send_waiting(&alerts.db);
         alerts.carry_messages();
         let worker = Arc::clone(&alerts);
         tauri::async_runtime::spawn(async move {

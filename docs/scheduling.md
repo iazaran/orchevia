@@ -423,7 +423,8 @@ These kinds share a few rules:
   check after you change what the watcher watches or which workflow it runs, and
   for the first check after a pause. Watchers of folders and sites can do more:
   when you resume one, Orchevia shows what came in the pause, and you choose
-  whether the workflow works with it or starts from now.
+  whether the workflow works with it or starts from now. What was found before a
+  pause and still waited for its run gets it after the pause.
 - What happened while Orchevia was closed is found at the next check.
 - Each event starts at most one run, also after a restart. It is written down
   before the run starts. If the start is refused, for example because an input is

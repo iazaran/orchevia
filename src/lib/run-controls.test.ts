@@ -139,6 +139,30 @@ describe('run controls', () => {
     expect(entries[1]?.offsetMs).toBe(0);
     expect(entries.find((e) => e.id === 3)?.durationMs).toBe(4000);
   });
+  it('ends the wait of a question where a round does its step again', () => {
+    const run: StoredRun = {
+      id: 'r',
+      workflowId: 'w',
+      status: 'paused',
+      startedAt: '2026-10-08T00:00:00Z',
+    };
+    const at = (second: number): string => `2026-10-08T00:00:${String(second)}Z`;
+    const rows = [
+      { ...row(1, 'gate', 'paused'), startedAt: at(10) },
+      {
+        ...row(2, '__feedback', 'correcting'),
+        startedAt: at(15),
+        structuredJson: JSON.stringify({
+          feedbackRound: { round: 0, roots: ['a'], affected: ['gate'] },
+        }),
+      },
+      { ...row(3, 'gate', 'paused'), startedAt: at(20) },
+      { ...row(4, 'gate', 'approved'), startedAt: at(50) },
+    ];
+    const waits = timelineEntries(run, rows, Date.parse(at(59)));
+    expect(waits.map((entry) => entry.durationMs)[0]).toBe(5000);
+    expect(waits.map((entry) => entry.durationMs)[2]).toBe(30000);
+  });
   it('routes every failure label the engine accepts, including "on error"', () => {
     const recovery: Workflow = {
       ...workflow,

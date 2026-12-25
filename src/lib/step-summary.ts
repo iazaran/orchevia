@@ -559,11 +559,14 @@ function executionLabels(
     for (const [at, r] of before.entries()) {
       const plan = r.nodeId === '__feedback' ? metadataOf(r).feedbackRound : undefined;
       if (!isRecord(plan)) continue;
-      const affected = Array.isArray(plan.affected) ? plan.affected : [];
-      if (!affected.includes(row.nodeId)) continue;
+      const news = plan.reason === 'newVersion';
+      // The steps that read the new version are its roots. A root of feedback
+      // is the correction, which says so itself.
+      const again = [plan.affected, news ? plan.roots : []];
+      if (!again.some((ids) => Array.isArray(ids) && ids.includes(row.nodeId))) continue;
       since = at + 1;
       round = typeof plan.round === 'number' ? plan.round : null;
-      looksAgain = plan.reason === 'newVersion';
+      looksAgain = news;
     }
     const finished = (r: StoredNodeResult): boolean =>
       r.nodeId === row.nodeId &&
