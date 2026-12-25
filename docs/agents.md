@@ -96,7 +96,7 @@ no agent of its own.
   Playbooks stays chosen. Template role pickers mark a profile whose CLI is not
   found here.
 
-![Profiles grouped by provider with setup checks and plan settings](./images/agents.webp)
+![The AIs of each program, with a check of the setup and a link to plan and usage](./images/agents.webp)
 
 ## Supported CLIs
 

@@ -115,7 +115,7 @@ scratch** to open a blank workflow. Under **Your workflows**, select a graph or
 name to edit one of your six most recently updated workflows. **Run** opens
 its run setup separately.
 
-![Home with a workflow prompt, suggested goals and the next scheduled run](./images/home.webp)
+![Home with the question what you want done, a note that waits, the next start and shortcuts](./images/home.webp)
 
 ## Do a task once, then let it repeat
 
@@ -245,7 +245,7 @@ report link** lets others [read it in a browser](./connected-workspace.md#share-
 A completed step alone cannot
 confirm that a draft, review or other external action was submitted.
 
-![A Product Launch Kit report with the five files returned by the workflow](./images/run-files.webp)
+![The five files of a Product Launch Kit run](./images/run-files.webp)
 
 - Images use your agent's own image tool: Codex makes real images on a ChatGPT
   plan with no API key; other agents draw SVG illustrations instead.

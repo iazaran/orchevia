@@ -231,7 +231,7 @@ running app can see (names only, never values), and lists tools you can call.
 Save the server, choose **Check this app**, then select the server and one of its
 tools in an **App tool** step. Jira and Shortcut also work in a **Ticket** step.
 
-![Saved MCP servers including Microsoft Learn and OpenAI Docs](./images/settings-apps.webp)
+![Business apps, mailboxes, and the apps that an AI step can use](./images/settings-apps.webp)
 
 The list leaves out setups you already saved (they are named under it, with
 **Add another one** for a second copy), and each saved server says which setup it

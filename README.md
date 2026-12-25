@@ -18,7 +18,7 @@
 [Getting started](./docs/getting-started.md) · [Docs](./docs/architecture.md) ·
 [Changelog](./CHANGELOG.md) · [Report an issue](https://github.com/iazaran/orchevia/issues/new/choose)
 
-<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the canvas. The Deep review step shows a discount bug and the follow-up review confirming the fix." width="100%" />
+<img src="./docs/images/run-on-canvas.webp" alt="Ticket to Draft PR on the map. The deep review found that a discount was lost, and the review after the fix has no further findings." width="100%" />
 
 </div>
 
@@ -233,9 +233,9 @@ updates. See the [changelog](./CHANGELOG.md) for everything else and for earlier
 Not sure whether it fits? [Compare it yourself](comparison/README.md) with the same 18 cases, for
 Orchevia, another tool or doing it by hand.
 
-<img src="./docs/images/home.webp" alt="Home with a workflow prompt, recent runs, usage and a review waiting for a decision." width="100%" />
+<img src="./docs/images/home.webp" alt="Home asks what you want done. A note waits for a decision, with shortcuts to the work that comes back." width="100%" />
 
-<img src="./docs/images/run-files.webp" alt="The Product Launch Kit report and five returned files, including the landing page, launch email and ads spreadsheet." width="100%" />
+<img src="./docs/images/run-files.webp" alt="The Product Launch Kit with its five files: the landing page, the posts, the email, the ads and the positioning." width="100%" />
 
 ## See it in action
 
@@ -243,17 +243,16 @@ Orchevia, another tool or doing it by hand.
 <tr>
 <td width="50%" valign="top">
 
-**Edit on a canvas.** Every node has an inspector: agent profile, prompt with
-`{{variables}}`, required tools, session reuse, timeouts and loop bounds. Simple JSON
-stays in sync, in an editor that colors it and points at mistakes.
+**See it as steps or as a map.** The list of steps reads from top to bottom. The map shows
+every way at once. Select a step to change what it does, which AI does it and what it may use.
 
-<img src="./docs/images/editor-inspector.webp" alt="The Implement step selected on the workflow canvas with its Claude Code profile, prompt, tool permissions and session settings." />
+<img src="./docs/images/editor-inspector.webp" alt="The step Implement selected on the map, with its task, its AI, its questions and its checks beside it." />
 
 </td>
 <td width="50%" valign="top">
 
-**Compare step durations.** Timing puts each attempt on one axis. See which
-reviews overlapped and how long the workflow waited for approval.
+**See where the time went.** **Timing** puts each step on one line: which reviews ran at the
+same time, and how long the workflow waited for you.
 
 <img src="./docs/images/run-timeline.webp" alt="Timing bars for two rounds of parallel reviews, a fix and human approval in Ticket to Draft PR." />
 
@@ -262,28 +261,28 @@ reviews overlapped and how long the workflow waited for approval.
 <tr>
 <td width="50%" valign="top">
 
-**Know what it used.** AI attempts, tokens and tool calls per workflow, profile and
-model. CLI-reported dollar estimates stay separate from what you actually pay.
+**Know what it costs.** AI attempts and costs for each workflow and each AI. What your plan
+costs stays apart from the API value that an AI reports.
 
-<img src="./docs/images/usage.webp" alt="Usage and costs for the last 30 days with estimated plan costs and CLI-reported API values by provider." />
+<img src="./docs/images/usage.webp" alt="Usage and costs of 30 days: the estimated cost of each AI, the API value that it reports, and how often AIs worked on each day." />
 
 </td>
 <td width="50%" valign="top">
 
-**Profiles per role.** Give your planner, maker and reviewers different models,
-effort levels and permissions. Use **Find an AI to install** to explore other tools.
+**An AI for each kind of work.** Let one AI write and another one check, each with its own
+model and permissions. **Find an AI to install** shows the others.
 
-<img src="./docs/images/agents.webp" alt="AI agents grouped under Claude Code, Codex and Gemini CLI, with filters, profile checks and a link to plan settings." />
+<img src="./docs/images/agents.webp" alt="AI agents under Claude Code, Codex, Gemini CLI and AI services, with filters, a check of the setup and a link to plan and usage." />
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-**Connect tools in one form.** Pick one of 123 MCP setups: it fills in the command, shows
-how to sign in, writes the `export` lines for your shell and lists the tools to call.
+**Connect your apps.** 17 business apps work in a step without any AI. 123 more setups are for
+the apps that your AI may use. Each one says how you sign in.
 
-<img src="./docs/images/mcp-setups.webp" alt="The MCP setup picker with search, categories and sign-in requirements for Google Workspace, Slack and other services." />
+<img src="./docs/images/mcp-setups.webp" alt="Add an app: business apps such as Odoo and Pennylane, and apps for an AI step such as Google Workspace and Slack, with how you sign in." />
 
 </td>
 <td width="50%" valign="top">
@@ -292,17 +291,17 @@ how to sign in, writes the `export` lines for your shell and lists the tools to 
 and data, or for mail, news and invoices that start by themselves. Many bring made-up examples, so
 you can test them first. If nothing matches, **Draft from this search** starts from your words.
 
-<img src="./docs/images/templates.webp" alt="Templates with First Workflow and Notes to a Follow-up Email shortcuts, filters and cards showing the required inputs." />
+<img src="./docs/images/templates.webp" alt="Templates with shortcuts to A Draft Reply for Every Mail and Morning News Brief, filters, and cards that say what each one asks for." />
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-**Find the step that needs you.** The page of a run shows each step with its
-result. Select one for what it did, or open **Timing** to compare earlier attempts.
+**Find the step that needs you.** Open a run and select a step under **Timing** to read its
+result, also those of earlier tries.
 
-<img src="./docs/images/activity.webp" alt="The page of a run with the result and the time of each step." />
+<img src="./docs/images/activity.webp" alt="A run: the deep review found that a discount was lost, and the next step fixed it." />
 
 </td>
 <td width="50%" valign="top">
@@ -320,7 +319,7 @@ The screenshots show the browser build with fictional projects and run data.
 
 ## Generate a workflow from a goal
 
-<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A client follow-up draft with separate profile pickers for writing a French email and checking dates before approval." />
+<img align="right" width="380" src="./docs/images/generate-dialog.webp" alt="A draft of a workflow with one AI that writes an email in French, another one that checks dates and promises, and an approval." />
 
 1. Open **Workflows → ✦ Generate**, choose **Who drafts it** (an AI profile, or the AI CLI you
    use), and optionally point it at
