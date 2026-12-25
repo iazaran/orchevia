@@ -206,6 +206,30 @@ scripts/app-walk/headless.sh "$(mktemp -d)" \
 It needs `gnome-shell` 41 or newer and `gdbus`. It is not part of CI. macOS and Windows have no
 such walk yet, so how the window shows, hides and signs in is not checked there.
 
+### The 18 cases of the comparison
+
+`scripts/app-walk/field.mjs` goes through the cases of `comparison/cases.json` in the finished
+app, as a person does: it presses buttons by their words, fills in forms and looks at the real
+files, table rows and comments afterwards. The AIs, GitHub and the place for comments are small
+programs of this computer, so it needs no account and no network. It prints one line for each case
+and ends with an error when one failed:
+
+```sh
+scripts/app-walk/headless.sh "$(mktemp -d)" \
+  node scripts/app-walk/field.mjs target/debug/orchevia pictures
+```
+
+Add `a`, `b`, `c` or `d` at the end for some of the four jobs, or `x` for two short moments that
+it tries many times: the app ends, or somebody pauses, while a watcher tells about a file.
+`APP_WALK_VIEW=simple` goes through everything in the simple view. All words that it looks for
+are in `scripts/app-walk/field/words.mjs`. The walk is not part of CI.
+
+Case B5 needs phones that are paired with the computer. Give it `APP_WALK_SERVICE`, a folder with a
+copy of the web service, and an app that was built with
+[the address of a local service](./connected-workspace.md#developer-checks). It then starts the
+service, a password store and two Chrome windows of its own, and needs `google-chrome` and
+`gnome-keyring-daemon`. Without the folder, B5 says that it is not possible here.
+
 ## Windows preview (`.github/workflows/windows.yml`)
 
 Pull requests that touch Rust or packaging files also run on Windows: Clippy and the
