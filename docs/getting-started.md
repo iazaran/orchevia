@@ -446,7 +446,7 @@ requirements, check each profile, and accept only the graph you intend to run.
 Explicit instructions such as “CLI only” override the native-node preference.
 Unsupported integration operations may need Command nodes or manual steps.
 
-Open **Files, tools and failure paths**. The preview distinguishes existing
+Open **Files, programs and what happens when a step fails**. The preview distinguishes existing
 inputs from files created by previous steps. The desktop checks names on the
 search path and file metadata inside the chosen repository. Outside files,
 dynamic paths and uncertain dependencies need review. Check the age and
