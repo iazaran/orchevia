@@ -543,53 +543,103 @@ fn is_moment(word: &str) -> bool {
 /// What websites put in the place of a digit.
 const MASKS: &str = "·•*∙●⋅○■▪‧･＊";
 
-/// A heading with `xxxx` wherever a website hides digits: `•••• 1234`, `* * * *
-/// 1234`, `•1234`, `1234****5678`, `22XX`, `1234…5678`, `1234…` and `...1234`.
-fn unmasked(heading: &str) -> String {
+/// How often this sign stands here, also with spaces between, and how many
+/// characters that takes.
+fn repeated(rest: &[char]) -> (usize, usize) {
+    let same = |c: char| {
+        rest.first()
+            .is_some_and(|sign| c.eq_ignore_ascii_case(sign))
+    };
+    let run = rest.iter().take_while(|c| same(**c) || c.is_whitespace());
+    let run = &rest[..run.count()];
+    let last = run.iter().rposition(|c| same(*c)).unwrap_or(0);
+    (run.iter().filter(|c| same(**c)).count(), last + 1)
+}
+
+/// `Order 1…10 of 23` as `Order 1–10 of 23`.
+fn paged(heading: &str) -> String {
     let chars: Vec<char> = heading.chars().collect();
     let (mut out, mut at) = (String::new(), 0);
     while let Some(&sign) = chars.get(at) {
-        let rest = &chars[at..];
-        // The same sign again and again, also with spaces.
-        let run = rest.iter().take_while(|c| **c == sign || c.is_whitespace());
-        let run = run.count();
-        let last = rest[..run].iter().rposition(|c| *c == sign).unwrap_or(0);
-        let len = last + 1;
-        let is_digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
-        let is_next = is_digit(rest.get(len));
-        let after_digit = out.ends_with(|c: char| c.is_ascii_digit());
-        let hides = match sign {
-            _ if MASKS.contains(sign) => last > 0 || is_next || after_digit,
-            '…' | '.' => {
-                let spaced = rest[..len].iter().any(|c| c.is_whitespace());
-                let then = rest[len..].iter().find(|c| !c.is_whitespace());
-                let between = out.trim_end().ends_with(|c: char| c.is_ascii_digit());
-                let is_run = sign == '…' || last > 0;
-                is_run && (between || is_next || (spaced && is_digit(then)))
-            }
-            'x' | 'X' => {
-                let is_x = |c: &&char| c.eq_ignore_ascii_case(&'x');
-                let many = rest.iter().take_while(is_x).count();
-                if many > 1 && (after_digit || is_digit(rest.get(many))) {
-                    out.push_str(" xxxx ");
-                    at += many;
-                    continue;
-                }
-                false
-            }
-            _ => false,
-        };
-        if !hides {
+        let (times, len) = repeated(&chars[at..]);
+        let is_dots = sign == '…' || (sign == '.' && times > 1);
+        if is_dots && is_page(&out, &chars[at + len..]) {
+            out.push('–');
+            at += len;
+        } else {
             out.push(sign);
             at += 1;
-            continue;
         }
-        // `Order 1…10 of 23` is `Order 1–10 of 23`.
-        let is_page = ['…', '.'].contains(&sign) && is_page(&out, &rest[len..]);
-        out.push_str(if is_page { "–" } else { " xxxx " });
-        at += len;
     }
     out
+}
+
+/// Whether a website hides digits in this heading: `•••• 1234`, `* * * * 1234`,
+/// `•1234`, `1234****5678`, `22XX`, `xx 1234`, `1234…` and `... 1234`.
+fn hides_digits(heading: &str) -> bool {
+    let chars: Vec<char> = heading.chars().collect();
+    let is_digit = |c: Option<&char>| c.is_some_and(char::is_ascii_digit);
+    let is_letter = |c: Option<&char>| c.is_some_and(|c| c.is_alphabetic());
+    let hides = |at: usize| {
+        let (times, len) = repeated(&chars[at..]);
+        let before = at.checked_sub(1).and_then(|at| chars.get(at));
+        let after = &chars[at + len..];
+        match chars[at] {
+            sign if MASKS.contains(sign) => {
+                // `Orders · 12` has a sign between two words.
+                let number = after.iter().skip_while(|c| c.is_whitespace());
+                let is_long = number.take_while(|c| c.is_ascii_digit()).count() > 3;
+                times > 1 || is_long || is_digit(before) || is_digit(after.first())
+            }
+            '…' => true,
+            '.' | '#' | '_' | '×' => times > 1,
+            '-' => times > 2,
+            'x' | 'X' => times > 1 && !is_letter(before) && !is_letter(after.first()),
+            _ => false,
+        }
+    };
+    chars.iter().any(char::is_ascii_digit) && (0..chars.len()).any(hides)
+}
+
+/// What stays of a heading that hides digits. Any number in it can say whose list
+/// it is, so only a clear end can change: `(12)`, and after a sign `May 2026`,
+/// `12 entries` and `11–20 of 23`.
+fn beside_hidden(heading: &str, exact: bool) -> &str {
+    let is_word = |text: &str| {
+        let last = text.split_whitespace().next_back().unwrap_or_default();
+        last.ends_with(char::is_alphanumeric) && !last.to_lowercase().ends_with('x')
+    };
+    let mut left = heading.trim_end();
+    if let Some((before, count)) = left.strip_suffix(')').and_then(|all| all.rsplit_once('(')) {
+        let is_short = (1..=3).contains(&count.len());
+        if is_short && count.chars().all(|c| c.is_ascii_digit()) && is_word(before) {
+            left = before.trim_end();
+        }
+    }
+    let ends = [" – ", " — ", " - ", " | ", " · ", " • ", ": ", ", "];
+    let end = ends
+        .iter()
+        .filter_map(|sign| Some((left.rfind(sign)?, sign.len())));
+    let Some((at, len)) = end.max().filter(|_| !exact) else {
+        return left;
+    };
+    let words: Vec<&str> = left[at + len..].split_whitespace().collect();
+    let is_number = |text: &str| text.chars().all(|c| c.is_ascii_digit() || ",.".contains(c));
+    let changes = match words[..] {
+        [month, year] if is_date_word(month) => {
+            matches!(year.parse::<u32>(), Ok(1900..=2199))
+        }
+        [count, what] => is_number(count) && is_one_of(COUNTED, what),
+        [page, of, all] if is_between(of) => page
+            .split_once(['–', '-'])
+            .is_some_and(|(from, to)| is_range(from, to, all)),
+        _ => false,
+    };
+    if changes && is_word(&left[..at]) {
+        left[..at].trim_end()
+    } else {
+        left
+    }
 }
 
 /// `11…20 of 23`, with what stands before and after the dots. Only real pages
@@ -620,7 +670,7 @@ fn is_range(from: &str, to: &str, all: &str) -> bool {
     let (Some(from), Some(to), Some(all)) = (number(from), number(to), number(all)) else {
         return false;
     };
-    let size = (to + 1).saturating_sub(from);
+    let size = to.saturating_add(1).saturating_sub(from);
     (1..=500).contains(&size) && to <= all && ((from - 1) % size == 0 || to == all)
 }
 
@@ -647,115 +697,12 @@ fn words_of(heading: &str) -> Vec<(&str, &str)> {
     words
 }
 
-/// The `xxxx` of a number that a website hides.
-fn is_hidden(word: &str) -> bool {
-    word.chars().all(|c| c.eq_ignore_ascii_case(&'x'))
-}
-
-/// Whether the digits next to these are hidden, whatever else the heading says:
-/// `xxxx 1234 Transactions`, `Card 1234 xxxx`, `Card x x x x 1234`.
-fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
-    let joins = |gap: &str| !gap.contains(['(', ',', ';', '|']);
-    let before = (1..=at)
-        .rev()
-        .map(|here| (words[here].0, words[here - 1].1));
-    let hides = |next: &mut dyn Iterator<Item = (&str, &str)>| {
-        let hidden = next.take_while(|(gap, word)| joins(gap) && is_hidden(word));
-        hidden.map(|(_, word)| word.len()).sum::<usize>() > 2
-    };
-    hides(&mut before.into_iter()) || hides(&mut words[at + 1..].iter().copied())
-}
-
-/// Whether a heading hides digits anywhere. Then each number in it can belong to
-/// the hidden one, as the 4111 of `4111 22xx xxxx 1234`.
-fn hides_digits(words: &[(&str, &str)]) -> bool {
-    let mut length = 0;
-    words.iter().any(|(_, word)| {
-        length = if is_hidden(word) {
-            length + word.len()
-        } else {
-            0
-        };
-        length > 2
-    })
-}
-
-/// Whether a number next to hidden digits surely says nothing about them: `(12)`,
-/// `12 entries`, `: 12 orders`, a date with its year, and `1–10 of 23`.
-fn only_counts(words: &[(&str, &str)], at: usize) -> bool {
-    let (gap, word) = words[at];
-    let near = |more: isize| words.get(at.checked_add_signed(more)?).copied();
-    let next = near(1);
-    let is_next_to_hidden = |more| near(more).is_some_and(|(_, word)| is_hidden(word));
-    if is_next_to_hidden(-1) || is_next_to_hidden(1) {
-        return false;
-    }
-    let in_brackets = gap.ends_with('(') && next.is_none_or(|(gap, _)| gap.starts_with(')'));
-    let counted = next.is_some_and(|(space, next)| {
-        let is_word = space.trim().is_empty() && next.chars().all(char::is_alphabetic);
-        let is_apart = gap.contains([':', ',', ';', '|', '–', '—', '-', '·']);
-        is_one_of(COUNTED, next) || (is_word && is_apart)
-    });
-    let number = word.trim_end_matches(char::is_alphabetic).parse::<u32>();
-    let is_date = |more| near(more).is_some_and(|(_, word)| is_date_word(word));
-    let in_date = match number {
-        Ok(1..=31) => is_date(-1) || is_date(1),
-        Ok(1900..=2199) => is_date(-1) || (is_date(-2) && near(-1).is_some_and(is_day)),
-        _ => false,
-    };
-    let year = |part: &str| part.len() == 4 && part.starts_with(['1', '2']);
-    let is_whole = word.contains(':') || word.split(['/', '.', '-']).any(year);
-    in_brackets || counted || in_date || (is_moment(word) && is_whole) || in_page(words, at)
-}
-
-/// The 24 of `December 24, 2026`.
-fn is_day((_, word): (&str, &str)) -> bool {
-    let number = word.trim_end_matches(char::is_alphabetic).parse::<u32>();
-    number.is_ok_and(|number| (1..=31).contains(&number))
-}
-
-/// Whether a number is one of `1–10 of 23` or `1 of 23`, with nothing hidden
-/// beside them.
-fn in_page(words: &[(&str, &str)], at: usize) -> bool {
-    let is_free = |from: usize, to: usize| {
-        let is_digit = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
-        let is_near = |at: usize| words.get(at).is_some_and(|(_, word)| is_hidden(word));
-        let before = from.checked_sub(1);
-        // `4111 1–10 of 23` can be one number, `1234 – 1–10 of 23` is two.
-        let is_joined = words
-            .get(from)
-            .is_some_and(|(gap, _)| gap.trim().is_empty());
-        let is_part = before
-            .is_some_and(|before| (is_joined && is_digit(words[before].1)) || is_near(before));
-        !is_part && !is_near(to + 1)
-    };
-    let word = |at: usize| words.get(at).map_or("", |(_, word)| *word);
-    let is_dash = |at: usize| {
-        let gap = words.get(at).map_or("", |(gap, _)| gap.trim());
-        ["–", "—", "-"].contains(&gap)
-    };
-    let long = |from: usize| {
-        let is_one = is_dash(from + 1) && is_between(word(from + 2));
-        is_one && is_free(from, from + 3) && is_range(word(from), word(from + 1), word(from + 3))
-    };
-    let short = |from: usize| {
-        let is_one = is_between(word(from + 1)) && is_free(from, from + 2);
-        is_one && is_range(word(from), word(from), word(from + 2))
-    };
-    let from = |back: usize| at.checked_sub(back);
-    [0, 1, 3].into_iter().filter_map(from).any(long)
-        || [0, 2].into_iter().filter_map(from).any(short)
-}
-
 /// Whether the word at this place belongs to a word like `Account`, with
 /// nothing but `ending in` and the like between them. A year can do so too:
 /// some accounts end in 2026.
 fn is_told(words: &[(&str, &str)], at: usize) -> bool {
     let near = |c: char| c.is_whitespace() || ".:°'\"“”„«»*•…-–—".contains(c);
     let gap = words[at].0;
-    if is_masked(words, at) {
-        return true;
-    }
     let Some(before) = at.checked_sub(1) else {
         return false;
     };
@@ -776,7 +723,7 @@ fn is_told(words: &[(&str, &str)], at: usize) -> bool {
     }
     let start = words[..at].iter().rposition(|(_, word)| is_naming(word));
     let between = &words[start.map_or(0, |start| start + 1)..at];
-    let is_end = |word: &str| is_one_of(ENDING, word) || is_one_of(LAST, word) || is_hidden(word);
+    let is_end = |word: &str| is_one_of(ENDING, word) || is_one_of(LAST, word);
     let joins = |(gap, word): &(&str, &str)| {
         !gap.contains(['|', '·']) && (is_end(word) || is_one_of(JOINING, word))
     };
@@ -794,8 +741,7 @@ fn is_told(words: &[(&str, &str)], at: usize) -> bool {
 /// is still the same, or it is another list.
 fn is_name(words: &[(&str, &str)], at: usize) -> bool {
     let (gap, word) = words[at];
-    // `•••• 0012 – May 2026` is no day of May.
-    if gap.contains(['#', '№']) || is_masked(words, at) {
+    if gap.contains(['#', '№']) {
         return true;
     }
     if !is_told(words, at) || is_moment(word) {
@@ -829,9 +775,8 @@ fn lasting(heading: &str) -> Vec<&str> {
     let words = words_of(heading);
     // `Orders you may cancel` has no date.
     let dated = words.iter().any(|(_, word)| is_count(word));
-    let hides = hides_digits(&words);
     let changes = |at: usize| match words[at].1 {
-        word if is_count(word) => !is_name(&words, at) && (!hides || only_counts(&words, at)),
+        word if is_count(word) => !is_name(&words, at),
         word => dated && is_date_word(word),
     };
     let left = (0..words.len()).filter(|at| !changes(*at));
@@ -859,13 +804,15 @@ fn uncounted(heading: &str) -> String {
 /// Whether both headings are the same one. `exact`: another list of the page
 /// differed only in its numbers, so they say which one it is: `Invoices 2025`.
 fn same_heading(shown: &str, now: &str, exact: bool) -> bool {
-    let (one, two) = (unmasked(shown), unmasked(now));
-    let other = if exact {
-        uncounted(&one) != uncounted(&two)
+    let (one, two) = (paged(shown), paged(now));
+    let is_same = if hides_digits(&one) || hides_digits(&two) {
+        beside_hidden(&one, exact) == beside_hidden(&two, exact)
+    } else if exact {
+        uncounted(&one) == uncounted(&two)
     } else {
-        lasting(&one) != lasting(&two)
+        lasting(&one) == lasting(&two)
     };
-    !shown.is_empty() && !now.is_empty() && (shown == now || !other)
+    !shown.is_empty() && !now.is_empty() && (shown == now || is_same)
 }
 
 /// Whether another list of the page has this heading with other numbers.
@@ -1218,6 +1165,26 @@ mod tests {
         }
     }
 
+    /// Two lists of the page with one name and other months: then the month says
+    /// which one it is, and hidden digits stay as strict as ever.
+    #[test]
+    fn a_month_can_name_a_list_beside_hidden_digits() {
+        let same = |shown: &str, now: &str| same_heading(shown, now, true);
+        assert!(same(
+            "•••• 1234 – May 2026 (12)",
+            "•••• 1234 – May 2026 (7)"
+        ));
+        assert!(!same("•••• 1234 – May 2026", "•••• 1234 – June 2026"));
+        for (shown, now) in [
+            ("**** (1234) – May 2026", "**** (5678) – May 2026"),
+            ("**** (123) – May 2026", "**** (456) – May 2026"),
+            ("**** (123)", "**** (456)"),
+        ] {
+            assert!(!same(shown, now), "{shown} and {now}");
+            assert!(!same_heading(shown, now, false), "{shown} and {now}");
+        }
+    }
+
     #[test]
     fn a_heading_is_the_same_with_another_count_or_date() {
         let named = |name: &str| RawList {
@@ -1301,17 +1268,12 @@ mod tests {
                 "Account Personal •••• 1234 (12)",
                 "Account Personal •••• 1234 (7)",
             ),
-            // Beside hidden digits, only what surely counts can change.
-            ("Card •••• 1234: 12 orders", "Card •••• 1234: 7 orders"),
-            ("•••• 1234 – 12 entries", "•••• 1234 – 7 entries"),
+            ("Orders · 12", "Orders · 7"),
+            // Beside hidden digits, only a clear end can change.
+            ("Card •••• 1234: 12 entries", "Card •••• 1234: 7 entries"),
             ("•••• 1234 – 11–20 of 23", "•••• 1234 – 21–24 of 24"),
-            ("•••• 1234, page 1 of 3", "•••• 1234, page 2 of 4"),
-            ("•••• 1234 – May 2026", "•••• 1234 – June 2026"),
-            (
-                "•••• 1234 – December 24, 2026",
-                "•••• 1234 – January 2, 2027",
-            ),
-            ("•••• 1234, 24/12/2026 14:30", "•••• 1234, 02/01/2027 9:05"),
+            ("•••• 1234 – 1…10 of 23", "•••• 1234 – 11…20 of 24"),
+            ("•••• 1234 – May 2026 (12)", "•••• 1234 – June 2026 (7)"),
             ("Project 7, December 2026", "Project 7, January 2027"),
             ("Orders of customer #12 (3)", "Orders of customer #12 (4)"),
         ] {
@@ -1430,6 +1392,22 @@ mod tests {
             ("Transactions •1234", "Transactions •5678"),
             ("Transactions 1234·5678", "Transactions 1234·9012"),
             ("Transactions **** (1234)", "Transactions **** (5678)"),
+            ("Transactions **** (123)", "Transactions **** (456)"),
+            ("Transactions … 1234", "Transactions … 5678"),
+            ("Transactions XX 1234", "Transactions XX 5678"),
+            ("Transactions XX (123)", "Transactions XX (456)"),
+            ("Family Giro • 1234", "Family Giro • 5678"),
+            ("Transactions ####1234", "Transactions ####5678"),
+            (
+                "Transfers from 1234 to 4111 22** **** 9876",
+                "Transfers from 1234 to 5555 22** **** 9876",
+            ),
+            (
+                "Transfers: 1234 to •••• 5678",
+                "Transfers: 4321 to •••• 5678",
+            ),
+            // Once too often is better than the list of another account.
+            ("Card •••• 1234: 12 orders", "Card •••• 1234: 7 orders"),
             ("Family Giro ending in 1234", "Family Giro ending in 5678"),
             (
                 "Transactions 4111 22 33 xxxx",
