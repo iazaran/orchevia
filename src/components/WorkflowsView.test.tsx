@@ -102,6 +102,13 @@ it('binds newly created role profiles before accepting a generated workflow', as
     position: { x: 0, y: 100 },
     config: { agentRole: 'implementation', prompt: 'Implement the goal' },
   });
+  workflow.nodes.push({
+    id: 'tell',
+    type: 'message',
+    label: 'Tell me',
+    position: { x: 0, y: 200 },
+    config: { subject: 'Done', message: '{{node.implement.output}}', sendTo: 'inbox' },
+  });
   vi.spyOn(backend, 'generateWorkflow').mockResolvedValue({
     generationId: 'generation-new-role',
     proposalName: workflow.name,
@@ -137,8 +144,10 @@ it('binds newly created role profiles before accepting a generated workflow', as
       { name: '✦ Generate' },
     ),
   );
-  const steps = await screen.findByText('Steps (1)');
+  const steps = await screen.findByText('Steps (2)');
   expect(steps.closest('details')).toHaveAttribute('open');
+  // The result of a step has its name here, and not its place in the file.
+  expect(screen.getByText(/^To your Inbox: Result of “.+”$/)).toBeVisible();
   await user.click(steps);
   expect(steps.closest('details')).not.toHaveAttribute('open');
   const exactDraft = screen.getByText('The exact draft (JSON)');
