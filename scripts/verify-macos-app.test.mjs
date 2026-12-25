@@ -402,7 +402,7 @@ test('launches the DMG copy and requires it to keep running with its database', 
       result.stdout,
       /Launched from the DMG: it opened its window and its database and knows its workflows/,
     );
-    assert.match(readFileSync(join(dir, 'app.pid.list'), 'utf8'), /\/tmp\/.*\/home\n$/);
+    assert.match(readFileSync(join(dir, 'app.pid.list'), 'utf8'), /\/tmp[./].*\/home\n$/);
     assert.equal(appRunning(), false, 'the launched app is stopped afterwards');
     // It ran with an empty home folder: the caller's data is never touched.
     assert.equal(existsSync(join(home, 'Library')), false);

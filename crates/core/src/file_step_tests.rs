@@ -446,6 +446,7 @@ fn a_list_of_files_is_only_taken_from_where_files_are_known() {
     assert!(error.contains("not the path of a file"), "{error}");
 }
 
+#[cfg(unix)]
 #[test]
 fn a_link_is_followed_only_when_the_person_named_it() {
     let dir = tempfile::tempdir().unwrap();

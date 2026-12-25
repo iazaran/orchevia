@@ -429,7 +429,7 @@ fn newest_files(dir: &Path, depth: u32, keep: &dyn Fn(&str) -> bool) -> Vec<Path
                 if level < depth {
                     stack.push((path, level + 1));
                 }
-            } else if kind.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(&keep)
+            } else if kind.is_file() && path.file_name().and_then(|n| n.to_str()).is_some_and(keep)
             {
                 let modified = entry
                     .metadata()

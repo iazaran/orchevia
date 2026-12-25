@@ -713,6 +713,7 @@ async fn a_workflow_that_a_step_runs_follows_the_stricter_choice() {
     assert_eq!(cloud.got().len(), 2);
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
     use crate::examples::{tests::seen, Allowed, Contender};
@@ -767,6 +768,7 @@ async fn a_comparison_of_ais_hides_and_refuses_like_a_run() {
 
 /// A connected AI is told which day it is. In a test on past work that is the
 /// day of the example.
+#[cfg(unix)]
 #[tokio::test]
 async fn an_ai_that_a_test_asks_takes_the_day_of_then() {
     use crate::examples::tests::{tried, ASK};

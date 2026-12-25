@@ -183,5 +183,5 @@ mod taught_tests;
 pub mod theirs;
 #[cfg(all(test, unix))]
 mod trial_tests;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod unfinished_tests;

@@ -827,6 +827,7 @@ fn a_used_up_budget_stops_only_what_starts_by_itself() {
     assert_eq!(limit(&report), Some(("budget-used", Severity::Stops)));
 }
 
+#[cfg(unix)]
 /// Everything below a folder, with the time of its last change.
 fn picture(folder: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
     let mut found = Vec::new();

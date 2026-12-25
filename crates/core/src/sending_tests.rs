@@ -1,7 +1,11 @@
 //! What messages, web services and files get, and that nothing gets it twice.
 
-use crate::actions::{Kind, Proof, State, Which};
-use crate::db::{RunStatus, SqliteDb};
+#[cfg(unix)]
+use crate::actions::Proof;
+use crate::actions::{Kind, State, Which};
+use crate::db::RunStatus;
+#[cfg(unix)]
+use crate::db::SqliteDb;
 use crate::exact::{exact_in, Edit, Exact, Found, Reviewed};
 use crate::notify::{Delivered, Receipt, Received, PRETEND};
 use crate::plain_steps_tests::{flow, serve, step, Bench};
@@ -114,6 +118,7 @@ impl Services {
     }
 }
 
+#[cfg(unix)]
 /// A message, then a step that fails the first time.
 fn tell(dir: &std::path::Path, to: &str) -> Workflow {
     let once = "[ -e done ] || { touch done; exit 1; }";
