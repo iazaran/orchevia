@@ -18,6 +18,7 @@ use crate::fact_check::{Allow, Allowed, Evidence, NotReady, TextCheck};
 use crate::workflow::{Node, NodeKind, Workflow};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// How long a yes counts.
@@ -484,18 +485,27 @@ pub(crate) fn decide(
             ));
         }
     }
+    // The person typed it before somebody saw that this is there already.
+    let done = exact.actions.iter().filter(|action| action.done);
+    let done: HashSet<String> = done.map(|action| action.node_id.clone()).collect();
     for edit in &reviewed.edits {
+        if done.contains(&edit.node_id) {
+            continue;
+        }
         let action = exact
             .actions
             .iter_mut()
-            .find(|action| action.node_id == edit.node_id && !action.done)
+            .find(|action| action.node_id == edit.node_id)
             .ok_or("One of the changed texts belongs to no action of this approval.")?;
         if change(action, edit)? {
             check_again(action, kept)?;
         }
     }
     for allow in &reviewed.allow {
-        let known = |action: &&mut Planned| action.node_id == allow.node_id && !action.done;
+        if done.contains(&allow.node_id) {
+            continue;
+        }
+        let known = |action: &&mut Planned| action.node_id == allow.node_id;
         let action = exact.actions.iter_mut().find(known);
         let checks = action.into_iter().flat_map(|action| &mut action.checks);
         let mut found = checks.filter_map(|check| {
@@ -525,7 +535,7 @@ pub(crate) fn decide(
             note: note.chars().take(MAX_NOTE).collect(),
         });
     }
-    let open = exact.actions.iter().find_map(|action| {
+    let open = (exact.actions.iter().filter(|action| !action.done)).find_map(|action| {
         let checks = action.checks.iter();
         let mut open =
             checks.filter_map(|check| crate::fact_check::why_not(&check.report, &check.open()));

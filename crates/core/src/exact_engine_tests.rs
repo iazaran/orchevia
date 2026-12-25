@@ -53,6 +53,7 @@ elif args[:2] == ["pr", "comment"]:
         "id": f"IC_{number}", "author": {"login": me}, "viewerDidAuthor": True, "url": url,
         "body": args[args.index("--body") + 1],
         "createdAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+    if os.path.exists(path("corrected")): comments[-1]["body"] = read("corrected")
     with open(path("comments"), "w") as out: out.write(json.dumps(comments))
     if os.path.exists(path("withhold")):
         if read("withhold") == "down": open(path("down"), "w").close()
@@ -506,7 +507,9 @@ async fn a_change_while_no_step_was_at_work_is_news_also_in_the_own_copy() {
         let copy = run.execution.worktree.unwrap().path;
         let file = std::path::Path::new(&copy).join("prices.txt");
         if !by_the_run {
-            // Nobody writes or answers in the same moment in which a step ends.
+            // Nobody writes in the very moment in which a step ends, or answers
+            // in the moment of writing. The clock of the files is a little
+            // behind, so it would look like the work of a step.
             let moment = std::time::Duration::from_millis(100);
             tokio::time::sleep(moment).await;
             std::fs::write(&file, "Room 150").unwrap();
@@ -757,6 +760,156 @@ async fn an_approval_takes_the_word_of_the_person_about_an_earlier_try() {
         assert_eq!(bench.status("two"), RunStatus::Succeeded);
         assert_eq!(bench.comments().len(), if is_there { 1 } else { 2 });
     }
+}
+
+/// The comment arrived, and the person corrected it on GitHub before the run
+/// went on. It has other words now, so only they can tell.
+#[tokio::test]
+async fn a_comment_that_was_changed_since_is_a_doubt_and_not_posted_again() {
+    for looks_at_once in [true, false] {
+        let bench = Bench::new();
+        bench.start("one").await;
+        bench.say("withhold", if looks_at_once { "once" } else { "down" });
+        if looks_at_once {
+            bench.say("corrected", "Corrected by hand.");
+        }
+        bench.approve("one").await;
+        assert_eq!(bench.status("one"), RunStatus::Failed);
+        for name in ["down", "withhold", "corrected"] {
+            let _ = std::fs::remove_file(bench.file(name));
+        }
+        let text = std::fs::read_to_string(bench.file("comments")).unwrap();
+        bench.say("comments", &text.replace(DRAFT, "Corrected by hand."));
+        bench.go_on("one", "two").await;
+        let doubt = bench.doubt("two").await;
+        assert!(doubt.why.contains("other words"), "{}", doubt.why);
+        assert!(doubt.url.ends_with("#issuecomment-1"), "{}", doubt.url);
+        assert_eq!(bench.comments(), ["Corrected by hand."]);
+        bench.db.settle_outside_action(doubt.line, true).unwrap();
+        let (id, _) = bench.asked("two");
+        bench.engine().look_again("two", id).unwrap();
+        bench.approve("two").await;
+        assert_eq!(bench.status("two"), RunStatus::Succeeded);
+        assert_eq!(bench.comments(), ["Corrected by hand."]);
+        let line = bench.db.outside_action(doubt.line).unwrap().unwrap();
+        assert_eq!(line.external_id, "1");
+    }
+}
+
+/// With more than one newer comment, nobody can say either which one it is.
+#[tokio::test]
+async fn several_newer_comments_are_a_doubt_without_a_link() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    bench.say("withhold", "down");
+    bench.approve("one").await;
+    bench.unsay("down");
+    bench.unsay("withhold");
+    let at = chrono::Utc::now().to_rfc3339();
+    let comments: Vec<_> = (1..3)
+        .map(|number| {
+            serde_json::json!({ "id": format!("IC_{number}"), "author": { "login": "reviewer" },
+                "url": format!("https://github.com/acme/shop/pull/42#issuecomment-{number}"),
+                "body": format!("Remark {number}."), "createdAt": at })
+        })
+        .collect();
+    bench.say("comments", &serde_json::to_string(&comments).unwrap());
+    bench.go_on("one", "two").await;
+    let doubt = bench.doubt("two").await;
+    assert!(doubt.why.contains("2 newer comments"), "{}", doubt.why);
+    assert_eq!(doubt.url, "");
+    assert_eq!(bench.comments().len(), 2);
+}
+
+/// Comments of somebody else, older ones, and those that another run posted say
+/// nothing about this try.
+#[tokio::test]
+async fn comments_that_belong_to_something_else_are_no_doubt() {
+    let comment = |number: u64, author: &str, minutes: i64| {
+        let at = chrono::Utc::now() - chrono::Duration::minutes(minutes);
+        serde_json::json!({ "id": format!("IC_{number}"), "author": { "login": author },
+            "url": format!("https://github.com/acme/shop/pull/42#issuecomment-{number}"),
+            "body": "Something else.", "createdAt": at.to_rfc3339() })
+    };
+    // The other run posts other words, or the very same ones.
+    for edits in [edit(EDITED), Vec::new()] {
+        let bench = Bench::new();
+        bench.start("zero").await;
+        let (id, exact) = bench.asked("zero");
+        let reviewed = Reviewed {
+            seen: exact.seen,
+            edits,
+            allow: Vec::new(),
+        };
+        bench
+            .decide("zero", id, true, Some(reviewed))
+            .await
+            .unwrap();
+        assert_eq!(bench.status("zero"), RunStatus::Succeeded);
+        let text = std::fs::read_to_string(bench.file("comments")).unwrap();
+        let mut all: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+        all.push(comment(20, "reviewer", 180));
+        all.push(comment(21, "ana", 0));
+        let others = serde_json::to_string(&all).unwrap();
+        bench.say("comments", &others);
+
+        bench.start("one").await;
+        bench.say("withhold", "down");
+        bench.approve("one").await;
+        bench.unsay("down");
+        bench.unsay("withhold");
+        // This one did not arrive.
+        bench.say("comments", &others);
+        bench.go_on("one", "two").await;
+        let (_, exact) = bench.asked("two");
+        let earlier = &exact.actions[0].earlier;
+        assert_eq!(found(&exact), [Found::NotThere], "{earlier:?}");
+        bench.approve("two").await;
+        assert_eq!(bench.status("two"), RunStatus::Succeeded);
+        assert_eq!(bench.comments().len(), all.len() + 1);
+    }
+}
+
+/// The person changed the words, and only then said that it is there already.
+/// The change is about nothing any more, and the run goes on.
+#[tokio::test]
+async fn a_change_of_something_that_is_done_is_left_out() {
+    let bench = Bench::new();
+    bench.start("one").await;
+    bench.say("withhold", "down");
+    bench.approve("one").await;
+    bench.unsay("down");
+    bench.unsay("withhold");
+    bench.say("me", "somebody");
+    bench.go_on("one", "two").await;
+    let doubt = bench.doubt("two").await;
+    bench.db.settle_outside_action(doubt.line, true).unwrap();
+    let (id, _) = bench.asked("two");
+    let now = bench.engine().look_again("two", id).unwrap();
+    assert!(now.actions[0].done);
+    let late = |node: &str| Reviewed {
+        seen: now.seen.clone(),
+        edits: vec![Edit {
+            node_id: node.into(),
+            content: Some(EDITED.into()),
+            ..Edit::default()
+        }],
+        allow: vec![crate::fact_check::Allow {
+            node_id: node.into(),
+            check: String::new(),
+            key: "100".into(),
+            note: "It is fine.".into(),
+        }],
+    };
+    // A step that is not in this approval is still a mistake.
+    let refused = bench.decide("two", id, true, Some(late("other"))).await;
+    assert!(refused.unwrap_err().to_string().contains("belongs to no"));
+    bench
+        .decide("two", id, true, Some(late("post")))
+        .await
+        .unwrap();
+    assert_eq!(bench.status("two"), RunStatus::Succeeded);
+    assert_eq!(bench.comments(), [DRAFT]);
 }
 
 /// One thing is there, and another one still needs a yes.

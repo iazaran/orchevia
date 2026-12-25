@@ -571,13 +571,7 @@ fn save(
         revision: digest.clone(),
         ..Intent::default()
     };
-    let look = |one: &Action| match crate::file_step::has_bytes(Path::new(&one.target), &digest) {
-        Some(there) => Look::There {
-            id: String::new(),
-            url: crate::paths::with_slashes(&there),
-        },
-        None => Look::NotThere,
-    };
+    let look = |one: &Action| look_for_bytes(one, &digest);
     let line = match sending.begin(Kind::File, intent, look)? {
         Start::Go(line) => line,
         Start::Done(action) => {
@@ -824,12 +818,18 @@ pub(super) fn look(
 
 /// Whether a file that an app gave was saved.
 pub(super) fn look_for_file(line: &Action) -> Look {
-    match crate::file_step::has_bytes(Path::new(&line.target), &line.revision) {
-        Some(there) => Look::There {
+    look_for_bytes(line, &line.revision)
+}
+
+fn look_for_bytes(line: &Action, digest: &str) -> Look {
+    let kept = earlier::saved_as(line);
+    match crate::file_step::has_bytes(Path::new(&line.target), kept, digest) {
+        Some(Some(there)) => Look::There {
             id: String::new(),
             url: crate::paths::with_slashes(&there),
         },
-        None => Look::NotThere,
+        Some(None) => Look::NotThere,
+        None => Look::Unknown,
     }
 }
 

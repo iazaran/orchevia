@@ -146,10 +146,11 @@ export type ExactDraft = Partial<
   >
 >;
 
-/** An action with what the person typed. */
+/** An action with what the person typed. What is done has its words already, so
+ * a change from before that is about nothing any more. */
 export function withDraft(action: PlannedAction, draft: ExactDraft): PlannedAction {
   const typed = draft[action.nodeId];
-  if (typed === undefined) return action;
+  if (typed === undefined || action.done === true) return action;
   return {
     ...action,
     ...(typed.title !== undefined && { title: typed.title }),

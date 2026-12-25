@@ -975,6 +975,118 @@ async fn a_push_that_is_tried_again_sends_nothing_new() {
     }
 }
 
+/// The wait before the next try is long enough for another program, or the
+/// person, to commit something.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_commit_during_the_wait_is_not_pushed() {
+    for moves_on in [false, true] {
+        let bench = Bench::new();
+        let home = tempfile::tempdir().unwrap();
+        let sh = shop(home.path());
+        let push = json!({
+            "executable": "git", "args": ["push", "origin", "HEAD"],
+            "workingDir": home.path().join("shop"), "publishes": true, "timeoutSecs": 3,
+            "retry": {"maxAttempts": 3, "delayMs": 1500},
+        });
+        let wf = flow("push", vec![step("push", "command", push)]);
+        let first = sh("git -C shop rev-parse HEAD");
+        let commits = async {
+            loop {
+                let rows = bench.db.list_node_results("r1").unwrap();
+                if rows.iter().any(|row| row.status == "retrying") {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            sh("rm there.git/slow");
+            if moves_on {
+                sh("cd shop && git commit -q --allow-empty -m second");
+            }
+        };
+        let (status, ()) = tokio::join!(bench.run(&wf, "r1", "", json!({})), commits);
+        assert_eq!(sh("git -C there.git rev-parse main"), first);
+        let problem = bench.row("r1", "push").error.unwrap_or_default();
+        if moves_on {
+            assert_eq!(status, RunStatus::Failed);
+            assert!(problem.contains("not send the same commits"), "{problem}");
+            let last = bench.row("r1", "push");
+            assert_eq!(last.exit_code, None);
+            assert!(last.structured_json.contains("notDispatched"));
+            // What the first try did is still not known.
+            assert_eq!(lines(&bench)[0].state, State::Uncertain);
+        } else {
+            assert_eq!(status, RunStatus::Succeeded, "{problem}");
+        }
+    }
+}
+
+/// Nobody can compare a list of tags that was cut off. So such a push is not
+/// done again by itself, and the page says why.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_push_with_too_many_tags_to_compare_is_not_repeated() {
+    let bench = Bench::new();
+    let home = tempfile::tempdir().unwrap();
+    let sh = shop(home.path());
+    sh("cd shop && long=$(printf 'a%.0s' $(seq 200)) && head=$(git rev-parse HEAD) &&
+        for n in $(seq 1200); do echo \"create refs/tags/$long-$n $head\"; done | git update-ref --stdin");
+    let push = json!({
+        "executable": "git", "args": ["push", "--tags", "origin"],
+        "workingDir": home.path().join("shop"), "publishes": true, "timeoutSecs": 5,
+        "retry": {"maxAttempts": 2, "delayMs": 0},
+    });
+    let wf = flow("push", vec![step("push", "command", push)]);
+    assert_eq!(bench.run(&wf, "r1", "", json!({})).await, RunStatus::Failed);
+    let problem = bench.row("r1", "push").error.unwrap();
+    assert!(problem.contains("too many branches and tags"), "{problem}");
+    assert_eq!(bench.row("r1", "push").attempt, 1);
+    assert_eq!(lines(&bench)[0].state, State::Uncertain);
+    // It comes after all the others, where the list is cut off.
+    sh("rm there.git/slow && cd shop && git tag zz");
+    assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Failed);
+    let problem = bench.row("r2", "push").error.unwrap();
+    assert!(problem.contains("too many branches and tags"), "{problem}");
+    assert_eq!(sh("git -C there.git tag --list zz"), "");
+}
+
+/// A new file got a number, because its name was taken. The other file can be
+/// gone by the time somebody looks.
+#[tokio::test]
+async fn a_saved_file_with_a_number_is_found_when_the_first_one_is_gone() {
+    for is_known in [false, true] {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| dir.path().join(name);
+        std::fs::write(file("report.txt"), "Of last week").unwrap();
+        std::fs::write(file("report (2).txt"), "Of this week").unwrap();
+        let save = json!({"workingDir": dir.path(), "file": {
+            "action": "save", "path": "report.txt", "text": "Of today"}});
+        let wf = flow("report", vec![step("save", "file", save)]);
+        assert_eq!(
+            bench.run(&wf, "r1", "", json!({})).await,
+            RunStatus::Succeeded
+        );
+        assert!(file("report (3).txt").exists());
+        if !is_known {
+            // The computer went off before the end was written down.
+            let conn = bench.db.connection().unwrap();
+            conn.execute_batch(
+                "UPDATE outside_actions SET state = 'pending', proof = '', url = ''",
+            )
+            .unwrap();
+        }
+        broke_off(&bench, "r1", &["save"]);
+        std::fs::remove_file(file("report.txt")).unwrap();
+        std::fs::remove_file(file("report (2).txt")).unwrap();
+        assert_eq!(go_on(&bench, "r1", "r2").await, RunStatus::Succeeded);
+        let all = std::fs::read_dir(dir.path()).unwrap();
+        let names: Vec<_> = all.map(|one| one.unwrap().file_name()).collect();
+        assert_eq!(names, ["report (3).txt"], "known: {is_known}");
+        assert!(bench.row("r2", "save").stdout.contains("report (3).txt"));
+    }
+}
+
 /// Without a word about how it ended, nobody knows what a program did.
 #[cfg(unix)]
 #[tokio::test]

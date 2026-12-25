@@ -274,6 +274,52 @@ it('says before the yes that an earlier try got no answer, and takes the word of
   expect(all.map((one) => [one.id, one.state])).toEqual([[line, 'confirmed']]);
 });
 
+it('leaves out a change of something that is there already, and goes on', async () => {
+  const line = await goOnAfterALostAnswer();
+  const user = userEvent.setup();
+  render(<InboxView />);
+  const card = await screen.findByRole('region', { name: 'What happens after your yes' });
+  await user.click(within(card).getByRole('button', { name: 'Change the text' }));
+  const text = within(card).getByRole('textbox', { name: 'Text' });
+  await user.clear(text);
+  // Even a change that could not go out like this.
+  expect(within(card).getByRole('alert')).toHaveTextContent('is empty');
+  await user.click(within(card).getByRole('button', { name: 'It is there' }));
+  const goOn = await screen.findByRole('button', { name: 'Go on' });
+  // The page shows what went out, and not the change.
+  expect(within(card).getByText('Lina comes at 15:00.')).toBeVisible();
+  expect(within(card).queryByRole('textbox')).toBeNull();
+  await waitFor(() => expect(goOn).toBeEnabled());
+  await user.click(goOn);
+  await waitFor(async () =>
+    expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+  );
+  const all = await backend.listOutsideActions({});
+  expect(all.map((one) => [one.id, one.state, one.content])).toEqual([
+    [line, 'confirmed', 'Lina comes at 15:00.'],
+  ]);
+});
+
+it('sends a change only after the person said that the first one is not there', async () => {
+  await goOnAfterALostAnswer();
+  const user = userEvent.setup();
+  render(<InboxView />);
+  const card = await screen.findByRole('region', { name: 'What happens after your yes' });
+  await user.click(within(card).getByRole('button', { name: 'Change the text' }));
+  const text = within(card).getByRole('textbox', { name: 'Text' });
+  await user.clear(text);
+  await user.type(text, 'Lina comes at 16:00.');
+  await user.click(within(card).getByRole('button', { name: 'It is not there' }));
+  const approve = await screen.findByRole('button', { name: 'Approve with my changes' });
+  await waitFor(() => expect(approve).toBeEnabled());
+  await user.click(approve);
+  await waitFor(async () =>
+    expect((await backend.getRun(runId))?.status).toBe('succeeded'),
+  );
+  const [sent] = await backend.listOutsideActions({ runId });
+  expect(sent?.content).toBe('Lina comes at 16:00.');
+});
+
 it('tells a browser that may only look about the earlier try, without buttons', async () => {
   await goOnAfterALostAnswer();
   level = 'view';

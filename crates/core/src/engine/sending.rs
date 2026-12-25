@@ -1,10 +1,11 @@
 //! What the steps do outside Orchevia, each with a line in the record
 //! (`actions.rs`) around it (v1.2.0).
 
+use super::pushing::Sends;
 use super::*;
 use crate::actions::{self, Action, Doing, End, Intent, Kind, Look, Proof, Start, State};
 use crate::exact::Planned;
-use crate::github::GhRunner;
+use crate::github::{GhRunner, OwnComment};
 use crate::workflow::GitHubOp;
 
 /// When GitHub is asked again whether something arrived whose answer is lost.
@@ -425,27 +426,30 @@ struct Trace<'a> {
 }
 
 impl Trace<'_> {
-    /// What GitHub shows of it. `any_words`: it can have had other ones.
-    fn find(
-        &self,
-        (title, text): (&str, &str),
-        any_words: bool,
-        since: &chrono::DateTime<chrono::Utc>,
-    ) -> Look {
+    /// What GitHub shows of it since then.
+    fn find(&self, (title, text): (&str, &str), since: &chrono::DateTime<chrono::Utc>) -> Look {
         let (runner, root, me) = (self.runner, self.root, self.me);
+        let Ok(known) = self.db.known_ids(Kind::Comment) else {
+            return Look::Unknown;
+        };
         let comment = |issue, number: &u64| {
             let wanted = crate::github::NewComment {
                 issue,
                 number: *number,
                 body: text,
-                any_words,
+                known: &known,
                 me,
             };
-            crate::github::find_own_comment(runner, root, &wanted, since)
+            match crate::github::find_own_comment(runner, root, &wanted, since) {
+                Ok(OwnComment::Here(id, url)) => Look::There { id, url },
+                Ok(OwnComment::Nowhere) => Look::NotThere,
+                Ok(OwnComment::Others(all)) => changed_comment(&all),
+                Err(problem) => cannot_say(&problem),
+            }
         };
         let found = match self.op {
-            GitHubOp::PostComment { number, .. } => comment(false, number),
-            GitHubOp::CommentIssue { number, .. } => comment(true, number),
+            GitHubOp::PostComment { number, .. } => return comment(false, number),
+            GitHubOp::CommentIssue { number, .. } => return comment(true, number),
             GitHubOp::CreatePr { head, base, .. } => {
                 let wanted = crate::github::NewPr {
                     head,
@@ -510,11 +514,25 @@ impl Trace<'_> {
         if let Some(why) = not_as_then(action, self.me, "GitHub") {
             return Look::unsure(why);
         }
-        self.find(
-            (&action.title, &action.content),
-            action.may_be_older(),
-            &action.created_at,
-        )
+        self.find((&action.title, &action.content), &action.created_at)
+    }
+}
+
+/// The person has these newer comments with other words, and can have corrected
+/// the one of the step there.
+fn changed_comment(all: &[(String, String)]) -> Look {
+    match all {
+        [(id, url)] => Look::Unsure {
+            why: format!(
+                "There is a newer comment of yours with other words, and nobody can tell whether it is the one of this step: {url}"
+            ),
+            id: id.clone(),
+            url: url.clone(),
+        },
+        all => Look::unsure(format!(
+            "There are {} newer comments of yours with other words, and nobody can tell whether one of them is the one of this step.",
+            all.len()
+        )),
     }
 }
 
@@ -631,7 +649,7 @@ pub(super) fn on_github<T>(
     let mut seen = Look::Unknown;
     for wait in LOOKS {
         std::thread::sleep(wait);
-        seen = trace.find((&title, &content), false, &since);
+        seen = trace.find((&title, &content), &since);
         if matches!(seen, Look::There { .. }) {
             sending.end(id, &End::after(&problem, seen));
             let action = sending.db.outside_action(id).ok().flatten();
@@ -737,8 +755,8 @@ pub(super) enum Program {
     Free,
     Publishes {
         line: i64,
-        /// For a push that can be done again: a name for what it sends.
-        push: Option<String>,
+        /// For a push that can be done again: what it sends.
+        push: Option<Sends>,
         /// The newest row of the run before this start.
         after: i64,
     },
@@ -747,28 +765,57 @@ pub(super) enum Program {
 }
 
 impl Program {
-    /// Whether it can start again by itself although it was at work: a push
-    /// that sends the same as before.
-    pub fn is_same_again(&self, task: &TaskInput, args: &[String]) -> bool {
-        match self {
-            Self::Publishes { push, .. } => push.is_some() && *push == push_of(task, args),
-            _ => true,
+    /// Whether it can start again by itself, or why not. After it was at work,
+    /// only a push can that sends the same as before. The branch can move on at
+    /// any time, so this is asked right before each new try.
+    pub fn may_start_again(
+        &self,
+        task: &TaskInput,
+        args: &[String],
+        did_nothing: bool,
+    ) -> Result<(), &'static str> {
+        let Self::Publishes { push, .. } = self else {
+            return Ok(());
+        };
+        match push {
+            Some(Sends::Known(name)) => {
+                let now = push_of(task, args);
+                let same = now.is_some_and(|now| now.is(name));
+                same.then_some(()).ok_or("It was not tried again, because the push would not send the same commits to the same place any more.")
+            }
+            Some(Sends::TooMany) => Err("It was not tried again, because this project has too many branches and tags to compare. Nobody can tell whether the same push once more would send something new."),
+            None if did_nothing => Ok(()),
+            None => Err(MAY_BE_OUT),
         }
     }
 }
 
-fn push_of(task: &TaskInput, args: &[String]) -> Option<String> {
+/// Why a program or an AI that was at work does not start again by itself.
+pub(super) const MAY_BE_OUT: &str =
+    "It was not tried again, because it may have published something already.";
+
+fn push_of(task: &TaskInput, args: &[String]) -> Option<Sends> {
     let config = &task.node.config;
     let program = config.executable.as_deref().unwrap_or("");
     let is_git = task.node.kind == NodeKind::Command
         && config.script_file.is_none()
         && crate::workflow::program_name(program) == "git";
     let folder = command_working_dir(task).filter(|_| is_git)?;
-    pushing::name(folder, args)
+    pushing::sends(folder, args)
+}
+
+/// What the same step once more would do after an earlier try that this line is
+/// about. `same`: that one was asked to do the same.
+pub(super) fn push_again(push: Option<&Sends>, line: &Action, same: bool) -> Look {
+    match push.filter(|_| same) {
+        Some(push) if push.is(&line.kept) => Look::Harmless,
+        Some(Sends::TooMany) => Look::unsure(pushing::TOO_MANY),
+        _ => Look::Unknown,
+    }
 }
 
 /// The same for a step that did not start yet.
-pub(super) fn push_now(db: &SqliteDb, task: &TaskInput) -> Option<String> {
+pub(super) fn push_now(db: &SqliteDb, task: &TaskInput) -> Option<Sends> {
     let (id, name) = (&task.workflow_id, &task.workflow_name);
     let mut vars = build_vars(db, id, name, &task.run_id, &task.inputs).ok()?;
     task.origins.tame(&mut vars);
@@ -822,17 +869,15 @@ pub(super) fn program(
         },
         content: does.into(),
         revision: crate::git::head_sha(folder).unwrap_or_default(),
-        kept: push.clone().unwrap_or_default(),
+        kept: (push.as_ref()).map_or_else(String::new, |push| push.name().to_string()),
         ..Intent::default()
     };
     let look = |one: &Action| {
-        let is_same_push = push.as_ref().is_some_and(|push| *push == one.kept);
-        if is_same_push && one.says(Kind::Program, &intent) {
-            Look::Harmless
-        } else if was_answered(db, &task.run_id, one) {
-            Look::Chosen
-        } else {
-            Look::Unknown
+        let same = one.says(Kind::Program, &intent);
+        match push_again(push.as_ref(), one, same) {
+            Look::Harmless => Look::Harmless,
+            _ if was_answered(db, &task.run_id, one) => Look::Chosen,
+            other => other,
         }
     };
     let rows = db.list_node_results(&task.run_id);

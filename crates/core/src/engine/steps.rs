@@ -933,7 +933,7 @@ fn wrote_after_all(db: &SqliteDb, id: i64, problem: &str) -> End {
         return End::lost(problem);
     }
     let before = line.revision.parse().ok();
-    match crate::file_step::is_there(Path::new(&line.target), before, &line.content) {
+    match crate::file_step::is_there(Path::new(&line.target), None, before, &line.content) {
         Some(Some(path)) => End::answered("", crate::paths::with_slashes(&path)),
         Some(None) => End::refused(problem),
         None => End::lost(problem),

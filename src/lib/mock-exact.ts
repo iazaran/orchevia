@@ -218,7 +218,13 @@ export function mockExact(
   }
   const all: ExactApproval = {
     ...exact,
-    actions: exact.actions.map((action) => ({ ...action, ...before(action) })),
+    actions: exact.actions.map((action) => {
+      const now = { ...action, ...before(action) };
+      if (now.done !== true) return now;
+      // Its words went out already, so nobody has to check them now.
+      const { checks: _checks, ...rest } = now;
+      return rest;
+    }),
     ...(later.length > 0 && { later }),
     ...(sources.length > 0 && { sources }),
   };
@@ -385,7 +391,7 @@ export function mockChange(
 /** Let through what the person wrote a reason for, one after the other. */
 function letThrough(actions: readonly PlannedAction[], allow: Allow): PlannedAction[] {
   const found = actions
-    .filter(({ nodeId, done }) => nodeId === allow.nodeId && done !== true)
+    .filter(({ nodeId }) => nodeId === allow.nodeId)
     .flatMap(({ checks = [] }) => checks)
     // An older page does not say which check it is.
     .filter(({ nodeId }) => (allow.check ?? '') === '' || allow.check === nodeId)
@@ -447,13 +453,20 @@ export function mockDecide(
         `Nobody can tell yet whether an earlier try already did “${step}”. Say whether it is there, then look again.`,
       );
   }
+  // The person typed it before somebody saw that this is there already.
+  const isDone = (nodeId: string): boolean =>
+    exact.actions.some((one) => one.nodeId === nodeId && one.done === true);
+  const edits = reviewed.edits.filter((one) => !isDone(one.nodeId));
+  if (edits.some(({ nodeId }) => !exact.actions.some((one) => one.nodeId === nodeId)))
+    throw new Error('One of the changed texts belongs to no action of this approval.');
   let actions = exact.actions.map((action) => {
-    const edit = reviewed.edits.find((one) => one.nodeId === action.nodeId);
+    const edit = edits.find((one) => one.nodeId === action.nodeId);
     return edit === undefined ? action : mockChange(action, edit, kept);
   });
-  for (const allow of reviewed.allow ?? []) actions = letThrough(actions, allow);
-  for (const { step, checks = [] } of actions)
-    for (const check of checks) {
+  for (const allow of (reviewed.allow ?? []).filter((one) => !isDone(one.nodeId)))
+    actions = letThrough(actions, allow);
+  for (const { step, checks = [], done } of actions)
+    for (const check of done === true ? [] : checks) {
       const open = whyNot(check.report, openProblems(check));
       if (open !== null)
         throw new Error(

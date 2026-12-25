@@ -940,24 +940,43 @@ pub(crate) enum Go {
     Already(PathBuf),
 }
 
+/// The file that `fits`, among those that a new file with this name can have
+/// become. `kept` is the one that the record names, and comes first. Any of
+/// them can be gone by now, so a missing one says nothing about the next.
+/// `None`: one of them cannot be read, so nobody can tell.
+fn that_fits(
+    path: &Path,
+    kept: Option<&Path>,
+    fits: impl Fn(&[u8]) -> bool,
+) -> Option<Option<PathBuf>> {
+    let numbers = (1..=MAX_SAME_NAME).map(|number| numbered(path, number));
+    let mut all_read = true;
+    for one in kept.map(Path::to_path_buf).into_iter().chain(numbers) {
+        match std::fs::read(&one) {
+            Ok(found) if fits(&found) => return Some(Some(one)),
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => all_read &= one.is_dir(),
+        }
+    }
+    all_read.then_some(None)
+}
+
 /// Where the text of a step that was to be written is now. `None`: nobody can
-/// tell. `before` is how long the file was when it was to be added at its end.
-pub(crate) fn is_there(path: &Path, before: Option<u64>, text: &str) -> Option<Option<PathBuf>> {
+/// tell. `kept` is the file that the record names. `before` is how long the
+/// file was when it was to be added at its end.
+pub(crate) fn is_there(
+    path: &Path,
+    kept: Option<&Path>,
+    before: Option<u64>,
+    text: &str,
+) -> Option<Option<PathBuf>> {
     let Some(before) = before else {
         // With and without the care for formulas.
         let forms = [false, true].map(|guard| whole(path, text, guard).ok());
-        for number in 1..=MAX_SAME_NAME {
-            let one = numbered(path, number);
-            match std::fs::read(&one) {
-                Ok(found) if (forms.iter().flatten()).any(|text| found == text.as_bytes()) => {
-                    return Some(Some(one));
-                }
-                Ok(_) => {}
-                Err(error) if error.kind() == ErrorKind::NotFound => return Some(None),
-                Err(_) => return None,
-            }
-        }
-        return Some(None);
+        return that_fits(path, kept, |found| {
+            (forms.iter().flatten()).any(|text| found == text.as_bytes())
+        });
     };
     let mut file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -1099,7 +1118,7 @@ pub(crate) fn save_bytes<T>(
 ) -> Result<PathBuf, String> {
     let _one = one_at_a_time();
     make_folder(path)?;
-    if let Some(there) = has_bytes(path, &crate::actions::digest_bytes(bytes)) {
+    if let Some(Some(there)) = has_bytes(path, None, &crate::actions::digest_bytes(bytes)) {
         return Ok(there);
     }
     let new = beside(path, bytes)?;
@@ -1109,13 +1128,12 @@ pub(crate) fn save_bytes<T>(
     })
 }
 
-/// The file with this content under this name, or under one with a number.
-pub(crate) fn has_bytes(path: &Path, digest: &str) -> Option<PathBuf> {
-    (1..=MAX_SAME_NAME)
-        .map(|number| numbered(path, number))
-        .map_while(|one| std::fs::read(&one).ok().map(|bytes| (one, bytes)))
-        .find(|(_, bytes)| crate::actions::digest_bytes(bytes) == digest)
-        .map(|(one, _)| one)
+/// The file with this content where the record names one, under this name, or
+/// under one with a number. `None`: nobody can tell.
+pub(crate) fn has_bytes(path: &Path, kept: Option<&Path>, digest: &str) -> Option<Option<PathBuf>> {
+    that_fits(path, kept, |found| {
+        crate::actions::digest_bytes(found) == digest
+    })
 }
 
 /// Save a new file. `ask` hears what is about to be written. `follow` hears

@@ -61,6 +61,54 @@ fn a_saved_file_never_takes_the_place_of_another_one() {
 }
 
 #[test]
+fn a_file_is_found_under_every_number_that_it_can_have() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.txt");
+    let third = dir.path().join("report (3).txt");
+    std::fs::write(&third, "Of today\n").unwrap();
+    let digest = crate::actions::digest_bytes(b"Of today\n");
+    assert_eq!(
+        is_there(&path, None, None, "Of today"),
+        Some(Some(third.clone()))
+    );
+    assert_eq!(has_bytes(&path, None, &digest), Some(Some(third.clone())));
+    assert_eq!(is_there(&path, None, None, "Other"), Some(None));
+    // The place that the record names comes first, also with the same words
+    // in another file.
+    std::fs::write(&path, "Of today\n").unwrap();
+    assert_eq!(
+        is_there(&path, Some(&third), None, "Of today"),
+        Some(Some(third.clone()))
+    );
+    assert_eq!(
+        has_bytes(&path, Some(&third), &digest),
+        Some(Some(third.clone()))
+    );
+    // A folder with such a name is no file.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert_eq!(has_bytes(&path, None, &digest), Some(Some(third.clone())));
+}
+
+/// A file that nobody can read may be the one.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_is_a_doubt() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.txt");
+    std::fs::write(&path, "Of today\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        // This account may read everything.
+        return;
+    }
+    let digest = crate::actions::digest_bytes(b"Of today\n");
+    assert_eq!(is_there(&path, None, None, "Of today"), None);
+    assert_eq!(has_bytes(&path, None, &digest), None);
+}
+
+#[test]
 fn rows_go_under_the_columns_that_a_table_has() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("invoices.csv");

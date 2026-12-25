@@ -5059,7 +5059,7 @@ async fn run_check_attempt(
         questions: None,
         judge: None,
         asks: Some((&to, &prompt)),
-        again_is_same: None,
+        may_start_again: None,
     })
     .await
 }
@@ -5391,7 +5391,7 @@ async fn execute_node_task(
                     return TaskOutcome::Failed;
                 }
             };
-            let is_same = || program.is_same_again(&task, &args);
+            let may = |did_nothing| program.may_start_again(&task, &args, did_nothing);
             let work = run_with_retries(RetryRequest {
                 db: &db,
                 run_id: &task.run_id,
@@ -5419,8 +5419,8 @@ async fn execute_node_task(
                 questions: None,
                 judge: None,
                 asks: None,
-                again_is_same: match program {
-                    sending::Program::Publishes { .. } => Some(&is_same),
+                may_start_again: match program {
+                    sending::Program::Publishes { .. } => Some(&may),
                     _ => None,
                 },
             });
@@ -6051,8 +6051,11 @@ async fn execute_agent_turn(
         questions: question_round,
         judge: judge.as_ref(),
         asks: Some((&to, &rendered)),
-        again_is_same: match sending::kind_of(&task.node) {
-            Some(_) => Some(&|| false),
+        may_start_again: match sending::kind_of(&task.node) {
+            Some(_) => Some(&|did_nothing| match did_nothing {
+                true => Ok(()),
+                false => Err(sending::MAY_BE_OUT),
+            }),
             None => None,
         },
     })
@@ -8376,11 +8379,15 @@ struct RetryRequest<'a> {
     judge: Option<&'a checking::Judge>,
     /// An AI step: who gets its question, and the question itself.
     asks: Option<(&'a asking::Addressee, &'a str)>,
-    /// It does something outside that nobody sees, so after it was at work it
-    /// is only started again by itself when this says that it would do the same.
-    /// `None`: it does nothing outside.
-    again_is_same: Option<&'a (dyn Fn() -> bool + Send + Sync)>,
+    /// It does something outside that nobody sees, so it is only started again
+    /// by itself when this finds nothing against it. `None`: it does nothing
+    /// outside.
+    may_start_again: Option<&'a MayStartAgain<'a>>,
 }
+
+/// Why something does not start again. It hears whether the last try did
+/// nothing for sure.
+type MayStartAgain<'a> = dyn Fn(bool) -> Result<(), &'static str> + Send + Sync + 'a;
 
 /// What a `checked` row is, by the name of its mark.
 struct Mark {
@@ -8581,7 +8588,7 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
         questions,
         judge,
         asks,
-        again_is_same,
+        may_start_again,
     } = request;
     // A check's rows never route: whatever happens, they close as checks.
     let closing = |status: &'static str| -> &'static str {
@@ -9024,9 +9031,10 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 let hopeless = second && no_answer.is_some_and(|why| !why.passes());
                 let did_nothing = !started || untouched || no_answer.is_some();
                 let ends = attempt == max_attempts || denied.is_some() || hopeless;
-                let at_work = !ends && !did_nothing && again_is_same.is_some_and(|same| !same());
-                let last = ends || at_work;
-                if untouched && (!last || again_is_same.is_some()) {
+                let why_not = || may_start_again.and_then(|may| may(did_nothing).err());
+                let stops = if ends { None } else { why_not() };
+                let last = ends || stops.is_some();
+                if untouched && (!last || may_start_again.is_some()) {
                     metadata[crate::no_answer::UNTOUCHED] = serde_json::json!(true);
                 }
                 let error = if let Some(message) = denied {
@@ -9034,8 +9042,8 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                 } else if last {
                     if agent.is_some_and(|a| a.resume_id.is_some()) {
                         format!("Resumed agent exited with status {}. Automatic retries are disabled for resumed turns; the next node in this group starts fresh.", code.unwrap_or(-1))
-                    } else if at_work {
-                        format!("Command exited with status {}. It was not tried again, because it may have published something already.", code.unwrap_or(-1))
+                    } else if let Some(why) = stops {
+                        format!("Command exited with status {}. {why}", code.unwrap_or(-1))
                     } else {
                         format!("Command exited with status {}.", code.unwrap_or(-1))
                     }
@@ -9078,6 +9086,15 @@ async fn run_attempts(request: RetryRequest<'_>) -> TaskOutcome {
                         )
                     });
                     return TaskOutcome::Cancelled;
+                }
+                // Somebody can have committed something during the wait.
+                if let Some(why) = why_not() {
+                    let _ = db.record_node_result(NewNodeResult {
+                        attempt,
+                        structured_json: r#"{"notDispatched":true}"#,
+                        ..NewNodeResult::simple(run_id, node_id, closing("failed"), None, Some(why))
+                    });
+                    return TaskOutcome::Failed;
                 }
             }
             CommandOutcome::Cancelled {

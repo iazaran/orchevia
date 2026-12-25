@@ -955,7 +955,7 @@ impl Line {
             questions: None,
             judge: None,
             asks: Some((&to, &text)),
-            again_is_same: None,
+            may_start_again: None,
         })
         .await;
         match outcome {

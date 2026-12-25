@@ -10,6 +10,7 @@
 //! another push. Then the person is asked.
 
 use crate::actions::digest;
+use crate::process::is_cut;
 
 /// How long Git may take to say what is there.
 const PATIENCE_SECS: u64 = 10;
@@ -102,16 +103,43 @@ fn read<'a>(args: &[&'a str]) -> Option<Push<'a>> {
     Some(push)
 }
 
-/// A name for what `git args` would send from this folder now. `None`: it is no
-/// push that can be done again, or nobody can tell what it sends.
-pub(super) fn name(folder: &str, args: &[String]) -> Option<String> {
+/// What a push sends, as far as it can be compared with another one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Sends {
+    /// A name for it: the same name is the same push.
+    Known(String),
+    /// Git has more branches and tags than Orchevia reads.
+    TooMany,
+}
+
+/// Why such a push is not done again.
+pub(super) const TOO_MANY: &str = "This project has too many branches and tags to compare, so nobody can tell whether the same push once more would send something new.";
+
+impl Sends {
+    /// Whether this surely is the push that had this name.
+    pub fn is(&self, name: &str) -> bool {
+        matches!(self, Self::Known(own) if own == name)
+    }
+
+    /// What the record keeps. Empty: it cannot be compared later.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Known(name) => name,
+            Self::TooMany => "",
+        }
+    }
+}
+
+/// What `git args` would send from this folder now. `None`: it is no push that
+/// can be done again, or nobody can tell what it sends.
+pub(super) fn sends(folder: &str, args: &[String]) -> Option<Sends> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let push = read(&args)?;
     let git = |args: &[&str]| {
         let args = [&push.general, args].concat();
         crate::git::git(folder, &args, PATIENCE_SECS).ok()
     };
-    let settings = git(&["config", "--null", "--list"])?;
+    let settings = git(&["config", "--null", "--list"]).filter(|all| !is_cut(all))?;
     let settings: Vec<(&str, &str)> = (settings.split('\0'))
         .filter(|one| !one.is_empty())
         .map(|one| one.split_once('\n').unwrap_or((one, "true")))
@@ -183,6 +211,10 @@ pub(super) fn name(folder: &str, args: &[String]) -> Option<String> {
     }
     if push.all || !is_no(says("push.followtags")) {
         let all = git(&["for-each-ref", "--format=%(objectname) %(refname)"])?;
+        // A new one can be in the part that is missing.
+        if is_cut(&all) {
+            return Some(Sends::TooMany);
+        }
         // What was fetched is not sent, and a push changes it.
         let own = (all.lines()).filter(|line| !line.contains(" refs/remotes/"));
         parts.extend(own.map(str::to_string));
@@ -192,7 +224,7 @@ pub(super) fn name(folder: &str, args: &[String]) -> Option<String> {
     }
     parts.push(push.remote.unwrap_or("").to_string());
     let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-    Some(digest(&parts))
+    Some(Sends::Known(digest(&parts)))
 }
 
 /// Whether Git says of every branch and tag that the other side did not take
@@ -249,6 +281,43 @@ mod tests {
         ] {
             assert!(!read(other), "{other}");
         }
+    }
+
+    /// The new tag comes after the part of the list that Orchevia reads.
+    #[test]
+    fn a_list_that_was_cut_off_names_no_push() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().to_str().unwrap();
+        let git = |args: &[&str]| crate::git::git(folder, args, 60).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["config", "user.email", "me@example.com"]);
+        git(&["config", "user.name", "Me"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "first"]);
+        let args = |text: &str| text.split(' ').map(str::to_string).collect::<Vec<_>>();
+        let all = args("push --tags origin");
+        let few = sends(folder, &all).unwrap();
+        assert!(few.is(few.name()) && !few.name().is_empty());
+        git(&["tag", "aa"]);
+        assert!(!sends(folder, &all).unwrap().is(few.name()));
+
+        let head = git(&["rev-parse", "HEAD"]);
+        let long = "b".repeat(200);
+        let lines = (0..1200).map(|n| format!("{} refs/tags/{long}-{n:04}\n", head.trim()));
+        std::fs::write(
+            home.path().join(".git/packed-refs"),
+            lines.collect::<String>(),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let many = sends(folder, &all).unwrap();
+            assert_eq!(many, Sends::TooMany);
+            assert!(!many.is(many.name()), "it is never surely the same");
+            git(&["tag", "--force", "zz"]);
+        }
+        // One branch by its name can still be compared.
+        let one = args("push origin main");
+        let first = sends(folder, &one).unwrap();
+        assert!(sends(folder, &one).unwrap().is(first.name()));
     }
 
     #[test]

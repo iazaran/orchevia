@@ -12,6 +12,7 @@ import { factParts, type Evidence, type ReadSource, type TextCheck } from './fac
 import { isAbout } from './claims';
 import { textHash } from './text-hash';
 import { actsByItself, outsideKind } from './exact-steps';
+import { earlierIn, handOver, timeOf, type Known, type MockLine } from './mock-earlier';
 import { mockChange, mockDecide, mockExact, type MockKnown } from './mock-exact';
 import {
   aiService,
@@ -2959,7 +2960,7 @@ class MockBackend implements Backend {
   /** What "Only new items" let through, by workflow and step. */
   private seen = new Map<string, { item: string; runId: string }[]>();
   /** What the simulated steps sent or changed (`actions.rs`). */
-  private outside: OutsideAction[] = [];
+  private outside: MockLine[] = [];
   /** Entries of a table that wait, and those that are settled. */
   private records = new MockRecords({
     read: (place) => this.mockDisk().get(place)?.text ?? null,
@@ -7228,17 +7229,8 @@ class MockBackend implements Backend {
   /** What the runs before this one did (`engine/earlier.rs`). The preview has no
    * service to look at. */
   private earlierTries(run: StoredRun, action: PlannedAction): Partial<PlannedAction> {
-    const before: string[] = [];
-    let id = run.execution?.recoveredFrom;
-    while (id !== undefined && !before.includes(id)) {
-      before.push(id);
-      const from = this.runs.find((one) => one.id === before.at(-1));
-      id = from?.execution?.recoveredFrom;
-    }
-    const lines = this.outside.filter(
-      (one) => before.includes(one.runId) && one.nodeId === action.nodeId,
-    );
-    const open = lines.filter((one) => one.state === 'uncertain').reverse();
+    const lines = earlierIn(this.known, this.outside, run.id, action.nodeId);
+    const open = lines.filter((one) => one.state === 'uncertain');
     if (open.length > 0)
       return {
         earlier: open.map(({ id, url }) => ({
@@ -7414,7 +7406,7 @@ class MockBackend implements Backend {
       )
       .sort((a, b) => b.id - a.id)
       .slice(0, limit ?? 100)
-      .map((one) => ({
+      .map(({ family: _family, ...one }) => ({
         ...one,
         workflowName: this.workflows.get(one.workflowId)?.name ?? '',
       }));
@@ -7467,6 +7459,10 @@ class MockBackend implements Backend {
     return exactIn(row)?.actions.find((action) => action.nodeId === nodeId) ?? null;
   }
 
+  private get known(): Known {
+    return { runs: this.runs, rowsOf: (id) => this.results.get(id) ?? [] };
+  }
+
   /** Whether the approval said that an earlier try did this. */
   private isDoneBefore(run: StoredRun, node: WorkflowNode): boolean {
     return this.approvedWords(run.id, node.id)?.done === true;
@@ -7487,7 +7483,7 @@ class MockBackend implements Backend {
       workflowName: '',
       nodeId: node.id,
       step: stepLabel(node.id, node.label),
-      visit: 1,
+      visit: timeOf(this.known, run.id, node.id),
       part: '',
       account: '',
       title: '',
@@ -8619,6 +8615,7 @@ class MockBackend implements Backend {
         key,
         items.filter((item) => !lost.has(item.runId)),
       );
+    this.outside = handOver(this.known, this.outside, ids);
     this.tieOver(ids);
     this.runs = this.runs.filter((run) => !ids.has(run.id));
     for (const id of ids) this.removeRunHistory(id);
@@ -10863,10 +10860,17 @@ class MockBackend implements Backend {
         this.mockFileStep(workflow, run, node, vars);
       } else if (node.config.draft !== undefined) {
         const words = this.approvedWords(run.id, node.id)?.content;
-        const { text, ...draft } = this.outlook.write(node.config, vars, words);
+        const before = this.isDoneBefore(run, node)
+          ? earlierIn(this.known, this.outside, run.id, node.id).find(
+              (one) => one.kind === 'draft' && one.state === 'confirmed',
+            )
+          : undefined;
+        const { text, ...draft } = this.outlook.write(node.config, vars, words, before);
         this.wentOut(run, node, 'draft', {
           target: `Drafts, as an answer to ${draft.to[0] ?? ''}`,
           content: text,
+          externalId: draft.id,
+          url: draft.link,
         });
         this.pushResult(run.id, node.id, 'succeeded', text).structuredJson =
           JSON.stringify({ message: { draft } });

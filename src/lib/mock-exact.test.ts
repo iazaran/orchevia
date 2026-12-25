@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { ExactApproval } from './exact';
+import type { ExactApproval, Reviewed } from './exact';
 import { compareText, type TextCheck } from './fact-check';
 import { mockDecide } from './mock-exact';
 
@@ -20,6 +20,22 @@ const asked = (...checks: TextCheck[]): ExactApproval =>
       { nodeId: 'send', step: 'Send', does: 'Send it', kind: 'message', text, checks },
     ],
   }) as unknown as ExactApproval;
+
+// Mirrors `a_change_of_something_that_is_done_is_left_out` of the core.
+it('leaves out a change and a reason for something that is done', () => {
+  const open = asked(check('one'));
+  const done = {
+    ...open,
+    actions: open.actions.map((one) => ({ ...one, content: text, done: true as const })),
+  };
+  const late = (nodeId: string): Reviewed => ({
+    seen: 'now',
+    edits: [{ nodeId, content: 'Other words.' }],
+    allow: [{ nodeId, key: '10:00', note: 'It is fine.' }],
+  });
+  expect(mockDecide(done, late('send')).actions[0]?.content).toBe(text);
+  expect(() => mockDecide(done, late('other'))).toThrow(/belongs to no action/);
+});
 
 it('takes a reason of an older page that does not say which check it is', () => {
   const [problem] = check('one').report.claims;

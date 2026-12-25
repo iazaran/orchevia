@@ -362,6 +362,9 @@ first looks for what the earlier try sent, and the card says above its buttons w
 | The same is done once more        | It changes nothing when it is there already, such as a request that replaces a whole entry |
 | Another run is doing it right now | Nothing yet. Wait until that run is finished, then look again                              |
 
+When you changed the words and then say **It is there**, your change is left out. What is there stays as
+it is, and you change it in the service itself.
+
 When everything that the approval is about is there already, there is nothing to ask. The run goes on
 by itself with what is there, and the step says so. A changed file still asks, because it can be gone
 again. An ordinary approval keeps its earlier yes and does not show this. The step after it looks, and
@@ -405,7 +408,8 @@ When an answer gets lost, because the line, the program or the power was gone, t
 **Please look**. Whoever goes on with the run, on any device, meets the same line:
 
 - When Orchevia can look there itself, as for a comment, a pull request, a reply draft in Outlook or a
-  file, it does. What it finds is not done again.
+  file, it does. What it finds is not done again. A new file whose name was taken has a number, such as
+  `report (2).txt`, and is found also when `report.txt` is gone since.
 - Otherwise the step stops and you say **It is there** or **It is not there**. It is never sent
   again on a guess.
 - What an earlier try confirmed is not repeated, also after a restart, a second tap or a press on
@@ -419,6 +423,8 @@ A look only counts when it is certain. Orchevia asks you, and says why, when
 - you are signed in with another account now than at that try. It names both.
 - several things could be the one it looks for. A draft in Outlook is the one of the step only with the
   same people, title and text, and when it was made after the try began.
+- a comment of yours on GitHub is newer than that try and has other words. You can have corrected it
+  there. A comment that another step or run of Orchevia posted does not count.
 - a job on GitHub was started and the answer got lost. A run of the same person on the same branch is
   shown to you, and it is no proof.
 
@@ -448,7 +454,9 @@ more tries. You look and say **It is there** or **It is not there**. An agent of
 can do more than answer is treated the same way.
 
 - `git push` is the exception: it goes out again by itself while it would push the same commits to the
-  same place. With another commit, or with a forced push, you are asked.
+  same place. Orchevia compares that right before each new try, also after the wait between two tries.
+  With another commit, or with a forced push, you are asked. The same holds for a push of all branches or
+  tags when the project has thousands of them, too many to compare.
 - An AI that asks you something may have done a part of its work before that. The page with the
   question says so, and your answer starts the step again.
 

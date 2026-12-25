@@ -12,6 +12,7 @@ import {
   type OutlookSetup,
   type WrittenDraft,
 } from './outlook';
+import type { OutsideAction } from './actions';
 import { renderPromptStrict } from './agents';
 import type { NodeConfig } from './workflow';
 
@@ -213,8 +214,13 @@ export class MockOutlook {
     return [...FOLDERS];
   }
 
-  /** Writes the draft of a step once. */
-  write(config: NodeConfig, vars: Record<string, string>, approved?: string): Kept {
+  /** Writes the draft of a step once. `before`: an earlier try wrote it. */
+  write(
+    config: NodeConfig,
+    vars: Record<string, string>,
+    approved?: string,
+    before?: Pick<OutsideAction, 'externalId' | 'url'>,
+  ): Kept {
     const { account, mail, ...made } = mockReply(config, vars);
     const text = approved ?? made.text;
     if (mail === '')
@@ -225,9 +231,9 @@ export class MockOutlook {
     const drafts = this.read<Kept[]>(DRAFTS, []);
     const draft: Kept = {
       account,
-      id: `sample-draft-${String(drafts.length + 1)}`,
+      id: before?.externalId ?? `sample-draft-${String(drafts.length + 1)}`,
       thread: `sample-thread-${mail}`.slice(0, 200),
-      link: '',
+      link: before?.url ?? '',
       subject: `Re: ${vars['input.mailSubject'] ?? 'Sample mail'}`,
       to: [
         vars['input.mailFrom'] ?? 'friend@example.net',
@@ -235,7 +241,8 @@ export class MockOutlook {
       ],
       text,
     };
-    this.store.set(DRAFTS, JSON.stringify([...drafts, draft].slice(-50)));
+    if (before === undefined)
+      this.store.set(DRAFTS, JSON.stringify([...drafts, draft].slice(-50)));
     return draft;
   }
 

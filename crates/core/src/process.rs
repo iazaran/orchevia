@@ -437,9 +437,17 @@ fn truncate_lossy(bytes: Vec<u8>) -> String {
             end -= 1;
         }
         s.truncate(end);
-        s.push_str("\n… [truncated]");
+        s.push_str(CUT);
     }
     s
+}
+
+/// What stands at the end of an output that is not whole.
+const CUT: &str = "\n… [truncated]";
+
+/// Whether an output was cut off, so what is missing there says nothing.
+pub(crate) fn is_cut(output: &str) -> bool {
+    output.ends_with(CUT)
 }
 
 /// Poll-based timeout that stops the child's process group on expiry

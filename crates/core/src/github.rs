@@ -11,6 +11,7 @@
 
 use crate::process::{run_command, CommandSpec, ProcessResult};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::time::Duration;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -705,20 +706,31 @@ pub(crate) struct NewComment<'a> {
     pub issue: bool,
     pub number: u64,
     pub body: &'a str,
-    /// It can have had other words, so any new comment of the person may be it.
-    pub any_words: bool,
+    /// The comments that something else posted for sure, by the record.
+    pub known: &'a HashSet<String>,
     /// The name of the person on GitHub. Empty when it is not known.
     pub me: &'a str,
 }
 
-/// The person's own comment with exactly this text since a moment: its id and
-/// its address. An error: there is one that may be it, or not.
+/// What GitHub shows of a comment that may be there.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OwnComment {
+    /// Its id and its address.
+    Here(String, String),
+    Nowhere,
+    /// The person wrote these since then, with other words. A comment can be
+    /// changed on GitHub after it was posted, so one of them may be it.
+    Others(Vec<(String, String)>),
+}
+
+/// The person's own comment with exactly this text since a moment. An error:
+/// GitHub does not say enough.
 pub(crate) fn find_own_comment(
     runner: &GhRunner,
     cwd: &str,
     wanted: &NewComment<'_>,
     since: &chrono::DateTime<chrono::Utc>,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<OwnComment, String> {
     let what = if wanted.issue { "issue" } else { "pr" };
     let number = wanted.number.to_string();
     let out = runner.run(cwd, &[what, "view", &number, "--json", "comments"])?;
@@ -733,10 +745,15 @@ pub(crate) fn find_own_comment(
         "There is a comment with these words, and GitHub does not say who wrote it or when."
             .to_string()
     };
-    let mut other = None;
+    let (mut others, mut is_unknown) = (Vec::new(), false);
     for one in comments.iter().rev() {
         let same = plain(one["body"].as_str().unwrap_or("")) == words;
-        if !(same || wanted.any_words) || made_since(one, since) == Some(false) {
+        let url = one["url"].as_str().unwrap_or("");
+        let id = comment_id(url).unwrap_or_else(|| {
+            let id = one["id"].as_str().unwrap_or("");
+            id.to_string()
+        });
+        if made_since(one, since) == Some(false) || wanted.known.contains(&id) {
             continue;
         }
         let mine = match (one["viewerDidAuthor"].as_bool(), &one["author"]["login"]) {
@@ -745,25 +762,28 @@ pub(crate) fn find_own_comment(
             (None, serde_json::Value::String(author)) if !wanted.me.is_empty() => {
                 same_name(author, wanted.me)
             }
-            _ => return Err(cannot_tell()),
+            _ if same => return Err(cannot_tell()),
+            _ => {
+                is_unknown = true;
+                continue;
+            }
         };
         if mine && !same {
-            other = one["url"].as_str().or(Some(""));
+            others.push((id, url.to_string()));
         } else if mine {
             made_since(one, since).ok_or_else(cannot_tell)?;
-            let url = one["url"].as_str().unwrap_or("").to_string();
-            let id = comment_id(&url).unwrap_or_else(|| {
-                let id = one["id"].as_str().unwrap_or("");
-                id.to_string()
-            });
-            return Ok(Some((id, url)));
+            return Ok(OwnComment::Here(id, url.to_string()));
         }
     }
-    match other {
-        Some(url) => Err(format!(
-            "There is a newer comment of yours with other words, and nobody can tell whether it is the one of this step: {url}"
-        )),
-        None => Ok(None),
+    if !others.is_empty() {
+        Ok(OwnComment::Others(others))
+    } else if is_unknown {
+        Err(
+            "There is a newer comment with other words, and GitHub does not say who wrote it."
+                .into(),
+        )
+    } else {
+        Ok(OwnComment::Nowhere)
     }
 }
 

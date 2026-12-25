@@ -139,7 +139,7 @@ fn look_at(
         }),
         (NodeKind::Command, ..) => {
             let push = sending::push_now(db, task);
-            each(&|line| harmless(push.as_ref() == Some(&line.kept) && says(line)))
+            each(&|line| sending::push_again(push.as_ref(), line, says(line)))
         }
         _ => Ok(HashMap::new()),
     };
@@ -157,6 +157,11 @@ fn harmless(is_so: bool) -> Look {
     }
 }
 
+/// The file that a line names, when its end was written down.
+pub(super) fn saved_as(line: &Action) -> Option<&Path> {
+    (!line.url.is_empty()).then(|| Path::new(&line.url))
+}
+
 /// What a file says about an earlier try to write it, and which file has it.
 /// `text` is what the step writes now, when that try was about the same.
 pub(super) fn in_file(line: &Action, text: Option<&str>) -> (Look, Option<std::path::PathBuf>) {
@@ -170,7 +175,7 @@ pub(super) fn in_file(line: &Action, text: Option<&str>) -> (Look, Option<std::p
         }
     };
     let before = line.revision.parse().ok();
-    match crate::file_step::is_there(Path::new(&line.target), before, text) {
+    match crate::file_step::is_there(Path::new(&line.target), saved_as(line), before, text) {
         Some(Some(path)) => {
             let url = crate::paths::with_slashes(&path);
             let id = String::new();
