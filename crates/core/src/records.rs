@@ -946,9 +946,11 @@ pub(crate) struct Sheet<'a> {
     columns: Vec<usize>,
     /// How each of these columns writes its values.
     styles: Vec<Style>,
-    /// The fields with the name of a supplier and its VAT number, when the name
-    /// is one of the keys.
-    supplier: Option<(usize, usize)>,
+    /// The field with the VAT number of a supplier. Its spaces, signs and country
+    /// letters make no difference, whatever the key is.
+    vat: Option<usize>,
+    /// The key with the name of a supplier, when its VAT number is there, too.
+    supplier: Option<usize>,
     /// By what tells them apart besides the supplier.
     by_rest: HashMap<String, Vec<(usize, Who)>>,
     /// Rows with a key that can mean several things.
@@ -1083,12 +1085,14 @@ impl<'a> Sheet<'a> {
                     && of_supplier(&field.name) == Some(what)
             })
         };
-        let supplier = column(true, OfSupplier::Name).zip(column(false, OfSupplier::Vat));
+        let vat = column(false, OfSupplier::Vat);
+        let supplier = column(true, OfSupplier::Name).filter(|_| vat.is_some());
         let mut sheet = Self {
             table,
             work,
             columns,
             styles,
+            vat,
             supplier,
             by_rest: HashMap::new(),
             unsure: Vec::new(),
@@ -1119,14 +1123,14 @@ impl<'a> Sheet<'a> {
         let mut rest = Vec::new();
         for at in self.keys() {
             let part = value(at).as_ref().map_or_else(String::new, key_part);
-            if self.supplier.is_some_and(|(name, _)| name == at) {
+            if self.supplier == Some(at) {
                 who.supplier.clone_from(&part);
             } else {
                 rest.push(part.clone());
             }
             key.push(part);
         }
-        if let Some((_, vat)) = self.supplier {
+        if let Some(vat) = self.vat.filter(|_| self.supplier.is_some()) {
             who.vat = value(vat).map_or_else(String::new, |vat| plain_vat(&vat.to_string()));
             if !who.vat.is_empty() {
                 key.push(who.vat.clone());
@@ -1166,7 +1170,8 @@ impl<'a> Sheet<'a> {
         if same == values::alike(&written) || same == values::alike(&no_formula(written)) {
             return true;
         }
-        if self.is_vat(field) && is_same_vat(&plain_vat(cell), &plain_vat(&value.to_string())) {
+        if self.vat == Some(field) && is_same_vat(&plain_vat(cell), &plain_vat(&value.to_string()))
+        {
             return true;
         }
         match values::read(
@@ -1179,10 +1184,6 @@ impl<'a> Sheet<'a> {
         }
     }
 
-    fn is_vat(&self, field: usize) -> bool {
-        self.supplier.is_some_and(|(_, vat)| vat == field)
-    }
-
     /// What is different between an entry and one before it.
     fn beside(&self, old: &[Option<Value>], new: &[Option<Value>]) -> Vec<Difference> {
         let plain = |value: &Value| plain_vat(&value.to_string());
@@ -1191,7 +1192,7 @@ impl<'a> Sheet<'a> {
             .filter_map(|(at, (field, (old, new)))| {
                 let new = new.as_ref()?;
                 let same = old.as_ref().is_some_and(|old| {
-                    old.same(new) || (self.is_vat(at) && is_same_vat(&plain(old), &plain(new)))
+                    old.same(new) || (self.vat == Some(at) && is_same_vat(&plain(old), &plain(new)))
                 });
                 (!same).then(|| Difference {
                     field: field.name.trim().to_string(),
@@ -1219,7 +1220,7 @@ impl<'a> Sheet<'a> {
         let mut rows = who.among(rows.map(|(row, other)| (*row, other)));
         let unsure = self.unsure.iter().filter(|(row, other)| {
             self.keys().iter().all(|at| {
-                if self.supplier.is_some_and(|(name, _)| name == *at) {
+                if self.supplier == Some(*at) {
                     return who.is_same_supplier(other);
                 }
                 let value = values[*at].as_ref();

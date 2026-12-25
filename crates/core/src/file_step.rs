@@ -263,11 +263,11 @@ pub fn referenced(work: &FileWork) -> Vec<String> {
 /// Whether a value in the path is only a part of a name. What the person typed
 /// or entered can lead to any folder, and so can the place of a file. A text
 /// of others never can, and what another step wrote only for reading.
-fn only_a_name(work: &FileWork, origins: &Origins, name: &str) -> bool {
+pub(crate) fn only_a_name(writes: bool, origins: &Origins, name: &str) -> bool {
     if name.starts_with("run.") || origins.is_place(name) {
         return false;
     }
-    origins.get(name).is_some() || (work.writes() && !origins.is_own(name))
+    origins.get(name).is_some() || (writes && !origins.is_own(name))
 }
 
 /// Whether a value in the text is not all the person's own.
@@ -456,7 +456,7 @@ pub(crate) fn place(
     let work = node.config.file.clone().unwrap_or_default();
     let free = |template: &str| {
         let mut names = crate::prompt::referenced_variables(template);
-        names.retain(|name| only_a_name(&work, origins, name));
+        names.retain(|name| only_a_name(work.writes(), origins, name));
         names
     };
     let mut template = work.path.trim().to_string();
@@ -589,7 +589,7 @@ pub(crate) fn listed_places(
     let Some(files) = vars.get(name).and_then(|value| listed(value)) else {
         return Ok(None);
     };
-    if only_a_name(work, origins, name) {
+    if only_a_name(work.writes(), origins, name) {
         return Err("This list of files comes from a text that somebody else wrote. Use the files that the workflow started with, or a step that lists a folder.".into());
     }
     let place = |path: String| {

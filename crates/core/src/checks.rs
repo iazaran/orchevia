@@ -93,16 +93,12 @@ pub struct Given {
 
 impl Given {
     /// What the task of a step reads.
-    pub fn of(node: &Node, vars: HashMap<String, String>, mails: &crate::theirs::Theirs) -> Self {
+    pub fn of(node: &Node, vars: HashMap<String, String>, mails: crate::theirs::Theirs) -> Self {
         let config = &node.config;
         let mut used = crate::prompt::referenced_variables(config.prompt.as_deref().unwrap_or(""));
         let context = config.context_refs.iter();
         used.extend(context.map(|id| format!("node.{id}.output")));
-        Self {
-            vars,
-            used,
-            mails: mails.clone(),
-        }
+        Self { vars, used, mails }
     }
 
     fn says(&self, word: &str) -> bool {
@@ -550,7 +546,7 @@ mod tests {
             ("node.booking.output", "20% confirmed"),
         ];
         let vars = vars.map(|(name, value)| (name.to_string(), value.to_string()));
-        let given = Given::of(&node, HashMap::from(vars), &Default::default());
+        let given = Given::of(&node, HashMap::from(vars), Default::default());
         assert!(given.says("hello") && given.says("CONFIRMED"));
         assert!(!given.says("lina"));
     }

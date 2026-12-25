@@ -182,12 +182,18 @@ it('says when a cancellation took the text back', async () => {
   expect(screen.getByRole('button', { name: 'Approve exactly this' })).toBeDisabled();
 });
 
-function Editor({ start }: { start: NodeConfig }): React.JSX.Element {
+function Editor({
+  start,
+  more = [],
+}: {
+  start: NodeConfig;
+  more?: WorkflowNode[];
+}): React.JSX.Element {
   const [config, setConfig] = useState(start);
   const check = node('check', 'data', config, 'Check the facts');
   const workflow = {
     ...guests,
-    nodes: guests.nodes.map((one) => (one.id === 'check' ? check : one)),
+    nodes: [...guests.nodes.map((one) => (one.id === 'check' ? check : one)), ...more],
   };
   return (
     <>
@@ -247,6 +253,28 @@ it('sets up a check with sources and rules', async () => {
   await user.type(screen.getByRole('textbox', { name: 'Name of this source' }), 's');
   expect(saved()).toMatchObject({ rules: [{ source: 'Bookings' }] });
   expect(screen.queryByText(/^Still missing/)).toBeNull();
+});
+
+it('says why a file confirms nothing in which a step can save a mail', () => {
+  const save = node('save', 'file', {
+    file: { action: 'save', path: 'in/mail.txt', text: '{{input.mail}}' },
+  });
+  const config = (path: string): NodeConfig => ({
+    data: {
+      source: '{{input.draft}}',
+      changes: [{ op: 'check', sources: [{ name: 'Notes', from: 'file', text: path }] }],
+    },
+  });
+  const box = (): HTMLElement =>
+    screen.getByRole('checkbox', { name: /^The customer wrote this/ });
+  const { unmount } = render(<Editor start={config('./in/mail.txt')} more={[save]} />);
+  expect(box()).toBeChecked();
+  expect(box()).toBeDisabled();
+  expect(screen.getByText(/^Another step may save words of a mail there/)).toBeVisible();
+  unmount();
+  render(<Editor start={config('in/prices.txt')} more={[save]} />);
+  expect(box()).not.toBeChecked();
+  expect(box()).toBeEnabled();
 });
 
 it('tries a pasted text right in the settings', async () => {

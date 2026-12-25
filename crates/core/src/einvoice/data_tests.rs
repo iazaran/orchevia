@@ -1436,6 +1436,57 @@ fn two_lists_of_lines_that_differ_are_told() {
 }
 
 #[test]
+fn two_lists_that_differ_in_a_number_and_a_text_are_told() {
+    let list = |price: &str| format!(r#"[{{"name": "Paper", "quantity": 1, "price": {price}}}]"#);
+    let with = |lines: &str, items: &str| {
+        let (lines, items) = (list(lines), list(items));
+        // The amount of the discount says that its texts have decimal commas.
+        let more = format!(r#""discount": "146,25", "vatRate": 21, "items": {items}, "lines": "#);
+        let whole = NEW.split_once("\"lines\": [").unwrap().0;
+        make(
+            Form::Peppol,
+            &format!("{whole}{more}{lines}}}"),
+            &own(),
+            Names::English,
+        )
+    };
+    let is_told = |lines: &str, items: &str| {
+        let problem = with(lines, items).err().unwrap_or_default();
+        problem.contains("are two lists for the same, and they differ")
+    };
+    // 1.25 against 1250, whichever comes first.
+    assert!(is_told("1.250", r#""1.250""#));
+    assert!(is_told(r#""1.250""#, "1.250"));
+    assert!(is_told("1.25", "1.26"));
+    // One number in two writings is one number.
+    for (lines, items) in [
+        ("1.250", "1.25"),
+        ("1250", r#""1250""#),
+        (r#""1.250""#, r#""1.250""#),
+    ] {
+        assert!(!is_told(lines, items), "{lines} {items}");
+    }
+    // Also in the charges of a line.
+    let deep = |price: &str| {
+        let line = format!(
+            r#"[{{"name": "Paper", "price": 1, "charges": [{{"reason": "Fee", "amount": {price}}}]}}]"#
+        );
+        line
+    };
+    let data = format!(
+        r#"{{"order": "7", "total": "146,25", "lines": {}, "items": {}}}"#,
+        deep("1.250"),
+        deep(r#""1.250""#)
+    );
+    let task = Task {
+        expected: &data,
+        ..Task::default()
+    };
+    let problem = check_all([], &task).unwrap_err();
+    assert!(problem.contains("two lists for the same"), "{problem}");
+}
+
+#[test]
 fn a_cell_with_brackets_is_a_cell() {
     let rows = given::rows("Item,Tags\nA,[]\nB,paid\n", "", Names::English).unwrap();
     assert_eq!(rows.len(), 2);

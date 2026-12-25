@@ -6,7 +6,7 @@ import { __setMockBackendForTests, mockTicketKey } from './backend';
 import { createDefaultProfile } from './agents';
 import { createEmptyWorkflow } from './workflow';
 import { builtinTemplates, instantiateTemplateLocal } from './templates';
-import type { StoredNodeResult, StoredRun, Workflow } from './workflow';
+import type { StoredNodeResult, StoredRun, Workflow, WorkflowNode } from './workflow';
 import type { RunFilter } from './run-search';
 import type { RunWorktree } from './run-controls';
 import type { Schedule } from './scheduler';
@@ -2489,6 +2489,70 @@ it('reads listed files in the folder of the step, as the desktop does', async ()
   );
   const rows = await backend.getRunResults(runId);
   expect(rows.find((row) => row.nodeId === 'f1')?.stdout).toContain('Dear Ana');
+});
+
+it('takes a saved mail for no proof, however its path is written', async () => {
+  const proof = 'Confirmed, Sam, 14 May, 20 % discount confirmed';
+  const verdict = async (path: string): Promise<string | undefined> => {
+    localStorage.clear();
+    const backend = __setMockBackendForTests();
+    const empty = createEmptyWorkflow('Answers');
+    const [start, end] = empty.nodes;
+    if (start === undefined || end === undefined) throw new Error('no steps');
+    const configs: WorkflowNode['config'][] = [
+      { file: { action: 'save', path: 'in/a.txt', text: '{{input.mail}}' } },
+      { file: { action: 'save', path: 'proof.txt', text: proof } },
+      {
+        data: {
+          source: 'Dear Sam, you get 20 % off your stay.',
+          changes: [
+            {
+              op: 'check',
+              sources: [{ name: 'Bookings', from: 'file', text: path }],
+              rules: [
+                {
+                  says: 'Do not offer discounts, unless the booking confirms one.',
+                  never: 'discount',
+                  exceptConfirmed: true,
+                  source: 'Bookings',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ];
+    const steps = configs.map((config, index): WorkflowNode => ({
+      id: `s${String(index)}`,
+      type: config.data === undefined ? 'file' : 'data',
+      position: { x: 0, y: 0 },
+      config,
+    }));
+    const all = [start, ...steps, end];
+    const workflow: Workflow = {
+      ...empty,
+      inputs: [{ name: 'mail' }],
+      defaults: { repoDir: '/work/shop' },
+      nodes: all,
+      edges: all.slice(1).map((node, index) => ({
+        id: `e${String(index)}`,
+        source: all[index]?.id ?? '',
+        target: node.id,
+      })),
+    };
+    await backend.saveWorkflow(workflow);
+    const { runId } = await backend.runWorkflow(workflow.id, { mail: proof });
+    await vi.waitFor(
+      async () => expect((await backend.getRun(runId))?.status).not.toBe('running'),
+      { timeout: 5000 },
+    );
+    const rows = await backend.getRunResults(runId);
+    return rows.find((row) => row.nodeId === 's2')?.stdout;
+  };
+  for (const path of ['in/a.txt', './in/a.txt', '/work/shop/in/a.txt', 'in/../in/a.txt'])
+    expect([path, await verdict(path)]).toEqual([path, 'FAIL']);
+  for (const path of ['proof.txt', '/work/shop/proof.txt'])
+    expect([path, await verdict(path)]).toEqual([path, 'PASS']);
 });
 
 it('keeps a family of runs whole when one in its middle is deleted', async () => {

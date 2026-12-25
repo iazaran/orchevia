@@ -349,6 +349,21 @@
       "differences": [[0, "Supplier VAT", "", "BE0777712346"]],
       "changed": [[0, "2026-12-01,Blue Harbor,7,120.00,EUR,BE0777712346"]],
       "after": null
+    },
+    {
+      "about": "a VAT number in another writing is no difference, whatever the key is",
+      "work": {
+        "fields": [
+          { "name": "Number", "type": "text", "required": true, "key": true },
+          { "name": "Amount", "type": "amount", "required": true },
+          { "name": "Supplier VAT", "type": "text" }
+        ]
+      },
+      "file": "Number,Amount,Supplier VAT\n7,120.00,BE0777712346\n8,80.00,0123456749\n9,50.00,BE0777712346\n",
+      "text": "[{\"Number\": \"7\", \"Amount\": \"120.00\", \"Supplier VAT\": \"0777712346\"}, {\"Number\": \"8\", \"Amount\": \"80.00\", \"Supplier VAT\": \"BE 0123.456.749\"}, {\"Number\": \"9\", \"Amount\": \"50.00\", \"Supplier VAT\": \"NL0777712346\"}, {\"Number\": \"10\", \"Amount\": \"5.00\", \"Supplier VAT\": \"BE0777712346\"}, {\"Number\": \"10\", \"Amount\": \"5.00\", \"Supplier VAT\": \"0777 712 346\"}]",
+      "outcomes": ["duplicate", "duplicate", "revised", "ready", "duplicate"],
+      "differences": [[2, "Supplier VAT", "BE0777712346", "NL0777712346"]],
+      "after": "Number,Amount,Supplier VAT\n7,120.00,BE0777712346\n8,80.00,0123456749\n9,50.00,BE0777712346\n10,5.00,BE0777712346\n"
     }
   ],
   "sentences": [

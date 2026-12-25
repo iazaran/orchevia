@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::checks::{self, Broken, Check, Given};
-use crate::theirs::Theirs;
+use crate::outside::Origins;
 use serde_json::{json, Value};
 
 /// The mark of a row: which checks its answer kept, and which not.
@@ -21,12 +21,15 @@ pub(super) struct Judge {
 
 impl Judge {
     /// `None` for a step without checks that are on.
-    pub fn of(node: &Node, vars: HashMap<String, String>, mails: &Theirs) -> Option<Self> {
+    pub fn of(node: &Node, vars: HashMap<String, String>, origins: &Origins) -> Option<Self> {
         let checks: Vec<Check> = checks::on(node).into_iter().cloned().collect();
-        (!checks.is_empty()).then(|| Self {
-            checks,
-            given: Given::of(node, vars, mails),
-            again: false,
+        (!checks.is_empty()).then(|| {
+            let mails = origins.mails(&vars);
+            Self {
+                checks,
+                given: Given::of(node, vars, mails),
+                again: false,
+            }
         })
     }
 
@@ -138,7 +141,7 @@ pub(super) fn of_sample(
     metadata: &mut Value,
 ) -> Option<String> {
     let vars = rehearse::vars_of(db, task).ok()?;
-    let judge = Judge::of(&task.node, vars, task.origins.mails())?;
+    let judge = Judge::of(&task.node, vars, &task.origins)?;
     let broken = judge.broken(answer);
     judge.mark(&broken, metadata);
     (!broken.is_empty()).then(|| checks::stopped(&broken))

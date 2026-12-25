@@ -687,7 +687,7 @@ impl Recovery {
         let vars = vars_of_rows(names, Some(day_of(run)), &run.inputs, before, language);
         let origins =
             crate::outside::Origins::of_start(&self.workflow, &run.inputs, &run.execution);
-        checking::Judge::of(node, vars, origins.mails())
+        checking::Judge::of(node, vars, &origins)
     }
 
     /// Like [`Self::change_to`], when anything is not as it was.
@@ -5773,7 +5773,7 @@ async fn execute_agent_turn(
             .retain(|arg| !forgets.contains(&arg.as_str()));
     }
     // With the real values, as its answers are tested when they stand in them.
-    let judge = checking::Judge::of(&task.node, vars.clone(), task.origins.mails())
+    let judge = checking::Judge::of(&task.node, vars.clone(), &task.origins)
         .map(|judge| judge.with_writer(&task.node, writer.as_ref()));
     let context_rows = match db.list_node_results(&task.run_id) {
         Ok(rows) => rows,

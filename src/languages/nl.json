@@ -1289,6 +1289,7 @@
   "Another run was sending the same e-invoice, so this one sent nothing.": "Een andere uitvoering verstuurde dezelfde e-factuur, dus deze heeft niets verstuurd.",
   "Another run was starting.": "Er startte net een andere uitvoering.",
   "Another run works in this folder. Try again when it has ended.": "Een andere uitvoering werkt in deze map. Probeer het opnieuw als die klaar is.",
+  "Another step may save words of a mail there, and anybody can write one. It can cancel or change something, and it confirms nothing. When you mean another place, write its whole path in both steps.": "Een andere stap slaat daar misschien woorden uit een e-mail op, en iedereen kan er een schrijven. Het kan iets annuleren of wijzigen, en het bevestigt niets. Bedoel je een andere plek, schrijf dan het hele pad in beide stappen.",
   "Another word to change": "Nog een woord om te wijzigen",
   "Another workflow fails": "Een andere workflow mislukt",
   "Another workflow is done": "Een andere workflow is klaar",

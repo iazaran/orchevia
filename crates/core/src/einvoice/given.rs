@@ -57,6 +57,12 @@ impl List {
     fn is_called(&self, names: &str) -> bool {
         names.split(' ').any(|name| name == self.key)
     }
+
+    /// The same entries, whatever the list is called.
+    fn is_same(&self, other: &Self) -> bool {
+        self.rows.len() == other.rows.len()
+            && (self.rows.iter().zip(&other.rows)).all(|(a, b)| a.is_same(b))
+    }
 }
 
 /// Which names of columns count.
@@ -226,8 +232,7 @@ impl Row {
         let Some(first) = all.next() else {
             return Ok(());
         };
-        let says = |list: &List| -> Vec<Said> { list.rows.iter().map(Self::says).collect() };
-        match all.find(|other| says(other) != says(first)) {
+        match all.find(|other| !other.is_same(first)) {
             None => Ok(()),
             Some(other) if values::alike(&other.name) == values::alike(&first.name) => {
                 Err(format!(
@@ -243,18 +248,27 @@ impl Row {
         }
     }
 
-    /// What it says, whatever its names look like.
-    fn says(&self) -> Said {
-        let mut words: Vec<(String, String)> = (self.words.iter())
-            .map(|(key, word)| (key.clone(), word.says()))
-            .collect();
-        words.sort();
-        let filled = self.lists.iter().filter(|list| !list.rows.is_empty());
-        let mut lists: Vec<(String, Vec<Said>)> = filled
-            .map(|list| (list.key.clone(), list.rows.iter().map(Self::says).collect()))
-            .collect();
-        lists.sort();
-        Said { words, lists }
+    /// Whether both say the same, whatever their names look like. The number
+    /// `1.250` and the text `"1.250"` do not: see [`Word::is_same`]. An empty
+    /// list in an entry says nothing.
+    fn is_same(&self, other: &Self) -> bool {
+        let words = |row: &Self| {
+            let mut all: Vec<(String, Word)> = row.words.clone();
+            all.sort_by_cached_key(|(key, word)| (key.clone(), values::alike(&word.text)));
+            all
+        };
+        let lists = |row: &Self| {
+            let mut all: Vec<List> = row.lists.clone();
+            all.retain(|list| !list.rows.is_empty());
+            all.sort_by(|a, b| a.key.cmp(&b.key));
+            all
+        };
+        let (own, others) = (lists(self), lists(other));
+        self.words.len() == other.words.len()
+            && own.len() == others.len()
+            && (words(self).iter().zip(&words(other)))
+                .all(|((key, a), (other, b))| key == other && a.is_same(b))
+            && (own.iter().zip(&others)).all(|(a, b)| a.key == b.key && a.is_same(b))
     }
 
     /// The names that none of these lists has, for a sentence.
@@ -285,12 +299,6 @@ pub(super) fn two((a, says): (&str, &str), (b, other): (&str, &str)) -> String {
     } else {
         format!("“{a}” is {says}, and “{b}” is {other}. Give only one of them.")
     }
-}
-
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Said {
-    words: Vec<(String, String)>,
-    lists: Vec<(String, Vec<Said>)>,
 }
 
 fn row_of(names: Names, value: Json) -> Option<Row> {
@@ -427,17 +435,6 @@ impl Word {
             _ => is_same_text && self.plainly() == other.plainly(),
         };
         is_same_value && currency(self) == currency(other)
-    }
-
-    /// What it says, to compare it. The number 1.234 in JSON is no text “1.234”,
-    /// which can mean 1234.
-    fn says(&self) -> String {
-        let number = self.is_number.then_some(&self.text);
-        let number = number.and_then(|text| Decimal::plain(text));
-        number.map_or_else(
-            || values::alike(&self.text),
-            |number| number.unmistaken().to_string(),
-        )
     }
 
     /// The value with the currency that is for it alone.

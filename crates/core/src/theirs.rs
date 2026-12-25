@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 
 use crate::data::{DataChange, DataOp, Total};
 use crate::fact_check::{FactSource, SourceFrom};
-use crate::file_step::FileWork;
+use crate::file_step::{FileAction, FileWork};
+use crate::one_place::{can_be, can_be_in, Known, Places};
 use crate::prompt::referenced_variables;
 use crate::workflow::{texts_in, Node, NodeKind, Workflow};
 
@@ -24,8 +25,9 @@ pub struct Theirs {
     steps: BTreeSet<String>,
     /// Checks of facts that quote them. Their result is free.
     quotes: BTreeSet<String>,
-    /// Files that such a step writes, as its settings name them.
+    /// The places of the files that such a step writes.
     files: BTreeSet<String>,
+    places: Places,
     /// Whether a mail said which ticket is read.
     ticket: bool,
 }
@@ -65,10 +67,15 @@ fn reads(kind: NodeKind) -> bool {
 
 impl Theirs {
     /// `given`: the inputs that a workflow above filled with words of a mail.
-    /// Mirrored by `mailsOf`.
-    pub fn of(workflow: &Workflow, given: &BTreeSet<String>) -> Self {
+    /// `run`: what is known while it runs. Mirrored by `mailsOf`.
+    pub(crate) fn of(
+        workflow: &Workflow,
+        given: &BTreeSet<String>,
+        run: Option<Known<'_>>,
+    ) -> Self {
         let mut found = Self {
             inputs: given.clone(),
+            places: Places::of(workflow, run),
             ..Self::default()
         };
         // A loop can lead back to an earlier step. It only ever grows.
@@ -108,7 +115,7 @@ impl Theirs {
         self.ticket |= node.kind == NodeKind::Ticket;
         let work = config.file.as_ref();
         if let Some(work) = work.filter(|work| node.kind == NodeKind::File && work.writes()) {
-            self.files.insert(work.path.trim().to_string());
+            self.files.extend(self.places.at(&work.path, true));
         }
     }
 
@@ -142,16 +149,24 @@ impl Theirs {
             text: work.own_text().map(String::from),
             ..work.clone()
         };
-        self.in_any(&used) || (!work.writes() && work.paths().any(|path| self.is_in(path)))
+        // The e-invoices of a whole folder can be read, too.
+        let can_be_folder = work.action != FileAction::Read;
+        let is_there = || {
+            self.is_in(&work.path, can_be_folder)
+                || work.earlier().is_some_and(|table| self.is_in(table, false))
+        };
+        self.in_any(&used) || (!work.writes() && is_there())
     }
 
     /// Whether this place holds something of a mail: a mail says where it is,
     /// or a step wrote it there.
-    fn is_in(&self, path: &str) -> bool {
-        let path = path.trim();
-        let folder = format!("{}/", path.trim_end_matches('/'));
-        let written = |file: &String| file == path || file.starts_with(&folder);
-        !path.is_empty() && (self.has(path) || self.files.iter().any(written))
+    fn is_in(&self, path: &str, is_folder: bool) -> bool {
+        if self.has(path) || self.files.is_empty() {
+            return self.has(path);
+        }
+        let all = self.places.at(path, false);
+        let mut pairs = (all.iter()).flat_map(|place| self.files.iter().map(move |f| (place, f)));
+        pairs.any(|(place, file)| can_be(place, file) || (is_folder && can_be_in(place, file)))
     }
 
     fn in_any(&self, settings: &impl serde::Serialize) -> bool {
@@ -188,7 +203,8 @@ impl Theirs {
         source.theirs
             || match source.from {
                 SourceFrom::Text => self.has(&source.text),
-                SourceFrom::File | SourceFrom::Folder => self.is_in(&source.text),
+                SourceFrom::File => self.is_in(&source.text, false),
+                SourceFrom::Folder => self.is_in(&source.text, true),
                 // Anybody can write one.
                 SourceFrom::Mail => true,
             }
@@ -197,6 +213,8 @@ impl Theirs {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[derive(serde::Deserialize)]
@@ -210,6 +228,11 @@ mod tests {
         others: Vec<String>,
         #[serde(default)]
         sources: Vec<(FactSource, bool)>,
+        #[serde(default)]
+        defaults: serde_json::Value,
+        /// What a run knows. Without it the editor asks.
+        values: Option<HashMap<String, String>>,
+        copy: Option<crate::worktree::RunWorktree>,
     }
 
     #[test]
@@ -220,9 +243,21 @@ mod tests {
         for case in cases {
             let workflow: Workflow = serde_json::from_value(serde_json::json!({
                 "schemaVersion": 6, "id": "w", "name": "W", "nodes": case.nodes, "edges": [],
+                "defaults": case.defaults,
             }))
             .unwrap();
-            let known = Theirs::of(&workflow, &case.given);
+            let values = case.values.clone().unwrap_or_default();
+            let inputs = (values.iter())
+                .filter_map(|(name, value)| Some((name.strip_prefix("input.")?, value)))
+                .map(|(name, value)| (name.to_string(), value.clone()))
+                .collect();
+            let origins = crate::outside::Origins::of_run(&workflow, &inputs, None);
+            let run = case.values.as_ref().map(|values| Known {
+                values,
+                origins: &origins,
+                copy: case.copy.as_ref(),
+            });
+            let known = Theirs::of(&workflow, &case.given, run);
             for template in &case.theirs {
                 assert!(known.has(template), "{}: {template}", case.name);
             }

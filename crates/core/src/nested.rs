@@ -1615,6 +1615,7 @@ async fn start_item(
     let mut made = BTreeSet::new();
     let mut theirs = BTreeSet::new();
     let list = step.node.config.for_each.as_deref();
+    let mails = step.origins.mails(&vars);
     for (name, template) in step.node.config.workflow_inputs.iter().flatten() {
         if template.trim().is_empty() {
             continue;
@@ -1632,7 +1633,7 @@ async fn start_item(
         if step.origins.makes(template, list) {
             made.insert(name.clone());
         }
-        if step.origins.mails().passes(template, list) {
+        if mails.passes(template, list) {
             theirs.insert(name.clone());
         }
         inputs.insert(name.clone(), value);

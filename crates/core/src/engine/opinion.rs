@@ -328,7 +328,7 @@ impl<'a> Look<'a> {
             setting,
             workflow,
             visit,
-            judge: checking::Judge::of(&task.node, vars, task.origins.mails()),
+            judge: checking::Judge::of(&task.node, vars, &task.origins),
             saw_more: tools || mark["agentSession"]["reused"] == true,
             draft,
             writer,

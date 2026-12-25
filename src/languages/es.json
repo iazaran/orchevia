@@ -1289,6 +1289,7 @@
   "Another run was sending the same e-invoice, so this one sent nothing.": "Otra ejecución estaba enviando la misma factura electrónica, así que esta no envió nada.",
   "Another run was starting.": "Se estaba iniciando otra ejecución.",
   "Another run works in this folder. Try again when it has ended.": "Otra ejecución trabaja en esta carpeta. Vuelve a intentarlo cuando termine.",
+  "Another step may save words of a mail there, and anybody can write one. It can cancel or change something, and it confirms nothing. When you mean another place, write its whole path in both steps.": "Puede que otro paso guarde ahí palabras de un correo, y cualquiera puede escribir uno. Puede cancelar o cambiar algo, pero no confirma nada. Si te refieres a otro lugar, escribe su ruta completa en los dos pasos.",
   "Another word to change": "Otra palabra que cambiar",
   "Another workflow fails": "Falla otro flujo",
   "Another workflow is done": "Otro flujo ha terminado",

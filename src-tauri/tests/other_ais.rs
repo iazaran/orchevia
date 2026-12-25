@@ -77,15 +77,15 @@ impl Drop for Home {
     }
 }
 
-/// Git says the name of a branch back, on every system.
+/// One step writes a text with the topic in it, without any program.
 fn says_topic(id: &str, name: &str) -> Workflow {
     serde_json::from_value(json!({
         "schemaVersion": 6, "id": id, "name": name,
         "inputs": [{"name": "topic", "required": true}],
         "nodes": [
             {"id": "start", "type": "start", "config": {}},
-            {"id": "say", "type": "command", "label": "Say", "config": {
-                "executable": "git", "args": ["check-ref-format", "--branch", "about-{{input.topic}}"]}},
+            {"id": "say", "type": "data", "label": "Say", "config": {"data": {
+                "source": "x", "changes": [{"op": "text", "template": "about-{{input.topic}}"}]}}},
             {"id": "end", "type": "end", "config": {}},
         ],
         "edges": [

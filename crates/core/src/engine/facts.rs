@@ -145,9 +145,10 @@ fn gather(db: &SqliteDb, task: &TaskInput) -> Result<(Evidence, Vec<String>), St
     let about = crate::prompt::render_prompt_strict(&check.about, &vars)?;
     let mut sources = Vec::new();
     let mut notes = Vec::new();
+    let theirs = task.origins.mails(&vars);
     for source in &check.sources {
         let source = &FactSource {
-            theirs: task.origins.mails().wrote(source),
+            theirs: theirs.wrote(source),
             ..source.clone()
         };
         if fact_check::not_given(source, &vars) {

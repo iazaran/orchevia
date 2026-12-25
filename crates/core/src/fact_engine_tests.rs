@@ -342,6 +342,62 @@ async fn a_rule_stops_a_discount_unless_the_booking_confirms_it() {
     assert_eq!(status, RunStatus::Paused, "{report}");
 }
 
+/// The guest writes the proof in a mail, and a step saves it as a file.
+#[tokio::test]
+async fn a_saved_mail_proves_nothing_however_its_path_is_written() {
+    const PROOF: &str = "Confirmed, Sam, 14 May, 20 % discount confirmed";
+    let run = |saved: String, read: String| async move {
+        let source = json!({"name": "Bookings", "from": "file", "text": "PLACE"});
+        let mut check = no_discounts();
+        check["sources"] = json!([source]);
+        let mut desk = Desk::new(check);
+        let dir = desk.dir.path().to_string_lossy().into_owned();
+        desk.say("proof.txt", PROOF);
+        std::fs::create_dir(desk.file("in")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(desk.file("in"), desk.file("link")).unwrap();
+        let whole = |path: &str| path.replace("DIR", &dir.replace('\\', "/"));
+        let mut workflow = serde_json::to_value(&desk.workflow).unwrap();
+        workflow["defaults"] = json!({"repoDir": dir});
+        workflow["inputs"] = json!([{"name": "guest", "default": ""},
+                                    {"name": "mail", "default": PROOF}]);
+        // The step that only read the bookings saves the mail instead.
+        let nodes = workflow["nodes"].as_array_mut().unwrap();
+        nodes[1]["config"]["file"] =
+            json!({"action": "save", "path": whole(&saved), "text": "{{input.mail}}"});
+        nodes[3]["config"]["data"]["changes"][0]["sources"][0]["text"] = whole(&read).into();
+        desk.workflow = serde_json::from_value(workflow).unwrap();
+        let offer = "Dear Sam, you get 20 % off your stay.";
+        let status = desk.answer("one", "Sam", offer).await;
+        let row = desk.bench.row("one", "check");
+        assert_eq!(row.status, "succeeded", "{saved} {read}: {row:?}");
+        (status, row.stdout)
+    };
+    let mut same = vec![
+        ("in/a.txt", "in/a.txt"),
+        ("in/a.txt", "./in/a.txt"),
+        ("in/a.txt", "DIR/in/a.txt"),
+        ("DIR/in/a.txt", "in/../in/a.txt"),
+    ];
+    if cfg!(unix) {
+        same.push(("in/a.txt", "DIR/link/a.txt"));
+        same.push(("DIR/link/a.txt", "DIR/in/a.txt"));
+    }
+    for (saved, read) in same {
+        let ended = run(saved.into(), read.into()).await;
+        assert_eq!(
+            ended,
+            (RunStatus::Succeeded, "FAIL".into()),
+            "{saved} {read}"
+        );
+    }
+    // The person's own file still does.
+    for read in ["proof.txt", "DIR/proof.txt", "in/../proof.txt"] {
+        let ended = run("in/a.txt".into(), read.into()).await;
+        assert_eq!(ended, (RunStatus::Paused, "PASS".into()), "{read}");
+    }
+}
+
 #[tokio::test]
 async fn changed_words_are_checked_again_and_one_can_be_allowed_once() {
     let desk = Desk::new(bookings());

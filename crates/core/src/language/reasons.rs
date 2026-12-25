@@ -180,6 +180,10 @@ mod tests {
                     english = english.replace(&quoted, name);
                     english = english.replace(&format!("{{{at}}}"), name);
                 }
+                // What stands at the end of these is a reason itself.
+                if reason.ends_with('}') {
+                    english.push_str(" is missing.");
+                }
                 // As a step writes it.
                 let text = language.say(&english);
                 let found = in_english(&text, language, 0);

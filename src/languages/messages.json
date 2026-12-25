@@ -1289,6 +1289,7 @@
 "Another run was sending the same e-invoice, so this one sent nothing.": {"in":["crates/core/src/engine/steps.rs"],"as":["refused"]},
 "Another run was starting.": {"in":["src/components/AutomationsView.tsx"],"as":["another run is starting"]},
 "Another run works in this folder. Try again when it has ended.": {"in":["crates/core/src/undo.rs"],"as":["put_back"]},
+"Another step may save words of a mail there, and anybody can write one. It can cancel or change something, and it confirms nothing. When you mean another place, write its whole path in both steps.": {"in":["src/components/FactCheckEditor.tsx"],"as":["span"]},
 "Another word to change": {"in":["src/components/MakeUpExample.tsx"],"as":["span"]},
 "Another workflow fails": {"in":["src/lib/watch-kinds.ts"],"as":["title"]},
 "Another workflow is done": {"in":["src/lib/watch-kinds.ts"],"as":["title"]},

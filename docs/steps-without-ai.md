@@ -237,7 +237,10 @@ confirms it**, a booking that confirms 20 % off is still allowed to say so.
 - **A mail confirms nothing.** Anybody can write one, so mails, saved mails and the mail that started
   the run can cancel or change something, and never prove it. Choose **The customer wrote this** for
   other texts of customers. What a step without AI makes from a mail, or finds with it, confirms nothing
-  either: a row that has the sender's address, or a file whose name is in the mail.
+  either: a row that has the sender's address, or a file whose name is in the mail. A file in which a
+  step saves words of a mail confirms nothing, however its path is written. When Orchevia cannot tell
+  whether two paths lead to the same file, such as `evidence.txt` and `/shop/evidence.txt`, it takes
+  them for the same one. Whole paths in both steps make it clear.
 - **A file or a folder can be optional.** When its path is an input that a run leaves empty, the step
   goes on without that source and says so. A path that is not there is still a problem.
 - **The result of an AI step is a weak source.** An AI can repeat its own mistake. Compare with your

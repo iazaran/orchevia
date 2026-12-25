@@ -11,9 +11,31 @@ import {
 } from './checks';
 import type { AgentProfile } from './agents';
 import { actsByItself } from './exact-steps';
+import { originsOf, OUTSIDE_INPUTS, type Origins } from './outside';
 import { canOnlyRead } from './rehearsal';
-import type { Mails } from './theirs';
-import type { WorkflowNode } from './workflow';
+import { mailsOf, type Mails } from './theirs';
+import type { StoredRun, Workflow, WorkflowNode } from './workflow';
+
+/** What somebody else wrote in this run. */
+export const originsOfRun = (workflow: Workflow, run: StoredRun | undefined): Origins =>
+  originsOf(
+    workflow,
+    Object.keys(run?.inputs ?? {}).filter((name) => name in OUTSIDE_INPUTS),
+    run?.execution?.nested?.made,
+  );
+
+/** What comes from a mail in this run, also in one that another started. `values`:
+ * those of this moment. */
+export const mailsOfRun = (
+  workflow: Workflow,
+  run: StoredRun | undefined,
+  values: Readonly<Record<string, string>>,
+): Mails =>
+  mailsOf(workflow, run?.execution?.nested?.theirs, {
+    values,
+    origins: originsOfRun(workflow, run),
+    copy: run?.execution?.worktree,
+  });
 
 export interface MockJudge {
   mark: (broken: readonly BrokenCheck[]) => ChecksMark;

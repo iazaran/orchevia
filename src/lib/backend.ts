@@ -168,7 +168,13 @@ import {
   type QuestionRound,
 } from './questions';
 import { brokenIn, checksOn, checksSection } from './checks';
-import { judgeOf, problemOf, type MockJudge } from './mock-checks';
+import {
+  judgeOf,
+  mailsOfRun,
+  originsOfRun,
+  problemOf,
+  type MockJudge,
+} from './mock-checks';
 import {
   buildMemoryEntry,
   cleanMemoryName,
@@ -684,7 +690,7 @@ import {
   type Language,
 } from './language';
 import { appLanguage, languageOfStep } from './answer-language-prompt';
-import { makesValue, OUTSIDE_INPUTS, originsOf, type Origins } from './outside';
+import { makesValue, type Origins } from './outside';
 import { rowsFor, tableFile, type NewRows } from './table-file';
 import {
   MAX_PERSONAL_BYTES,
@@ -694,7 +700,6 @@ import {
   type ScanOptions,
   type WorkSignals,
 } from './personal';
-import { mailsOf, type Mails } from './theirs';
 import { WHATS_NEW_SETTING } from './whats-new';
 import {
   emptyUsageSummary,
@@ -4049,7 +4054,7 @@ class MockBackend implements Backend {
     const origins = above === undefined ? undefined : this.mockOrigins(above, run);
     const made: string[] = [];
     const theirs: string[] = [];
-    const mails = above === undefined ? undefined : mailsOfRun(above, run);
+    const mails = above === undefined ? undefined : mailsOfRun(above, run, vars);
     for (const [name, template] of Object.entries(node.config.workflowInputs ?? {})) {
       if (template.trim() === '') continue;
       const value = renderPromptStrict(template, values);
@@ -4726,13 +4731,10 @@ class MockBackend implements Backend {
                 ? 'failed'
                 : 'retrying';
           // A sample answer is tested like a real one.
+          const now = mockVariables(workflow, run, results, run.inputs ?? {});
           const judge =
             status === 'succeeded' && node.type === 'agent'
-              ? judgeOf(
-                  node,
-                  mockVariables(workflow, run, results, run.inputs ?? {}),
-                  mailsOfRun(workflow, run),
-                )
+              ? judgeOf(node, now, mailsOfRun(workflow, run, now))
               : null;
           const broken = judge?.broken(fixture.stdout ?? '') ?? [];
           const row = this.pushResult(
@@ -5325,7 +5327,7 @@ class MockBackend implements Backend {
           } (browser mock, profile '${profile.name}').${
             resultStep ? mockResult(node.label ?? nodeId, profile.name) : ''
           }`;
-          const judge = judgeOf(node, vars, mailsOfRun(workflow, run), profile);
+          const judge = judgeOf(node, vars, mailsOfRun(workflow, run, vars), profile);
           if (judge === null) this.completeResult(live, 'succeeded', echo + said);
           else if (!(await this.judged(live, judge, echo, said))) return;
           if (!alone && run !== undefined) {
@@ -5447,7 +5449,7 @@ class MockBackend implements Backend {
       node,
       vars,
       memory: run.execution?.memory,
-      judge: judgeOf(node, vars, mailsOfRun(workflow, run)),
+      judge: judgeOf(node, vars, mailsOfRun(workflow, run, vars)),
       rows,
       before: this.rowsBefore(run),
       files: (this.runFiles.get(run.id) ?? []).some((file) => file.nodeId === node.id),
@@ -5691,7 +5693,7 @@ class MockBackend implements Backend {
     // Other words are tested again, so that the result tells about them.
     const judge =
       edited && node !== undefined
-        ? judgeOf(node, vars, mailsOfRun(workflow, source))
+        ? judgeOf(node, vars, mailsOfRun(workflow, source, vars))
         : null;
     const now = judge?.broken(words) ?? [];
     const { broken: _now, ...tested } = judge?.mark(now) ?? {};
@@ -7286,7 +7288,7 @@ class MockBackend implements Backend {
         change,
         vars,
         read,
-        mailsOfRun(workflow, run),
+        mailsOfRun(workflow, run, vars),
       );
       return [
         {
@@ -10729,11 +10731,7 @@ class MockBackend implements Backend {
   }
 
   private mockOrigins(workflow: Workflow, run: StoredRun): Origins {
-    return originsOf(
-      workflow,
-      Object.keys(run.inputs ?? {}).filter((name) => name in OUTSIDE_INPUTS),
-      run.execution?.nested?.made,
-    );
+    return originsOfRun(workflow, run);
   }
 
   /** The steps without a program, as the engine runs them. */
@@ -10804,7 +10802,7 @@ class MockBackend implements Backend {
             change,
             vars,
             read,
-            mailsOfRun(workflow, run),
+            mailsOfRun(workflow, run, vars),
           );
           if (text.trim() === '') throw new Error('The text to check is empty.');
           this.pushResult(
@@ -11631,10 +11629,6 @@ function languageOfApp(run: StoredRun | undefined): Language | undefined {
   const { trial, language } = run?.execution ?? {};
   return [trial?.language, language].find(isLanguage);
 }
-
-/** What comes from a mail in this run, also in one that another started. */
-const mailsOfRun = (workflow: Workflow, run: StoredRun | undefined): Mails =>
-  mailsOf(workflow, run?.execution?.nested?.theirs);
 
 function mockVariables(
   workflow: Workflow,

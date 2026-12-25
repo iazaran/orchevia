@@ -13,6 +13,7 @@ import { referencedVariables, stepOfResult } from './agents';
 import type { DataChange } from './data-change';
 import type { FactSource } from './fact-check';
 import { earlierTable, usesText, writesFile, type FileWork } from './file-step';
+import { canBe, canBeIn, placesOf, type KnownRun } from './one-place';
 import { OUTSIDE_INPUTS, variablesIn } from './outside';
 import type { NodeKind, Workflow, WorkflowNode } from './workflow';
 
@@ -70,15 +71,18 @@ interface Followed<T> {
  * `steps`: what is known about a step whatever it reads.
  */
 function follow<T extends string | true>(
-  { nodes }: Pick<Workflow, 'nodes'>,
+  workflow: Pick<Workflow, 'nodes' | 'defaults'>,
   ofInput: (name: string) => T | null,
   said: T,
   known: ReadonlyMap<string, T> = new Map(),
+  run?: KnownRun,
 ): Followed<T> {
+  const { nodes } = workflow;
+  const places = placesOf(workflow, run);
   const steps = new Map<string, T>();
   // Checks of facts that quote it. Their result is free.
   const quotes = new Map<string, T>();
-  // Files that such a step writes, as its settings name them.
+  // The places of the files that such a step writes.
   const files = new Map<string, T>();
   let ticket: T | null = null;
 
@@ -104,21 +108,18 @@ function follow<T extends string | true>(
   const inAny = (settings: unknown): T | null =>
     first(variablesIn(settings), (name) => ofName(name, undefined));
   /** What this place holds: something says where it is, or a step wrote it there. */
-  const inPlace = (path: string): T | null => {
-    const place = path.trim();
-    if (place === '') return null;
-    const folder = `${place.replace(/\/+$/, '')}/`;
-    return (
-      of(place) ??
-      first([...files], ([file, about]) =>
-        file === place || file.startsWith(folder) ? about : null,
-      )
-    );
+  const inPlace = (path: string, isFolder: boolean): T | null => {
+    const about = of(path);
+    if (about !== null || files.size === 0) return about;
+    const all = places.of(path, false);
+    const holds = (file: string): boolean =>
+      all.some((place) => canBe(place, file) || (isFolder && canBeIn(place, file)));
+    return first([...files], ([file, own]) => (holds(file) ? own : null));
   };
   const ofSource = ({ theirs, from = 'text', text = '' }: FactSource): T | null => {
     // Anybody can write a mail.
     if (theirs === true || from === 'mail') return said;
-    return from === 'text' ? of(text) : inPlace(text);
+    return from === 'text' ? of(text) : inPlace(text, from === 'folder');
   };
   /** About the result of changed data, and about what the report of a check
    * quotes. */
@@ -138,7 +139,11 @@ function follow<T extends string | true>(
     const { text, ...rest } = work;
     return (
       inAny(usesText(work) ? { ...rest, text } : rest) ??
-      (writesFile(work) ? null : first([work.path, earlierTable(work)], inPlace))
+      (writesFile(work)
+        ? null
+        : // The e-invoices of a whole folder can be read, too.
+          (inPlace(work.path, work.action !== 'read') ??
+          inPlace(earlierTable(work), false)))
     );
   };
 
@@ -166,7 +171,8 @@ function follow<T extends string | true>(
       changed = put(steps, id, about) || changed;
       if (type === 'ticket') ticket ??= about;
       if (type === 'file' && file !== undefined && writesFile(file))
-        changed = put(files, file.path.trim(), about) || changed;
+        for (const place of places.of(file.path, true))
+          changed = put(files, place, about) || changed;
     }
   }
   return { of, ofSource };
@@ -180,16 +186,19 @@ export interface Mails {
   wrote: (source: FactSource) => boolean;
 }
 
-/** `given`: the inputs that a workflow above filled with words of a mail
- * (`Theirs::of`). */
+/** `given`: the inputs that a workflow above filled with words of a mail. `run`: what
+ * is known while it runs (`Theirs::of`). */
 export function mailsOf(
-  workflow: Pick<Workflow, 'nodes'>,
+  workflow: Pick<Workflow, 'nodes' | 'defaults'>,
   given: readonly string[] = [],
+  run?: KnownRun,
 ): Mails {
   const found = follow(
     workflow,
     (name) => (isMailInput(name) || given.includes(name) ? true : null),
     true,
+    undefined,
+    run,
   );
   return {
     has: (template, list) => found.of(template, list) !== null,

@@ -241,9 +241,11 @@ function SourceFields({
           <span>
             The customer wrote this
             <span className="field-hint">
-              {isFromMail
-                ? 'It comes from a mail, or a mail chose it, and anybody can write one. It can cancel or change something, and it confirms nothing.'
-                : 'Then it can cancel or change something, and it confirms nothing.'}
+              {!isFromMail
+                ? 'Then it can cancel or change something, and it confirms nothing.'
+                : from === 'text' || mails.has(text)
+                  ? 'It comes from a mail, or a mail chose it, and anybody can write one. It can cancel or change something, and it confirms nothing.'
+                  : 'Another step may save words of a mail there, and anybody can write one. It can cancel or change something, and it confirms nothing. When you mean another place, write its whole path in both steps.'}
             </span>
             {isInDoubt && (
               <span className="field-hint">

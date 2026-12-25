@@ -10,6 +10,7 @@ use crate::watch::plain_line;
 use crate::workflow::{Node, NodeKind, Workflow};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 /// What somebody else chose, and what may be done with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -97,20 +98,34 @@ fn supplied(kind: &str) -> BTreeMap<String, Outside> {
 
 /// The values of a run that hold a text of somebody else, by the name that a
 /// template uses: `input.mailText`, `node.clean.output`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Origins {
     found: BTreeMap<String, Outside>,
     /// The steps whose result is the place of a file that they wrote.
     places: BTreeSet<String>,
     /// Inputs that a step of the workflow above made up, not the person.
     made: BTreeSet<String>,
-    /// Where the words of a mail are.
-    mails: crate::theirs::Theirs,
+    /// Its steps say where the words of a mail go (`mails`).
+    workflow: Option<Arc<Workflow>>,
+    /// Inputs that a workflow above filled with words of a mail.
+    theirs: BTreeSet<String>,
+    /// The run's own copy of the project.
+    copy: Option<crate::worktree::RunWorktree>,
 }
 
 impl Origins {
-    pub fn mails(&self) -> &crate::theirs::Theirs {
-        &self.mails
+    /// What comes from a mail. `values`: those of the run at this moment, which
+    /// can say where a file is.
+    pub fn mails(&self, values: &HashMap<String, String>) -> crate::theirs::Theirs {
+        let run = crate::one_place::Known {
+            values,
+            origins: self,
+            copy: self.copy.as_ref(),
+        };
+        let workflow = self.workflow.as_ref();
+        workflow.map_or_else(Default::default, |workflow| {
+            crate::theirs::Theirs::of(workflow, &self.theirs, Some(run))
+        })
     }
 
     pub fn of_run(
@@ -119,9 +134,9 @@ impl Origins {
         nested: Option<&crate::nested::Origin>,
     ) -> Self {
         let mut origins = Self::new(workflow, &outside_inputs(inputs, nested));
-        if let Some(origin) = nested {
-            origins.mails = crate::theirs::Theirs::of(workflow, &origin.theirs);
-        }
+        origins.theirs = nested
+            .map(|origin| origin.theirs.clone())
+            .unwrap_or_default();
         origins.made = nested.map(|origin| origin.made.clone()).unwrap_or_default();
         origins
     }
@@ -132,9 +147,13 @@ impl Origins {
         inputs: &HashMap<String, String>,
         execution: &crate::run_controls::RunExecution,
     ) -> Self {
-        match (&execution.nested, &execution.started_by) {
+        let origins = match (&execution.nested, &execution.started_by) {
             (None, Some(by)) => Self::of_ai(workflow, &by.given),
             (nested, _) => Self::of_run(workflow, inputs, nested.as_ref()),
+        };
+        Self {
+            copy: execution.worktree.clone(),
+            ..origins
         }
     }
 
@@ -185,7 +204,9 @@ impl Origins {
                 .map(|node| node.id.clone())
                 .collect(),
             made: BTreeSet::new(),
-            mails: crate::theirs::Theirs::of(workflow, &BTreeSet::new()),
+            workflow: Some(Arc::new(workflow.clone())),
+            theirs: BTreeSet::new(),
+            copy: None,
         };
         // They quote what was checked and what it was compared with.
         for node in workflow.nodes.iter().filter(|node| checks_facts(node)) {

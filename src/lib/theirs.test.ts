@@ -3,6 +3,8 @@ import shared from '../test/theirs.json';
 import type { DataOp } from './data-change';
 import type { FactSource } from './fact-check';
 import { FILE_ACTIONS } from './file-step';
+import { originsOf } from './outside';
+import type { RunWorktree } from './run-controls';
 import { doubtsOf, looksLikeMail, mailsOf, soundsSent } from './theirs';
 import {
   NODE_KINDS,
@@ -47,11 +49,23 @@ describe('what the other side wrote', () => {
     theirs: string[];
     others: string[];
     sources?: [FactSource, boolean][];
+    defaults?: { repoDir: string };
+    /** What a run knows. Without it the editor asks. */
+    values?: Record<string, string>;
+    copy?: RunWorktree;
   }[];
 
   it('knows the words of a mail like the core', () => {
-    for (const { name, nodes, given, theirs, others, sources = [] } of cases) {
-      const mails = mailsOf({ nodes }, given);
+    for (const one of cases) {
+      const { name, nodes, given, theirs, others, sources = [], values, copy } = one;
+      const { defaults = {} } = one;
+      const inputs = Object.keys(values ?? {}).flatMap((key) =>
+        key.startsWith('input.') ? [key.slice(6)] : [],
+      );
+      const workflow = { id: 'w', name: 'W', nodes, edges: [], defaults };
+      const origins = originsOf(workflow as unknown as Workflow, inputs);
+      const run = values === undefined ? undefined : { values, origins, copy };
+      const mails = mailsOf({ nodes, defaults }, given, run);
       const wrong = [
         ...theirs.filter((template) => !mails.has(template)),
         ...others.filter((template) => mails.has(template)),
