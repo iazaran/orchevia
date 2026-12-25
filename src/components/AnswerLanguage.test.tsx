@@ -116,9 +116,7 @@ it('lets one AI step differ from its workflow, under More settings', async () =>
   await user.click(screen.getByText('More settings'));
   const choice = screen.getByRole('combobox', { name: 'Language of its answer' });
   expect(choice).toHaveValue('');
-  expect(choice).toHaveAccessibleDescription(
-    /^Everything that people read is in French/,
-  );
+  expect(choice).toHaveAccessibleDescription(/^Everything that people read is in French/);
   const language = async (): Promise<string | undefined> =>
     (await saved(id))?.nodes.find((node) => node.id === 'write')?.config.language;
   await user.selectOptions(choice, 'de');

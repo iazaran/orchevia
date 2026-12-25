@@ -224,8 +224,7 @@ it('shows a list in the language of the results, not in the one of the app', asy
     { language: 'de' },
   );
   // Until its words are here, it says so.
-  const later =
-    'The words of Orchevia are in English here. A run writes them in Deutsch.';
+  const later = 'The words of Orchevia are in English here. A run writes them in German.';
   expect(screen.getByText(new RegExp(later))).toBeVisible();
   expect(await screen.findByText(new RegExp(says))).toBeVisible();
   expect(screen.queryByText(new RegExp(later))).toBeNull();
