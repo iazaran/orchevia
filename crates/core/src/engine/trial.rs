@@ -172,7 +172,7 @@ impl<'a> Who<'a> {
             // when nobody changed that one since. The steps of a file name no
             // AI yet, and its answers count until the person chooses one. What
             // was taken over from an earlier run is older than this one.
-            let changed = db.agent_profile_changed_at(id).ok().flatten();
+            let changed = db.agent_changed_at(id).ok().flatten();
             let own = about(then.row)["reusedFrom"].is_null();
             let since = |changed: chrono::DateTime<Utc>| own && changed <= then.began;
             let known = id.is_empty() || changed.is_some_and(since);
@@ -304,6 +304,56 @@ fn asked(
 /// one of them notes it beside its answer (`AI`).
 pub(crate) fn asked_below(db: &SqliteDb, run_id: &str) -> String {
     asked(db, &below(db, run_id), Who::Now)
+}
+
+/// The same when a step ends, unless somebody changed one of the AIs since it
+/// `began` or an answer below it came from other settings.
+pub(crate) fn answered_below(
+    db: &SqliteDb,
+    run_id: &str,
+    began: &str,
+    items: &[crate::nested::ItemResult],
+) -> Option<String> {
+    let now = asked_below(db, run_id);
+    let runs = items.iter().filter_map(|item| item.run_id.as_deref());
+    let mut runs = runs.map(|run| is_of_now(db, run, &now).unwrap_or(false));
+    (now == began && runs.all(|same| same)).then_some(now)
+}
+
+/// Whether every AI answer of a run came from an AI as it is set now. Each answer
+/// says how its AI was set, also one that was taken over from an earlier run.
+fn is_of_now(db: &SqliteDb, run_id: &str, below: &str) -> Option<bool> {
+    let workflow = db.get_run_workflow(run_id).ok()??;
+    let profile = |id: &str| db.get_effective_agent_profile(id).ok().flatten();
+    let is_set = |id: &str, mark: &serde_json::Value| {
+        profile(id).is_some_and(|now| mark.as_str() == Some(&*mark_of(&now)))
+    };
+    let rows = db.list_node_results(run_id).ok()?;
+    Some(rows.iter().all(|row| {
+        let Some(node) = workflow.nodes.iter().find(|node| node.id == row.node_id) else {
+            return true;
+        };
+        let about = about(row);
+        match node.kind {
+            NodeKind::Agent => {
+                let own = node.config.agent_profile_id.as_deref().unwrap_or("");
+                let checks = &about[crate::second_opinion::KEY];
+                if checks[AI].is_string() {
+                    return is_set(checks["by"].as_str().unwrap_or(""), &checks[AI]);
+                }
+                let Some(other) = crate::no_answer::stood_in(&about) else {
+                    let silent = about[AI].is_null() && !is_answer(row);
+                    return silent || is_set(own, &about[AI]);
+                };
+                let still = profile(own).and_then(|first| first.second_choice);
+                still.as_ref() == Some(&other.by.id) && is_set(&other.by.id, &about[AI])
+            }
+            _ if crate::nested::target(node).is_some() => {
+                !is_answer(row) || about[AI].as_str() == Some(below)
+            }
+            _ => true,
+        }
+    }))
 }
 
 /// How long an answer took when the AI was asked, in milliseconds.

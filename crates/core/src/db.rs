@@ -330,6 +330,14 @@ pub(crate) struct Deleted {
     pub suggestions: Vec<String>,
 }
 
+/// Settings that change what every AI may do.
+const FOR_EVERY_AGENT: [&str; 2] = [
+    crate::agents::PERMISSION_DEFAULT_SETTING,
+    crate::abilities::ABILITIES_SETTING,
+];
+/// When one of them was changed the last time.
+const AGENTS_CHANGED: &str = "agents.changedAt";
+
 impl SqliteDb {
     /// The connection, for modules that keep their own tables (run memory).
     pub(crate) fn connection(&self) -> DbResult<std::sync::MutexGuard<'_, Connection>> {
@@ -3667,6 +3675,15 @@ impl SqliteDb {
             .unwrap_or(PermissionLevel::CliSettings))
     }
 
+    /// The last time that somebody changed an AI, or what every AI may do.
+    pub(crate) fn agent_changed_at(&self, id: &str) -> DbResult<Option<DateTime<Utc>>> {
+        let app = self.get_setting(AGENTS_CHANGED)?;
+        let app = app.and_then(|text| DateTime::parse_from_rfc3339(&text).ok());
+        let app = app.map(|time| time.with_timezone(&Utc));
+        let own = self.agent_profile_changed_at(id)?;
+        Ok(own.map(|own| app.map_or(own, |app| own.max(app))))
+    }
+
     /// The app-wide choices profiles follow when they run: the permission
     /// level and the abilities chosen in Environment. Unreadable abilities
     /// grant nothing.
@@ -4371,11 +4388,17 @@ impl SqliteDb {
             .conn
             .lock()
             .map_err(|_| DbError::Io("Database lock is poisoned.".to_string()))?;
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )?;
+        let write = "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+        if FOR_EVERY_AGENT.contains(&key) {
+            let read = "SELECT value FROM settings WHERE key = ?1";
+            let before: Option<String> =
+                conn.query_row(read, [key], |row| row.get(0)).optional()?;
+            if before.as_deref() != Some(value) {
+                conn.execute(write, params![AGENTS_CHANGED, Utc::now().to_rfc3339()])?;
+            }
+        }
+        conn.execute(write, params![key, value])?;
         Ok(())
     }
 

@@ -1006,33 +1006,107 @@ async fn an_answer_of_a_started_workflow_keeps_the_ais_of_then() {
         }
         std::fs::write(dir.path().join("go"), "").unwrap();
         // The run that goes on takes the answer over, and begins later.
-        let engine = bench.engine();
-        let plan = engine.preview_recovery("r1").unwrap();
-        let choices = (plan.nodes.iter())
-            .map(|node| {
-                let choice = match node.node_id.as_str() {
-                    "last" => RecoveryChoice::Replay,
-                    _ => RecoveryChoice::Reuse,
-                };
-                (node.node_id.clone(), choice)
-            })
-            .collect();
-        engine
-            .recover_run("r1", "r2", &choices, &plan.fingerprint, "r2")
-            .unwrap();
-        let snapshot = bench.db.get_run_workflow("r2").unwrap().unwrap();
-        engine.execute(snapshot, "r2".into()).await;
-        let status = bench.db.get_run("r2").unwrap().unwrap().status;
-        assert_eq!(status, RunStatus::Succeeded);
-        engine.keep_example("r2").unwrap();
-        let trial = engine.new_trial(None, &above, &[], Allowed::default(), None);
-        let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
+        goes_on(&bench, "last").await;
         let expected = match change {
             "none" => Verdict::Same,
             _ => Verdict::Untested,
         };
-        let case = &trial.cases[0];
-        assert_eq!(case.verdict, Some(expected), "{change} {case:#?}");
+        assert_eq!(verdict(&bench, &above, "r2").await, expected, "{change}");
+    }
+}
+
+/// Goes on with the failed run `r1`: `again` runs once more, the rest is kept.
+async fn goes_on(bench: &Bench, again: &str) {
+    let engine = bench.engine();
+    let plan = engine.preview_recovery("r1").unwrap();
+    let choice = |id: &str| match id == again {
+        true => RecoveryChoice::Replay,
+        false => RecoveryChoice::Reuse,
+    };
+    let nodes = plan.nodes.iter();
+    let choices = nodes
+        .map(|node| (node.node_id.clone(), choice(&node.node_id)))
+        .collect();
+    engine
+        .recover_run("r1", "r2", &choices, &plan.fingerprint, "r2")
+        .unwrap();
+    let snapshot = bench.db.get_run_workflow("r2").unwrap().unwrap();
+    engine.execute(snapshot, "r2".into()).await;
+    let status = bench.db.get_run("r2").unwrap().unwrap().status;
+    assert_eq!(status, RunStatus::Succeeded);
+}
+
+/// The verdict about a run that is kept now.
+async fn verdict(bench: &Bench, workflow: &Workflow, run: &str) -> Verdict {
+    let engine = bench.engine();
+    engine.keep_example(run).unwrap();
+    let trial = engine.new_trial(None, workflow, &[], Allowed::default(), None);
+    let trial = engine.run_trial(&trial.unwrap()).await.unwrap();
+    trial.cases[0].verdict.unwrap()
+}
+
+/// The workflow below goes on after its AI step, and keeps that answer.
+#[tokio::test]
+async fn an_answer_below_that_was_kept_belongs_to_the_ai_of_then() {
+    for changed in [false, true] {
+        let bench = Bench::new();
+        let dir = tempfile::tempdir().unwrap();
+        let writer = Ai::new(&bench.db, "writer", &[RIGHT, RIGHT]);
+        let ask = json!({"agentProfileId": "writer", "prompt": "Greet Noor"});
+        let go = dir.path().join("go").display().to_string();
+        let wait = json!({"executable": "test", "args": ["-e", go]});
+        let steps = vec![step("one", "agent", ask), step("last", "command", wait)];
+        bench.db.upsert_workflow(&flow("below", steps)).unwrap();
+        let starts = json!({"workflowId": "below"});
+        let above = flow("above", vec![step("starts", "workflow", starts)]);
+        bench.db.upsert_workflow(&above).unwrap();
+        let run = bench.go(&above, "r1", &HashMap::new()).await;
+        assert_eq!(run, RunStatus::Failed);
+        if changed {
+            let mut other = bench.db.get_agent_profile("writer").unwrap().unwrap();
+            other.model = Some("another".into());
+            bench.db.upsert_agent_profile(&other).unwrap();
+        }
+        std::fs::write(dir.path().join("go"), "").unwrap();
+        goes_on(&bench, "starts").await;
+        assert_eq!(writer.asked().len(), 1);
+        let expected = match changed {
+            true => Verdict::Untested,
+            false => Verdict::Same,
+        };
+        assert_eq!(verdict(&bench, &above, "r2").await, expected);
+    }
+}
+
+/// Runs of before 1.2.0 do not say how their AI was set.
+#[tokio::test]
+async fn an_answer_without_a_note_does_not_outlive_a_change_for_every_ai() {
+    for changed in [false, true] {
+        let bench = Bench::new();
+        let _writer = Ai::new(&bench.db, "writer", &[RIGHT]);
+        let mut writer = bench.db.get_agent_profile("writer").unwrap().unwrap();
+        writer.permission_level = crate::agents::PermissionLevel::AppDefault;
+        bench.db.upsert_agent_profile(&writer).unwrap();
+        let key = crate::agents::PERMISSION_DEFAULT_SETTING;
+        bench.db.set_setting(key, "cliSettings").unwrap();
+        let ask = json!({"agentProfileId": "writer", "prompt": "Greet Noor"});
+        let workflow = flow("greets", vec![step("one", "agent", ask)]);
+        bench.db.upsert_workflow(&workflow).unwrap();
+        let run = bench.go(&workflow, "r1", &HashMap::new()).await;
+        assert_eq!(run, RunStatus::Succeeded);
+        let row = bench.row("r1", "one");
+        let mark = crate::engine::trial::AI;
+        let db = &bench.db;
+        db.merge_result_metadata(row.id, mark, &Value::Null)
+            .unwrap();
+        // The same value again changes nothing.
+        let level = if changed { "fullAccess" } else { "cliSettings" };
+        db.set_setting(key, level).unwrap();
+        let expected = match changed {
+            true => Verdict::Untested,
+            false => Verdict::Same,
+        };
+        assert_eq!(verdict(&bench, &workflow, "r1").await, expected);
     }
 }
 

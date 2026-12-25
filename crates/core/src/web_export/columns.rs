@@ -559,19 +559,25 @@ fn unmasked(heading: &str) -> String {
             '.' => rest.iter().take_while(|c| **c == '.').count(),
             _ => 0,
         };
-        let hides = dots > usize::from(sign == '.')
-            && rest.get(dots).is_some_and(char::is_ascii_digit)
-            && !is_page(&out, &rest[dots..]);
-        let len = match MASKS.contains(sign) && last > 0 {
-            true => last + 1,
-            false if hides => dots,
+        // `…1234`, and also `1234 … 5678`.
+        let gap = |c: &&char| c.is_whitespace();
+        let next = rest[dots..].iter().find(|c| !gap(c));
+        let between = out.trim_end().ends_with(|c: char| c.is_ascii_digit());
+        let near = between || rest.get(dots) == next;
+        let hides =
+            dots > usize::from(sign == '.') && next.is_some_and(char::is_ascii_digit) && near;
+        let (text, len) = match MASKS.contains(sign) && last > 0 {
+            true => (" xxxx ", last + 1),
+            // `Order 1…10 of 23` is `Order 1–10 of 23`.
+            false if hides && is_page(out.trim_end(), &rest[dots..]) => ("–", dots),
+            false if hides => (" xxxx ", dots),
             false => {
                 out.push(sign);
                 at += 1;
                 continue;
             }
         };
-        out.push_str(" xxxx ");
+        out.push_str(text);
         at += len;
     }
     out
@@ -1144,6 +1150,8 @@ mod tests {
             ("Order 2026-12-24, 14:30", "Order 2027-01-02, 9:05"),
             ("Order 1 of 23", "Order 2 of 24"),
             ("Order 1–10 of 23", "Order 11–20 of 24"),
+            ("Order 1…10 of 23", "Order 11…20 of 24"),
+            ("Orders 1 ... 10 of 23", "Orders 21 ... 24 of 24"),
             ("Order 1-10 of 23", "Order 11-20 of 24"),
             ("Kunden 12", "Kunden 7"),
             ("Customer (1204)", "Customer (1310)"),
@@ -1280,6 +1288,8 @@ mod tests {
             ("Transactions 1234****5678", "Transactions 1234****9012"),
             ("Transactions 1234 ****", "Transactions 5678 ****"),
             ("Transactions (1234…5678)", "Transactions (1234…9012)"),
+            ("Transactions 1234 … 5678", "Transactions 1234 … 9012"),
+            ("Transactions 1234 ... 5678", "Transactions 1234 ... 9012"),
             (
                 "Transfers 1234…5678 to 9876…5432",
                 "Transfers 1234…6789 to 9876…5432",

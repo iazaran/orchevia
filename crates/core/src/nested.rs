@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{DbResult, NewNodeResult, RunStatus, SqliteDb, StoredNodeResult, StoredRun};
 use crate::earlier::{did_something, history, way_of, works_on_new_results, Way};
-use crate::engine::trial::{asked_below, AI};
+use crate::engine::trial::{answered_below, asked_below, AI};
 use crate::engine::{Engine, EngineError, WORKSPACE_BUSY};
 use crate::ownership::Process;
 use crate::run_controls::{self, FixtureResult, ResolvedLimits, RunExecution, RunOptions};
@@ -1928,15 +1928,16 @@ fn close(
     if open.progress.results.iter().any(|item| item.unknown) {
         metadata["unknownAnswer"] = serde_json::json!(true);
     }
-    // Which AIs it asked. When somebody changed one meanwhile, or an answer is from
-    // an earlier run, nobody can tell any more.
+    // Which AIs it asked. With answers from several settings it is no question that
+    // could be asked again.
     let began: serde_json::Value =
         serde_json::from_str(&open.row.structured_json).unwrap_or_default();
-    let taken = open.progress.results.iter().any(|item| item.reused);
-    metadata[AI] = match began[AI].as_str() {
-        Some(ais) if !taken && ais == asked_below(db, step.run_id) => ais.into(),
-        _ => format!("mixed {}", open.row.id).into(),
-    };
+    let ais = began[AI].as_str().and_then(|began| {
+        let items = &open.progress.results;
+        answered_below(db, step.run_id, began, items)
+    });
+    let ais = ais.unwrap_or_else(|| format!("mixed {}", open.row.id));
+    metadata[AI] = serde_json::json!(ais);
     db.finish_node_result(
         open.row.id,
         NewNodeResult {
