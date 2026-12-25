@@ -316,6 +316,7 @@ export function MailFields({
             suggestedName="mail"
             empty="Choose a saved password"
             password
+            required
           />
           {service?.how !== undefined && (
             <p className="field-hint">
@@ -349,6 +350,7 @@ export function MailFields({
           <MailboxPicker
             label="Mailbox"
             value={box.account ?? ''}
+            required
             onChange={(account) => set({ mailbox: { ...NO_MAILBOX, account } })}
           />
           {isOutlookMailbox(box) && (

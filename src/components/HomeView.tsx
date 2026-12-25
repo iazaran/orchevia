@@ -607,6 +607,10 @@ function ForYou({
   );
 }
 
+/** "in 5 min". A start whose time has come is not "3 min ago". */
+const whenDue = (at: string, now: number): string =>
+  Date.parse(at) <= now ? 'due now' : formatRelative(at, now);
+
 export function HomeView(): React.JSX.Element {
   const advisor = useAdvisorCard();
   const workflows = useAppStore((s) => s.workflows);
@@ -974,7 +978,7 @@ export function HomeView(): React.JSX.Element {
     pulse.push({
       key: 'next',
       tone: 'idle',
-      text: `${next.kind === 'schedule' ? 'Next run' : 'Next check'}: ${next.name}, ${formatRelative(next.at, now)}`,
+      text: `${next.kind === 'schedule' ? 'Next run' : 'Next check'}: ${next.name}, ${whenDue(next.at, now)}`,
     });
   if (pulse.length === 0)
     pulse.push({ key: 'quiet', tone: 'idle', text: 'Nothing running right now' });
@@ -1661,9 +1665,9 @@ export function HomeView(): React.JSX.Element {
                             className="home-upcoming-when"
                             title={formatTime(item.at)}
                           >
-                            {Date.parse(item.at) <= now
-                              ? 'due now'
-                              : `${item.kind === 'watcher' ? 'checks ' : ''}${formatRelative(item.at, now)}`}
+                            {item.kind === 'watcher' && Date.parse(item.at) > now
+                              ? `checks ${whenDue(item.at, now)}`
+                              : whenDue(item.at, now)}
                           </span>
                         </li>
                       ))}

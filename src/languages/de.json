@@ -10739,6 +10739,7 @@
   "These are {0} of {1}. The result of the step has all of them.": "Das sind {0} von {1}. Das Ergebnis des Schritts enthält alle.",
   "These have their own permission and do not follow the choice above:": "Diese haben eigene Berechtigungen und folgen der Wahl oben nicht:",
   "These invoices are too many for one step. Let the workflow start with fewer files.": "Diese Rechnungen sind zu viele für einen Schritt. Starten Sie den Workflow mit weniger Dateien.",
+  "These limits count for this run only. What you leave empty stays as it is saved in the workflow.": "Diese Limits gelten nur für diesen Lauf. Was Sie leer lassen, bleibt so, wie es im Workflow gespeichert ist.",
   "These n8n expressions were not taken over: {0}{1}.": "Diese n8n-Ausdrücke wurden nicht übernommen: {0}{1}.",
   "These nodes of the run are not in the report, so they are not compared: {0}. The workflow in n8n may have changed since the export.": "Diese Knoten des Laufs stehen nicht im Bericht und werden deshalb nicht verglichen: {0}. Der Workflow in n8n hat sich vielleicht seit dem Export geändert.",
   "These numbers match the website": "Diese Zahlen stimmen mit der Website überein",
@@ -10772,7 +10773,6 @@
   "They cannot stop and ask you while a step runs. If you allow everything, they can run any program, change any file and use any connected app, in every workflow.": "Sie können während eines Schritts nicht anhalten und Sie fragen. Wenn Sie alles erlauben, können sie in jedem Workflow jedes Programm ausführen, jede Datei ändern und jede verbundene App nutzen.",
   "They come to your Inbox now.": "Sie kommen jetzt in Ihren Eingang.",
   "They count for every new run of this workflow. Empty means no limit. A run that started already keeps the limits it started with.": "Sie gelten für jeden neuen Lauf dieses Workflows. Leer bedeutet kein Limit. Ein bereits gestarteter Lauf behält seine Limits.",
-  "They count for this run only. What you leave empty stays as it is saved in the workflow.": "Sie gelten nur für diesen Lauf. Was Sie leer lassen, bleibt so, wie es im Workflow gespeichert ist.",
   "They go on with their automations. What the assistant knows today is written into them, so look at their inputs before you share one.": "Sie machen mit ihren Automationen weiter. Was der Assistent heute weiß, steht darin, sehen Sie sich also ihre Eingaben an, bevor Sie eine teilen.",
   "They let the other person try it without their own data. Only made-up examples can go.": "Damit kann die andere Person ihn ohne eigene Daten ausprobieren. Nur erfundene Beispiele können mitgehen.",
   "They prepare the work that comes back": "Sie bereiten die Arbeit vor, die wiederkommt",
@@ -15039,5 +15039,6 @@
   "“{0}”: {1} {2} more are open.": "„{0}“: {1} {2} weitere Stellen sind offen.",
   "… [diff truncated]": "… [Unterschiede gekürzt]",
   "… [truncated]": "… [gekürzt]",
-  "−{0} vs the 7 days before": "−{0} gegenüber den 7 Tagen davor"
+  "−{0} vs the 7 days before": "−{0} gegenüber den 7 Tagen davor",
+  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Schreiben Sie wie an eine Person. Die Namen in […] werden beim Ausführen zu den echten Texten. Dateien, um die Sie bitten, erscheinen auf der Seite des Laufs."
 }

@@ -14623,7 +14623,7 @@ printf '{"type":"result","is_error":false,"result":"FINAL","usage":{"input_token
         let err = engine
             .start_run(&wf, "run-input", &empty_inputs())
             .expect_err("must fail");
-        assert!(err.to_string().contains("required"));
+        assert_eq!(err.to_string(), "“ticket” needs an answer.");
         let mut provided = HashMap::new();
         provided.insert("ticket".to_string(), "DEV-1".to_string());
         // Other validation passes, so providing the input unblocks start.

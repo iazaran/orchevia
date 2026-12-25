@@ -81,6 +81,7 @@ import { pickedNameProblem } from '../lib/picked-names';
 import { cleanMemoryName } from '../lib/run-memory';
 import { DEFAULT_QUESTION_ROUNDS, MAX_QUESTION_ROUNDS } from '../lib/questions';
 import { withDraftInputs } from '../lib/outlook';
+import { useSimple } from '../lib/ui-mode';
 import { missingIn } from '../lib/unfinished';
 import { UnfinishedStep } from './UnfinishedStep';
 import { examplePath } from '../lib/system';
@@ -905,6 +906,7 @@ export function NodeInspector(): React.JSX.Element | null {
   const abilities = useAppStore((s) => s.agentAbilities);
   const workspaceRoot = useAppStore((s) => s.workspaceRoot);
   const system = useSystem();
+  const simple = useSimple();
   // Each preview remembers its workflow and step: no other step shows it.
   const [preview, setPreviewState] = useState<{ key: string; text: string } | null>(null);
   const [agentPreview, setAgentPreviewState] = useState<{
@@ -1792,8 +1794,9 @@ export function NodeInspector(): React.JSX.Element | null {
               }}
             />
             <span className="field-hint">
-              Write it as to a person. The names in {'{{…}}'} become the real texts when
-              it runs. Files that you ask for appear on the run page.
+              {simple
+                ? 'Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.'
+                : 'Write it as to a person. The names in {{…}} become the real texts when it runs. Files that you ask for appear on the run page.'}
             </span>
           </div>
           <div className="field">

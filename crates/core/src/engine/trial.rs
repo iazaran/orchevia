@@ -258,7 +258,7 @@ fn parts_of(
         let below: std::collections::BTreeMap<_, _> =
             (kept.unwrap_or_default().into_iter()).collect();
         let steps = below.values().flat_map(|one| &one.nodes);
-        let ais: std::collections::BTreeSet<String> = steps
+        let mut ais: std::collections::BTreeSet<String> = steps
             .filter(|step| step.kind == NodeKind::Agent)
             .flat_map(|step| {
                 // Those that check an answer can change it too.
@@ -267,6 +267,10 @@ fn parts_of(
                 own.into_iter().chain(checks.unwrap_or_default())
             })
             .collect();
+        // Nobody notes here which one stood in for another, so all of them count.
+        let second = |id: &String| db.get_agent_profile(id).ok().flatten()?.second_choice;
+        let seconds: Vec<_> = ais.iter().filter_map(second).collect();
+        ais.extend(seconds);
         let ais: Vec<_> = ais.iter().map(|id| who.ai(db, id, |_| None)).collect();
         parts["below"] = serde_json::json!([id, below, ais]);
     }

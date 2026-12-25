@@ -107,12 +107,15 @@ export function MailboxPicker({
   value,
   onChange,
   arriving,
+  required = false,
 }: {
   label: string;
   value: string;
   onChange: (id: string) => void;
   /** Offers a value of the run in place of one mailbox. */
   arriving?: { value: string; label: string };
+  /** Save goes there while none is chosen. */
+  required?: boolean;
 }): React.JSX.Element {
   const id = useId();
   const { mailboxes, reload } = useMailboxes();
@@ -131,6 +134,7 @@ export function MailboxPicker({
           id={id}
           className="input"
           value={value}
+          aria-required={required || undefined}
           onChange={(e) => onChange(e.target.value)}
         >
           {(value === '' || arriving === undefined) && (

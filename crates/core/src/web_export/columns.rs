@@ -562,13 +562,21 @@ fn is_hidden(word: &str) -> bool {
     word.chars().all(|c| c.eq_ignore_ascii_case(&'x'))
 }
 
+/// What websites put in the place of a digit.
+const MASKS: &str = "·•*∙●⋅○■▪‧･＊";
+
 /// Whether the digits before this word are hidden, whatever stands before them:
-/// `Account ···· 1234`, `Giro Family **** 1234`, `•••• 1234`.
+/// `Account ···· 1234`, `Giro Family * * * * 1234`, `•••• 1234`, `Savings …1234`.
 fn is_masked(words: &[(&str, &str)], at: usize) -> bool {
-    let hides = |dots: &str| words[at].0.contains(dots);
-    let last = at.checked_sub(1).map(|before| words[before].1);
-    ["··", "••", "**", "∙∙", "●●"].into_iter().any(hides)
-        || last.is_some_and(|last| is_hidden(last) && last.len() > 2)
+    let gap = words[at].0;
+    let signs: Vec<char> = gap.chars().filter(|c| !c.is_whitespace()).collect();
+    let is_mask = |two: &[char]| two[0] == two[1] && MASKS.contains(two[0]);
+    let before = words[..at].iter().rev().map(|(_, word)| *word);
+    let hidden: usize = before
+        .take_while(|word| is_hidden(word))
+        .map(str::len)
+        .sum();
+    signs.windows(2).any(is_mask) || hidden > 2 || gap.ends_with('…') || gap.ends_with("..")
 }
 
 /// Whether the word at this place belongs to a word like `Account`, with
@@ -1208,6 +1216,10 @@ mod tests {
                 "•••• 0013 – May 2026 Transactions",
             ),
             ("Card xxxx 0012 May 2026", "Card xxxx 0013 May 2026"),
+            ("Transactions • • • • 1234", "Transactions • • • • 5678"),
+            ("Transactions x x x x 1234", "Transactions x x x x 5678"),
+            ("Transactions ...1234", "Transactions ...5678"),
+            ("Transactions …1234 (12)", "Transactions …5678 (12)"),
             ("Family Giro **** 1234", "Family Giro **** 5678"),
             ("Family Giro xxxx 1234", "Family Giro xxxx 5678"),
             (

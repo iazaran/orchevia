@@ -150,13 +150,13 @@ export function StartRunDialog({
   });
   const simple = useSimple();
   const rehearses = !limited && canRehearse(workflow);
+  const [picksMode, setMode] = useState(initialMode);
   const modes = MODES.filter(({ id }) => {
     if (id === 'rehearse') return rehearses;
     // For developers, unless somebody asked for it or for a rehearsal.
-    const asked = initialMode === 'dry' || (initialMode === 'rehearse' && !rehearses);
-    return id === 'live' || !simple || asked;
+    const asked = initialMode === 'dry' || picksMode === 'dry';
+    return id === 'live' || !simple || asked || (picksMode === 'rehearse' && !rehearses);
   });
-  const [picksMode, setMode] = useState(initialMode);
   // Never a real run for somebody who asked for a rehearsal.
   const mode =
     modes.find((item) => item.id === picksMode) ??
@@ -440,8 +440,8 @@ export function StartRunDialog({
           </summary>
           {simple && memoryField}
           <p className="field-hint">
-            They count for this run only. What you leave empty stays as it is saved in the
-            workflow.
+            These limits count for this run only. What you leave empty stays as it is
+            saved in the workflow.
           </p>
           <div className="field">
             <label className="field-label" htmlFor="run-override-attempts">

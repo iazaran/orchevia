@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { StartRunDialog, UsageContinueDialog, UsageLimitsDialog } from './RunControls';
 import { __setMockBackendForTests } from '../lib/backend';
@@ -162,7 +162,32 @@ it('begins with the questions in the simple view', async () => {
     'aria-pressed',
     'true',
   );
-  setUiMode('advanced');
+  // Another window changes the view: what was chosen stays chosen.
+  act(() => setUiMode('advanced'));
+  act(() => setUiMode('simple'));
+  expect(screen.getByRole('button', { name: /^Dry run/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  act(() => setUiMode('advanced'));
+});
+
+it('keeps a dry run when another window turns on the simple view', async () => {
+  const start = vi.fn().mockResolvedValue(undefined);
+  render(
+    <StartRunDialog
+      workflow={createEmptyWorkflow('Letters')}
+      onStart={start}
+      onClose={() => undefined}
+    />,
+  );
+  await screen.findByRole('dialog');
+  fireEvent.click(screen.getByRole('button', { name: /^Dry run/ }));
+  act(() => setUiMode('simple'));
+  fireEvent.click(screen.getByRole('button', { name: 'Start dry run' }));
+  await waitFor(() => expect(start).toHaveBeenCalled());
+  expect(start.mock.calls[0]?.[1]).toMatchObject({ dryRun: true });
+  act(() => setUiMode('advanced'));
 });
 
 it('requires declared inputs and reports the saved attempt budget as the default', async () => {

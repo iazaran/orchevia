@@ -633,6 +633,21 @@ describe('a yes is about the AIs that the person saw', () => {
     expect(only(await tried(above)).verdict).toBe('untested');
   });
 
+  it('knows an answer of a started workflow by the AI that may stand in', async () => {
+    const [writer] = (await backend.listAgentProfiles()).filter(
+      ({ id }) => id === 'writer',
+    );
+    if (writer === undefined) throw new Error('no AI');
+    await backend.saveAgentProfile({ ...writer, secondChoice: 'second' });
+    const below = chain([think('Greet Noor')]);
+    await backend.saveWorkflow({ ...below, id: 'below', name: 'Below' });
+    const above = chain([step('starts', 'workflow', { workflowId: 'below' })]);
+    await backend.keepExample(await ran(above));
+    expect(only(await tried(above)).verdict).toBe('same');
+    await ai('second', 'of-somebody-else');
+    expect(only(await tried(above)).verdict).toBe('untested');
+  });
+
   it('knows an answer by the AI that checked it then', async () => {
     const before = chain(
       [think('Greet {{input.guest}}', { secondOpinion: { by: ['second'] } })],

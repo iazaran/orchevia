@@ -615,6 +615,7 @@ it('keeps older waiting runs, says when opening fails, and marks overdue slots d
   });
   const next = screen.getByRole('region', { name: /Up next/ });
   expect(within(next).getByText('due now')).toBeInTheDocument();
+  expect(screen.getByText('Next run: Nightly, due now')).toBeVisible();
   // A CLI that reports no tokens shows unknown, never a measured zero.
   const month = screen.getByRole('region', { name: /Usage this month/ });
   expect(await within(month).findByText('Tokens unknown')).toBeInTheDocument();

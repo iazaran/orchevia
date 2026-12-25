@@ -727,7 +727,7 @@ async fn a_run_reads_all_the_files_that_the_person_picked() {
         "{many}"
     );
     let none = refused(" \n".into());
-    assert!(none.contains("'list' is required"), "{none}");
+    assert!(none.contains("“list” needs an answer."), "{none}");
 }
 
 #[tokio::test]

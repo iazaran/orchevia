@@ -10739,6 +10739,7 @@
   "These are {0} of {1}. The result of the step has all of them.": "Estas son {0} de {1}. El resultado del paso las tiene todas.",
   "These have their own permission and do not follow the choice above:": "Estas tienen su propio permiso y no siguen la elección de arriba:",
   "These invoices are too many for one step. Let the workflow start with fewer files.": "Son demasiadas facturas para un solo paso. Haz que el flujo empiece con menos archivos.",
+  "These limits count for this run only. What you leave empty stays as it is saved in the workflow.": "Estos límites valen solo para esta ejecución. Lo que dejes vacío queda como está guardado en el flujo.",
   "These n8n expressions were not taken over: {0}{1}.": "Estas expresiones de n8n no se han traído: {0}{1}.",
   "These nodes of the run are not in the report, so they are not compared: {0}. The workflow in n8n may have changed since the export.": "Estos nodos de la ejecución no están en el informe, así que no se comparan: {0}. Puede que el flujo de n8n haya cambiado desde la exportación.",
   "These numbers match the website": "Estos números coinciden con los del sitio web",
@@ -10772,7 +10773,6 @@
   "They cannot stop and ask you while a step runs. If you allow everything, they can run any program, change any file and use any connected app, in every workflow.": "No pueden pararse a preguntarte mientras se ejecuta un paso. Si lo permites todo, pueden ejecutar cualquier programa, cambiar cualquier archivo y usar cualquier aplicación conectada, en todos los flujos.",
   "They come to your Inbox now.": "Ahora llegan a tu Bandeja de entrada.",
   "They count for every new run of this workflow. Empty means no limit. A run that started already keeps the limits it started with.": "Valen para cada nueva ejecución de este flujo. Vacío significa sin límite. Una ejecución ya iniciada conserva los límites con los que empezó.",
-  "They count for this run only. What you leave empty stays as it is saved in the workflow.": "Valen solo para esta ejecución. Lo que dejes vacío queda como está guardado en el flujo.",
   "They go on with their automations. What the assistant knows today is written into them, so look at their inputs before you share one.": "Continúan con sus automatizaciones. Lo que el asistente sabe hoy queda escrito en ellas, así que revisa sus entradas antes de compartir una.",
   "They let the other person try it without their own data. Only made-up examples can go.": "Permiten a la otra persona probarlo sin sus propios datos. Solo pueden ir ejemplos inventados.",
   "They prepare the work that comes back": "Preparan el trabajo que se repite",
@@ -15039,5 +15039,6 @@
   "“{0}”: {1} {2} more are open.": "«{0}»: {1} Quedan {2} más pendientes.",
   "… [diff truncated]": "… [diferencias recortadas]",
   "… [truncated]": "… [recortado]",
-  "−{0} vs the 7 days before": "−{0} frente a los 7 días anteriores"
+  "−{0} vs the 7 days before": "−{0} frente a los 7 días anteriores",
+  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Escríbelo como si hablaras con una persona. Los nombres entre […] se convierten en los textos reales al ejecutarse. Los archivos que pidas aparecen en la página de la ejecución."
 }

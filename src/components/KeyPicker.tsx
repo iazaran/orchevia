@@ -200,6 +200,7 @@ export function KeyPicker({
   forApp = false,
   empty = 'Choose a key',
   password = false,
+  required = false,
 }: {
   label: string;
   value: string;
@@ -211,6 +212,8 @@ export function KeyPicker({
   /** What no choice means. */
   empty?: string;
   password?: boolean;
+  /** Save goes there while nothing is chosen. */
+  required?: boolean;
 }): React.JSX.Element {
   const id = useId();
   const { keys, reload } = useKeys();
@@ -240,6 +243,7 @@ export function KeyPicker({
           id={id}
           className="input"
           value={value}
+          aria-required={required || undefined}
           onChange={(e) => onChange(e.target.value)}
         >
           <option value="">{empty}</option>

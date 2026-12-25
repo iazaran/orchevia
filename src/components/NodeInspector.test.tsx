@@ -11,6 +11,7 @@ import {
 } from '../lib/workflow';
 import { createDefaultProfile } from '../lib/agents';
 import { withPrivacy } from '../lib/private-mode';
+import { setUiMode } from '../lib/ui-mode';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -41,6 +42,30 @@ it('persists node fields without blur and has no redundant Save node action', as
     ).toBe('git'),
   );
   expect(screen.queryByRole('button', { name: 'Save node' })).not.toBeInTheDocument();
+});
+
+it('speaks of the names as the view shows them', async () => {
+  const backend = __setMockBackendForTests();
+  const workflow = createEmptyWorkflow('Letters');
+  workflow.nodes.push({
+    id: 'write',
+    type: 'agent',
+    position: { x: 0, y: 0 },
+    config: { prompt: 'Write' },
+  });
+  const stored = await backend.saveWorkflow(workflow);
+  useAppStore.setState({
+    workflows: [stored],
+    activeWorkflowId: stored.id,
+    selectedNodeId: 'write',
+    selectedEdgeId: null,
+    overlayRunId: null,
+  });
+  render(<NodeInspector />);
+  expect(screen.getByText(/The names in \{\{…\}\} become/)).toBeVisible();
+  act(() => setUiMode('simple'));
+  expect(screen.getByText(/The names in \[…\] become/)).toBeVisible();
+  act(() => setUiMode('advanced'));
 });
 
 it('persists valid advanced condition edits before focus leaves the field', async () => {

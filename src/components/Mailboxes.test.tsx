@@ -307,6 +307,7 @@ describe('an automation with an Outlook mailbox', () => {
     expect(await dialog().findByRole('alert')).toHaveTextContent(
       'Connect or choose your Outlook mailbox.',
     );
+    expect(dialog().getByRole('combobox', { name: 'Mailbox' })).toHaveFocus();
     // Connected from here, it is chosen.
     await user.click(await dialog().findByRole('button', { name: 'Connect Outlook' }));
     await user.click(await screen.findByRole('button', { name: 'Sign in at Microsoft' }));

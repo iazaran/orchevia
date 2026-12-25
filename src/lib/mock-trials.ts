@@ -453,7 +453,7 @@ export class MockTrials {
     // A change anywhere below can change what comes out.
     const below = node.type === 'workflow' ? [...this.host.below(run)] : [];
     below.sort((one, other) => (one.id < other.id ? -1 : 1));
-    const ais = new Set(
+    const asked = new Set(
       below.flatMap(({ nodes }) =>
         nodes
           .filter(({ type }) => type === 'agent')
@@ -465,6 +465,10 @@ export class MockTrials {
             ...(opinionOn(one)?.by ?? []),
           ]),
       ),
+    );
+    // Nobody notes here which one stood in for another, so all of them count.
+    const ais = new Set(
+      [...asked].flatMap((id) => [id, this.host.profile(id)?.secondChoice ?? id]),
     );
     return named(
       JSON.stringify([

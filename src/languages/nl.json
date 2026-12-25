@@ -10739,6 +10739,7 @@
   "These are {0} of {1}. The result of the step has all of them.": "Dit zijn er {0} van {1}. Het resultaat van de stap heeft ze allemaal.",
   "These have their own permission and do not follow the choice above:": "Deze hebben een eigen toestemming en volgen de keuze hierboven niet:",
   "These invoices are too many for one step. Let the workflow start with fewer files.": "Dit zijn te veel facturen voor één stap. Laat de workflow met minder bestanden starten.",
+  "These limits count for this run only. What you leave empty stays as it is saved in the workflow.": "Deze limieten gelden alleen voor deze uitvoering. Wat je leeg laat, blijft zoals het in de workflow is opgeslagen.",
   "These n8n expressions were not taken over: {0}{1}.": "Deze n8n-expressies zijn niet overgenomen: {0}{1}.",
   "These nodes of the run are not in the report, so they are not compared: {0}. The workflow in n8n may have changed since the export.": "Deze nodes van de uitvoering staan niet in het verslag, dus ze worden niet vergeleken: {0}. De workflow in n8n is misschien veranderd sinds de export.",
   "These numbers match the website": "Deze getallen komen overeen met de website",
@@ -10772,7 +10773,6 @@
   "They cannot stop and ask you while a step runs. If you allow everything, they can run any program, change any file and use any connected app, in every workflow.": "Ze kunnen niet stoppen om je iets te vragen terwijl een stap loopt. Als je alles toestaat, kunnen ze in elke workflow elk programma uitvoeren, elk bestand wijzigen en elke verbonden app gebruiken.",
   "They come to your Inbox now.": "Ze komen nu in je Inbox.",
   "They count for every new run of this workflow. Empty means no limit. A run that started already keeps the limits it started with.": "Ze gelden voor elke nieuwe uitvoering van deze workflow. Leeg betekent geen limiet. Een uitvoering die al gestart is, houdt haar eigen limieten.",
-  "They count for this run only. What you leave empty stays as it is saved in the workflow.": "Ze gelden alleen voor deze uitvoering. Wat je leeg laat, blijft zoals het in de workflow is opgeslagen.",
   "They go on with their automations. What the assistant knows today is written into them, so look at their inputs before you share one.": "Ze gaan door met hun automatiseringen. Wat de assistent vandaag weet, wordt erin geschreven, dus bekijk hun invoer voordat je er een deelt.",
   "They let the other person try it without their own data. Only made-up examples can go.": "Daarmee kan de ander hem proberen zonder eigen gegevens. Alleen verzonnen voorbeelden kunnen mee.",
   "They prepare the work that comes back": "Ze bereiden het werk voor dat terugkomt",
@@ -15039,5 +15039,6 @@
   "“{0}”: {1} {2} more are open.": "‘{0}’: {1} Er staan er nog {2} open.",
   "… [diff truncated]": "… [verschil ingekort]",
   "… [truncated]": "… [ingekort]",
-  "−{0} vs the 7 days before": "−{0} vergeleken met de 7 dagen ervoor"
+  "−{0} vs the 7 days before": "−{0} vergeleken met de 7 dagen ervoor",
+  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Schrijf het alsof je het aan een mens vraagt. De namen in […] worden de echte teksten als hij draait. Bestanden waar je om vraagt, verschijnen op de pagina van de uitvoering."
 }

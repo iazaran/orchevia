@@ -10739,6 +10739,7 @@
   "These are {0} of {1}. The result of the step has all of them.": "Voici {0} sur {1}. Le résultat de l’étape les contient toutes.",
   "These have their own permission and do not follow the choice above:": "Celles-ci ont leur propre autorisation et ne suivent pas le choix ci-dessus :",
   "These invoices are too many for one step. Let the workflow start with fewer files.": "Ces factures sont trop nombreuses pour une étape. Lancez le workflow avec moins de fichiers.",
+  "These limits count for this run only. What you leave empty stays as it is saved in the workflow.": "Ces limites ne valent que pour cette exécution. Ce que vous laissez vide reste comme enregistré dans le workflow.",
   "These n8n expressions were not taken over: {0}{1}.": "Ces expressions n8n n’ont pas été reprises : {0}{1}.",
   "These nodes of the run are not in the report, so they are not compared: {0}. The workflow in n8n may have changed since the export.": "Ces nœuds de l’exécution ne sont pas dans le rapport, ils ne sont donc pas comparés : {0}. Le workflow dans n8n a peut-être changé depuis l’export.",
   "These numbers match the website": "Ces nombres correspondent au site web",
@@ -10772,7 +10773,6 @@
   "They cannot stop and ask you while a step runs. If you allow everything, they can run any program, change any file and use any connected app, in every workflow.": "Elles ne peuvent pas s’arrêter pour vous interroger pendant qu’une étape tourne. Si vous autorisez tout, elles peuvent lancer n’importe quel programme, modifier n’importe quel fichier et utiliser n’importe quelle appli connectée, dans chaque workflow.",
   "They come to your Inbox now.": "Ils arrivent maintenant dans votre Boîte de réception.",
   "They count for every new run of this workflow. Empty means no limit. A run that started already keeps the limits it started with.": "Elles valent pour chaque nouvelle exécution de ce workflow. Vide signifie sans limite. Une exécution déjà lancée garde ses limites de départ.",
-  "They count for this run only. What you leave empty stays as it is saved in the workflow.": "Elles ne valent que pour cette exécution. Ce que vous laissez vide reste comme enregistré dans le workflow.",
   "They go on with their automations. What the assistant knows today is written into them, so look at their inputs before you share one.": "Elles continuent avec leurs automatisations. Ce que l’assistant sait aujourd’hui y est inscrit : regardez donc leurs entrées avant d’en partager une.",
   "They let the other person try it without their own data. Only made-up examples can go.": "Ils permettent à l’autre personne de l’essayer sans ses propres données. Seuls les exemples inventés peuvent partir.",
   "They prepare the work that comes back": "Ils préparent le travail qui revient",
@@ -15039,5 +15039,6 @@
   "“{0}”: {1} {2} more are open.": "« {0} » : {1} {2} autres restent.",
   "… [diff truncated]": "… [différences tronquées]",
   "… [truncated]": "… [tronqué]",
-  "−{0} vs the 7 days before": "−{0} par rapport aux 7 jours précédents"
+  "−{0} vs the 7 days before": "−{0} par rapport aux 7 jours précédents",
+  "Write it as to a person. The names in […] become the real texts when it runs. Files that you ask for appear on the run page.": "Écrivez comme à une personne. Les noms entre […] deviennent les vrais textes au lancement. Les fichiers que vous demandez apparaissent sur la page de l’exécution."
 }
