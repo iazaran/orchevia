@@ -16,6 +16,7 @@ import {
 import { useAppStore } from '../store';
 import { expectNoAxeViolations } from '../test/axe';
 import { ConfirmHost } from './ConfirmDialog';
+import { createDefaultProfile } from '../lib/agents';
 import { KeysView } from './KeysView';
 import {
   ListStepEditor,
@@ -366,6 +367,19 @@ it('explains keys in Settings, says who uses one and warns before deleting', asy
   expect(dialog).toHaveTextContent('Forecast');
   await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
   expect(await screen.findByText(/No keys yet/)).toBeVisible();
+});
+
+it('names the AI that uses a key, before somebody deletes the key', async () => {
+  const backend = __setMockBackendForTests();
+  await backend.saveKey('my-ai', 'secret-value', ['ai.example.com']);
+  const profile = createDefaultProfile('direct');
+  useAppStore.setState({
+    profiles: [
+      { ...profile, name: 'Helper', connection: { service: 'other', key: 'my-ai' } },
+    ],
+  });
+  render(<KeysView />);
+  expect(await screen.findByText('Used by Helper (AI)')).toBeVisible();
 });
 
 it('saves a result as a file in the folder of the workflow, or in another one', async () => {

@@ -85,10 +85,14 @@ export function WebsitesView(): React.JSX.Element {
       <SettingsHeader
         current="websites"
         actions={
-          local && (
+          local ? (
             <button className="btn btn-primary" onClick={() => setOpen({ what: 'new' })}>
               Show a list
             </button>
+          ) : (
+            <span className="only-at-computer">
+              Add websites in Orchevia on your computer
+            </span>
           )
         }
       />
@@ -205,8 +209,8 @@ export function WebsitesView(): React.JSX.Element {
           )}
           {!local && (
             <p className="field-hint">
-              Websites open only on the paired computer. Show or change them in the
-              desktop app.
+              You show Orchevia a website, and sign in to it, only on your computer. The
+              lists that you saved there can be used from here too.
             </p>
           )}
         </section>
