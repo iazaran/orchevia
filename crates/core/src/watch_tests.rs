@@ -649,6 +649,20 @@ async fn what_waited_is_forgotten_when_the_watcher_looks_for_something_else() {
         bench.check().await;
     }
     assert!(bench.started().is_empty());
+    // Also when it never looked for the other thing.
+    bench.drop_file("b.txt", "b");
+    bench.check().await;
+    bench.refuse(true);
+    bench.check().await;
+    bench.refuse(false);
+    bench.save(|watcher| watcher.enabled = false);
+    bench.save(|watcher| watcher.pattern = Some("*.pdf".into()));
+    bench.save(|watcher| watcher.pattern = None);
+    bench.save(|watcher| watcher.enabled = true);
+    for _ in 0..3 {
+        bench.check().await;
+    }
+    assert!(bench.started().is_empty(), "{:?}", bench.started());
     let left = (bench.db.settings_below("watcher.w.scope.")).expect("read");
     assert!(
         left.iter().all(|(key, _)| !key.contains("*.txt")),

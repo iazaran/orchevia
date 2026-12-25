@@ -422,6 +422,28 @@ async fn an_entry_that_waited_before_a_pause_still_starts_a_run() {
     assert_eq!(bench.values("entryTitle"), ["Two"]);
 }
 
+/// Some sites leave an entry out for a while.
+#[tokio::test]
+async fn an_entry_that_comes_back_after_a_pause_is_no_news() {
+    let site = Site::new(feed(&["One"]));
+    let bench = Bench::new(WatcherKind::NewEntry, "entryTitle", on(&site));
+    bench.check().await;
+    site.show(feed(&["Two", "One"]));
+    bench.check().await;
+    assert_eq!(bench.values("entryTitle"), ["Two"]);
+    bench.finished_long_ago("run-1");
+    bench.check().await;
+    bench.save(|watcher| watcher.enabled = false);
+    site.show(feed(&["One"]));
+    bench.save(|watcher| watcher.enabled = true);
+    bench.check().await;
+    site.show(feed(&["Three", "Two", "One"]));
+    bench.check().await;
+    bench.finished_long_ago("run-2");
+    bench.check().await;
+    assert_eq!(bench.values("entryTitle"), ["Two", "Three"]);
+}
+
 #[tokio::test]
 async fn the_newest_one_starts_once_when_a_pause_comes_after_a_refusal() {
     let site = Site::new(feed(&["Two", "One"]));

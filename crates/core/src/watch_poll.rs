@@ -73,6 +73,24 @@ struct Dispatch {
     before: serde_json::Value,
 }
 
+/// What was found while the watcher looked for something else, or worked for
+/// another workflow, is not news when it looks for this again.
+pub(crate) fn forget_other_scopes(
+    db: &crate::db::SqliteDb,
+    watcher: &Watcher,
+) -> crate::db::DbResult<()> {
+    let all = format!("watcher.{}.scope.", watcher.id);
+    let own = watcher_setting_key(watcher, "");
+    for (rest, _) in db.settings_below(&all)? {
+        let key = format!("{all}{rest}");
+        let names = [".state", ".dispatch", ".kept", ".lookedAt"];
+        if !key.starts_with(&own) && names.iter().any(|name| key.ends_with(name)) {
+            db.replace_settings(&[], Some(&key))?;
+        }
+    }
+    Ok(())
+}
+
 impl Scheduler {
     // -- State --------------------------------------------------------------
 
@@ -110,27 +128,11 @@ impl Scheduler {
         Ok(())
     }
 
-    /// What was found while the watcher looked for something else, or worked
-    /// for another workflow, is not news when it looks for this again.
-    fn forget_other_scopes(&self, watcher: &Watcher) -> Result<(), String> {
-        let all = format!("watcher.{}.scope.", watcher.id);
-        let own = watcher_setting_key(watcher, "");
-        let notes = self.db.settings_below(&all).map_err(|e| e.to_string())?;
-        for (rest, _) in notes {
-            let key = format!("{all}{rest}");
-            let names = [".state", ".dispatch", ".kept", ".lookedAt"];
-            if !key.starts_with(&own) && names.iter().any(|name| key.ends_with(name)) {
-                (self.db.replace_settings(&[], Some(&key))).map_err(|e| e.to_string())?;
-            }
-        }
-        Ok(())
-    }
-
     /// Begin anew after a pause: the next check records what is there. What
     /// was found before the pause and still waited for its run is put aside.
     /// `true` when there is something like that.
     pub(crate) fn start_over(&self, watcher: &Watcher) -> Result<bool, String> {
-        self.forget_other_scopes(watcher)?;
+        forget_other_scopes(&self.db, watcher).map_err(|e| e.to_string())?;
         self.recover_dispatch(watcher)?;
         self.put_back(watcher)?;
         let Some(mut state) = self.watch_state::<serde_json::Value>(watcher)? else {
@@ -144,7 +146,10 @@ impl Scheduler {
                 .unwrap_or(true)
         };
         // A check can have failed while others of the same commit still ran.
-        if is_empty(&waiting) && is_empty(&state["early"]) {
+        let none = is_empty(&waiting) && is_empty(&state["early"]);
+        // A site can take an entry away and bring it back after the pause.
+        let has_known = watcher.kind == WatcherKind::NewEntry && !is_empty(&state["known"]);
+        if none && !has_known {
             return self.forget_watch_state(watcher).map(|()| false);
         }
         // A folder also says which of the files it knew in an older version.
@@ -162,7 +167,7 @@ impl Scheduler {
         let note = (watcher_setting_key(watcher, KEPT), kept.to_string());
         let state = watcher_setting_key(watcher, "state");
         (self.db.replace_settings(&[note], Some(&state))).map_err(|e| e.to_string())?;
-        Ok(true)
+        Ok(!none)
     }
 
     /// From now on only this counts, whatever waited before.

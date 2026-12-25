@@ -3948,7 +3948,11 @@ impl SqliteDb {
                 errors.join("; ")
             )));
         }
-        self.upsert_definition("watchers", &watcher.id, &watcher.name, watcher)
+        self.upsert_definition("watchers", &watcher.id, &watcher.name, watcher)?;
+        if watcher.kind.records_first() {
+            crate::watch_poll::forget_other_scopes(self, watcher)?;
+        }
+        Ok(())
     }
 
     /// Write scheduler bookkeeping only if the stored row still equals
