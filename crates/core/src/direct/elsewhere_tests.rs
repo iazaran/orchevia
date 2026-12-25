@@ -590,6 +590,92 @@ fn the_parts_of_n8n_make_one_answer() {
         from_n8n(&line, "{\"a\":1}\n{\"a\":2}").unwrap(),
         "{\"a\":1}\n{\"a\":2}"
     );
+    assert_eq!(from_n8n(&line, r#"{"output":null}"#).unwrap(), "");
+    // Words that begin like something else and are whole.
+    for words in [
+        "[Draft] Dear Ann",
+        "{name} comes at [time]",
+        "\"Yes\", said Ann",
+        "[1] Paid",
+        "- one\n- two",
+    ] {
+        assert_eq!(from_n8n(&line, words).unwrap(), words);
+    }
+}
+
+/// A part that nobody can read could change what the rest says.
+#[tokio::test]
+async fn a_part_that_is_no_text_is_no_answer_of_any_agent() {
+    let end = json!({"event": "message_end"});
+    let dify = |part: Value| {
+        let first = json!({"event": "message", "answer": "Total: "});
+        let all = [first, part, end.clone()];
+        all.map(|one| format!("data: {one}\n\n")).concat()
+    };
+    let chat = |text: Value| {
+        json!({"outputs": [{"outputs": [{"results": {"message": {"text": text}}}]}]}).to_string()
+    };
+    let mistral =
+        |content: Value| json!({"outputs": [{"type": "message.output", "content": content}]});
+    let mut asked = vec![
+        ("flowise", json!({"text": 5}).to_string()),
+        ("langflow", chat(json!(["Paid"]))),
+        (
+            "mistral-agent",
+            mistral(json!({"text": "Paid"})).to_string(),
+        ),
+    ];
+    for part in [
+        json!({"event": "message"}),
+        json!({"event": "message", "answer": null}),
+        json!({"event": "agent_message", "answer": 10}),
+        json!({"event": "message_replace", "answer": ["No"]}),
+        json!({"answer": "10"}),
+    ] {
+        asked.push(("dify", dify(part)));
+    }
+    let chunks = json!([{"type": "text", "text": "Total: "}, {"type": "text"}]);
+    asked.push(("mistral-agent", mistral(chunks).to_string()));
+    for (service, said) in asked {
+        let shown = said.clone();
+        let agent = Agent::start(move |_, _, _| ("200 OK", said.clone()));
+        let line = line(service, &agent.base, Some("key-1"));
+        let heard = ask(&line, &Connection::default(), "", "Hi", &|| {}).await;
+        assert!(
+            matches!(heard, Err(Trouble::Unsure(_))),
+            "{service}: {shown} {heard:?}"
+        );
+    }
+    // A file or a source beside the text is no broken part.
+    let chunks =
+        json!([{"type": "text", "text": "Paid"}, {"type": "tool_reference", "title": "x"}]);
+    let said = mistral(chunks).to_string();
+    let agent = Agent::start(move |_, _, _| ("200 OK", said.clone()));
+    let line = line("mistral-agent", &agent.base, Some("key-1"));
+    let heard = ask(&line, &Connection::default(), "", "Hi", &|| {}).await;
+    assert_eq!(heard.unwrap().text, "Paid");
+}
+
+#[test]
+fn a_broken_part_of_a_task_is_not_left_out() {
+    let text = json!({"kind": "text", "text": "Total: "});
+    let file = json!({"kind": "file", "file": {"name": "a.pdf", "uri": "https://a.example/a"}});
+    let whole = parts(&json!([text, file, {"data": {"sum": 1}}])).unwrap();
+    assert!(whole.starts_with("Total: \nFile: a.pdf"), "{whole}");
+    assert_eq!(parts(&Value::Null).unwrap(), "");
+    for broken in [
+        json!({"kind": "text"}),
+        json!({"kind": "text", "text": 10}),
+        json!({"kind": "file", "file": {}}),
+        json!({}),
+        json!("10"),
+    ] {
+        let all = json!([text, broken]);
+        assert_eq!(parts(&all), None, "{all}");
+        let task = json!({"artifacts": [{"parts": all}], "status": {"state": "completed"}});
+        assert_eq!(outcome(&task), None);
+    }
+    assert_eq!(parts(&json!("10")), None);
 }
 
 #[test]
@@ -606,6 +692,24 @@ fn half_an_answer_of_n8n_is_no_answer() {
         vec![item, end],
         vec![item],
         vec![begin],
+        // A part without its text, or with something else.
+        vec![begin, item, r#"{"type":"item"}"#, end],
+        vec![begin, item, r#"{"type":"item","content":null}"#, end],
+        vec![
+            begin,
+            item,
+            r#"{"type":"item","content":{"text":"2"}}"#,
+            end,
+        ],
+        // One object that broke off.
+        vec![r#"{"output":"Payment recorded"#],
+        vec![r#"{"output":"Payment {recorded}"#],
+        vec![r#"{"output":"Payment recorded""#],
+        vec!["{"],
+        vec![r#"[{"output":"One"},{"output":"Tw"#],
+        vec![r#"{"a":1}"#, r#"{"a":"#],
+        vec![r#""Payment rec"#],
+        vec![r#"{"output":"Payment"#, "recorded"],
     ] {
         let heard = from_n8n(&line, &lines.join("\n"));
         // It may have done something, so nobody asks it again without a yes.

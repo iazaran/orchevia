@@ -252,8 +252,8 @@ function Limit({ all, shown }: { all: OtherAis; shown: Shown }): React.JSX.Eleme
         }}
       />
       <span id="other-ais-limit-hint" className="field-hint">
-        {String(all.today)} today. At most 2 of these runs work at the same time. One that
-        goes on after your yes waits until it has a place.
+        {String(all.today)} today. While 2 of these runs work, no new one starts. A run
+        that you say yes to goes on at once.
       </span>
     </div>
   );

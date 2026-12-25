@@ -234,12 +234,11 @@ fn today(conn: &Connection, now: DateTime<Utc>) -> rusqlite::Result<u32> {
     )
 }
 
-pub fn per_day(db: &SqliteDb) -> u32 {
-    let saved = db.get_setting(PER_DAY_SETTING).ok().flatten();
-    saved
-        .and_then(|value| value.parse().ok())
-        .filter(|times| (1..=MOST_PER_DAY).contains(times))
-        .unwrap_or(PER_DAY)
+pub fn per_day(db: &SqliteDb) -> DbResult<u32> {
+    let saved = db.get_setting(PER_DAY_SETTING)?;
+    let saved = saved.and_then(|value| value.parse().ok());
+    let saved = saved.filter(|times| (1..=MOST_PER_DAY).contains(times));
+    Ok(saved.unwrap_or(PER_DAY))
 }
 
 pub fn set_per_day(db: &SqliteDb, times: u32) -> Result<Overview, String> {
@@ -283,7 +282,7 @@ pub fn overview(db: &SqliteDb) -> Result<Overview, String> {
     drop(conn);
     Ok(Overview {
         tools,
-        per_day: per_day(db),
+        per_day: per_day(db).map_err(text)?,
         today,
         program: Program::here(),
     })
@@ -474,7 +473,7 @@ pub(crate) fn claim(db: &SqliteDb, wish: Wish<'_>) -> Result<Claim, String> {
             above.levels
         ));
     }
-    let most = per_day(db);
+    let most = per_day(db).map_err(text)?;
     let inputs: BTreeMap<_, _> = wish.inputs.iter().collect();
     let inputs = digest(&serde_json::json!(inputs));
     let now = Utc::now();
@@ -504,7 +503,8 @@ pub(crate) fn claim(db: &SqliteDb, wish: Wish<'_>) -> Result<Claim, String> {
     if let Some(same) = same {
         return Ok(Claim::Same(same));
     }
-    // A run that waits for the person does nothing meanwhile.
+    // A run that waits for the person does nothing meanwhile. When it goes on, it
+    // goes on at once, because the person said so, and counts here again.
     let at_work: u32 = tx
         .query_row(
             "SELECT count(*) FROM other_ai_starts s LEFT JOIN runs r ON r.id = s.run_id
@@ -588,52 +588,8 @@ pub(crate) fn bind(
 const TOO_LATE: &str =
     "This start took too long, so it no longer counts. The workflow can be started again.";
 
-/// Whether a run may work now. One that another AI started gives its place to
-/// others while it waits for the person, so it takes one again before it goes
-/// on. The runs that its steps started work in its place.
-pub(crate) fn may_work(db: &SqliteDb, run_id: &str) -> DbResult<bool> {
-    let mut conn = db.connection()?;
-    let first: Option<(String, String)> = conn
-        .query_row(
-            "WITH RECURSIVE above(id, parent) AS (
-               SELECT id, parent_run_id FROM runs WHERE id = ?1
-               UNION SELECT r.id, r.parent_run_id FROM runs r JOIN above a ON r.id = a.parent)
-             SELECT s.id, s.run_id FROM other_ai_starts s JOIN above a ON a.id = s.run_id LIMIT 1",
-            [run_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((start, first)) = first else {
-        return Ok(true);
-    };
-    let tx = conn.transaction()?;
-    let at_work: u32 = tx.query_row(
-        "SELECT count(*) FROM other_ai_starts s LEFT JOIN runs r ON r.id = s.run_id
-         WHERE s.id <> ?1 AND ((s.run_id = '' AND s.at > ?2)
-           OR (r.status IN ('pending', 'running')
-             AND json_extract(r.execution_json, '$.waitsForPlace') IS NULL))",
-        params![start, Utc::now().timestamp_millis() - STARTS_WITHIN_MS],
-        |row| row.get(0),
-    )?;
-    let free = at_work < AT_ONCE;
-    tx.execute(
-        match free {
-            true => {
-                "UPDATE runs SET execution_json = json_remove(execution_json, '$.waitsForPlace')
-                 WHERE id = ?1 AND json_extract(execution_json, '$.waitsForPlace') IS NOT NULL"
-            }
-            false => {
-                "UPDATE runs SET execution_json = json_set(execution_json, '$.waitsForPlace', json('true'))
-                 WHERE id = ?1 AND json_extract(execution_json, '$.waitsForPlace') IS NULL"
-            }
-        },
-        [&first],
-    )?;
-    tx.commit()?;
-    Ok(free)
-}
-
-/// The app heard how the run ended. The same start is a new one from now on.
+/// The app surely knows how the run ended. The same start is a new one from
+/// now on.
 pub(crate) fn heard(db: &SqliteDb, run_id: &str) {
     let sql = "UPDATE other_ai_starts SET heard = 1 WHERE run_id = ?1 AND run_id <> ''";
     let done = db

@@ -167,6 +167,20 @@ pub enum DataOp {
     Check(crate::fact_check::FactCheck),
 }
 
+impl DataOp {
+    /// It only chooses items, or their order.
+    fn keeps_fields(&self) -> bool {
+        matches!(
+            self,
+            Self::Keep { .. }
+                | Self::Sort { .. }
+                | Self::First { .. }
+                | Self::Unique { .. }
+                | Self::New { .. }
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldPick {
     pub from: String,
@@ -663,6 +677,20 @@ pub(crate) fn plain_path(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
+/// The names of a table that has no rows, as a row with empty cells.
+fn names_alone(text: &str, how: ReadAs, value: &Value) -> Option<Value> {
+    let empty = matches!(value, Value::List(items) if items.is_empty());
+    if how != ReadAs::Csv || !empty {
+        return None;
+    }
+    let (names, _) = table_of(text);
+    let cells = names.into_iter();
+    let cells: Vec<_> = cells
+        .map(|name| (name, Value::Text(String::new())))
+        .collect();
+    (!cells.is_empty()).then_some(Value::Record(cells))
+}
+
 fn read_csv(text: &str) -> Value {
     let (names, rows) = table_of(text);
     Value::List(
@@ -1107,9 +1135,15 @@ pub fn run_in(
         done: Vec::new(),
         language,
     };
+    let mut head = names_alone(&source, change.read, &value);
     for (index, op) in change.changes.iter().enumerate() {
-        value = apply(value, op, vars, &mut handled)
-            .map_err(|problem| format!("Change {}: {problem}", index + 1))?;
+        let named = |problem: String| format!("Change {}: {problem}", index + 1);
+        if let (Some(head), DataOp::Pick(picks)) = (&head, op) {
+            crate::pick::check_names(head, picks).map_err(named)?;
+        }
+        // After another change the fields can have other names.
+        head = head.filter(|_| op.keeps_fields());
+        value = apply(value, op, vars, &mut handled).map_err(named)?;
         if let Some(language) = language {
             match op {
                 DataOp::Pick(_) => say_in(&mut value, crate::pick::PROBLEMS, language),

@@ -11,6 +11,7 @@ import {
   type PairedBrowser,
 } from './lib/backend';
 import { RunFilesPanel } from './components/RunFiles';
+import liveReads from './lib/live-reads.json';
 import commands from './lib/paired-commands.json';
 import { createEmptyWorkflow } from './lib/workflow';
 import { useAppStore, viewAllowed, type View } from './store';
@@ -51,6 +52,17 @@ let refused: string[] = [];
 
 /** The mock backend, with a note of every call this browser may not make. */
 function watch(level: AccessLevel): void {
+  note(
+    (command) => !levelAllows(level, command),
+    (command) => refused.push(command),
+  );
+}
+
+/** Tell about the calls of the page that `counts` names. */
+function note(
+  counts: (command: string) => boolean,
+  tell: (command: string) => void,
+): void {
   const backend = getBackend();
   for (
     let proto = Object.getPrototypeOf(backend) as object;
@@ -59,7 +71,7 @@ function watch(level: AccessLevel): void {
   )
     for (const name of Object.getOwnPropertyNames(proto)) {
       const command = name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
-      if (kinds[command] === undefined || levelAllows(level, command)) continue;
+      if (kinds[command] === undefined || !counts(command)) continue;
       const target = backend as unknown as Record<
         string,
         (...args: unknown[]) => unknown
@@ -67,7 +79,7 @@ function watch(level: AccessLevel): void {
       const real = target[name]?.bind(backend);
       if (real === undefined) continue;
       target[name] = (...args) => {
-        refused.push(command);
+        tell(command);
         return real(...args);
       };
     }
@@ -144,6 +156,36 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+// A question over the live channel costs nothing. Every other one is stored by
+// the service first, and an open page would use up the day in about an hour.
+it.each<View>([...PAGES, 'agents', 'apps', 'keys', 'templates', 'memory', 'runMemory'])(
+  'asks again by itself only over the live channel: %s',
+  async (view) => {
+    // A window on top holds every refresh back.
+    await getBackend().setSetting('onboarding.completed', '1');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let asked = new Set<string>();
+      note(
+        (command) => kinds[command] !== 'live' && kinds[command] !== 'local',
+        (command) => asked.add(command),
+      );
+      render(<App />);
+      act(() => useAppStore.getState().setView(view));
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      asked = new Set();
+      for (let round = 0; round < 3; round += 1) {
+        act(() => void window.dispatchEvent(new Event('orchevia-workspace-changed')));
+        await act(() => vi.advanceTimersByTimeAsync(40_000));
+      }
+      expect([...asked]).toContain('list_agent_profiles');
+      expect([...asked].filter((command) => !liveReads.includes(command))).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 describe.each(['view', 'operate'] as const)('a browser with access "%s"', (level) => {
   it('does not look for new files or headlines on the computer', () => {

@@ -1738,8 +1738,18 @@ impl Watcher {
     /// must retain handled revisions. A change in what is watched, or in the
     /// workflow, resets them.
     pub fn same_scope(&self, other: &Self) -> bool {
+        self.workflow_id == other.workflow_id && self.same_place(other)
+    }
+
+    /// Whether both look at the same place for the same things, whatever they
+    /// are called and whatever they give their workflow. Mirrors `samePlace` in
+    /// `src/lib/scheduler.ts`; `src/test/alongside.json` pins both.
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        let same_mailbox = match (&self.mailbox, &other.mailbox) {
+            (Some(one), Some(other)) => one.same_place(other),
+            (one, other) => one == other,
+        };
         self.repo_dir == other.repo_dir
-            && self.workflow_id == other.workflow_id
             && self.kind == other.kind
             && self.pr_number == other.pr_number
             && self.branch == other.branch
@@ -1747,7 +1757,7 @@ impl Watcher {
             && self.pattern == other.pattern
             && self.address == other.address
             && self.words == other.words
-            && self.mailbox == other.mailbox
+            && same_mailbox
             && self.after_workflow == other.after_workflow
     }
 

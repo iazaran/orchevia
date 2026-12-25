@@ -184,7 +184,7 @@ pub(super) async fn ask(
                 text: match (answer["text"].as_str(), answer.get("json")) {
                     (Some(text), _) => text.to_string(),
                     (None, Some(json)) => json.to_string(),
-                    (None, None) => String::new(),
+                    (None, None) => text_or_none(line, answer.get("text"))?,
                 },
                 ..Reply::default()
             }
@@ -200,9 +200,7 @@ pub(super) async fn ask(
             let found = answer.pointer("/outputs/0/outputs/0/results/message/text");
             let other = answer.pointer("/outputs/0/outputs/0/messages/0/message");
             Reply {
-                text: (found.or(other).and_then(Value::as_str))
-                    .unwrap_or_default()
-                    .to_string(),
+                text: text_or_none(line, found.or(other))?,
                 ..Reply::default()
             }
         }
@@ -297,6 +295,22 @@ async fn send(
         }
         return Err(turned_away(line, status, &text));
     }
+}
+
+/// The text at the place where the answer stands. Nothing there is no answer,
+/// and anything else than a text is a part that nobody can read.
+fn text_or_none(line: &Line, found: Option<&Value>) -> Heard<String> {
+    match found {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(text)) => Ok(text.clone()),
+        Some(_) => Err(broken(line)),
+    }
+}
+
+/// A part of an answer that has not the form of one. The rest could say
+/// something else without it, so none of it is an answer.
+fn broken(line: &Line) -> Trouble {
+    Trouble::Unsure(unreadable(&line.name()))
 }
 
 fn unreadable(name: &str) -> String {
@@ -741,7 +755,7 @@ async fn a2a(
     }
     if found["kind"] == "message" || !found["status"].is_object() {
         return Ok(Reply {
-            text: parts(&found["parts"]),
+            text: parts(&found["parts"]).ok_or_else(|| broken(line))?,
             ..Reply::default()
         });
     }
@@ -753,13 +767,14 @@ async fn a2a(
             "completed" => {
                 work.task = None;
                 return Ok(Reply {
-                    text: outcome(&found),
+                    text: outcome(&found).ok_or_else(|| broken(line))?,
                     ..Reply::default()
                 });
             }
             "failed" | "canceled" | "rejected" => {
                 work.task = None;
-                let said = line.hide(&crate::services::shorten(&told(&found), 500));
+                let said = told(&found).unwrap_or_default();
+                let said = line.hide(&crate::services::shorten(&said, 500));
                 let what = match state(&found).as_str() {
                     "rejected" => "turned the task down",
                     "canceled" => "stopped the task",
@@ -770,7 +785,10 @@ async fn a2a(
                     false => format!("{} {what}. It said: {said}", line.name()),
                 }));
             }
-            "input_required" => return asks_back(line, &told(&found), prompt),
+            "input_required" => {
+                let question = told(&found).ok_or_else(|| broken(line))?;
+                return asks_back(line, &question, prompt);
+            }
             "auth_required" => {
                 return Err(Trouble::Failed(format!(
                     "{} needs someone to sign in there before it can go on. Do that in its own app, then run this step again.",
@@ -830,12 +848,17 @@ fn state(task: &Value) -> String {
 }
 
 /// The texts of a message or a result. A file is only named: nothing is
-/// fetched from an address that an answer holds.
-fn parts(parts: &Value) -> String {
+/// fetched from an address that an answer holds. `None` when a part holds
+/// nothing that can be read.
+fn parts(parts: &Value) -> Option<String> {
     let mut found = Vec::new();
-    for part in parts.as_array().into_iter().flatten() {
-        if let Some(text) = part["text"].as_str() {
-            found.push(text.to_string());
+    let all = match parts {
+        Value::Null => &[],
+        parts => parts.as_array()?.as_slice(),
+    };
+    for part in all {
+        if let Some(text) = part.get("text").filter(|text| !text.is_null()) {
+            found.push(text.as_str()?.to_string());
             continue;
         }
         if let Some(data) = part.get("data").filter(|data| !data.is_null()) {
@@ -862,37 +885,40 @@ fn parts(parts: &Value) -> String {
             {
                 found.push(format!("File: {name}, which Orchevia did not save"));
             }
-            None => {}
+            None => return None,
         }
     }
-    found.join("\n")
+    Some(found.join("\n"))
 }
 
 /// The last words of an agent about its task.
-fn told(task: &Value) -> String {
+fn told(task: &Value) -> Option<String> {
     parts(&task["status"]["message"]["parts"])
 }
 
-fn outcome(task: &Value) -> String {
-    let results = task["artifacts"].as_array().into_iter().flatten();
-    let texts: Vec<String> = results
-        .map(|one| parts(&one["parts"]))
-        .filter(|text| !text.trim().is_empty())
-        .collect();
+/// `None` when a part of it cannot be read.
+fn outcome(task: &Value) -> Option<String> {
+    let mut texts = Vec::new();
+    for one in task["artifacts"].as_array().into_iter().flatten() {
+        texts.push(parts(&one["parts"])?);
+    }
+    texts.retain(|text| !text.trim().is_empty());
     if !texts.is_empty() {
-        return texts.join("\n\n");
+        return Some(texts.join("\n\n"));
     }
-    let last = told(task);
+    let last = told(task)?;
     if !last.trim().is_empty() {
-        return last;
+        return Some(last);
     }
-    let history = task["history"].as_array();
-    let own = history.into_iter().flatten().rev().find(|message| {
-        matches!(message["role"].as_str(), Some("ROLE_AGENT" | "agent"))
-            && !parts(&message["parts"]).trim().is_empty()
-    });
-    own.map(|message| parts(&message["parts"]))
-        .unwrap_or_default()
+    for message in task["history"].as_array().into_iter().flatten().rev() {
+        if matches!(message["role"].as_str(), Some("ROLE_AGENT" | "agent")) {
+            let text = parts(&message["parts"])?;
+            if !text.trim().is_empty() {
+                return Some(text);
+            }
+        }
+    }
+    Some(String::new())
 }
 
 /// The agent wants to know something first. A step that may ask the person
@@ -938,13 +964,21 @@ async fn mistral(
     for one in answer["outputs"].as_array().into_iter().flatten() {
         match one["type"].as_str().unwrap_or_default() {
             "message.output" => {
-                let content = &one["content"];
-                let chunks = content.as_array().into_iter().flatten();
-                let chunks = chunks.filter_map(|chunk| chunk["text"].as_str());
                 // What it said before it handed the work on is not the answer.
-                reply.text = match content.as_str() {
-                    Some(text) => text.to_string(),
-                    None => chunks.collect(),
+                reply.text = match &one["content"] {
+                    Value::Array(chunks) => {
+                        let mut whole = String::new();
+                        for chunk in chunks {
+                            match (chunk["text"].as_str(), chunk["type"].as_str()) {
+                                (Some(text), _) => whole.push_str(text),
+                                (None, Some("text") | None) => return Err(broken(line)),
+                                // A file or a source.
+                                (None, Some(_)) => {}
+                            }
+                        }
+                        whole
+                    }
+                    content => text_or_none(line, Some(content))?,
                 };
                 if let Some(model) = one["model"].as_str() {
                     reply.model = model.to_string();
@@ -1033,7 +1067,7 @@ async fn dify(line: &Line, prompt: &str, alive: &(dyn Fn() + Sync)) -> Heard<Rep
                 Piece::End => continue,
                 Piece::Damaged if ended => continue,
                 // Without this part the rest means something else.
-                Piece::Damaged => return Err(Trouble::Unsure(unreadable(&line.name()))),
+                Piece::Damaged => return Err(broken(line)),
             };
             if event["event"] != "ping" {
                 alive();
@@ -1052,13 +1086,19 @@ async fn dify(line: &Line, prompt: &str, alive: &(dyn Fn() + Sync)) -> Heard<Rep
 
 /// One event of Dify. Gives whether the answer is whole.
 fn of_dify(line: &Line, event: &Value, reply: &mut Reply, in_parts: &mut bool) -> Heard<bool> {
-    let answer = event["answer"].as_str().unwrap_or_default();
+    let kind = event["event"].as_str().ok_or_else(|| broken(line))?;
+    let answer = match kind {
+        "agent_message" | "message" | "message_replace" => {
+            event["answer"].as_str().ok_or_else(|| broken(line))?
+        }
+        _ => "",
+    };
     let failed = |said: &Value| {
         let said = said.as_str().unwrap_or("it did not say why");
         let said = line.hide(&crate::services::shorten(said, 300));
         Trouble::Failed(format!("{} could not do the task: {said}", line.name()))
     };
-    match event["event"].as_str().unwrap_or_default() {
+    match kind {
         "agent_message" => {
             *in_parts |= reply.text.is_empty();
             reply.text.push_str(answer);
@@ -1109,6 +1149,25 @@ fn of_dify(line: &Line, event: &Value, reply: &mut Reply, in_parts: &mut bool) -
     Ok(false)
 }
 
+/// Whether a text is the beginning of JSON and not all of it.
+fn cut_off(text: &str) -> bool {
+    let text = text.trim();
+    let mut inside = text.chars().filter(|c| !c.is_whitespace());
+    let (first, second) = (inside.next(), inside.next());
+    let begins = match first {
+        Some('{') => second.is_none_or(|c| matches!(c, '"' | '}')),
+        Some('[') => second.is_none_or(|c| matches!(c, '"' | '{' | '[' | ']')),
+        _ => false,
+    };
+    if begins && !text.ends_with(['}', ']']) {
+        return true;
+    }
+    // It can also end with a bracket that is inside one of its texts.
+    let mut all = serde_json::Deserializer::from_str(text).into_iter::<Value>();
+    let stops = all.find_map(Result::err).is_some_and(|e| e.is_eof());
+    stops && matches!(first, Some('{' | '[' | '"'))
+}
+
 /// The answer of a chat of n8n: one object, or one for each part in its own
 /// line, from a `begin` to an `end` for each step that speaks. A part that is
 /// missing or broken is no answer.
@@ -1120,9 +1179,11 @@ fn from_n8n(line: &Line, text: &str) -> Heard<String> {
                 .iter()
                 .find_map(|name| answer[*name].as_str())
                 .or_else(|| answer.as_str());
+            // `{"output": null}` says nothing.
+            let says = |all: &serde_json::Map<_, _>| all.values().any(|one| !one.is_null());
             return Ok(match found {
                 Some(found) => found.to_string(),
-                None if answer.as_object().is_some_and(|all| !all.is_empty()) => answer.to_string(),
+                None if answer.as_object().is_some_and(says) => answer.to_string(),
                 None => String::new(),
             });
         }
@@ -1136,24 +1197,28 @@ fn from_n8n(line: &Line, text: &str) -> Heard<String> {
         kind.is_some_and(|kind| matches!(kind, "begin" | "item" | "end" | "error"))
     };
     if !parts.iter().flatten().any(frame) {
-        return Ok(text.to_string());
+        return match cut_off(text) {
+            true => Err(Trouble::Unsure(lost(&line.name()))),
+            false => Ok(text.to_string()),
+        };
     }
     let mut whole = String::new();
     let (mut open, mut ended) = (0_usize, false);
-    let broken = || Trouble::Unsure(unreadable(&line.name()));
+    let broken = || broken(line);
     for part in parts {
         let part = part.ok_or_else(broken)?;
-        let content = part["content"].as_str().unwrap_or_default();
+        let content = part["content"].as_str();
         match part["type"].as_str() {
             Some("begin") => open += 1,
             Some("end") => {
                 open = open.checked_sub(1).ok_or_else(broken)?;
                 ended = true;
             }
-            Some("item") if open > 0 => whole.push_str(content),
+            Some("item") if open > 0 => whole.push_str(content.ok_or_else(broken)?),
             Some("item") | None => return Err(broken()),
             Some("error") => {
-                let said = line.hide(&crate::services::shorten(content, 300));
+                let said = content.unwrap_or("it did not say why");
+                let said = line.hide(&crate::services::shorten(said, 300));
                 return Err(Trouble::Failed(format!(
                     "{} could not do the task. It said: {said}",
                     line.name()

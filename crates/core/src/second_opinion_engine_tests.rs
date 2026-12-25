@@ -1029,6 +1029,106 @@ async fn an_ai_on_the_way_for_a_failure_hears_only_that_nobody_agreed() {
     assert!(!asked.contains("120 euros"), "{asked}");
 }
 
+/// A workflow that runs `below` once, or for each of three mails, with a way
+/// for a failure and a step after it.
+fn runs(db: &SqliteDb, id: &str, below: &str, list: bool) -> Workflow {
+    let mut config = json!({
+        "workflowId": below, "onItemFailure": "continue",
+        "workflowInputs": {"mail": "{{input.mail}}", "prices": "{{input.prices}}"},
+    });
+    if list {
+        config["forEach"] = json!("[\"one\", \"two\", \"three\"]");
+    }
+    let tell = |text: &str| json!({"subject": "It", "message": text, "sendTo": "inbox"});
+    let mut workflow = flow(
+        id,
+        vec![
+            step("think", "workflow", config),
+            step("tell", "message", tell("It went on.")),
+        ],
+    );
+    workflow.inputs = ["mail", "prices"]
+        .iter()
+        .map(|name| serde_json::from_value(json!({"name": name, "required": true})).unwrap())
+        .collect();
+    let workflow = on_failure(workflow, "It says: {{node.think.output}}");
+    db.upsert_workflow(&workflow).unwrap();
+    workflow
+}
+
+/// The run that waits for the person at the question of the AIs.
+fn asking(db: &SqliteDb) -> Option<String> {
+    let waits = |id: &String| {
+        rows(db, id)
+            .last()
+            .is_some_and(|row| row.status == "asking")
+    };
+    let all = db.list_active_runs().unwrap().into_iter();
+    all.map(|run| run.id).find(waits)
+}
+
+#[tokio::test]
+async fn stop_here_ends_the_runs_above_too() {
+    for list in [false, true] {
+        let bench = Bench::new();
+        let (_, _writer, second) = stubborn(&bench, None, json!({}));
+        runs(&bench.db, "middle", "w", list);
+        let top = runs(&bench.db, "top", "middle", false);
+        assert_eq!(go(&bench, &top, "r1").await, RunStatus::Paused);
+        let child = asking(&bench.db).unwrap();
+        let row = asked(&bench.db, &child);
+        let stop = chosen("Stop here");
+        let engine = bench.engine();
+        engine
+            .answer_questions(&child, row.id, &stop)
+            .await
+            .unwrap();
+        until("the end", || status(&bench.db, "r1") != RunStatus::Paused).await;
+        until("the end", || status(&bench.db, "r1") != RunStatus::Running).await;
+        let all = bench.db.list_all_runs().unwrap();
+        assert_eq!(all.len(), 3, "no other item starts");
+        for run in all {
+            assert_eq!(run.status, RunStatus::Failed);
+            assert!(sorry(&bench.db, &run.id).is_none(), "no way for a failure");
+            assert_eq!(told(&bench.db, &run.id), None);
+            let rows = bench.db.list_node_results(&run.id).unwrap();
+            let why = rows.last().unwrap().error.clone().unwrap();
+            assert_eq!(why, crate::second_opinion::STOPPED_HERE);
+        }
+        assert_eq!(second.asked().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn no_memory_and_no_run_above_gets_the_words_that_are_open() {
+    let bench = Bench::new();
+    let (below, _writer, _second) = stubborn(&bench, Some("fail"), json!({}));
+    let top = runs(&bench.db, "top", "w", true);
+    // The first item has the two answers of each AI, and the others have none.
+    assert_eq!(go(&bench, &top, "r1").await, RunStatus::Succeeded);
+    let all = bench.db.list_all_runs().unwrap();
+    let item = |run: &&crate::db::StoredRun| {
+        let nested = run.execution.nested.as_ref();
+        nested.is_some_and(|nested| nested.index == 0)
+    };
+    let first = all.iter().find(item).unwrap();
+    // The person still reads why.
+    let (row, _) = result(&bench.db, &first.id);
+    assert!(row.error.unwrap().contains("120 euros"));
+    for (workflow, id) in [(&below, first.id.as_str()), (&top, "r1")] {
+        let run = bench.db.get_run(id).unwrap().unwrap();
+        let rows = bench.db.list_node_results(id).unwrap();
+        let entry = crate::run_memory::build_entry(workflow, &run, &rows);
+        // The memory of the run above has only the end of its list.
+        assert!(entry.contains("ree about its answer."), "{entry}");
+        assert!(!entry.contains("120 euros"), "{entry}");
+    }
+    let above = rows(&bench.db, "r1").pop().unwrap();
+    let says = "The AIs did not agree about its answer.";
+    assert!(above.stdout.contains(says), "{}", above.stdout);
+    assert!(!above.stdout.contains("120 euros"), "{}", above.stdout);
+}
+
 #[tokio::test]
 async fn who_checks_gets_no_more_than_who_wrote() {
     let bench = Bench::new();

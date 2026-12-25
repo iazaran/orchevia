@@ -29,10 +29,13 @@ export function ToolGrantNotice({
   roleMap,
   style,
   onDismiss,
+  onBusy,
 }: {
   workflow: Workflow;
   /** Role → profile id for nodes that name only a role (templates). */
   roleMap?: Record<string, string>;
+  /** Whether a yes is being saved, so that nothing starts with the AI as it was. */
+  onBusy?: (busy: boolean) => void;
   style?: CSSProperties;
   onDismiss?: () => void;
 }): React.JSX.Element | null {
@@ -42,6 +45,10 @@ export function ToolGrantNotice({
   const setDefault = useAppStore((s) => s.setAgentPermissionDefault);
   const refreshProfiles = useAppStore((s) => s.refreshProfiles);
   const [busy, setBusy] = useState(false);
+  const working = (now: boolean): void => {
+    setBusy(now);
+    onBusy?.(now);
+  };
   const [error, setError] = useState<string | null>(null);
   // Until the app-wide level is chosen, that one choice covers every tool.
   if (appDefault === null)
@@ -51,6 +58,7 @@ export function ToolGrantNotice({
         roleMap={roleMap}
         {...(style === undefined ? {} : { style })}
         {...(onDismiss === undefined ? {} : { onDismiss })}
+        {...(onBusy === undefined ? {} : { onBusy })}
       />
     );
   const grants = missingToolGrants(workflow, profiles, roleMap, appDefault, abilities);
@@ -71,14 +79,14 @@ export function ToolGrantNotice({
       danger: true,
     }).then(async (ok) => {
       if (!ok) return;
-      setBusy(true);
+      working(true);
       setError(null);
       try {
         await setDefault('fullAccess', limiting);
       } catch (err: unknown) {
         setError(errorMessage(err));
       } finally {
-        setBusy(false);
+        working(false);
       }
     });
   };
@@ -101,7 +109,7 @@ export function ToolGrantNotice({
       confirmLabel: 'Allow',
     }).then(async (ok) => {
       if (!ok) return;
-      setBusy(true);
+      working(true);
       setError(null);
       try {
         for (const grant of addable) {
@@ -117,7 +125,7 @@ export function ToolGrantNotice({
       } catch (err: unknown) {
         setError(errorMessage(err));
       } finally {
-        setBusy(false);
+        working(false);
       }
     });
   };

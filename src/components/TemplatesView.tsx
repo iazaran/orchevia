@@ -208,6 +208,8 @@ export function TemplatesView(): React.JSX.Element {
   const [language, setLanguage] = useState<AnswerLanguage | undefined>(AUTOMATIC);
   const session = useRef(0);
   const [creating, setCreating] = useState(false);
+  // A yes for tools is being saved: the AI of a step is about to change.
+  const [allowing, setAllowing] = useState(false);
   const [creationError, setCreationError] = useState<string | null>(null);
   const errorBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1332,6 +1334,7 @@ export function TemplatesView(): React.JSX.Element {
                   workflow={useTarget.template.workflow}
                   roleMap={useRoleMap}
                   style={{ marginBottom: 12 }}
+                  onBusy={setAllowing}
                 />
               )}
               <TouchDetails
@@ -1375,6 +1378,7 @@ export function TemplatesView(): React.JSX.Element {
               hidden={needsAi}
               disabled={
                 creating ||
+                allowing ||
                 recheckingSelection ||
                 folderMissing ||
                 unassignedRoles.length > 0 ||

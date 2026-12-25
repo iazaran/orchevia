@@ -2203,5 +2203,220 @@
     ["10", "10 EUR", true],
     ["", "", true],
     ["a", "b", false]
+  ],
+  "samePlace": [
+    {
+      "name": "other values for the workflow",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newEntry",
+        "repoDir": "",
+        "address": "https://news.example.com",
+        "checkIntervalSecs": 900
+      },
+      "other": {
+        "inputs": {
+          "tone": "short"
+        }
+      },
+      "same": true
+    },
+    {
+      "name": "another name, pace and state",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "folderChanged",
+        "repoDir": "/home/you/in",
+        "checkIntervalSecs": 30
+      },
+      "other": {
+        "id": "w2",
+        "name": "Two",
+        "checkIntervalSecs": 3600,
+        "enabled": true,
+        "startWithNewest": true
+      },
+      "same": true
+    },
+    {
+      "name": "a folder of Outlook with a new name",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newMail",
+        "repoDir": "",
+        "checkIntervalSecs": 60,
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "box",
+          "folder": "f1",
+          "folderName": "Bookings"
+        }
+      },
+      "other": {
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "box",
+          "folder": "f1",
+          "folderName": "Stays"
+        }
+      },
+      "same": true
+    },
+    {
+      "name": "another folder of Outlook",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newMail",
+        "repoDir": "",
+        "checkIntervalSecs": 60,
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "box",
+          "folder": "f1",
+          "folderName": "Bookings"
+        }
+      },
+      "other": {
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "box",
+          "folder": "f2",
+          "folderName": "Bookings"
+        }
+      },
+      "same": false
+    },
+    {
+      "name": "no mailbox",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newMail",
+        "repoDir": "",
+        "checkIntervalSecs": 60,
+        "mailbox": {
+          "host": "",
+          "user": "",
+          "key": "",
+          "account": "box",
+          "folder": "f1",
+          "folderName": "Bookings"
+        }
+      },
+      "other": {
+        "mailbox": null
+      },
+      "same": false
+    },
+    {
+      "name": "another site",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newEntry",
+        "repoDir": "",
+        "address": "https://news.example.com",
+        "checkIntervalSecs": 900
+      },
+      "other": {
+        "address": "https://other.example.com"
+      },
+      "same": false
+    },
+    {
+      "name": "other words",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newEntry",
+        "repoDir": "",
+        "address": "https://news.example.com",
+        "checkIntervalSecs": 900
+      },
+      "other": {
+        "words": "fair"
+      },
+      "same": false
+    },
+    {
+      "name": "another kind",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "newEntry",
+        "repoDir": "",
+        "address": "https://news.example.com",
+        "checkIntervalSecs": 900
+      },
+      "other": {
+        "kind": "pageChanged"
+      },
+      "same": false
+    },
+    {
+      "name": "another folder",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "folderChanged",
+        "repoDir": "/home/you/in",
+        "checkIntervalSecs": 30
+      },
+      "other": {
+        "repoDir": "/home/you/out"
+      },
+      "same": false
+    },
+    {
+      "name": "other files",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "folderChanged",
+        "repoDir": "/home/you/in",
+        "checkIntervalSecs": 30
+      },
+      "other": {
+        "pattern": "*.pdf"
+      },
+      "same": false
+    },
+    {
+      "name": "another branch",
+      "watcher": {
+        "id": "w1",
+        "name": "One",
+        "workflowId": "w",
+        "kind": "folderChanged",
+        "repoDir": "/home/you/in",
+        "checkIntervalSecs": 30
+      },
+      "other": {
+        "branch": "next"
+      },
+      "same": false
+    }
   ]
 }

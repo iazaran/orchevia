@@ -194,6 +194,15 @@ pub struct Mailbox {
 }
 
 impl Mailbox {
+    /// The same folder of the same mailbox, whatever Outlook calls it now.
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        self.host == other.host
+            && self.user == other.user
+            && self.key == other.key
+            && self.account == other.account
+            && self.folder == other.folder
+    }
+
     pub fn normalize(&mut self) {
         for text in [
             &mut self.host,

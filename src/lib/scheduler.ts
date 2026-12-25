@@ -778,19 +778,7 @@ export function normalizeWatcher(watcher: Watcher): Watcher {
 export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watcher {
   const next = normalizeWatcher(watcher);
   if (previous !== undefined) {
-    if (
-      next.repoDir === previous.repoDir &&
-      next.workflowId === previous.workflowId &&
-      next.kind === previous.kind &&
-      next.prNumber === previous.prNumber &&
-      next.branch === previous.branch &&
-      next.label === previous.label &&
-      next.pattern === previous.pattern &&
-      next.address === previous.address &&
-      next.words === previous.words &&
-      next.afterWorkflow === previous.afterWorkflow &&
-      sameMailbox(next.mailbox, previous.mailbox)
-    ) {
+    if (next.workflowId === previous.workflowId && samePlace(next, previous)) {
       next.lastHeadSha = previous.lastHeadSha;
       next.lastCheckedAt = previous.lastCheckedAt;
       next.lastResult = previous.lastResult;
@@ -811,7 +799,29 @@ export function prepareWatcherSave(watcher: Watcher, previous?: Watcher): Watche
   return next;
 }
 
-export function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
+/**
+ * Whether both look at the same place for the same things, whatever they are
+ * called and whatever they give their workflow. Mirrors `Watcher::same_place` in
+ * `schedule.rs`; `src/test/alongside.json` pins both.
+ */
+export function samePlace(a: Watcher, b: Watcher): boolean {
+  const same = (one: string | undefined, other: string | undefined): boolean =>
+    (one ?? '').trim() === (other ?? '').trim();
+  return (
+    a.kind === b.kind &&
+    same(a.repoDir, b.repoDir) &&
+    a.prNumber === b.prNumber &&
+    same(a.branch, b.branch) &&
+    same(a.label, b.label) &&
+    same(a.pattern, b.pattern) &&
+    same(a.address, b.address) &&
+    same(a.words, b.words) &&
+    same(a.afterWorkflow, b.afterWorkflow) &&
+    sameMailbox(a.mailbox, b.mailbox)
+  );
+}
+
+function sameMailbox(a: Mailbox | undefined, b: Mailbox | undefined): boolean {
   return (
     a?.host === b?.host &&
     a?.user === b?.user &&

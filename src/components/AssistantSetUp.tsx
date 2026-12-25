@@ -1,6 +1,6 @@
 // Setting up an assistant: its jobs, what it should know, and what it may do.
 import { useState } from 'react';
-import { profileOptionLabel } from '../lib/agents';
+import { profileOptionLabel, type AgentProfile } from '../lib/agents';
 import { mayAct } from '../lib/ai-services';
 import {
   jobSource,
@@ -18,6 +18,48 @@ import { useAppStore } from '../store';
 import { KnowledgeFields } from './AssistantKnowledge';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
+
+const AI_LABEL = 'AI that writes the drafts';
+
+/** What the chosen AI gets, and what it can do that Orchevia does not see. */
+function AboutAi({ profile }: { profile: AgentProfile | undefined }): React.JSX.Element {
+  return (
+    <>
+      <span className="field-hint">
+        It gets the texts that a job works with. “What may leave this computer” on the
+        page of a workflow shows and limits that.
+      </span>
+      {mayAct(profile?.connection) && (
+        <Notice inline variant="warn">
+          This agent works in its own system and can send or change things there. Orchevia
+          cannot see or stop that.
+        </Notice>
+      )}
+    </>
+  );
+}
+
+/** The same for a device that starts tasks and does not choose the AI. */
+export function ChosenAi({
+  profile,
+}: {
+  profile: AgentProfile | undefined;
+}): React.JSX.Element {
+  if (profile === undefined)
+    return (
+      <Notice inline variant="warn">
+        No AI is chosen for this assistant. A device with full control has to choose one
+        first.
+      </Notice>
+    );
+  return (
+    <div className="field">
+      <span className="field-label">{AI_LABEL}</span>
+      <span>{profileOptionLabel(profile)}</span>
+      <AboutAi profile={profile} />
+    </div>
+  );
+}
 
 /** The AI for the jobs. */
 export function ChooseAi({
@@ -44,7 +86,7 @@ export function ChooseAi({
   return (
     <div className="field">
       <label className="field-label" htmlFor={id}>
-        AI that writes the drafts
+        {AI_LABEL}
       </label>
       <select
         id={id}
@@ -61,16 +103,7 @@ export function ChooseAi({
           </option>
         ))}
       </select>
-      <span className="field-hint">
-        It gets the texts that a job works with. “What may leave this computer” on the
-        page of a workflow shows and limits that.
-      </span>
-      {mayAct(chosen?.connection) && (
-        <Notice inline variant="warn">
-          This agent works in its own system and can send or change things there. Orchevia
-          cannot see or stop that.
-        </Notice>
-      )}
+      <AboutAi profile={chosen} />
     </div>
   );
 }

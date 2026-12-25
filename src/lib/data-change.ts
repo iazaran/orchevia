@@ -18,7 +18,14 @@ import { inResults } from './answer-language';
 import { isSameColumn } from './column-names';
 import type { Language } from './language';
 import { localForm } from './local-form';
-import { ITEM_TEXT, pickProblems, PROBLEMS, pickValues, type Picks } from './pick';
+import {
+  ITEM_TEXT,
+  missingNames,
+  pickProblems,
+  PROBLEMS,
+  pickValues,
+  type Picks,
+} from './pick';
 import {
   calculated,
   daysBetween,
@@ -357,6 +364,23 @@ export function columnNames(first: readonly string[]): string[] {
   });
 }
 
+/**
+ * The names of a table that has no rows, as a row with empty cells. Mirrors
+ * Rust `data::names_alone`.
+ */
+function namesAlone(raw: string, how: ReadAs, value: Value): Row | null {
+  if (how !== 'csv' || !Array.isArray(value) || value.length > 0) return null;
+  const text = raw.replace(/^\uFEFF+/, '').trim();
+  const [first] = cellsOf(text, cellSign(text)).filter(hasContent);
+  if (first === undefined) return null;
+  const head = new Row();
+  for (const name of columnNames(first)) head.fields.set(name, '');
+  return head;
+}
+
+/** These only choose items, or their order. */
+const KEEPS_FIELDS = new Set(['keep', 'sort', 'first', 'unique', 'new']);
+
 function readCsv(text: string): Value {
   const [first = [], ...rest] = cellsOf(text, cellSign(text)).filter(hasContent);
   const names = columnNames(first);
@@ -565,7 +589,8 @@ export function runDataChange(
       itemsOut: null,
       fresh: [],
     };
-  const source = read(strict(change.source, vars), change.read ?? 'auto');
+  const raw = strict(change.source, vars);
+  const source = read(raw, change.read ?? 'auto');
   let value = source.value;
   const count = (v: Value): number | null => (Array.isArray(v) ? v.length : null);
   if ((count(value) ?? 0) > MAX_ITEMS)
@@ -573,8 +598,15 @@ export function runDataChange(
   let itemsIn = count(value);
   let itemsOut = itemsIn;
   const handled: Handled = { seen, keys: null, done: [], language };
+  let head = namesAlone(raw, change.read ?? 'auto', value);
   change.changes.forEach((op, index) => {
     try {
+      if (head !== null && op.op === 'pick') {
+        const missing = missingNames(op, fieldsOf(head));
+        if (missing !== '') throw new Error(missing);
+      }
+      // After another change the fields can have other names.
+      if (!KEEPS_FIELDS.has(op.op)) head = null;
       value = apply(value, op, vars, handled);
     } catch (error) {
       throw new Error(`Change ${String(index + 1)}: ${(error as Error).message}`, {
@@ -701,6 +733,17 @@ function pickItems(
   return picked.map((at) => items[at] ?? null);
 }
 
+/** Reads a field of a record. */
+function fieldsOf(record: Row): (path: string) => string | string[] | undefined {
+  return (path) => {
+    const found = lookUp(record, path);
+    if (found !== undefined) return textOf(found);
+    // The column `Klant` for `Customer`. Two that differ are not clear.
+    const same = [...record.fields].filter(([name]) => isSameColumn(path, name));
+    return same.length === 0 ? undefined : same.map(([, value]) => textOf(value));
+  };
+}
+
 /** The values of one item, as the fields of a record. */
 function pickedFrom(
   item: Value,
@@ -712,20 +755,10 @@ function pickedFrom(
   if (item instanceof Row)
     for (const [name, value] of item.fields) row.fields.set(name, value);
   else if (inList) row.fields.set(ITEM_TEXT, item);
-  // The column `Klant` for `Customer`. Two that differ are not clear.
-  const inOtherWords = (record: Row, wanted: string): string[] | undefined => {
-    const found = [...record.fields].filter(([name]) => isSameColumn(wanted, name));
-    return found.length === 0 ? undefined : found.map(([, value]) => textOf(value));
-  };
   const { values, problems } = pickValues(
     textOf(item),
     picks,
-    item instanceof Row
-      ? (path) => {
-          const found = lookUp(item, path);
-          return found === undefined ? inOtherWords(item, path) : textOf(found);
-        }
-      : undefined,
+    item instanceof Row ? fieldsOf(item) : undefined,
   );
   if (picks.strict === true && problems.length > 0) throw new Error(problems.join(' '));
   for (const [name, text] of values) row.fields.set(name, text);

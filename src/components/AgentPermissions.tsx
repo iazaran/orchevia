@@ -162,12 +162,15 @@ export function AgentAccessChoice({
   roleMap,
   style,
   onDismiss,
+  onBusy,
 }: {
   workflow: Workflow;
   /** Role → profile id for nodes that name only a role (templates). */
   roleMap?: Record<string, string> | undefined;
   style?: React.CSSProperties;
   onDismiss?: () => void;
+  /** Whether the answer is being saved (`ToolGrantNotice`). */
+  onBusy?: (busy: boolean) => void;
 }): React.JSX.Element | null {
   const profiles = useAppStore((s) => s.profiles);
   const appDefault = useAppStore((s) => s.agentPermissionDefault);
@@ -201,6 +204,7 @@ export function AgentAccessChoice({
 
   const choose = (level: AppPermissionDefault): void => {
     setBusy(true);
+    onBusy?.(true);
     setError(null);
     setDefault(level, level === 'fullAccess' && switchOwn ? limiting : [])
       .catch((err: unknown) => {
@@ -208,6 +212,7 @@ export function AgentAccessChoice({
       })
       .finally(() => {
         setBusy(false);
+        onBusy?.(false);
       });
   };
 

@@ -460,6 +460,27 @@ function nameCurrency(picked: { pick: Pick; text: string }[], problems: string[]
   }
 }
 
+/** The field that has to be there and is not. An empty one is there. */
+function goneFrom(pick: Pick, fieldOf: FieldOf | undefined): string | null {
+  if (pick.from.place !== 'field') return null;
+  const { path } = pick.from;
+  const gone =
+    (pick.expected === true || pick.optional !== true) && fieldOf?.(path) === undefined;
+  return gone
+    ? `${quoted(pick.name)} is missing: nothing here is called ${quoted(plainPath(path))}.`
+    : null;
+}
+
+/**
+ * What a table without rows says about the values: no row can tell that its
+ * column is gone. Mirrors Rust `pick::check_names`.
+ */
+export const missingNames = (picks: Picks, fieldOf: FieldOf): string =>
+  picks.values
+    .map((pick) => goneFrom(pick, fieldOf))
+    .filter((problem) => problem !== null)
+    .join(' ');
+
 /** The values of one item, and what is wrong with them. */
 export function pickValues(
   text: string,
@@ -471,15 +492,10 @@ export function pickValues(
   const known = new Set<string>();
   const own: { pick: Pick; text: string }[] = [];
   for (const pick of picks.values) {
-    if (
-      pick.from.place === 'field' &&
-      (pick.expected === true || pick.optional !== true) &&
-      fieldOf?.(pick.from.path) === undefined
-    ) {
+    const gone = goneFrom(pick, fieldOf);
+    if (gone !== null) {
       // A column that has another name now says nothing about its values.
-      picked.problems.push(
-        `${quoted(pick.name)} is missing: nothing here is called ${quoted(plainPath(pick.from.path))}.`,
-      );
+      picked.problems.push(gone);
       own.push({ pick, text: '' });
       continue;
     }

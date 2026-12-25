@@ -7,6 +7,7 @@ import type { Asked, PretendAis } from './mock-opinions';
 import { opinionLine } from './opinion-words';
 import { pendingQuestions } from './questions';
 import { countAgentAttempts, resultMetadata, type RunOptions } from './run-controls';
+import { buildMemoryEntry } from './run-memory';
 import {
   OPINION_QUESTION,
   opinionPart,
@@ -20,6 +21,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   type NodeConfig,
   type StoredNodeResult,
+  type StoredRun,
   type Workflow,
 } from './workflow';
 
@@ -399,6 +401,98 @@ describe('other AIs check an answer in the browser copy', () => {
     expect(await status(runId)).toBe('failed');
     expect(await reported(runId)).toBeUndefined();
     expect((await result(runId))[0].stdout).toBe(WRONG);
+  });
+
+  /** A workflow that runs `below` for two items, with a way for a failure. */
+  function runs(id: string, below: string): Workflow {
+    const message = (message: string): NodeConfig => ({
+      subject: 'It',
+      message,
+      sendTo: 'inbox',
+    });
+    return {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id,
+      name: id,
+      inputs: [{ name: 'list', label: 'Price list' }],
+      nodes: [
+        { id: 'start', type: 'start', position: at, config: {} },
+        {
+          id: 'write',
+          type: 'workflow',
+          position: at,
+          config: {
+            workflowId: below,
+            forEach: '["one", "two"]',
+            onItemFailure: 'continue',
+            workflowInputs: { list: '{{input.list}}' },
+          },
+        },
+        {
+          id: 'tell',
+          type: 'message',
+          position: at,
+          config: message('{{node.write.output}}'),
+        },
+        { id: 'sorry', type: 'message', position: at, config: message('It failed.') },
+        { id: 'end', type: 'end', position: at, config: {} },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'write' },
+        { id: 'e2', source: 'write', target: 'tell' },
+        { id: 'e3', source: 'write', target: 'sorry', label: 'failure' },
+        { id: 'e4', source: 'tell', target: 'end' },
+      ],
+    };
+  }
+
+  /** Every run, also those that a step started. */
+  const allRuns = (): Promise<StoredRun[]> =>
+    Promise.resolve((backend as unknown as { runs: StoredRun[] }).runs);
+
+  it('ends the runs above too after "Stop here"', async () => {
+    await open(stubborn());
+    await backend.saveWorkflow(answers({ by: ['second'] }));
+    await backend.saveWorkflow(runs('middle', 'wf'));
+    const top = await go(runs('top', 'middle'));
+    expect(await status(top)).toBe('paused');
+    const all = await allRuns();
+    const child = all.find((run) => run.workflowId === 'wf')?.id ?? '';
+    const [waits] = pendingQuestions(await backend.getRunResults(child));
+    await backend.answerQuestions(child, waits?.resultId ?? 0, [
+      { id: OPINION_QUESTION, choices: ['Stop here'] },
+    ]);
+    await vi.runAllTimersAsync();
+    const ended = await allRuns();
+    expect(ended.map((run) => run.status)).toEqual(['failed', 'failed', 'failed']);
+    for (const run of ended) {
+      const rows = await backend.getRunResults(run.id);
+      const went = rows.filter((row) => ['tell', 'sorry'].includes(row.nodeId));
+      expect(went.filter((row) => row.status !== 'skipped')).toEqual([]);
+    }
+  });
+
+  it('gives no memory and no run above the words that are open', async () => {
+    await open(stubborn());
+    const below = answers({ by: ['second'], whenOpen: 'fail' });
+    await backend.saveWorkflow(below);
+    const above = runs('top', 'wf');
+    const top = await go(above);
+    const run = (await allRuns()).filter((one) => one.workflowId === 'wf').at(-1);
+    if (run === undefined) throw new Error('no run');
+    const rows = await backend.getRunResults(run.id);
+    expect(rows.find((row) => row.nodeId === 'write')).toBeDefined();
+    for (const [workflow, id] of [
+      [below, run.id],
+      [above, top],
+    ] as const) {
+      const now = await backend.getRun(id);
+      if (now === null) throw new Error('no run');
+      const entry = buildMemoryEntry(workflow, now, await backend.getRunResults(id));
+      expect(entry).toContain('did not agree about its answer.');
+      expect(entry).not.toContain('The price is missing');
+      if (id === run.id) expect(entry).not.toContain('Hello from Orchevia');
+    }
   });
 
   it('gives the way for a failure no answer about which the AIs did not agree', async () => {

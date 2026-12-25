@@ -378,9 +378,8 @@ impl Memory {
     }
 }
 
-fn read_row(db: &SqliteDb, place: &Place) -> DbResult<Option<Row>> {
-    let row: Option<(String, Option<String>, String)> = db
-        .connection()?
+fn read_row(conn: &rusqlite::Connection, place: &Place) -> DbResult<Option<Row>> {
+    let row: Option<(String, Option<String>, String)> = conn
         .query_row(
             "SELECT state, watcher_id, looked_at FROM lookouts WHERE kind = ?1 AND place = ?2",
             params![place.word(), place.at],
@@ -396,9 +395,8 @@ fn read_row(db: &SqliteDb, place: &Place) -> DbResult<Option<Row>> {
     }))
 }
 
-fn save_row(db: &SqliteDb, place: &Place, row: &Row) -> DbResult<()> {
+fn save_row(conn: &rusqlite::Connection, place: &Place, row: &Row) -> DbResult<()> {
     let state = serde_json::to_string(&row.memory)?;
-    let conn = db.connection()?;
     conn.execute(
         "INSERT INTO lookouts (kind, place, state, watcher_id, looked_at)
          VALUES (?1, ?2, ?3, ?4, ?5)
@@ -421,32 +419,45 @@ fn save_row(db: &SqliteDb, place: &Place, row: &Row) -> DbResult<()> {
     Ok(())
 }
 
-/// These watchers are about to be deleted. What they told stays known to the
-/// looks at the same places.
-pub(crate) fn keep_memory(db: &SqliteDb, which: impl Fn(&Watcher) -> bool) {
-    let watchers = db.list_watchers().unwrap_or_default();
-    for watcher in watchers.iter().filter(|watcher| which(watcher)) {
+fn stored_row(db: &SqliteDb, place: &Place) -> Result<Option<Row>, String> {
+    let row = db.connection().and_then(|conn| read_row(&conn, place));
+    row.map_err(|e| e.to_string())
+}
+
+fn store_row(db: &SqliteDb, place: &Place, row: &Row) -> Result<(), String> {
+    let saved = (db.connection()).and_then(|conn| save_row(&conn, place, row));
+    saved.map_err(|e| e.to_string())
+}
+
+/// These watchers are deleted in the same change. What they told stays known to
+/// the looks at the same places.
+pub(crate) fn keep_memory(conn: &rusqlite::Connection, watchers: &[Watcher]) {
+    for watcher in watchers {
         let Some(place) = Place::of(watcher) else {
             continue;
         };
-        let Ok(Some(mut row)) = read_row(db, &place) else {
+        let Ok(Some(mut row)) = read_row(conn, &place) else {
             continue;
         };
-        take_back(db, &mut row, watcher);
+        take_back(conn, &mut row, watcher);
         if row.watcher_id.as_deref() == Some(watcher.id.as_str()) {
             row.watcher_id = None;
         }
-        let _ = save_row(db, &place, &row);
+        let _ = save_row(conn, &place, &row);
     }
 }
 
 /// The looks have their own memory again, with all that the watcher told.
-fn take_back(db: &SqliteDb, row: &mut Row, watcher: &Watcher) {
+fn take_back(conn: &rusqlite::Connection, row: &mut Row, watcher: &Watcher) {
     if !std::mem::take(&mut row.memory.lent) {
         return;
     }
     let key = crate::scheduler::watcher_setting_key(watcher, "state");
-    let state = db.get_setting(&key).ok().flatten();
+    let state: Option<String> = conn
+        .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .ok();
     if let Some(state) = state.and_then(|raw| serde_json::from_str(&raw).ok()) {
         row.memory.known = Some(state);
     }
@@ -664,7 +675,7 @@ async fn look_shared(
 pub async fn look(db: &Arc<SqliteDb>, kind: PlaceKind, place: &str) -> Result<Looked, String> {
     let place = Place::new(kind, place)?;
     let _place = hold(db, &place.lock()).await;
-    let row = read_row(db, &place).map_err(|e| e.to_string())?;
+    let row = stored_row(db, &place)?;
     let made_here = row.as_ref().and_then(|row| row.watcher_id.clone());
     let mut found = repeating(db, &place, made_here.as_deref())?;
     // While this waited, the scheduler or another device may have worked with
@@ -701,7 +712,8 @@ pub async fn look(db: &Arc<SqliteDb>, kind: PlaceKind, place: &str) -> Result<Lo
         }
         None => {
             if let Some(changed) = &found {
-                take_back(db, &mut row, &changed.watcher);
+                let conn = db.connection().map_err(|e| e.to_string())?;
+                take_back(&conn, &mut row, &changed.watcher);
             }
             look_alone(&place, &mut row.memory, since, at).await?
         }
@@ -715,7 +727,7 @@ pub async fn look(db: &Arc<SqliteDb>, kind: PlaceKind, place: &str) -> Result<Lo
         });
     }
     row.looked_at = at;
-    save_row(db, &place, &row).map_err(|e| e.to_string())?;
+    store_row(db, &place, &row)?;
     let first = |list: &[Seen]| list.iter().take(MAX_SHOWN).cloned().collect();
     Ok(Looked {
         kind,
@@ -843,7 +855,7 @@ pub(crate) fn headlines_text(waiting: &[Found]) -> String {
 pub async fn repeat(db: &Arc<SqliteDb>, kind: PlaceKind, place: &str) -> Result<Repeat, String> {
     let place = Place::new(kind, place)?;
     let _place = hold(db, &place.lock()).await;
-    let row = read_row(db, &place).map_err(|e| e.to_string())?;
+    let row = stored_row(db, &place)?;
     let made_here = row.as_ref().and_then(|row| row.watcher_id.as_deref());
     if let Some(found) = repeating(db, &place, made_here)? {
         return Ok(found.shown());
@@ -891,7 +903,7 @@ pub async fn repeat(db: &Arc<SqliteDb>, kind: PlaceKind, place: &str) -> Result<
     }
     row.memory.lent = true;
     row.watcher_id = Some(watcher.id.clone());
-    save_row(db, &place, &row).map_err(|e| e.to_string())?;
+    store_row(db, &place, &row)?;
     Ok(Repeating {
         watcher,
         workflow,

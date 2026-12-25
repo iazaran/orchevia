@@ -23,11 +23,13 @@ provider that is ready on this computer.
    choose that under **More**.
 5. **You decide what is left.** The run waits, and **Inbox** shows both sides with their quotes, also
    on your phone. Keep the answer, take the correction, write the answer yourself, or stop. **Stop
-   here** ends the run: no other step starts, also not one that waits for a failure.
+   here** ends the run: no other step starts, also not one that waits for a failure. When another
+   workflow started this run, that one ends too, and it begins no next item.
 
 Under **When they still do not agree** you can also choose **Go on and note it** or **Let the step
 fail**. When the step fails, its answer stays on the run page, but no later step gets it, also not one
-that comes after a failure.
+that comes after a failure. The [memory](./run-memory.md) of the workflow never keeps words that are still
+open.
 
 ## An example from a hotel
 

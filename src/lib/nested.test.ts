@@ -170,7 +170,7 @@ describe('a step that runs a workflow, in the browser preview', () => {
     const held = await until(runId, 'paused');
     const child = await childOf(runId);
     expect(held.execution?.childPause?.runId).toBe(child);
-    await expect(backend.approveRun(runId, true)).rejects.toThrow(/not paused/);
+    await expect(backend.approveRun(runId, true)).rejects.toThrow(/decided already/);
     await backend.approveRun(child, true);
     await until(runId, 'succeeded');
     expect((await backend.getRun(runId))?.execution?.childPause).toBeUndefined();

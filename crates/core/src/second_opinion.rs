@@ -436,6 +436,36 @@ pub(crate) fn is_kept_back(row: &crate::db::StoredNodeResult) -> bool {
     }
 }
 
+/// Whether the person chose to stop at this row. It ends the whole run, also
+/// the one that started it.
+pub(crate) fn is_stopped_here(row: &crate::db::StoredNodeResult) -> bool {
+    is_kept_back(row) && {
+        let about: serde_json::Value =
+            serde_json::from_str(&row.structured_json).unwrap_or_default();
+        serde_json::from_value(about[KEY]["decided"]["chosen"].clone()).ok() == Some(Chosen::Stop)
+    }
+}
+
+/// Why a step failed, for everybody but the person: the steps after it, the run
+/// that started its run, a memory. The words that the AIs did not agree about
+/// are not in it.
+pub(crate) fn error_to_pass_on(row: &crate::db::StoredNodeResult) -> Option<&str> {
+    if !is_kept_back(row) {
+        return row.error.as_deref();
+    }
+    Some(if is_stopped_here(row) {
+        YOU_STOPPED
+    } else {
+        NOT_AGREED
+    })
+}
+
+const NOT_AGREED: &str = "The AIs did not agree about its answer.";
+
+/// Why the step ended, when the person chose [`STOP`].
+pub(crate) const YOU_STOPPED: &str =
+    "You stopped this step, because the AIs did not agree about its answer.";
+
 /// Why the run ended, when the person chose [`STOP`].
 pub(crate) const STOPPED_HERE: &str = "You chose to stop here, so the next steps did not start.";
 

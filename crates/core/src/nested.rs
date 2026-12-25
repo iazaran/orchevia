@@ -115,6 +115,9 @@ pub struct ItemResult {
     /// How many steps of its run a rehearsal only showed.
     #[serde(default, skip_serializing_if = "none_held")]
     pub held_back: u32,
+    /// The person chose there that nothing goes on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stopped: bool,
 }
 
 fn none_held(count: &u32) -> bool {
@@ -131,6 +134,7 @@ impl ItemResult {
             reused: false,
             unknown: false,
             held_back: 0,
+            stopped: false,
         }
     }
 
@@ -162,6 +166,18 @@ impl Progress {
     /// The last item, when its run has not ended yet.
     fn active(&self) -> Option<&ItemResult> {
         self.results.last().filter(|item| item.active())
+    }
+
+    /// Whether the person stopped the run of the last item, so that nothing goes
+    /// on: no item after it, and no step after this one.
+    fn stopped(&self) -> bool {
+        self.results.last().is_some_and(|item| item.stopped)
+    }
+
+    /// Whether the items after a failed one do not start.
+    fn ends_early(&self) -> bool {
+        let failed = self.results.last().map(|item| item.status.as_str()) == Some("failed");
+        self.stopped() || (failed && self.on_item_failure == ItemFailure::Stop)
     }
 
     fn failed(&self) -> usize {
@@ -732,7 +748,10 @@ fn take_result(
 
 /// Why a run failed, from its last failed step.
 pub(crate) fn failure_text(rows: &[StoredNodeResult]) -> Option<String> {
-    let error = |row: &StoredNodeResult| row.error.clone().filter(|e| !e.trim().is_empty());
+    let error = |row: &StoredNodeResult| {
+        let error = crate::second_opinion::error_to_pass_on(row);
+        error.filter(|e| !e.trim().is_empty()).map(str::to_string)
+    };
     let failed = || {
         rows.iter()
             .rev()
@@ -1373,6 +1392,8 @@ pub(crate) enum StepOutcome {
     Waiting,
     Succeeded,
     Failed,
+    /// It failed because the person stopped the run of its item.
+    Stopped,
     Cancelled,
 }
 
@@ -1464,14 +1485,7 @@ pub(crate) async fn run_step(
     if flag.load(Ordering::SeqCst) {
         return cancelled(db, &step, &open);
     }
-    let failed = open
-        .progress
-        .results
-        .last()
-        .is_some_and(|item| item.status == "failed");
-    if (failed && open.progress.on_item_failure == ItemFailure::Stop)
-        || open.progress.results.len() >= open.progress.total()
-    {
+    if open.progress.ends_early() || open.progress.results.len() >= open.progress.total() {
         return finish(db, &step, &mut open);
     }
     save(db, &open)?;
@@ -1858,6 +1872,7 @@ async fn follow(
             Some(RunStatus::Failed) => {
                 let rows = db.list_node_results(run_id)?;
                 result.held_back = crate::rehearsal::held_back(&rows);
+                result.stopped = is_stopped(&rows);
                 let error = failure_text(&rows);
                 result.error = Some(error.unwrap_or_else(|| "The run failed.".into()));
                 return Ok(result);
@@ -1868,6 +1883,14 @@ async fn follow(
             }
         }
     }
+}
+
+/// Whether the person stopped this run, or a run below it.
+fn is_stopped(rows: &[StoredNodeResult]) -> bool {
+    rows.iter().any(|row| {
+        crate::second_opinion::is_stopped_here(row)
+            || progress_of(row).is_some_and(|below| below.stopped())
+    })
 }
 
 fn close(
@@ -1924,8 +1947,7 @@ fn finish(db: &SqliteDb, step: &Step<'_>, open: &mut Open) -> Result<StepOutcome
         )
     } else {
         let (failed, total) = (progress.failed(), progress.total());
-        let stopped = failed > 0 && progress.on_item_failure == ItemFailure::Stop;
-        let error = if stopped {
+        let error = if progress.ends_early() {
             let last = progress.results.last().and_then(|item| item.error.clone());
             let left = total - progress.results.len();
             let rest = match left {
@@ -1951,17 +1973,13 @@ fn finish(db: &SqliteDb, step: &Step<'_>, open: &mut Open) -> Result<StepOutcome
             item.output.clear();
         }
     }
-    let status = if error.is_some() {
-        "failed"
-    } else {
-        "succeeded"
+    let (status, outcome) = match &error {
+        None => ("succeeded", StepOutcome::Succeeded),
+        Some(_) if open.progress.stopped() => ("failed", StepOutcome::Stopped),
+        Some(_) => ("failed", StepOutcome::Failed),
     };
     close(db, step, open, status, &output, error.as_deref())?;
-    Ok(if error.is_some() {
-        StepOutcome::Failed
-    } else {
-        StepOutcome::Succeeded
-    })
+    Ok(outcome)
 }
 
 impl Engine {

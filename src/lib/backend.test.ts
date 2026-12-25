@@ -1482,7 +1482,7 @@ describe('mock backend (browser dev)', () => {
       (await backend.getRunResults(runId)).find((r) => r.nodeId === 'after-approval')
         ?.stdout,
     ).not.toContain('edited after pause');
-    await expect(backend.approveRun(runId, true)).rejects.toThrow('not paused');
+    await expect(backend.approveRun(runId, true)).rejects.toThrow('decided already');
     await backend.deleteWorkflow(wf.id);
     expect((await backend.listRuns()).some((r) => r.id === runId)).toBe(false);
   });
@@ -1984,9 +1984,11 @@ it('enforces the mock attempt budget and continues only with an explicit extensi
   expect(paused?.execution?.usagePause?.consumedAttempts).toBe(1);
   expect(paused?.execution?.resolvedLimits?.maxAgentAttempts).toBe(1);
   // Ordinary approval cannot clear a usage pause.
-  await expect(backend.approveRun(runId, true)).rejects.toThrow('not paused');
+  await expect(backend.approveRun(runId, true)).rejects.toThrow('decided already');
   // Stale pause ids and non-extending budgets are rejected.
-  await expect(backend.continueUsageRun(runId, 9999, 2)).rejects.toThrow('not paused');
+  await expect(backend.continueUsageRun(runId, 9999, 2)).rejects.toThrow(
+    'decided already',
+  );
   await expect(
     backend.continueUsageRun(runId, paused?.execution?.usagePause?.id ?? 0, 1),
   ).rejects.toThrow('exceeding');

@@ -90,7 +90,8 @@ You get one line in the Inbox when it is over. You can also choose one line a da
 - **Keep as an example** keeps an item under **More → Examples and tests**, with what you did as the
   right result. Later changes of the workflow are
   [tested](./execution.md#test-a-change-on-past-work) on it.
-- **Go on for longer** asks for your yes again and keeps the comparison.
+- **Go on for longer** asks for your yes again. You choose whether the comparison goes on or a new one
+  begins in its place, which deletes the items of before.
 - **Stop** ends it. The comparison stays.
 - **Delete all of it** deletes the suggestions, the texts that were read, what was seen of your own
   work, and the comparison itself. Examples that you kept stay.
@@ -109,7 +110,9 @@ You get one line in the Inbox when it is over. You can also choose one line a da
   time in which nobody looked. Files, mails and entries that came meanwhile are still found. A
   suggestion that was ready is kept, and every question that was asked counts for your limit.
 - **A mailbox, site or folder cannot be reached.** The line says it, and it tries again by itself.
-- **You delete the workflow.** The comparison ends and is deleted with it.
+- **It ends while a suggestion is being finished.** What is ready by then stays in the comparison.
+- **You delete the workflow.** The comparison ends and is deleted with it. When the workflow cannot be
+  deleted, the comparison goes on as before.
 
 ## Where it stays
 

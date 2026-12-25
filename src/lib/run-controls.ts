@@ -11,7 +11,12 @@ import type {
 import type { FeedbackState } from './feedback';
 import type { StartedByAi } from './other-ais';
 import type { RunMemory } from './run-memory';
-import type { ChildPause, NestedOrigin } from './nested';
+import {
+  itemStopped,
+  nestedProgress,
+  type ChildPause,
+  type NestedOrigin,
+} from './nested';
 import { openQuestions } from './questions';
 import { missingIn, NOT_FINISHED } from './unfinished';
 import {
@@ -108,8 +113,6 @@ export interface RunExecution {
   childPause?: ChildPause;
   /** Another AI started it (v1.2.0). */
   startedBy?: StartedByAi;
-  /** It goes on when one of the other runs that AIs started has ended. */
-  waitsForPlace?: boolean;
   /**
    * The file this run was started from, when its workflow is not saved in
    * Orchevia, or a task that is done once (`isOnce` in `do-once.ts`).
@@ -886,10 +889,29 @@ export function isKeptBack(row: StoredNodeResult): boolean {
   return isRecord(about) && about.part === 'result';
 }
 
-function stoppedHere(row: StoredNodeResult): boolean {
+/** Why the step ended, when the person chose to stop. */
+export const YOU_STOPPED =
+  'You stopped this step, because the AIs did not agree about its answer.';
+
+/** Whether the person chose to stop at this row, or in a run that this step
+ * started. It ends the whole run. Mirrors `is_stopped_here` in
+ * `second_opinion.rs` and `is_stopped` in `nested.rs`. */
+export function stoppedHere(row: StoredNodeResult): boolean {
+  return stoppedAt(row) || itemStopped(nestedProgress(row));
+}
+
+function stoppedAt(row: StoredNodeResult): boolean {
   const about = resultMetadata(row).secondOpinion;
   const decided = isRecord(about) ? about.decided : undefined;
-  return row.status === 'failed' && isRecord(decided) && decided.chosen === 'stop';
+  return isKeptBack(row) && isRecord(decided) && decided.chosen === 'stop';
+}
+
+/** Why a step failed, for everybody but the person: the steps after it, the run
+ * that started its run, a memory. The words that the AIs did not agree about are
+ * not in it. Mirrors `error_to_pass_on` in `second_opinion.rs`. */
+export function errorToPassOn(row: StoredNodeResult): string | undefined {
+  if (!isKeptBack(row)) return row.error;
+  return stoppedAt(row) ? YOU_STOPPED : 'The AIs did not agree about its answer.';
 }
 
 export function replayGraph(

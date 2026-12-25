@@ -31,6 +31,9 @@ no other workflow starts to use it.
   apps of Orchevia. Put a file into the text when it needs one.
 - Its answer is the result of the step. When it names a file, the result has the name and the
   address. Orchevia does not open that address.
+- Half an answer is no answer. When the connection breaks off, the answer ends in the middle or a part
+  of it cannot be read, the step does not go on with the rest. The run stops and says that the agent
+  may have done its work all the same, so look there first.
 - A question of an A2A agent comes to you in Runs and in your Inbox, when the step may ask you
   questions. Without that, the step fails and shows the question.
 - When you stop the step, Orchevia also tells an A2A agent to stop.

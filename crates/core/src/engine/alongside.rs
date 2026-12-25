@@ -5,7 +5,7 @@ use super::*;
 use crate::agents::{AdapterKind, AgentProfile};
 use crate::alongside::{
     compare::add_rows, look, new_id, until, ActKind, AlongsideRun, Asked, Glance, Item, ItemState,
-    Kept, Observation, Plan, Stage, Suggested, Suggestion, Tell, Terms, Whole,
+    Kept, Observation, Plan, Stage, Suggested, Suggestion, Tell, Terms, Whole, CHANGED,
 };
 use crate::examples::{Act, Untested};
 use crate::rehearsal::Reason;
@@ -19,9 +19,6 @@ const PLACES: usize = 2;
 const TRIES: u32 = 3;
 /// Between two rounds of looking.
 const ROUND: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 20 });
-
-const CHANGED: &str =
-    "Something about this workflow changed meanwhile. Read again what it will do, and then say yes.";
 
 /// An act for a comparison with what a person did.
 pub(super) struct Beside {
@@ -591,10 +588,12 @@ impl Engine {
         let digest = digest_of(&self.db, &workflow)?;
         let before = self.db.observation_of(&workflow.id)?;
         let now = Utc::now();
-        let id = before
-            .as_ref()
-            .map_or_else(|| new_id("alongside"), |one| one.id.clone());
-        let _look = crate::lookout::hold(&self.db, &format!("alongside {id}")).await;
+        let goes_on = before.as_ref().filter(|_| keep);
+        // Another comparison has another id, also in the place of this one: a
+        // form that is still open somewhere is about the one that it showed.
+        let id = goes_on.map_or_else(|| new_id("alongside"), |one| one.id.clone());
+        let looks = before.as_ref().map_or(&id, |one| &one.id);
+        let _look = crate::lookout::hold(&self.db, &format!("alongside {looks}")).await;
         let mut whole = Whole {
             seen: Observation {
                 id: id.clone(),
@@ -626,12 +625,11 @@ impl Engine {
             items: Vec::new(),
             fresh: Vec::new(),
         };
-        let goes_on = before.as_ref().filter(|_| keep);
         // What came while nobody watched belongs to no yes.
         let same_places = goes_on.is_some_and(|before| {
             before.stage.is_open()
                 && before.plan.compare == plan.compare
-                && scope(before.plan.watcher.as_ref()) == scope(plan.watcher.as_ref())
+                && same_place(before.plan.watcher.as_ref(), plan.watcher.as_ref())
         });
         if !same_places {
             look::begin(&self.db, &mut whole, &workflow)
@@ -639,14 +637,17 @@ impl Engine {
                 .map_err(EngineError::Validation)?;
         }
         if goes_on.is_none() {
-            if let Some(before) = &before {
-                self.discard_alongside(&before.id)?;
+            let added = (self.db).add_observation(&whole.seen, &whole.memory, before.as_ref());
+            if added.is_err() {
+                look::delete_files(&self.db, &id);
             }
-            self.db
-                .add_observation(&whole.seen, &whole.memory, &[])
-                .map_err(problem)?;
+            added.map_err(problem)?;
+            if let Some(before) = &before {
+                self.clean_up_after(&before.id)?;
+            }
             return self.db.glance_of(&id).map_err(problem);
         }
+        self.take_finished(&id)?;
         let done = self.db.change_observation(&id, |now_there| {
             let old = &mut now_there.seen;
             let changed = old.digest != digest;
@@ -686,6 +687,7 @@ impl Engine {
 
     /// Stop, with what is compared already.
     pub fn stop_alongside(&self, id: &str) -> Result<Glance, EngineError> {
+        self.take_finished(id)?;
         let glance = self.db.stop_alongside(id).map_err(problem)?;
         self.cancel_suggestions(id)?;
         Ok(glance)
@@ -694,66 +696,73 @@ impl Engine {
     /// Delete the suggestions, the texts and the observation itself.
     pub fn discard_alongside(&self, id: &str) -> Result<bool, EngineError> {
         let gone = self.db.forget_observation(id)?;
-        self.cancel_suggestions(id)?;
-        look::delete_files(&self.db, id);
+        self.clean_up_after(id)?;
         Ok(gone)
+    }
+
+    /// The runs and the files of a comparison that is gone.
+    fn clean_up_after(&self, id: &str) -> Result<(), EngineError> {
+        let ended = self.cancel_suggestions(id);
+        look::delete_files(&self.db, id);
+        ended
     }
 
     /// Delete workflows with their runs and with what was compared beside the
     /// person: all of them, or nothing at all when an open run needs one. A
     /// suggestion that is prepared at this moment does not keep them.
     pub async fn delete_workflows(&self, ids: &[String]) -> Result<bool, EngineError> {
-        // Asked for all of them before anything ends.
-        for id in ids {
-            self.db.may_delete_workflow(id)?;
-        }
+        self.delete_workflows_with(ids, |_| Ok(())).await
+    }
+
+    /// The same, in one change with what `also` does. Nothing ends and no file
+    /// goes before all of it is done, so a refusal leaves everything as it was.
+    pub(crate) async fn delete_workflows_with(
+        &self,
+        ids: &[String],
+        also: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), DbError> + Send + 'static,
+    ) -> Result<bool, EngineError> {
         let mut seen = self.db.observations()?;
         seen.retain(|one| ids.contains(&one.workflow_id));
-        let _work = self.end_suggestions(&seen).await?;
-        let (db, ids) = (Arc::clone(&self.db), ids.to_vec());
+        let (db, all) = (Arc::clone(&self.db), ids.to_vec());
         let deleted = tokio::task::spawn_blocking(move || {
-            // What their runs left on disk goes only when Git has it.
-            for id in &ids {
-                crate::worktree::release_deleted(&db, crate::budget::Leaving::Workflow(id));
-            }
-            let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-            db.delete_workflows(&ids)
+            let of_one = |id: &String| crate::worktree::of_workflow(&db, id);
+            let folders: Vec<_> = all.iter().flat_map(of_one).collect();
+            let ids: Vec<&str> = all.iter().map(String::as_str).collect();
+            Ok::<_, DbError>((db.delete_workflows(&ids, also)?, folders))
         });
-        let gone = (deleted.await).map_err(|e| EngineError::Validation(e.to_string()))??;
-        // The files last: until here, nothing that was compared is lost.
+        let failed = |e: tokio::task::JoinError| EngineError::Validation(e.to_string());
+        let (deleted, folders) = deleted.await.map_err(failed)??;
+        self.end_suggestions(&deleted.suggestions).await;
         for one in &seen {
             look::delete_files(&self.db, &one.id);
         }
-        Ok(gone)
+        if !folders.is_empty() {
+            let db = Arc::clone(&self.db);
+            // What their runs left on disk goes only when Git has it.
+            let cleaned = tokio::task::spawn_blocking(move || {
+                crate::worktree::release_left(&db, &folders);
+            });
+            cleaned.await.map_err(failed)?;
+        }
+        Ok(deleted.any)
     }
 
-    /// End the suggestions of these and let no other one begin while the
-    /// answer is held.
-    async fn end_suggestions(
-        &self,
-        seen: &[Observation],
-    ) -> Result<Option<crate::lookout::Held>, EngineError> {
-        if seen.is_empty() {
-            return Ok(None);
+    /// End these suggestions, and wait until nothing works for them any more.
+    async fn end_suggestions(&self, runs: &[String]) {
+        if runs.is_empty() {
+            return;
         }
         let turn = crate::lookout::hold(&self.db, "alongside work");
         tokio::pin!(turn);
-        let mut held = None;
         for _ in 0..100 {
-            let mut open = false;
-            for one in seen {
-                self.cancel_suggestions(&one.id)?;
-                open |= !self.db.trial_runs(&one.id)?.is_empty();
-            }
-            if held.is_some() || !open {
-                break;
+            for run in runs {
+                let _ = self.cancel_run(run);
             }
             tokio::select! {
-                turn = &mut turn => held = Some(turn),
+                _ = &mut turn => return,
                 () = tokio::time::sleep(Duration::from_millis(100)) => {}
             }
         }
-        Ok(held)
     }
 
     fn cancel_suggestions(&self, id: &str) -> Result<(), EngineError> {
@@ -794,6 +803,7 @@ impl Engine {
         let mut new = false;
         for seen in self.db.observations()? {
             if seen.stage.is_open() {
+                self.take_finished(&seen.id)?;
                 if let Some(name) = repeats(&self.db, &seen.workflow_id)? {
                     // What it does for real would look like the person's work.
                     self.db.change_observation(&seen.id, |whole| {
@@ -1001,6 +1011,20 @@ impl Engine {
         self.delete_left_runs()
     }
 
+    /// Keep what a run found that came to its end, before anything ends or is
+    /// deleted here: its suggestion was paid for. Right at any moment, also when
+    /// somebody else does the same.
+    fn take_finished(&self, id: &str) -> Result<(), EngineError> {
+        for item in self.db.alongside_items(id)? {
+            let Some(run) = &item.run_id else { continue };
+            let status = self.db.run_status(run)?;
+            if matches!(status, Some(RunStatus::Succeeded | RunStatus::Failed)) {
+                self.harvest(id, &item.id, run)?;
+            }
+        }
+        Ok(())
+    }
+
     fn change_item<T>(
         &self,
         id: &str,
@@ -1137,7 +1161,8 @@ impl Engine {
         let watcher = watcher
             .filter(|one| one.workflow_id == seen.workflow_id)
             .ok_or_else(|| refuse("This automation belongs to another workflow."))?;
-        let same = scope(Some(&watcher)) == scope(seen.plan.watcher.as_ref());
+        self.take_finished(id)?;
+        let same = same_place(Some(&watcher), seen.plan.watcher.as_ref());
         if work {
             let began = self.db.alongside_memory(id).map_err(problem)?.began;
             let Some(began) = began.filter(|_| same && crate::lookout::remembers(watcher.kind))
@@ -1174,6 +1199,7 @@ impl Engine {
 
     /// Runs and files that an earlier end of the app left.
     pub fn tidy_alongside(&self) -> Result<(), EngineError> {
+        self.settle_suggestions()?;
         look::tidy(&self.db);
         self.delete_left_runs()
     }
@@ -1228,9 +1254,12 @@ impl Engine {
     }
 }
 
-/// What is watched, without what the person calls it.
-fn scope(watcher: Option<&Watcher>) -> serde_json::Value {
-    watcher.map(Watcher::scope).unwrap_or_default()
+/// Whether both comparisons look at the same place, or at none.
+fn same_place(one: Option<&Watcher>, other: Option<&Watcher>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one.same_place(other),
+        (one, other) => one.is_none() && other.is_none(),
+    }
 }
 
 fn suggestion(found: trial::Seen, acts: &[ActKind], now: chrono::DateTime<Utc>) -> Suggestion {

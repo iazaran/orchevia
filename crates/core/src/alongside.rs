@@ -727,6 +727,9 @@ fn refuse<T>(text: &str) -> DbResult<T> {
 }
 
 const GONE: &str = "This comparison is gone.";
+/// A yes to something else than what is there by now.
+pub(crate) const CHANGED: &str =
+    "Something about this workflow changed meanwhile. Read again what it will do, and then say yes.";
 const ITEM_GONE: &str = "This item is gone.";
 
 fn stored(item: &Item) -> DbResult<String> {
@@ -810,16 +813,32 @@ impl SqliteDb {
         Ok(all.into_iter().find(|one| one.workflow_id == workflow_id))
     }
 
+    /// `instead_of`: the one that the person gives up for it, as they saw it.
+    /// Both happen, or neither.
     pub(crate) fn add_observation(
         &self,
         seen: &Observation,
         memory: &look::Memory,
-        items: &[Item],
+        instead_of: Option<&Observation>,
     ) -> DbResult<()> {
         let mut conn = self.connection()?;
         // What is deleted later must not stay readable in the file.
         conn.pragma_update(None, "secure_delete", true)?;
         let tx = conn.transaction()?;
+        if let Some(before) = instead_of {
+            let there: Option<String> = tx
+                .query_row(
+                    "SELECT definition FROM alongside WHERE id = ?1",
+                    [&before.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let there: Option<Observation> = there.map(|text| read(&text)).transpose()?;
+            if there.map(|one| one.mark()) != Some(before.mark()) {
+                return refuse(CHANGED);
+            }
+            delete_observation(&tx, &before.id)?;
+        }
         tx.execute(
             "INSERT INTO alongside (id, workflow_id, definition, memory, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -831,10 +850,10 @@ impl SqliteDb {
                 seen.started_at.to_rfc3339()
             ],
         )?;
-        for item in items {
-            insert_item(&tx, &seen.id, item)?;
-        }
         tx.commit()?;
+        if instead_of.is_some() {
+            clear_deleted(&conn);
+        }
         Ok(())
     }
 
@@ -938,13 +957,8 @@ impl SqliteDb {
     pub(crate) fn forget_observation(&self, id: &str) -> DbResult<bool> {
         let conn = self.connection()?;
         conn.pragma_update(None, "secure_delete", true)?;
-        conn.execute(
-            "DELETE FROM alongside_items WHERE observation_id = ?1",
-            [id],
-        )?;
-        let gone = conn.execute("DELETE FROM alongside WHERE id = ?1", [id])?;
-        // Someone else may be reading now. The next checkpoint does it then.
-        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        let gone = delete_observation(&conn, id)?;
+        clear_deleted(&conn);
         Ok(gone > 0)
     }
 
@@ -1138,6 +1152,20 @@ fn kind_of_input(input: &str) -> Option<WatcherKind> {
     })
 }
 
+fn delete_observation(conn: &rusqlite::Connection, id: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM alongside_items WHERE observation_id = ?1",
+        [id],
+    )?;
+    conn.execute("DELETE FROM alongside WHERE id = ?1", [id])
+}
+
+/// What was deleted goes from the log of the database too.
+fn clear_deleted(conn: &rusqlite::Connection) {
+    // Someone else may be reading now. The next checkpoint does it then.
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+}
+
 fn insert_item(conn: &rusqlite::Connection, id: &str, item: &Item) -> DbResult<()> {
     conn.execute(
         "INSERT INTO alongside_items (id, observation_id, definition, created_at)
@@ -1272,6 +1300,13 @@ impl Whole {
         self.fresh.clear();
     }
 
+    /// The same for those whose turn did not come. One that is being prepared
+    /// still comes to its own.
+    fn drop_waiting(&mut self) {
+        (self.items).retain(|item| item.state != ItemState::Waiting);
+        self.fresh.clear();
+    }
+
     /// The stage at this moment, by the clock alone.
     pub(crate) fn tick(&mut self, now: DateTime<Utc>) {
         let seen = &mut self.seen;
@@ -1282,16 +1317,15 @@ impl Whole {
             // Nobody asked for the workflow as it is now, so nothing more is
             // prepared with it.
             if seen.stage == Stage::Changed {
-                self.drop_unfinished();
+                self.drop_waiting();
             }
             self.seen.stage = Stage::Comparing;
         } else if seen.stage == Stage::Limit && now >= seen.until {
-            self.drop_unfinished();
+            self.drop_waiting();
             self.seen.stage = Stage::Comparing;
         }
         if self.seen.stage == Stage::Comparing {
-            // Nobody is asked after the end. One that is being prepared still
-            // comes to its own.
+            // Nobody is asked after the end.
             let waits = |item: &&mut Item| item.state == ItemState::Waiting;
             for item in self.items.iter_mut().filter(waits) {
                 item.state = ItemState::Failed;

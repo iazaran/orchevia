@@ -848,7 +848,7 @@ async fn places_are_listed_until_they_are_forgotten() {
             watcher_id: None,
             looked_at: Utc::now(),
         };
-        save_row(&app.db, &place, &row).unwrap();
+        store_row(&app.db, &place, &row).unwrap();
     }
     assert!(list(&app.db).unwrap().len() <= 31);
 }

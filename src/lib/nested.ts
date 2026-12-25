@@ -62,6 +62,8 @@ export interface NestedItemResult {
   unknown?: boolean;
   /** How many steps of its run a rehearsal only showed. */
   heldBack?: number;
+  /** The person chose there that nothing goes on. */
+  stopped?: boolean;
 }
 
 /** Where a step is, kept as `nested` in its result's metadata. */
@@ -110,6 +112,20 @@ export function nestedProgress(row: StoredNodeResult | undefined): NestedProgres
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the person stopped the run of the last item, so that nothing goes on:
+ * no item after it, and no step after this one (`Progress::stopped`).
+ */
+export function itemStopped(progress: NestedProgress | null): boolean {
+  return progress?.results.at(-1)?.stopped === true;
+}
+
+/** Whether the items after a failed one do not start (`Progress::ends_early`). */
+export function endsEarly(progress: NestedProgress): boolean {
+  const failed = progress.results.at(-1)?.status === 'failed';
+  return itemStopped(progress) || (failed && progress.onItemFailure === 'stop');
 }
 
 /** Whether a step of another run started this one. */

@@ -17,12 +17,12 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::checks::{Check, Test};
 use crate::data::{plain_path, DataOp};
-use crate::db::{DbResult, RunStatus, SqliteDb};
+use crate::db::{DbError, DbResult, RunStatus, SqliteDb};
 use crate::engine::Engine;
 use crate::fact_check::{is_text, FactSource, SourceFrom};
 use crate::file_step::FileAction;
@@ -30,6 +30,7 @@ use crate::pick::{Picks, Place, Shape};
 use crate::templates::{builtin_templates, Template};
 use crate::values::{DayOrder, Decimals};
 use crate::workflow::{file_list, Node, NodeKind, Workflow};
+use crate::workflow_history::Change;
 
 /// The links name workflows and never hold on to them: a workflow can be
 /// deleted at any time.
@@ -246,7 +247,11 @@ impl SqliteDb {
     }
 
     fn save_business(&self, business: &Business) -> DbResult<()> {
-        self.connection()?.execute(
+        Self::save_business_in(&*self.connection()?, business)
+    }
+
+    fn save_business_in(conn: &Connection, business: &Business) -> DbResult<()> {
+        conn.execute(
             "INSERT INTO business_knowledge (id, definition, updated_at) VALUES (1, ?1, ?2)
              ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
             params![serde_json::to_string(business)?, Utc::now().to_rfc3339()],
@@ -268,7 +273,11 @@ impl SqliteDb {
     }
 
     fn save_own(&self, id: &str, own: &Own) -> DbResult<()> {
-        self.connection()?.execute(
+        Self::save_own_in(&*self.connection()?, id, own)
+    }
+
+    fn save_own_in(conn: &Connection, id: &str, own: &Own) -> DbResult<()> {
+        conn.execute(
             "INSERT INTO assistants (id, definition, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
              ON CONFLICT(id) DO UPDATE SET definition = excluded.definition, updated_at = excluded.updated_at",
             params![id, serde_json::to_string(own)?, Utc::now().to_rfc3339()],
@@ -288,7 +297,10 @@ impl SqliteDb {
     }
 
     fn link_job(&self, id: &str, job: &str, workflow_id: &str) -> DbResult<()> {
-        let conn = self.connection()?;
+        Self::link_job_in(&*self.connection()?, id, job, workflow_id)
+    }
+
+    fn link_job_in(conn: &Connection, id: &str, job: &str, workflow_id: &str) -> DbResult<()> {
         // What is left of deleted workflows goes with the next link.
         conn.execute(
             "DELETE FROM assistant_jobs WHERE workflow_id NOT IN (SELECT id FROM workflows)",
@@ -300,6 +312,37 @@ impl SqliteDb {
             params![workflow_id, id, job, Utc::now().to_rfc3339()],
         )?;
         Ok(())
+    }
+
+    /// An assistant with its first jobs, or with more of them: all of it, or
+    /// nothing.
+    fn save_set_up(
+        &self,
+        id: &str,
+        business: &Business,
+        own: &Own,
+        made: &[(&Job, Workflow)],
+    ) -> DbResult<()> {
+        let mut conn = self.connection()?;
+        let tx = conn.transaction()?;
+        Self::save_business_in(&tx, business)?;
+        Self::save_own_in(&tx, id, own)?;
+        for (job, workflow) in made {
+            Self::save_workflow_in(&tx, workflow, None, Change::default(), Utc::now())?;
+            Self::link_job_in(&tx, id, &job.id, &workflow.id)?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// What an assistant is made of, to see whether it is still the same.
+    fn made_of(conn: &Connection, id: &str) -> DbResult<Vec<String>> {
+        let mut all = conn.prepare(
+            "SELECT definition FROM assistants WHERE id = ?1
+             UNION ALL SELECT definition FROM business_knowledge
+             UNION ALL SELECT job || ' ' || workflow_id FROM assistant_jobs WHERE assistant = ?1",
+        )?;
+        let rows = all.query_map([id], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn job_of(&self, workflow_id: &str) -> DbResult<Option<(String, String)>> {
@@ -1071,11 +1114,9 @@ pub async fn set_up(engine: &Engine, plan: &SetUp) -> Result<AssistantView, Stri
     if !profile.is_empty() && (plan.jobs.is_empty() || needs_ai) {
         own.profile = profile.to_string();
     }
-    db.save_business(&business).map_err(say)?;
-    db.save_own(&kind.id, &own).map_err(say)?;
+    db.save_set_up(&kind.id, &business, &own, &made)
+        .map_err(say)?;
     for (job, workflow) in made {
-        db.upsert_workflow(&workflow).map_err(say)?;
-        db.link_job(&kind.id, &job.id, &workflow.id).map_err(say)?;
         // The job is there, also when its examples cannot be added.
         let added = crate::templates::samples::add(engine, &workflow.id, &job.template).await;
         if let Err(problem) = added {
@@ -1190,13 +1231,19 @@ pub fn pause(engine: &Engine, id: &str, off: bool) -> Result<Changed, String> {
     })
 }
 
+const CHANGED: &str = "This assistant changed meanwhile. Look at it again, and then remove it.";
+
 /// Take an assistant away. Its workflows stay with what it knows today, or go
-/// with their runs. What the business told stays for the others.
+/// with their runs. What the business told stays for the others. All of it
+/// happens, or nothing.
 pub async fn remove(engine: &Engine, id: &str, keep_workflows: bool) -> Result<(), String> {
     let db = engine.db();
     let say = |error: crate::db::DbError| error.to_string();
     kind(id)?;
+    let made_of = (db.connection()).and_then(|conn| SqliteDb::made_of(&conn, id));
+    let made_of = made_of.map_err(say)?;
     let links = db.jobs_of(id).map_err(say)?;
+    let (mut stay, mut go) = (Vec::new(), Vec::new());
     if keep_workflows {
         // A task that was done once is in no list, and saving would put it there.
         for stored in db.list_workflows().map_err(say)? {
@@ -1213,22 +1260,37 @@ pub async fn remove(engine: &Engine, id: &str, keep_workflows: bool) -> Result<(
                     input.default = Some(value.clone());
                 }
             }
-            db.upsert_workflow(&workflow).map_err(say)?;
+            stay.push((workflow, stored.updated_at));
         }
     } else {
-        // The results of tasks stay in Runs. All jobs go or none.
+        // The results of tasks stay in Runs.
         let jobs = links.into_iter().filter(|(job, _)| job != TASK);
-        let ids: Vec<String> = jobs.map(|(_, workflow_id)| workflow_id).collect();
-        let gone = engine.delete_workflows(&ids).await;
-        gone.map_err(crate::engine::plainly)?;
+        go.extend(jobs.map(|(_, workflow_id)| workflow_id));
     }
-    let conn = db.connection().map_err(say)?;
-    let gone = |e: rusqlite::Error| e.to_string();
-    conn.execute("DELETE FROM assistant_jobs WHERE assistant = ?1", [id])
-        .map_err(gone)?;
-    conn.execute("DELETE FROM assistants WHERE id = ?1", [id])
-        .map_err(gone)?;
-    Ok(())
+    let id = id.to_string();
+    let gone = engine.delete_workflows_with(&go, move |tx| {
+        let changed = || DbError::Refused(CHANGED.into());
+        if SqliteDb::made_of(tx, &id)? != made_of {
+            return Err(changed());
+        }
+        for (workflow, seen) in &stay {
+            let now: Option<String> = tx
+                .query_row(
+                    "SELECT updated_at FROM workflows WHERE id = ?1",
+                    [&workflow.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if now.and_then(|at| at.parse::<DateTime<Utc>>().ok()) != Some(*seen) {
+                return Err(changed());
+            }
+            SqliteDb::save_workflow_in(tx, workflow, Some(*seen), Change::default(), Utc::now())?;
+        }
+        tx.execute("DELETE FROM assistant_jobs WHERE assistant = ?1", [&id])?;
+        tx.execute("DELETE FROM assistants WHERE id = ?1", [&id])?;
+        Ok(())
+    });
+    gone.await.map(drop).map_err(crate::engine::plainly)
 }
 
 // -- A task ----------------------------------------------------------------------

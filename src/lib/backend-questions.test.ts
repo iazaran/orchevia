@@ -99,7 +99,9 @@ describe('mock AI questions', () => {
     ]);
     expect(pending?.round.items[1]?.multiSelect).toBe(true);
     // An approval cannot continue a run that waits for answers.
-    await expect(backend.approveRun(runId, true)).rejects.toThrow('is not paused');
+    await expect(backend.approveRun(runId, true)).rejects.toThrow(
+      'This was decided already',
+    );
 
     await backend.answerQuestions(runId, pending?.resultId ?? 0, [
       { id: 'audience', choices: ['Customers'] },

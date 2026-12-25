@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import cases from '../test/alongside.json';
 import type { AlongsideItem, Judged, Observation } from './alongside';
 import { expected, judge, ownWords, sameCell } from './alongside-judge';
+import { samePlace, type Watcher } from './scheduler';
 
 const NOW = '2027-01-01T12:00:00Z';
 
@@ -46,5 +47,13 @@ describe('what was suggested beside what the person did', () => {
 
   it.each(cases.sameCell)('compares cells: %s and %s', (one, other, same) => {
     expect(sameCell(String(one), String(other))).toBe(same);
+  });
+
+  it.each(cases.samePlace)('compares what is watched: $name', (one) => {
+    const { mailbox, ...rest } = { mailbox: undefined, ...one.watcher, ...one.other };
+    const other = { ...rest, ...(mailbox != null && { mailbox }) } as unknown as Watcher;
+    const watcher = one.watcher as unknown as Watcher;
+    expect(samePlace(watcher, other)).toBe(one.same);
+    expect(samePlace(other, watcher)).toBe(one.same);
   });
 });

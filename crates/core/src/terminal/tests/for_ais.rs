@@ -2,14 +2,16 @@
 
 use super::*;
 use crate::other_ais;
-use crate::terminal::for_ais::{self, Desk};
+use crate::terminal::for_ais::{self, Desk, Heard};
 use crate::workflow::Workflow;
 use std::collections::VecDeque;
 
 /// Another AI's end of the pipe.
 struct Client {
-    send: Option<UnboundedSender<Result<String, &'static str>>>,
+    send: Option<UnboundedSender<Heard>>,
     answers: UnboundedReceiver<String>,
+    /// How many of them it took.
+    taken: u64,
     /// What came while it waited for something else.
     early: VecDeque<Value>,
     stop: UnboundedSender<()>,
@@ -36,6 +38,7 @@ impl Client {
         Self {
             send: Some(send),
             answers,
+            taken: 0,
             early: VecDeque::new(),
             stop,
             server,
@@ -70,7 +73,8 @@ impl Client {
 
     fn raw(&self, line: &str) {
         let send = self.send.as_ref().expect("open");
-        send.send(Ok(line.to_string())).expect("server");
+        let (line, after) = (Ok(line.to_string()), self.taken);
+        assert!(send.send(Heard { line, after }).is_ok(), "server");
     }
 
     fn post(&mut self, method: &str, mut params: Value) -> i64 {
@@ -93,6 +97,7 @@ impl Client {
             .await
             .expect("an answer in time")
             .expect("an open server");
+        self.taken += 1;
         assert!(!line.contains('\n'), "one message is one line: {line}");
         serde_json::from_str(&line).expect("JSON")
     }
@@ -361,7 +366,7 @@ fn lines_are_read_one_by_one() {
     let (mut lines, out, writer) = for_ais::connect(std::io::Cursor::new(input), std::io::sink());
     let mut all = Vec::new();
     while let Some(line) = lines.blocking_recv() {
-        all.push(line.map(|text| text.trim().to_string()));
+        all.push(line.line.map(|text| text.trim().to_string()));
     }
     assert_eq!(all.len(), 4);
     assert_eq!(all[0], Ok("{\"a\":1}".into()));
@@ -619,11 +624,90 @@ async fn an_app_that_stopped_waiting_gets_the_run_that_ended_meanwhile() {
     assert!(text.contains("Nothing was started a second time"), "{text}");
     assert_eq!(run_in(&text), run);
     assert!(text.contains("sent"), "{text}");
-    // Now it knows, so the same start is a new one.
+    // It asks for the same again, so nobody knows whether that arrived. A ping
+    // says nothing about it.
+    client.ask("ping", json!({})).await;
+    let (text, _) = client.call("long", json!({})).await;
+    assert_eq!(run_in(&text), run);
+    client.call(for_status(), json!({"run":run})).await;
+    let (text, _) = client.call("long", json!({})).await;
+    assert_eq!(run_in(&text), run);
+    // It goes on with something else. Now it knows, and the same start is a new
+    // one.
+    client.tools().await;
     let (text, _) = client.call("long", json!({})).await;
     assert_ne!(run_in(&text), run);
     client.close().await;
     assert_eq!(home.db().list_runs(10).unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn an_answer_that_nobody_took_is_given_again() {
+    let home = Home::new();
+    home.save("w", "Note", json!([]), &[("s", shell("echo sent"))]);
+    home.save("v", "Other", json!([]), &[("s", shell("echo other"))]);
+    home.on("w");
+    home.on("v");
+    let start = json!({"name":"note"});
+    let ended = |home: &Home, count: usize| {
+        let runs = home.db().list_runs(10).unwrap();
+        runs.len() == count && runs.iter().all(|run| run.status == RunStatus::Succeeded)
+    };
+    // The app closes while the answer is on its way.
+    let mut client = Client::older(desk(&home, LONG, &[])).await;
+    client.post("tools/call", start.clone());
+    for _ in 0..200 {
+        if ended(&home, 1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    client.close().await;
+    let run = home.db().list_runs(1).unwrap()[0].id.clone();
+
+    // It gives up at the same moment, and asks for something else after that.
+    let mut client = Client::older(desk(&home, LONG, &[])).await;
+    let id = client.post("tools/call", start.clone());
+    let answer = client.wait(|message| message["id"] == id).await;
+    assert_eq!(run_in(&text_of(&answer).0), run);
+    let gave_up = json!({"requestId":id});
+    let note = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":gave_up});
+    client.raw(&note.to_string());
+    client.tools().await;
+    // What it asked before the answer was out says nothing about it.
+    let id = client.post("tools/call", start.clone());
+    client.post("tools/list", json!({}));
+    let answer = client.wait(|message| message["id"] == id).await;
+    assert_eq!(run_in(&text_of(&answer).0), run);
+    let (text, _) = client.call("note", json!({})).await;
+    assert_eq!(run_in(&text), run);
+    // Another start is something else.
+    client.call("other", json!({})).await;
+    let (text, _) = client.call("note", json!({})).await;
+    assert_ne!(run_in(&text), run);
+    client.close().await;
+    assert!(ended(&home, 3));
+}
+
+#[test]
+fn a_line_says_how_much_was_written_before_it() {
+    let (theirs, ours) = std::io::pipe().unwrap();
+    let (answers, writes) = std::io::pipe().unwrap();
+    let (mut lines, out, writer) = for_ais::connect(theirs, writes);
+    let mut ours = ours;
+    let mut answers = std::io::BufReader::new(answers);
+    for nth in 0..3 {
+        std::io::Write::write_all(&mut ours, b"{}\n").unwrap();
+        assert_eq!(lines.blocking_recv().unwrap().after, nth);
+        out.send("{}".into()).unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut answers, &mut line).unwrap();
+        // Counted a moment after it is out.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    drop((out, ours));
+    writer.join().unwrap();
 }
 
 #[tokio::test]

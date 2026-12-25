@@ -396,7 +396,8 @@ A Data step with the change `pick` makes such an object without AI:
 - `known` lists the only values that are right. `optional` allows a missing one. `lead` is written in
   front of a value, and only when there is one.
 - `expected` belongs to a field that somebody chose by its name: when no field has this name, that is a
-  problem, also with `optional`. An empty field is not the same as one that is gone.
+  problem, also with `optional`. An empty field is not the same as one that is gone. A table that has
+  only its first line has no item that could say so, so there the step fails.
 - `usual` lists the only other words that a text has. Everything else is a problem.
 - `strict` lets the step fail when there is a problem, so nothing goes on with half a text.
 - `decimals` and `dates` say how the texts write numbers and dates, as in
@@ -441,7 +442,8 @@ Three changes of a Data step work on every item, without AI:
   `match`: `sure` when everything fits exactly one entry, `unclear` when only a part fits or several
   entries do, else `none`. `why` says what a person has to look at. `take` copies fields of a sure entry.
 - An amount with another currency is another amount. When only one side names a currency, or an entry
-  has `problems` of its own, the match is `unclear`.
+  has `problems` of its own, the match is `unclear`. The same sign on both sides, such as `$` and `$`,
+  is the same currency: both tables belong to the same person.
 - `calc` and `sum` keep the currency. Two currencies in one calculation give an empty field, and a sum
   over several currencies gives one sum for each: `70 USD + 20 EUR`.
 - A value that is missing or not clear gives an empty field and never a guess.

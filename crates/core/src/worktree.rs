@@ -1343,6 +1343,23 @@ pub fn folders_leaving(db: &SqliteDb, leaving: Leaving<'_>) -> Vec<String> {
     folders
 }
 
+/// The folders of all runs of this workflow, before it goes.
+pub(crate) fn of_workflow(db: &SqliteDb, id: &str) -> Vec<RunWorktree> {
+    let leaving = leaving_with(db, Leaving::Workflow(id)).into_iter();
+    leaving.map(|(_, worktree)| worktree).collect()
+}
+
+/// The same as [`release_deleted`] for the folders of runs that are gone by now.
+pub(crate) fn release_left(db: &SqliteDb, left: &[RunWorktree]) {
+    let mut done = std::collections::HashSet::new();
+    for worktree in left.iter().filter(|one| done.insert(&one.path)) {
+        let _one = CLEANING.lock().unwrap_or_else(|e| e.into_inner());
+        if !in_use(db, &worktree.path).unwrap_or(true) {
+            let _ = clean_up(db, worktree, false);
+        }
+    }
+}
+
 /// Before finished runs leave the history: remove their worktrees when Git
 /// has everything in them. Others stay on disk.
 pub fn release_deleted(db: &SqliteDb, leaving: Leaving<'_>) {

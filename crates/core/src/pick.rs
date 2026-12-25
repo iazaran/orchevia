@@ -404,6 +404,28 @@ fn gone<'a>(item: &Value, pick: &'a Pick) -> Result<Option<&'a str>, String> {
     Ok(gone.then_some(path.as_str()))
 }
 
+fn says_gone(pick: &Pick, path: &str) -> String {
+    format!(
+        "{} is missing: nothing here is called {}.",
+        values::quoted(&pick.name),
+        values::quoted(&crate::data::plain_path(path))
+    )
+}
+
+/// The columns that a table without rows does not have. No row can say so.
+pub(crate) fn check_names(head: &Value, picks: &Picks) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for pick in &picks.values {
+        if let Some(path) = gone(head, pick)? {
+            problems.push(says_gone(pick, path));
+        }
+    }
+    match problems.is_empty() {
+        true => Ok(()),
+        false => Err(problems.join(" ")),
+    }
+}
+
 /// The amounts of an item get the currency that a field beside them names.
 fn name_currency(picked: &mut [(&Pick, String)], problems: &mut Vec<String>) {
     let named =
@@ -616,11 +638,7 @@ pub fn of(item: &Value, picks: &Picks, in_list: bool) -> Result<Value, String> {
     for pick in &picks.values {
         if let Some(path) = gone(item, pick)? {
             // A column that has another name now says nothing about its values.
-            problems.push(format!(
-                "{} is missing: nothing here is called {}.",
-                values::quoted(&pick.name),
-                values::quoted(&crate::data::plain_path(path))
-            ));
+            problems.push(says_gone(pick, path));
             picked.push((pick, String::new()));
             continue;
         }

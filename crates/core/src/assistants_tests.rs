@@ -429,6 +429,57 @@ async fn an_assistant_that_cannot_go_loses_nothing() {
     assert!(bench.db.list_workflows().unwrap().is_empty());
 }
 
+/// The disk is full at the last moment.
+fn fails(bench: &Bench, what: &str) {
+    let sql = format!(
+        "CREATE TRIGGER full BEFORE {what} BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+    );
+    bench.db.connection().unwrap().execute_batch(&sql).unwrap();
+}
+
+#[tokio::test]
+async fn an_assistant_goes_whole_or_stays_whole() {
+    for keep in [true, false] {
+        let bench = Bench::new();
+        let engine = bench.engine();
+        let seen = set(&bench, "front-desk", &["guest-replies", "review-answers"]).await;
+        let workflows = || {
+            let all = bench.db.list_workflows().unwrap().into_iter();
+            let mut all: Vec<_> = all.map(|one| (one.id, one.definition)).collect();
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            all
+        };
+        let before = workflows();
+        assert_eq!(before.len(), 2);
+        fails(&bench, "DELETE ON assistants");
+        let refused = remove(&engine, "front-desk", keep).await.unwrap_err();
+        assert!(refused.contains("the disk is full"), "{refused}");
+        assert!(workflows() == before, "keep: {keep}");
+        assert_eq!(list(&bench.db).unwrap().list, [seen], "keep: {keep}");
+        let again = "DROP TRIGGER full";
+        bench.db.connection().unwrap().execute_batch(again).unwrap();
+        remove(&engine, "front-desk", keep).await.unwrap();
+        assert!(list(&bench.db).unwrap().list.is_empty());
+        assert_eq!(workflows().len(), if keep { 2 } else { 0 });
+        assert!(workflows() != before);
+    }
+}
+
+#[tokio::test]
+async fn an_assistant_is_set_up_whole_or_not_at_all() {
+    let bench = Bench::new();
+    let plan: SetUp = serde_json::from_value(json!({
+        "id": "deliveries", "jobs": ["low-stock"], "business": {"about": PLACE},
+    }))
+    .unwrap();
+    fails(&bench, "INSERT ON assistant_jobs");
+    let refused = set_up(&bench.engine(), &plan).await.unwrap_err();
+    assert!(refused.contains("the disk is full"), "{refused}");
+    assert!(bench.db.list_workflows().unwrap().is_empty());
+    assert!(list(&bench.db).unwrap().list.is_empty());
+    assert_eq!(bench.db.business().unwrap().about, "");
+}
+
 #[tokio::test]
 async fn what_waits_for_the_person_stays_however_many_runs_follow() {
     let bench = Bench::new();

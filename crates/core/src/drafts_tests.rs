@@ -44,6 +44,7 @@ fn breaks(never: &str, answer: &str, booking: &str) -> usize {
     let given = Given {
         vars: HashMap::from([("input.booking".to_string(), booking.to_string())]),
         used: vec!["input.booking".into()],
+        ..Given::default()
     };
     broken(&[&rule], answer, &given).len()
 }

@@ -17,7 +17,7 @@ Open **Assistants** and choose **Set it up**. There are three short steps:
    draft then says that it is missing.
 3. **What it may do.** You read what it never does, and where the work comes from.
 
-Nothing starts when you finish. No AI is asked, nothing is sent and nothing repeats. An assistant
+Everything is saved together or not at all. Nothing starts when you finish. No AI is asked, nothing is sent and nothing repeats. An assistant
 gets no permission that you did not give before.
 
 ## The seven assistants
@@ -72,10 +72,12 @@ column once and save.
 - Say how amounts and dates are written. With **Not sure**, a value that can mean two things, such as
   03/04/2026, goes to the list _What needs a look_. Orchevia never guesses a day, an amount or a name.
 - A column that you chose has to be in every table that you save later. When it is gone, the job says so
-  and prepares nothing from that table. An empty cell is fine.
+  and prepares nothing from that table, also when the table has no rows yet. An empty cell is fine.
 - Two columns with the same name are shown as _Price (1)_ and _Price (2)_, with their first values.
 - An amount in another currency never counts as the same amount. When your table has a column for the
   currency, choose it. When only one of two tables names a currency, the pair goes to _What needs a look_.
+  The same sign in both tables, such as `$` and `$`, counts as the same currency, because both tables are
+  yours. When you work with several currencies that share a sign, use a column with names such as `USD`.
 - A job reads your table and does not change it.
 
 ## Give it a task
@@ -93,8 +95,9 @@ offers that job.
 - **Pause all jobs** turns off everything that starts its jobs, and ends working alongside you. **Go
   on with its jobs** turns on what was on before, and nothing else.
 - **Remove it** asks whether its workflows stay. When they stay, what the assistant knows on that day
-  is written into their inputs, so look at these before you share one. When they go too, all of them
-  go or none: while a run of one is open, everything stays, also what you compared beside it.
+  is written into their inputs, so look at these before you share one. Either everything of this
+  happens or nothing: while a run of a workflow that would go is open, the assistant, its jobs, its
+  workflows and what you compared beside them all stay as they are.
 - You can change or delete any workflow yourself. The job then disappears from the page, and you can
   add it again.
 
@@ -141,5 +144,6 @@ legal advice. What is not clear goes to a list, and you or your accountant decid
 ## From another device
 
 A [connected browser](./connected-workspace.md) that may only look sees the page. One that may start
-work can also give a task. Setting up, changing what an assistant knows, pausing and removing need
-full access.
+work can also give a task. It sees which AI gets the task, and the warning when that agent can act
+somewhere else. When no AI is chosen yet, a device with full control has to choose one first. Setting
+up, choosing the AI, changing what an assistant knows, pausing and removing need full access.

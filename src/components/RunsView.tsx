@@ -283,12 +283,6 @@ function RunFacts({
           </dd>
         </div>
       )}
-      {run.status === 'running' && run.execution?.waitsForPlace === true && (
-        <div>
-          <dt>Waits</dt>
-          <dd>Until another run that an AI started has ended. At most 2 work at once.</dd>
-        </div>
-      )}
       {elapsed !== '' && (
         <div>
           <dt>{live ? 'Running for' : 'Took'}</dt>

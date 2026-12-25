@@ -521,9 +521,7 @@ pub fn build_entry(workflow: &Workflow, run: &StoredRun, rows: &[StoredNodeResul
         } else {
             excerpt.to_string()
         };
-        let error = row
-            .error
-            .as_deref()
+        let error = crate::second_opinion::error_to_pass_on(row)
             .filter(|e| !e.trim().is_empty() && row.status != "succeeded")
             .map(|e| format!(" Error: {}", head(&one_line(&clean_for_memory(e)), 200)))
             .unwrap_or_default();

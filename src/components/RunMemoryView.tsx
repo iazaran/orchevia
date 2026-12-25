@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isElsewhere } from '../lib/ai-services';
 import { locale } from '../lib/language';
-import { getBackend } from '../lib/backend';
+import { getBackend, pairedBrowser } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import {
   MEMORY_DEFAULT_BUDGET_CHARS,
@@ -59,6 +59,9 @@ function draftChanged(draft: Draft, memory: Memory): boolean {
  * coming back finds them where they were.
  */
 const unsavedDrafts = new Map<string, Draft>();
+
+/** How long a paired browser waits before it reads the memories again by itself. */
+const PAIRED_PAUSE = 300_000;
 
 function newMemoryId(): string {
   return `mem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -232,7 +235,11 @@ export function RunMemoryView(): React.JSX.Element {
     draftChanged(draft, memory);
   useEffect(() => {
     if (dirty || busy) return;
+    let last = Date.now();
     const onChange = (): void => {
+      // These questions count toward the allowance of a paired browser.
+      if (pairedBrowser() !== null && Date.now() - last < PAIRED_PAUSE) return;
+      last = Date.now();
       void loadList()
         .then(async () => {
           if (selectedId !== null) await loadDetail(selectedId);

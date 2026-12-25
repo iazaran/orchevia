@@ -50,6 +50,7 @@ import {
   isNestedRun,
   MAX_NESTED_DEPTH,
   listItems,
+  endsEarly,
   nestedBelow,
   changedBelow,
   nestedProgress,
@@ -107,6 +108,7 @@ import {
   type RecoveryChoice,
   type RecoveryPlan,
   isKeptBack,
+  stoppedHere,
   type ResolvedLimits,
   type RunExecution,
   type RunWorktree,
@@ -708,6 +710,9 @@ import {
 /** Mirrors `budget::Spent` by provider. */
 type SpentByProvider = Record<string, { usd: number; unknown: number }>;
 const DELETED_SPENDING = 'usage.budgetDeleted';
+/** Nothing waits for an answer any more (`EngineError::NotPaused`). */
+const DECIDED_ALREADY =
+  'This was decided already, or the run goes on. Load it again to see it as it is now.';
 
 export interface Backend {
   workspaceAction(action: WorkspaceAction): Promise<WorkspaceView>;
@@ -3971,13 +3976,12 @@ class MockBackend implements Backend {
             : status === 'cancelled'
               ? 'The run was cancelled.'
               : failureText(childRows);
+        if (status === 'failed' && childRows.some(stoppedHere)) active.stopped = true;
       }
       save();
       if (status === 'paused') return;
     }
-    const stopped =
-      progress.results.at(-1)?.status === 'failed' && progress.onItemFailure === 'stop';
-    if (!stopped && progress.results.length < total) return;
+    if (!endsEarly(progress) && progress.results.length < total) return;
     const outcome = nestedOutcome(progress);
     // The outputs are in the step's result now.
     if (progress.items !== undefined)
@@ -6065,7 +6069,7 @@ class MockBackend implements Backend {
     const execution = run?.execution;
     const pause = execution?.spendPause;
     if (run?.status !== 'paused' || !pause || pause.id !== expectedPauseId)
-      throw new Error('Run is not paused at this spend guard.');
+      throw new Error(DECIDED_ALREADY);
     if (limit !== undefined && (!Number.isFinite(limit) || limit <= pause.reportedUsd))
       throw new Error('New spend limit must exceed the current reported total.');
     const workflow = this.runWorkflows.get(runId);
@@ -6100,7 +6104,7 @@ class MockBackend implements Backend {
     const execution = run?.execution;
     const pause = execution?.usagePause;
     if (run?.status !== 'paused' || !pause || pause.id !== expectedPauseId)
-      throw new Error('Run is not paused at this usage guard.');
+      throw new Error(DECIDED_ALREADY);
     if (
       extension !== undefined &&
       (!Number.isInteger(extension) ||
@@ -6200,7 +6204,7 @@ class MockBackend implements Backend {
       pause?.id !== expectedPauseId ||
       !run.execution?.feedback
     )
-      throw new Error('Run is not paused for feedback.');
+      throw new Error(DECIDED_ALREADY);
     const workflow = this.runWorkflows.get(runId);
     if (!workflow) throw new Error('Run snapshot is unavailable.');
     delete run.execution.feedback.pause;
@@ -7109,7 +7113,7 @@ class MockBackend implements Backend {
       run.execution?.questionsPause !== undefined ||
       run.execution?.childPause !== undefined
     ) {
-      throw new Error(`Run '${runId}' is not paused.`);
+      throw new Error(DECIDED_ALREADY);
     }
     const list = this.results.get(runId) ?? [];
     const paused = [...list].reverse().find((r) => r.status === 'paused');

@@ -1679,6 +1679,166 @@
         "write": "csv"
       },
       "output": "number,who,problems\nINV-1,Ada,“due” is missing: nothing here is called “Due”.\nINV-2,,“due” is missing: nothing here is called “Due”."
+    },
+    {
+      "name": "a table without rows that has all columns is empty",
+      "input": "Factuurnummer,Customer\n",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "number",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "who",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                },
+                "optional": true,
+                "expected": true
+              },
+              {
+                "name": "note",
+                "from": {
+                  "place": "field",
+                  "path": "Note"
+                },
+                "optional": true
+              }
+            ]
+          }
+        ]
+      },
+      "output": "[]"
+    },
+    {
+      "name": "a table without rows says that a column is gone",
+      "input": "Invoice,Name of the client\n\n",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "sort",
+            "field": "Invoice"
+          },
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "number",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "who",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                },
+                "optional": true,
+                "expected": true
+              },
+              {
+                "name": "note",
+                "from": {
+                  "place": "field",
+                  "path": "Note"
+                },
+                "optional": true
+              }
+            ]
+          }
+        ]
+      },
+      "error": "Change 2: “who” is missing: nothing here is called “Customer”."
+    },
+    {
+      "name": "a table without rows names every column that is gone",
+      "input": "Sum;Town",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "number",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "who",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                },
+                "optional": true,
+                "expected": true
+              },
+              {
+                "name": "note",
+                "from": {
+                  "place": "field",
+                  "path": "Note"
+                },
+                "optional": true
+              }
+            ]
+          }
+        ]
+      },
+      "error": "Change 1: “number” is missing: nothing here is called “Invoice”. “who” is missing: nothing here is called “Customer”."
+    },
+    {
+      "name": "nothing at all has no columns that could be gone",
+      "input": "",
+      "change": {
+        "read": "csv",
+        "changes": [
+          {
+            "op": "pick",
+            "values": [
+              {
+                "name": "number",
+                "from": {
+                  "place": "field",
+                  "path": "Invoice"
+                }
+              },
+              {
+                "name": "who",
+                "from": {
+                  "place": "field",
+                  "path": "Customer"
+                },
+                "optional": true,
+                "expected": true
+              },
+              {
+                "name": "note",
+                "from": {
+                  "place": "field",
+                  "path": "Note"
+                },
+                "optional": true
+              }
+            ]
+          }
+        ]
+      },
+      "output": "[]"
     }
   ],
   "problems": [

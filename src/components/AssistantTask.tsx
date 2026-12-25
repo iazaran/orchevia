@@ -12,7 +12,7 @@ import { getBackend, mayEdit } from '../lib/backend';
 import { errorMessage } from '../lib/errors';
 import { inputFiles } from '../lib/workflow';
 import { useAppStore } from '../store';
-import { ChooseAi } from './AssistantSetUp';
+import { ChooseAi, ChosenAi } from './AssistantSetUp';
 import { FilesField } from './FilesField';
 import { Modal } from './Modal';
 import { Notice } from './Notice';
@@ -35,15 +35,18 @@ export function AssistantTaskWindow({
 }): React.JSX.Element {
   const profiles = useAppStore((s) => s.profiles);
   const known = profiles.some((one) => one.id === view.profile);
-  const [profile, setProfile] = useState(
-    known ? view.profile : profiles.length === 1 ? (profiles[0]?.id ?? '') : '',
-  );
+  // Only a device with full control chooses the AI. Another one uses what is
+  // chosen, and nothing is taken for chosen that is not.
+  const only = mayEdit() && profiles.length === 1 ? (profiles[0]?.id ?? '') : '';
+  const [profile, setProfile] = useState(known ? view.profile : only);
   const [task, setTask] = useState('');
   const [files, setFiles] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fits = jobForTask(kind, task);
-  const acts = mayAct(profiles.find((one) => one.id === profile)?.connection);
+  const added = view.jobs.some(({ job }) => job === fits?.id);
+  const used = profiles.find((one) => one.id === profile);
+  const acts = mayAct(used?.connection);
   const start = async (): Promise<void> => {
     const backend = getBackend();
     // It had only jobs without an AI, its AI is gone, or this is another one.
@@ -87,16 +90,14 @@ export function AssistantTaskWindow({
               : 'You get a draft. What it says without a source is marked, and nothing is sent.'}
           </span>
         </div>
-        {fits !== null && (
+        {fits !== null && (added || mayEdit()) && (
           <Notice inline>
             <p>
               This looks like its job “{fits.name}”. That job has made-up examples and its
               own checks.
             </p>
             <button type="button" className="btn" onClick={() => onJob(fits)}>
-              {view.jobs.some(({ job }) => job === fits.id)
-                ? 'Use this job'
-                : 'Add this job'}
+              {added ? 'Use this job' : 'Add this job'}
             </button>
           </Notice>
         )}
@@ -111,8 +112,10 @@ export function AssistantTaskWindow({
             onChange={setFiles}
           />
         </div>
-        {mayEdit() && (
+        {mayEdit() ? (
           <ChooseAi id="assistant-task-ai" value={profile} onChange={setProfile} />
+        ) : (
+          <ChosenAi profile={used} />
         )}
       </div>
       <div className="modal-footer">
@@ -127,7 +130,7 @@ export function AssistantTaskWindow({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={busy || task.trim() === ''}
+          disabled={busy || task.trim() === '' || (used === undefined && !mayEdit())}
           onClick={() => {
             setBusy(true);
             setError(null);

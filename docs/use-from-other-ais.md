@@ -23,9 +23,11 @@ part that matters, and you decide each time.
   on again.
 - A paired browser needs **Full control** to change this.
 
-**Most starts by other AIs in a day** is 20 at first and counts all apps together. At most 2 of
-these runs work at the same time. A run that waits for you gives its place to others. After your yes
-it goes on as soon as it has a place again, and says so in **Runs** while it waits.
+**Most starts by other AIs in a day** is 20 at first and counts all apps together. While 2 of these
+runs work, no new one starts, and the app hears that it can try again later. A run that waits for you
+does not count. When you say yes to it, it goes on at once, whatever else works, and counts again. So
+more than 2 can work at the same time, but only when you said so. When Orchevia cannot look how many
+work or how many you allow, nothing starts.
 
 Two kinds of workflows cannot be switched on, and the page says which step or setting is the reason:
 
@@ -90,7 +92,9 @@ are asked. What the other AI wrote into the inputs reaches the AI steps as infor
 
 - **The same start twice.** When an app starts the same workflow with the same inputs while the first
   run still works, it gets that run and not a second one. The same is true for ten minutes after the
-  end when the app never heard the result, for example because it stopped waiting.
+  end when it is not sure that the app got the result, for example because it stopped waiting. It is
+  sure when the app asks for something else on the same connection after the answer was sent. So an app
+  that asks for the same twice in a row gets the same run again, and the answer says so.
 - **Stopping.** When you stop the call in the other app, only the waiting ends. Cancel the run in
   **Runs**. When you close the other app, the runs that the command does itself are cancelled. Runs
   of the open app go on.
@@ -98,7 +102,7 @@ are asked. What the other AI wrote into the inputs reaches the AI steps as infor
   too, Orchevia refuses to start the same workflow inside itself, and more than 3 runs inside each
   other. It knows this from a mark, `ORCHEVIA_RUN`, that the programs of a run get. Codex passes the
   mark on only with the `env_vars` line in the text for it. An app that removes the mark is still
-  held by the limits for a day and for the same time.
+  held by the limit for a day and by the one for runs that work at the same time.
 - **Another folder for app data.** If you set `XDG_DATA_HOME` for Orchevia, the other app has to give
   the same value to the command. Without it the command finds no workflows.
 - **Versions of MCP.** The command speaks 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26 and

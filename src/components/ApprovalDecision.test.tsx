@@ -139,7 +139,7 @@ it('counts two taps as one answer, and an answer from elsewhere wins', async () 
   // The card is gone with the question, so the answer to the tap is a notice.
   await waitFor(() =>
     expect(useAppStore.getState().uiNotices.map((one) => one.content)).toEqual([
-      `“Welcome guests”: Run '${runId}' is not paused.`,
+      '“Welcome guests”: This was decided already, or the run goes on. Load it again to see it as it is now.',
     ]),
   );
   expect(await backend.listOutsideActions({ runId })).toEqual([]);

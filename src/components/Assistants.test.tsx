@@ -257,6 +257,57 @@ describe('the page of one', () => {
     expect(await backend.getWorkflow(jobs[0]?.workflowId ?? '')).toBeNull();
   });
 
+  it('names the AI and what it can do to a browser that only starts tasks', async () => {
+    const user = userEvent.setup();
+    await setUp();
+    vi.spyOn(access, 'mayEdit').mockReturnValue(false);
+    const setsUp = vi.spyOn(backend, 'setUpAssistant');
+    const gives = vi.spyOn(backend, 'giveAssistantTask');
+    const writer = useAppStore.getState().profiles[0];
+    if (writer === undefined) throw new Error('no AI');
+    const open = async (): Promise<HTMLElement> => {
+      await user.click(await screen.findByRole('button', { name: 'Give it a task' }));
+      return screen.getByRole('dialog', { name: 'A task for Front desk' });
+    };
+    const acts = /can send or change things there/;
+    const { unmount } = render(<AssistantsView />);
+    let window = within(await open());
+    expect(window.getByText(/^Writer/)).toBeInTheDocument();
+    expect(window.getByText(/It gets the texts that a job works with/)).toBeVisible();
+    expect(window.queryByText(acts)).toBeNull();
+    expect(window.queryByRole('combobox')).toBeNull();
+    unmount();
+
+    // This one works in its own system.
+    const connection = {
+      service: 'n8n-agent',
+      address: 'https://n8n.example.com/webhook/x/chat',
+      files: 'none' as const,
+      web: false,
+    };
+    useAppStore.setState({ profiles: [{ ...writer, connection }] });
+    const second = render(<AssistantsView />);
+    const dialog = await open();
+    window = within(dialog);
+    expect(window.getByText(acts)).toBeInTheDocument();
+    expect(window.queryByText(/nothing is sent/)).toBeNull();
+    await expectNoAxeViolations(dialog);
+    second.unmount();
+
+    // The AI is gone. The only other one is not taken for it, and this browser
+    // cannot choose it.
+    useAppStore.setState({ profiles: [{ ...writer, id: 'other' }] });
+    render(<AssistantsView />);
+    window = within(await open());
+    expect(
+      window.getByText(/A device with full control has to choose one/),
+    ).toBeInTheDocument();
+    await user.type(window.getByLabelText('What should it prepare?'), 'A sign');
+    expect(window.getByRole('button', { name: 'Do it now' })).toBeDisabled();
+    expect(setsUp).not.toHaveBeenCalled();
+    expect(gives).not.toHaveBeenCalled();
+  });
+
   it('only shows itself to a browser that may look', async () => {
     await setUp();
     vi.spyOn(access, 'mayEdit').mockReturnValue(false);

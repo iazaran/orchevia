@@ -4,7 +4,7 @@
  * `alongside.rs`). What counts as the same is in `alongside-judge.ts`.
  */
 import type { Act, Change, Untested } from './examples';
-import { sameMailbox, type Watcher } from './scheduler';
+import { samePlace, type Watcher } from './scheduler';
 
 /** The mark of a run that prepares a suggestion. */
 export interface AlongsideRun {
@@ -289,23 +289,8 @@ export const compared = (counts: Counts): number => counts.same + otherwise(coun
 export const needsYou = (counts: Counts): number =>
   counts.asks + counts.open + counts.unclear;
 
-/** Whether the automation looks where the comparison looked. */
-export function samePlace(before: Watcher | undefined, now: Watcher): boolean {
-  const place = (one: Watcher): string =>
-    JSON.stringify([
-      one.kind,
-      one.repoDir.trim(),
-      (one.pattern ?? '').trim(),
-      (one.address ?? '').trim(),
-      (one.words ?? '').trim(),
-    ]);
-  return (
-    before !== undefined &&
-    place(before) === place(now) &&
-    sameMailbox(before.mailbox, now.mailbox)
-  );
-}
-
 /** Whether the automation can work with what came during the comparison. */
 export const countsAsNew = (before: Watcher | undefined, now: Watcher): boolean =>
-  ['folderChanged', 'newEntry'].includes(now.kind) && samePlace(before, now);
+  ['folderChanged', 'newEntry'].includes(now.kind) &&
+  before !== undefined &&
+  samePlace(before, now);

@@ -318,6 +318,16 @@ pub struct SqliteDb {
     process: Option<Arc<Process>>,
 }
 
+/// What a deletion of workflows did.
+#[derive(Debug, Default)]
+pub(crate) struct Deleted {
+    /// At least one of them was there.
+    pub any: bool,
+    /// Suggestions that were being prepared with one of them. Nobody needs them
+    /// any more, so they have to end.
+    pub suggestions: Vec<String>,
+}
+
 impl SqliteDb {
     /// The connection, for modules that keep their own tables (run memory).
     pub(crate) fn connection(&self) -> DbResult<std::sync::MutexGuard<'_, Connection>> {
@@ -1299,15 +1309,12 @@ impl SqliteDb {
     /// Whether no open run needs this workflow; says why when one does. A run
     /// that only prepares a suggestion does not count: it ends first.
     pub fn may_delete_workflow(&self, id: &str) -> DbResult<()> {
-        Self::may_delete_workflow_in(&*self.connection()?, id, true)
+        Self::may_delete_workflow_in(&*self.connection()?, id)
     }
 
-    fn may_delete_workflow_in(
-        conn: &Connection,
-        id: &str,
-        without_suggestions: bool,
-    ) -> DbResult<()> {
-        let open = Self::open_runs(without_suggestions);
+    fn may_delete_workflow_in(conn: &Connection, id: &str) -> DbResult<()> {
+        let open = "json_extract(runs.execution_json, '$.alongside') IS NULL
+                    AND runs.status IN ('running', 'paused')";
         let active: bool = conn.query_row(
             &format!("SELECT EXISTS(SELECT 1 FROM runs WHERE workflow_id = ?1 AND {open})"),
             params![id],
@@ -1337,44 +1344,48 @@ impl SqliteDb {
         Ok(())
     }
 
-    fn open_runs(without_suggestions: bool) -> &'static str {
-        match without_suggestions {
-            true => {
-                "runs.status IN ('running', 'paused')
-                 AND json_extract(runs.execution_json, '$.alongside') IS NULL"
-            }
-            false => "runs.status IN ('running', 'paused')",
-        }
-    }
-
     pub fn delete_workflow(&self, id: &str) -> DbResult<bool> {
-        self.delete_workflows(&[id])
+        Ok(self.delete_workflows(&[id], |_| Ok(()))?.any)
     }
 
-    /// Delete all of these with what belongs to them, or none when an open run
-    /// still needs one. `true`: at least one was there.
-    pub fn delete_workflows(&self, ids: &[&str]) -> DbResult<bool> {
-        let compared: Vec<String> = (self.observations()?.into_iter())
-            .map(|seen| seen.workflow_id)
-            .filter(|id| ids.contains(&id.as_str()))
-            .collect();
-        crate::lookout::keep_memory(self, |watcher| ids.contains(&watcher.workflow_id.as_str()));
+    /// Delete all of these with what belongs to them, and change what `also`
+    /// changes: everything, or nothing at all when an open run still needs one
+    /// or when a part of it fails.
+    pub(crate) fn delete_workflows(
+        &self,
+        ids: &[&str],
+        also: impl FnOnce(&rusqlite::Transaction<'_>) -> DbResult<()>,
+    ) -> DbResult<Deleted> {
+        let mut watchers = self.list_watchers()?;
+        watchers.retain(|watcher| ids.contains(&watcher.workflow_id.as_str()));
         let mut conn = self.connection()?;
         let tx = conn.transaction()?;
+        let mut done = Deleted::default();
         for id in ids {
-            Self::may_delete_workflow_in(&tx, id, false)?;
+            Self::may_delete_workflow_in(&tx, id)?;
+            // After that, only suggestions are open.
+            let mut open = tx.prepare(
+                "SELECT id FROM runs WHERE status IN ('running', 'paused') AND (workflow_id = ?1
+                   OR EXISTS (SELECT 1 FROM json_each(nested_definitions) WHERE key = ?1))",
+            )?;
+            for run in open.query_map([id], |row| row.get(0))? {
+                done.suggestions.push(run?);
+            }
         }
-        let mut gone = false;
+        also(&tx)?;
+        crate::lookout::keep_memory(&tx, &watchers);
+        let mut compared = 0;
         for id in ids {
-            gone |= Self::delete_workflow_in(&tx, id)?;
+            compared += tx.execute("DELETE FROM alongside WHERE workflow_id = ?1", [id])?;
+            done.any |= Self::delete_workflow_in(&tx, id)?;
         }
         tx.commit()?;
-        if !compared.is_empty() {
+        if compared > 0 {
             // Nothing that was compared stays readable in the file. When someone
             // else reads now, the next checkpoint does it.
             let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         }
-        Ok(gone)
+        Ok(done)
     }
 
     fn delete_workflow_in(tx: &Connection, id: &str) -> DbResult<bool> {
@@ -3996,7 +4007,9 @@ impl SqliteDb {
 
     /// Remove a watcher and what it remembers (file names, revisions).
     pub fn delete_watcher(&self, id: &str) -> DbResult<bool> {
-        crate::lookout::keep_memory(self, |watcher| watcher.id == id);
+        if let Some(watcher) = self.get_watcher(id)? {
+            crate::lookout::keep_memory(&*self.connection()?, &[watcher]);
+        }
         let removed = self.delete_definition("watchers", id)?;
         self.delete_settings(&format!("watcher.{id}."))?;
         Ok(removed)

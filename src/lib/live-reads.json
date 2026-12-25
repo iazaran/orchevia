@@ -26,6 +26,7 @@
   "list_watchers",
   "list_mcp_servers",
   "workspace_root",
+  "privacy_settings",
   "get_import_report",
   "list_examples",
   "list_outside_actions",

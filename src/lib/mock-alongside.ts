@@ -14,7 +14,6 @@ import {
   MAX_ITEMS,
   MAX_TEXT,
   MAX_WAIT_HOURS,
-  samePlace,
   type ActKind,
   type AlongsideItem,
   type AlongsidePlan,
@@ -48,6 +47,7 @@ import {
   automationTriggerInputs,
   namesOnly,
   normalizeWatcher,
+  samePlace,
   validateWatcher,
   workflowConsumesInput,
   type Schedule,
@@ -729,7 +729,8 @@ export class MockAlongside {
       seen.stage !== 'comparing'
     ) {
       // Nobody asked for the workflow as it is now.
-      if (seen.stage !== 'running') this.dropUnfinished(one);
+      if (seen.stage !== 'running')
+        one.items = one.items.filter(({ state }) => state !== 'waiting');
       seen.stage = 'comparing';
     }
     // Nobody is asked after the end, so what still waits ends too.
@@ -1140,7 +1141,9 @@ export class MockAlongside {
     if (!watcher.enabled) {
       const { startWithNewest, ...rest } = watcher;
       // What came meanwhile is done or on its way, so the newest of it is too.
-      const newest = one.items.length === 0 || !samePlace(one.seen.plan.watcher, watcher);
+      const before = one.seen.plan.watcher;
+      const same = before !== undefined && samePlace(before, watcher);
+      const newest = one.items.length === 0 || !same;
       await this.host.turnOn({
         ...rest,
         ...(newest && startWithNewest !== undefined && { startWithNewest }),

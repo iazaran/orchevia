@@ -6,7 +6,7 @@
 import type { NodeKind, StoredNodeResult, StoredRun, Workflow } from './workflow';
 import { renderPromptStrict } from './agents';
 import { isQuestionRow } from './questions';
-import { isKeptBack } from './run-controls';
+import { errorToPassOn, isKeptBack } from './run-controls';
 
 export const MEMORY_MAX_NAME_CHARS = 80;
 export const MEMORY_MAX_SUMMARY_CHARS = 16_000;
@@ -369,7 +369,7 @@ export function buildMemoryEntry(
           : kind === 'condition'
             ? ''
             : tail(body, COMMAND_EXCERPT_CHARS);
-    const errorText = row.error ?? '';
+    const errorText = errorToPassOn(row) ?? '';
     const error =
       errorText.trim() !== '' && row.status !== 'succeeded'
         ? ` Error: ${head(oneLine(cleanForMemory(errorText)), 200)}`

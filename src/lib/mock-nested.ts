@@ -3,8 +3,9 @@
  * rules of `crates/core/src/nested.rs`.
  */
 import type { FixtureResult, ResolvedLimits } from './run-controls';
-import { isEffectful } from './run-controls';
+import { errorToPassOn, isEffectful } from './run-controls';
 import {
+  endsEarly,
   nestedProgress,
   strictSources,
   type NestedItemResult,
@@ -41,11 +42,11 @@ export const nestedTotal = (progress: NestedProgress): number =>
 export function failureText(rows: readonly StoredNodeResult[]): string {
   const failed = rows
     .filter((row) => row.status === 'failed' || row.status === 'rejected')
-    .filter((row) => (row.error ?? '').trim() !== '' || row.nodeId === 'run')
+    .filter((row) => (errorToPassOn(row) ?? '').trim() !== '' || row.nodeId === 'run')
     .reverse();
   const row = failed.find((r) => r.nodeId !== 'run') ?? failed[0];
   // The mock's own failures keep their text in the output.
-  const text = (row?.error ?? row?.stdout ?? '').trim();
+  const text = (row === undefined ? '' : (errorToPassOn(row) ?? row.stdout)).trim();
   return text === '' ? 'The run failed.' : text.slice(0, 600);
 }
 
@@ -111,7 +112,7 @@ export function nestedOutcome(progress: NestedProgress): {
   );
   const failed = results.filter((result) => result.status === 'failed').length;
   const total = items.length;
-  if (failed > 0 && progress.onItemFailure === 'stop') {
+  if (endsEarly(progress)) {
     const left = total - results.length;
     const rest =
       left === 0

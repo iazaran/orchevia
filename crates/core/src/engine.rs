@@ -75,7 +75,9 @@ pub enum EngineError {
     UnknownWorkflow(String),
     #[error("unknown run: {0}")]
     UnknownRun(String),
-    #[error("run is not paused: {0}")]
+    /// Nothing waits for an answer in this run any more: another device was
+    /// first, or the run was stopped.
+    #[error("This was decided already, or the run goes on. Load it again to see it as it is now.")]
     NotPaused(String),
     #[error("io error: {0}")]
     Io(String),
@@ -236,8 +238,6 @@ const DEFAULT_COMMAND_TIMEOUT: Duration = Duration::from_secs(600);
 /// How often a run whose step waits for answers looks for them while other
 /// steps run (v0.5.3).
 const ANSWER_POLL: Duration = Duration::from_millis(250);
-/// How often a run looks whether it has a place (`other_ais::may_work`).
-const PLACE_POLL: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1_000 });
 /// Cap per stream kept in memory before truncation.
 pub(crate) const MAX_STREAM_CHARS: usize = 200_000;
 
@@ -1204,7 +1204,6 @@ impl Engine {
             event: None,
             // What it filled in is still not the person's own choice.
             started_by: source.execution.started_by.clone(),
-            waits_for_place: false,
             options: source.execution.options.clone(),
             recovered_from: Some(source.id.clone()),
             recovery_choices: choices.clone(),
@@ -2102,20 +2101,6 @@ impl Engine {
         crate::other_ais::mark::works(run, self.execute_run(workflow, run_id)).await;
     }
 
-    /// A run that another AI started goes on only while few others work.
-    async fn wait_for_a_place(&self, run_id: &str, flag: &AtomicBool) {
-        while !flag.load(Ordering::SeqCst) {
-            match crate::other_ais::may_work(&self.db, run_id) {
-                Ok(false) => tokio::time::sleep(PLACE_POLL).await,
-                Ok(true) => break,
-                Err(e) => {
-                    eprintln!("[orchevia] could not look for a place for run {run_id}: {e}");
-                    break;
-                }
-            }
-        }
-    }
-
     async fn execute_run(&self, workflow: Workflow, run_id: String) {
         let scheduled = run_id.starts_with("run-sched-");
         let workflow_name = workflow.name.clone();
@@ -2133,7 +2118,6 @@ impl Engine {
         if nested {
             self.resume_waiting_parents();
         }
-        self.wait_for_a_place(&run_id, &flag).await;
         let result = loop {
             let result = self.execute_inner(&workflow, &run_id, &flag).await;
             // Publishing a pause, removing this execution's flag, and cancellation
@@ -5470,6 +5454,7 @@ async fn execute_workflow_task(
         Ok(StepOutcome::Waiting) => TaskOutcome::Asking,
         Ok(StepOutcome::Succeeded) => TaskOutcome::Succeeded,
         Ok(StepOutcome::Failed) => TaskOutcome::Failed,
+        Ok(StepOutcome::Stopped) => TaskOutcome::StoppedHere,
         Ok(StepOutcome::Cancelled) => TaskOutcome::Cancelled,
         Err(error) => {
             let _ = db.record_node_result(NewNodeResult::simple(

@@ -21,7 +21,7 @@ import {
   isQuestionRow,
   visitHistory,
 } from './questions';
-import { resultMetadata } from './run-controls';
+import { resultMetadata, YOU_STOPPED } from './run-controls';
 import type { RunMemory } from './run-memory';
 import {
   canCheckAnswers,
@@ -626,12 +626,7 @@ class Check {
       throw new Error('Your decision could not be read.');
     opinions.decided = found.decided;
     if (found.answer !== undefined) this.result(opinions, found.answer);
-    else
-      this.result(
-        opinions,
-        asked.stdout,
-        'You stopped this step, because the AIs did not agree about its answer.',
-      );
+    else this.result(opinions, asked.stdout, YOU_STOPPED);
     return true;
   }
 

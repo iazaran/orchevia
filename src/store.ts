@@ -131,6 +131,14 @@ export interface WorkflowSaveState {
   conflict?: boolean;
 }
 
+/**
+ * The list that is there, when the new one says the same. A page that follows
+ * a list asks for more when it changes, and in a paired browser a question can
+ * count toward the allowance of the day.
+ */
+const sameOrNew = <T>(there: T, read: T): T =>
+  JSON.stringify(there) === JSON.stringify(read) ? there : read;
+
 interface AppState {
   view: View;
   workflows: StoredWorkflow[];
@@ -713,7 +721,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     const { activeWorkflowId } = current;
     const stillExists = workflows.some((w) => w.id === activeWorkflowId);
     set({
-      workflows,
+      workflows: sameOrNew(current.workflows, workflows),
       undoSteps: validSteps(current.undoSteps, current.workflows, workflows),
       activeWorkflowId: stillExists ? activeWorkflowId : (workflows[0]?.id ?? null),
     });
@@ -829,7 +837,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
           backend.getSetting(ABILITIES_SETTING).catch(() => null),
         ]);
       set({
-        profiles,
+        profiles: sameOrNew(get().profiles, profiles),
         adapters,
         knownFolders,
         agentPermissionDefault: readPermissionDefault(permissionDefault),
